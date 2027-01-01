@@ -41,7 +41,7 @@ priv fn ends_soon(pid: i32) -> bool needs { std.sys.Fs, std.sys.Clock, Bsd } {
 }
 
 test "the end is not held up by what hangs, ends what runs, and does nothing of what waits" {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys, store.Sqlite, store.Disk } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.Tasks.Live, machine.Libproc, machine.OneList, Bsd, terminal.Sys, store.Sqlite, store.Disk } {
         let dir = short_dir()?
         defer { dir.close_quiet() }
         let around = slow_git(dir.path())?
@@ -88,7 +88,7 @@ priv fn Files.hears(f: Files) -> Option<Fetched> needs { std.sys.Clock } {
 }
 
 test "what hangs holds up nothing of another kind" {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys, store.Sqlite, store.Disk } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.Tasks.Live, machine.Libproc, machine.OneList, Bsd, terminal.Sys, store.Sqlite, store.Disk } {
         let dir = short_dir()?
         defer { dir.close_quiet() }
         let at = dir.path().clone()
@@ -117,7 +117,7 @@ test "what hangs holds up nothing of another kind" {
 }
 
 test "before another program takes its place nothing of what waits begins, and after that failed it does" {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys, store.Sqlite, store.Disk } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.Tasks.Live, machine.Libproc, machine.OneList, Bsd, terminal.Sys, store.Sqlite, store.Disk } {
         let dir = short_dir()?
         defer { dir.close_quiet() }
         let around = slow_git(dir.path())?

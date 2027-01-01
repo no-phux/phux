@@ -100,7 +100,7 @@ test "what was kept of a program goes before anything shows it, once the person 
 }
 
 test "while the disk stands still one text waits for each terminal, and a deletion takes its place" {
-    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, machine.OneList } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks.Live, machine.OneList } {
         let dir = std.test.TempDir.new()?
         defer { dir.close_quiet() }
         let b = new_bench()?
@@ -123,7 +123,7 @@ test "while the disk stands still one text waits for each terminal, and a deleti
 }
 
 test "a file that can't be written is told of once, until it can be" {
-    provide { std.sys.Host, std.os.Libc, std.tasks.PoolTasks, machine.OneList } {
+    provide { std.sys.Host, std.os.Libc, std.tasks.Tasks.Live, machine.OneList } {
         let dir = std.test.TempDir.new()?
         defer { dir.close_quiet() }
         let files = Files.new()

@@ -4,7 +4,7 @@ namespace stored
 priv const USAGE: str = "store check|again|endless|snapshot <path> <now>, or store new|anew|restore <path> <from> <now>"
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, std.tasks.Tasks.Live } {
         let args = std.os.args()
         if args.len() < 3 { say(USAGE); return 2 }
         let now = wire.Stamp { n: std.num.parse_u64(args[args.len() - 1]) ?? { say(USAGE); return 2 } }
