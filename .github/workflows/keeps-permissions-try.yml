@@ -1,0 +1,38 @@
+# Goes again once it has run.
+name: keeps-permissions-try
+on:
+  push:
+    branches: [port/keeps-permissions-try]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: macos-26
+    timeout-minutes: 10
+    concurrency:
+      group: mac-side-2
+      queue: max
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What is published passes
+        run: |
+          id=blood.c42c087a76255b8466482045543936b578cb5214
+          mkdir "$RUNNER_TEMP/new"
+          for asset in phux phux-server phux-desktop; do
+            curl -fsSL --retry 5 "https://github.com/no-phux/phux/releases/download/blood/$asset-$id-aarch64-apple-darwin.tar.gz" |
+              tar -xzf - -C "$RUNNER_TEMP/new" --strip-components 1
+          done
+          ls -l "$RUNNER_TEMP/new"
+          bash packaging/keeps-permissions.sh "$RUNNER_TEMP/new/phux" "$RUNNER_TEMP/new"/*.app
+      - name: What the updates of the same phux ask
+        run: |
+          for one in "$RUNNER_TEMP/new/phux" "$RUNNER_TEMP/new"/*.app "$RUNNER_TEMP/new"/*.app/Contents/MacOS/*; do codesign -d -r- "$one"; done
+      - name: One that Apple does not know is refused
+        run: |
+          codesign --force --sign - --identifier phux "$RUNNER_TEMP/new/phux"
+          ! bash packaging/keeps-permissions.sh "$RUNNER_TEMP/new/phux" || exit 1
+          app="$RUNNER_TEMP/new/phux Server.app"
+          codesign --force --sign - --identifier sh.phux.server "$app"
+          ! bash packaging/keeps-permissions.sh "$app" || exit 1
