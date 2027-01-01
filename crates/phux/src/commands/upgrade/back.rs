@@ -76,8 +76,12 @@ fn told(why: Option<String>) -> String {
 }
 
 /// Whether `program` is where an update keeps the one that it replaced: beside
-/// the new one, or on a Mac as a version that is not the current one.
+/// the new one, or on a Mac as a version that is not the current one. On Linux
+/// it may be one that only the server itself still has.
 fn is_put_aside(program: &Path, bundle: Option<&Path>) -> bool {
+    if cfg!(target_os = "linux") && program.to_string_lossy().ends_with(" (deleted)") {
+        return true;
+    }
     let folder = program.parent().and_then(Path::file_name);
     if folder.is_some_and(|name| name == BACKUP_DIR) {
         return true;
@@ -108,6 +112,8 @@ mod tests {
         let is = |program: &str| is_put_aside(&root.join(program), Some(&root));
         assert!(is("bin/.phux-update-backup/phux"));
         assert!(!is("bin/phux"));
+        // The next update took it away, and it still runs there.
+        assert_eq!(is("bin/phux (deleted)"), cfg!(target_os = "linux"));
         assert!(is("Versions/v1/phux Server.app/Contents/MacOS/phux"));
         assert!(!is("Versions/v2/phux Server.app/Contents/MacOS/phux"));
         // The installer and every update start it by that name.
