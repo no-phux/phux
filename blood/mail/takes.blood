@@ -1,0 +1,78 @@
+/// Taking letters for an agent that is to be told of them. A letter is taken once. A take under a receipt lasts for a
+/// minute, unless it is settled: then the letter was told, or is there again for the next one.
+namespace mail
+
+pub const MOST_WAIT_MS: u64 = 60 * 60 * 1000
+priv const MOST_TAKEN: u32 = 16
+/// Beyond the first letter, so that the answer fits in a line even if JSON writes each byte as six.
+priv const MOST_TAKEN_BYTES: u64 = 128 * 1024
+
+pub fn Work.take(w: Work, wait: Wait, receipt: Option<str>) -> Vec<Letter> needs { store.Io } fails { Fault } {
+    if wait.timeout_ms > MOST_WAIT_MS { fail misread("timeout", "must be at most 3600 seconds") }
+    let reader: store.Value = .Text(Address.parse(wait.reader)?.key)
+    let receipt: Option<store.Value> = if receipt is .Some(r) { .Some(in_store(r)?) } else { .None }
+    let most = if wait.limit == 0 { MOST_TAKEN } else { std.num.min(wait.limit, MOST_TAKEN) }
+    w.script(BEGIN)?
+    let done = try {
+        let rows = w.rows("SELECT $COLUMNS FROM mail_delivery d JOIN mail m ON m.id = d.mail_id
+             LEFT JOIN mail_injected i ON i.mail_id = d.mail_id AND i.recipient_key = d.recipient_key
+             LEFT JOIN mail_lease l ON l.mail_id = d.mail_id AND l.recipient_key = d.recipient_key
+             WHERE d.recipient_key = ?1 AND d.read_at IS NULL AND i.mail_id IS NULL AND (l.expires_at IS NULL OR l.expires_at <= unixepoch())
+             ORDER BY m.rowid LIMIT ?2", [reader.clone(), .Integer(most.to_i64())])?
+        let found = what_fits(w.letters(rows)?)
+        for one in found { w.takes(in_store(one.id)?, reader, receipt)? }
+        found
+    }
+    w.ends(done.is_ok())?
+    done?
+}
+
+/// The first one always does, or a large one would be in the way of all others.
+priv fn what_fits(all: Vec<Letter>) -> Vec<Letter> {
+    let (out, spent): (Vec<Letter>, u64) = ([], 0)
+    for one in all {
+        spent += one.body.len()
+        if !out.is_empty() && spent > MOST_TAKEN_BYTES { break }
+        out.push(one.clone())
+    }
+    out
+}
+
+priv fn Work.takes(w: Work, letter: store.Value, reader: store.Value, receipt: Option<store.Value>) needs { store.Io } fails { Fault } {
+    if receipt is .Some(r) {
+        let _ = w.run("INSERT INTO mail_lease (mail_id, recipient_key, receipt, expires_at) VALUES (?1, ?2, ?3, unixepoch() + 60)
+             ON CONFLICT (mail_id, recipient_key) DO UPDATE SET receipt = excluded.receipt, expires_at = excluded.expires_at", [letter.clone(), reader.clone(), r.clone()])?
+        return
+    }
+    let _ = w.run("DELETE FROM mail_lease WHERE mail_id = ?1 AND recipient_key = ?2", [letter.clone(), reader.clone()])?
+    let _ = w.run("INSERT INTO mail_injected (mail_id, recipient_key, injected_at) VALUES (?1, ?2, ?3)", [letter.clone(), reader.clone(), .Text(now_text())])?
+}
+
+/// What was taken under this receipt was told, or it was not. A receipt whose letters somebody else has by now does nothing.
+pub fn Work.settle(w: Work, reader: str, receipt: str, delivered: bool) -> u64 needs { store.Io } fails { Fault } {
+    let batch: Vec<store.Value> = [.Text(Address.parse(reader)?.key), in_store(receipt)?]
+    w.script(BEGIN)?
+    let done = try {
+        if delivered {
+            let _ = w.run("INSERT INTO mail_injected (mail_id, recipient_key, injected_at) SELECT mail_id, recipient_key, ?3 FROM mail_lease WHERE recipient_key = ?1 AND receipt = ?2",
+                [batch[0].clone(), batch[1].clone(), .Text(now_text())])?
+        }
+        w.run("DELETE FROM mail_lease WHERE recipient_key = ?1 AND receipt = ?2", batch)?
+    }
+    w.ends(done.is_ok())?
+    done?
+}
+
+/// Letters that were taken and never told are there again. How many that were.
+pub fn Work.release(w: Work, reader: str, ids: [str]) -> u64 needs { store.Io } fails { Fault } {
+    let reader: store.Value = .Text(Address.parse(reader)?.key)
+    let letters = [letter_in_store(id)? for id in ids]
+    w.script(BEGIN)?
+    let done = try {
+        let n: u64 = 0
+        for one in letters { n += w.run("DELETE FROM mail_injected WHERE mail_id = ?1 AND recipient_key = ?2", [one.clone(), reader.clone()])? }
+        n
+    }
+    w.ends(done.is_ok())?
+    done?
+}

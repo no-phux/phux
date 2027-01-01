@@ -1,0 +1,36 @@
+namespace mail
+
+test "a pane is the address and its label is display" {
+    let pi = Address.parse("pi@749")?
+    assert pi.display == "pi@749" && pi.key == "@749"
+    assert Address.parse("@0749")?.key == "@749" && Address.parse("phall")?.key == "phall"
+    let boxed = Address.parse("min-api/pi@03")?
+    assert boxed.key == "min-api/@3" && boxed.host() == Option.Some("min-api")
+    assert Address.parse("hub/pi@749")?.key == "@749" && Address.parse("hub/pi@749")?.host() is .None
+    for bad in ["", "@", "pi@x", "a b", "pi@749@1", "x\u{0}", "/@3", "a/b/@3", "a b/@3", "min-api/", "min-api/@x"] { assert (try Address.parse(bad)) is .Err(_) }
+}
+
+test "a line is what the Rust program writes and reads" {
+    let send = Request.SendMail { thread: "t", from: "a", to: ["@7"], body: "hi", operation_id: "00000000000000000000000000000001" }
+    assert send.line("2.0.0/keeper-9") == "{\"build\":\"2.0.0/keeper-9\",\"request\":{\"op\":\"send_mail\",\"thread\":\"t\",\"from\":\"a\",\"to\":[\"@7\"],\"body\":\"hi\",\"operation_id\":\"00000000000000000000000000000001\"}}\n"
+    assert heard(std.bytes.of_str(send.line("b")), "b") is .Asks(r) && r == send
+    assert heard(std.bytes.of_str("{\"build\":\"x\",\"request\":{\"op\":\"from_later\"}}\n"), "b") is .Other
+    assert heard(std.bytes.of_str("{\"build\":\"b\",\"request\":{\"op\":\"from_later\"}}\n"), "b") is .Unread(_)
+    assert heard(std.bytes.of_str("{\"build\":\"b\",\"request\":{\"op\":\"claims\",\"path\":null,\"holder\":null,\"holder\":\"@7\"}}\n"), "b") is .Unread(_)
+    let wait = "{\"build\":\"b\",\"request\":{\"op\":\"wait_leased_mail\",\"wait\":{\"reader\":\"@7\",\"timeout_ms\":5,\"limit\":0},\"receipt\":\"r\"}}\n"
+    assert heard(std.bytes.of_str(wait), "b") is .Asks(r) && r.line("b") == wait
+    assert Reply.Fault(.Busy).line() == "{\"result\":\"fault\",\"value\":{\"kind\":\"busy\"}}\n"
+    let stale = Reply.Fault(.Stale { keeper: "b" })
+    assert Reply.of(std.bytes.of_str(stale.line()))? == stale
+    let bad = Reply.Fault(.BadRequest { message: "m", keeper: .None })
+    assert bad.line() == "{\"result\":\"fault\",\"value\":{\"kind\":\"bad_request\",\"message\":\"m\"}}\n" && Reply.of(std.bytes.of_str(bad.line()))? == bad
+    let mail = "{\"result\":\"mail\",\"value\":[{\"id\":\"i\",\"thread\":\"t\",\"from\":\"a\",\"to\":[\"@7\"],\"body\":\"b\",\"created_at\":\"c\",\"read_at\":null,\"acked_at\":null}]}\n"
+    assert Reply.of(std.bytes.of_str(mail))?.line() == mail
+    let granted = "{\"result\":\"claim_outcome\",\"value\":{\"outcome\":\"granted\",\"claims\":[]}}\n"
+    assert Reply.of(std.bytes.of_str(granted))?.line() == granted
+}
+
+test "an id is 32 digits and not zero" {
+    assert operation("ABCDEF0123456789abcdef0123456789")? == "abcdef0123456789abcdef0123456789"
+    for bad in ["", "abcd", "00000000000000000000000000000000", "zbcdef0123456789abcdef0123456789"] { assert (try operation(bad)) is .Err(_) }
+}
