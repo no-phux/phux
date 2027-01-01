@@ -64,7 +64,7 @@ is() {
     what=$1
     word=$2
     for _ in $(seq 100); do [ -s "$3" ] && break; sleep 0.1; done
-    if grep -q "$word" "$3"; then echo "ok: $what"; else echo "NOT: $what"; failed=1; fi
+    if grep -Eq "$word" "$3"; then echo "ok: $what"; else echo "NOT: $what"; failed=1; fi
     sed 's/^/    /' "$3"
 }
 block="$(cat "$here/block")"
@@ -139,7 +139,8 @@ sleep 1
 "$phux" send-keys two exit Enter >/dev/null
 for _ in $(seq 100); do [ -s "$here/outlived" ] && break; sleep 0.1; done
 if [ "$(tr -d ' ' <"$here/outlived.up")" = 1 ]; then
-    is "${how}a program that outlived its pane is not" "and not a program that was started in a block" "$here/outlived"
+    # With no variables nobody can say that it was in a block. It is no person then either.
+    is "${how}a program that outlived its pane is not" "not a program that was started in a block|can't tell which program asks" "$here/outlived"
 else
     echo "not asked: a program that outlived its pane, as it is below $(cat "$here/outlived.up") here"
 fi
