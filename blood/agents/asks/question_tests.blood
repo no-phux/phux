@@ -205,3 +205,26 @@ test "a question is over when whoever waited for it is gone" {
         assert q.lapse(late + LAPSE_NS) is .None
     }
 }
+
+test "the next run knows what was asked before, and not in which words" {
+    let q = Question.new(NOW)
+    for id in ["first", "second"] { let _ = q.ask(id, asked([]), .Command, NOW)? }
+    let names = q.names(NOW)
+    assert [(one.id.clone(), one.is_open ?? false) for one in names] == [("first", false), ("second", true)]
+    let line = lost_line(names) ?? ""
+    assert line.contains("\"second\"") && !line.contains("first") && lost_line(names[..1].to_vec()) is .None
+    let next = Question.after(names, NOW)
+    assert next.is_lost("second", .None) && !next.is_lost("third", .None) && next.became("second", .None, NOW) is .None
+    // It is told once.
+    assert lost_line(next.names(NOW)) is .None
+    let _ = next.ask("second", asked([]), .Command, NOW)?
+    assert next.became("second", .None, NOW) == Option.Some(.Open)
+    let on = question_from(std.json.Value.parse(next.written())?, Now { at: NOW, ns: 0 })
+    assert on.is_lost("first", .None) && on.names(NOW) == next.names(NOW)
+    for n in 0..2 * MOST_OVER { let _ = next.ask("$n", asked([]), .Command, NOW)? }
+    assert next.names(NOW).len() == MOST_OVER
+    // What a program asks with its title it asks again itself.
+    let program = Question.new(NOW)
+    let _ = program.asks(.Some(asked([])), .None, NOW)
+    assert program.names(NOW).is_empty()
+}

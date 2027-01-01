@@ -8,7 +8,7 @@ priv const SECRET: str = "secret"
 /// The signals and clipboards that it got.
 priv const SENT: str = "signals"
 /// What the next run will know is beside them, each part under its name.
-priv const LAST: [str; 4] = ["directory", "conversation", "program", "token"]
+priv const LAST: [str; 5] = ["directory", "conversation", "program", "token", "asked"]
 
 /// Nobody types in them any more.
 pub fn Shells.leaves(mut s: Shells, now: u64) {

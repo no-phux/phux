@@ -20,7 +20,7 @@ priv fn over_text(o: Over) -> str {
 
 pub fn Question.written(q: Question) -> str {
     let open = if q.open is .Some(ask) { wire.as_json(ask) } else { "null" }
-    "{\"open\":$open,\"by\":${by_text(q.by)},\"asked\":${q.asked},\"over\":[${std.text.join([over_text(one) for one in q.over], ",")}],\"is_waited\":${q.heard is .Some(_)}}"
+    "{\"open\":$open,\"by\":${by_text(q.by)},\"asked\":${q.asked},\"over\":[${std.text.join([over_text(one) for one in q.over], ",")}],\"is_waited\":${q.heard is .Some(_)},\"lost\":${std.json.encode(q.lost)}}"
 }
 
 @derive(Copy, std.Json)
@@ -58,6 +58,7 @@ pub fn question_from(said: std.json.Value, now: Now) -> Question {
     }
     // Whoever waits has the whole time again to say so.
     if said.get_view("is_waited").cloned() is .Some(one) { if one.encode() == "true" && q.open is .Some(_) { q.heard = .Some(now.ns) } }
+    if said.get_view("lost").cloned() is .Some(names) { q.lost = std.json.decode<Vec<Name>>(names.encode()) ?? [] }
     q.end_if_over(now.at)
     q
 }
