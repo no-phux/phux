@@ -2,7 +2,6 @@
 //! before would be gone.
 
 use std::os::unix::fs::PermissionsExt as _;
-use std::path::Path;
 
 use crate::cli::{phux, shows, with};
 use crate::guests::Tested;
@@ -14,14 +13,16 @@ fn nobody_hands_over_on_a_full_disk() -> Tested {
     let home = tempfile::tempdir()?;
     let (installed, tried) = (home.path().join("phux"), home.path().join("tried"));
     std::fs::copy(built("phux"), &installed)?;
+    // Not the one that was built: what lies in `target` is another kind of build.
+    let program = home.path().join("next");
+    std::fs::copy(&installed, &program)?;
     let server = Server::run_by(home, &installed);
     let at = with(&server, "work", &["cat"]);
     let full = server.dir().join("v2.full");
     std::fs::write(&full, "")?;
-    let program = built("phux");
     let words = format!(
         "#!/bin/sh\nexec '{}' \"$@\" 2>>'{}'\n",
-        Path::new(&program).display(),
+        program.display(),
         tried.display()
     );
     let new = installed.with_extension("new");
