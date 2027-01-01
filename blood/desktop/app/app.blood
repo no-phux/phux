@@ -346,8 +346,7 @@ pub fn App.run(mut a: App, w: u64, act: bphux.input.Named, on: Option<desk.base.
     let n = if where is .Some(p) { a.line(p.line) } else { a.showing(w) }
     if command is .Some(c) {
         let why = desk.base.why_not_on(a.windows[w].facts, where, c.needs)
-        // Its key is pressed in the terminal of an agent, where nothing else says why it stays.
-        if !why.is_empty() { if c.needs is .Agent { a.say_no_talk(where.clone(), why) }; return }
+        if !why.is_empty() { a.say_why_not(c.needs, where, why); return }
     }
     a.run_on(w, n, act, command, where, mut out)
 }

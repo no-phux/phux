@@ -65,6 +65,9 @@ pub fn Replica.note(mut r: Replica, text: str) {
     r.says_rows = 0
 }
 
+/// Whether words of ours are all that it shows.
+pub fn Replica.is_note(r: Replica) -> bool { !r.says.is_empty() && r.says_rows == 0 }
+
 /// Lays the words of ours that it shows out again when its pane has another size. The server has no picture to
 /// send again, or one that stays as wide as it was.
 pub fn Replica.fit_note(mut r: Replica, cols: u64, rows: u64) {
