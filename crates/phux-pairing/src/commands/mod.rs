@@ -13,12 +13,15 @@ pub mod locked;
 pub mod meeting;
 pub mod native;
 pub mod pair;
+pub mod policy;
 pub mod quote;
+pub mod relay;
 pub mod remote;
 pub mod remote_target;
 pub mod runtime;
 pub mod satellite;
 pub mod toml_registry;
+pub mod web;
 pub mod workload;
 
 pub use cli::*;
