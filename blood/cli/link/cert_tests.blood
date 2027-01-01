@@ -1,0 +1,30 @@
+namespace phux.cert
+
+priv const DAYS: i64 = 86_400
+
+test "a certificate is read until when it is good, and nothing else is" {
+    // 2020-01-01 and 2020-03-01.
+    assert span(PEM) == .Some(Span { from: 1_577_836_800, to: 1_583_020_800 }) && date(1_583_020_800) == "2020-03-01"
+    for text in ["", "-----BEGIN CERTIFICATE-----\nMIIB", "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"] { assert span(text) is .None }
+}
+
+test "a certificate that was cut or changed breaks nothing" {
+    let .Some(der) = first(PEM) else { assert false; return }
+    for n in 0..der.len() { assert validity(der[..n]) is .None }
+    for i in 0..der.len() {
+        for to in [0u8, 0x7f, 0x80, 0x84, 0xff] { let bad = der.clone(); bad[i] = to; let _ = validity(bad) }
+    }
+}
+
+test "it is said two weeks before the end, and what ends within days by itself is left alone" {
+    let rounded = Span { from: 0, to: 100 * DAYS }
+    assert rounded.due(84 * DAYS) is .None
+    for (now, why) in [(86 * DAYS, "expires on 1970-04-10 (in 13 day(s))"), (99 * DAYS - 1, "expires on 1970-04-10 (in less than a day)"), (99 * DAYS, "expires on 1970-04-10 (today)"), (100 * DAYS, "expired on 1970-04-10")] {
+        assert rounded.due(now) == .Some(why.clone())
+    }
+    let short = Span { from: 99 * DAYS, to: 100 * DAYS + 1 }
+    assert short.due(100 * DAYS) is .None && short.due(100 * DAYS + 1) == .Some("expired on 1970-04-11")
+    assert Span { from: 0, to: 100 * DAYS + 1 }.due(100 * DAYS) is .Some(_)
+}
+
+priv const PEM: str = "-----BEGIN CERTIFICATE-----\nMIIBcjCCARegAwIBAgIUVSyvE0EF16u+vWlR59MlaBUvnhMwCgYIKoZIzj0EAwIw\nDjEMMAoGA1UEAwwDb2xkMB4XDTIwMDEwMTAwMDAwMFoXDTIwMDMwMTAwMDAwMFow\nDjEMMAoGA1UEAwwDb2xkMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiSuvcpsN\nHWC9Kr4zh4YZOAYN6g/wdz6oUWMN/dh6e9IeVFGPB0A8UsMRo4jU0SeMRV9LP4a/\nAPETdIOh66JYlqNTMFEwHQYDVR0OBBYEFBVKQqO4Z1D2CQhkfoN6oEANc3MpMB8G\nA1UdIwQYMBaAFBVKQqO4Z1D2CQhkfoN6oEANc3MpMA8GA1UdEwEB/wQFMAMBAf8w\nCgYIKoZIzj0EAwIDSQAwRgIhAPf8Uk1Hr1Vi7vk/noGZTuYAbJp8snPB9kNVR9Dh\n1pQ2AiEA+J85p6mcKID21M0eU7kmSVLcbdAdrGyunSBqox1eVK8=\n-----END CERTIFICATE-----\n"

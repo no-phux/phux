@@ -14,7 +14,7 @@ priv fn write_down(c: Add, name: str, endpoint: str, by: Option<str>, mut out: p
 
 priv fn over_ssh(c: Add, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let there = phux.there.read(c.target, "host add") catch { no => fail phux.refused("registry", no.message, "name the machine as you would after `ssh`: `phux host add me@mini`", 2) }
-    if !c.ssh_only || c.role is .Satellite { fail phux.not_here("adding a computer over ssh") }
+    if !c.ssh_only { fail phux.not_here("adding a computer over ssh") }
     over_ssh_only(c, there, mut out)?
 }
 
@@ -22,11 +22,17 @@ priv fn over_ssh(c: Add, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux
 priv fn over_ssh_only(c: Add, there: phux.there.Place, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let to = if there.user.is_empty() { there.host.clone() } else { "${there.user}@${there.host}" }
     let endpoint = "ssh://${to}"
-    let name = c.name ?? name_at(.Remote, there.host, there.port)
+    let name = c.name ?? name_at(c.role, there.host, there.port)
+    let how = "rides your ssh trust; nothing on the host was touched"
+    if c.role is .Satellite {
+        put(.Satellite, name, Add { disabled: false, token_file: .None, cert_fingerprint: .None, ..c.clone() }.as_linked(name, endpoint)?)?
+        let hub = phux.service.be_hub(mut out)
+        return registered(found(name.trim(), .Some(.Satellite), "show")?, how, mut out, .Some(hub))
+    }
     let _ = is_paired_way(endpoint)?
     if !is_remote_name(name.trim()) { fail misfit(BAD_REMOTE_NAME, 1) }
     put(.Remote, name, remote_fields(endpoint, c.session, .Some(to), .Some(c.remote_phux.clone())))?
-    registered(found(name.trim(), .Some(.Remote), "show")?, "rides your ssh trust; nothing on the host was touched", mut out)
+    registered(found(name.trim(), .Some(.Remote), "show")?, how, mut out)
 }
 
 priv fn put(role: Role, name: str, fields: Vec<(str, Option<toml.Value>)>) needs { phux.Io } fails { phux.Refusal } {
@@ -104,20 +110,34 @@ priv struct Enrollment {
     previous_revoked: Option<bool> = .None, warnings: Vec<str> = [],
 }
 
-priv fn registered(r: Row, how: str, mut out: phux.Out) -> u8 needs { phux.Io } {
+priv fn registered(r: Row, how: str, mut out: phux.Out, hub: Option<phux.service.Hub> = .None) -> u8 needs { phux.Io } {
     let told: Option<Told> = if r.role is .Satellite { .Some(tell_server()) } else { .None }
     if out.json {
-        out.answer(with_told([("host", phux.values.of(std.json.encode(r))), ("enrollment", phux.values.of(std.json.encode(Enrollment { status: "skipped" })))], told, false))
+        let all: Vec<(str, std.json.Value)> = [("host", phux.values.of(std.json.encode(r))), ("enrollment", phux.values.of(std.json.encode(Enrollment { status: "skipped" })))]
+        if hub is .Some(h) { all.push(("hub_service", phux.values.word(h.word()))) }
+        out.answer(with_told(all, told, false))
         return 0
     }
     out.line("Registered ${if r.role is .Satellite { "satellite " } else { "" }}${r.name} -> ${r.endpoint}  (${how})")
     if told is .Some(t) {
         out.line("  ${t.words()}")
-        out.line("  Hub route ready once this host runs `phux service install --hub`.")
+        tell_hub(hub, mut out)
         return 0
     }
     out.write(next_steps(r, program_there(r.name), missing_there(r, mut out)))
     0
+}
+
+priv fn tell_hub(hub: Option<phux.service.Hub>, mut out: phux.Out) needs { phux.Io } {
+    match hub {
+        .Some(.Already) => out.line("  local hub service already runs with --hub"),
+        .Some(.Patched) => out.line("  local hub service: --hub added; existing listeners kept\n  a server already running without --hub dials it after its next restart"),
+        .Some(.Installed) => out.line("  local hub service installed with --hub"),
+        _ => {
+            if hub is .Some(.Skipped(why)) { out.say(.Warn, "host add: could not enable local --hub: ${why}") }
+            out.line("  Hub route ready once this host runs `phux service install --hub`.")
+        },
+    }
 }
 
 /// What lacks there for agents, and how it is mended from here. `.None` where nobody may ask.
