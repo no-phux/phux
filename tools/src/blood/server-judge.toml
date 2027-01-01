@@ -72,6 +72,7 @@ judges = [
   "server::lease::a_lease_is_not_pinned",
   "server::lease::a_person_takes_it_back",
   "server::lease::it_ends_in_time_unless_it_is_taken_again",
+  "server::lease::it_ends_when_the_block_goes_where_the_holder_may_not",
   "server::lease::only_the_holder_types_until_it_gives_that_up",
   "server::lease::with_a_time_it_outlives_the_connection",
   "server::lease::without_a_time_it_ends_with_the_connection",
