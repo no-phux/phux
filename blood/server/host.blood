@@ -99,6 +99,8 @@ pub struct Host {
     pub approvals: Approvals = Approvals {},
     /// Whether what ran begins again after a restart (`[restore] on-start`).
     pub starts_again: bool = true,
+    /// Which agents this computer has.
+    pub installed: Installed = Installed {},
     /// What blocks were told of the agents in them.
     pub agents_told: std.BTreeMap<wire.BlockKey, ToldAgent> = std.BTreeMap.new(),
     pub timers: Vec<Timer> = [],

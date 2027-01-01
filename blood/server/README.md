@@ -23,7 +23,7 @@ the loop.
 | `answering`, `rights`, `approvals`, `would` | who may answer, and what the owner has to say yes to |
 | `door`, `spoken`, `written`, `declares`, `programs`, `programs_say`, `announced` | programs that make blocks ([docs/creators.md](../../docs/creators.md)) |
 | `starts` | which program makes what, phux's own and those of plugins, and who waits for one |
-| `beside/` | the programs that run beside the server: `runs` has them all, `keeper` decides for plugins (`plan`), `lasting` and `hooks` say when one runs, `orphans` ends those of a server that was killed, `report` says how they are |
+| `beside/` | the programs that run beside the server: `runs` has them all, `keeper` decides for plugins (`plan`), `lasting` and `hooks` say when one runs, `orphans` ends those of a server that was killed, `found` asks the shell which agents there are, `report` says how they are |
 | `upgrades`, `handover`, `terminals_go` | the next server process, and the file that it gets |
 
 The rules of a change are in [`blood/state`](../state), what a client sees of it in [`blood/edge`](../edge), and every

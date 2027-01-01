@@ -29,6 +29,7 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         spec_of("host.approvals", .Read, nothing()),
         spec_of("host.approve", .Write, nothing()),
         spec_of("host.file", .Read, needs(.Input)),
+        spec_of("host.agents", .Read, needs(.Input)),
     ]
 }
 
@@ -54,6 +55,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         },
         "host.approvals" => h.list_approvals(i, ask)?,
         "host.approve" => h.decides(i, ask)?,
+        "host.agents" => h.says_installed(i, ask)?,
         "host.file" => {
             let asked = std.json.decode_bytes<FileAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
             let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)

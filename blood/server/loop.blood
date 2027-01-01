@@ -97,6 +97,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     host.starts.tells.push(.Follow(host.rules.now.clone()))
     let socket = settings.socket.clone()
     let book = book_from(settings.env, mut host.notes)
+    host.installed.names = book.programs()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside: Outside.new(edge), upgrade: .None, lock, socket }
     // What it puts off is counted from now.
@@ -142,6 +143,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
         if std.mem.take(mut host.rereads) { host.starts.tells.push(.Asked); files.give(.Reread(host.rules.clone())) }
         for one in move std.mem.take(mut host.ears.heard) { beside.tell(.Heard(move one)) }
+        if std.mem.take(mut host.installed.is_due) { beside.tell(.LookFor(host.shell.clone(), host.installed.names.clone())) }
         for one in move std.mem.take(mut host.starts.tells) { beside.tell(move one) }
         l.edges(mut host, now)
         l.outside.carries(host, mut l.conns, now)
@@ -182,6 +184,7 @@ priv fn Loop.hears_beside(mut l: Loop, mut host: Host, one: Say) {
         .Offers(all, is_heard) => { host.ears = (move host.ears).wanted(is_heard, host.m, host.live); host.took_offers(all) },
         .Ended(name, why) => host.program_ended(name, why),
         .Rests(all) => { l.rests = true; host.goes_along = all.clone() },
+        .Found(names) => host.found_installed(names),
         .Note(text) => host.notes.push(text.clone()),
     }
 }
