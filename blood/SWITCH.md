@@ -55,6 +55,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
   back without that.
 - The way back in `stable-update.sh`, and the comparison of typing with the build that is out.
 - Before the tests of Rust go: the real program stopped at any write, and nothing lost.
+- `port.yml` runs `blood-packed` on the archive of phux in Blood, and with it the check of a device whose access was taken away,
+  which no CI runs on Blood yet.
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
 - Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
