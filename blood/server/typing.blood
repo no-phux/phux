@@ -28,6 +28,29 @@ pub struct Sent { priv all: Vec<One> = [], priv typed: Vec<Typed> = [], priv num
 
 pub fn Sent.new() -> Sent { Sent {} }
 
+/// What is known of those that are over, for the next server.
+pub fn Sent.texts(s: Sent) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in s.all {
+        if one.said is .Some(said) { out.push("{\"operation\":${text_of(one.operation)},\"by\":${text_of(one.by)},\"block\":${text_of(one.block)},\"verdict\":\"${snake("${said.verdict}")}\"}") }
+    }
+    out
+}
+
+priv fn part_in(v: std.json.Value, name: str) -> str { if v.get_view(name) is .Some(part) { part.encode() } else { "null" } }
+
+pub fn Sent.know(mut s: Sent, one: std.json.Value) {
+    let was = word(one, "verdict") ?? { return }
+    let verdict = [wire.InputVerdict.Taken, .NotTaken, .Refused, .NoReader, .Held, .Unknown].find({ v => snake("$v") == was }) ?? { return }
+    s.all.push(One {
+        operation: wire.part_from<wire.OperationId>(part_in(one, "operation")) ?? { return }, by: wire.part_from<wire.PrincipalId>(part_in(one, "by")) ?? { return },
+        block: wire.part_from<wire.BlockKey>(part_in(one, "block")) ?? { return }, waiting: [], said: .Some(Said { verdict: verdict }),
+    })
+}
+
+/// Whether everybody heard what became of what they sent.
+pub fn Sent.is_told(s: Sent) -> bool { s.all.all { one => one.waiting.is_empty() } }
+
 /// Whether the one with the most in here lets go of their oldest.
 priv fn Sent.makes_room(mut s: Sent) -> bool {
     if s.all.len() < KEPT { return true }

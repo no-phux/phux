@@ -82,6 +82,8 @@ test "a terminal that nobody takes goes on" {
         b.sees("up\r\n")?
         assert((try b.ts.carry(n, 0)).is_err())
         b.ts.leave(std.sys.Clock.now())
+        // It can go at once, so nothing waits until it has to.
+        assert(b.ts.until(5) == .Some(5))
         b.type(n, "one\r", 1)
         assert(b.verdict(n, 1)? == .NotTaken)
         let _ = b.hears(n) { w => w is .CanGo }?
@@ -93,6 +95,27 @@ test "a terminal that nobody takes goes on" {
 }
 
 priv fn carried(head: str, rest: str) -> Carried { Carried { format: "terminal.carried/1", bytes: std.bytes.Bytes.from_vec(std.bytes.of_str("$head\n$rest")) } }
+
+test "what is written after the copy is left for the next process" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty -echo; while read a; do echo got $$a; done")?
+        b.ts.leave(std.sys.Clock.now())
+        let _ = b.hears(n) { w => w is .CanGo }?
+        let _ = b.ts.carry(n, std.sys.Clock.now())?
+        let _ = b.ts.take_news()
+        b.ts.all[0].t.child.write(b"one\r")
+        // The poll did not forget the terminal yet.
+        let ready: Vec<std.sys.PollEvent> = []
+        let _ = std.sys.Poll.wait(mut b.poll, mut ready, .Some(S))?
+        assert(!ready.is_empty())
+        for e in ready { b.ts.ready(e, std.sys.Clock.now()) }
+        assert(b.ts.take_news().is_empty())
+        b.ts.stay()
+        b.sees("got one\r\n")?
+    }
+}
 
 test "what the server in Rust hands over is read" {
     provide { std.sys.Host, std.os.Libc, Sys } {

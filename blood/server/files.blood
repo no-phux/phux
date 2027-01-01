@@ -13,12 +13,17 @@ pub enum Chore {
     /// For the call with this number.
     Read(u32, Piece),
     /// One of phux's own programs, by what it does, for the server at this socket.
+    /// Whether this program can be run, and go on with what is in that file, if one is named.
+    Try { program: str, left: str },
     Start { phux: str, does: str, socket: str },
 }
 
+/// What became of one.
+pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>) }
+
 pub struct Files {
     priv asked: std.sync.Channel<Chore>,
-    priv read: std.sync.Channel<(u32, Result<wire.Opaque, edge.No>)>,
+    priv read: std.sync.Channel<Fetched>,
     priv waker: std.sys.Waker,
 }
 
@@ -28,13 +33,14 @@ pub fn Files.new(waker: std.sys.Waker) -> Files needs { std.os.Libc } {
 
 pub fn Files.give(f: Files, move chore: Chore) { let _ = f.asked.send(move chore) }
 
-pub fn Files.take(f: Files) -> Option<(u32, Result<wire.Opaque, edge.No>)> { if f.read.try_recv() is .Ok(one) { .Some(one) } else { .None } }
+pub fn Files.take(f: Files) -> Option<Fetched> { if f.read.try_recv() is .Ok(one) { .Some(one) } else { .None } }
 
 /// The thread. Fork it.
 pub fn Files.keep(f: Files) needs { std.sys.Fs, std.os.Libc, std.sys.Process } {
     loop {
         match f.asked.recv() ?? { return } {
-            .Read(number, piece) => { let _ = f.read.send((number, try piece_of(piece))) },
+            .Read(number, piece) => { let _ = f.read.send(.Piece(number, try piece_of(piece))) },
+            .Try { program, left } => { let _ = f.read.send(.Tried(tried(program, left))) },
             .Start { phux, does, socket } => start_program(phux, does, socket),
         }
         f.waker.wake()
@@ -96,17 +102,26 @@ priv fn start_program(phux: str, does: str, socket: str) needs { std.sys.Process
     let _ = std.sys.Process.run(c) ?? { return }
 }
 
-/// The `phux` in the folder that this program was started from.
-pub fn phux_beside() -> str needs { std.sys.Fs, std.sys.Env } {
-    let all = std.os.args()
-    let own = if all.is_empty() { "" } else { all[0].clone() }
-    for at in [own, std.sys.Fs.resolve("/proc/self/exe") ?? ""] {
-        let cut = at.rfind("/") ?? { continue }
-        let found = "${at[..cut]}/phux"
-        if std.sys.Fs.exists(found) ?? false { return found }
-    }
-    "phux"
+/// It has `--version`, and says there whether it can go on with what it reads.
+priv const TRY: str = "exec \"$$1\" --version </dev/null"
+priv const TRY_WITH: str = "PHUX_PROBE_UPGRADE_BLOB=1 exec \"$$1\" --version <\"$$2\""
+pub const CAN_GO_ON: str = "upgrade-blob-readable"
+priv const TRIES_NS: u64 = 30_000_000_000
+
+priv fn tried(program: str, left: str) -> Result<(), str> needs { std.sys.Process } {
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", if left.is_empty() { TRY.clone() } else { TRY_WITH.clone() }, "sh", program.clone(), left.clone()]
+    c.stdout = .Capture
+    c.stderr = .Capture
+    c.timeout_ns = TRIES_NS
+    let out = std.sys.Process.run_status(c) catch { why => return .Err("$program can't be run: ${why}") }
+    if !(out.status is .Code { code: 0 }) { return .Err("$program can't take over: ${std.text.trim(out.stderr)}") }
+    if !left.is_empty() && !out.stdout.contains(CAN_GO_ON) { return .Err("$program does not say that it can take over") }
+    .Ok(())
 }
+
+/// The `phux` in the folder of this program.
+pub fn phux_beside(program: str) -> str { "${program[..program.rfind("/") ?? 0]}/phux" }
 
 priv fn unreadable(why: str) -> edge.No { edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", why) } }
 

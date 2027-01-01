@@ -51,6 +51,8 @@ pub enum Later {
 pub struct Kept {
     priv jobs: Vec<Job> = [],
     priv numbered: u64 = 0,
+    /// How many of these the store did not answer yet.
+    priv owed: u64 = 0,
     /// The last commit in the store's journal.
     priv journal: u64,
     priv pending: Option<Pending> = .None,
@@ -66,12 +68,16 @@ pub fn Kept.new(journal: u64) -> Kept { Kept { journal, after: std.BTreeMap.new(
 /// Whether a change is on its way to the disk. What a client asks then waits.
 pub fn Host.is_busy(h: Host) -> bool { h.kept.pending is .Some(_) }
 
+/// Whether anything is still to be done with the records or the store.
+pub fn Host.has_work(h: Host) -> bool { h.is_busy() || h.kept.owed > 0 || !h.kept.later.is_empty() }
+
 pub fn Kept.numbered(k: Kept) -> u64 { k.numbered }
 
 pub fn Host.take_jobs(mut h: Host) -> Vec<Job> { std.mem.take(mut h.kept.jobs) }
 
 pub fn Host.give(mut h: Host, move job: store.Job) -> u64 {
     h.kept.numbered += 1
+    h.kept.owed += 1
     h.kept.jobs.push(Job { number: h.kept.numbered, job, at: h.at })
     h.kept.numbered
 }
@@ -147,6 +153,7 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
 
 /// The store did something, or why it did not.
 pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
+    h.kept.owed -= 1
     if h.kept.pending is .Some(one) { if one.number == number {
         let pending = one.clone()
         h.kept.pending = .None

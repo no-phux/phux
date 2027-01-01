@@ -11,7 +11,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`phone/`](./phone) | The mobile event loop and C interface | The iOS app and Android's opt-in native workspace |
 | [`desktop/`](./desktop/README.md) | The shared graphical workspace and desktop host | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
 | [`voice/`](./voice) | `phux-voice`, which turns speech into text with the engine of Hex (`.config/hex.json`) | Beside the desktop app; it speaks lines of JSON |
-| [`server/`](./server/README.md) | phux's server, `phuxd` | The start of it: it lets clients in and has no terminals. `just server-judge` tries it |
+| [`server/`](./server/README.md) | phux's server, `phuxd` | In the works: sessions, terminals, creators and upgrades, on the Unix socket alone. `just server-judge` tries it |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 | [`wire/`](./wire) | Protocol 2: every message and record, typed, to read and to write | For the server in Blood; `client/` still has its own |

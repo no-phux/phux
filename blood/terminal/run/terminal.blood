@@ -98,6 +98,8 @@ priv fn Terminal.tell(t: Terminal, move what: What, mut news: Vec<News>) { news.
 
 /// Reads what the program wrote, a part of it.
 pub fn Terminal.read(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty } {
+    // The poll may still say so of one that was just copied for the next process. What it writes now is for that one.
+    if !t.is_read() { return }
     t.alone = .None
     t.read_upto(READ_A_ROUND, now, mut news)
     t.flush(mut news)
@@ -363,7 +365,7 @@ pub fn Terminal.until(t: Terminal, now: u64) -> Option<u64> {
     // Its end is told a moment before the system says how.
     if t.may_have_ended && t.is_read() { at = sooner(at, now + LOOK_NS) }
     match t.stage {
-        .Leaves { until, told } => if !told { at = sooner(at, until) },
+        .Leaves { until, told } => if !told { at = sooner(at, if t.queue.is_empty() && t.starts is .None { now } else { until }) },
         .Closes { .. } => { at = sooner(at, now + LOOK_NS) },
         .Gone { tells: .Some(tells), .. } => { at = sooner(at, tells) },
         _ => {},
