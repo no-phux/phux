@@ -77,10 +77,10 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/released" && cd "$RUNNER_TEMP/released"
-          gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
+          "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber channels -R "$GITHUB_REPOSITORY" -p blood.json
           named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
           archive="$(named name)"
-          gh release download blood -R "$GITHUB_REPOSITORY" -p "$archive"
+          "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber blood -R "$GITHUB_REPOSITORY" -p "$archive"
           echo "$(named sha256)  $archive" | shasum -a 256 -c -
           tar -xzf "$archive" "${archive%.tar.gz}/phux"
           echo "phux=$PWD/${archive%.tar.gz}/phux" >>"$GITHUB_OUTPUT"
