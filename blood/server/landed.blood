@@ -1,0 +1,89 @@
+/// What follows once a change is on the disk: who hears of it, and what is done about it.
+namespace phuxd
+
+/// The change is on the disk: who asked hears of it, then everybody, and then it is acted on.
+pub fn Host.landed(mut h: Host, p: Pending) {
+    h.m.take_in(p.becomes)
+    h.m.follow_receipts(p.done)
+    if p.by is .Some(by) { if p.ask is .Op(op) { h.logs_change(by, op, p.done) } }
+    if p.then is .Client { client, request_id } { h.say_applied(client, request_id, p.done) }
+    let is_taken = p.then is .TakenOver { .. }
+    if is_taken { for effect in p.done.effects { h.next(.Stops(effect.clone())) } }
+    h.says_it_has_it(p.then)
+    // Nobody else ends it now.
+    if p.ask is .RunLost { block, run } {
+        if h.m.stops.get_cloned((block, run)) is .Some(stop) { h.carry_out(state.effect_of(h.m.host, stop), true) }
+    }
+    if p.done.replayed || p.done.deltas.is_empty() { return }
+    h.kept.landed += 1
+    if p.done.receipt is .Some(row) { h.kept.young.note(row, h.at) }
+    for one in p.homes { h.homes.insert((one.block, one.run), one.clone()) }
+    h.counts_saved(p.done.deltas, p.saved)
+    h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })
+    h.tell_hosts(p.done)
+    h.withdraw_after(p.done)
+    for what in p.done.happened { h.acts_on(what, p.ask) }
+    // That one goes on as it did, so nothing happened to it, but somebody is there for it again.
+    if p.ask is .RunResumed { block, .. } { h.says_who_is_away([block]) }
+    if !is_taken { for effect in p.done.effects { h.carry_out(effect, p.ask is .RunLost { .. }) } }
+    if h.has_programs() { h.tells_stops(); h.tells_released() }
+}
+
+pub fn Host.say_applied(mut h: Host, client: u32, request_id: u32, done: state.Done) {
+    let .Some(i) = h.at(client) else { return }
+    match try edge.applied(done, h.m, h.clients[i].viewer) {
+        .Ok(applied) => h.clients[i].out.say(server.AppliedOk { request_id, applied }),
+        .Err(no) => h.fails(client, request_id, .Some(done.operation), no),
+    }
+}
+
+pub fn Host.tell(mut h: Host, commit: edge.Commit) {
+    let followed = h.live.follow(commit)
+    if h.ears.is_wanted { h.ears.hear_all(commit.events(h.live, followed, edge.Viewer.owner())) }
+    for i in 0..h.clients.len() {
+        if h.clients[i].listens() { h.clients[i].tell(commit.events(h.live, followed, h.clients[i].viewer)) }
+    }
+}
+
+pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
+    match what {
+        .Left(block, _) => {
+            h.sizes.forget(block)
+            let _ = h.begun.remove(block)
+            h.leases.forget(block)
+            h.left_home(block)
+            h.end_views(block, .None, .BlockGone)
+            h.edge.gone.push(block)
+        },
+        .Opened(block) => h.says_who_is_away([block]),
+        .RunChanged { block, run, state, .. } => {
+            match state {
+                .Ended | .Failed => h.end_views(block, .Some(run), .RunEnded),
+                .Lost => h.end_views(block, .Some(run), .CreatorAway),
+                // Who has it again hears that with the answer.
+                .Running => if !(ask is .RunResumed { .. } || ask is .Op(.Open(_))) {
+                    h.tell_watched(block)
+                    h.size_again(block)
+                },
+                _ => {},
+            }
+            h.says_who_is_away([block])
+        },
+        _ => {},
+    }
+}
+
+/// `is_lost`: its creator has just said that it knows nothing of that run.
+pub fn Host.carry_out(mut h: Host, effect: state.Effect, is_lost: bool) {
+    match effect {
+        .Start { block, run, .. } => if block.host == h.m.host { h.give_then(.Payload(block.block), .Starts { block: block.block, run }) },
+        .Stop { block, creator, run, generation, proc, force } => if block.host == h.m.host {
+            // A program hears that its block was closed instead.
+            let hears = h.m.stops.contains((block.block, run)) && h.has_door(creator, generation)
+            let is_told = !is_lost && !hears && h.tell_maker(creator, generation, .Stop(creator.Stop { generation, block: block.block, run, within_ms: if force { .Some(0) } else { .None } }))
+            if !is_told && proc is .Some(p) { h.stops_unheld(block.block, run, p, force) }
+        },
+        // No other host is reached from here yet.
+        .Tell { .. } => {},
+    }
+}
