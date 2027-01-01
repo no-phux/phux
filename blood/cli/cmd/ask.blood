@@ -8,8 +8,9 @@ namespace phux.ask
 ///
 /// On a 2.0 server the answer is never typed into the pane: `--wait` waits for it and prints it on stdout, and
 /// without it the answer is kept for `phux ask --result ID TARGET`. A question that was taken back exits 1, and
-/// `--timeout` running out 124; the question stays open then. With `--for-program` it is told, and answered only in
-/// the pane, where the agent shows its dialog.
+/// `--timeout` running out 124; the question stays open then. A restart of the server drops the question and its
+/// answer, and `--result` says so; an upgrade keeps both. With `--for-program` it is told, and answered only in the
+/// pane, where the agent shows its dialog.
 @derive(phux.Verb)
 @phux.Verb(name: "ask", heading: "Agents", order: 62, tool: "writes", says: "Report that an agent in a pane is asking for human input, emitting the same asked event phux watch observes. Set `wait` to get the person's `answer`.", examples: "phux ask --wait --suggest yes --suggest no . \"Deploy?\"\nphux ask @7 --id deploy --suggest Yes --suggest No \"Deploy?\"\nphux ask @3 --json \"Need approval\"\nphux ask @3 --surface @7 --suggest Done \"Sign in to GitHub on this screen\"")
 pub struct Ask {
