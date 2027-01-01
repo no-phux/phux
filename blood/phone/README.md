@@ -35,7 +35,8 @@ keystrokes: check the pane before repeating a command.
 
 On iOS and native Android, swipe right from the left edge to open Sessions, then swipe left
 on the list to return. A right swipe backs out of a menu one level at a
-time. Swipe across the focused terminal to step through folded panes or
+time. Android's Back takes the same steps, and leaves for the computers
+from Sessions. Swipe across the focused terminal to step through folded panes or
 compact tabs, also when a program handles the mouse: it gets taps and
 vertical scrolling, and no sideways movement.
 

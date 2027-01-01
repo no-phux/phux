@@ -63,6 +63,7 @@ pub fn App.hand_command(mut a: App, w: u64, name: str) -> bool {
         "new-pane" | "split-right" | "split-down" | "go-back" => { a.windows[w].to_front(); return false },
         "new-session" => { a.windows[w].areas.make.near = a.windows[w].areas.list.resume.clone().map({ move x => x.0 }); return false },
         "back" => a.hand_back(w),
+        "back-out" => if a.windows[w].is_top() { a.pair_requested = true } else { a.hand_back(w) },
         "toggle-list" => a.windows[w].hand_sidebar(),
         "dismiss-sessions" => { desk.list.stop_filter(mut a.windows[w].areas.list); a.windows[w].to_front() },
         "refresh" => {
@@ -80,6 +81,11 @@ priv fn App.hand_back(mut a: App, w: u64) {
     if a.windows[w].facts.over.is_empty() { a.windows[w].hand_sidebar(); return }
     let step = a.windows[w].back_step()
     a.told(w, step)
+}
+
+/// Nothing lies over the sessions, so a step back leads to the computers.
+priv fn Window.is_top(w: Window) -> bool {
+    w.facts.over.is_empty() && if w.facts.compact() { w.list } else { !w.hide_sidebar }
 }
 
 priv fn Window.hand_sidebar(mut w: Window) {

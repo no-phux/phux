@@ -9,16 +9,20 @@ public class BloodView extends android.view.View {
     /** What the shell got, and what stands in the box at the cursor. */
     public String shell, box;
     public List<String> boxes;
+    public int backs;
+    public boolean gone;
 
     public BloodView(android.content.Context context) { super(context); }
 
     public void clear() { shell = box = ""; boxes = new ArrayList<>(); }
 
     public boolean postEvent(int code, byte[] data) {
+        if (gone) return false;
         switch (code) {
             case 4: shell += new String(data, UTF_8); break;
             case 5: box = new String(data, UTF_8); boxes.add(box); break;
             case 6: shell += "<" + data[0] + ">"; break;
+            case 7: backs++; break;
             default: throw new AssertionError("event " + code);
         }
         return true;

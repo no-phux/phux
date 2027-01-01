@@ -53,7 +53,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** Context of one BloodView. Only its render thread enters the shared phone ABI. */
 final class Workspace extends ContextWrapper {
     // The external event codes in view.c.
-    private static final int SAVE = 1, ANSWER = 2, CONNECTED = 3, COMMIT = 4, PREEDIT = 5, KEY = 6;
+    private static final int SAVE = 1, ANSWER = 2, CONNECTED = 3, COMMIT = 4, PREEDIT = 5, KEY = 6, BACK = 7;
     final FrameLayout view;
     private final BloodView surface;
     private final View editor;
@@ -112,6 +112,11 @@ final class Workspace extends ContextWrapper {
     private static byte[] number(int n) {
         return ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(n).array();
     }
+
+    private final Back back = new Back();
+    /** Goes one level back, or gives the order to leave. False when it has to be left from here. */
+    boolean back() { return back.waits() && surface.postEvent(BACK, null); }
+    private void backed() { back.taken(); }
 
     void save() { surface.postEvent(SAVE, null); }
 
