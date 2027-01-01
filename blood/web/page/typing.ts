@@ -107,6 +107,34 @@ export function typing(
   reset();
 }
 
+type Size = { width: number; height: number };
+
+/** Whether a phone's keyboard is there after the page got another size. No event says it, but it takes a good part of
+ * the height and none of the width. A turned phone tells nothing. */
+export function isUp(was: boolean, before: Size, now: Size): boolean {
+  const grown = now.height - before.height;
+  return before.width !== now.width || Math.abs(grown) < 100 ? was : grown < 0;
+}
+
+/** Android shows the keyboard after any touch while the field has the focus, also one that was put away. So a touch
+ * asks for none while it is away. What it gives back is for the one touch that wants it. */
+export function keyboard(field: HTMLTextAreaElement): () => void {
+  if (/Android/.test(navigator.userAgent)) {
+    const size = () => ({ width: innerWidth, height: innerHeight });
+    let [up, before] = [false, size()];
+    addEventListener("resize", () => {
+      const now = size();
+      up = isUp(up, before, now);
+      before = now;
+    });
+    addEventListener("pointerdown", () => void (up || (field.inputMode = "none")), true);
+  }
+  return () => {
+    field.inputMode = "";
+    field.focus({ preventScroll: true });
+  };
+}
+
 const PLAIN: Press = {
   key: "",
   code: "",

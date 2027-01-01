@@ -13,6 +13,14 @@ test "a profile can not lead out of its folder, nor to the phux in use" {
     }
 }
 
+test "the edge gets the name of the profile, unless it is told that very name anyway" {
+    assert says(["edge", "pipe"], .Some("work"), "work") == ["edge", "pipe"]
+    let others: Vec<Option<str>> = [.None, .Some(""), .Some(" "), .Some("a/b")]
+    for said in others {
+        assert says(["edge", "pipe"], said, "dev") == ["/usr/bin/env", "PHUX_PROFILE=dev", "edge", "pipe"]
+    }
+}
+
 test "every profile has a socket, a state folder and a store of its own" {
     provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
         std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/r")

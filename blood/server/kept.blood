@@ -8,6 +8,8 @@ pub struct Job { pub number: u64, pub job: store.Job, pub at: wire.Stamp }
 /// What goes on with an answer of the store.
 priv enum After {
     Starts { block: wire.BlockKey, run: wire.RunId },
+    /// How a run was started that began before this server.
+    Began { block: wire.BlockKey, run: wire.RunId },
     Reviews { block: wire.BlockKey, review: Review },
     Reads { client: u32, request_id: u32, key: str },
     Writes { client: u32, request_id: u32, at: wire.DataAt, key: str, is_there: bool },
@@ -37,7 +39,7 @@ pub enum Then {
 pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub runs: Option<wire.Digest> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
 
 /// `becomes` is what the records get once the store has it. Until then everybody sees and is judged by what was kept last.
-priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, by: Option<Doer>, at: wire.Stamp, homes: Vec<store.Lines> = [] }
+priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, by: Option<Doer>, at: wire.Stamp, homes: Vec<store.Lines> = [], saved: Option<(wire.BlockKey, u64)> = .None }
 
 /// What waits until the records can be changed again.
 pub enum Later {
@@ -243,7 +245,7 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
             _ => {},
         }
     }
-    if beside.saved is .Some(one) { t.saved.push(one.clone()) }
+    if beside.saved is .Some(one) { t.saved.push(one.clone()); pending.saved = .Some((one.0, one.1.bytes.len())) }
     if beside.forget is .Some(one) { t.forget.push(one.clone()) }
     pending.homes = t.homes.clone()
     pending.number = h.give(.Commit(move t))
@@ -263,6 +265,7 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
     let after = h.kept.after.remove(number) ?? { return }
     match after {
         .Starts { block, run } => h.start_with(block, run, answer),
+        .Began { block, run } => if answer is .Payload(.Some(p)) { h.began(block, run, p.options) },
         .Reviews { block, review } => h.review_with(block, review, answer),
         .Reads { client, request_id, key } => h.say_values(client, request_id, key, answer),
         .Writes { client, request_id, at, key, is_there } => h.say_written(client, request_id, at, key, is_there, answer),
@@ -303,6 +306,7 @@ pub fn Host.landed(mut h: Host, p: Pending) {
     h.kept.landed += 1
     if p.done.receipt is .Some(row) { h.kept.young.note(row, h.at) }
     for one in p.homes { h.homes.insert((one.block, one.run), one.clone()) }
+    h.counts_saved(p.done.deltas, p.saved)
     h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })
     h.tell_hosts(p.done)
     h.withdraw_after(p.done)
@@ -333,6 +337,7 @@ pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
     match what {
         .Left(block, _) => {
             h.sizes.forget(block)
+            let _ = h.begun.remove(block)
             h.leases.forget(block)
             h.left_home(block)
             h.end_views(block, .None, .BlockGone)

@@ -1,0 +1,204 @@
+/// A store with a part missing is never called empty, and what is beside it is never taken for its own.
+namespace store
+
+/// A store that its server left without closing it: the log has commits that the file has not.
+priv fn left_running(path: str) -> Rows needs { Io } fails { Error } {
+    let was = busy(path)?
+    let (store, read) = (move Store.open(path, NOW)?).apart()
+    let left = try {
+        for n in 1..9 { store.commit(puts(read.journal_seq + n - 1, n, "late $n"))? }
+        (holds(path)?, holds("$path-wal")?)
+    }
+    store.close()
+    let (db, log) = left?
+    put_file(path, db)?
+    put_file("$path-wal", log)?
+    was
+}
+
+priv fn flip(path: str, at: u64) needs { std.os.Libc } fails { Error } {
+    let all = holds(path)?
+    all[at] = all[at] ^ 1
+    put_file(path, all)?
+}
+
+/// What making a store says where something is.
+priv fn refuses_to_make(path: str) -> Option<Error> needs { Io } {
+    match try Store.create(path, empty_seed(), NOW) {
+        .Ok(store) => { store.close(); .None },
+        .Err(why) => .Some(why),
+    }
+}
+
+test "a store is never missing while a part of it is left" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        for how in ["header", "first", "middle", "last", "no log", "empty", "gone", "half"] {
+            let Folder { dir, path } = move new_place()?
+            defer dir.close_quiet()
+            let was = left_running(path)?
+            let log = "$path-wal"
+            let frames = (holds(log)?.len() - WAL_HEAD) / FRAME
+            assert wrong(frames > 4, "$frames frames") == ""
+            let done = try { match how {
+                "header" => flip(log, 17)?,
+                "first" => flip(log, 500)?,
+                "middle" => flip(log, WAL_HEAD + frames / 2 * FRAME + 500)?,
+                "last" => flip(log, WAL_HEAD + (frames - 1) * FRAME + 500)?,
+                "no log" => remove(log)?,
+                "empty" => put_file(path, [])?,
+                "gone" => remove(path)?,
+                _ => { let all = holds(path)?; put_file(path, all[0..all.len() / 2])? },
+            } }
+            assert wrong(done.is_ok(), "$how: ${if done is .Err(e) { e.text() } else { "" }}") == ""
+            let is_store = how != "empty" && how != "gone" && how != "half"
+            let before = holds(log)?
+            let no = refuses_to_make(path)
+            assert wrong(no is .Some(.Exists(_)) || no is .Some(.Damaged { .. }), "$how: made over it") == ""
+            assert wrong(holds(log)? == before, "$how: the log changed") == ""
+            match try look_in(path) {
+                .Ok(now) => {
+                    assert wrong(is_store && now.mended && now.unseen[0].table == "log", how) == ""
+                    assert wrong(now.rows.blocks.len() == was.blocks.len() && now.rows.next_alias.n > was.next_alias.n, "$how: blocks") == ""
+                    // The damaged log is kept beside the store.
+                    if how != "no log" {
+                        let kept = names_in(copies_dir(path))?.find({ one => one.starts_with("damaged-") }) ?? ""
+                        assert wrong(holds("${copies_dir(path)}/$kept")? == before, "$how: kept") == ""
+                    }
+                    assert wrong(!look_in(path)?.mended, "$how: again") == ""
+                },
+                .Err(why) => assert wrong(!is_store && why is .Damaged { .. }, "$how: ${why.text()}") == "",
+            }
+        }
+    }
+}
+
+test "what a lost log gave out is not given out again" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let (one, two) = (move new_place()?, move new_place()?)
+        let Folder { dir, path } = move one
+        defer dir.close_quiet()
+        let Folder { dir: dir2, path: left } = move two
+        defer dir2.close_quiet()
+        let was = busy(path)?
+        let running = again(path)?
+        defer running.close()
+        let given = running.register(asked(1, [])?, NOW)?.n
+        put_file(left, holds(path)?)?
+        let (store, read) = (move Store.open(left, NOW)?).apart()
+        defer store.close()
+        assert read.mended && read.rows.next_alias.n > was.next_alias.n
+        assert store.register(asked(1, [])?, NOW)?.n > given + 1_000_000
+    }
+}
+
+priv fn make_empty(path: str) -> Conn needs { Sqlite, std.os.Libc } fails { Error } {
+    std.os.close_quiet(open_private(path, 0)?)
+    Conn.open(path, .ReadWrite)?
+}
+
+test "a store whose making was cut short is made again, and a damaged one is not taken for it" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let mark = "PRAGMA application_id = $APPLICATION; PRAGMA user_version = 2"
+        let c = make_empty(path)?
+        c.script(mark)?
+        c.close()
+        assert why_not(path) is .Some(.Unfinished(_))
+        // A 1.x store beside it is never hidden by an empty one.
+        let old = "${split(path).0}/v1.sqlite3"
+        put_file(old, [1])?
+        for _ in 0..2u64 {
+            assert why_not(path) == .Some(.OnlyOld(old.clone())) && refuses_to_make(path) == .Some(.OnlyOld(old.clone()))
+            remove(path)?
+        }
+        remove(old)?
+        // Its first commit is in the log, and not yet in the file.
+        let c = make_empty(path)?
+        c.script("$mark; PRAGMA journal_mode = WAL; CREATE TABLE records (record TEXT)")?
+        let (db, log) = (holds(path)?, holds("$path-wal")?)
+        c.close()
+        for is_damaged in [true, false] {
+            for end in ["-shm", "-wal"] { remove("$path$end")? }
+            put_file(path, db)?
+            put_file("$path-wal", log)?
+            if is_damaged { flip("$path-wal", 500)? }
+            assert why_not(path) is .Some(.Damaged { .. }) && refuses_to_make(path) is .Some(.Damaged { .. })
+        }
+    }
+}
+
+test "a store is whole without its log once it is made" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let (one, two) = (move new_place()?, move new_place()?)
+        let Folder { dir, path } = move one
+        defer dir.close_quiet()
+        let Folder { dir: dir2, path: left } = move two
+        defer dir2.close_quiet()
+        let store = Store.create(path, empty_seed(), NOW)?
+        defer store.close()
+        put_file(left, holds(path)?)?
+        // It can't know that nothing was done since, so it says so.
+        let now = look_in(left)?
+        assert now.mended && now.rows.sessions == empty_seed().rows.sessions
+    }
+}
+
+test "a damaged index is built anew" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        let c = Conn.open(path, .ReadWrite)?
+        let root = try c.count("SELECT rootpage FROM sqlite_schema WHERE name = 'sqlite_autoindex_blocks_1'", [])
+        c.close()
+        let all = holds(path)?
+        let page = (root?.to_u64() - 1) * 4096
+        let key = key_bytes(was.blocks[0].key.hi, was.blocks[0].key.lo)
+        let at = page
+        while at < page + 4081 && all[at..at + 16] != key { at += 1 }
+        assert at < page + 4081
+        flip(path, at + 3)?
+        let now = look_in(path)?
+        assert now.rows == was && now.mended && now.unseen.len() == 1 && now.unseen[0].table == "index"
+        assert !look_in(path)?.mended
+        assert ids(path, "blocks")?.len() == was.blocks.len()
+    }
+}
+
+test "a link is no store, and no part of one" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        for end in ["", "-wal", "-shm", ".lock"] {
+            let Folder { dir, path } = move new_place()?
+            defer dir.close_quiet()
+            let _ = busy(path)?
+            let (at, away) = ("$path$end", "${split(path).0}/away")
+            if is_there(at) { rename(at, away)? } else { put_file(away, [7])? }
+            std.sys.Fs.symlink(away, at)?
+            let before = holds(away)?
+            assert wrong(why_not(path) is .Some(.Link(_)), "opened with a link at $end") == ""
+            assert wrong(holds(away)? == before, "wrote through the link at $end") == ""
+        }
+    }
+}
+
+test "the bytes that are stored are the ones that the request named" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        let (store, read) = (move Store.open(path, NOW)?).apart()
+        defer store.close()
+        let block = was.blocks[0].key
+        let had = store.payload(block)?
+        let bytes = wire.Opaque { format: "a", bytes: [1, 2, 3] }
+        let digest = wire.Digest { bytes: std.crypto.sha256(bytes.bytes) }
+        let none: Vec<(wire.BlockKey, wire.Opaque)> = []
+        for given in [none, [(block, wire.Opaque { format: "a", bytes: [1, 2, 4] })].to_vec()] {
+            let change = Transition { journal_seq: read.journal_seq + 1, now: NOW, deltas: [.PutOptions(block, digest)], options: given.clone() }
+            assert (try store.commit(change)) is .Err(.Beside { .. }) && store.payload(block)? == had
+        }
+        store.commit(Transition { journal_seq: read.journal_seq + 1, now: NOW, deltas: [.PutOptions(block, digest)], options: [(block, bytes.clone())] })?
+        assert store.payload(block)? is .Some(now) && now.options == bytes
+    }
+}

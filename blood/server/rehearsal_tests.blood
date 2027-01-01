@@ -1,0 +1,16 @@
+namespace phuxd
+
+test "who did not come to an end is not waited for again, and a person hears both ways on" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-hung")?
+        defer at.close() ?? {}
+        let named = "${at.path()}/phux2.sock"
+        assert (try hung_here(named)) is .Ok(_)
+        notes_hang(named)
+        let .Err(no) = try hung_here(named) else { assert false; return }
+        assert no.why.contains("in 60 minutes, or at once if you remove $named.hung") && no.why.contains("phux server stop")
+        // Another program is tried at once.
+        std.sys.Fs.write("$named.hung", std.bytes.of_str("another"))?
+        assert (try hung_here(named)) is .Ok(_)
+    }
+}

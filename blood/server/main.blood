@@ -87,14 +87,23 @@ priv fn says_why(why: str, socket: str) needs { std.sys.Env, std.sys.Stdio, std.
 
 /// Another server asks so whether this program can take its place, and gives it what it would leave.
 priv fn says_version(label: str) -> u8 needs { Io } {
-    if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() { std.sys.Stdio.write_out("${place.build_kind().text()}\n") ?? { return 1 }; return 0 }
+    if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() {
+        // A server in Blood asks that first, and needs no more. One in Rust only reads what kind it is.
+        if (try stays_away()) is .Err(no) { say_line("error", no.why) }
+        std.sys.Stdio.write_out("${place.build_kind().text()}\n") ?? { return 1 }
+        return 0
+    }
     std.sys.Stdio.write_out("phux ${label}\n") ?? { return 1 }
-    if std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_none() { return 0 }
+    let on = std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB") ?? { return 0 }
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
-    if (try tries(left)) is .Err(no) { say_line("error", no.why); return 1 }
-    for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, "upgrade-store-lock-taken-over"] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
+    let can = if on == "1" { try tries(left) } else { try rehearses(left, on) }
+    if can is .Err(no) { say_line("error", no.why); return 1 }
+    for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, TAKES_LOCK] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
     0
 }
+
+/// By these words a server in Blood knows that no.
+pub const IN_USE: str = "is the phux that you use"
 
 /// The socket that it is asked to have.
 pub fn named_in(asked: Asked) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { if asked.socket.is_empty() { place.socket() } else { asked.socket.clone() } }
@@ -119,11 +128,13 @@ pub linear struct Begun {
     pub edge: Vec<str>,
     pub runs_edge: Option<terminal.Helper> = .None,
     pub before: Option<Before> = .None,
+    /// The terminals that nobody has from here on. Their programs hear it once these are closed.
+    pub left_out: Vec<i32> = [],
 }
 
 priv fn begins(asked: Asked, files: Files) -> Begun needs { Io, std.sys.Random } fails { Refused } {
     if asked.resume is .Some(fd) { return goes_on(fd, asked)? }
-    if place.guard.kept_from(place.state_dir()) is .Some(root) { fail Refused { why: "$root is the phux that you use, and this server is in no release: name another with PHUX_PROFILE=dev" } }
+    if place.guard.kept_from(place.state_dir(), absolute(named_in(asked))) is .Some(root) { fail refused("${root} $IN_USE, and this server is in no release: name another with PHUX_PROFILE=dev") }
     let address = Address.claim(named_in(asked))?
     match try begins_cold(address, asked, files) { .Ok((edge, kept, host, door)) => Begun { address, door, kept, host, edge }, .Err(no) => { address.leave(); fail no } }
 }
@@ -146,7 +157,7 @@ priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, 
 }
 
 priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked, files: Files, seed: str) needs { Io, std.sys.Random } fails { Refused } {
-    let Begun { address, door, kept, host, edge, runs_edge, before } = move begun
+    let Begun { address, door, kept, host, edge, runs_edge, before, .. } = move begun
     let (rules, notes): (Rules, Vec<str>) = (host.rules.clone(), [])
     if rules.unread is .Some(why) { notes.push(if rules.is_unknown { "only the least is allowed, as nobody knows what the settings say: $why. Mend them and run `phux config reload`" } else { "the settings stay as they were before the upgrade: $why" }) }
     let writer = log_writer(if edge.is_empty() { own_edge(address.path) } else { edge[0].clone() }, place.store(address.path))

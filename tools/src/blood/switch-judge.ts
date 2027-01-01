@@ -4,6 +4,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { Failure } from "../lib/command.ts";
 import { capture } from "../lib/process.ts";
 import { judgeAnswers } from "./answers.ts";
+import { bothWays } from "./both-ways.ts";
 import {
   edge,
   EVERY,
@@ -47,9 +48,15 @@ export interface How {
   readonly count?: string | undefined;
 }
 
-/** They are about a development build: that it leaves the files of a release alone, and may be told which computer it is on. */
+/**
+ * They are about a development build: that it leaves the files of a release alone, and may be told which computer it is
+ * on. The one of the ticket starts the edge below `target`, which takes itself for a development build there.
+ */
 const DEVELOPERS = [
+  "fleet::production_state_guard::a_code_registration_is_refused_before_its_ticket_is_spent",
   "fleet::production_state_guard::an_inherited_production_token_store_is_refused",
+  "fleet::production_state_guard::relay_enrollment_into_production_is_refused_and_a_sandbox_is_not",
+  "server::enrolled::by_the_edge::a_ticket_lets_one_computer_join_once",
   "server::shared_home::each_computer_keeps_its_own",
 ];
 
@@ -68,7 +75,13 @@ export async function judgeSwitch(phux: string, filter: string, { shard, count }
   for (const one of [phux, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
   const { rust, alone: known } = readCliList();
   const may = excused(known, hasBrowser(process.env), lacking(process.env));
-  const own = { PHUX_TEST_CLI: phux, PHUX_TEST_SERVER: phux, PHUX_TEST_EDGE: beside };
+  const both = bothWays(phux);
+  const own = {
+    PHUX_TEST_CLI: phux,
+    PHUX_TEST_SERVER: phux,
+    PHUX_TEST_EDGE: beside,
+    ...both.env,
+  };
   const left = new Set<string>();
   const release = isRelease(phux);
   if (release) console.log(["left out, as this is a release:", ...DEVELOPERS].join("\n  "));
@@ -102,11 +115,14 @@ export async function judgeSwitch(phux: string, filter: string, { shard, count }
       why = reasons(red, again[1], known, again[0]);
       console.log(missing(red, why).join("\n"));
     }
+    const idle = green.filter((test) => !has.has(test)).toSorted();
+    const empty = hollow(idle);
+    if (empty.length > 0) console.log(`\n${HOLLOW}:\n  ${empty.join("\n  ")}`);
     if (count !== undefined) {
       const said: Count = {
         parts: [shard === undefined ? "1/1" : `${shard.at}/${shard.of}`],
         green: plain(green, has),
-        idle: green.filter((test) => !has.has(test)).toSorted(),
+        idle,
         left: stayed,
         red: plain(red, why),
         ever: green.toSorted(),
@@ -115,14 +131,24 @@ export async function judgeSwitch(phux: string, filter: string, { shard, count }
     }
     const off = unlike(may, all, filter === EVERY && shard === undefined);
     console.log(offLines(off).join("\n"));
-    const code = count !== undefined || isAsListed(off) ? 0 : 1;
+    const code = count !== undefined || (isAsListed(off) && empty.length === 0) ? 0 : 1;
     if (filter !== EVERY || (shard?.at ?? 1) !== 1) return code;
     console.log("\nwhat the tools of `phux mcp` answer, against their schemas:");
     return Math.max(code, await judgeAnswers(phux, phux));
   } finally {
+    both.forget();
     forget();
   }
 }
+
+/** What another test runs in a block: by itself it does nothing. */
+const FOR_ANOTHER = "server::terminal_browser::a_program_in_a_block";
+
+/** The tests of the server that passed and ran no phux: they lacked something, and returned at once. */
+const hollow = (idle: readonly string[]): readonly string[] =>
+  idle.filter((test) => test.startsWith("server::") && test !== FOR_ANOTHER);
+
+const HOLLOW = "Not run: they passed without a phux, so they lacked something";
 
 function leftBehind(tests: readonly string[]): readonly string[] {
   if (tests.length === 0) return [];
@@ -253,10 +279,12 @@ export function countVerdict(
     ...names(OFF.gone, off.gone),
     ...names("Was green once and is red now", lost),
     ...names("Was green once and did not run", gone),
+    ...names(HOLLOW, hollow(all.idle)),
     ...names("Green, and left a program behind", all.left),
     ...groups("What the green ones have of Rust", helped, has),
     ...groups("What the red ones ask for", red, why),
   ];
   const wrong = before === undefined ? red.length - missions.length : lost.length;
-  return { lines, code: wrong > 0 || lacks.length > 0 || !isAsListed(off) ? 1 : 0 };
+  const ok = wrong + lacks.length + hollow(all.idle).length === 0 && isAsListed(off);
+  return { lines, code: ok ? 0 : 1 };
 }

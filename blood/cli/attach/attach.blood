@@ -157,12 +157,20 @@ pub fn opened(mut out: phux.Out, starts: bool) -> phux.link.Link needs { phux.Io
 pub fn no_session(name: str) -> phux.Refusal { phux.refused("no_such_target", "there is no session or computer called `${name}`", "`phux ls` lists the sessions, `phux host ls` the computers", 1) }
 
 /// The session that `typed` names or that has what it names, and where in it the keyboard goes.
-pub fn phux.link.Link.place_in(mut l: phux.link.Link, typed: Option<str>) -> (Option<str>, Option<u32>) needs { phux.Io } fails { phux.Refusal } {
+pub fn phux.link.Link.place_in(mut l: phux.link.Link, typed: Option<str>) -> (Option<str>, Option<phux.tui.Start>) needs { phux.Io } fails { phux.Refusal } {
     let .Some(name) = typed else { return (.None, .None) }
     if l.session_called(name)? is .Some(line) { return (.Some(line.session.name.clone()), .None) }
-    let found = match try l.block(name) { .Ok(f) => f, .Err(no) => fail if no.code == "no_such_target" || no.code == "invalid_selector" { l.not_found(name) } else { no } }
-    for line in l.host()?.sessions { if line.session.key == found.session { return (.Some(line.session.name.clone()), .Some(found.at.number)) } }
-    fail l.not_found(name)
+    let held = match try l.thing(name) {
+        .Ok(held) => held,
+        .Err(no) => fail if no.code == "no_such_target" && phux.link.read(name)? is .Named(_) { l.not_found(name) } else { no },
+    }
+    let s = held.view
+    let start: Option<phux.tui.Start> = match held.thing {
+        .Session(_) => .None,
+        .Tab(key) => if (s.tabs.find_index { t => t.key == key }) is .Some(i) { .Some(.Tab(i)) } else { .None },
+        .Block(key) => if (s.blocks.find { b => b.block.key == key }) is .Some(b) { .Some(.Block(b.block.alias.n)) } else { .None },
+    }
+    (.Some(s.session.name.clone()), start)
 }
 
 priv fn phux.link.Link.not_found(l: phux.link.Link, name: str) -> phux.Refusal {

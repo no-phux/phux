@@ -34,12 +34,19 @@ priv fn open_form(mut s: State, f: desk.base.Facts, on: Option<desk.base.PaneRef
     if f.at < f.frames.len() {
         if first != SESSION { s.form.set(SESSION, f.frames[f.at].session) }
         s.form.set(COMPUTER, shown_computer(f.frames[f.at].computer))
-    }
+    } else if nearest(s, f) is .Some(name) { s.form.set(COMPUTER, shown_computer(name)) }
     s.form.at = first
     s.form.fields[s.form.at].select_all()
     show_field(s.form.at, mut out)
     ask_folder(s, f, mut out)
     ask_agents(s, f, mut out)
+}
+
+/// The computer that the person was at last, or the first that is there.
+priv fn nearest(s: State, f: desk.base.Facts) -> Option<str> {
+    if s.near is .Some(name) && f.computers.any({ c => c.up && c.name == name }) { return .Some(name.clone()) }
+    let i = f.computers.find_index({ c => c.up })?
+    .Some(f.computers[i].name.clone())
 }
 
 priv fn show_field(at: u64, mut out: desk.base.Out) { out.asks.push(.Open { over: desk.base.Over { area: "make", what: "new-pane-in", keys: "place/keys/box/${field_names()[at]}/text" } }) }

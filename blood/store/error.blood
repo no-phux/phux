@@ -34,6 +34,8 @@ pub enum Error {
     OtherHost(str),
     /// The disk is full. The store is as it was.
     Full(str),
+    /// A copy of the store at `at` would not fit beside it.
+    NoRoom { at: str, needs: u64, free: u64 },
     /// The records to start with break a rule.
     Seed(str),
     /// A link where the store or one of its files should be.
@@ -87,6 +89,7 @@ pub fn Error.text(e: Error) -> str {
         .BadBackup { backup, why } => "$backup can't be restored: $why",
         .OtherHost(at) => "$at is a store of another host; its blocks and keys are not this one's",
         .Full(at) => "the disk that holds the 2.0 store at $at is full; free some space and try again",
+        .NoRoom { at, needs, free } => "a new version of phux first tries itself on a copy of the store, and there is no room for that beside $at: it needs ${needs / 1_000_000 + 1} MB, and ${free / 1_000_000} MB are free",
         .Seed(why) => "the records for a new 2.0 store are not valid: $why",
         .Link(at) => "$at is a link; a 2.0 store must be a plain file",
         .OutOfOrder { needs, given } => "commit $given was given to the 2.0 store, which needs $needs next",

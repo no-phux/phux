@@ -17,7 +17,11 @@ use crate::person::configure;
 use crate::server::{Server, program_at, until, until_within};
 
 #[cfg(target_os = "linux")]
+mod alone;
+#[cfg(target_os = "linux")]
 mod own_edge;
+#[cfg(target_os = "linux")]
+mod rehearsed;
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -132,6 +136,15 @@ impl Site {
         let is = |name: &String| name.starts_with(starts) && is_store(Path::new(name));
         names.flatten().filter(is).count()
     }
+}
+
+/// The names of all blocks.
+fn blocks(site: &Site) -> Vec<String> {
+    let listed = phux(&site.server, &["ls", "--json"]).out;
+    let ids = listed.lines().filter(|line| line.contains("\"id\""));
+    let mut ids: Vec<String> = ids.map(str::to_owned).collect();
+    ids.sort();
+    ids
 }
 
 fn is_store(path: &Path) -> bool {
@@ -287,7 +300,7 @@ fn without_the_old_one_everything_runs_on_beside_its_store() -> Tested {
 }
 
 /// From there on a phuxd takes the place of another. The file of the one that ran
-/// is gone by then, and no phux in Rust knows what it leaves.
+/// is gone by then. The way to one in Rust is in `way_back.rs`.
 #[cfg(target_os = "linux")]
 #[test]
 fn one_goes_back_to_the_one_that_ran_before() -> Tested {
@@ -323,13 +336,6 @@ fn one_goes_back_to_the_one_that_ran_before() -> Tested {
     site.upgrade();
     types("the next one");
     assert!(!is_old());
-
-    // One in Rust says no before anything happens, and how to have it anyway.
-    puts(&site.installed)?;
-    let said = phux(&site.server, &["upgrade"]);
-    assert_eq!(said.code, Some(2), "{said:?}");
-    assert!(said.err.contains("phux server stop"), "{said:?}");
-    types("still here");
     assert_eq!(site.stores("v2-"), 0);
     assert!(site.server.end().success());
     Ok(())
@@ -393,13 +399,6 @@ fn a_start_cut_off_anywhere_leaves_a_store_for_both() -> Tested {
     }
     site.update(true)?;
     let old = site.installed.with_file_name(".phux-update-backup/phux");
-    let blocks = |site: &Site| {
-        let listed = phux(&site.server, &["ls", "--json"]).out;
-        let ids = listed.lines().filter(|line| line.contains("\"id\""));
-        let mut ids: Vec<String> = ids.map(str::to_owned).collect();
-        ids.sort();
-        ids
-    };
     let before = blocks(&site);
     assert!(before.len() >= 2, "{before:?}");
     for step in ["copied", "tried", "store"] {

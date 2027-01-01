@@ -64,6 +64,9 @@ pub fn state_of(f: Folder, root: std.os.DirFd, carried: Option<str>, now: u64) -
     State { feed: Feed.new(f, root, .Some(kept.said), now), finished: kept.finished }
 }
 
+/// Whether `state_of` can go on from this.
+pub fn can_be_had(text: str) -> bool { (try std.json.decode<Kept>(text)) is .Ok(_) }
+
 pub fn State.written(s: State) -> str { std.json.encode(Kept { said: s.feed.told.clone(), finished: s.finished.clone() }) }
 
 /// The number of the last change.

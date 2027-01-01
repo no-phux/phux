@@ -10,8 +10,17 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { ROOT } from "../lib/repo.ts";
 import { sha256 } from "./blood.ts";
-import { oldPhux, PIN, readPin, TYPING_PIN, typingCommit, type OldPhux } from "./old-phux.ts";
+import {
+  oldPhux,
+  PIN,
+  readPin,
+  RELEASED_PIN,
+  TYPING_PIN,
+  typingCommit,
+  type OldPhux,
+} from "./old-phux.ts";
 
 const HOST = "x86_64-unknown-linux-gnu";
 const NAME = `phux-v1.2.3-${HOST}`;
@@ -99,7 +108,12 @@ test("a build of the blood channel comes from the channel", () => {
 });
 
 test("the pins in the tree are whole", () => {
-  expect(Object.keys(readPin(PIN).archives)).toHaveLength(3);
+  for (const pin of [PIN, RELEASED_PIN]) expect(Object.keys(readPin(pin).archives)).toHaveLength(3);
   expect(Object.keys(readPin(TYPING_PIN).archives)).toEqual([HOST]);
   expect(typingCommit()).toMatch(/^[0-9a-f]{40}$/);
+});
+
+test("phux in Blood names the release that the way back is tried with", () => {
+  const says = readFileSync(join(ROOT, "blood/cli/say/refusal.blood"), "utf8");
+  expect(says).toContain(`LAST_IN_RUST: str = "v${readPin(RELEASED_PIN).version}"`);
 });

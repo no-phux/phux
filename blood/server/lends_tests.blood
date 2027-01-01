@@ -144,7 +144,7 @@ test "who lends and does not answer is not waited for, and the block hears of it
     let due = b.h.lends.until() ?? 0
     b.h.now += LENDS_NS
     b.h.settles_lends()
-    let answers = b.h.lends.take_answers()
+    let answers = b.h.takes_key_answers()
     let noted = b.h.lends.noted.len()
     let _ = b.h.asks_keys(.Some(block), [11])
     b.h.now += LENDS_NS
@@ -183,7 +183,7 @@ test "whoever asked is told when its lender went, also if another program asks a
     b.h.leave(client)
     let second = b.h.asks_keys(.None, [11])
     b.h.settles_lends()
-    let answers = b.h.lends.take_answers()
+    let answers = b.h.takes_key_answers()
     assert first == 1 && second is .None && answers.len() == 1 && answers[0].0 == 1 && b.h.lends.until() is .None
 }
 

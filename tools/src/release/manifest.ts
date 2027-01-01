@@ -85,8 +85,8 @@ export const DESKTOP = "phux-blood";
 
 /**
  * The newest published desktop app. A numbered release has it at the CLI's own version and commit. On
- * blood it has a commit of its own, as it is built only when it changed and comes after the CLI. Its archives' signed checksums are beside them. Older clients and installers
- * ignore this product.
+ * next and blood it has a commit of its own, as it is built only when it changed and comes after the CLI.
+ * Its archives' signed checksums are beside them. Older clients and installers ignore this product.
  */
 export function desktopEntry(version: string, sha: string): Table {
   return {
@@ -194,9 +194,9 @@ function fakeDigests(first: number): Record<string, string> {
   );
 }
 
-/** On blood the app is older than the CLI; a numbered release has both. */
+/** On a channel of commits the app is older than the CLI; a numbered release has both. */
 const fixtureApp = (channel: Channel): Table =>
-  channel === "blood"
+  isCommitChannel(channel)
     ? desktopEntry("9.8.6", "b".repeat(40))
     : desktopEntry("9.8.7", "a".repeat(40));
 
@@ -205,7 +205,7 @@ export function fixture(channel: Channel): Table {
     channel,
     entry(channel, "9.8.7", "a".repeat(40), "0.9", fakeDigests(1)),
     "2026-01-01T00:00:00Z",
-    channel === "next" ? undefined : fixtureApp(channel),
+    fixtureApp(channel),
   );
 }
 

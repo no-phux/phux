@@ -20,6 +20,8 @@ use super::{Secrets, answers, fails};
 use crate::commands::json_err::codes;
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
+/// Nothing was sent, so nothing has to be looked for there.
+const NOT_ASKED: &str = "hub_not_asked";
 /// What the store there reads of a line.
 const LINE: u64 = 1 << 20;
 /// Nobody waits for mail longer than an hour.
@@ -48,6 +50,12 @@ pub(super) fn to_hub(mut words: Words, _: Secrets) -> Result<ExitCode, String> {
     Ok(
         match link.exchange(&request, within, Some(caller.as_fd())) {
             Ok(reply) => answers(&json!({"hub": link.hub(), "reply": reply.trim_end()})),
+            Err(why @ phux_work::Error::NotAsked(_)) => fails(
+                NOT_ASKED,
+                &why.to_string(),
+                "see that the hub runs, and that it still knows this computer",
+                EXIT_FAILURE,
+            ),
             Err(why) => fails(
                 codes::MISSION_STORE,
                 &why.to_string(),

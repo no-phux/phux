@@ -66,7 +66,7 @@ test("each lane's jobs are gated on its plan output and together run its recipes
     const gated = Object.entries(jobs(CI)).filter(([, lane_job]) =>
       (str(lane_job["if"]) ?? "").includes(`needs.plan.outputs.${lane} == 'true'`),
     );
-    const owners = gated.filter(([id]) => id !== "test-build");
+    const owners = gated.filter(([id]) => id !== "test-build" && id !== "engine");
     expect([lane, owners.length]).toEqual([lane, 1]);
     const commands = owners.flatMap(([, laneJob]) => {
       const called = uses(laneJob).replace("./.github/workflows/", "");
@@ -288,7 +288,7 @@ test("ci runs the phone client's Linux checks, and rune-macos owns the Apple leg
   expect(table(mac["on"])["workflow_call"]).toBeUndefined();
   const reusable = workflow("rune-build.yml");
   // All required Apple iOS legs share the same selection, and none is advisory.
-  for (const id of ["ios-native", "ios-qualify"] as const) {
+  for (const id of ["ios-native", "ios-device", "ios-qualify"] as const) {
     expect(str(job(reusable, id)["if"])).toBe("inputs.hosts == 'macos'");
     expect([id, job(reusable, id)["continue-on-error"]]).toEqual([id, undefined]);
   }
@@ -302,7 +302,7 @@ test("ci runs the phone client's Linux checks, and rune-macos owns the Apple leg
 
 test("post-merge workflows follow ci on main pushes only", () => {
   const trigger = table(table(workflow("release.yml")["on"])["workflow_run"]);
-  expect(trigger["workflows"]).toEqual(["ci", "blood", "rune-macos"]);
+  expect(trigger["workflows"]).toEqual(["ci", "blood", "rune-macos", "release-build"]);
   expect(trigger["branches"]).toEqual(["main"]);
   expect(workflowText("release.yml")).toContain("github.event.workflow_run.event == 'push'");
 });

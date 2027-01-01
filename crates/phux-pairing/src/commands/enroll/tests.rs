@@ -4,7 +4,7 @@ use super::identity::{
     CertificateStatus, ClientIdentityFiles, HeldIdentity, RENEW_WITHIN_SECONDS, admission_ends,
     renewal_due,
 };
-use super::workload::{IssuedReply, identity_stem};
+use super::workload::{IssuedReply, failed_there, identity_stem};
 use std::path::{Path, PathBuf};
 
 #[test]
@@ -244,6 +244,23 @@ fn the_add_key_reply_is_untrusted_and_checked() {
     other["operation"] = serde_json::json!("revoke");
     assert!(IssuedReply::parse(&other.to_string(), "add-key").is_err());
     assert!(IssuedReply::parse("not json", "add-key").is_err());
+}
+
+/// An older phux calls a key that it can't read a malformed request: the
+/// person hears which side to update. Other failures are passed on alone.
+#[test]
+fn a_host_too_old_for_the_new_key_is_named_as_that() {
+    let older = "phux: error: the certificate signing request is malformed or its signature \
+                 does not verify\n";
+    for verb in ["add-key", "renew"] {
+        let said = failed_there(verb, older);
+        assert!(said.contains("too old"), "{said}");
+        assert!(said.contains("update it there"), "{said}");
+    }
+    assert_eq!(
+        failed_there("renew", "exit 1"),
+        "`phux workload renew` failed there: exit 1"
+    );
 }
 
 /// One pair of files per enrollment, named by the registry name and the

@@ -65,9 +65,10 @@ test("only ordinary native pushes share one pending slot; active proof finishes"
 test("the native jobs preserve real bridge, transport and signed-byte qualification", () => {
   const build = workflow("rune-build.yml");
   const simulator = steps(job(build, "ios-native")).map(run).join("\n");
+  const device = steps(job(build, "ios-device")).map(run).join("\n");
   const qualifyJob = job(build, "ios-qualify");
   const qualify = steps(qualifyJob).map(run).join("\n");
-  const ios = `${simulator}\n${qualify}`;
+  const ios = `${simulator}\n${device}`;
   for (const command of [
     "aarch64-apple-ios-sim",
     "aarch64-apple-ios",
@@ -76,20 +77,22 @@ test("the native jobs preserve real bridge, transport and signed-byte qualificat
     "swift test",
     "--force-resolved-versions",
     "cargo build --locked -p phux",
-    "for lane in quic wss; do",
   ])
     expect(ios).toContain(command);
   expect(needs(qualifyJob)).toEqual(["ios-native"]);
-  expect(qualifyJob["strategy"]).toBeUndefined();
+  expect(qualifyJob["strategy"]).toEqual({
+    "fail-fast": false,
+    matrix: { transport: ["quic", "wss"] },
+  });
   expect(qualify).toContain('"$bundle/xtask" ios qualify');
   expect(qualify).not.toContain("opencode");
-  expect(qualify).toContain('--transport "$lane"');
-  expect(qualify).toContain('exit "$status"');
+  expect(qualify).toContain('--transport "$TRANSPORT"');
   expect(qualify).not.toContain("${{ matrix.");
 });
 
 test("both app binaries require Blood, Metal and Way and reject the Rune UI", () => {
-  const native = steps(job(workflow("rune-build.yml"), "ios-native"));
+  const build = workflow("rune-build.yml");
+  const native = ["ios-native", "ios-device"].flatMap((id) => steps(job(build, id)));
   const checks = native.filter((step) => run(step).includes("xcrun nm"));
   expect(checks.map((step) => table(step["env"])["BUILD"])).toEqual([
     "ios-simulator",
@@ -109,12 +112,14 @@ test("both app binaries require Blood, Metal and Way and reject the Rune UI", ()
   expect(proof).not.toContain("--features");
 });
 
-test("simulator and device proof share one required uncached native job", () => {
+test("simulator and device are built side by side, and both are required", () => {
   const build = workflow("rune-build.yml");
   const simulator = job(build, "ios-native");
   expect(simulator["name"]).toBe("ios-native-simulator");
   expect(simulator["continue-on-error"]).toBeUndefined();
-  const nativeSteps = steps(simulator);
+  const device = job(build, "ios-device");
+  expect(device["continue-on-error"]).toBeUndefined();
+  const nativeSteps = [...steps(simulator), ...steps(device)];
   const sim = nativeSteps.map(run).join("\n");
   const deviceStep = nativeSteps.find(
     (step) => step["name"] === "Build and lint the unsigned device bundle",
@@ -123,14 +128,20 @@ test("simulator and device proof share one required uncached native job", () => 
     'cargo xtask ios build --out "$RUNNER_TEMP/ios-device" --target device --app-group group.sh.phux.rune.ios',
   );
   expect(run(deviceStep ?? {})).not.toMatch(/ios qualify|swift test|sign-|provision|secrets\./);
-  expect(sim).toContain("rustup target add aarch64-apple-ios-sim aarch64-apple-ios");
+  expect(sim).toContain("rustup target add aarch64-apple-ios-sim");
   expect(sim).not.toContain("cargo test --locked --package xtask");
   expect(sim).toContain('cp "$PWD/clients/rune/target/debug/xtask" "$bundle/xtask"');
   // One build compiles and lints. Without these a warning on iOS alone would pass.
   const lints = { RUSTC_WORKSPACE_WRAPPER: "clippy-driver", CARGO_BUILD_WARNINGS: "deny" };
   const builds = nativeSteps.filter((step) => run(step).includes("cargo xtask ios build --out"));
   expect(builds.map((step) => step["env"])).toEqual([lints, lints]);
-  expect(nativeSteps.some((step) => uses(step).startsWith("Swatinem/rust-cache@"))).toBe(false);
+  // The journeys wait for the simulator app alone, so only its job spends cache.
+  const caches = (lane: Table) =>
+    steps(lane).filter((step) => uses(step).startsWith("Swatinem/rust-cache@"));
+  expect(caches(simulator).map((step) => withInput(step, "shared-key"))).toEqual([
+    "rune-ios-native",
+  ]);
+  expect(caches(device)).toEqual([]);
   const uploadByName = (lane: Table, artifactName: string) =>
     steps(lane).find(
       (step) =>
@@ -138,7 +149,7 @@ test("simulator and device proof share one required uncached native job", () => 
         withInput(step, "name") === artifactName,
     );
   const simUpload = uploadByName(simulator, "qualification-ios-native");
-  const deviceUpload = uploadByName(simulator, "qualification-ios-device");
+  const deviceUpload = uploadByName(device, "qualification-ios-device");
   const simPath = String(withInput(simUpload ?? {}, "path"));
   const devicePath = String(withInput(deviceUpload ?? {}, "path"));
   expect(simPath).toContain("${{ runner.temp }}/ios-simulator/Phux*.app");
@@ -149,7 +160,10 @@ test("simulator and device proof share one required uncached native job", () => 
   expect(devicePath).not.toContain("ios-simulator");
   expect(deviceUpload?.["if"]).toBe("always()");
   expect(String(withInput(deviceUpload ?? {}, "name")).startsWith("rune-")).toBe(false);
-  const journeys = uploadByName(job(build, "ios-qualify"), "qualification-ios-native-journeys");
+  const journeys = uploadByName(
+    job(build, "ios-qualify"),
+    "qualification-ios-native-journeys-${{ matrix.transport }}",
+  );
   expect(journeys?.["if"]).toBe("always()");
   expect(withInput(journeys ?? {}, "path")).toBe("${{ runner.temp }}/ios-qualification");
 });

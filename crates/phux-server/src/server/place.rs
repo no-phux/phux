@@ -8,6 +8,7 @@ use phux_config::{instance, socket};
 use tokio::net::UnixListener;
 
 use super::{Error, came};
+use crate::org_store::v2::has_room;
 use crate::owner_dir;
 use crate::runtime::connections::socket::{
     SocketLock, handle_existing_socket, prepare_socket_dir, secure_socket_file,
@@ -17,6 +18,20 @@ pub use phux_edge::place::{SOCKET, dir_of};
 
 /// The store's name there.
 pub(super) const STORE: &str = "v2.sqlite3";
+
+/// Whether a program that takes the place of the server on `socket` could open
+/// its store. Where there is none to be seen, nothing is said against it.
+///
+/// # Errors
+///
+/// Why it could not, for a person.
+pub fn store_has_room(socket: &Path) -> Result<(), String> {
+    let store = dir_of(socket).map(|dir| dir.join(STORE));
+    let there = store.ok().filter(|store| store.exists());
+    there.map_or(Ok(()), |store| {
+        has_room(&store).map_err(|why| why.to_string())
+    })
+}
 
 /// Whether `dir` is that of the server on the usual socket.
 pub(super) fn is_usual(dir: &Path) -> bool {

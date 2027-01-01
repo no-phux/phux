@@ -20,6 +20,9 @@ impl TerminalActor {
             self.apply_pty_resize();
             return false;
         }
+        // Laid out at the new size, a row that was broken for the old one
+        // would be written over.
+        self.take_in_queued_output();
         // Sticky cell size: see the `ResizeRequest::cell_px` doc.
         let (cell_w, cell_h) = cell_px.unwrap_or(self.cell_px);
 

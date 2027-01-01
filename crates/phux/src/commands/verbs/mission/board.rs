@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use anstyle::{AnsiColor, Style};
 use phux_client::blocks::{BlockRow, LinkError, row, same};
+use phux_client_core::blocks::{self as cards, card};
 use phux_core::block::BlockKey;
 use phux_protocol::v2 as wire;
 use phux_resource::now_unix_ms;
@@ -83,6 +84,8 @@ struct Doer {
     row: BlockRow,
     /// What it asks.
     question: Option<String>,
+    /// How it ended, in words, once it has.
+    ended: Option<String>,
     /// It is in the session of the mission.
     is_here: bool,
 }
@@ -143,9 +146,11 @@ impl Server {
             return Ok(None);
         }
         let ask = view.live_of(key).and_then(|live| live.asks.first());
+        let how = card(view, key).state;
         Ok(Some(Doer {
             row: row(view, key),
             question: ask.map(|ask| ask.title.clone()),
+            ended: matches!(how, cards::State::Ended(_)).then(|| how.words()),
             is_here: false,
         }))
     }
@@ -197,6 +202,19 @@ impl Board {
         let (_, task) = tasks.find(|(one, _)| *one == number)?;
         let doer = self.doer(task)?;
         (doer.state() != State::Stopped).then(|| doer.at())
+    }
+
+    /// Blocks that have ended and that the next start of this task takes away:
+    /// what it opened for this task before, and for those that are over.
+    pub(super) fn left_by(&self, number: u32) -> Vec<BlockKey> {
+        let tasks = self.mission.tasks.iter();
+        let tasks = tasks.filter(|(one, task)| *one == number || !task.is_open());
+        let ended = tasks.filter_map(|(_, task)| {
+            // One that somebody took the task with is theirs.
+            let doer = self.doer(task).filter(|_| task.block == task.opened)?;
+            (doer.state() == State::Stopped).then_some(task.block?.block)
+        });
+        ended.filter_map(|block| same(&block).ok()).collect()
     }
 
     pub(super) fn state(&self, task: &Task) -> State {
@@ -265,16 +283,19 @@ impl Board {
             let gone = gone.then(|| "the block that did it has gone".to_owned());
             return gone.or(said).unwrap_or_default();
         };
-        match self.state(task) {
+        let line = match self.state(task) {
             State::AsksYou => doer.question.clone().or(said),
-            State::Stopped => Some(format!("`phux relaunch {}` starts it again", doer.at())),
+            // `phux relaunch` refuses most of what a mission starts: only a
+            // person has a command run again.
+            State::Stopped => Some(format!("press Enter in {} to start it again", doer.at())),
             State::SaysDone => Some(said.or_else(|| doer.row.note.clone()).map_or_else(
                 || "nothing is checked yet".to_owned(),
                 |said| format!("{said} (nothing is checked yet)"),
             )),
             _ => said.or_else(|| doer.row.note.clone()),
-        }
-        .unwrap_or_default()
+        };
+        let parts = [doer.ended.clone(), line];
+        parts.into_iter().flatten().collect::<Vec<_>>().join("; ")
     }
 
     /// When something last became of it, or was said of it.

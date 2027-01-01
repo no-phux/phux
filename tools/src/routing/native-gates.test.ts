@@ -50,7 +50,7 @@ test("throwaway qualification CLIs skip interactive dev optimization", () => {
     CARGO_PROFILE_DEV_DEBUG: "0",
     CARGO_PROFILE_DEV_OPT_LEVEL: "0",
   });
-  for (const name of ["linux-checks", "ios-native", "ios-qualify"]) {
+  for (const name of ["linux-checks", "ios-native", "ios-device", "ios-qualify"]) {
     expect(job(rune, name)["env"]).toBeUndefined();
   }
 });
@@ -172,7 +172,7 @@ test("Apple qualification grants no signing, release or provisioning authority",
   const caller = job(mac, "build");
   expect(caller["secrets"]).toBeUndefined();
   expect(caller["permissions"]).toBeUndefined();
-  const ios = ["ios-native", "ios-qualify"]
+  const ios = ["ios-native", "ios-device", "ios-qualify"]
     .map((id) =>
       steps(job(workflow("rune-build.yml"), id))
         .map(run)
@@ -214,6 +214,7 @@ test("native completion reconciles drafts without running release-please a secon
     "ci",
     "blood",
     "rune-macos",
+    "release-build",
   ]);
   const completed = {
     ...push,

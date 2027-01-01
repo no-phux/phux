@@ -6,6 +6,7 @@ use super::answer::{Closing, Effect, Gone, Refusal};
 use super::work::Work;
 use crate::activation::Stamp;
 use crate::actor::Verb;
+use crate::block::check::is_ephemeral;
 use crate::block::open::Extra;
 use crate::block::record::{Block, Home};
 use crate::block::request::Op;
@@ -62,7 +63,9 @@ impl Work<'_> {
                 return Err(Refusal::StillRunning(block.key));
             }
         }
-        if undo_for_ms == 0 {
+        // An ephemeral session ends with its last process, so the close that
+        // empties one is not held for undo.
+        if undo_for_ms == 0 || self.empties_ephemeral(&blocks) {
             self.landed.push(self.operation);
             return self.land(target, force, self.operation);
         }
@@ -101,6 +104,22 @@ impl Work<'_> {
             CloseTarget::Session(key) => drop(self.session(key)?),
         }
         Ok(self.model.closed_by(target))
+    }
+
+    /// Whether taking `blocks` leaves an ephemeral session they are in with
+    /// nothing that keeps it.
+    fn empties_ephemeral(&self, blocks: &[BlockKey]) -> bool {
+        let gone: BTreeSet<_> = blocks.iter().collect();
+        let sessions: BTreeSet<_> = blocks
+            .iter()
+            .filter_map(|key| self.model.block(*key))
+            .map(|block| block.session)
+            .collect();
+        sessions.into_iter().any(|key| {
+            let mut members = self.model.members_of(key);
+            self.model.session(key).is_some_and(is_ephemeral)
+                && members.all(|(bound, block)| bound || gone.contains(&block))
+        })
     }
 
     /// Refuse unless the caller may end all of it.
