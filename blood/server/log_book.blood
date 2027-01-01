@@ -47,11 +47,14 @@ pub struct LogBook {
     priv waits: std.VecDeque<LogLine>,
     priv told: std.VecDeque<LogLine>,
     priv forgotten: std.VecDeque<LogLine>,
+    /// What the writer has only counted so far, and how many of those there was no room for.
+    priv counted: std.VecDeque<LogLine>,
+    priv bare: Option<LogLine> = .None,
     priv bytes: u64 = 0,
     priv gap: Option<LogGap> = .None,
 }
 
-pub fn LogBook.new() -> LogBook { LogBook { waits: std.VecDeque.new(), told: std.VecDeque.new(), forgotten: std.VecDeque.new() } }
+pub fn LogBook.new() -> LogBook { LogBook { waits: std.VecDeque.new(), told: std.VecDeque.new(), forgotten: std.VecDeque.new(), counted: std.VecDeque.new() } }
 
 priv fn gap_line(n: u64, gap: LogGap) -> LogLine {
     LogLine { n, from: gap.from, to: gap.to, count: gap.count, is_gap: true, text: "{\"missing\":{\"n\":$n,\"count\":${gap.count},\"from\":${gap.from},\"to\":${gap.to}}}" }
@@ -59,7 +62,8 @@ priv fn gap_line(n: u64, gap: LogGap) -> LogLine {
 
 /// Makes room by forgetting what the writer was told already. It counts only if that one ends before it confirms it.
 priv fn LogBook.has_room(mut b: LogBook, len: u64) -> bool {
-    while b.bytes + len > MOST_LOGGED || b.waits.len() + b.told.len() >= MOST_LINES {
+    while b.bytes + len > MOST_LOGGED || b.waits.len() + b.told.len() + b.counted.len() >= MOST_LINES {
+        if b.counted.pop_front() is .Some(one) { b.bytes -= one.text.len(); b.is_bare(one); continue }
         let one = b.told.pop_front() ?? { return false }
         b.bytes -= one.text.len()
         b.forgotten.push_back(LogLine { text: "", ..one })
@@ -112,27 +116,57 @@ pub fn LogBook.next(mut b: LogBook) -> Option<str> {
     .Some(one.text)
 }
 
-/// Nothing up to that number is needed again.
-pub fn LogBook.wrote(mut b: LogBook, n: u64) {
+/// Nothing up to that number is needed again but what it has `counted`. With `settled` those that were counted before this
+/// word are written now.
+pub fn LogBook.wrote(mut b: LogBook, n: u64, counted: [u64] = [], settled: bool = false) {
     b.is_behind = false
-    while b.forgotten.get(0).cloned() is .Some(one) { if one.n > n { break }; let _ = b.forgotten.pop_front() ?? { break } }
+    if settled {
+        while b.counted.pop_front() is .Some(one) { b.bytes -= one.text.len() }
+        b.bare = .None
+    }
+    let at = 0
+    while b.forgotten.get(0).cloned() is .Some(one) {
+        if one.n > n { break }
+        let _ = b.forgotten.pop_front() ?? { break }
+        // It can stand for more than one.
+        let first = at
+        while at < counted.len() && counted[at] <= one.n { at += 1 }
+        if at > first { b.is_bare(LogLine { count: std.num.min(at - first, one.count), ..one }) }
+    }
     while b.told.get(0).cloned() is .Some(one) {
         if one.n > n { return }
-        b.bytes -= one.text.len()
         let _ = b.told.pop_front() ?? { return }
+        while at < counted.len() && counted[at] < one.n { at += 1 }
+        if at < counted.len() && counted[at] == one.n { b.counted.push_back(one) } else { b.bytes -= one.text.len() }
     }
 }
 
-/// A new writer has to be told all that the one before did not confirm.
+/// It is only counted, and its text is gone. It matters only if the writer ends before it writes the sum.
+priv fn LogBook.is_bare(mut b: LogBook, one: LogLine) {
+    b.bare = .Some(if b.bare is .Some(had) {
+        LogLine { n: had.n, from: std.num.min(had.from, one.from), to: std.num.max(had.to, one.to), count: had.count + one.count, is_gap: had.is_gap && one.is_gap }
+    } else { LogLine { n: one.n, from: one.from, to: one.to, count: one.count, is_gap: one.is_gap } })
+}
+
+/// A line in place of some whose text is gone.
+priv fn LogBook.stands_for(mut b: LogBook, one: LogLine) -> LogLine {
+    if !one.is_gap { b.lost += one.count }
+    let line = gap_line(one.n, LogGap { count: one.count, from: one.from, to: one.to })
+    b.bytes += line.text.len()
+    line
+}
+
+/// A new writer has to be told all that the one before did not confirm, or had only counted, in the order of the numbers.
 pub fn LogBook.begins_again(mut b: LogBook) {
     let all: std.VecDeque<LogLine> = std.VecDeque.new()
     while b.forgotten.len() > 1 { b.joins_two() }
-    if b.forgotten.pop_front() is .Some(one) {
-        if !one.is_gap { b.lost += one.count }
-        let line = gap_line(one.n, LogGap { count: one.count, from: one.from, to: one.to })
-        b.bytes += line.text.len()
-        all.push_back(line)
+    let bare = std.mem.take(mut b.bare)
+    while b.counted.pop_front() is .Some(one) {
+        if bare is .Some(first) { if first.n < one.n { all.push_back(b.stands_for(first)); bare = .None } }
+        all.push_back(one)
     }
+    if bare is .Some(one) { all.push_back(b.stands_for(one)) }
+    if b.forgotten.pop_front() is .Some(one) { all.push_back(b.stands_for(one)) }
     while b.told.pop_front() is .Some(one) { all.push_back(one) }
     while b.waits.pop_front() is .Some(one) { all.push_back(one) }
     b.waits = all
@@ -140,7 +174,7 @@ pub fn LogBook.begins_again(mut b: LogBook) {
 }
 
 /// Whether the writer has confirmed everything.
-pub fn LogBook.is_written(b: LogBook) -> bool { b.waits.is_empty() && b.told.is_empty() && b.forgotten.is_empty() && b.gap is .None }
+pub fn LogBook.is_written(b: LogBook) -> bool { b.waits.is_empty() && b.told.is_empty() && b.forgotten.is_empty() && b.counted.is_empty() && b.bare is .None && b.gap is .None }
 /// Whether it was told everything.
 pub fn LogBook.is_told(b: LogBook) -> bool { b.waits.is_empty() && b.gap is .None }
 

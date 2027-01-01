@@ -75,7 +75,7 @@ pub fn Logs.close(move l: Logs) needs { terminal.Tty } {
 }
 
 @derive(std.Json)
-priv struct WriterSays { log: Option<str> = .None, wrote: Option<u64> = .None, failed: Option<str> = .None }
+priv struct WriterSays { log: Option<str> = .None, wrote: Option<u64> = .None, counted: Option<Vec<u64>> = .None, settled: Option<bool> = .None, failed: Option<str> = .None }
 
 priv fn Writer.next(mut w: Writer) -> Option<WriterSays> needs { std.os.Libc } fails { Misread } {
     loop {
@@ -102,7 +102,8 @@ pub fn Writer.hear(mut w: Writer, mut host: Host, ends: bool, now: u64) needs { 
             continue
         }
         if said.failed is .Some(why) { fail Misread { why } }
-        host.log.wrote(said.wrote ?? { fail Misread { why: "it says something that nobody knows" } })
+        let (.Some(n), .Some(counted), .Some(settled)) = (said.wrote, said.counted, said.settled) else { fail Misread { why: "it says something that nobody knows" } }
+        host.log.wrote(n, counted, settled)
     }
     if w.ended { fail Misread { why: "it ended" } }
     if !w.greeted { if now >= w.since + WRITER_SAYS_NS { fail Misread { why: "it did not say which build it is" } }; return }
