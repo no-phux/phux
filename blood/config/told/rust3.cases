@@ -1,0 +1,285 @@
+### phux-config/keybind/settle 5
+## config.toml
+[keybindings.prefix-table]
+"S-x" = "toggle-zoom"
+### phux-config/keybind/settle 6
+## config.toml
+[keybindings.global]
+"M-A" = "detach"
+"M-S-a" = "toggle-zoom"
+### phux-config/keybind/settle 7
+## config.toml
+[keybindings]
+defaults = false
+[keybindings.prefix-table]
+d = "detach"
+### phux-config/keybind/settle 8
+## config.toml
+[keybindings]
+defaults = false
+[keybindings.global]
+"M-p" = "command-palette"
+### phux-config/keybind/settle 9
+## config.toml
+[keybindings.prefix-table]
+x = "none"
+"S-x" = "toggle-zoom"
+### phux-config/keybind 1
+## config.toml
+[keybindings.prefix-table]
+"q-" = "kill-pane"
+d = "detach"
+### phux-config/keybind 2
+## config.toml
+[keybindings]
+prefix = "Ctrl-a"
+[keybindings.prefix-table]
+d = "detach"
+### phux-config/keybind 3
+## config.toml
+[keybindings.prefix-table]
+"c" = "new-tab"
+"c x" = "kill-pane"
+### phux-config/keybind 4
+## config.toml
+[keybindings.global]
+"C-a" = "kill-pane"
+[keybindings.prefix-table]
+d = "detach"
+### phux-config/keybind 5
+## config.toml
+[keybindings.prefix-table]
+c = "new-windoww"
+d = "detach"
+### phux-config/keybind 6
+## config.toml
+[keybindings]
+prefix = "Ctrl-a"
+[keybindings.prefix-table]
+"q-" = "kill-pane"
+### phux-config/lib 1
+## config.toml
+[keybindings]
+prefix = 42
+### phux-config/mirror 1
+## config.toml
+[[mirrors]]
+target = "display:HDMI-A-1"
+format = "jpeg"
+max-width = 1280
+
+[[mirrors]]
+target = "display"
+### phux-config/plugin/actions 1
+## config.toml
+[keybindings.prefix-table]
+"?" = "none"
+"g s" = "none"
+### phux-config/plugin/builtin 1
+## config.toml
+[builtin-plugins]
+browser = false
+continuum = true
+
+[[plugins]]
+manifest = "/mine/phux-plugin.toml"
+### phux-config/plugin/builtin 2
+## config.toml
+[builtin-plugins]
+browser = false
+continuum = true
+usage = false
+### phux-config/plugin/builtin 3
+## config.toml
+[builtin-plugins]
+browser = false
+not-a-plugin = true
+### phux-config/plugin/builtin 4
+## config.toml
+[builtin-plugins]
+browser = false
+continuum = true
+### phux-config/plugin/lua 1
+## config.toml
+[lua.capabilities]
+exec = ["say"]
+network = true
+
+[[lua.scripts]]
+name = "notify"
+path = "lua/notify.lua"
+### phux-config/plugin/lua 2
+## config.toml
+[[startup]]
+id = "web"
+command = ["sleep", "30"]
+
+[[lua.scripts]]
+name = "watch"
+path = "a.lua"
+### phux-config/plugin/lua 3
+## config.toml
+[[startup]]
+id = "web"
+command = ["sleep", "30"]
+
+[[lua.scripts]]
+name = "web"
+path = "a.lua"
+### phux-config/plugin/lua 4
+## config.toml
+[[lua.scripts]]
+name = "s{n}"
+path = "a.lua"
+### phux-config/plugin/lua 5
+## config.toml
+[[lua.scripts]]
+name = "s"
+path = "{path}"
+### phux-config/plugin/lua 6
+## config.toml
+[[lua.scripts]]
+name = "{name}"
+path = "a.lua"
+### phux-config/plugin/lua 7
+## config.toml
+[lua.capabilities]
+execute = true
+[[lua.scripts]]
+name = "a"
+path = "a.lua"
+### phux-config/plugin/lua 8
+## config.toml
+[[lua.scripts]]
+name = "a"
+path = "a.lua"
+platforms = ["linux"]
+### phux-config/producer 1
+## config.toml
+[[producers]]
+name = "My Downloads"
+command = ["phux", "agent", "doc", "folder", "/tmp"]
+### phux-config/schema/restore 1
+## config.toml
+[[restore.program]]
+app = "nvim"
+command = ["nvim", "-S", "${PHUX_RESUME_TOKEN}", "$HOME", "${PHUX_RESUME_TOKEN}"]
+### phux-config/schema/restore 2
+## config.toml
+[restore]
+scrollback = 5
+### phux-config/schema/restore 3
+## config.toml
+[restore]
+on-start = false
+### phux-config/schema/restore 4
+## config.toml
+[restore]
+scrollback = 10000
+scrollback-exclude = ["psql"]
+### phux-config/schema/restore 5
+## config.toml
+[restore]
+scrollback = 10001
+### phux-config/schema/restore 6
+## config.toml
+[[restore.program]]
+app = "x"
+command = ["x", "${PHUX_RESUME_TOKEN}"]
+[[restore.program]]
+app = "x"
+command = ["y", "${PHUX_RESUME_TOKEN}"]
+### phux-config/settings 1
+## config.toml
+[chrome]
+compact-cols = 80
+### phux-config/settings 2
+## config.toml
+extends = ["team"]
+
+[sidebar]
+width = 32
+[theme]
+accent = "#f00"
+### phux-config/settings/write 1
+## config.toml
+# my config
+
+
+[defaults]
+# keep this
+term   =   "xterm-256color"  # spaced
+
+
+[sidebar]
+width = 28
+### phux-config/settings/write 2
+## config.toml
+# my config
+
+
+[defaults]
+# keep this
+term   =   "xterm-256color"  # spaced
+
+
+[sidebar]
+width = 32
+### phux-config/settings/write 3
+## config.toml
+[sidebar]
+enabled = true
+width = 28  # narrow
+position = "left"
+### phux-config/settings/write 4
+## config.toml
+[sidebar]
+enabled = true
+width = 32  # narrow
+position = "left"
+### phux-config/settings/write 5
+## config.toml
+[sidebar]
+width = 28
+### phux-config/settings/write 6
+## config.toml
+[sidebar]
+width = 28
+
+[theme]
+accent = "#ff0000"
+### phux-config/settings/write 7
+## config.toml
+[sidebar]
+width = 28
+position = "right"
+
+[theme]
+accent = "#ff0000"
+### phux-config/settings/write 8
+## config.toml
+[sidebar]
+width = 40
+### phux-config/settings/write 9
+## config.toml
+[keybindings.prefix-table]
+"x" = "kill-pane"
+### phux-config/settings/write 10
+## config.toml
+sidebar.width = 28 # d
+### phux-config/settings/write 11
+## config.toml
+sidebar.width = 30 # d
+### phux-config/settings/write 12
+## config.toml
+[sidebar]
+width = 32  # gone
+position = "right"
+### phux-config/settings/write 13
+## config.toml
+[sidebar]
+position = "right"
+### phux-config/settings/write 14
+## config.toml
+[defaults]
+term = "a"

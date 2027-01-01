@@ -8,6 +8,7 @@ Package {
         Dep { name: "words", caps: [] }
         Dep { name: "agents", caps: [] }
         Dep { name: "shipped", caps: [] }
+        Dep { name: "config", caps: [.Fs, .Env] }
         Dep { name: "state", caps: [], allow_ffi: true }
         Dep { name: "edge", caps: [], allow_ffi: true }
         Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }

@@ -75,7 +75,7 @@ export const commands: Record<string, Command> = {
     summary: "Lint phux's own Blood; any finding fails, advice too",
     usage: "[--written] [FILE...]",
     help:
-      "Without FILE all of blood/{client,desktop,dev,engine,model,store,wire}. Findings from before this gate\n" +
+      "Without FILE all of blood/{client,config,desktop,dev,engine,model,store,wire}. Findings from before this gate\n" +
       "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
       "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
     async run(args) {

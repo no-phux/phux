@@ -1,0 +1,41 @@
+/// Reading a config, and nothing but reading: what is wrong with it is either a `Trouble` here or a finding of `check`.
+namespace config
+
+/// A config with every file that it is made of.
+pub struct Loaded {
+    pub config: Config,
+    pub joined: Joined,
+    pub unbound: Unbound,
+}
+
+/// What stands in `path`, which is `text`, over what phux ships.
+pub fn read_over(text: str, path: str, limits: Limits) -> (Joined, Unbound) needs { std.sys.Fs } fails { Trouble } {
+    let joined = join(shipped(), text, path, limits)?
+    let unbound = joined.settle_keys()
+    (joined, unbound)
+}
+
+/// The settings of `text`. One wrong value refuses all of it, as `check` tells every one of them.
+pub fn load_text(text: str, path: str, limits: Limits) -> Loaded needs { std.sys.Fs } fails { Trouble } {
+    let (joined, unbound) = read_over(text, path, limits)?
+    if first_misfit(joined.value, Setting.shape<Config>(), []) is .Some(wrong) {
+        let at = path_text(wrong.path)
+        fail Trouble { path: path.clone(), message: if at.is_empty() { wrong.message } else { "${at}: ${wrong.message}" } }
+    }
+    Loaded { config: config_of(joined.value), joined, unbound }
+}
+
+/// The file at `path`, or what phux ships when there is none.
+pub fn load_file(path: str, limits: Limits) -> Loaded needs { std.sys.Fs } fails { Trouble } {
+    load_text(read_root(path, limits.each)? ?? "", path, limits)?
+}
+
+/// A value whose shape was checked.
+priv fn config_of(value: toml.Value) -> Config {
+    let config = Setting.read<Config>(value)
+    for i in 0..config.uplink.len() {
+        if config.uplink[i].mail_only is .Some(true) { config.uplink[i].link = .MailOnly }
+        config.uplink[i].mail_only = .None
+    }
+    config
+}
