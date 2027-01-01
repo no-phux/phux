@@ -53,7 +53,7 @@ just blood-tui-check                          # the terminal client, by every pr
 
 ## Ours, though Blood has a package for it
 
-- `client/input/layers.blood` reads settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
+- `config/` and `client/input/layers.blood` read settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
   forgets the line of a value.
 
 ## Measure it
