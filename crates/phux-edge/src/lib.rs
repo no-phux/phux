@@ -20,6 +20,7 @@ pub mod connector;
 pub mod descriptors;
 pub mod hub;
 pub mod owner_dir;
+pub mod pipe;
 pub mod place;
 pub mod policy;
 pub mod push;

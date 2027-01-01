@@ -5,7 +5,7 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use std::time::Duration;
 
 use phux_client::attach::AttachError;
-use phux_client_runtime::connection::{NO_SERVER, OLD_SERVER};
+use phux_client_runtime::connection::{NO_SERVER, none_runs};
 use phux_client_runtime::reconnect::is_refused_key_detail;
 
 use super::{computer_of, linked};
@@ -115,16 +115,6 @@ fn in_words(why: &AttachError) -> String {
     let of_ssh = why.strip_prefix("stdio bridge closed (");
     let of_ssh = of_ssh.and_then(|rest| rest.split_once("): "));
     of_ssh.map_or_else(|| why.clone(), |(_, said)| said.to_owned())
-}
-
-/// Nobody answers there, by what the bridge said: `why`.
-pub(in crate::commands::attach) fn none_runs(computer: &str, why: &str) -> String {
-    if why.contains(OLD_SERVER) {
-        return format!(
-            "no phux server runs on '{computer}' but its 1.x one, whose programs go on in it"
-        );
-    }
-    format!("no phux server runs on '{computer}'")
 }
 
 pub(super) fn refused(computer: &str, why: &str, exit: u8) -> Refusal {
