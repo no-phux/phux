@@ -62,15 +62,12 @@ pub fn in_use_at(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     .None
 }
 
-/// The channels that give people the phux in Blood. `stable`, whose build has no name of a channel, has the one in Rust.
-priv const IN_BLOOD: [str; 2] = ["next", "blood"]
-
 /// Whether the server of such a build may have the place of the phux in use.
-priv fn may_take_over(kind: place.BuildKind, channel: str) -> bool { kind is .Release && IN_BLOOD.any { c => c == channel } }
+priv fn may_take_over(kind: place.BuildKind) -> bool { kind is .Release }
 
 /// The phux in use that has `path`, if the server of this build has to stay away from there.
 pub fn kept_from(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if may_take_over(place.build_kind(), place.own_name().channel) { .None } else { in_use_at(path) }
+    if may_take_over(place.build_kind()) { .None } else { in_use_at(path) }
 }
 
 /// Why this program does not write at `path`, or read a secret there.

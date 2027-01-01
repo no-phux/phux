@@ -221,12 +221,11 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-carried": {
-    summary:
-      "Take the edge, the terminal client or the page of phux web out of a built phux, or put one in",
-    usage: "take|put edge|client|page PHUX FILE",
+    summary: "Take the edge or the page of phux web out of a built phux, or put one in",
+    usage: "take|put edge|page PHUX FILE",
     run([verb, what = "", phux, file]) {
       if (verb !== "take" && verb !== "put") throw new UsageError("take or put");
-      if (!isCarried(what)) throw new UsageError("edge, client or page");
+      if (!isCarried(what)) throw new UsageError("edge or page");
       return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },
