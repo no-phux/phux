@@ -1,0 +1,137 @@
+/// What a chat is asked, and who asks.
+namespace chat
+
+@derive(std.Json, Copy)
+priv struct After { after: Option<u64> = .None }
+@derive(std.Json, Copy)
+priv struct Part { up: u32, then: u32 }
+@derive(std.Json)
+priv struct Tell { text: str }
+@derive(std.Json)
+priv struct Page { lines: Vec<Line>, last: u64, members: Vec<Member> }
+@derive(std.Json)
+priv struct Heard { seq: u64, by: str }
+
+/// What a call wants, in the words of `format`. More in it than that changes nothing.
+priv fn wanted<T: std.Json>(args: wire.Opaque, format: str) -> T fails { tile.NotRun } {
+    if args.format != format { fail tile.NotRun { why: "this takes $format" } }
+    std.json.decode<T>(std.text.from_utf8_lossy(args.bytes)) catch { why => fail tile.NotRun { why: "$why" } }
+}
+
+pub fn said(format: str, json: str) -> wire.Opaque { wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(json) } }
+
+priv fn done() -> Result<wire.Opaque, tile.No> { .Ok(said(TOLD, "\"accepted\"")) }
+
+/// Begins what waits, one thing at a time.
+pub fn Chat.goes_on(mut c: Chat) {
+    for what in std.mem.take(mut c.waits) {
+        if !(c.doing is .Nothing) { c.waits.push(what.clone()); continue }
+        match what {
+            .Call(number, call) => c.asked(number, call),
+            _ => { c.says.push(.Clock([])); c.doing = .Times(what.clone()) },
+        }
+    }
+}
+
+priv fn Chat.asked(mut c: Chat, number: u64, call: tile.Call) {
+    if call.method == READ { return c.reads(number, call) }
+    if call.method == TEXT { return c.searches(number, call) }
+    let no: Option<str> = match call.operation {
+        .None => .Some("it does more than read"),
+        .Some(operation) => { if c.log.had(operation.text()) { return c.says.push(.Answer(number, done())) }; .None },
+    }
+    if no is .Some(why) { return c.says.push(.Answer(number, tile.refused(why))) }
+    c.says.push(.Clock([]))
+    c.doing = .Times(.Call(number, call.clone()))
+}
+
+priv fn Chat.reads(mut c: Chat, number: u64, call: tile.Call) {
+    let asked = wanted<After>(call.args, READ_ARGS) catch { no => return c.says.push(.Answer(number, tile.refused(no.why))) }
+    let .Some((at, len)) = c.log.after(asked.after) else { return c.says.push(.Answer(number, .Ok(c.page_of([])))) }
+    c.says.push(.Lines(.Part { at, len }))
+    c.doing = .Reads(number)
+}
+
+priv fn Chat.searches(mut c: Chat, number: u64, call: tile.Call) {
+    let asked = wanted<Part>(call.args, TEXT_ARGS) catch { no => return c.says.push(.Answer(number, tile.refused(no.why))) }
+    let rows = c.log.wants(asked.up, asked.then)
+    c.says.push(.Lines(.Part { at: rows.at, len: rows.len }))
+    c.doing = .Searches(number, rows)
+}
+
+pub fn Chat.page_of(c: Chat, lines: Vec<Line>) -> wire.Opaque { said(PAGE, std.json.encode(Page { lines: lines.clone(), last: c.log.last(), members: c.log.members.clone() })) }
+
+// ---- What is added ----
+
+/// It is its turn, and this is the time of it.
+pub fn Chat.adds(mut c: Chat, asked: Asked, clock: tile.Clock) {
+    let (number, kept): (Option<u64>, Result<Kept, tile.NotRun>) = match asked {
+        .Call(number, call) => (.Some(number), try c.line_of(call)),
+        // Where that can't be written it is said the next time, and they get nothing all the same.
+        .TakesOut(member) => (.None, .Ok(Kept { line: Line { seq: 0, at: "", by: NOT_KNOWING, removed: .Some(member.clone()) }, operation: member.block.clone() })),
+    }
+    let kept = match kept { .Ok(kept) => kept.clone(), .Err(no) => { if number is .Some(n) { c.says.push(.Answer(n, tile.refused(no.why))) }; return } }
+    kept.line.seq = c.log.last() + 1
+    kept.line.at = std.time.format_rfc3339(clock.now)
+    c.log.forgets(clock.now.ns)
+    let .Some(bytes) = c.log.written(kept) else { if number is .Some(n) { c.says.push(.Answer(n, tile.failed("this chat is full: begin another"))) }; return }
+    c.doing = .Adds { number, kept, length: bytes.len(), zone: clock.zone }
+    c.says.push(.Lines(.Add(bytes)))
+}
+
+/// It is on the disk now, or nothing of it is.
+pub fn Chat.added(mut c: Chat, number: Option<u64>, kept: Kept, length: u64, zone: i64, why: Option<str>) {
+    if why is .Some(why) {
+        if number is .Some(n) { c.says.push(.Answer(n, tile.failed(why))) } else { c.says.push(.Note("the chat ${c.at} can't say who is not in it any more: $why")) }
+        return
+    }
+    if c.log.take(kept, length, zone) is .Some(post) { c.posts.push(post); if c.posts.len() == 1 { c.posts_first() } }
+    c.is_new = true
+    c.says.push(.Event { name: SAID, body: said(HEARD, std.json.encode(Heard { seq: kept.line.seq, by: kept.line.by.clone() })) })
+    if number is .Some(n) { c.says.push(.Answer(n, done())) }
+}
+
+priv fn Chat.line_of(c: Chat, call: tile.Call) -> Kept fails { tile.NotRun } {
+    let (by, from) = c.name_of(call.from)
+    let line = Line { seq: 0, at: "", by }
+    let is_checked: Option<bool> = .None
+    if call.method == TELL { line.said = .Some(words_of(call.args)?) }
+    else if call.method == ADD { line.added = .Some(c.member(call)?); is_checked = .Some(true) }
+    else if call.method == REMOVE { line.removed = .Some(c.is_in(wanted<Member>(call.args, MEMBER)?)?) }
+    else { fail tile.NotRun { why: "no method ${call.method}" } }
+    Kept { line, operation: if call.operation is .Some(o) { o.text() } else { "" }, from, is_checked }
+}
+
+/// Who that is, in words that nobody chose for themselves: those of the server. And the block that they are in.
+priv fn Chat.name_of(c: Chat, from: Option<wire.Attribution>) -> (str, Option<str>) {
+    let .Some(from) = from else { return ("a paired device", .None) }
+    let block: Option<str> = if from.party is .Known(.Block(at)) { .Some(at.block.text()) } else { .None }
+    if block is .Some(key) { if (c.log.members.find { one => one.block == key }) is .Some(member) { return (member.at.clone(), block) } }
+    if from.label is .Some(label) { return (tile.plain(label).replace("\n", " "), block) }
+    // A person there and a program can't be told apart.
+    if block is .Some(_) { return ("${c.home.owner} (from a pane)", block) }
+    (if from.party is .Known(.Principal(.Known(.Owner))) { c.home.owner.clone() } else { "a paired device" }, .None)
+}
+
+priv fn words_of(args: wire.Opaque) -> str fails { tile.NotRun } {
+    let tell = wanted<Tell>(args, TELL)?
+    if tell.text.len() > MOST_TELL { fail tile.NotRun { why: "it is longer than ${MOST_TELL / 1024} KiB" } }
+    let text = tile.plain(tell.text)
+    if text.trim().is_empty() { fail tile.NotRun { why: "there is nothing in it to read" } }
+    text
+}
+
+/// Where its mail goes is the server's word, whatever the arguments say.
+priv fn Chat.member(c: Chat, call: tile.Call) -> Member fails { tile.NotRun } {
+    let .Some(named) = call.names else { fail tile.NotRun { why: "the server names no block" } }
+    let member = Member { block: named.block.text(), at: "@${named.alias.n}" }
+    if named.block == c.key.block { fail tile.NotRun { why: "a chat can't be in itself" } }
+    if c.log.members.any({ one => one.block == member.block }) { fail tile.NotRun { why: "${member.at} is in it already" } }
+    if c.log.members.len() == MOST_MEMBERS { fail tile.NotRun { why: "it has $MOST_MEMBERS agents already" } }
+    member
+}
+
+/// The one that is there, by what it was called when it was added.
+priv fn Chat.is_in(c: Chat, named: Member) -> Member fails { tile.NotRun } {
+    c.log.members.find({ one => one.block == named.block }) ?? { fail tile.NotRun { why: "${tile.plain(named.at)} is not in it" } }
+}

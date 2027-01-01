@@ -1,0 +1,66 @@
+namespace tile
+
+/// All parts, the newest first, as a search asks for them.
+priv fn parts(rows: Rows) -> Vec<str> {
+    let (all, up): (Vec<str>, u32) = ([], 0)
+    loop {
+        let v = std.json.Value.parse_bytes(rows.part(up).bytes) ?? { return all }
+        let .Some(.List { .. }) = v.get_view("starts") else { return all }
+        let n = (v.get_view("starts") ?? { return all }).len()
+        if n == 0 { return all }
+        up += n.to_u32()
+        all.push(word(v, "text") ?? "")
+    }
+}
+
+test "a search reads every line once and whole" {
+    let text = "line one\nline two\n".repeat(15_000)
+    let all = parts(Rows.of(text))
+    assert all.len() > 3
+    for one in all { assert one.starts_with("line ") && one.len() <= PART }
+    assert std.text.join([all[all.len() - 1 - i].clone() for i in 0..all.len()], "") == text
+    assert parts(Rows.of("")).is_empty()
+}
+
+test "a line is as many rows as it needs" {
+    let long = "é".repeat(ROW)
+    let rows = Rows.of("one\n$long\nlast")
+    assert rows.starts.len() == 4
+    let v = std.json.Value.parse_bytes(rows.part(1).bytes)?
+    assert word(v, "text") == .Some("one\n$long\n")
+    assert v.get("starts")?.encode() == "[0,4,4100]"
+    let huge = "x".repeat(3 * PART)
+    let all = parts(Rows.of(huge))
+    assert std.text.join([all[all.len() - 1 - i].clone() for i in 0..all.len()], "") == "$huge\n"
+}
+
+test "nothing in a text acts on a screen" {
+    let v = std.json.Value.parse_bytes(Rows.of("a\u{1b}[31m\u{202e}b\r\n\tc\u{0}").part(0).bytes)?
+    assert word(v, "text") == .Some("a[31mb\n\tc\n")
+    assert one_word("plan\n") == "plan\\u{a}" && one_word("") == "''" && one_word("it's me") == "'it'\\''s me'"
+    assert status_line("a\u{1b}b\n") == .Some("ab") && status_line("\n") == .None
+    assert (status_line("é".repeat(200)) ?? "").len() == 256
+}
+
+test "what was left in it is said" {
+    let kept = wire.Opaque { format: "text/plain", bytes: std.bytes.of_str("abc") }
+    assert left("plan\n", .Some(kept)) == "plan\\u{a}\nwith what an earlier run left in it: 3 bytes of text/plain"
+    assert left("plan", .None).ends_with("nothing in it yet")
+}
+
+priv fn why(format: str, bytes: [u8]) -> str {
+    if (try content(wire.Opaque { format: format.clone(), bytes: bytes.to_vec() }, ["text/plain", "image/png"])) is .Err(no) { no.why } else { "" }
+}
+
+test "what cannot be shown is refused in words" {
+    assert why("text/plain", b"abc") == ""
+    assert why("image/png", [0xff]) == ""
+    assert why("text/html", b"abc") == "it cannot show text/html"
+    assert why("text/plain", [0xff]) == "that is no text/plain: it is not UTF-8"
+    assert why("text/plain", std.bytes.of_str(" ".repeat(5_000_000))) == "that is more than 4 MiB"
+    assert kept(wire.Opaque { format: "image/png", bytes: std.bytes.of_str(" ".repeat(2_000_000)) }).format == "text/plain"
+}
+
+test "what somebody wrote acts on nothing" {
+    assert plain("a\r\nb\u{2028}c\rd\te\u{1b}[2J\u{202e}f\u{200b}\u{200d}g\u{9b}") == "a\nb\ncd\te[2Jf\u{200d}g"
+}

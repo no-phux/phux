@@ -1,0 +1,132 @@
+/// What can be asked of a page by name.
+namespace page
+
+pub const NAVIGATE: str = "navigate"
+pub const WRITE: str = "write"
+pub const FIND: str = "find"
+pub const TEXT: str = "text"
+
+/// Places that a drag goes through.
+priv const STEPS: u32 = 8
+/// What Chromium says of a picture that it began of a page it then replaced. Or it never says anything, and the next
+/// picture comes at once.
+priv const SWAPPED: str = "Not attached to an active page"
+priv const SWAPS: u32 = 10
+priv const AFTER_A_SWAP: u64 = 100 * tile.MS
+priv const DRAWS_WITHIN: u64 = 1000 * tile.MS
+/// What is marked: in a field, or anywhere else on the page.
+priv const MARKED: str = "(() => { const e = document.activeElement; if (e && typeof e.selectionStart === 'number' && e.selectionEnd > e.selectionStart) return e.value.slice(e.selectionStart, e.selectionEnd); return String(getSelection()); })()"
+
+/// How a page is asked for what is right.
+priv fn given(call: tile.Call, known: [str]) -> std.json.Value fails { Stop } { tile.fields(call.args, known) catch { no => fail .Refused(no.why) } }
+priv fn needed(v: std.json.Value, name: str) -> str fails { Stop } { tile.needed(v, name) catch { no => fail .Refused(no.why) } }
+priv fn maybe(v: std.json.Value, name: str) -> Option<f64> fails { Stop } {
+    let .Some(x) = v.get_view(name) else { return .None }
+    if x.is_null() { return .None }
+    let n = x.as_f64() ?? { fail .Refused("`$name` has to be a number") }
+    if !std.f64.is_finite(n) { fail .Refused("`$name` has to be a number") }
+    .Some(n)
+}
+priv fn number_in(v: std.json.Value, name: str) -> f64 fails { Stop } { maybe(v, name)? ?? { fail .Refused("missing field `$name`") } }
+
+/// Does what `call` names. Its places are in pixels of the page as it is shown.
+pub fn carry_out(mut b: Browser, mut k: Talk, size: tile.Size, call: tile.Call) -> wire.Opaque fails { Stop } {
+    match call.method {
+        "look" => return wire.Opaque { format: PNG, bytes: draw(mut b, mut k, "png")? },
+        "tree" => return tile.answer(b.ask(mut k, "Accessibility.getFullAXTree", "{}")?.encode()),
+        "copy" => {
+            let marked = b.ask(mut k, "Runtime.evaluate", o([("expression", q(MARKED)), ("returnByValue", "true")]))?
+            return tile.answer(o([("text", under(under(marked, "result"), "value").encode())]))
+        },
+        "navigate" => {
+            let to = needed(given(call, ["url"])?, "url")?
+            let url = address(to) catch { no => fail .Refused(no.why) }
+            let why = text(b.ask(mut k, "Page.navigate", o([("url", q(url))]))?, "errorText")
+            if !why.is_empty() { fail .Failed(why) }
+        },
+        "back" => goes(mut b, mut k, -1)?,
+        "forward" => goes(mut b, mut k, 1)?,
+        "reload" => all(mut b, mut k, [("Page.reload", "{}")])?,
+        "type" | "paste" => all(mut b, mut k, [("Input.insertText", o([("text", q(needed(given(call, ["text"])?, "text")?))]))])?,
+        "key" => {
+            let name = needed(given(call, ["key"])?, "key")?
+            let keys = tile.named(name) catch { no => fail .Refused(no.why) }
+            all(mut b, mut k, [key(one, on_mac()) for one in keys])?
+        },
+        "scroll" => {
+            let (v, dense) = (given(call, ["dx", "dy", "x", "y"])?, dense(size))
+            // Where the pointer is; the middle when it is nowhere.
+            let (x, y) = (maybe(v, "x")? ?? (size.width.to_f64() / 2.0), maybe(v, "y")? ?? (size.height.to_f64() / 2.0))
+            all(mut b, mut k, [wheel(x, y, number_in(v, "dx")? / dense, number_in(v, "dy")? / dense, 0)])?
+        },
+        "click" => clicks(mut b, mut k, dense(size), given(call, ["x", "y", "node"])?)?,
+        "drag" => { let v = given(call, ["x1", "y1", "x2", "y2"])?; all(mut b, mut k, drags(number_in(v, "x1")?, number_in(v, "y1")?, number_in(v, "x2")?, number_in(v, "y2")?))? },
+        other => fail .Refused("a page has no $other"),
+    }
+    tile.answer("{}")
+}
+
+pub fn on_mac() -> bool { std.os.target() is .MacOs }
+
+/// Pixels of the picture for each point of the page.
+pub fn dense(size: tile.Size) -> f64 { std.f64.max((size.scale ?? 100).to_f64() / 100.0, 0.01) }
+
+priv fn all(mut b: Browser, mut k: Talk, asks: Vec<(str, str)>) fails { Stop } { for (method, params) in asks { let _ = b.ask(mut k, method, params)? } }
+
+/// A picture of the page as it is now, though nobody looks.
+pub fn draw(mut b: Browser, mut k: Talk, kind: str) -> Vec<u8> fails { Stop } {
+    let (how, swaps, within) = ("{\"format\":\"$kind\"${if kind == "jpeg" { ",\"quality\":80" } else { "" }}}", 0u32, DRAWS_WITHIN)
+    loop {
+        match try b.ask_in(mut k, .None, within, "Page.captureScreenshot", how) {
+            .Ok(drawn) => return std.enc.base64_decode_vec(std.bytes.of_str(text(drawn, "data")), .Standard) ?? { fail .Failed("its picture is none") },
+            .Err(.Failed(why)) if why == SWAPPED && swaps < SWAPS => { swaps += 1; b.sleep(mut k, AFTER_A_SWAP)? },
+            // A large page may need more than that.
+            .Err(.Late) => within = within.saturating_mul(2),
+            .Err(why) => fail why.clone(),
+        }
+    }
+}
+
+/// So many steps through where the page has been.
+priv fn goes(mut b: Browser, mut k: Talk, by: i64) fails { Stop } {
+    let been = b.ask(mut k, "Page.getNavigationHistory", "{}")?
+    let to = (under(been, "currentIndex").as_i64() ?? 0).saturating_add(by)
+    let entries = listed(been, "entries")
+    if to < 0 || to.to_u64() >= entries.len() { fail .Refused("there is no such page to go to") }
+    let _ = b.ask(mut k, "Page.navigateToHistoryEntry", o([("entryId", under(entries[to.to_u64()], "id").encode())]))?
+}
+
+priv fn pointer(kind: str, x: f64, y: f64, buttons: u32) -> (str, str) {
+    (MOUSE, o([("type", q(kind)), ("x", "$x"), ("y", "$y"), ("button", q("left")), ("buttons", "$buttons"), ("clickCount", if kind == "mouseMoved" { "0" } else { "1" })]))
+}
+
+priv fn clicks(mut b: Browser, mut k: Talk, dense: f64, v: std.json.Value) fails { Stop } {
+    let (x, y) = match (maybe(v, "x")?, maybe(v, "y")?, v.get_view("node") is .Some(_)) {
+        (.Some(x), .Some(y), false) => (x, y),
+        (.None, .None, true) => { let (x, y) = middle_of(mut b, mut k, needed(v, "node")?)?; (x * dense, y * dense) },
+        _ => fail .Refused("say either x and y or a node"),
+    }
+    // A page may show what is there only once the pointer is.
+    all(mut b, mut k, [pointer("mouseMoved", x, y, 0), pointer("mousePressed", x, y, 1), pointer("mouseReleased", x, y, 0)])?
+}
+
+priv fn drags(x1: f64, y1: f64, x2: f64, y2: f64) -> Vec<(str, str)> {
+    let out = [pointer("mousePressed", x1, y1, 1)]
+    for step in 1..STEPS + 1 { let part = step.to_f64() / STEPS.to_f64(); out.push(pointer("mouseMoved", x1 + (x2 - x1) * part, y1 + (y2 - y1) * part, 1)) }
+    out.push(pointer("mouseReleased", x2, y2, 0))
+    out
+}
+
+/// Brings an element of the tree into view, and says where its middle is, in points.
+priv fn middle_of(mut b: Browser, mut k: Talk, node: str) -> (f64, f64) fails { Stop } {
+    let tree = b.ask(mut k, "Accessibility.getFullAXTree", "{}")?
+    let found = listed(tree, "nodes").find({ one => text(one, "nodeId") == node }) ?? .Null
+    let element = under(found, "backendDOMNodeId")
+    if element.is_null() { fail .Failed("there is no such node now") }
+    let of = o([("backendNodeId", element.encode())])
+    let _ = b.ask(mut k, "DOM.scrollIntoViewIfNeeded", of)?
+    let shape = b.ask(mut k, "DOM.getBoxModel", of)?
+    let corners = [c.as_f64() ?? 0.0 for c in listed(under(shape, "model"), "content")]
+    if corners.len() != 8 { fail .Failed("that node is not shown") }
+    ((corners[0] + corners[2] + corners[4] + corners[6]) / 4.0, (corners[1] + corners[3] + corners[5] + corners[7]) / 4.0)
+}

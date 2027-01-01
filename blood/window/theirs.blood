@@ -1,0 +1,26 @@
+/// The screen of whoever sits at a computer with Linux.
+namespace window
+
+/// Where the compositor listens. The server may be older than it, and then does not have its name.
+pub fn compositor(folder: str, name: Option<str>) -> Option<str> needs { Io } {
+    // A name that says the whole way needs no folder.
+    if name is .Some(name) { return .Some(if name.starts_with("/") { name.clone() } else { "$folder/$name" }) }
+    let all: Vec<str> = [e.name.clone() for e in std.sys.Fs.list(folder) ?? []]
+    all.sort()
+    for name in all {
+        if !name.starts_with("wayland-") { continue }
+        let _ = std.num.parse_u64(name[8..]) ?? { continue }
+        // One that is gone leaves its socket behind.
+        match move (try std.os.unix_connect("$folder/$name")) { .Ok(fd) => { std.os.close_quiet(move fd); return .Some("$folder/$name") }, .Err(_) => {} }
+    }
+    .None
+}
+
+priv fn joins_theirs(home: str, told: Told) -> Holder needs { Io } fails { Gone } {
+    if told.flavor == WINDOW { fail gone("only a Mac shows one window that is open already; `--window screen` shows the whole screen") }
+    let options = tile.fields(wire.Opaque { format: FORMAT, bytes: std.bytes.of_str(told.options) }, ["of"]) catch { no => fail gone(no.why) }
+    let of = tile.word(options, "of")
+    let path = compositor(std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "", std.sys.Env.var_non_empty("WAYLAND_DISPLAY")) ?? { fail gone("nobody has a screen here: there is no Wayland compositor") }
+    let screen = Screen.join(path, home, of, Keyboard.new().keymap())?
+    Holder { v: View { screen: of_wayland(move screen), size: told.size, is_theirs: true, title: of ?? "Screen" } }
+}

@@ -1,0 +1,71 @@
+/// What this program says of itself, and how a page is opened.
+namespace page
+
+/// How its options, its methods' arguments and most answers are written.
+pub const FORMAT: str = "application/json"
+/// Pictures that move well, for who can draw them, and the same without loss, for who can draw nothing else.
+pub const PICTURE: str = "picture"
+pub const SHARP: str = "sharp"
+pub const JPEG: str = "image/jpeg"
+pub const PNG: str = "image/png"
+/// What `write` takes. The second may be shown only without network.
+pub const HTML: str = "text/html"
+pub const HTML_ALONE: str = "text/html;network=none"
+
+pub struct Options {
+    pub url: str = "",
+    /// It has no address: this is what it is called, and `write` brings its HTML.
+    pub shown: Option<str> = .None,
+    /// Whether one without an address may reach the network.
+    pub network: bool = false,
+}
+
+/// What somebody asked for. Whoever may open a page must not thereby run a program, so it cannot name one.
+pub fn Options.read(given: wire.Opaque) -> Options fails { tile.NotRun } {
+    let v = std.json.Value.parse_bytes(given.bytes) catch { why => fail broken("$why") }
+    let .Object { keys, .. } = v else { fail broken("they are no object") }
+    for i in 0..v.len() {
+        let name = keys[i].clone()
+        if name == "browser" || name == "args" { fail tile.NotRun { why: "a page cannot say its $name: the settings of the browser plugin, where the pages run, say which browser shows them and with what" } }
+        if name != "url" && name != "name" && name != "shown" && name != "network" { fail tile.NotRun { why: "a page has no option ${tile.one_word(name[..name.floor_char_boundary(std.num.min(40, name.len()))])}" } }
+    }
+    let shown: Option<str> = .None
+    for name in ["name", "shown"] { if v.get_view(name) is .Some(x) { if !x.is_null() { shown = .Some(tile.text_of(v, name)?) } } }
+    Options { url: tile.text_of(v, "url")?, shown, network: tile.flag_of(v, "network")? }
+}
+
+priv fn broken(why: str) -> tile.NotRun { tile.NotRun { why: "its options are not right: $why" } }
+
+pub fn Options.written(options: Options) -> wire.Opaque {
+    let fields: Vec<(str, str)> = []
+    if !options.url.is_empty() { fields.push(("url", q(options.url))) }
+    if options.shown is .Some(name) { fields.push(("shown", q(name))) }
+    if options.network { fields.push(("network", "true")) }
+    wire.Opaque { format: FORMAT, bytes: std.bytes.of_str(o(fields)) }
+}
+
+/// What this program says of itself. Whoever draws only the second output gets that one. `write` takes the HTML itself, and
+/// `find` is a write, for whoever else looks at the page sees it move too.
+priv const DECLARATION: str = r#"{"name":"sh.phux.page","version":"1","contract":1,"flavors":[{"name":"page","title":"Browser page","open_need":{"verbs":["create"],"class":"page"},"options_schema":"{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"shown\":{\"type\":\"string\"},\"network\":{\"type\":\"boolean\"}},\"required\":[],\"additionalProperties\":false}","options_format":"application/json",
+"outputs":[{"name":"picture","delivery":"snapshot","formats":["image/jpeg"],"watch":{"verbs":["observe"],"class":"page"}},{"name":"sharp","delivery":"snapshot","formats":["image/png"],"watch":{"verbs":["observe"],"class":"page"}}],
+"input":["terminal.event/1"],"input_need":{"verbs":["input"],"class":"page"},"size":"pixels",
+"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":true,"can_run_again":true,"controllable":true,"ends_with":"creator","holds_server":true,"converses":false},
+"methods":[
+{"name":"navigate","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{\"url\":{\"type\":\"string\"}},\"required\":[\"url\"],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"back","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"forward","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"reload","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"click","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{\"x\":{\"type\":\"number\"},\"y\":{\"type\":\"number\"},\"node\":{\"type\":\"string\"}},\"required\":[],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"drag","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{\"x1\":{\"type\":\"number\"},\"y1\":{\"type\":\"number\"},\"x2\":{\"type\":\"number\"},\"y2\":{\"type\":\"number\"}},\"required\":[\"x1\",\"y1\",\"x2\",\"y2\"],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"type","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"paste","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"key","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{\"key\":{\"type\":\"string\"}},\"required\":[\"key\"],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"scroll","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{\"dx\":{\"type\":\"number\"},\"dy\":{\"type\":\"number\"},\"x\":{\"type\":\"number\"},\"y\":{\"type\":\"number\"}},\"required\":[\"dx\",\"dy\"],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"write","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{}","repeat":"once","timeout_ms":30000},
+{"name":"copy","effect":"read","need":{"verbs":["observe"],"class":"page"},"drives":false,"args_schema":"{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}","repeat":"safe","timeout_ms":30000},
+{"name":"tree","effect":"read","need":{"verbs":["observe"],"class":"page"},"drives":false,"args_schema":"{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}","repeat":"safe","timeout_ms":30000},
+{"name":"look","effect":"read","need":{"verbs":["observe"],"class":"page"},"drives":false,"args_schema":"{\"type\":\"object\",\"properties\":{},\"required\":[],\"additionalProperties\":false}","repeat":"safe","timeout_ms":30000},
+{"name":"find","effect":"write","need":{"verbs":["input"],"class":"page"},"drives":true,"args_schema":"{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\",\"maxLength\":512},\"exact\":{\"type\":\"boolean\"},\"step\":{\"enum\":[-1,0,1]}},\"required\":[\"text\"],\"additionalProperties\":false}","repeat":"once","timeout_ms":30000},
+{"name":"text","effect":"read","need":{"verbs":["observe"],"class":"page"},"drives":false,"args_schema":"{\"type\":\"object\",\"properties\":{\"up\":{\"type\":\"integer\",\"minimum\":0},\"then\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"up\",\"then\"],\"additionalProperties\":false}","repeat":"safe","timeout_ms":30000}]}]}"#
+
+pub fn declaration() -> str { std.text.join(DECLARATION.split("\n"), "") }
