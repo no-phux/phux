@@ -270,8 +270,8 @@ plugin-demo: worktree-claim
     #!/usr/bin/env bash
     set -euo pipefail
     export XDG_CONFIG_HOME="{{justfile_directory()}}/plugins/agent-tools/config"
-    cargo build --locked -p phux --bin phux
-    demo() { bash dev/test-env-runner.sh --all "${CARGO_TARGET_DIR:-target}/debug/phux" "$@"; }
+    bun tools/main.ts blood-ready phux target/blood/phux --without-page
+    demo() { bash dev/test-env-runner.sh --all target/blood/phux "$@"; }
     demo config plugins
     demo config plugins --json
     demo config run com.phux.demo.agent-tools inspect

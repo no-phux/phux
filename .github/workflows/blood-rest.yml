@@ -61,15 +61,11 @@ jobs:
           echo "474430d53e6264f6d6dd18db42d6dc9df3a1b56ca9e88a325bbf860e1a811d87  $RUNNER_TEMP/nvim.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
-      # A phux built from source holds no terminal client, so the test is given this run's.
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-          compiler: "false"
-      - run: cargo build --locked -p phux --bin phux
-      - run: |
-          export PHUX_BLOOD_TUI="$GHOSTTY_DIR/bin/bphux"
-          bash plugins/nvim/tests/check.sh target/debug/phux
+      - run: bun tools/main.ts blood-ready phux target/blood/phux --without-page --without-edge
+      - run: bash plugins/nvim/tests/check.sh target/blood/phux
 
   # The server in Blood asks each system in its own way for terminals, sockets, locks and what is on the disk.
   server-mac:

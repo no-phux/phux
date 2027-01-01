@@ -50,8 +50,8 @@ jobs:
           build-cache: none
       - name: Build phux
         run: |
-          nix develop -c cargo build --locked -p phux
-          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+          bun tools/main.ts blood-ready phux target/blood/phux --without-page --without-edge
+          echo "$PWD/target/blood" >> "$GITHUB_PATH"
       # Its first start on a new machine takes longer than the script waits for a picture.
       - name: Start Chrome once
         run: timeout 60 google-chrome --headless=new --user-data-dir="$RUNNER_TEMP/chrome" --dump-dom about:blank
