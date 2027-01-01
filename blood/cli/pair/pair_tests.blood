@@ -38,7 +38,7 @@ test "a route is a label" {
 }
 
 test "who waits for a device hears that the edge is gone" {
-    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys } {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, inside.Place, inside.Own } {
         let (near, far) = std.sys.Unix.pair()?
         let e = Edge { fd: std.os.into_raw(move near), tokens: "" }
         let said = try std.sys.Net.send(far, std.bytes.of_str("{\"claims\": []}\n"))

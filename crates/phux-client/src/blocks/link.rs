@@ -112,7 +112,9 @@ impl Link {
     ///
     /// As for [`Self::connect`].
     pub async fn over(stream: UnixStream, name: &str) -> Result<Self, LinkError> {
-        Ok(Self::new(Line::greet(Way::unix(stream), name).await?))
+        Ok(Self::new(
+            Line::greet(Way::unix(stream), ask::Hello::new(name)).await?,
+        ))
     }
 
     /// The same, with the server on `computer`, which the one on `socket` has
@@ -132,7 +134,7 @@ impl Link {
     ///
     /// [`LinkError`]: why none does.
     pub async fn answers(target: &Target, name: &str) -> Result<(), LinkError> {
-        match Line::dial(target, name, Duration::MAX).await {
+        match Line::dial(target, ask::Hello::new(name), Duration::MAX).await {
             Ok(_) | Err(LinkError::Old | LinkError::Newer) => Ok(()),
             Err(why) => Err(why),
         }

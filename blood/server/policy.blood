@@ -28,6 +28,10 @@ pub fn read_policy(phux: str) -> Policy needs { std.sys.Fs, std.sys.Process } fa
     Policy {}
 }
 
+/// This very program has the command that reads the policy. Another `phux` must not say whether this server may run, but in a
+/// test, where the one in Rust lies beside it.
+pub fn who_judges() -> str needs { std.sys.Fs, std.sys.Process, Bsd } { if place.is_dev() { phux_beside(own_program()) } else { own_file() } }
+
 /// A folder that others can write to is for the command line to refuse, so it is enough that there is one.
 pub fn may_be_there(path: str) -> bool needs { std.sys.Fs } {
     match try std.sys.Fs.stat(path[..path.rfind("/") ?? 0]) { .Ok(_) => true, .Err(why) => why.kind != .NotFound }

@@ -1,5 +1,6 @@
 //! A host and a client that nothing is connected to.
 
+use phux_core::PrincipalId;
 use phux_core::actor::PrincipalKind;
 use phux_protocol::v2 as wire;
 use tokio_util::sync::CancellationToken;
@@ -8,6 +9,7 @@ use super::client::{Client, Out};
 use super::host::{Host, owner};
 use super::measured;
 use super::rights::{Rights, tests::a_model};
+use super::typed_on::Typing;
 use crate::audit::AuditActor;
 use crate::policy::ConnectionGrant;
 
@@ -38,6 +40,7 @@ pub(super) fn a_client(id: u32, out: Out) -> Client {
         shown: super::shown::Drawn::default(),
         streams: 1,
         out,
+        typing: Typing::begins(PrincipalId::Owner),
         gone: CancellationToken::new(),
     }
 }

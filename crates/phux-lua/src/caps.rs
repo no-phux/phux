@@ -22,6 +22,7 @@
 //! `require`) and precompiled chunks run outside every check here, so only
 //! a piece of Lua with every capability may load them.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
 
@@ -178,9 +179,10 @@ impl Capabilities {
     pub fn resolved(mut self, base: &Path) -> Self {
         for grant in [&mut self.read, &mut self.write] {
             if let Grant::Only(paths) = grant {
-                for path in paths.iter_mut() {
-                    *path = resolve(base, path);
-                }
+                *paths = paths
+                    .iter()
+                    .filter_map(|path| resolve(base, path))
+                    .collect();
             }
         }
         self
@@ -345,11 +347,20 @@ fn check_path(
     capability: &'static str,
     field: &str,
 ) -> Result<(), Denied> {
+    // What opens a path may read it only up to a NUL byte, and so open another
+    // file than the one that is looked at here.
+    if path.as_os_str().as_encoded_bytes().contains(&0) {
+        return Err(Denied::new(capability, "a path can't hold a NUL byte"));
+    }
     let Grant::Only(allowed) = grant else {
         return Ok(());
     };
     let base = std::env::current_dir().unwrap_or_default();
-    let path = resolve(&base, path);
+    // Only a grant knows `~/`: for what opens the path it is a folder like any other.
+    let Some(path) = real(&base.join(path)) else {
+        let detail = format!("{} goes through too many links", path.display());
+        return Err(Denied::new(capability, detail));
+    };
     if allowed.iter().any(|a| path.starts_with(a)) {
         return Ok(());
     }
@@ -363,30 +374,56 @@ fn check_path(
     ))
 }
 
-/// `path` made absolute, with `~/` expanded, `.` and `..` removed, and
-/// symbolic links resolved as far as the path exists.
-fn resolve(base: &Path, path: &Path) -> PathBuf {
+/// A granted `path` made absolute, with `~/` expanded, as [`real`] has it.
+fn resolve(base: &Path, path: &Path) -> Option<PathBuf> {
     let path = path
         .strip_prefix("~")
         .map_or_else(|_| path.to_path_buf(), |rest| home().join(rest));
-    let absolute = if path.is_absolute() {
-        path
-    } else {
-        base.join(path)
-    };
-    let mut clean = PathBuf::new();
-    for part in absolute.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                clean.pop();
-            }
-            other => clean.push(other),
+    real(&base.join(path))
+}
+
+/// As many links as a path may go through.
+const MOST_LINKS: usize = 40;
+
+/// An absolute `path` without links, `.` and `..`, or nothing when its links
+/// go on for too long. It is walked as the system walks it: `..` after a link
+/// leaves the folder that the link leads to, and a link counts also when
+/// nothing is there yet. So no link inside a granted folder leads out of it.
+fn real(path: &Path) -> Option<PathBuf> {
+    let mut walked = PathBuf::new();
+    let mut links = 0;
+    let mut left = parts(path);
+    while let Some(part) = left.pop() {
+        if part == ".." {
+            walked.pop();
+            continue;
         }
+        let next = walked.join(part);
+        let Ok(to) = std::fs::read_link(&next) else {
+            walked = next;
+            continue;
+        };
+        links += 1;
+        if links > MOST_LINKS {
+            return None;
+        }
+        // The root, which an absolute one begins with, replaces `walked`.
+        left.extend(parts(&to));
     }
-    // Resolve links in the longest part that exists, so a link inside a
-    // granted folder can't lead out of it.
-    let mut existing = clean.as_path();
+    Some(spelled(walked))
+}
+
+/// The parts of a path but for `.`, the first one last.
+fn parts(path: &Path) -> Vec<OsString> {
+    let parts = path.components().rev();
+    let parts = parts.filter(|part| *part != Component::CurDir);
+    parts.map(|part| part.as_os_str().to_owned()).collect()
+}
+
+/// The longest part that exists as the disk spells it: some tell no upper from
+/// lower case.
+fn spelled(walked: PathBuf) -> PathBuf {
+    let mut existing = walked.as_path();
     let mut rest = Vec::new();
     loop {
         if let Ok(real) = existing.canonicalize() {
@@ -397,7 +434,7 @@ fn resolve(base: &Path, path: &Path) -> PathBuf {
                 rest.push(name.to_owned());
                 existing = parent;
             }
-            _ => return clean,
+            _ => return walked,
         }
     }
 }

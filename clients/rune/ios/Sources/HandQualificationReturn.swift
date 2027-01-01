@@ -45,6 +45,11 @@ extension HandSurface {
         }
         let typedMs = Int(became.duration(to: .now) / .milliseconds(1))
         keyboard.qualify("a=${a}\(digit); echo \(word)$a")
+        // A line is read with a finger, and the pane is away while the app takes its next connection.
+        if silenced {
+            var at: [Float] = [0, 0, 0, 0]
+            try await wait("the pane on the next connection") { self.tookCount > taken && phux_native_caret(self.handle, &at, at.count) }
+        }
         let line = try await until("the line typed after the return, once") { try await self.wordAboveCaret() } is: { $0 == expected }
         if silenced { QualificationRelay.unsilenceLatest() }
         let connections = tookCount - taken

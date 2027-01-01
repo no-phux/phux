@@ -21,7 +21,7 @@ priv fn then(root: str, turn: u64, body: str, signature: str) needs { std.sys.Fs
 priv fn look_at(root: str, c: Channel) -> Result<Outcome, phux.Refusal> needs { phux.Io } { went(root, Wish { check: true, channel: .Some(c) }, here_at(root)) }
 
 test "a manifest in the middle of a publish is waited for" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -36,7 +36,7 @@ test "a manifest in the middle of a publish is waited for" {
 }
 
 test "a publish that does not end, or can't be read, changes nothing" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -57,7 +57,7 @@ test "a publish that does not end, or can't be read, changes nothing" {
 }
 
 test "an lts manifest counts only with a signature" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()

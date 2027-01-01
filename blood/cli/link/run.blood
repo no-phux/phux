@@ -18,7 +18,7 @@ pub fn Ran.why(r: Ran) -> Option<str> {
 
 /// `command` is for the shell there, and reads `input`.
 pub fn run_there(to: str, command: str, input: str) -> Ran needs { phux.Io } fails { phux.Refusal } {
-    let cmd = std.sys.argv_command([edge()?, "run", "--ssh", to.clone(), "--", command.clone()])
+    let cmd = std.sys.argv_command(edge_to(["run", "--ssh", to.clone(), "--", command.clone()])?)
     let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }
     let child = std.sys.spawn_io(cmd, how) catch { e => fail phux.failed("could not run ${cmd.program}: ${phux.line.in_words(e)}") }
     // One that reads nothing says why itself.

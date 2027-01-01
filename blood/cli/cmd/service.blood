@@ -154,7 +154,7 @@ priv fn status(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal }
         out.say(.Info, "${NONE_HERE}, so there is no phux unit\nto report on. `phux doctor` still checks the server itself.")
         return 1
     }
-    let path = match place.unit.path(m) { .Ok(path) => path, .Err(why) => fail failed(why) }
+    let path = place.unit.path(m) catch { no => fail failed(no.why) }
     if !(std.sys.Fs.exists(path) ?? false) {
         if out.json { out.answer(State { unit: .Some(path) }); return 0 }
         return absent(path, mut out)

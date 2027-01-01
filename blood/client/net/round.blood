@@ -37,7 +37,7 @@ pub fn Ui.hear(mut ui: Ui, mut rx: std.bytes.Bytes, mut core: bphux.state.Core) 
     while bphux.frame_len(rx, at)? is .Some(n) {
         let kind = rx.view_of()[at + 4]
         let body = rx.view_of()[at + 5..at + 4 + n]
-        if kind == bphux.HELLO_OK { ui.typing.greets() }
+        if kind == bphux.HELLO_OK { ui.typing.greets(bphux.server.had_come(body)) }
         if kind == bphux.PONG { ui.typing.answered(bphux.uint(body, 1), mut core.out, core.now_ns) } else { core.apply(kind, body)? }
         at += 4 + n
     }

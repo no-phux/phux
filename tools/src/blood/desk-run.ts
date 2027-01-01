@@ -21,7 +21,7 @@ import { oldPhux } from "../dev/old-phux.ts";
 import { ROOT } from "../lib/repo.ts";
 import { table } from "../lib/value.ts";
 import { desk } from "./desk.ts";
-import { lateBy, lateServer, wrapPhux } from "./late.ts";
+import { detour, lateBy, lateServer, wrapPhux } from "./late.ts";
 import { Server } from "./rig.ts";
 
 /** The app must be done by then, or it hangs. Each wait of a script has a limit of its own. */
@@ -159,7 +159,9 @@ async function drive(
   mkdirSync(bin, { recursive: true });
   const late = lateBy(process.env["DESK_LATE"]);
   const client = process.env["BPHUX"];
-  if (late > 0 || client !== undefined) wrapPhux(phux, folder, bin, late, client);
+  const own = required(server.env["PHUX_SOCKET"], "the socket of the server");
+  const way = late > 0 && !alone ? detour(own, join(folder, "late")) : undefined;
+  if (late > 0 || client !== undefined) wrapPhux(phux, folder, bin, late, { client, way });
   else symlinkSync(phux, join(bin, "phux"));
   writeFileSync(join(folder, "home", "ask"), ASK, { mode: 0o755 });
   // Only this server's environment: one of the person's own is never reached.
@@ -171,6 +173,8 @@ async function drive(
     REPO: ROOT,
     SOCK: SOCKET,
     DESK_STATE: state,
+    // What the app shows, for a second start of it.
+    DESK_SOCKET: way?.socket ?? own,
     // No script hears a microphone or needs the model: one writes a stand-in there (`speak.sh`).
     DESK_VOICE: process.env["DESK_VOICE"] ?? join(folder, "home", "phux-voice"),
   };
@@ -180,13 +184,10 @@ async function drive(
   mkdirSync(place, { recursive: true });
   const log = out === undefined ? undefined : openSync(join(place, "log"), "w");
   let agent: Bun.Subprocess | undefined;
-  let slow: Awaited<ReturnType<typeof lateServer>> | undefined;
+  let endWay: (() => void) | undefined;
   try {
-    if (late > 0 && !alone) {
-      const own = required(server.env["PHUX_SOCKET"], "the socket of the server");
-      slow = await lateServer(own, join(folder, "late"), late);
-    }
-    const by = slow === undefined ? [] : ["--socket", slow.socket];
+    if (way !== undefined) endWay = await lateServer(way, late);
+    const by = way === undefined ? [] : ["--socket", way.socket];
     if (/^# ssh agent$/m.test(text)) {
       env["SSH_AUTH_SOCK"] = join(folder, "agent");
       agent = startAgent(server, env["SSH_AUTH_SOCK"]);
@@ -214,7 +215,7 @@ async function drive(
     return status === 0 ? "" : `exit ${status}`;
   } finally {
     agent?.kill();
-    slow?.listener.close();
+    endWay?.();
     if (log !== undefined) closeSync(log);
   }
 }

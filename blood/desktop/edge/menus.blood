@@ -14,7 +14,7 @@ priv const MENUS: [(str, str); 5] = [
 pub fn menus(f: desk.base.Facts) -> Vec<native.Menu> {
     let out: Vec<native.Menu> = []
     for (title, names) in MENUS {
-        let items: Vec<native.MenuItem> = if title.is_empty() { [.About, .Separator] } else { [] }
+        let items: Vec<native.MenuItem> = if title.is_empty() { [.About { build: f.build.clone() }, .Separator] } else { [] }
         for name in names.split(" ") { if item(f, name) is .Some(i) { items.push(move i) } }
         if title.is_empty() { items.push(.Separator); items.push(.Services) }
         out.push(native.Menu { title: title.clone(), items: move items })

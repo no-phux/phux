@@ -29,7 +29,7 @@ const ENGINE = [
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
   ".github/workflows/blood-client.yml",
-  "blood/{agents,cli,client,config,web,dev,edge,lua,machine,model,plugin,server,shipped,state,store,terminal,tui,wire,words}/**",
+  "blood/{agents,cli,client,config,web,dev,edge,inside,lua,machine,model,plugin,server,shipped,state,store,terminal,tui,wire,words}/**",
   "blood/workspace.blood",
   ".config/{lua,sqlite}.json",
   "crates/phux-wire-fixtures/tests/v2/*.txt",
@@ -71,7 +71,7 @@ const JUDGE = [
   ".github/workflows/blood-judge.yml",
   ".config/{lua,old-phux,sqlite}.json",
   "blood/{agents,cli,config,edge,lua,machine,plugin,server,shipped,state,store,terminal,wire,words}/**",
-  "crates/phux-edge/**",
+  "crates/phux-{edge,pairing}/**",
   "crates/phux-wire-fixtures/tests/v2/*.txt",
   "docs/spec/wire-schema-2.json",
   "tools/src/blood/{cli-judge,server-judge*}.toml",

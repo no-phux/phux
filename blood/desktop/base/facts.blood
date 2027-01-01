@@ -70,6 +70,8 @@ pub struct Facts {
     /// Whether the system is dark, which the look follows unless the person chose one.
     pub system: ui.terminal.ThemeKind = .Dark,
     pub mac: bool = false,
+    /// What this app is, as `phux --version` says it.
+    pub build: str = VERSION,
     pub window: ui.WindowInfo = ui.WindowInfo {},
     /// None until `Search` was asked for.
     pub search: Option<Search> = .None,
@@ -322,6 +324,9 @@ pub fn Facts.tile(f: Facts, pane: PaneRef) -> Option<view Tile> {
     let k = f.frames[i].tiles.find_index({ t => t.pane == pane })?
     .Some(f.frames[i].tiles[k])
 }
+
+/// Whether the window has that pane before it, or in its list.
+pub fn Facts.knows(f: Facts, pane: PaneRef) -> bool { f.tile(pane) is .Some(_) || f.row(pane) is .Some(_) }
 
 /// Whether some pane was kept running off the screen.
 pub fn Facts.kept(f: Facts) -> bool { f.computers.any({ c => c.sessions.any({ s => !s.hidden.is_empty() }) }) }

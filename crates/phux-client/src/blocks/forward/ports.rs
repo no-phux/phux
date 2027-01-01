@@ -8,6 +8,7 @@ use phux_client_runtime::Target;
 use phux_client_runtime::local_forward::{EnsureError, Forward, Port, Remote, bind_loopback};
 use phux_config::machine_policy::MachinePolicy;
 use phux_protocol::forward::ForwardListener;
+use phux_protocol::v2::client::Hello;
 use phux_protocol::v2::forward::{ANNOUNCE, NEXT, Named, News, Reach, STOP};
 use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::{Instant, sleep, timeout};
@@ -307,7 +308,7 @@ impl Keep {
 
     /// One connection, and why there is none, or no use in it.
     async fn once(&self) -> Option<Why> {
-        let line = Line::dial(&self.target, &self.name, self.tries.within).await;
+        let line = Line::dial(&self.target, Hello::new(&self.name), self.tries.within).await;
         let refused = match line {
             Ok(line) => self.serve(Link::new(line)).await,
             Err(why) => {

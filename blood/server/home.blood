@@ -15,8 +15,8 @@ priv fn prepare(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Proces
     let file = "$at/$STORE"
     if !(std.sys.Fs.exists(file) ?? false) {
         let others = std.sys.Fs.list(at) ?? { fail refused("$at can not be read") }
-        // A first start that was cut short leaves that, or what it was to become.
-        others.retain { one => if one.name.starts_with(".$CAME.blood-tmp-") { std.sys.Fs.remove("$at/${one.name}") ?? {}; false } else { one.name != CAME } }
+        // A first start that was cut short leaves that, or what it was to become, and the builds come before the store.
+        others.retain { one => if one.name.starts_with(".$CAME.blood-tmp-") { std.sys.Fs.remove("$at/${one.name}") ?? {}; false } else { one.name != CAME && one.name != BUILDS } }
         if !others.is_empty() { fail refused("$at holds other files; the server needs a directory of its own") }
     }
     file

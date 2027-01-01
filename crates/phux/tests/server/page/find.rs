@@ -19,7 +19,7 @@ pub(super) const PAGE: &str = "<!doctype html><title>new</title><body>\
     customElements.define('x-a', class extends HTMLElement { constructor() { super();\
     this.attachShadow({mode: 'open'}).innerHTML = '<p>a needle in a shadow</p>' } });\
     let changes = 0; const say = () =>\
-    document.title = changes + (scrollY > 2000 ? ' low' : ' top');\
+    document.title = changes + (scrollY > 2000 ? ' low' : scrollY > 0 ? ' between' : ' top');\
     onscroll = say; onload = () => { new MutationObserver(all => { changes += all.length; say() })\
     .observe(document.body, {subtree: true, childList: true, attributes: true, characterData: true});\
     say() }; other.src = `http://localhost:${location.port}/framed`</script>";
@@ -57,6 +57,9 @@ fn a_page_is_looked_through_whole() {
     until("the frame of another site", || {
         (find(client, page, "framed", 0)["of"] == 2).then_some(())
     });
+    // The title comes after the answer, and would still say where it was. The
+    // scroll below is answered before the page knows of it, too.
+    says(client, page, "0 low");
     find(client, page, "", 0);
     let to_top = json!({"dx": 0, "dy": -9000});
     call(client, page, "scroll", &to_top).unwrap();

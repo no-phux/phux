@@ -74,7 +74,12 @@ final class HandOrders {
 
     /// A picture goes as a file, which Blood takes away once it is sent.
     private func paste(_ n: UInt32) {
-        if let text = UIPasteboard.general.string { return surface.answer(n, text) }
+        if let text = UIPasteboard.general.string {
+            #if targetEnvironment(simulator)
+            HandSurface.pasted = text
+            #endif
+            return surface.answer(n, text)
+        }
         guard let picture = Attachments.pasted() else { return surface.answer(n, nil) }
         guard let path = Attachments.kept(picture) else { return surface.answer(n, nil) }
         surface.answer(n, picture: path)

@@ -8,7 +8,8 @@ use phux_protocol::v2::server::ToClient;
 use phux_protocol::wire::frame::ErrorCode;
 
 use super::establish::DialFailure;
-use super::io::Io;
+use super::io::{Io, LinkError};
+use crate::reconnect::is_fatal_refusal;
 
 pub(super) async fn pass_on(mut io: Io, computer: &str) -> Result<Io, DialFailure> {
     let ask = To {
@@ -27,6 +28,10 @@ pub(super) async fn pass_on(mut io: Io, computer: &str) -> Result<Io, DialFailur
     // Nothing comes after the answer until the client has said HELLO.
     let answer = match io.read_frames().await {
         Ok(Some(frames)) => frames.into_iter().next(),
+        // Who may not be here any more often hears it only now, after the dial.
+        Err(LinkError::Closed(why) | LinkError::Ws(why)) if is_fatal_refusal(&why) => {
+            return Err(DialFailure::Remote(why));
+        }
         Ok(None) | Err(_) => None,
     };
     let answer = answer.map(|frame| FromServer::decode(&frame));
@@ -35,6 +40,9 @@ pub(super) async fn pass_on(mut io: Io, computer: &str) -> Result<Io, DialFailur
         Some(Ok(FromServer::Client(ToClient::Failed(failed)))) => {
             Err(DialFailure::Linked(failed.message))
         }
+        Some(Ok(FromServer::Client(ToClient::Detached(bye)))) => Err(not_reached(
+            bye.message.as_deref().unwrap_or("the server here hung up"),
+        )),
         _ => Err(not_reached("the server here passes no connections on")),
     }
 }

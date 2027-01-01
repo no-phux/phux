@@ -104,7 +104,7 @@ _blood-member DIR ENTRY OUT:
     "$blood" pkg fetch
     "$blood" build "{{ENTRY}}" --release -o "{{justfile_directory()}}/target/blood/{{OUT}}"
 
-# Runs phux's end-to-end tests with the Rust command line and another server: the one in blood/server,
+# Runs phux's end-to-end tests with the Rust command line and another server: the one in blood/cli,
 # or the program that PHUX_TEST_SERVER names. Prints which pass. Those in
 # tools/src/blood/server-judge*.toml have to, and a new one that does is named. `--listed` runs only
 # those, with `--shard M/N` one part of them, and a nextest filterset only what it selects. With `--late` the disk of
@@ -117,8 +117,8 @@ server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
     set -euo pipefail
     server="${PHUX_TEST_SERVER:-}"
     if [[ -z "$server" ]]; then
-      just _blood-member server phuxd.main phuxd
-      server="{{justfile_directory()}}/target/blood/phuxd"
+      just _blood-member cli phux.main phux
+      server="{{justfile_directory()}}/target/blood/phux"
       # It looks for the edge in its own folder.
       cargo build -p phux-edge
       ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${server%/*}/phux-edge"

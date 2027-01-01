@@ -37,14 +37,20 @@ test "nobody waits for plugins for ever, nor for settings that are wrong" {
 }
 
 test "whether the log is written is said once its writer has tried" {
-    for how in ["it writes", "it can not", "it is silent"] {
+    for how in ["it writes", "it can not", "it is silent", "it could not before anybody came", "the last one was told to end"] {
         let b = new_bench()?
         b.h.log.has_writer = true
+        if how == "it could not before anybody came" { b.h.log.begins_again() }
+        if how == "the last one was told to end" { b.h.log.begins_again(true) }
         let owner = b.owner()
         let _ = b.heard(owner)?
         b.asks(owner, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: "host.audit", args: json_of("{}") }))
+        if how == "it could not before anybody came" {
+            std.test.assert_eq(how, b.heard(owner)?.results, ["{\"failures\":1}"])
+            continue
+        }
         assert b.heard(owner)?.results.is_empty()
-        if how == "it writes" { b.h.log.wrote(1); b.h.knows_unlogged() }
+        if how == "it writes" || how == "the last one was told to end" { b.h.log.wrote(1); b.h.knows_unlogged() }
         if how == "it can not" { b.h.log.begins_again(); b.h.knows_unlogged() }
         if how == "it is silent" { b.h.now += 3_000_000_000; b.h.step() }
         b.settle()

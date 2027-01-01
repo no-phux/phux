@@ -15,3 +15,11 @@ impl<T: std.JsonSchema> Verb for Json<T> {
     }
     fn take(mut g: Given) -> Json<T> fails { Misuse } { Json<T> { on: taken<bool>(mut g, "json")? } }
 }
+
+/// A command that prints the one or the other.
+@derive(Copy)
+pub struct Either<A, B> {}
+
+impl<A: std.JsonSchema, B: std.JsonSchema> std.JsonSchema for Either<A, B> {
+    fn json_schema() -> std.json.Value { phux.values.record([("anyOf", phux.values.list([A.json_schema(), B.json_schema()]))]) }
+}

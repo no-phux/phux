@@ -17,7 +17,11 @@ Package {
         Dep { name: "tile", caps: [.Fs, .Env], allow_ffi: true }
         Dep { name: "lua", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
         Dep { name: "plugin", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
+        Dep { name: "machine", caps: [], allow_ffi: true }
+        Dep { name: "phuxd", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio], allow_ffi: true }
+        Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }
         Dep { name: "share", caps: [], allow_ffi: true }
+        Dep { name: "inside", caps: [.Fs, .Clock, .Env, .Process], allow_ffi: true }
         Dep { name: "shipped", caps: [] }
         Dep { name: "wire", caps: [] }
         Dep {

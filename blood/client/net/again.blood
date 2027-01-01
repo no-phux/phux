@@ -60,6 +60,7 @@ pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move link:
     core.keep_sent(mut old)
     core.keep_decided(mut old)
     core.keep_shown(mut old)
+    core.keep_far(mut old)
     core
 }
 

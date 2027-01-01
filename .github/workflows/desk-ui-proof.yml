@@ -40,7 +40,7 @@ jobs:
           commit="$(jq -r .commit .config/blood-toolchain.json)"
           git init -q "$RUNNER_TEMP/blood"
           cd "$RUNNER_TEMP/blood"
-          git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
+          "$GITHUB_WORKSPACE/.github/again.sh" git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
           git checkout -q --detach FETCH_HEAD
           git apply "$GITHUB_WORKSPACE"/blood/desktop/patches/*.patch
           cp -R "$GITHUB_WORKSPACE/blood/desktop/native" apps/ui-native
@@ -65,10 +65,10 @@ jobs:
           bun tools/main.ts desk build desk.main -o "$RUNNER_TEMP/desk"
           mkdir "$RUNNER_TEMP/released" && cd "$RUNNER_TEMP/released"
           # The desktop speaks 2.0. Test it with the CLI on the Blood channel.
-          gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
+          "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber channels -R "$GITHUB_REPOSITORY" -p blood.json
           named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
           archive="$(named name)"
-          gh release download blood -R "$GITHUB_REPOSITORY" -p "$archive"
+          "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber blood -R "$GITHUB_REPOSITORY" -p "$archive"
           echo "$(named sha256)  $archive" | shasum -a 256 -c -
           tar -xzf "$archive" "${archive%.tar.gz}/phux"
           phux="$PWD/${archive%.tar.gz}/phux"

@@ -247,7 +247,7 @@ platforms reject `--open` with exit 2.
 | `artifact` | `archive`, `archive_url`, `checksum_url`, `signature_url`, `sha256` for `planned`/`installed`; else null |
 | `binaries`, `backup` | Binary names and nullable backup path |
 | `servers` | Each server of this installation, 1.x and 2.0 and of every profile: `socket`, `result` and `detail`. `current` runs the installed phux already; `behind` runs another one and was not asked (`--check`); `other_installation` runs the program in `detail`, null if nobody can tell, and is left alone; the rest as below. With `up-to-date`, one that is behind is upgraded |
-| `server_handoff` | `result` (`upgrading`, `no_server`, `skipped`, `refused`, `failed`) and `detail` of the first of them that was asked; else null. Check on exit 0. |
+| `server_handoff` | `result` (`upgrading`, `no_server`, `skipped`, `refused`, `failed`, `went_back`) and `detail` of the first of them that was asked; else null. Check on exit 0. `went_back`: the update is installed, the new program could not take over, and that server went on with the one before, losing nothing; exit 2 |
 | `desktop` | For an installed Phux Blood on the blood channel: `result` (`updated`, `current`, `failed`; `available` with `--check`, its short commit in `detail`) and `detail`; else null. Check on exit 0. |
 | `path_shadowed_by` | First `phux` on `PATH` if it resolves to a different file from the release install; else null |
 
@@ -275,6 +275,10 @@ known ancestor gives `update_available: false` on check and
 `socket`, `previous_version` (the server's version before the restart) and
 `version` (the version serving after it). Either is null when the server did
 not answer `whoami` in time.
+
+When the new program can't take over, the server goes on with the one before and
+everything in it runs on: `result` is `went_back`, `detail` says why, and the exit
+status is 2.
 
 An upgrade keeps each pane's tags, links and notes. 0.188.0 and older never
 handed them over, so the upgrade away from one of those loses them, once: set
