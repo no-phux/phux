@@ -112,6 +112,29 @@ pub fn Host.end_leases_of(mut h: Host, client: u32) {
     }
 }
 
+/// A credential as the records have them.
+priv fn is_on_record(of: wire.PrincipalId) -> bool {
+    let .Credential(id) = of else { return false }
+    id.len() == 71 && id.starts_with("sha256:") && std.bytes.of_str(id[7..]).all({ b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' })
+}
+
+/// What those hold who left, on the word of a record.
+pub fn Host.left_on_records(h: Host) -> Vec<(wire.BlockKey, str)> {
+    let out: Vec<(wire.BlockKey, str)> = []
+    h.leases.all.for_each { block, one => if one.is_left && is_on_record(one.principal) { if one.principal is .Credential(id) { out.push((block, id.clone())) } } }
+    out
+}
+
+/// It ends when their record says no more of it. Records that can't be read for a moment are no verdict.
+pub fn Host.judges_who_left(mut h: Host) {
+    let .Some(paired) = h.paired else { return }
+    for (block, id) in h.left_on_records() {
+        let .Some(row) = h.m.blocks.get_view(block) else { continue }
+        let types = paired.any({ one => one.id == id && lacking(one.rights(h.m), h.takes_in(block), state.On.block(row), "type into it") is .None })
+        if !types { h.end_lease(block) }
+    }
+}
+
 pub fn Host.tell_lease(mut h: Host, block: wire.BlockKey) {
     let lease: Option<wire.InputLease> = .None
     if h.leases.all.get_view(block) is .Some(one) { lease = .Some(wire.InputLease { holder: one.client.clone(), by: one.by.clone(), until: one.until }) }

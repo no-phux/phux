@@ -21,12 +21,15 @@ pub struct Guest {
     pub until: Option<wire.Stamp>,
     pub shows: Option<Shows>,
     pub transport: str,
-    pub from: str,
+    /// Its address, if that is known.
+    pub from: Option<str>,
 }
 
 @derive(Eq, Show)
 pub struct Misread { pub why: str }
 
+/// How somebody can come.
+priv const WAYS: [str; 5] = ["local", "quic", "wss", "ssh", "iroh"]
 priv const FIELDS: [str; 10] = ["id", "kind", "for", "label", "may", "looks", "until", "shows", "transport", "from"]
 /// More than any name has.
 priv const LONGEST: u64 = 1024
@@ -67,30 +70,55 @@ priv fn words_in(v: std.json.Value, name: str) -> Vec<str> fails { Misread } {
 
 priv fn Shows.of(v: std.json.Value) -> Option<Shows> fails { Misread } {
     if v.is_null() { return .None }
-    let is_session = v.get_view("session") is .Some(_)
-    exactly_these(v, if is_session { ["session", "made"] } else { ["block", "made"] }, "'shows'")?
-    let made = wire.Stamp { n: count_in(v, "made")? * 1000 }
-    let key = text_in(v, if is_session { "session" } else { "block" })?
-    let at: state.Scope = if is_session { .Session(wire.SessionKey.from_text(key) catch { _ => fail Misread { why: "'shows' has no key" } }) } else { .Block(wire.BlockKey.from_text(key) catch { _ => fail Misread { why: "'shows' has no key" } }) }
-    .Some(Shows { at, made })
+    exactly_these(v, ["only", "made"], "'shows'")?
+    let only = text_in(v, "only")?
+    let clause = state.Clause.of("observe@$only") catch { no => fail Misread { why: no.why } }
+    if !(clause.on is .Session(_) | .Block(_)) { fail Misread { why: "a link shows one session or one block" } }
+    .Some(Shows { at: clause.on, made: wire.Stamp { n: count_in(v, "made")? } })
+}
+
+/// Seconds, or never.
+pub fn end_in(v: std.json.Value) -> Option<wire.Stamp> fails { Misread } {
+    if v.get_view("until") is .Some(x) { if x.is_null() { return .None } }
+    .Some(wire.Stamp { n: count_in(v, "until")? * 1000 })
+}
+
+/// An address alone, without a port.
+priv fn address_in(v: std.json.Value) -> Option<str> fails { Misread } {
+    let said = text_or_null(v, "from")? ?? { return .None }
+    let is_v4 = said.split(".").len() == 4 && said.split(".").all({ part => part.len() <= 3 && (std.num.parse_u32(part) ?? 256) < 256 })
+    let is_v6 = said.contains("::") || said.split(":").len() == 8
+    let is_plain = std.bytes.of_str(said).all({ b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' || b == ':' || b == '.' })
+    if !is_plain || !(is_v4 || is_v6) { fail Misread { why: "'from' is no address" } }
+    .Some(said)
 }
 
 pub fn Guest.of(v: std.json.Value) -> Guest fails { Misread } {
     exactly_these(v, FIELDS, "'who'")?
+    let .Some(looks) = (v.get_view("looks") ?? std.json.Value.Null).as_bool() else { fail Misread { why: "'looks' is neither true nor false" } }
+    let transport = text_in(v, "transport")?
+    if !WAYS.any({ way => way == transport }) { fail Misread { why: "nobody comes by '$transport'" } }
+    Guest {
+        label: text_or_null(v, "label")?, looks, until: end_in(v)?, shows: Shows.of(v.get_view("shows") ?? std.json.Value.Null)?,
+        transport, from: address_in(v)?, ..Guest.of_record(v)?
+    }
+}
+
+/// Somebody who is paired, here or not: who that is, and what the record says.
+pub fn Guest.paired(v: std.json.Value) -> Guest fails { Misread } {
+    exactly_these(v, ["id", "kind", "for", "may"], "one who is paired")?
+    Guest.of_record(v)?
+}
+
+priv fn Guest.of_record(v: std.json.Value) -> Guest fails { Misread } {
     let kind = text_in(v, "kind")?
     if kind != "human" && kind != "agent" && kind != "automation" { fail Misread { why: "nobody is of the kind '$kind'" } }
-    let .Some(looks) = (v.get_view("looks") ?? std.json.Value.Null).as_bool() else { fail Misread { why: "'looks' is neither true nor false" } }
-    let until: Option<wire.Stamp> = .None
-    if v.get_view("until") is .Some(x) { if !x.is_null() { until = .Some(wire.Stamp { n: count_in(v, "until")? * 1000 }) } }
     let id = text_in(v, "id")?
     let words = words_in(v, "may")?
     let may = state.clauses_of(words) catch { no => fail Misread { why: no.why } }
     // The edge can't name the owner, nor this server.
     if id == "owner" || id == "system" { fail Misread { why: "nobody from outside is '$id'" } }
-    Guest {
-        id, kind, behalf: text_or_null(v, "for")?, label: text_or_null(v, "label")?, may, words, looks, until,
-        shows: Shows.of(v.get_view("shows") ?? std.json.Value.Null)?, transport: text_in(v, "transport")?, from: text_in(v, "from")?,
-    }
+    Guest { id, kind, behalf: text_or_null(v, "for")?, label: .None, may, words, looks: false, until: .None, shows: .None, transport: "", from: .None }
 }
 
 pub fn Guest.is_person(g: Guest) -> bool { g.kind == "human" }

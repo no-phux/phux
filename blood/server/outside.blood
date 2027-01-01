@@ -27,6 +27,8 @@ pub linear struct Edge {
     priv went: u64 = 0,
     priv carried: u64 = 0,
     priv ended: bool = false,
+    /// Whether it watches the records although nobody is here.
+    priv watches: bool = false,
     /// What the poll was asked for.
     priv asks: Option<Wants> = .None,
 }
@@ -45,16 +47,17 @@ pub linear struct Outside {
 
 pub fn Edge.of(move helper: terminal.Helper, now: u64) -> Edge {
     let e = Edge { helper, since: now, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
-    e.tx.push_str("{\"server\":${std.json.encode(VERSION)}}\n")
+    e.says(.Server)
     e
 }
 
 pub fn Outside.new(argv: Vec<str>) -> Outside { Outside { argv: argv.clone() } }
 
-pub fn Outside.tell(mut o: Outside, line: str) needs { terminal.Tty } {
+pub fn Edge.says(mut e: Edge, what: ToEdge) { e.tx.push_str(what.line()); e.tx.push_byte('\n') }
+
+pub fn Outside.tell(mut o: Outside, what: ToEdge) needs { terminal.Tty } {
     let e = std.mem.take(mut o.edge) ?? { return }
-    e.tx.push_str(line)
-    e.tx.push_byte('\n')
+    e.says(what)
     o.has(move e)
 }
 
@@ -70,7 +73,7 @@ pub fn Edge.close(move e: Edge) -> i32 needs { std.os.Libc } {
 pub fn Outside.ends_now(mut o: Outside, why: str, now: u64) needs { terminal.Tty } {
     if o.ends is .Some(_) { return }
     o.ends = .Some(now + EDGE_ENDS_NS)
-    o.tell("{\"ends\":${std.json.encode(why)}}")
+    o.tell(.Ends(why.clone()))
 }
 
 pub fn Outside.stays(mut o: Outside, now: u64) { o.ends = .None; o.again_at = now }
@@ -127,6 +130,7 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
         if !e.greeted {
             if !(word is .Edge(build) && build == VERSION) { fail Misread { why: "it is not of this build" } }
             e.greeted = true
+            host.edge.is_there = true
             continue
         }
         match word {
@@ -142,19 +146,37 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
                 if conns.len() >= MOST_CONNS { part(mut c.tx, .Some("too many connections")); c.leaves(now) }
                 conns.push(move c)
             },
+            .Stays { number, until } => if (conns.find_index { c => c.outside == Option.Some(number) }) is .Some(i) {
+                let .Some(guest) = conns[i].peer.guest else { continue }
+                conns[i].peer.guest = .Some(Guest { until, ..guest.clone() })
+                if conns[i].client is .Some(client) { if host.at(client) is .Some(at) { host.clients[at].guest = conns[i].peer.guest.clone() } }
+            },
             .Gone { number, why } => if (conns.find_index { c => c.outside == Option.Some(number) }) is .Some(i) {
                 match conns[i].client { .Some(client) => if host.at(client) is .Some(at) { host.cuts(at, why) }, .None => conns[i].gone = true }
             },
-            .Paired(all) => host.paired = all.clone(),
+            .Paired(all) => { host.paired = all.clone(); host.judges_who_left() },
             // Which hosts are reached is news that this server does not tell yet.
             .Reached { .. } => {},
-            .Listeners(all) => host.edge.listeners = all.clone(),
+            .Listeners { ask, all } => {
+                host.edge.listeners = all.clone()
+                if ask is .Some(number) { host.says_listeners(number) }
+            },
+            // There is no signed log yet. Here it is at least to be read.
+            .Saw(what) => host.notes.push("the edge says: $what"),
             .Computers(all) => host.edge.computers = all.clone(),
         }
     }
     if e.ended && e.line_end() is .None { fail Misread { why: "it ended" } }
     if !e.greeted && now >= e.since + SAYS_NS { fail Misread { why: "it did not say which build it is" } }
+    if e.greeted { e.asks_for(mut host) }
     if e.tx.len() > MOST_TOLD { fail Misread { why: "it reads nothing" } }
+}
+
+/// Asks it for what this server waits for.
+priv fn Edge.asks_for(mut e: Edge, mut host: Host) {
+    let watches = !host.left_on_records().is_empty()
+    if watches != e.watches { e.says(.Watch(watches)); e.watches = watches }
+    for number in std.mem.take(mut host.edge.asks) { e.says(.Listeners(number.to_u64())); host.edge.asked.push(number) }
 }
 
 /// Hands a whole connection over. What it fails with is for the client.
@@ -172,6 +194,9 @@ priv fn Edge.carry(mut e: Edge, host: Host, c: Conn, to: client.To) needs { term
 pub fn Outside.carries(mut o: Outside, host: Host, mut conns: Vec<Conn>, now: u64) needs { terminal.Tty } {
     for i in 0..conns.len() {
         let .Some(to) = std.mem.take(mut conns[i].goes_to) else { continue }
+        // Meanwhile it was taken back, or its time was over.
+        if conns[i].gone || conns[i].stage is .Leaves { .. } { continue }
+        if conns[i].peer.guest is .Some(guest) { if host.may_not_stay(guest) is .Some(_) { conns[i].turned_away(now); continue } }
         let went: Result<(), Misread> = .Err(Misread { why: "no other computer can be reached from this server now" })
         if move std.mem.take(mut o.edge) is .Some(e) { went = try e.carry(host, conns[i], to); o.has(move e) }
         match went {
@@ -206,7 +231,10 @@ priv fn Loop.drops_edge(mut l: Loop, mut host: Host, why: str, now: u64) needs {
     l.outside.again_at = if now >= since + RAN_WELL_NS { l.outside.pause = 0; now } else { now + l.outside.pause }
     l.outside.pause = std.num.clamp(l.outside.pause * 2, FIRST_PAUSE_NS, MOST_PAUSE_NS)
     host.paired = .None
+    let asks = std.mem.take(mut host.edge.asks)
+    asks.append_move(std.mem.take(mut host.edge.asked))
     host.edge = EdgeSeen {}
+    for number in asks { host.answered(number, .Ok(json_of(host.listeners_text()))) }
     for i in 0..l.conns.len() { if l.conns[i].outside is .Some(_) { l.conns[i].gone = true } }
 }
 
@@ -224,7 +252,7 @@ pub fn Loop.edges(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     if l.outside.dying is .Some(pid) { if terminal.is_over(pid) { l.outside.dying = .None } }
     // Nobody is let in before what goes on is there again.
     if l.shut_until is .None { l.starts_edge(mut host, now) }
-    for block in std.mem.take(mut host.edge.gone) { l.outside.tell("{\"links_end\":\"${block.text()}\"}") }
+    for block in std.mem.take(mut host.edge.gone) { l.outside.tell(.LinksEnd(block)) }
     let is_shut = l.shut_until == Option.Some(NEVER) || l.ends is .Some(_)
     let heard: Result<(), Misread> = .Ok(())
     if move std.mem.take(mut l.outside.edge) is .Some(e) { heard = try e.hear(mut host, mut l.conns, mut l.next, is_shut, now); l.outside.has(move e) }

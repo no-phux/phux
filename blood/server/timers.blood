@@ -53,6 +53,7 @@ pub fn Host.step(mut h: Host) {
     for one in h.timers { if one.at <= now { due.push(one.due) } else { rest.push(one) } }
     h.timers = rest
     h.sends_away()
+    h.judges_who_left()
     for one in due {
         match one {
             .Drawn { at, asked } => h.not_drawn(at, asked, "it was not drawn"),

@@ -36,7 +36,10 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     match ask.method {
         // It never keeps the computer awake.
         "host.awake" => h.say_json(i, ask, "null"),
-        "host.listeners" => h.say_json(i, ask, "{\"schema_version\":1,\"listeners\":${h.edge.listeners}}"),
+        "host.listeners" => {
+            if !h.edge.is_there { return h.say_json(i, ask, h.listeners_text()) }
+            h.edge.asks.push(h.waits_for(i, ask, h.method_of(ask.to, ask.method)?))
+        },
         "host.computers" => h.say_json(i, ask, h.edge.computers.clone()),
         "host.upgrade" => h.upgrade(i, ask)?,
         "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },
@@ -55,6 +58,15 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
 
 @derive(std.Json)
 priv struct FileAsked { path: str, offset: u64, max_bytes: u32 }
+
+pub fn Host.listeners_text(h: Host) -> str { "{\"schema_version\":1,\"listeners\":${h.edge.listeners}}" }
+
+/// The edge said it, as the answer for this call.
+pub fn Host.says_listeners(mut h: Host, number: u64) {
+    let n = h.edge.asked.find_index({ one => one.to_u64() == number }) ?? { return }
+    let call = h.edge.asked.remove(n) ?? { return }
+    h.answered(call, .Ok(json_of(h.listeners_text())))
+}
 
 pub fn misasked(why: str) -> edge.No { edge.No.new(.InvalidCommand, "refused", why) }
 

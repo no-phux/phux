@@ -4,7 +4,7 @@ namespace phuxd
 priv fn proc(pid: i32, start: u64) -> wire.ProcIdentity { wire.ProcIdentity { pid, pgid: pid, start_raw: start, boot_id: [9; 16] } }
 
 /// A host with one terminal that runs as the process 70.
-priv fn host_with_block() -> (Host, wire.BlockRef) needs { std.sys.Random } fails { std.os.Errno, wire.Fault } {
+pub fn host_with_block() -> (Host, wire.BlockRef) needs { std.sys.Random } fails { std.os.Errno, wire.Fault } {
     let h = bare_host()?
     let (name, generation) = (wire.CreatorName.new(terminal.NAME)?, wire.CreatorGeneration { n: 1 })
     h.is_up(Maker { id: 1, name: name.clone(), declaration: declaration()?, generation: .Some(generation), line: [0; 32] })
