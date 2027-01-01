@@ -328,7 +328,7 @@ fn a_server_that_writes_is_not_held_up() -> Tested {
     let lock = fs::File::open(folder(&here).join("v1.sqlite3.lock"))?;
     lock.try_lock()?;
     let (goes_on, ends) = mpsc::channel();
-    let (mut seen, wrote) = std::thread::scope(|scope| {
+    let (seen, wrote) = std::thread::scope(|scope| {
         let writer = scope.spawn(move || writes(&path, &ends));
         let looked: Vec<_> = (0..12)
             .map(|_| {
@@ -344,7 +344,7 @@ fn a_server_that_writes_is_not_held_up() -> Tested {
         .map_err(|why| why.to_string())?;
     assert!(commits > 5, "{commits}");
     let mut counts = Vec::new();
-    for said in seen.drain(..) {
+    for said in seen {
         let said = said?;
         assert!(matches!(said.code, Some(0 | 10)), "{said:?}");
         let json: Value = serde_json::from_str(&said.out)?;
