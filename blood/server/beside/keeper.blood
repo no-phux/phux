@@ -28,6 +28,8 @@ pub enum Tell {
 
 /// What it says.
 pub enum Say {
+    /// What phux brings along is in place, or can't be. Until then nothing that it is told is heard.
+    Begins,
     /// Who can be started, in the order of whom a link or a file goes to first, and whether somebody wants to hear of
     /// what happens.
     Offers(Vec<Offer>, bool),

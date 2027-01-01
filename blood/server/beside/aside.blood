@@ -27,6 +27,7 @@ pub fn Aside.keep(b: Aside, a: Around) needs { Keeps } {
     let poll = b.poll.recv() ?? { return }
     let k = Keeper.new(Runs.new(move poll), a)
     bring_own(a.profile) catch { no => k.note(no.why) }
+    k.says.push(.Begins)
     loop {
         while b.tells.try_recv() is .Ok(what) { k.told(what) }
         k.step()
