@@ -58,3 +58,6 @@ __pycache__/
 # Plugin-local archives and integration records are user data, not source.
 /plugins/*/state/
 /examples/plugins/*/state/
+
+# SQLite's own release, which `bun tools/main.ts blood-store` fetches.
+/blood/store/vendor/

@@ -14,6 +14,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 | [`wire/`](./wire) | Protocol 2: every message and record, typed, to read and to write | For the server in Blood; `client/` still has its own |
+| [`store/`](./store) | The organization store, in the same file as the Rust server's | For the server in Blood; `blood-store prove` holds it against the Rust one |
 
 ## Where code goes
 
@@ -26,6 +27,8 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
   Keep server test models in `model/` and development commands in `dev/`.
 - `wire/made/` is written by `bun tools/main.ts blood-wire` from the protocol's schema. What no schema says, such as
   framing and limits, stands beside it by hand.
+- Only `store/sqlite.blood` knows which SQLite it is. `store/` keeps to [the format](../docs/organization-store.md),
+  which the Rust server reads and writes too.
 
 ## Work on it
 
@@ -39,6 +42,8 @@ export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 (cd blood/server && $BLOOD test .)            # the server
 (cd blood/wire && $BLOOD test .)              # protocol 2
 bun tools/main.ts blood-wire                  # its messages and records anew, after a change to the schema
+bun tools/main.ts blood-store test .          # the store; it fetches SQLite first
+bun tools/main.ts blood-store prove           # and against the Rust one
 bun tools/main.ts desk test .                 # the desktop app
 bun tools/main.ts desk run blood/desktop/scripts/*.desk   # and by hand, as it were
 bun tools/main.ts voice test .                # what turns speech into text; Linux needs cmake

@@ -1,0 +1,166 @@
+/// The records that only a store has: what a request was answered, and what a creator's own ids mean.
+namespace store
+
+/// The block that a creator's own id names. It outlives the block, so announcing the same thing again always means the
+/// same key.
+@derive(Eq)
+pub struct External {
+    pub creator: wire.CreatorName,
+    pub id: wire.ExternalId,
+    /// The block, which may be gone.
+    pub block: wire.BlockKey,
+    /// When a person closed it here. It then stays closed until a person asks for it back.
+    pub closed: Option<wire.Stamp> = .None,
+    /// The last run of a block with this id that is gone. The one that comes back counts on from here.
+    pub last_run: Option<wire.RunId> = .None,
+    /// The revision that block had when it went.
+    pub last_revision: Option<wire.Revision> = .None,
+    /// When its block left. Absent while it is here, and in older rows.
+    pub left: Option<wire.Stamp> = .None,
+    /// Its creator took it back as no longer shared. It must go on meaning the same thing.
+    pub unshared: bool = false,
+    /// The reach that a person chose for it, which outlives the block.
+    pub reach: Option<wire.Reach> = .None,
+    /// Another host chose its block's key and may ask for that key again.
+    pub given: bool = false,
+    pub extra: Vec<wire.Extra> = [],
+}
+
+impl wire.Part for External {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        External {
+            creator: must(n, "creator", mut r)?, id: must(n, "id", mut r)?, block: must(n, "block", mut r)?,
+            closed: may(n, "closed", mut r)?, last_run: may(n, "last_run", mut r)?,
+            last_revision: may(n, "last_revision", mut r)?, left: may(n, "left", mut r)?,
+            unshared: or(n, "unshared", false, mut r)?, reach: may(n, "reach", mut r)?, given: or(n, "given", false, mut r)?,
+            extra: others(n, ["creator", "id", "block", "closed", "last_run", "last_revision", "left", "unshared", "reach", "given"], mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "creator", x.creator)
+        member(mut out, "id", x.id)
+        member(mut out, "block", x.block)
+        member(mut out, "closed", x.closed)
+        member(mut out, "last_run", x.last_run)
+        member(mut out, "last_revision", x.last_revision)
+        member(mut out, "left", x.left)
+        member(mut out, "unshared", x.unshared)
+        member(mut out, "reach", x.reach)
+        member(mut out, "given", x.given)
+        for one in x.extra { member(mut out, one.name, one.value) }
+        out.push_byte('}')
+    }
+}
+
+/// Who issued an action.
+@derive(Eq)
+pub struct Actor {
+    /// The security principal the action ran under.
+    pub principal: wire.PrincipalId,
+    /// The connected client's display name.
+    pub client: Option<str> = .None,
+    /// Somebody else that the action was for.
+    pub on_behalf_of: Option<wire.PrincipalId> = .None,
+}
+
+impl wire.Part for Actor {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        Actor { principal: must(n, "principal", mut r)?, client: may(n, "client", mut r)?, on_behalf_of: may(n, "on_behalf_of", mut r)? }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "principal", x.principal)
+        member(mut out, "client", x.client)
+        member(mut out, "on_behalf_of", x.on_behalf_of)
+        out.push_byte('}')
+    }
+}
+
+/// A block that a request opened, and its number.
+@derive(Copy, Eq)
+pub struct NewBlock { pub block: wire.BlockKey, pub alias: wire.Alias }
+
+impl wire.Part for NewBlock {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        NewBlock { block: must(n, "block", mut r)?, alias: must(n, "alias", mut r)? }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "block", x.block)
+        member(mut out, "alias", x.alias)
+        out.push_byte('}')
+    }
+}
+
+/// What a request made.
+@derive(Eq)
+pub struct Reply {
+    pub session: Option<wire.SessionKey> = .None,
+    pub tabs: Vec<wire.TabKey> = [],
+    pub blocks: Vec<NewBlock> = [],
+    pub revision: Option<wire.Revision> = .None,
+    pub closing: Option<wire.Closing> = .None,
+    pub made: bool = false,
+}
+
+impl wire.Part for Reply {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        Reply {
+            session: may(n, "session", mut r)?, tabs: or(n, "tabs", [], mut r)?, blocks: or(n, "blocks", [], mut r)?,
+            revision: may(n, "revision", mut r)?, closing: may(n, "closing", mut r)?, made: or(n, "made", false, mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "session", x.session)
+        member(mut out, "tabs", x.tabs)
+        member(mut out, "blocks", x.blocks)
+        member(mut out, "revision", x.revision)
+        member(mut out, "closing", x.closing)
+        member(mut out, "made", x.made)
+        out.push_byte('}')
+    }
+}
+
+/// The first answer to a request. A retry with the same id gets it again, and nothing is done twice.
+@derive(Eq)
+pub struct Receipt {
+    pub operation: wire.OperationId,
+    pub actor: Actor,
+    /// The block that it came from.
+    pub block: Option<wire.BlockRef> = .None,
+    /// The host that passed it on.
+    pub via: Option<wire.HostKey> = .None,
+    pub op: wire.Op,
+    pub at: wire.Stamp,
+    pub reply: Reply,
+    pub undo: Option<Undo> = .None,
+}
+
+impl wire.Part for Receipt {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        Receipt {
+            operation: must(n, "operation", mut r)?, actor: must(n, "actor", mut r)?, block: may(n, "block", mut r)?,
+            via: may(n, "via", mut r)?, op: must(n, "op", mut r)?, at: must(n, "at", mut r)?, reply: must(n, "reply", mut r)?,
+            undo: may(n, "undo", mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "operation", x.operation)
+        member(mut out, "actor", x.actor)
+        member(mut out, "block", x.block)
+        member_if(mut out, "via", x.via)
+        member(mut out, "op", x.op)
+        member(mut out, "at", x.at)
+        member(mut out, "reply", x.reply)
+        member(mut out, "undo", x.undo)
+        out.push_byte('}')
+    }
+}
