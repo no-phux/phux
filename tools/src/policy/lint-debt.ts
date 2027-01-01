@@ -112,6 +112,31 @@ export function debtChanges(before: Baseline, after: Baseline, increasesOnly: bo
   });
 }
 
+/** What rose, where code that moved into a new crate may bring along what the
+ * other crates lost in the same change, and nothing more. So no crate that was
+ * there rises, and neither does the sum. */
+export function debtIncreases(before: Baseline, after: Baseline): string[] {
+  const moves = (metric: keyof Counts): boolean => {
+    const crates = [...new Set([...Object.keys(before), ...Object.keys(after)])];
+    const change = (crate: string) =>
+      (after[crate]?.[metric] ?? 0) - (before[crate]?.[metric] ?? 0);
+    const lost = crates.map((crate) => Math.max(0, -change(crate)));
+    const taken = crates.map((crate) => (Object.hasOwn(before, crate) ? 0 : change(crate)));
+    return sum(taken) <= sum(lost);
+  };
+  const moved = new Set(METRICS.filter(moves));
+  const start: Baseline = { ...before };
+  for (const [crate, row] of Object.entries(after)) {
+    if (Object.hasOwn(before, crate)) continue;
+    const counts = { ...ZERO };
+    for (const metric of moved) counts[metric] = row[metric];
+    start[crate] = counts;
+  }
+  return debtChanges(start, after, true);
+}
+
+const sum = (counts: readonly number[]): number => counts.reduce((all, one) => all + one, 0);
+
 export function lintDebt(print: boolean, base?: string): number {
   if (print) {
     console.log(JSON.stringify(collect(), null, 2));
@@ -121,7 +146,7 @@ export function lintDebt(print: boolean, base?: string): number {
   if (base !== undefined) {
     const prior = show(base, BASELINE);
     if (prior === undefined) return 0; // The baseline is being introduced.
-    const increases = debtChanges(parse(prior), baseline, true);
+    const increases = debtIncreases(parse(prior), baseline);
     if (increases.length)
       throw new Failure(`baseline increases are forbidden\n${increases.join("\n")}`);
     return 0;
