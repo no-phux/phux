@@ -18,8 +18,10 @@ use crate::line::Computer;
 use crate::server::{until, until_within};
 
 mod cut_off;
+mod forwarded;
 mod memory;
 mod missions;
+mod pages;
 mod side_by_side;
 mod waited_for;
 
@@ -51,7 +53,12 @@ impl Programs {
 fn copies(from: &Path, to: &Path) -> Tested {
     std::fs::create_dir_all(to.parent().ok_or("no folder")?)?;
     let next = to.with_extension("next");
-    std::fs::copy(from, &next)?;
+    // Not by this process: a program that it starts meanwhile would have the file
+    // open to write, and then nobody can run it.
+    let copied = std::process::Command::new("cp")
+        .args([from, &next])
+        .status()?;
+    assert!(copied.success(), "{}", from.display());
     std::fs::set_permissions(&next, std::fs::Permissions::from_mode(0o755))?;
     std::fs::rename(next, to)?;
     Ok(())
