@@ -42,6 +42,10 @@ const MACOS_BUDGET = [
   "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
   "release.yml desk-install aarch64-apple-darwin on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
+  // Beside the one above, and as a rule done before the two journeys start.
+  "rune-macos.yml build → rune-build.yml ios-device on macos-26 | push branches main, workflow_dispatch",
+  // One Mac for each transport, when the simulator's build has given its own back.
+  "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
 ];
 
@@ -148,11 +152,12 @@ test("dynamic matrices cannot silently reduce the Apple budget", () => {
   }
 });
 
-test("a run of rune-build holds one of the five Mac runners, and no job of it is advisory", () => {
+test("a run of rune-build starts on two of the five Mac runners, and no job of it is advisory", () => {
   const build = workflow("rune-build.yml");
   const mac = Object.entries(jobs(build)).filter(([id, lane]) => appleLegs(id, lane).length > 0);
   expect(mac.map(([id, lane]) => [id, needs(lane)])).toEqual([
     ["ios-native", []],
+    ["ios-device", []],
     ["ios-qualify", ["ios-native"]],
   ]);
   for (const [, lane] of mac) expect(lane["continue-on-error"]).toBeUndefined();

@@ -86,12 +86,12 @@ test("absent or malformed RESULTS fails the gate", () => {
   expect(parseResults('{"plan":{}}')).toEqual({ plan: {} });
 });
 
-test("iOS qualification finishes every journey, and one that fails fails the job", () => {
+test("each iOS journey is a job of its own, and one that fails fails it", () => {
   const qualify = steps(job(workflow("rune-build.yml"), "ios-qualify")).find((step) =>
     run(step).includes("ios qualify"),
   );
   const script = run(qualify ?? {});
-  const invoke = (failQuic: boolean) => {
+  const invoke = (transport: string, failQuic: boolean) => {
     const dir = mkdtempSync(join(tmpdir(), "ios-pair-aggregate-"));
     try {
       const bundle = join(dir, "ios-qualify-bundle");
@@ -118,7 +118,12 @@ printf '%s\\n' "\${out##*/} $transport" >> "$RUNNER_TEMP/calls"
       chmodSync(driver, 0o755);
       const proc = Bun.spawnSync(["bash", "-e", "-c", script], {
         cwd: repoPath("."),
-        env: { ...process.env, RUNNER_TEMP: dir, FAIL_QUIC: failQuic ? "1" : "" },
+        env: {
+          ...process.env,
+          RUNNER_TEMP: dir,
+          TRANSPORT: transport,
+          FAIL_QUIC: failQuic ? "1" : "",
+        },
         stdout: "pipe",
         stderr: "pipe",
       });
@@ -128,7 +133,7 @@ printf '%s\\n' "\${out##*/} $transport" >> "$RUNNER_TEMP/calls"
       rmSync(dir, { recursive: true, force: true });
     }
   };
-  const lanes = ["quic quic", "wss wss"];
-  expect(invoke(false)).toMatchObject({ code: 0, calls: lanes });
-  expect(invoke(true)).toMatchObject({ code: 1, calls: lanes });
+  expect(invoke("quic", false)).toMatchObject({ code: 0, calls: ["quic quic"] });
+  expect(invoke("quic", true)).toMatchObject({ code: 1, calls: ["quic quic"] });
+  expect(invoke("wss", true)).toMatchObject({ code: 0, calls: ["wss wss"] });
 });
