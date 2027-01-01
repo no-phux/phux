@@ -16,6 +16,7 @@ extension HandSurface {
         }
         try probe.checkpoint("resume: document gone")
         let taken = tookCount
+        if pause == 200, !QualificationRelay.silenceLatest() { throw NativeFailure.message("Nothing to silence") }
         NotificationCenter.default.post(name: UIApplication.didBecomeActiveNotification, object: nil)
         try await wait("the keyboard's document back after resume") { self.keyboard.input.context != nil }
         // The keyboard is really up here, and UIKit, given the document again, can hold the main thread.
@@ -37,6 +38,7 @@ extension HandSurface {
         let history = await sizeHistory(from: before)
         try probe.checkpoint("resume: typed after \(pause) ms: \(history)")
         if tookCount > taken { try await answerAfterRedial(probe, from: place, typed: typed) }
+        if pause == 200, tookCount == taken { throw NativeFailure.message("The silence gave no redial") }
         // Read only below, a line that comes late would pass.
         guard caretPlace() != place else { throw NativeFailure.message("No answer to the line typed after resume") }
         // Nobody else shows this pane, so there is nobody to take its size from.

@@ -10,7 +10,7 @@ import Foundation
 enum QualificationRelay {
     private static var latest: Ends?
     /// A connection that comes after `speedUp()` is fast from the start.
-    private static var isFast = false
+    private static var isFast = true
 
     /// The end Blood gets, or the network's way unchanged if the pair cannot be made.
     static func relayed(_ network: Int32) -> Int32 {
