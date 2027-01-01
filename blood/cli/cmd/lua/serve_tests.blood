@@ -22,6 +22,11 @@ test "one of Rex's own actions is a wish of the client" {
     for (name, with, what) in all { assert op(try of_action(name, args(with))) == what }
 }
 
+test "only an address with a scheme is opened" {
+    for url in ["https://a.b", "mailto:me@a.b", "x-apple.systempreferences:com"] { assert has_scheme(url) }
+    for url in ["-a", "--help", "-aTerminal:x", "", ":x", "a.b/c:d", "/etc/passwd", "1a:b", " https://a.b"] { assert !has_scheme(url) }
+}
+
 test "a method that only a client has is a wish too" {
     let .Some(.Do { what, code }) = of_method("session.focus_block", args("{\"block_id\":\"block:7\"}"))? else { assert false; return }
     assert lua.text_in(what, "pane") == .Some("@7") && code == "not_found"
