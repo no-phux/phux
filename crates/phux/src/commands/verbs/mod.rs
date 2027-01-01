@@ -97,7 +97,7 @@ pub(crate) use resource::verb_label;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use phux_client::attach::AttachError;
 use phux_client::attach::connection::installed_deadline;
@@ -352,14 +352,22 @@ impl Server {
     }
 
     /// Connect once more, after the server was replaced, and watch what was
-    /// watched.
+    /// watched. The one that answers may be about to be replaced too.
     async fn again(&mut self) -> Result<(), Refusal> {
         let watched = self.link.watched();
-        self.link = connect(&self.socket).await?;
-        if let Some(session) = watched {
-            self.link.watch(session).await?;
+        let until = Instant::now() + BACK_WITHIN;
+        loop {
+            self.link = connect(&self.socket).await?;
+            let Some(session) = watched else {
+                return Ok(());
+            };
+            match self.link.watch(session).await {
+                Err(why) if why.is_lost() && Instant::now() < until => {
+                    tokio::time::sleep(LOOK_AGAIN).await;
+                }
+                done => return Ok(done?),
+            }
         }
-        Ok(())
     }
 }
 
