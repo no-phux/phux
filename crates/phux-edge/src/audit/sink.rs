@@ -17,6 +17,11 @@ static AUDIT_WRITE_FAILURES: phux_perf::Counter = phux_perf::Counter::new();
 static LOG: Mutex<Option<AuditLog>> = Mutex::new(None);
 static ENABLED: AtomicBool = AtomicBool::new(false);
 
+/// Gets every record in the place of a log here.
+type Told = Box<dyn Fn(Entry) + Send>;
+
+static TOLD: Mutex<Option<Told>> = Mutex::new(None);
+
 #[cfg(any(test, feature = "testing"))]
 thread_local! {
     /// A test's own log, so parallel tests never share the global sink.
@@ -98,6 +103,15 @@ impl Drop for Recording {
     fn drop(&mut self) {
         shutdown();
     }
+}
+
+/// Tell `to` every record from now on: the log and its key are another
+/// process's.
+pub fn tell(to: impl Fn(Entry) + Send + 'static) {
+    *TOLD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Box::new(to));
+    ENABLED.store(true, Ordering::Relaxed);
 }
 
 /// Flush pending read summaries, sync, and close the log (server shutdown).
@@ -191,6 +205,13 @@ pub fn record_with_client(entry: Entry, client: Option<String>, foldable: bool) 
     if !ENABLED.load(Ordering::Relaxed) {
         return;
     }
+    let told = TOLD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(told) = &*told {
+        return told(entry);
+    }
+    drop(told);
     let mut log = LOG
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
