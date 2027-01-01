@@ -77,7 +77,7 @@ test "a guest of one block answers nothing in it" {
     let one = Clause { on: .Block(wire.BlockKey { hi: 7, lo: 1 }), verbs: [.Observe, .Input] }
     let everywhere = Clause { on: .Everything, verbs: [.Observe] }
     let all = in_ours([.Observe, .Input])
-    let table: Vec<(Vec<Clause>, bool)> = [([one], false), ([one.clone(), everywhere.clone()], false), ([all.clone()], true), ([one.clone(), all.clone()], true)]
+    let table: Vec<(Vec<Clause>, bool)> = [([one.clone()], false), ([one.clone(), everywhere.clone()], false), ([all.clone()], true), ([one, all], true)]
     for (clauses, answers) in table {
         let r = given(clauses)
         assert r.has(.Input, block_in(OURS))
