@@ -22,9 +22,13 @@ pub shareable extern service Mac {
     @target(os: "macos")
     priv fn display(number: u32, mut x: f64, mut y: f64, mut width: f64, mut height: f64) -> u32 = "phux_window_display"
     @target(os: "macos")
-    priv fn starts(said: [u8]) -> i64 = "phux_window_starts"
+    priv fn starts(said: [u8], within: i32) -> i64 = "phux_window_starts"
     @target(os: "macos")
     fn to_front(pid: i32) -> i32 = "phux_window_to_front"
+    @target(os: "macos")
+    fn leads(pid: i32) -> i32 = "phux_window_leads"
+    @target(os: "macos")
+    fn is_active(pid: i32) -> i32 = "phux_window_is_active"
     @target(os: "macos")
     fn quits(pid: i32) -> i32 = "phux_window_quits"
     @target(os: "macos")
@@ -66,7 +70,7 @@ pub shareable extern service Mac {
 }
 
 /// What one of those threads may have.
-pub bundle OnMac = { Mac, std.os.Libc, std.sys.Clock, std.sys.Stdio, terminal.Sys }
+pub bundle OnMac = { Mac, std.os.Libc, std.sys.Clock, std.sys.Process, std.sys.Stdio, terminal.Sys }
 
 /// How many pictures of a screen macOS makes in a second at most, and how long one is: enough to read what is on a dense display.
 priv const RATE: i32 = 30

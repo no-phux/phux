@@ -87,8 +87,8 @@ static NSURL *app_called(NSString *name) {
 }
 
 /* Starts another one of a program: `said` has its `name`, the `files` it opens and its `args`. Gives its pid. One that the
- * person has open is never taken: it is not ours to quit. */
-int64_t phux_window_starts(const uint8_t *said, uint64_t len) {
+ * person has open is never taken: it is not ours to quit. Waits for it that many seconds: macOS may start it late. */
+int64_t phux_window_starts(const uint8_t *said, uint64_t len, int32_t within) {
     @autoreleasepool {
         NSDictionary *v = [NSJSONSerialization JSONObjectWithData:[NSData dataWithBytes:said length:(NSUInteger)len] options:0 error:nil];
         NSURL *app = app_called(v[T("name")]);
@@ -109,19 +109,26 @@ int64_t phux_window_starts(const uint8_t *said, uint64_t len) {
         };
         if (files.count == 0) [NSWorkspace.sharedWorkspace openApplicationAtURL:app configuration:how completionHandler:ended];
         else [NSWorkspace.sharedWorkspace openURLs:files withApplicationAtURL:app configuration:how completionHandler:ended];
-        long late = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC));
+        long late = dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, within * (int64_t)NSEC_PER_SEC));
         if (late != 0) return window_says_no(T("it did not start in time"));
         return pid > 0 ? pid : window_says_no(why);
     }
 }
 
+/* Below zero when macOS does not know that program here. */
 int32_t phux_window_to_front(int32_t pid) {
-    @autoreleasepool { return [[NSRunningApplication runningApplicationWithProcessIdentifier:pid] activateWithOptions:NSApplicationActivateIgnoringOtherApps]; }
+    @autoreleasepool {
+        NSRunningApplication *one = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        return one == nil ? -1 : [one activateWithOptions:NSApplicationActivateIgnoringOtherApps];
+    }
 }
 
-/* As its menu does. */
+/* As its menu does. Below zero when macOS does not know it here. */
 int32_t phux_window_quits(int32_t pid) {
-    @autoreleasepool { return [[NSRunningApplication runningApplicationWithProcessIdentifier:pid] terminate]; }
+    @autoreleasepool {
+        NSRunningApplication *one = [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+        return one == nil ? -1 : [one terminate];
+    }
 }
 
 void phux_window_copies(const uint8_t *text, uint64_t len) {
