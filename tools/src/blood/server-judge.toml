@@ -244,4 +244,11 @@ judges = [
   "server::watch::everyone_who_watches_has_the_same",
   "server::ways::the_whole_list_has_the_computers_that_were_added",
   "upload_e2e::upload_retains_multichunk_and_empty_files_without_attaching",
+  "server::forward_calls::a_connection_belongs_to_its_client_and_loses_no_byte",
+  "server::forward_calls::nothing_is_forwarded_where_the_config_says_so",
+  "server::forward_calls::only_what_the_config_lists_is_reached_and_by_who_may_type",
+  "server::forward_calls::who_copies_much_still_types",
+  "server::forward_calls::whoever_listens_hears_of_connections_and_that_another_ended_it",
+  "server::keys::a_program_uses_the_keys_of_the_client_that_offers_them",
+  "server::keys::keys_are_lent_only_where_the_config_says_so_and_by_who_may_type",
 ]

@@ -19,18 +19,20 @@ pub enum Whose {
     Maker(u64),
     /// A forwarded connection, or a listener for some, with this number.
     Port(u64),
+    /// A program that asks for ssh keys. 0 is where they come in.
+    Key(u64),
 }
 
 priv const KIND_BITS: u64 = 56
 
 pub fn Whose.token(w: Whose) -> std.sys.Token {
-    let (kind, n): (u64, u64) = match w { .Door => (0, 0), .Signal => (1, 0), .Work => (2, 0), .Conn(n) => (3, n), .Maker(n) => (4, n), .Edge => (5, 0), .Aloud => (6, 0), .Port(n) => (7, n) }
+    let (kind, n): (u64, u64) = match w { .Door => (0, 0), .Signal => (1, 0), .Work => (2, 0), .Conn(n) => (3, n), .Maker(n) => (4, n), .Edge => (5, 0), .Aloud => (6, 0), .Port(n) => (7, n), .Key(n) => (8, n) }
     std.sys.Token { raw: (kind << KIND_BITS) | n }
 }
 
 pub fn Whose.of(t: std.sys.Token) -> Whose {
     let n = t.raw & ((1 << KIND_BITS) - 1)
-    match t.raw >> KIND_BITS { 0 => .Door, 1 => .Signal, 2 => .Work, 3 => .Conn(n), 5 => .Edge, 6 => .Aloud, 7 => .Port(n), _ => .Maker(n) }
+    match t.raw >> KIND_BITS { 0 => .Door, 1 => .Signal, 2 => .Work, 3 => .Conn(n), 5 => .Edge, 6 => .Aloud, 7 => .Port(n), 8 => .Key(n), _ => .Maker(n) }
 }
 
 /// More than any person has. The rest hear why not.
@@ -57,6 +59,7 @@ priv linear struct Loop {
     sessions: Sessions,
     shares: Shares,
     ports: Ports,
+    keys: Keys,
     outside: Outside,
     /// The next program is this process.
     upgrade: Option<Upgrade>,
@@ -113,8 +116,11 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let socket = settings.socket.clone()
     let book = book_from(settings.env, mut host.notes)
     host.installed.names = book.programs()
+    let keys = Keys.open(socket, host.rules.now.forward.agent && host.no_forward is .None, mut host.notes)
+    settings.agent = keys.at()
+    host.lends.is_on = settings.agent is .Some(_)
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
-    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, shares: Shares.new(host.home), ports: Ports.new(), outside: Outside.new(edge), upgrade: .None, lock, inhibitor: Inhibitor {}, socket }
+    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, shares: Shares.new(host.home), ports: Ports.new(), keys, outside: Outside.new(edge), upgrade: .None, lock, inhibitor: Inhibitor {}, socket }
     // What it puts off is counted from now.
     host.now = std.sys.Clock.now()
     host.after_restart(l.take_up(move runs, mut host))
@@ -245,6 +251,7 @@ priv fn Loop.carry(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
     l.shares.keep_only { block, run => host.runs_now(block, run) }
     for one in std.mem.take(mut host.ports) { l.ports.asked(mut host, one, now) }
     l.ports.step(mut host, mut l.poll, now)
+    l.keys.step(mut host, mut l.poll)
     for one in l.ports.take_work() { files.forward(one.clone()) }
     l.shares.works(now)
     for one in l.shares.take_work() { files.share(one.clone()) }
@@ -269,6 +276,7 @@ priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: st
             if e.readable || e.hangup || e.error { l.conns[i].read(now) }
         },
         .Maker(_) => { l.shells.names_readers(); l.shells.ts.ready(e, now) },
+        .Key(id) => l.keys.ready(mut host, id, l.socket),
         .Port(id) => l.ports.ready(mut host, id, now),
         // The loop takes the answers in each round.
         .Work | .Edge => {},
@@ -346,7 +354,7 @@ pub fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conns
 /// How long nothing has to be done if nothing happens.
 priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u64> {
     let at = other
-    for due in [l.ports.until(), l.shares.until(), host.until(), l.shells.looks_next(), l.shells.ts.until(now), host.unheld_until(), l.outside.until(now), l.upgrades_at(now), l.shut_until, conns_until(l.conns, host, now)] { if due is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }
+    for due in [host.lends.until(), l.ports.until(), l.shares.until(), host.until(), l.shells.looks_next(), l.shells.ts.until(now), host.unheld_until(), l.outside.until(now), l.upgrades_at(now), l.shut_until, conns_until(l.conns, host, now)] { if due is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }
     if at is .Some(t) { .Some(if t > now { t - now } else { 0 }) } else { .None }
 }
 
@@ -395,9 +403,10 @@ priv fn Loop.let_in(mut l: Loop, words: Words, now: u64) needs { Io } fails { st
 }
 
 priv fn Loop.close(move l: Loop) needs { Io } {
-    let Loop { poll, doors, conns, shells, ports, outside, upgrade, inhibitor, .. } = move l
+    let Loop { poll, doors, conns, shells, ports, keys, outside, upgrade, inhibitor, .. } = move l
     (move inhibitor).close()
     (move ports).close()
+    (move keys).close()
     (move outside).close()
     if move upgrade is .Some(up) { (move up).close() }
     for c in move conns { c.close() }

@@ -127,6 +127,8 @@ pub struct Host {
     /// What is asked of ports, and why whoever manages this computer forbids that, if so.
     pub ports: Vec<PortCall> = [],
     pub no_forward: Option<str> = .None,
+    /// The ssh keys that clients lend to programs here.
+    pub lends: Lends = Lends {},
     pub searches: Searches = Searches {},
     pub clipboards: Clipboards,
     pub phones: Phones = Phones {},
