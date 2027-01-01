@@ -43,3 +43,9 @@
 {"to":"edge","then":"ends","why":"no JSON","line":"what"}
 {"to":"edge","then":"taken","why":"who is paired?","line":"{\"paired\":null,\"ask\":6}"}
 {"to":"edge","then":"ends","why":"a question without a number","line":"{\"paired\":null}"}
+{"to":"edge","then":"taken","why":"could something be posted there?","line":"{\"grant\":{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"},\"ask\":9}"}
+{"to":"edge","then":"taken","why":"whether it is of use is in the answer","line":"{\"grant\":1,\"ask\":9}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"grant\":{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"}}"}
+{"to":"edge","then":"taken","why":"two counts for one phone","line":"{\"push\":{\"to\":{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"},\"waiting\":2,\"working\":1}}"}
+{"to":"edge","then":"ends","why":"only counts leave this computer","line":"{\"push\":{\"to\":{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"},\"waiting\":2,\"working\":1,\"text\":\"plan (@7)\"}}"}
+{"to":"edge","then":"ends","why":"a count is missing","line":"{\"push\":{\"to\":{\"gateway\":\"https://push.example/v1/push\",\"grant\":\"0123456789abcdef\",\"host\":\"mini\"},\"waiting\":2}}"}

@@ -24,7 +24,7 @@ const MAX_HOST_BYTES: usize = 128;
 const MAX_GATEWAY_BYTES: usize = 512;
 
 /// The value a device writes under its grant key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GrantValue {
     /// Where to post: `https://...`, or `http://` on loopback only.
     pub(crate) gateway: String,
@@ -38,11 +38,18 @@ pub struct GrantValue {
     pub(crate) finished: bool,
 }
 
+/// It holds a secret, so it is never printed.
+impl std::fmt::Debug for GrantValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("GrantValue(..)")
+    }
+}
+
 /// Parse and bound a grant value; a refusal names what is wrong.
 pub fn parse_grant(value: &[u8]) -> Result<GrantValue, String> {
-    let grant: GrantValue = serde_json::from_slice(value).map_err(|err| {
-        format!("push grant is not a JSON object with gateway, grant, host: {err}")
-    })?;
+    // What serde says can have a part of the secret.
+    let grant: GrantValue = serde_json::from_slice(value)
+        .map_err(|_| "push grant is not a JSON object with gateway, grant and host".to_owned())?;
     if grant.grant.len() < MIN_GRANT_BYTES || grant.grant.len() > MAX_GRANT_BYTES {
         return Err(format!(
             "push grant secret must be {MIN_GRANT_BYTES}..={MAX_GRANT_BYTES} bytes"
@@ -82,6 +89,10 @@ impl Gateway {
     /// `https://host[:port][/path]`, or `http://` when the host is loopback
     /// (a local gateway under test). No userinfo, no empty host.
     fn parse(url: &str) -> Result<Self, String> {
+        // It goes into the head of the request as it is.
+        if !url.bytes().all(|byte| byte.is_ascii_graphic()) {
+            return Err("push gateway URL has a space or a control character".to_owned());
+        }
         let (tls, rest) = if let Some(rest) = url.strip_prefix("https://") {
             (true, rest)
         } else if let Some(rest) = url.strip_prefix("http://") {
