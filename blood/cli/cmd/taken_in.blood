@@ -1,0 +1,25 @@
+/// What commands read: standard input and files, both with an end.
+namespace phux
+
+/// All of standard input. One byte more than `most` says that there is more.
+pub fn taken_in(most: u64) -> Vec<u8> needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let all = std.bytes.Bytes.new()
+    while all.len() <= most { if std.sys.Stdio.read_in(mut all)? == 0 { break } }
+    cut(all, most)
+}
+
+/// The same of a file, whatever kind it is.
+pub fn file_of(path: str, most: u64) -> Vec<u8> needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    let all = std.bytes.Bytes.new()
+    let had = try filled(fd, most, mut all)
+    std.os.close_quiet(move fd)
+    had?
+    cut(all, most)
+}
+
+priv fn filled(fd: std.os.Fd, most: u64, mut all: std.bytes.Bytes) needs { std.sys.Fs } fails { std.sys.IoError } {
+    while all.len() <= most { if std.sys.Fs.read_some(fd, mut all)? == 0 { return } }
+}
+
+priv fn cut(all: std.bytes.Bytes, most: u64) -> Vec<u8> { all.view_of()[0..std.num.min(all.len(), most + 1)].to_vec() }

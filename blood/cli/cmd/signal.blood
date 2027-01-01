@@ -1,0 +1,71 @@
+/// `phux signal`.
+namespace phux.signal
+
+/// Send a signal to a pane's process group
+///
+/// Delivers a POSIX signal to the program in the resolved pane and every subprocess it spawned; `phux kill` destroys
+/// the pane instead. `freeze` (SIGSTOP) pauses the process and `resume` (SIGCONT) lets it run again.
+@derive(phux.Verb)
+@phux.Verb(name: "signal", heading: "Agents", order: 63, tool: "ends",
+    says: "Send a process-group signal to exactly one target. terminate/kill/interrupt require confirm=true.",
+    examples: "phux signal build freeze\nphux signal --yes . interrupt")
+pub struct Send {
+    /// Target selector (resolves to one pane).
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Which signal to deliver.
+    @phux.Verb(tool: "signal")
+    pub signal: Signal,
+    /// Make the signal safe to retry: a repeat with the same key (32 hex digits) answers the first signal's result and
+    /// delivers nothing. Needs a server new enough to keep the key.
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", tool: "idempotency_key", schema: r#"{"minLength":32,"maxLength":32,"pattern":"^[0-9a-fA-F]{32}$"}"#,
+        says: "Make the signal safe to retry: a repeat with the same key answers the first signal's result and delivers nothing. Refused with `unsupported_server` when the server does not advertise `keyed_signal`.")
+    pub idempotency_key: Option<str>,
+    /// Deliver `interrupt`, `terminate`, or `kill` without asking. Without it those three ask on a terminal and refuse
+    /// with exit 2 when stdin is not one.
+    @phux.Verb(flag: "--yes", tool: "confirm", says: "Required true for interrupt, terminate, and kill.")
+    pub yes: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Delivered>,
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Signal {
+    @cli.Value(alias: "int sigint", case_insensitive: true)
+    Interrupt,
+    @cli.Value(alias: "stop sigstop", case_insensitive: true)
+    Freeze,
+    @cli.Value(alias: "cont sigcont", case_insensitive: true)
+    Resume,
+    @cli.Value(alias: "term sigterm", case_insensitive: true)
+    Terminate,
+    @cli.Value(alias: "sigkill", case_insensitive: true)
+    Kill,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Delivered {
+    pub schema_version: u32 = 1,
+    pub target: str,
+    pub signal: str,
+    pub delivered: bool = true,
+    pub signaled: bool = true,
+}
+
+@derive(std.Json)
+priv struct Asked { signal: str }
+
+pub fn run(c: Send, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.idempotency_key is .Some(_) { fail phux.no_longer("--idempotency-key", "leave it out, and see with `phux ls` what is still there") }
+    let (l, target) = phux.link.of(mut out, c.target)?
+    let found = l.block(target)?
+    let name = match c.signal { .Interrupt => "interrupt", .Freeze => "freeze", .Resume => "resume", .Terminate => "terminate", .Kill => "kill" }
+    // These two undo each other.
+    let is_dangerous = !(c.signal is .Freeze | .Resume)
+    if is_dangerous { out.confirm(c.yes, "signal ${target} (${name})${l.there()}")? }
+    let method = if c.signal is .Terminate | .Kill { "end" } else { "signal" }
+    let args = wire.Opaque { format: "terminal.signal/1", bytes: std.bytes.of_str(std.json.encode(Asked { signal: name.clone() })) }
+    let _ = l.call(found.block, method, args, is_dangerous)?
+    if out.json { out.answer(Delivered { target: c.target.clone(), signal: name }) } else { out.line("phux: signalled ${c.target} (${name})") }
+    0
+}

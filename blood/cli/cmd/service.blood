@@ -1,0 +1,194 @@
+/// `phux service` and what is below it.
+namespace phux.service
+
+/// Keep a server running across logout and reboot
+///
+/// Generates this host's per-user service unit (a `launchd` `LaunchAgent` on macOS, a systemd user unit on Linux) so a
+/// rebooted host comes back with a server. A restarted server keeps its sessions; `phux restore` relaunches their
+/// processes.
+@derive(phux.Family)
+@phux.Family(name: "service", heading: "Machines", order: 82,
+    examples: "phux service install\nphux service status\nphux service logs -f",
+    after: "See also: `phux server` runs a server in the foreground.")
+pub enum Service { Install(Install), Start(Start), Reconcile(Reconcile), Uninstall(Uninstall), Status(Status), Logs(Logs), PruneLogs(PruneLogs) }
+
+/// Write the unit and hand it to the init system
+///
+/// Idempotent: rerunning reconciles an existing unit, so changing a listener address is `install` again with the new
+/// flag.
+@derive(phux.Verb)
+@phux.Verb(name: "install")
+pub struct Install {
+    /// Accept QUIC clients on this `HOST:PORT`. A routable address requires a `phux pair` token. Needs `[policy] mode =
+    /// "paired"`: with no mode set, install writes it; `local` is refused.
+    @phux.Verb(flag: "--quic", value: "HOST:PORT")
+    pub quic: Option<phux.HostPort>,
+    /// Accept WebSocket clients on this `HOST:PORT`. The fallback for networks that block UDP.
+    @phux.Verb(flag: "--listen", value: "HOST:PORT")
+    pub listen: Option<str>,
+    /// Write a session archive when the service stops. The server keeps its sessions across a restart either way.
+    @phux.Verb(flag: "--restore")
+    pub restore: bool,
+    /// Run the supervised server as a hub. The service loads enabled `[[satellites]]` entries and keeps their links
+    /// connected across login, logout, and reboot.
+    @phux.Verb(flag: "--hub")
+    pub hub: bool,
+    /// Never stop a running server to install. When one is live, write the unit and arm it instead of loading it, so
+    /// the supervisor takes over the next time a server starts. Without this, an install over a live server is refused.
+    @phux.Verb(flag: "--adopt")
+    pub adopt: bool,
+    /// Print the unit (and the restore wrapper) to stdout without writing or loading anything.
+    @phux.Verb(flag: "--print", conflicts: "--json")
+    pub print: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Start the server the way it is set up here
+///
+/// Through its unit, which is left as it is, or by itself where none is installed. A server that runs goes on.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "start")
+pub struct Start {
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Bring an installed unit's restart policy up to date, in place
+///
+/// Rewrites only the keys that carry the restart policy and leaves the rest of the unit alone. Nothing is stopped. On
+/// macOS the corrected policy takes effect at the next login or reboot.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "reconcile", alone: true)
+pub struct Reconcile {
+    /// Print the reconciled unit to stdout without writing anything.
+    @phux.Verb(flag: "--print", conflicts: "--json")
+    pub print: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Unload the unit and remove what `install` wrote
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "uninstall", alone: true)
+pub struct Uninstall {
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Report whether a unit is installed and running
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "status", alone: true)
+pub struct Status {
+    @phux.Verb(with: true)
+    pub json: phux.Json<State>,
+}
+
+/// Any state is an answer.
+@derive(std.Json, std.JsonSchema)
+pub struct State {
+    pub schema_version: u32 = 1,
+    pub supported: bool = true,
+    pub installed: bool = false,
+    pub unit: Option<str> = .None,
+    /// `not_installed`, `armed` (installed with `--adopt`, waiting for the running server to exit), `running`, or
+    /// `stopped`.
+    pub state: str = "not_installed",
+    pub running: bool = false,
+    pub armed: bool = false,
+}
+
+/// Show the supervised server's log
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "logs", alone: true)
+pub struct Logs {
+    /// Follow the log as it grows.
+    @phux.Verb(flag: "-f, --follow")
+    pub follow: bool,
+    /// How many trailing lines to show.
+    @phux.Verb(flag: "-n, --lines", default: "200")
+    pub lines: u32,
+}
+
+/// Delete the accumulated per-pid `client-*.log` files
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "prune-logs", alone: true)
+pub struct PruneLogs {
+    /// Report how many would be removed, and remove nothing.
+    @phux.Verb(flag: "--dry-run")
+    pub dry_run: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+pub fn run(c: Service, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c is .Status(_) { return status(mut out)? }
+    if c is .Logs(l) {
+        let log = place.log()
+        return phux.logs.tail(log, l.follow, l.lines, "phux service: no log at ${log} yet.\nA server writes it when it next starts; `phux logs` lists every log path.")?
+    }
+    out.collect()
+    let (word, done): (str, Result<u8, phux.Refusal>) = match c {
+        .Install(i) => ("install", try install(Wanted { quic: if i.quic is .Some(a) { .Some(a.text.clone()) } else { .None }, listen: i.listen.clone(), restore: i.restore, hub: i.hub, adopt: i.adopt, print: i.print }, mut out)),
+        .Start(_) => ("start", try start(mut out)),
+        .Reconcile(r) => ("reconcile", try reconcile(r.print, mut out)),
+        .Uninstall(_) => ("uninstall", try uninstall(mut out)),
+        .PruneLogs(p) => ("prune-logs", try prune(p.dry_run, mut out)),
+        _ => ("", .Ok(0)),
+    }
+    out.told("service ${word}", done)?
+}
+
+priv fn start(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let socket = phux.place.chosen(out)
+    let runs = phux.probe.settled(socket) is .Live
+    let done = if runs { try phux.start.served(socket) } else { try phux.restart.through(unit_command(supervision(socket), false), socket, mut out) }
+    if done is .Err(no) { fail phux.refused("cli_error", "service start: ${socket}: ${no.why}", "", 1) }
+    out.line("phux: ${if runs { "a server runs" } else { "started the server" }} at ${socket}")
+    0
+}
+
+priv fn status(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let .Some(m) = place.unit.manager() else {
+        if out.json { out.answer(State { supported: false }); return 0 }
+        out.say(.Info, "${NONE_HERE}, so there is no phux unit\nto report on. `phux doctor` still checks the server itself.")
+        return 1
+    }
+    let path = place.unit.path(m) catch { no => fail failed(no.why) }
+    if !(std.sys.Fs.exists(path) ?? false) {
+        if out.json { out.answer(State { unit: .Some(path) }); return 0 }
+        return absent(path, mut out)
+    }
+    if !out.json { out.line("unit  ${path}") }
+    let waits = is_armed()
+    let said = asked(m) catch { why => fail failed("could not query the init system: ${why.text}") }
+    // It runs, so the hand-over is done.
+    if waits && said.runs { unmark() }
+    if out.json {
+        let state = if said.runs { "running" } else if waits { "armed" } else { "stopped" }
+        out.answer(State { installed: true, unit: .Some(path), state, running: said.runs, armed: waits && !said.runs })
+        return 0
+    }
+    out.write(if waits && !said.runs {
+        "state armed — installed with --adopt and waiting for the running server to exit\n\n${ARMED}\n\nThe init system is not running the unit — for an armed unit that is the\nexpected state, not a fault.\n"
+    } else if waits {
+        "The hand-over armed by `phux service install --adopt` has completed: the init\nsystem is running this unit now.\n\n${said.text}"
+    } else if said.runs { said.text } else { "${said.text}installed, but the init system is not running it.\n" })
+    if waits || said.runs { 0 } else { 1 }
+}
+
+priv fn prune(dry: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let dir = place.state_dir()
+    let all = match try phux.logs.client_logs(dir) {
+        .Ok(all) => all,
+        // Nobody wrote one yet.
+        .Err(e) => if e.kind is .NotFound { [] } else { fail failed("could not read ${dir}: ${phux.line.in_words(e)}") },
+    }
+    if all.is_empty() { out.line("No client logs in ${dir}."); return 0 }
+    if dry { out.line("${all.len()} client logs in ${dir} (not removed)."); return 0 }
+    let gone: u64 = 0
+    for path in all { if (try std.sys.Fs.remove(path)) is .Ok(_) { gone += 1 } }
+    out.line("Removed ${gone} client logs from ${dir}.")
+    if gone < all.len() { out.say(.Error, "service: ${all.len() - gone} could not be removed."); return 1 }
+    0
+}

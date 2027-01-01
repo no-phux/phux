@@ -1,0 +1,59 @@
+namespace phux.mcp
+
+test "the guide is the one of the repo" {
+    provide { std.sys.Host } { assert guide() == phux.tool.repo_text(".agents/skills/using-phux-mcp/SKILL.md") }
+}
+
+priv fn told_of(name: str, args: str, done: Done) -> str {
+    let t = phux.tool.all(phux.commands()).find({ t => t.name == name }) ?? { return "no such tool" }
+    let a = heard(t, phux.values.of(args), done)
+    "${if a.bad { "bad " } else { "" }}${a.document.encode()}"
+}
+
+test "an answer says which block it is about, with its computer" {
+    let out = "{\"terminal_id\":3}"
+    let how: std.sys.Exit = .Code { code: 0 }
+    assert told_of("phux_snapshot", "{\"target\":\"@3\"}", Done { tag: 1, how, out: out.clone() }) == "{\"terminal_id\":3,\"resource_id\":\"@3\"}"
+    assert told_of("phux_snapshot", "{\"target\":\"box/@3\"}", Done { tag: 1, how, out: out.clone() }) == "{\"terminal_id\":3,\"resource_id\":\"box/@3\",\"computer\":\"box\"}"
+    assert told_of("phux_snapshot", "{\"target\":\"box/work\"}", Done { tag: 1, how, out: out.clone() }) == out
+    assert told_of("phux_snapshot", "{}", Done { tag: 1, how, out: "{\"resource\":\"a/@1\",\"terminal_id\":3}" }) == "{\"resource\":\"a/@1\",\"terminal_id\":3,\"resource_id\":\"a/@1\"}"
+    assert told_of("phux_ls", "{}", Done { tag: 1, how, out: "[1]" }) == "{\"result\":[1]}"
+}
+
+priv fn fields_of(answer: str, has_target: bool) -> std.json.Value { phux.values.at(with_place(phux.values.of(answer), has_target), "properties") }
+
+test "the schema of an answer has what is put to it" {
+    let fields = fields_of("{\"properties\":{\"pane\":{}}}", true)
+    assert phux.values.has(fields, "resource_id") && phux.values.has(fields, "computer")
+    assert fields_of("{\"properties\":{\"name\":{}}}", false).encode() == "{\"name\":{}}"
+    let whole: Vec<std.json.Value> = []
+    for t in phux.tool.all(phux.commands()) { if t.name == "phux_launch" { whole = phux.values.items_of(phux.values.at(phux.values.at(t.listed(true), "outputSchema"), "anyOf")) } }
+    assert whole.len() == 2
+    let either = phux.values.items_of(phux.values.at(whole[0], "anyOf"))
+    assert [phux.values.has(phux.values.at(one, "properties"), "resource_id") for one in either] == [true, false]
+    assert phux.values.has(phux.values.at(whole[1], "properties"), "operation_id")
+}
+
+test "how a command ended decides whether the tool failed" {
+    let one: std.sys.Exit = .Code { code: 1 }
+    let late: std.sys.Exit = .Code { code: 124 }
+    assert told_of("phux_wait", "{}", Done { tag: 1, how: late, out: "{}" }) == "{}"
+    assert told_of("phux_wait", "{}", Done { tag: 1, how: one, out: "{}" }) == "bad {}"
+    assert told_of("phux_run", "{}", Done { tag: 1, how: one, out: "{}" }) == "{}"
+    assert told_of("phux_ls", "{}", Done { tag: 1, how: one, err: "warning: old\n{\"error\":{\"code\":\"a\"}}\n" }) == "bad {\"error\":{\"code\":\"a\"}}"
+    assert told_of("phux_ls", "{}", Done { tag: 1, how: one, err: "no\n" }) == "bad {\"schema_version\":1,\"error\":{\"code\":\"tool_error\",\"message\":\"no\"}}"
+}
+
+test "an id stands for a target, and a selector is no id" {
+    assert aimed(phux.values.of("{\"resource_id\":\"box/@3\"}"))?.encode() == "{\"target\":\"box/@3\"}"
+    for no in ["[]", "{\"resource_id\":\"work\"}", "{\"resource_id\":\"/@1\"}", "{\"resource_id\":\"@4294967296\"}", "{\"resource_id\":3}", "{\"resource_id\":\"@1\",\"target\":\"@1\"}"] {
+        assert (try aimed(phux.values.of(no))) is .Err(_)
+    }
+}
+
+test "what always has a value is promised, and an empty list isn't" {
+    let schema = phux.values.of(r#"{"properties":{"a":{"default":1},"b":{"default":[]},"c":{},"d":{"properties":{"e":{"default":false}}}},"required":["c"]}"#)
+    let told = always(schema)
+    assert phux.values.at(told, "required").encode() == r#"["c","a"]"#
+    assert phux.values.at(phux.values.at(phux.values.at(told, "properties"), "d"), "required").encode() == r#"["e"]"#
+}

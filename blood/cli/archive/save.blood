@@ -1,0 +1,86 @@
+/// A session as an archive has it. It knows only terminals.
+namespace phux.archive
+
+/// What is saved of one session, and what has to be said about it.
+pub struct Saved { pub session: Session, pub warnings: Vec<str> }
+
+priv struct Saving {
+    view: wire.SessionView,
+    /// The block that has the keyboard.
+    front: Option<wire.BlockKey>,
+    /// Panes that no tab shows.
+    rest: Vec<Pane>,
+    /// What an archive has no word for.
+    left_out: Vec<str>,
+}
+
+pub fn saved(move view: wire.SessionView, front: Option<wire.BlockKey>) -> Saved {
+    let name = view.session.name.clone()
+    let attrs = view.session.attrs.clone()
+    let s = Saving { view, front, rest: [], left_out: [] }
+    let windows: Vec<Window> = []
+    for tab in phux.link.tabs_of(s.view) { if s.window(tab) is .Some(w) { windows.push(w) } }
+    for b in phux.link.in_order(s.view) { if is_loose(s.view, b) { s.aside(b.block.key) } }
+    let warnings: Vec<str> = []
+    if !s.rest.is_empty() {
+        warnings.push("archive export: ${s.rest.len()} pane(s) of session ${phux.quoted(name)} are not on the screen, and go in a window called 'unplaced'")
+        windows.push(Window { name: "unplaced", panes: std.mem.take(mut s.rest) })
+    }
+    if !s.left_out.is_empty() { warnings.push("archive export: ${std.text.join(s.left_out, ", ")} of session ${phux.quoted(name)} are no terminals, and are not in the archive") }
+    let own: Option<Pane> = if front is .Some(key) { s.pane(key) } else { .None }
+    let cwd: Option<str> = if attrs.directory is .Some(dir) { .Some(dir.clone()) } else if own is .Some(p) { p.cwd.clone() } else { .None }
+    let session = Session { name, cwd, host: attrs.host_label.clone(), project: attrs.project.clone(), project_link: attrs.project_link.clone(), windows }
+    Saved { session, warnings }
+}
+
+/// In no tab, and no popup of somebody.
+priv fn is_loose(view: wire.SessionView, b: wire.BlockView) -> bool {
+    if view.tabs.any({ t => phux.link.stacks(t.layout).any({ s => s.blocks.contains(b.block.key) }) }) { return false }
+    let .Some(d) = b.block.detached else { return true }
+    !(d.why is .Known(.Popup { .. }))
+}
+
+priv fn Saving.window(mut s: Saving, tab: wire.Tab) -> Option<Window> {
+    let panes: Vec<Pane> = []
+    let layout = s.layout(tab.layout, mut panes) ?? { return .None }
+    let active = if s.front is .Some(key) { phux.link.stacks(tab.layout).any({ one => one.blocks.contains(key) }) } else { false }
+    .Some(Window { name: (tab.name ?? "").clone(), active, layout: .Some(layout), panes })
+}
+
+/// Without the spots that show no terminal.
+priv fn Saving.layout(mut s: Saving, n: wire.LayoutNodeStack, mut panes: Vec<Pane>) -> Option<Layout> {
+    let split = match n { .Leaf(stack) => return s.spot(stack, mut panes), .Split(split) => split }
+    let first = s.layout(split.first, mut panes)
+    let second = s.layout(split.second, mut panes)
+    let (.Some(left), .Some(right)) = (first.clone(), second.clone()) else { return if first is .Some(_) { first } else { second } }
+    let dir: Dir = match split.axis { .Row => .Horizontal, .Column => .Vertical }
+    .Some(.Split { dir, ratio: split.share.n.to_f32() / 10000.0, left, right })
+}
+
+/// An archive has one pane in each spot: the one in front.
+priv fn Saving.spot(mut s: Saving, stack: wire.Stack, mut panes: Vec<Pane>) -> Option<Layout> {
+    let front = stack.blocks[stack.front.to_u64()]
+    if s.front is .Some(key) { if stack.blocks.contains(key) { front = key } }
+    for key in stack.blocks { if key != front { s.aside(key) } }
+    let .Some(p) = s.pane(front) else { s.leave_out(front); return .None }
+    panes.push(p)
+    .Some(.Pane { pane: panes.len() - 1 })
+}
+
+priv fn Saving.aside(mut s: Saving, key: wire.BlockKey) { if s.pane(key) is .Some(p) { s.rest.push(p) } else { s.leave_out(key) } }
+
+priv fn Saving.leave_out(mut s: Saving, key: wire.BlockKey) {
+    if phux.link.view_of(s.view, key) is .Some(b) { s.left_out.push("@${b.block.alias.n} (${b.block.made_by.flavor.text()})") }
+}
+
+/// Without what runs in it: that is private.
+priv fn Saving.pane(s: Saving, key: wire.BlockKey) -> Option<Pane> {
+    let b = phux.link.view_of(s.view, key) ?? { return .None }
+    if b.block.made_by.creator.text() != phux.link.TERMINAL { return .None }
+    let p = Pane { active: s.front == .Some(key) }
+    if b.status is .Some(now) { p.title = now.title.clone(); p.cwd = now.directory.clone() }
+    if b.size is .Some(owner) { p.cols = cells(owner.size.width); p.rows = cells(owner.size.height) }
+    .Some(p)
+}
+
+priv fn cells(n: u32) -> u16 { std.num.min(n, 65535).to_u16() }

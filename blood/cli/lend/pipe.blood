@@ -1,0 +1,72 @@
+/// `phux agent-pipe`: the ssh-agent of this computer, for a client that shows another one. The client runs this between
+/// two pipes and does the rest: the offer, the question on screen and the frames (`blood/client/net/agent.blood`).
+///
+/// A line each, with the messages of the agent in hexadecimal. In: `request ID MESSAGE`, and `yes ID` or `no ID` for the
+/// question of that request. Out: `ready` once, `ask ID KEY`, and `reply ID MESSAGE` for every request. It ends with its
+/// input, and what was still asked then is refused.
+namespace phux.lend
+
+/// Answer ssh-agent requests that another client passes on.
+///
+/// Reads requests and the person's answers from stdin, and writes questions and the agent's replies to stdout, a line
+/// each. Ends with its stdin.
+@derive(phux.Verb)
+@phux.Verb(name: "agent-pipe", hidden: true)
+pub struct Pipe {
+    /// The machine whose panes ask, as its `[[remote]]` entry names it.
+    @phux.Verb(complete: "hosts")
+    pub name: str,
+}
+
+priv const MOST_LINE: u64 = 2 * MOST + 64
+
+@derive(Eq, Show)
+pub enum Line { Request { id: u64, message: Vec<u8> }, Answer { id: u64, yes: bool } }
+
+pub fn read(line: str) -> Option<Line> {
+    let words = line.split(" ")
+    if words.len() < 2 { return .None }
+    let id: Option<u64> = try std.num.parse_u64(words[1])
+    if words[0] == "request" && words.len() == 3 {
+        let message: Option<Vec<u8>> = try std.enc.hex_decode_vec(words[2])
+        return .Some(.Request { id: id?, message: message? })
+    }
+    if words.len() != 2 || words[0] != "yes" && words[0] != "no" { return .None }
+    .Some(.Answer { id: id?, yes: words[0] == "yes" })
+}
+
+pub fn run(c: Pipe, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let agent = agent_here()?
+    let lent = Lent.of(agent, keys_for(phux.cfg.in_use()?, c.name)?)
+    out.line("ready")
+    try { served(mut lent, mut out)? } catch { e => fail phux.failed(phux.line.in_words(e)) }
+    0
+}
+
+priv fn served(mut lent: Lent, mut out: phux.Out) needs { phux.Io } fails { std.sys.IoError } {
+    let inbox = phux.mcp.Inbox.new()
+    let poll = std.sys.Poll.open()?
+    defer std.sys.Poll.close(mut poll) ?? {}
+    // A file can not be waited for, and is always ready.
+    let may_wait = (try std.sys.Poll.register(mut poll, 0, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))) is .Ok(_)
+    let ready: Vec<std.sys.PollEvent> = []
+    while !inbox.over && !out.closed && inbox.held.len() <= MOST_LINE {
+        for what in lent.turns(mut poll) {
+            match what {
+                .Ask { id, key } => out.line("ask ${id} ${key}"),
+                .Reply { id, message } => out.line("reply ${id} ${std.enc.hex_str(message)}"),
+                .Send { .. } | .Tell { .. } => {},
+            }
+        }
+        let rest: Option<u64> = if !may_wait { .Some(0) } else if lent.until() is .Some(at) { .Some(at.saturating_sub(std.sys.Clock.now())) } else { .None }
+        let _ = std.sys.Poll.wait(mut poll, mut ready, rest)?
+        if !may_wait || ready.any({ e => e.token.raw == 0 }) { inbox.read() }
+        while inbox.line() is .Some(line) {
+            match read(line) {
+                .Some(.Request { id, message }) => lent.asks.takes(id, message, std.sys.Clock.now()),
+                .Some(.Answer { id, yes }) => lent.asks.says(id, yes, std.sys.Clock.now()),
+                .None => {},
+            }
+        }
+    }
+}

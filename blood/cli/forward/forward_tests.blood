@@ -1,0 +1,53 @@
+/// What is typed for `phux forward`, and what its list says.
+namespace phux.forward
+
+priv fn spec(bind: str, listen_port: u16, host: str, port: u16) -> Spec { Spec { bind: bind.clone(), listen_port, host: host.clone(), port, is_unix: host.starts_with("/") } }
+
+test "a forward names a port and what it reaches" {
+    for (text, is) in [
+        ("3000:localhost:8080", spec("127.0.0.1", 3000, "localhost", 8080)), ("0.0.0.0:3000:127.0.0.1:80", spec("0.0.0.0", 3000, "127.0.0.1", 80)),
+        ("0:[::1]:80", spec("127.0.0.1", 0, "::1", 80)), ("[::1]:3000:db.internal:5432", spec("::1", 3000, "db.internal", 5432)),
+        ("5173", spec("127.0.0.1", 5173, "localhost", 5173)), ("8080:/run/app.sock", spec("127.0.0.1", 8080, "/run/app.sock", 0)),
+        ("[::1]:8080:/tmp/a:b.sock", spec("::1", 8080, "/tmp/a:b.sock", 0)),
+    ] { std.test.assert_eq(text, Spec.read(text) catch { no => spec(no.why, 0, "", 0) }, is) }
+    for bad in ["", "x", "65536", "[::1]", "3000:localhost", "3000:localhost:", "3000::80", "x:localhost:80", "3000:localhost:65536", "a:b:3000:localhost:80", "[::1:3000:localhost:80", "[::1]3000:localhost:80", ":3000:localhost:80", ":/run/app.sock", "x:/run/app.sock", "a:b:8080:/run/app.sock"] { assert (try Spec.read(bad)).is_err() }
+}
+
+test "the server listens for others only on its own loopback" {
+    for bind in ["localhost", "127.0.0.1", "::1"] { assert (try spec(bind, 8080, "localhost", 3000).for_server()).is_ok() }
+    for bind in ["0.0.0.0", "::", "example.com", "10.0.0.5"] { assert (try spec(bind, 8080, "localhost", 3000).for_server()).is_err() }
+}
+
+test "a pane is meant with all its ports or with one" {
+    let (all, one) = (OfPane.read("@3") ?? { return }, OfPane.read("@3:8080") ?? { return })
+    assert all == OfPane { pane: 3 } && one == OfPane { pane: 3, port: .Some(8080) }
+    for bad in ["3", "@", "@x", "@3:", "@3:0", "@3:x", "@3:65536", "@4294967296"] { assert (try OfPane.read(bad)).is_err() }
+    let ports: Vec<(str, u16)> = [("127.0.0.1", 5173), ("::1", 5173), ("::", 3000), ("0.0.0.0", 8080), ("192.168.1.4", 9000)]
+    assert (all.pick("@3", ports) ?? []) == [3000, 5173, 8080] && (one.pick("@3", ports) ?? []) == [8080]
+    // One that listens for another network only is not reached.
+    assert (try OfPane { pane: 3, port: .Some(9000) }.pick("@3", ports)).is_err() && (try all.pick("@3", [("192.168.1.4", 9000)])).is_err()
+}
+
+priv fn listener(direction: str, traffic: Option<Traffic>) -> Listener {
+    Listener { id: 3, direction: direction.clone(), client_id: 7, client_name: "phux-forward", spec: Ports { listen_host: "::1", listen_port: 8080, host: "localhost", port: 3000 }, since_ms: 0, traffic }
+}
+
+test "a row says on which computer each side is" {
+    let remote = listener("remote", .Some(Traffic { active: 2, to_target: 10, from_target: 2048 }))
+    assert remote.cells() == ["3", "-R", "server [::1]:8080", "client localhost:3000", "phux-forward #7", "1970-01-01 00:00:00", "2", "10", "2048"]
+    let local = listener("local", .None)
+    assert local.cells() == ["3", "-L", "client [::1]:8080", "server localhost:3000", "phux-forward #7", "1970-01-01 00:00:00", "-", "-", "-"]
+    let said = std.json.encode(Listed { listeners: [local.row(), remote.row()] })
+    assert said.contains("\"direction\":\"local\"") && said.contains("\"active\":null,\"to_target\":null,\"from_target\":null") && said.contains("\"active\":2,\"to_target\":10,\"from_target\":2048")
+    assert table([]) == ["No forward listeners on this server."]
+}
+
+test "an option of a subcommand may stand before it" {
+    let root = phux.commands()
+    let line = phux.read(root, ["forward", "--remote", "box", "ls", "--json"])
+    assert line.stop is .None && line.given[2].has("remote") && !line.given[1].has("remote")
+    let other = phux.read(root, ["forward", "-L", "80", "ls"])
+    assert other.given[1].has("local")
+    let first = phux.read(root, ["--remote", "box", "forward", "ls"])
+    assert first.given[0].has("remote") && !first.given[2].has("remote")
+}

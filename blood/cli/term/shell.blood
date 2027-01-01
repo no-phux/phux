@@ -1,0 +1,136 @@
+/// The shell in a terminal: whether it waits for a command, and what became of one.
+namespace phux.shell
+
+pub enum State {
+    /// The shell itself reads there. It may be known by name.
+    Free(str),
+    Busy(str),
+    /// Something has the screen that is not the prompt.
+    Covered,
+    /// Neither the server nor marks on the screen say.
+    Unknown,
+}
+
+pub fn has_ended(target: str) -> phux.Refusal {
+    let out = phux.refused("cli_error", "what ran in '${target}' has ended, so nothing was typed", phux.link.AGAIN, 2)
+    out.cause = "ended"
+    out
+}
+
+/// How the run of a block in the watched session ended: with a code, if its program had one. `.None` while it runs.
+pub fn ended(mut l: phux.link.Link, of: phux.link.Found) -> Option<Option<i32>> needs { phux.Io } fails { phux.Refusal } {
+    let s = l.current()?
+    if phux.link.view_of(s, of.block.block) is .Some(b) {
+        let .Some(run) = b.block.run else { return .None }
+        if !(run.state is .Ended) && !(run.state is .Failed) { return .None }
+        return .Some(code(run.outcome))
+    }
+    for gone in s.left { if gone.block == of.block.block { if gone.why is .Known(.Ended(e)) { return .Some(code(.Some(e.outcome.clone()))) } } }
+    .None
+}
+
+priv fn code(o: Option<wire.Open<wire.Outcome>>) -> Option<i32> { if o is .Some(.Known(.Exited(e))) { .Some(e.code) } else { .None } }
+
+/// Looks for `wait` whether the shell reads there; one that has just started is not known at once.
+pub fn found(mut l: phux.link.Link, of: phux.link.Found, wait: u64) -> State needs { phux.Io } fails { phux.Refusal } {
+    let until: Option<u64> = .Some(std.sys.Clock.now() + wait)
+    let who = occupant(mut l, of)?
+    while !(if who is .Some(w) { w.is_pane_shell } else { false }) && !phux.poll.past(until) {
+        let _ = phux.poll.pause(phux.poll.EVERY, .None)
+        who = occupant(mut l, of)?
+    }
+    let s = phux.screen.read(mut l, of, phux.screen.Ask { cells: true })?
+    if who is .Some(w) && !w.is_pane_shell { return .Busy(w.foreground.clone()) }
+    let name = if who is .Some(w) { w.foreground.clone() } else { "" }
+    match at_prompt(s) { .Some(true) => .Free(name), .Some(false) => .Covered, .None => if who is .Some(_) { .Free(name) } else { .Unknown } }
+}
+
+priv fn occupant(mut l: phux.link.Link, of: phux.link.Found) -> Option<phux.link.Occupant> needs { phux.Io } fails { phux.Refusal } {
+    let b = phux.link.view_of(l.session(of.session)?, of.block.block) ?? { return .None }
+    phux.link.occupant(b)
+}
+
+/// Whether the cursor is in a line that the shell marked as its own. `.None` without marks.
+priv fn at_prompt(s: phux.screen.Screen) -> Option<bool> {
+    let .Some(cells) = s.cells else { return .None }
+    let rows = [c.row for c in cells if c.semantic == .Some(.Input) || c.semantic == .Some(.Prompt)]
+    let .Some(cursor) = s.cursor else { return .None }
+    if rows.is_empty() { .None } else { .Some(rows.contains(cursor.y)) }
+}
+
+pub enum Ran {
+    Over { code: i32, output: str, is_cut: bool },
+    /// The shell ended with the command, such as by `exit`.
+    ShellGone { code: Option<i32>, output: str },
+    Late,
+}
+
+/// Reads the screen until the line is there that `phux run` prints after a command.
+pub fn watched(mut l: phux.link.Link, of: phux.link.Found, id: str, until: Option<u64>) -> Ran needs { phux.Io } fails { phux.Refusal } {
+    let last: Vec<str> = []
+    loop {
+        if phux.poll.past(until) { return .Late }
+        let over = ended(mut l, of)?
+        match try phux.poll.within(mut l, of, phux.screen.Ask {}, until) {
+            .Ok(.None) => return .Late,
+            .Ok(.Some(s)) => {
+                last = s.text()
+                if result(last, id) is .Some((_, code)) {
+                    let (output, is_cut) = whole(mut l, of, id, until) ?? printed(last, id)
+                    return .Over { code, output, is_cut }
+                }
+            },
+            .Err(no) => {
+                if over is .None && no.code != "no_such_target" { fail no }
+                return gone(mut l, of, last, id)?
+            },
+        }
+        if over is .Some(_) { return gone(mut l, of, last, id)? }
+        if !phux.poll.pause(phux.poll.EVERY, until) { return .Late }
+    }
+}
+
+priv const TOLD_WITHIN: u64 = 2000000000
+
+/// The records say a moment later how the shell ended.
+priv fn gone(mut l: phux.link.Link, of: phux.link.Found, last: Vec<str>, id: str) -> Ran needs { phux.Io } fails { phux.Refusal } {
+    let until = std.sys.Clock.now() + TOLD_WITHIN
+    let code: Option<i32> = .None
+    loop {
+        if ended(mut l, of)? is .Some(c) { code = c; break }
+        if !l.news(.Some(until))? { break }
+    }
+    let (output, is_cut) = printed(last, id)
+    .ShellGone { code, output: if is_cut { "" } else { output } }
+}
+
+/// The same from all that the terminal still has.
+priv fn whole(mut l: phux.link.Link, of: phux.link.Found, id: str, until: Option<u64>) -> (str, bool) needs { phux.Io } fails { phux.Refusal, std.NotFound } {
+    let .Some(s) = phux.poll.within(mut l, of, phux.screen.Ask { scrollback: .Some(0) }, until)? else { fail std.NotFound {} }
+    let rows = s.text()
+    if result(rows, id) is .None { fail std.NotFound {} }
+    printed(rows, id)
+}
+
+/// The last line with the code, and the code.
+pub fn result(rows: Vec<str>, id: str) -> Option<(u64, i32)> {
+    let mark = "PHUXrun${id}RC="
+    for i in 0..rows.len() {
+        let at = rows.len() - 1 - i
+        let parts = rows[at].split(mark)
+        if parts.len() < 2 { continue }
+        let text = parts[1].split("=END")[0].clone()
+        let code: Option<i32> = try std.num.parse_i32(text)
+        if code is .Some(n) { return .Some((at, n)) }
+    }
+    .None
+}
+
+/// What stands between the two marks, and whether the first is missing.
+pub fn printed(rows: Vec<str>, id: str) -> (str, bool) {
+    let end = if result(rows, id) is .Some((at, _)) { at } else { rows.len() }
+    let begin = "PHUXrun${id}BEGIN"
+    let (from, is_cut): (u64, bool) = (0, true)
+    for i in 0..end { if rows[i].contains(begin) { from = i + 1; is_cut = false } }
+    (std.text.join([r.clone() for r in rows[from..end]], "\n").trim_end().clone(), is_cut)
+}

@@ -1,0 +1,208 @@
+/// `phux host add`: what was typed is one of three forms, and with the address in hand nobody has to be asked.
+/// crates/phux/src/commands/host/add.rs and add_mode.rs are the reference.
+namespace phux.host
+
+/// Add a machine so `phux attach NAME` reaches it
+///
+/// `phux host add me@mini` is all a new machine needs: over ssh it confirms phux is installed there, starts the server and
+/// its service, pairs, and registers the first direct route that answers. Run it again on a registered machine to check
+/// and repair it.
+///
+/// The manual form registers an endpoint you already hold credentials for: `phux host add NAME quic://HOST:PORT
+/// --token-file PATH --cert-fingerprint FP` (`wss://` likewise; `ssh://HOST` needs no credentials). It replaces the whole
+/// entry. `phux host add NAME --code LINK` registers NAME from the connect link `phux pair` printed, without ssh.
+@derive(phux.Verb)
+@phux.Verb(name: "add")
+pub struct Add {
+    /// `[USER@]HOST[:PORT]` to set up over ssh, an endpoint URI (`quic://`, `wss://`, `ssh://`) to register as is, a
+    /// connect link to register under its own name (or `--name`), or with `--code` the name to register the link under.
+    @phux.Verb(value: "TARGET")
+    pub target: str,
+    /// Manual form: the endpoint URI to register, with TARGET as the entry's name. A connect link here is `--code LINK`.
+    @phux.Verb(value: "ENDPOINT")
+    pub endpoint: Option<str>,
+    /// Which registry the machine lands in: a server you attach to (`remote`, the default) or a peer this hub dials for
+    /// its users.
+    @phux.Verb(flag: "--role", value: "ROLE", default: "remote")
+    pub role: Role,
+    /// Local label to register. Defaults to HOST without any `user@`, or to the host of an endpoint URI.
+    @phux.Verb(flag: "--name", value: "NAME")
+    pub name: Option<str>,
+    /// Register this address instead of the routes detected on the host: `HOST:PORT` (dialed over QUIC) or a full
+    /// `quic://`/`wss://` URI.
+    @phux.Verb(flag: "--endpoint", value: "HOST:PORT")
+    pub endpoint_override: Option<str>,
+    /// QUIC port to configure on the host and dial. Without it: 8788, or the next one that is free there.
+    @phux.Verb(flag: "--quic-port", value: "PORT")
+    pub quic_port: Option<u16>,
+    /// Start the host's server but skip installing its service unit. The server will not come back on its own after a
+    /// reboot.
+    @phux.Verb(flag: "--no-service")
+    pub no_service: bool,
+    /// Register an `ssh://HOST` entry without contacting the host at all.
+    @phux.Verb(flag: "--ssh-only", conflicts: "--endpoint, --no-service")
+    pub ssh_only: bool,
+    /// The `phux` to run on the host, for when a non-interactive ssh shell's `PATH` does not find it. Recorded in the
+    /// entry for later attaches and renewals.
+    @phux.Verb(flag: "--remote-phux", value: "PATH", default: "phux")
+    pub remote_phux: str,
+    /// Install phux on the host with the official installer when it is missing, or update it with its own `phux update`
+    /// when it is older than this one. An update keeps the host's panes.
+    @phux.Verb(flag: "--install", conflicts: "--ssh-only, --remote-phux")
+    pub install: bool,
+    /// Let ssh record the host key of a machine it has never connected to (`StrictHostKeyChecking=accept-new`); a key that
+    /// changed is still refused.
+    @phux.Verb(flag: "--accept-new-host-key", conflicts: "--ssh-only")
+    pub accept_new_host_key: bool,
+    /// Manual form only: absolute path to a file holding the pairing token minted by `phux pair` on the other machine.
+    @phux.Verb(flag: "--token-file", value: "PATH")
+    pub token_file: Option<str>,
+    /// Manual form only: the other machine's TLS certificate SHA-256 fingerprint, as printed by `phux pair`. Required for
+    /// `quic://` and `wss://`.
+    @phux.Verb(flag: "--cert-fingerprint", value: "FP")
+    pub cert_fingerprint: Option<str>,
+    /// Manual form, `--role remote` only: the TLS server name (SNI) every dial offers instead of the endpoint's host.
+    /// Through a relay this is the route, and `--ca-fingerprint` is required.
+    @phux.Verb(flag: "--tls-server-name", value: "NAME")
+    pub tls_server_name: Option<str>,
+    /// Manual form with `--tls-server-name` on a `quic://` endpoint: the certificate authority of the server behind the
+    /// relay route (`sha256:` and 64 hex digits, as `phux pair --relay-route` prints).
+    @phux.Verb(flag: "--ca-fingerprint", value: "SHA256")
+    pub ca_fingerprint: Option<str>,
+    /// Pair from a connect link instead of over ssh, registering TARGET as the name: the `https://phux.sh/connect?...`
+    /// link `phux pair` prints. `-` reads the link from stdin, keeping its token out of the process list.
+    @phux.Verb(flag: "--code", value: "LINK")
+    pub code: Option<str>,
+    /// Keep the client certificate's key in this Mac's Secure Enclave instead of a file. For the ssh form and `--code`;
+    /// refused, with nothing changed, on a machine without a Secure Enclave.
+    @phux.Verb(flag: "--hardware-key", conflicts: "--ssh-only, --token-file, --cert-fingerprint")
+    pub hardware_key: bool,
+    /// Session to attach on arrival (`--role remote` only). Omitted: the remote server's own last-attach memory decides.
+    @phux.Verb(flag: "--session", value: "NAME")
+    pub session: Option<str>,
+    /// Register the entry but leave it disabled (`--role satellite` only).
+    @phux.Verb(flag: "--disabled")
+    pub disabled: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Which form it is. A link has a key in it, so nobody is shown one.
+priv enum Form { Manual(str, str), Ssh, Link(str, str) }
+
+priv fn add(c: Add, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    c.fits_role()?
+    let by = authority_of(c, c.endpoint ?? c.target)?
+    let form = c.form()?
+    if c.hardware_key && (c.role is .Satellite || form is .Manual(_, _)) {
+        fail phux.refused("registry", "--hardware-key applies where a client certificate is enrolled: `phux host add HOST` over ssh, or `--code LINK`, for a remote", "drop --hardware-key", 2)
+    }
+    match form {
+        .Manual(name, endpoint) => write_down(c, name, endpoint, by, mut out)?,
+        .Ssh => over_ssh(c, mut out)?,
+        .Link(name, link) => add_linked(c, name, link, mut out)?,
+    }
+}
+
+/// What was typed for the other list.
+priv fn Add.fits_role(c: Add) fails { phux.Refusal } {
+    if c.role is .Remote {
+        if !c.disabled { return }
+        fail phux.refused("registry", "--disabled applies to --role satellite only: a remote entry has no enabled bit",
+            "drop --disabled, or register the machine with `phux host add --role satellite HOST --disabled`", 2)
+    }
+    if c.session is .Some(_) {
+        fail phux.refused("registry", "--session applies to --role remote only: a satellite link is hub-dialed, so there is no arrival to attach",
+            "drop --session, or register the machine as a remote (`phux host add HOST --session NAME`)", 2)
+    }
+    if c.tls_server_name is .Some(_) {
+        fail phux.refused("registry", "--tls-server-name applies to --role remote only: a satellite link is hub-dialed, never through a relay route",
+            "drop --tls-server-name, or register the machine as a remote", 2)
+    }
+}
+
+/// Who vouches for a server that is behind a relay, or known by its key alone. A relay could otherwise read along.
+priv fn authority_of(c: Add, endpoint: str) -> Option<str> fails { phux.Refusal } {
+    let is_relayed = c.tls_server_name is .Some(_) && endpoint.starts_with("quic://")
+    let is_iroh = iroh_key(endpoint) is .Some(_)
+    if is_iroh && c.tls_server_name is .Some(_) { fail phux.refused("registry", "--tls-server-name names a relay route; an iroh endpoint is dialed by its key alone", "drop --tls-server-name", 2) }
+    let .Some(pin) = c.ca_fingerprint else {
+        if is_relayed {
+            fail phux.refused("registry", "a relay route needs the certificate authority of the server behind it: every dial runs end to end with that server, so the relay never reads it",
+                "pass --ca-fingerprint (the `ca_fingerprint` `phux pair --relay-route` prints), or register from the relay link with `phux attach --remote NAME --code LINK`", 2)
+        }
+        if is_iroh {
+            fail phux.refused("registry", "an iroh endpoint needs the certificate authority of the server behind it: every dial verifies that server end to end",
+                "pass --ca-fingerprint (the `ca_fingerprint` `phux pair --iroh --json` prints), or register from the link with `phux host add NAME --code LINK`", 2)
+        }
+        return .None
+    }
+    if !(is_relayed || is_iroh) || c.role is .Satellite {
+        fail phux.refused("registry", "--ca-fingerprint names the server behind a relay route or an iroh endpoint",
+            "pass it with --tls-server-name and the relay's quic:// endpoint, or with an iroh:// endpoint (`--role remote`)", 2)
+    }
+    let .Some(by) = config.authorities.authority(pin) else {
+        fail phux.refused("registry", "--ca-fingerprint ${phux.quoted(pin)} is not a CA pin", "pass sha256: and 64 hex digits, as `phux pair --relay-route` prints it", 2)
+    }
+    .Some(by)
+}
+
+priv fn Add.form(c: Add) -> Form needs { phux.Io } fails { phux.Refusal } {
+    if c.code is .Some(link) {
+        if c.endpoint is .Some(_) { fail code_conflict("an ENDPOINT") }
+        return c.link(c.target, link, c.name is .Some(_))?
+    }
+    if c.endpoint is .Some(at) {
+        if is_link(at) { return c.link(c.target, at, c.name is .Some(_))? }
+        if c.name is .Some(_) {
+            fail phux.refused("registry", "--name does not combine with a NAME ENDPOINT pair: the first argument is the name", "drop --name, or pass only the endpoint URI with --name NAME", 2)
+        }
+        return c.manual(c.target, at)?
+    }
+    if is_link(c.target) { return c.link(c.name ?? "", c.target, false)? }
+    if c.target.contains("://") { return c.manual(c.name ?? name_from(c.role, c.target)?, c.target)? }
+    if c.has_credentials() {
+        fail phux.refused("registry", "--token-file, --cert-fingerprint, --tls-server-name, and --ca-fingerprint belong to the manual form, which registers an endpoint you already hold credentials for",
+            "pass the endpoint too (`phux host add ${c.target} quic://HOST:PORT --token-file PATH --cert-fingerprint FP`), or drop them and let `phux host add ${c.target}` pair over ssh", 2)
+    }
+    .Ssh
+}
+
+priv fn Add.manual(c: Add, name: str, endpoint: str) -> Form fails { phux.Refusal } {
+    let .Some(flag) = c.of_ssh() else { return .Manual(name.clone(), endpoint.clone()) }
+    fail phux.refused("registry", "${flag} belongs to the ssh form (`phux host add [USER@]HOST`), which sets the machine up itself",
+        "drop ${flag}, or drop the endpoint URI and let `phux host add HOST` pair over ssh", 2)
+}
+
+/// A link has the address and every key, so nothing else may name one.
+priv fn Add.link(c: Add, name: str, link: str, is_named_twice: bool) -> Form fails { phux.Refusal } {
+    if c.role is .Satellite { fail code_conflict("--role satellite") }
+    if is_named_twice { fail code_conflict("--name") }
+    if c.session is .Some(_) { fail code_conflict("--session") }
+    if c.has_credentials() { fail code_conflict("a manual credential flag") }
+    if c.of_ssh() is .Some(flag) { fail code_conflict(flag) }
+    .Link(name.clone(), link.clone())
+}
+
+priv fn code_conflict(other: str) -> phux.Refusal {
+    phux.refused("registry", "a connect link (`--code`) does not combine with ${other}: the link carries the endpoint and its credentials", "pass only the name to register and the link: `phux host add NAME --code LINK`", 2)
+}
+
+priv fn Add.has_credentials(c: Add) -> bool { c.token_file is .Some(_) || c.cert_fingerprint is .Some(_) || c.tls_server_name is .Some(_) || c.ca_fingerprint is .Some(_) }
+
+/// The first option that only the form over ssh has.
+priv fn Add.of_ssh(c: Add) -> Option<str> {
+    for (flag, is_there) in [
+        ("--ssh-only", c.ssh_only), ("--endpoint", c.endpoint_override is .Some(_)), ("--no-service", c.no_service), ("--remote-phux", c.remote_phux != "phux"),
+        ("--install", c.install), ("--accept-new-host-key", c.accept_new_host_key), ("--quic-port", c.quic_port is .Some(_)),
+    ] { if is_there { return .Some(flag.clone()) } }
+    .None
+}
+
+priv fn is_link(text: str) -> bool {
+    let bare = text.trim().replace("'", "").replace("\"", "")
+    for start in ["https://phux.sh/connect", "https://phux.phall.io/connect", "phux://connect"] {
+        if bare.starts_with(start) && (bare.len() == start.len() || bare[start.len()..].starts_with("?") || bare[start.len()..].starts_with("#")) { return true }
+    }
+    false
+}

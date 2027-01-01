@@ -1,0 +1,64 @@
+/// What runs in the pane of a recording: its output is that of the pane.
+namespace phux.play
+
+/// Between two rounds: a soft reset, out of the alternate screen, and all of it and of the lines above it empty. A full
+/// reset would forget the size too.
+priv const AGAIN: str = "\u{1b}[!p\u{1b}[?1049l\u{1b}[2J\u{1b}[3J\u{1b}[H"
+
+pub fn Play.write(c: Play, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let cast = match try c.load(c.file) { .Ok(cast) => cast, .Err(no) => { out.say(.Error, no.message); return 1 } }
+    as_it_is()
+    if !c.no_fit && cast.header.cols > 0 && cast.header.rows > 0 { fit(mut out, cast.header.cols, cast.header.rows) }
+    title(mut out, "phux play ${place.leaf(c.file)}")
+    let left = c.passes()
+    loop {
+        c.pass(mut out, cast.events)
+        if left is .Some(n) { if n <= 1 { break }; left = .Some(n - 1) }
+        out.write(AGAIN)
+    }
+    title(mut out, "phux play ${place.leaf(c.file)} (ended)")
+    // The last picture stays until somebody takes the pane away.
+    while !c.close { std.sys.Clock.sleep(std.time.nanos(3600 * phux.SECOND)) }
+    0
+}
+
+/// Each event is due so long after the start, so what comes late does not make the next one late.
+priv fn Play.pass(c: Play, mut out: phux.Out, events: Vec<phux.cast.Event>) needs { phux.Io } {
+    let start = std.sys.Clock.now()
+    for e in events {
+        let (due, now) = (start + c.speed.due(e.at), std.sys.Clock.now())
+        if due > now { std.sys.Clock.sleep(std.time.nanos(due - now)) }
+        match e.kind {
+            .Output => out.write(e.data),
+            .Resize => if !c.no_fit { if phux.cast.size_of(e.data) is .Some((cols, rows)) { let _ = sized(mut out, cols, rows) } },
+            .Input | .Mark | .Exit => {},
+        }
+    }
+}
+
+/// The terminal changes nothing of what a recording says, and does not show what is typed. Ctrl-C still ends it.
+priv fn as_it_is() needs { phux.Io } {
+    if !std.sys.Stdio.is_tty(1) || !std.sys.Stdio.is_tty(0) { return }
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true }
+    let child = std.sys.spawn_io(std.sys.argv_command(["stty", "-opost", "-echo"]), how) ?? { return }
+    let _ = child.wait() ?? { return }
+}
+
+priv fn fit(mut out: phux.Out, cols: u16, rows: u16) needs { phux.Io } {
+    let (w, h) = sized(mut out, cols, rows) ?? { return }
+    if w == cols.to_u32() && h == rows.to_u32() { return }
+    out.write("phux play: this pane is ${w}x${h} but the recording is ${cols}x${rows} - output will wrap. An attached client's viewport owns this pane's size; `window-size = \"manual\"` makes explicit sizes stick.\r\n")
+}
+
+/// Asks for that size for the pane that this runs in, and says what it has then. Without a server it plays all the same.
+priv fn sized(mut out: phux.Out, cols: u16, rows: u16) -> Option<(u32, u32)> needs { phux.Io } {
+    match try asked(mut out, cols, rows) { .Ok(size) => size, .Err(_) => .None }
+}
+
+priv fn asked(mut out: phux.Out, cols: u16, rows: u16) -> Option<(u32, u32)> needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let .Some(own) = l.own()? else { return .None }
+    .Some(l.sized(own, "screen", cols.to_u32(), rows.to_u32())?)
+}
+
+priv fn title(mut out: phux.Out, text: str) needs { phux.Io } { out.write("\u{1b}]2;${text}\u{7}") }

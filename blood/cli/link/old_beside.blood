@@ -1,0 +1,146 @@
+/// What a person hears of phux 1.x: of its server that still runs beside a 2.0 one, and of what the 2.0 one took over from it.
+/// crates/phux/src/commands/verbs/old.rs is the reference.
+namespace phux.old
+
+/// So long a command waits for how much is in the old server, and words after an update for what only that one has. They are
+/// said without it then.
+priv const KEPT_IN: u64 = 3 * phux.SECOND
+priv const SAID_IN: u64 = phux.SECOND
+/// So many tabs are named after an update.
+priv const NAMED: u64 = 20
+
+/// One that goes on beside the 2.0 server of `socket`, or where that would be.
+pub struct Beside {
+    pub socket: str,
+    pub pid: i32,
+    /// Whether a command that names it gets there.
+    pub is_reached: bool,
+    /// How much is in it. `.None`: its store can't be read.
+    pub kept: Option<phuxd.OldKept> = .None,
+}
+
+pub fn beside(socket: str, within: u64 = KEPT_IN) -> Option<Beside> needs { phux.Io } {
+    let old = "${place.folder(socket)}/${place.LINE_ONE}"
+    let pid = phux.upgrade.server_pid(old)?
+    let is_reached = match try kept_by(old, pid) { .Ok(kept) => { kept.close(); true }, .Err(_) => false }
+    .Some(Beside { socket: old, pid, is_reached, kept: asked<phuxd.OldKept>([socket.clone()], within) })
+}
+
+/// What this same program says of the 1.x store. It is a process of its own because nothing else ends a read that hangs.
+priv fn asked<T: std.Json>(more: Vec<str>, within: u64) -> Option<T> needs { phux.Io } {
+    let words: Vec<str> = [phux.place.program() ?? { return .None }, phuxd.ASKS_OLD]
+    words.append_cloned(more)
+    let cmd = std.sys.argv_command(words)
+    cmd.stdout = .Capture
+    cmd.stderr = .Null
+    cmd.timeout_ns = within
+    let said = std.sys.Process.run_status(cmd) ?? { return .None }
+    if said.status is .Code { code: 0 } { try std.json.decode<T>(said.stdout) } else { .None }
+}
+
+priv fn came(socket: str) -> Option<phuxd.Came> needs { phux.Io } { phuxd.came_to(place.store(socket)) }
+
+/// For a document.
+pub fn Beside.document(b: Beside) -> std.json.Value {
+    let (panes, sessions) = if b.kept is .Some(k) { (std.json.Value.from_u64(k.panes), std.json.Value.from_u64(k.sessions)) } else { (std.json.Value.Null, std.json.Value.Null) }
+    phux.values.record([("socket", phux.values.word(b.socket)), ("pid", std.json.decode<std.json.Value>("${b.pid}") ?? .Null), ("panes", panes), ("sessions", sessions)])
+}
+
+@derive(std.Json)
+priv struct CameAlong { sessions: u64, tabs: u64, panes: u64, left: LeftThere, why_nothing: Option<str> }
+@derive(Copy, std.Json)
+priv struct LeftThere { elsewhere: u64, others: u64 }
+
+/// What came along, for a document, if there was anything.
+pub fn came_document(socket: str) -> Option<std.json.Value> needs { phux.Io } {
+    let c = came(socket)?
+    let all = CameAlong { sessions: c.along.sessions, tabs: c.along.tabs, panes: c.along.panes, left: LeftThere { elsewhere: c.along.elsewhere, others: c.along.others }, why_nothing: c.why.clone() }
+    try std.json.decode<std.json.Value>(std.json.encode(all))
+}
+
+/// Tells a person of it, beside what they asked for. Of a server that is gone they hear once.
+pub fn say(socket: str, mut out: phux.Out) needs { phux.Io } {
+    let c = came(socket)
+    // A script is no person, and would hear it each time.
+    let is_new = out.screen_err && (if c is .Some(had) { !had.is_said } else { false })
+    if beside(socket) is .Some(b) {
+        out.say(.Warn, b.words(c))
+        out.hint(if b.is_reached {
+            "to look at it: `${phux.place.typed(b.socket, "attach")}`; to end it and them: `${phux.place.typed(b.socket, "server stop")}`"
+        } else { far_way() })
+    } else if is_new { if c is .Some(had) { out.say(.Info, alone(had)) } }
+    if !is_new { return }
+    if c is .Some(had) {
+        if had.why is .Some(_) { out.hint("to try again: `phux server stop`, then `phux server restore --from-1x`") }
+        phuxd.Came { is_said: true, ..had }.write("${place.store(socket)}/${phuxd.CAME}")
+    }
+}
+
+/// The same for the screen of an attach, which covers what was said before it: once for each such server. The first line is
+/// its title.
+pub fn card(socket: str) -> Option<str> needs { phux.Io } {
+    let pid = "${phux.upgrade.server_pid("${place.folder(socket)}/${place.LINE_ONE}")?}"
+    let known = "${place.state_dir()}/told-of-old"
+    if std.text.from_utf8_lossy(std.sys.Fs.read(known) ?? []) == pid { return .None }
+    let b = beside(socket)?
+    // Told again and again is worse than not at all.
+    std.sys.Fs.write_atomic(known, std.bytes.of_str(pid)) ?? { return .None }
+    .Some(b.on_card(came(socket)))
+}
+
+pub fn Beside.on_card(b: Beside, c: Option<phuxd.Came>) -> str needs { phux.Io } {
+    let ways = if b.is_reached {
+        "To see them:\n  ${phux.place.typed(b.socket, "attach")}\nTo end it and them:\n  ${phux.place.typed(b.socket, "server stop")}"
+    } else { "To see them, with phux 1.x:\n  ${BACK}\nTo come back here:\n  phux update" }
+    let along = if c is .Some(had) { "\nTheir names, tabs and folders ${outcome(had)}." } else { "" }
+    "The phux from before 2.0 still runs\nUntil they end, ${b.holds()} stay in it.${along}\n\n${ways}"
+}
+
+/// What a build says after it was installed.
+pub fn after_update(two: str) -> Option<str> needs { phux.Io } {
+    let b = beside(two, SAID_IN)?
+    let goes_on = if b.is_reached { "\nTo go on with them:     ${phux.place.typed(b.socket, "attach")}" } else { "" }
+    let is_begun = std.sys.Fs.exists("${place.store(two)}/v2.sqlite3") ?? false
+    let only = if is_begun { lacks(asked<phuxd.OnlyThere>([two.clone(), phuxd.NEWER], SAID_IN) ?? phuxd.OnlyThere {}, two) } else { "" }
+    let opens = if is_begun { "opens the 2.0 server that you have, with all that is in it" } else { "starts a new server with your sessions, their tabs and folders" }
+    .Some("\nThis is phux 2.0. In a new terminal `phux` ${opens}.\nNothing was ended: ${b.words(.None)}.${only}${goes_on}\nTo go back to phux 1.x: ${BACK} (your 1.x sessions are as you left them, and what you make in 2.0 stays in 2.0)")
+}
+
+/// What only 1.x has, each with the command that opens as much in the 2.0 server on `socket`. It changes nothing there.
+priv fn lacks(only: phuxd.OnlyThere, socket: str) -> str {
+    let (has, opens): (Vec<str>, Vec<str>) = (only.has.clone(), [])
+    for tab in only.newer { if opens_too(tab, mut has, socket) is .Some(line) { opens.push(line) } }
+    if opens.is_empty() { return "" }
+    let n = std.num.min(opens.len(), NAMED)
+    let more = if opens.len() > n { "\n  and ${opens.len() - n} more" } else { "" }
+    "\nOnly in phux 1.x. For a new shell in the same folder in 2.0:\n  ${std.text.join(opens.slice(0, n), "\n  ")}${more}"
+}
+
+/// A program may have said what is in them, so nothing that would hide what the command is gets on the screen. It names the
+/// server: in a pane of the old one it would go there.
+priv fn opens_too(tab: phuxd.Newer, mut has: Vec<str>, socket: str) -> Option<str> {
+    if phux.printable(tab.session) != tab.session { return .None }
+    let verb = if has.contains(tab.session) { "spawn --session" } else { has.push(tab.session.clone()); "new --json -s" }
+    let folder = match tab.folder { .Some(dir) if phux.printable(dir) == dir => " -c ${phux.shell_quoted(dir)}", _ => "" }
+    .Some("phux --socket ${phux.shell_word(socket)} ${verb} ${phux.shell_quoted(tab.session)}${folder}")
+}
+
+priv fn many(n: u64, one: str, more: str = "") -> str { "${n} ${if n == 1 { one.clone() } else if more.is_empty() { "${one}s" } else { more.clone() }}" }
+
+pub fn Beside.words(b: Beside, c: Option<phuxd.Came>) -> str {
+    let along = if c is .Some(had) { "; their names, tabs and folders ${outcome(had)}" } else { "" }
+    "a phux 1.x server still runs here (pid ${b.pid}). ${b.holds()} stay in it until they end${along}"
+}
+
+priv fn Beside.holds(b: Beside) -> str { if b.kept is .Some(k) { "${many(k.panes, "pane")} in ${many(k.sessions, "session")}" } else { "its programs" } }
+
+priv fn outcome(c: phuxd.Came) -> str { if c.why is .Some(why) { "did not come along: ${why}" } else { "came along when 2.0 began${left(c.along)}" } }
+
+/// The same when that server is gone.
+priv fn alone(c: phuxd.Came) -> str {
+    if c.why is .Some(why) { return "your sessions of phux 1.x did not come along: ${why}" }
+    "${many(c.along.sessions, "session")} of phux 1.x came along, with ${many(c.along.tabs, "tab")} and ${many(c.along.panes, "pane")}${left(c.along)}"
+}
+
+/// What did not come, after what did.
+priv fn left(a: phuxd.Along) -> str { if a.left() is .Some(what) { ", but not ${what}" } else { "" } }

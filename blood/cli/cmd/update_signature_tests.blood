@@ -1,0 +1,114 @@
+namespace phux.update
+
+/// A key as minisign makes them, for the fake releases of these tests.
+@derive(Copy)
+pub struct TestKey { seed: [u8; 32], id: u8 }
+
+pub fn TestKey.of(seed: u8) -> TestKey { TestKey { seed: [seed; 32], id: seed } }
+
+/// As it would stand among the keys of this program.
+pub fn TestKey.public(k: TestKey) -> str {
+    let raw: Vec<u8> = ['E', 'd']
+    for _ in 0..8 { raw.push(k.id) }
+    let public = std.crypto.ed25519_public(k.seed)
+    for b in public { raw.push(b) }
+    std.enc.base64_str(raw.view_of(), .Standard)
+}
+
+/// The `.minisig` that `minisign -S` writes for `message`; with `way` `d` the one of its older way.
+pub fn TestKey.sign_as(k: TestKey, message: [u8], way: u8) -> str {
+    let digest = std.crypto.blake2b_512(message)
+    let own = if way == 'D' { std.crypto.ed25519_sign_bytes(k.seed, digest) } else { std.crypto.ed25519_sign_bytes(k.seed, message) }
+    let raw: Vec<u8> = ['E', way]
+    for _ in 0..8 { raw.push(k.id) }
+    let all: Vec<u8> = []
+    for b in own { raw.push(b); all.push(b) }
+    let trusted = "timestamp:0\tfile:test"
+    for b in std.bytes.of_str(trusted) { all.push(b) }
+    let over_all = std.crypto.ed25519_sign_bytes(k.seed, all.view_of())
+    "untrusted comment: test\n${std.enc.base64_str(raw.view_of(), .Standard)}\ntrusted comment: ${trusted}\n${std.enc.base64_str(over_all, .Standard)}\n"
+}
+
+pub fn TestKey.sign(k: TestKey, message: str) -> str { k.sign_as(message, 'D') }
+
+priv const ARCHIVE: str = "phux-v9.9.9-aarch64-apple-darwin.tar.gz"
+
+priv fn sidecar(digit: str, n: u64) -> str { "${digit.repeat(n)}  ${ARCHIVE}\n" }
+
+priv fn why_not(sidecar: str, minisig: str, name: str, keys: Vec<str>) -> str {
+    match try signed_digest(sidecar, minisig, name, keys) {
+        .Ok(digest) => "fine ${digest}",
+        .Err(no) => { assert no.code == "update_signature_invalid" && no.exit == 1; no.message.clone() },
+    }
+}
+
+// What the real minisign made with each release key over a fixed text: crates/phux-client-runtime/src/release/testdata.
+priv const BY_CURRENT: str = "untrusted comment: signature from minisign secret key\nRUTJVmT0UFkQn2Ih0u7mFOHnKaEnmU+jN/CRt+kOobUL48auDW/4chI+hK85Nt6OSgatzuZM5CG/zI5h3cHV0gR/Ibwl3QKI/AM=\ntrusted comment: phux release key check\nHe/KBiec43MlVX47HYI1YTqpCBnKxy1Foas1kem3EWeK0nqdHkwxfEKmnI8m1oORu11FLaN5gBU/e8MFrqrDAQ==\n"
+priv const BY_NEXT: str = "untrusted comment: signature from minisign secret key\nRURq3CeWWTfkuc+fpPcPS/akDgvqGIBLh4zwBeAyHMBdP2VHkWxTfPLC0wPB8aFPl3fnEtNWZAnQZPno6OH0nNKlHHHNwpgK2w8=\ntrusted comment: phux next release key check\nSdFpwk5XLtxeoSdxmb8rR9tZ5tn4QWK7RSy47B4Hf9uELembAhmFUeq82D6xd+zM7copo7Raiz+o6oLGkb7fAw==\n"
+
+test "each release key takes what the real minisign signed with it" {
+    let text = sidecar("0", 64)
+    assert why_not(text, BY_CURRENT, ARCHIVE, [RELEASE_KEYS[0].clone()]) == "fine ${"0".repeat(64)}"
+    assert why_not(text, BY_NEXT, ARCHIVE, [RELEASE_KEYS[1].clone()]) == "fine ${"0".repeat(64)}"
+    assert why_not(text, BY_NEXT, ARCHIVE, release_keys()) == "fine ${"0".repeat(64)}"
+    assert why_not(text, BY_NEXT, ARCHIVE, [RELEASE_KEYS[0].clone()]).contains("does not trust")
+}
+
+test "a real signature vouches for its bytes and its name alone" {
+    assert why_not(sidecar("1", 64), BY_CURRENT, ARCHIVE, release_keys()).contains("does not verify")
+    assert why_not(sidecar("0", 64), BY_CURRENT, "other.zip", release_keys()).contains("does not name it")
+}
+
+test "the comment is signed too" {
+    let lines = std.text.lines(BY_CURRENT)
+    assert why_not(sidecar("0", 64), BY_CURRENT.replace(lines[2], "${lines[2]}1"), ARCHIVE, release_keys()).contains("does not verify")
+}
+
+test "the older way to sign is refused, though the key is right" {
+    let key = TestKey.of(1)
+    let text = sidecar("ab", 32)
+    assert why_not(text, key.sign(text), ARCHIVE, [key.public()]) == "fine ${"ab".repeat(32)}"
+    assert why_not(text, key.sign_as(text, 'd'), ARCHIVE, [key.public()]).contains("does not verify")
+}
+
+test "the next key is taken after the change, and a strange one never" {
+    let (now, next) = (TestKey.of(1), TestKey.of(2))
+    let text = sidecar("ab", 32)
+    assert why_not(text, next.sign(text), ARCHIVE, [now.public(), next.public()]).starts_with("fine")
+    assert why_not(text, TestKey.of(3).sign(text), ARCHIVE, [now.public(), next.public()]).contains("does not trust")
+    // Another key under the number of a known one.
+    let forged = TestKey { seed: [9; 32], id: 1 }
+    assert why_not(text, forged.sign(text), ARCHIVE, [now.public(), next.public()]).contains("does not verify")
+}
+
+test "an empty or garbled signature is refused" {
+    let key = TestKey.of(1)
+    let text = sidecar("ab", 32)
+    let good = key.sign(text)
+    let lines = std.text.lines(good)
+    for bad in ["", "not a signature", "a\nb\nc\nd\n", good[..good.len() - 30].clone(), good.replace("trusted comment: t", "comment: t"), good.replace(lines[1], lines[3])] {
+        assert why_not(text, bad, ARCHIVE, [key.public()]).contains("malformed")
+    }
+    let strange: [u8; 2] = [0xff, 0xfe]
+    let read = try signed_digest(text, strange, ARCHIVE, [key.public()])
+    assert read is .Err(_)
+}
+
+test "the signed line is read strictly" {
+    let key = TestKey.of(1)
+    for text in ["${"ab".repeat(32)} *${ARCHIVE}\n", sidecar("AB", 32)] { assert why_not(text, key.sign(text), ARCHIVE, [key.public()]) == "fine ${"ab".repeat(32)}" }
+    for text in [sidecar("z", 64), sidecar("a", 63)] { assert why_not(text, key.sign(text), ARCHIVE, [key.public()]).contains("64-character hex digest") }
+    for text in ["${"ab".repeat(32)}  phux-v1.0.0-aarch64-apple-darwin.tar.gz\n", "${"ab".repeat(32)}\n", ""] {
+        assert why_not(text, key.sign(text), ARCHIVE, [key.public()]).contains("does not name it")
+    }
+}
+
+test "the name of a build is read up to the zeros" {
+    let name = name_in("blood\n0123456789\naa\nbb\n")
+    assert name == Name { channel: "blood", sha: "0123456789", ancestors: ["aa", "bb"] }
+    assert name_in("") == Name {}
+    // Nobody named this one.
+    assert own_name() == Name {}
+    assert own_label() == phux.VERSION
+    assert built_for() is .Stable
+}

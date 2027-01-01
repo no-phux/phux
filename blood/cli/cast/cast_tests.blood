@@ -1,0 +1,85 @@
+namespace phux.cast
+
+priv fn wrong(text: str) -> str { match try read(text) { .Ok(_) => "", .Err(no) => no.why } }
+
+priv fn at(c: Cast) -> Vec<u64> { [e.at for e in c.events] }
+
+priv const TWO: str = r##"{"version":2,"width":50,"height":12,"timestamp":1700000000,"idle_time_limit":1.5,"title":"t","env":{"SHELL":"/bin/sh","TERM":"xterm"},"theme":{"fg":"#ffffff","bg":"#000000","palette":"#000000:#111111:#222222:#333333:#444444:#555555:#666666:#7777aa"}}
+[0.100, "o", "hi\u001b[31m é \"\\\r\n"]
+[0.300, "m", "here"]
+[0.400, "r", "60x14"]
+[5.000, "x", "0"]
+"##
+
+test "a recording is written as it was read" {
+    assert read(TWO)?.text(2)? == TWO
+    let three = read(TWO)?.text(3)?
+    assert three.starts_with(r##"{"version":3,"term":{"cols":50,"rows":12,"theme":{"fg""##) && three.contains(r##"[0.200, "m", "here"]"##)
+    assert read(three)?.text(2)? == TWO
+}
+
+test "what is not known takes its time all the same, and keys are not written" {
+    let c = read(r##"{"version":3,"term":{"cols":4,"rows":1}}
+
+# a comment
+[0.5,"o","a"]
+[0.5,"?","b"]
+[0.5,"i","c"]
+[0.5,"o","d"]"##)?
+    assert at(c) == [500, 1500, 2000]
+    assert c.text(2)?.lines().len() == 3
+}
+
+test "a long pause is made short, and what comes after it comes sooner" {
+    let c = read(TWO)?
+    c.calm(.Some(0.25))
+    assert at(c) == [100, 300, 400, 650]
+    c.calm(.None)
+    assert at(c) == [100, 300, 400, 650]
+}
+
+test "what is no recording is refused" {
+    assert wrong("") == "malformed asciicast: input is empty"
+    assert wrong(r#"{"version":1}"#).contains("asciinema convert")
+    assert wrong(r#"{"version":3,"term":{"cols":70000,"rows":1}}"#) == "malformed asciicast: header `term.cols` = 70000 exceeds u16"
+    assert wrong("${r#"{"version":2,"width":1,"height":1}"#}\n[1]") == "malformed asciicast: event line has no string code"
+}
+
+test "a character that comes in two parts is whole, and a broken one is seen" {
+    let t = Tape { started: 7 }
+    t.picture((4, 2), [0x61, 0xc3], 90)
+    t.output([0xa9, 0xff, 0xe2, 0x82], 100)
+    t.picture((5, 2), [], 200)
+    t.exit(.None, 300)
+    t.marks(["m"], 400)
+    let c = t.cast(.Some(2.0)) ?? { assert false; return }
+    let all: Vec<str> = ["${e.at}${e.kind.letter()}${e.data}" for e in c.events]
+    assert all == ["0oa", "100oé\u{fffd}", "200o\u{fffd}", "200r5x2", "300mm", "300x-1"]
+    assert c.text(2)?.starts_with(r#"{"version":2,"width":4,"height":2,"timestamp":7,"idle_time_limit":2.0}"#)
+}
+
+test "without a picture there is no recording" {
+    let t = Tape { started: 7 }
+    assert t.cast(.None) is .None
+}
+
+test "one digit behind the point" { assert [tenths(0, 1000), tenths(1250, 1000), tenths(1750, 1000), tenths(99960, 1000)] == ["0.0", "1.2", "1.8", "100.0"] }
+
+test "a recording that goes on is read back, and says how long it was" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let path = "${temp_dir()}/phux-live-${std.os.current_pid()}.cast"
+        let l = live(path)?
+        l.output([0x61, 0xc3])
+        l.output([0xbc, 0x0a])
+        assert l.close() == "" && !l.is_on()
+        let text = std.sys.Fs.read_text(path)?
+        let c = load(path)?
+        std.sys.Fs.remove(path)?
+        assert text.lines()[0].contains(",\"duration\":0.")
+        assert [e.data.clone() for e in c.events] == ["a", "ü\n"]
+        assert (try live("/dev/full")) is .Err(_)
+        let none = no_live()
+        none.output([0x61])
+        assert none.close() == ""
+    }
+}

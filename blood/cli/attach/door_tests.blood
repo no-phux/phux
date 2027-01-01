@@ -1,0 +1,19 @@
+namespace phux.door
+
+test "the folder of a door is this user's alone, new each time, and gone with it" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let a = new_folder()?
+        let b = new_folder()?
+        assert a != b && std.sys.Fs.lstat(a)?.mode & 0o777 == 0o700
+        let d = none()
+        for folder in [a, b] {
+            let socket = "${folder}/${place.LINE_TWO}"
+            let fd = std.os.into_raw(std.sys.Unix.listen_with_mode(socket, 1, 0o600)?)
+            assert std.sys.Fs.lstat(socket)?.mode & 0o777 == 0o600
+            let d = Door { folder: folder.clone(), socket, listener: fd, to: .None, led: [] }
+            d.close()
+            assert !std.sys.Fs.exists(folder)?
+        }
+        d.close()
+    }
+}

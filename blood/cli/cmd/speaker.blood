@@ -1,0 +1,21 @@
+/// Who a letter is from, whose letters are read, and who holds a claim, as `--as` says it.
+namespace phux.speaker
+
+@derive(phux.Verb)
+pub struct As {
+    /// Speak as this address instead of this pane.
+    @phux.Verb(flag: "--as", value: "ADDRESS", tool: "as", says: "Speak as this address instead of this pane. An address is a pane (`@749`), a labelled pane (`pi@749`), or a bare name for something outside a pane. On a host joined to a hub, `hub/@749` is the hub's pane; on a hub, `min-api/@3` is a satellite's.", schema: r#"{"minLength":1,"maxLength":128}"#)
+    pub name: Option<str>,
+    /// Somebody calls a tool: a doubt goes in the answer, and nothing comes from the standard input.
+    @phux.Verb(flag: "--for-tool", hidden: true)
+    pub for_tool: bool,
+}
+
+/// The address, after a word about the doubt there is.
+pub fn As.speaks(a: As, me: phux.who.Caller, mut out: phux.Out) -> str needs { std.sys.Stdio } { if a.for_tool { me.address.clone() } else { me.speaks(mut out) } }
+
+/// The same doubt for the answer of a tool.
+pub fn As.note(a: As, me: phux.who.Caller) -> Option<str> {
+    let .Some(note) = me.note() else { return .None }
+    if a.for_tool { .Some("${note}. Pass `as` to say who you are") } else { .None }
+}

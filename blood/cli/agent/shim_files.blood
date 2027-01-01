@@ -1,0 +1,199 @@
+/// The files of the shims: the script, what was installed, the hooks of Claude Code, and the block in the startup file.
+namespace phux.shims
+
+/// A new script needs a new number, so that an older one counts as stale.
+pub const CLAUDE_SCHEMA: u32 = 11
+priv const LAUNCH_SCHEMA: u32 = 4
+priv const SCHEMA_MARK: str = "# phux-shim-schema: "
+priv const BEGINS: str = "# >>> phux agent shims >>>"
+priv const ENDS: str = "# <<< phux agent shims <<<"
+
+/// Each hook of Claude Code: its name, what it is for, and the word that the script gets. A notice after a finished turn
+/// only says that it is done; what really asks is `blocked`.
+priv const HOOKS: [(str, str, str); 10] = [
+    ("SessionStart", "", "start"), ("UserPromptSubmit", "", "working"), ("PreToolUse", "", "tool-start"), ("PostToolUse", "", "tool-end"),
+    ("PostToolUseFailure", "", "tool-end"), ("PermissionRequest", "", "blocked"), ("Notification", "permission_prompt|elicitation_dialog", "blocked"),
+    ("Notification", "idle_prompt", "done"), ("Stop", "", "done"), ("SessionEnd", "", "clear"),
+]
+
+/// `is_absent` when the agent is not on `PATH`.
+pub struct Unfit { pub why: str, pub is_absent: bool = false }
+
+priv fn unfit(why: str) -> Unfit { Unfit { why: why.clone() } }
+
+/// `replaced` is the number of the script that was there.
+pub struct Made { pub shim: str, pub rc: str, pub replaced: Option<u32> }
+
+pub fn schema_for(a: phux.skill.Agent) -> u32 { if a is .Claude { CLAUDE_SCHEMA } else { LAUNCH_SCHEMA } }
+
+/// Where the scripts are.
+pub fn folder(home: str) -> str needs { std.sys.Env } { "${std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${home}/.local/share"}/phux/shims" }
+
+/// The first ones had no number.
+pub fn schema_of(text: str) -> u32 {
+    for line in text.split("\n") { if line.starts_with(SCHEMA_MARK) { return (std.text.parse_u64(line[SCHEMA_MARK.len()..].trim()) ?? 1).to_u32() } }
+    1
+}
+
+priv fn home() -> str needs { std.sys.Env } fails { Unfit } {
+    std.sys.Env.var_non_empty("HOME") ?? { fail unfit("cannot install a shell shim because HOME is unset") }
+}
+
+pub fn made(a: phux.skill.Agent, shell: Shell, named: Option<str>) -> Made needs { phux.Io } fails { Unfit } {
+    let home = home()?
+    let (dir, rc) = (folder(home), startup(shell, home))
+    let own = phux.place.program() catch { e => fail unfit("could not resolve the running phux binary: ${phux.line.in_words(e)}") }
+    let p = Paths { real: real_of(a, named, dir)?, own, shim: "${dir}/${a.name()}", settings: "${dir}/claude-hooks.json" }
+    let replaced: Option<u32> = if phux.files.read(p.shim) is .Some(text) { .Some(schema_of(text)) } else { .None }
+    for path in [p.real.clone(), p.own.clone(), p.shim.clone(), p.settings.clone()] { if path.contains("\n") || path.contains("\r") { fail unfit("path contains a newline: ${path}") } }
+    if a is .Claude { put(p.settings, std.json.encode_pretty(hooks(p.shim)), 0o600)? }
+    put(p.shim, script(a, p), 0o755)?
+    let notes = phux.values.record([
+        ("schema_version", phux.values.of("2")), ("shim_schema", phux.values.of("${schema_for(a)}")), (real_key(a), phux.values.word(p.real)),
+        ("shell", phux.values.word(shell.word())), ("rc", phux.values.word(rc)),
+    ])
+    put(notes_path(a, dir), std.json.encode_pretty(notes), 0o600)?
+    let now = without_block(text_of(rc)?)?
+    if !now.is_empty() && !now.ends_with("\n") { now.push("\n") }
+    put_through(rc, "${now}${BEGINS}\n${first_on_path(shell, dir)}\n${ENDS}\n")?
+    Made { shim: p.shim.clone(), rc, replaced }
+}
+
+priv fn notes_path(a: phux.skill.Agent, dir: str) -> str { "${dir}/${a.name()}-install.json" }
+
+/// Takes an agent's files away, and the block with the last of them. Answers the startup file, or nothing if there was no
+/// shim.
+pub fn no_more(a: phux.skill.Agent) -> Option<str> needs { phux.Io } fails { Unfit } {
+    let dir = folder(home()?)
+    let manifest = notes_path(a, dir)
+    let Some(notes) = notes_in(manifest)? else { return .None }
+    let rc = phux.values.text(notes, "rc") ?? { fail unfit("${manifest} has no rc path") }
+    if !has_others(a, dir) {
+        let was = text_of(rc)?
+        let now = without_block(was)?
+        if now != was { put_through(rc, now)? }
+    }
+    let files: Vec<str> = ["${dir}/${a.name()}"]
+    if a is .Claude { files.push("${dir}/claude-hooks.json") }
+    // It says that there is a shim, so it goes last.
+    files.push(manifest)
+    for path in files {
+        match try std.sys.Fs.remove(path) { .Ok(_) => {}, .Err(e) => if !(e.kind is .NotFound) { fail unfit("could not remove ${path}: ${phux.line.in_words(e)}") } }
+    }
+    .Some(rc)
+}
+
+priv fn has_others(a: phux.skill.Agent, dir: str) -> bool needs { std.sys.Fs } {
+    let own = "${a.name()}-install.json"
+    (std.sys.Fs.list(dir) ?? []).any({ e => e.name.ends_with("-install.json") && e.name != own })
+}
+
+priv fn real_key(a: phux.skill.Agent) -> str { if a is .Claude { "real_claude" } else { "real" } }
+
+/// The program itself: the one that was named, the one from last time, or the first on `PATH` that is no shim.
+priv fn real_of(a: phux.skill.Agent, named: Option<str>, dir: str) -> str needs { phux.Io } fails { Unfit } {
+    if named is .Some(path) { return fit(path, dir)? }
+    if notes_in(notes_path(a, dir))? is .Some(notes) && phux.values.text(notes, real_key(a)) is .Some(path) { return fit(path, dir)? }
+    if first_real(std.sys.Env.var("PATH") ?? "", a.name(), dir) is .Some(path) { return path }
+    fail Unfit { why: "could not find the real `${a.name()}` on PATH${if a is .Claude { "; pass --real /absolute/path/to/claude" } else { "" }}", is_absent: true }
+}
+
+/// The first `name` of `all`, a `PATH`, that is no shim. One that stood for itself would start itself without end.
+pub fn first_real(all: str, name: str, dir: str) -> Option<str> needs { std.sys.Fs } {
+    for folder in all.split(":") {
+        let path = std.path.join(folder, name)
+        if folder.starts_with("/") && phux.place.is_program(path) && !is_shim(path, dir) { return .Some(path) }
+    }
+    .None
+}
+
+/// A file in the folder of the shims, however that is written, or one that says of itself that it is a shim.
+pub fn is_shim(path: str, dir: str) -> bool needs { std.sys.Fs } {
+    if place.same(place.folder(path), dir) || place.same(place.folder(place.guard.real(path)), dir) { return true }
+    let fd = std.sys.Fs.open(path, .Read) ?? { return false }
+    let head = std.bytes.Bytes.new()
+    let _ = std.sys.Fs.read_at(fd, 0, 4096, mut head) ?? 0
+    std.sys.Fs.close_quiet(move fd)
+    std.text.from_utf8_lossy(head.view_of()).contains(SCHEMA_MARK)
+}
+
+priv fn fit(path: str, dir: str) -> str needs { phux.Io } fails { Unfit } {
+    if !path.starts_with("/") { fail unfit("real agent path must be absolute: ${path}") }
+    if is_shim(path, dir) { fail unfit("real agent path resolves to the phux shim itself") }
+    if !phux.place.is_program(path) { fail unfit("real agent binary is not executable: ${path}") }
+    path.clone()
+}
+
+priv fn notes_in(path: str) -> Option<std.json.Value> needs { std.sys.Fs } fails { Unfit } {
+    let text = text_of(path)?
+    if text.is_empty() { return .None }
+    match try std.json.Value.parse(text) { .Ok(v) => .Some(v), .Err(why) => fail unfit("could not parse ${path}: ${phux.archive.told(why, text)}") }
+}
+
+/// Empty when the file is not there.
+priv fn text_of(path: str) -> str needs { std.sys.Fs } fails { Unfit } {
+    try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { kind, path: at } => if kind is .NotFound { "" } else { fail unfit("could not read ${path}: ${phux.line.in_words(std.sys.IoError { kind, path: at })}") },
+        std.Malformed { .. } => fail unfit("could not read ${path}: stream did not contain valid UTF-8"),
+    }
+}
+
+priv fn hooks(shim: str) -> std.json.Value {
+    let all = phux.values.record([])
+    for (event, of, word) in HOOKS {
+        let run = phux.values.record([("type", phux.values.word("command")), ("command", phux.values.word("${phux.shell_quoted(shim)} --phux-hook ${word}"))])
+        let groups = phux.values.items_of(phux.values.at(all, event))
+        groups.push(phux.values.record([("matcher", phux.values.word(of)), ("hooks", phux.values.list([run]))]))
+        all = phux.values.with(all, event, phux.values.list(groups))
+    }
+    phux.values.record([("hooks", all)])
+}
+
+pub fn Shell.word(s: Shell) -> str { match s { .Zsh => "zsh", .Bash => "bash", .Fish => "fish" } }
+
+priv fn startup(s: Shell, home: str) -> str needs { std.sys.Env } {
+    match s {
+        .Zsh => "${std.sys.Env.var_non_empty("ZDOTDIR") ?? home}/.zshrc",
+        .Bash => "${home}/.bashrc",
+        .Fish => "${std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? "${home}/.config"}/fish/config.fish",
+    }
+}
+
+priv fn first_on_path(s: Shell, dir: str) -> str {
+    if s is .Fish { "fish_add_path --prepend ${phux.shell_quoted(dir)}" } else { "export PATH=${phux.shell_quoted(dir)}:\"$$PATH\"" }
+}
+
+pub fn without_block(text: str) -> str fails { Unfit } {
+    let begin = text.find(BEGINS) ?? { return text.clone() }
+    let end = (text.find_from(ENDS, begin) ?? { fail unfit("found '${BEGINS}' without matching '${ENDS}'") }) + ENDS.len()
+    if end < text.len() && text.byte(end) == '\r' { end += 1 }
+    if end < text.len() && text.byte(end) == '\n' { end += 1 }
+    "${text[..begin]}${text[end..]}"
+}
+
+/// A startup file may be a link into somebody's own collection, which stays one. Its mode stays too.
+priv fn put_through(rc: str, text: str) needs { phux.Io } fails { Unfit } {
+    let path = if (try std.sys.Fs.read_link(rc)) is .Ok(_) {
+        std.sys.Fs.resolve(rc) catch { e => fail unfit("could not resolve shell rc symlink ${rc}: ${phux.line.in_words(e)}") }
+    } else { rc.clone() }
+    let stat: Option<std.sys.Stat> = try place.at_end(path)
+    put(path, text, if stat is .Some(s) { (s.mode & 0o777).to_u32() } else { 0o600 })?
+}
+
+/// The old file stands until the new one is whole, and has its mode.
+priv fn put(path: str, text: str, mode: u32) needs { phux.Io } fails { Unfit } {
+    let dir = place.folder(path)
+    std.sys.Fs.make_dir_all(dir) catch { e => fail unfit("could not create ${dir}: ${phux.line.in_words(e)}") }
+    let fresh = "${dir}/.${place.leaf(path)}.tmp-${std.sys.FsSys.getpid()}"
+    try { written(fresh, text, mode)?; std.sys.Fs.rename(fresh, path)? } catch { e => {
+        std.sys.Fs.remove(fresh) ?? {}
+        fail unfit("could not write ${path}: ${phux.line.in_words(e)}")
+    } }
+}
+
+priv fn written(path: str, text: str, mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, mode)?
+    let done = try { std.sys.Fs.write_all(fd, std.bytes.of_str(text))?; std.sys.set_file_mode(fd, mode)?; std.sys.Fs.sync(fd, .Stable)? }
+    std.sys.Fs.close_quiet(move fd)
+    done?
+}

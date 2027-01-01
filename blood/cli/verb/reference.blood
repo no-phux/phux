@@ -1,0 +1,49 @@
+/// The page `docs/reference/cli.md`: the long help of every command.
+namespace phux.reference
+
+priv const TOP: str = """
+# Command line
+
+The `--help` text of every `phux` command.
+
+<!--
+GENERATED FILE - do not edit. A unit test byte-compares this page
+against `phux gen-reference-docs` output and fails on any drift, so
+hand edits do not survive. Regenerate with `just docs-gen`.
+-->
+
+One section per command, in the order `phux <command> --help` would print them. The version line and hidden subcommands are left out.
+
+A plugin may bring a word of its own, with its own help: `phux omarchy` is that of the plugin `omarchy`, which comes with phux.
+
+"""
+
+pub fn page(root: phux.Node) -> str {
+    "${TOP}\n${std.text.join(["## `${s.words}`\n\n```text\n${s.help}\n```\n" for s in sections(root)], "\n")}"
+}
+
+/// `phux tag add`, and its long help.
+pub struct Section { pub words: str, pub help: str }
+
+/// Every command that is not hidden.
+pub fn sections(root: phux.Node) -> Vec<Section> {
+    let out: Vec<Section> = []
+    add(root, [], mut out)
+    out
+}
+
+priv fn add(root: phux.Node, path: Vec<u64>, mut out: Vec<Section>) {
+    let here = root.at(path)
+    if here.spec.said.hidden { return }
+    let page = phux.Page {}
+    let help = if path.is_empty() { "phux\n${phux.help.inventory(root, false, page.wide)}" } else { page.of(root, path, true) }
+    out.push(Section { words: root.words(path), help: help.trim_end().clone() })
+    let order: Vec<(str, u64)> = []
+    for i in 0..here.under.len() { order.push((here.under[i].name(), i)) }
+    order.sort_by_key({ o => o.0.clone() })
+    for (_, i) in order {
+        let below = path.clone()
+        below.push(i)
+        add(root, below, mut out)
+    }
+}

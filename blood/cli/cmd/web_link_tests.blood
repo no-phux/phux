@@ -1,0 +1,28 @@
+namespace phux.web
+
+test "only plain web links are one, and they read as they open" {
+    for bad in ["", "a.example", "//a.example", "https://", "file:///etc/passwd", "javascript:alert(1)", "-https://a.example", "https://bank.example@evil.example/", "https://a.example/\u{1b}[2J", "ht\ttps://a.example/", "https://a.example/\u{85}"] {
+        assert (try link(bad)) is .Err(_)
+    }
+    for (raw, shown, host) in [
+        ("https://a.example", "https://a.example/", "a.example"),
+        ("HTTP://A.example:8080/p?q#f", "http://a.example:8080/p?q#f", "a.example"),
+        ("https://аpple.com/", "https://xn--pple-43d.com/", "xn--pple-43d.com"),
+        ("https:\\\\evil.example\\@a.example", "https://evil.example/@a.example", "evil.example"),
+        ("http://0x7f.1/", "http://127.0.0.1/", "127.0.0.1"),
+        ("http://[::1]:3000/", "http://[::1]:3000/", "[::1]"),
+    ] {
+        assert (try link(raw)) == .Ok(Link { text: shown.clone(), host: host.clone() })
+    }
+}
+
+priv fn port(raw: str) -> Option<u16> { if (try link(raw)) is .Ok(l) { l.port_there() } else { .None } }
+
+test "a link to the machine it was made on names a port" {
+    assert port("http://localhost:3000/a") == .Some(3000)
+    assert port("http://app.localhost") == .Some(80)
+    assert port("https://0.0.0.0/") == .Some(443)
+    assert port("https://acme.example/in?redirect_uri=http%3A%2F%2Flocalhost%3A8085%2Fcb") == .Some(8085)
+    assert port("https://acme.example/in?q=http%3A%2F%2Flocalhost%3A8085") is .None
+    assert port("https://127.evil.example/") is .None
+}

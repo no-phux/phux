@@ -1,0 +1,99 @@
+/// `phux paste`.
+namespace phux.paste
+
+/// Paste text into a pane
+///
+/// Delivers the payload as one paste event, so the pane is neither attached nor resized. With bracketed paste on, the
+/// program receives it as a single block; otherwise the bytes arrive as if typed.
+///
+/// A paste inserts; it does not submit. With `--submit`, Enter follows the text in the same single input: the pane
+/// receives the text and then the submit, and no other client's keystrokes can land between them. One trailing newline
+/// is dropped, since Enter takes its place. A server or pane that cannot take both as one input refuses it and nothing
+/// is sent. `phux send` is this verb.
+///
+/// Omit TEXT to read the payload from stdin.
+///
+/// With `--when-quiet`, the server holds the paste until no attached client has typed into the pane for that long and
+/// no typed line is left unsubmitted. If that does not happen within `--timeout`, nothing is pasted and it exits 124.
+@derive(phux.Verb)
+@phux.Verb(name: "paste", also: "send", heading: "Tabs and panes", order: 33, tool: "acts",
+    says: "Paste text into a pane as one paste event. The server adds bracketed-paste markers when the pane has DEC mode 2004 on, so multiline text lands intact (no per-character auto-indent). A paste inserts without submitting unless `submit` is set.",
+    schema: r#"{"additionalProperties":null,"properties":{"socket":{"minLength":null,"maxLength":null,"description":null}}}"#,
+    examples: "phux paste demo 'SELECT count(*) FROM users;'\ngit diff | phux paste review\nphux paste --when-quiet 2 @7 'run the tests'\nphux send --submit @7 'run the tests'\ncat prompt.md | phux send --submit --when-quiet 2 @7")
+pub struct Paste {
+    /// Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused). `=` is unsupported by headless
+    /// commands.
+    @phux.Verb(complete: "targets", tool: "target", schema: r#"{"minLength":null,"maxLength":null}"#)
+    pub target: str,
+    /// Text to paste. Omit to read the payload from stdin.
+    @phux.Verb(tool: "text", schema: r#"{"required":true,"minLength":null,"maxLength":null}"#,
+        says: "The payload to paste, verbatim (newlines included).")
+    pub text: Option<str>,
+    /// Mark the payload untrusted: the pane's untrusted-paste policy (reject by default) may drop an unsafe payload,
+    /// such as anything multiline. Without this flag the paste is forwarded verbatim.
+    @phux.Verb(flag: "--untrusted", tool: "untrusted",
+        says: "Mark the payload untrusted: the pane's untrusted-paste policy (reject by default) may silently drop an unsafe payload. Default false — the caller vouches for content it composed.")
+    pub untrusted: bool,
+    /// Press Enter after the text, in the same single input, so nothing can type between them. Drops one trailing
+    /// newline from the text.
+    @phux.Verb(flag: "--submit", tool: "submit",
+        says: "Press Enter after the text in the same single input, so no other client's keystrokes can land between them; one trailing newline is dropped. A pane that cannot take both as one input refuses it and nothing is sent. Default false.")
+    pub submit: bool,
+    /// Hold the paste until nobody has typed into the pane for this long and no typed line is pending. A bare number is
+    /// seconds.
+    @phux.Verb(flag: "--when-quiet", value: "DURATION", tool: "when_quiet", schema: r#"{"type":"number","exclusiveMinimum":0,"maximum":3600}"#,
+        says: "Hold the input until nobody has typed into the pane for this many seconds and no typed line is pending, then send it whole. Use it when a person may be typing in the pane.")
+    pub when_quiet: Option<phux.Seconds>,
+    /// With `--when-quiet`, give up after this long, paste nothing, and exit 124. A bare number is seconds. Defaults to
+    /// 60s.
+    @phux.Verb(flag: "--timeout", value: "DURATION", needs: "--when-quiet", tool: "timeout", schema: r#"{"type":"number","exclusiveMinimum":0,"maximum":3600}"#,
+        says: "With `when_quiet`, give up after this many seconds and send nothing: a `timed_out` error. Default 60.")
+    pub timeout: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Pasted>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Pasted {
+    pub schema_version: u32 = 1,
+    pub sent: bool = true,
+    pub pane: str,
+    /// Its number here. Nothing for a block of another computer.
+    pub terminal_id: Option<u32>,
+    pub terminal_ids: Vec<Option<u32>>,
+    pub events: u64,
+    pub untrusted: bool,
+}
+
+pub fn run(c: Paste, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.of(mut out, c.target)?
+    let found = l.blocks(target)?
+    let events: Vec<phux.events.Event> = []
+    let data = payload(c)?
+    if !c.submit || !data.is_empty() { events.push(if c.untrusted { .Untrusted(data) } else { .Paste(data) }) }
+    if c.submit { events.push(.Key(phux.events.Key { code: phux.events.ENTER })) }
+    let quiet = phux.link.Quiet.of(c.when_quiet, c.timeout)
+    let had: Vec<str> = []
+    for one in found {
+        match try l.type_in(one, events, quiet) { .Ok(_) => had.push(one.at.text()), .Err(no) => fail phux.link.partly(no, had) }
+    }
+    if out.json {
+        out.answer(Pasted { pane: found[0].at.text(), terminal_id: found[0].at.local(), terminal_ids: [f.at.local() for f in found], events: events.len(), untrusted: c.untrusted })
+    }
+    0
+}
+
+/// With `--submit` without its last newline, which Enter stands for.
+priv fn payload(c: Paste) -> Vec<u8> needs { phux.Io } fails { phux.Refusal } {
+    let data = match c.text {
+        .Some(text) => std.bytes.of_str(text),
+        .None => match try std.sys.Stdio.read_all_bytes(std.u64.MAX) {
+            .Ok(all) => all.view_of().to_vec(),
+            .Err(e) => fail phux.refused("io", "cannot read paste payload from stdin: ${e}", "pass the text as an argument, or pipe it on stdin", 1),
+        },
+    }
+    if !c.submit || data.is_empty() || data[data.len() - 1] != 10 { return data }
+    let end = data.len() - 1
+    if end > 0 && data[end - 1] == 13 { end -= 1 }
+    data[0..end].to_vec()
+}

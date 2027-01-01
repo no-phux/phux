@@ -1,0 +1,172 @@
+/// `phux logs`.
+namespace phux.logs
+
+/// Show where the logs live, or tail one
+///
+/// Bare `phux logs` prints the inventory: the server log, the per-pid client logs, and the state dir, with existence,
+/// size, and age. `--server` tails the server log and `--client` the newest client log. `--json` prints the inventory
+/// only; it cannot combine with a tail.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "logs", heading: "Maintain", order: 112, alone: true,
+    examples: "phux logs\nphux logs --server -f\nphux logs --client -n 50")
+pub struct Logs {
+    /// Tail the canonical server log.
+    @phux.Verb(flag: "--server", group: "which")
+    pub server: bool,
+    /// Tail the newest per-pid client log (or the one `--pid` names).
+    @phux.Verb(flag: "--client", group: "which")
+    pub client: bool,
+    /// With --client: the client pid whose log to tail, instead of the newest.
+    @phux.Verb(flag: "--pid", value: "PID", needs: "--client")
+    pub pid: Option<u32>,
+    /// Follow the tailed log as it grows (needs --server or --client).
+    @phux.Verb(flag: "-f, --follow")
+    pub follow: bool,
+    /// How many trailing lines to show; 200 when omitted (needs --server or --client).
+    @phux.Verb(flag: "-n, --lines", value: "NUM")
+    pub lines: Option<u32>,
+    @phux.Verb(with: true, conflicts: "--server, --client, --pid, --follow, --lines")
+    pub json: phux.Json<Inventory>,
+}
+
+/// Each file that there is, and what is known of it.
+@derive(std.Json, std.JsonSchema)
+pub struct Inventory {
+    /// 2 has no log of the native app any more.
+    pub schema_version: u32 = 2,
+    pub state_dir: str,
+    pub server_log: Facts,
+    /// The newest first.
+    pub client_logs: Vec<ClientLog>,
+}
+
+/// A file that is not there yet has no size, and that is no mistake.
+@derive(std.Json, std.JsonSchema)
+pub struct Facts { pub path: str, pub exists: bool, pub size_bytes: Option<u64>, pub modified_unix: Option<u64> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct ClientLog { pub path: str, pub exists: bool, pub size_bytes: Option<u64>, pub modified_unix: Option<u64>, pub pid: Option<u32> }
+
+priv const SHOWN: u64 = 3
+priv const LINES: u32 = 200
+priv const SECOND: i64 = 1000000000
+
+pub fn run(c: Logs, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if !(c.server || c.client) && (c.follow || c.lines is .Some(_)) {
+        fail phux.refused("cli_error", "logs: -f and -n tail a log; pick one with --server or --client", "", 2)
+    }
+    let lines = c.lines ?? LINES
+    if c.server {
+        let log = place.log()
+        return tail(log, c.follow, lines, "logs: no server log at ${log} yet.\nA server writes it when it next starts; run `phux server --ensure`.")?
+    }
+    let dir = place.state_dir()
+    if c.client {
+        let log = one_of(dir, c.pid)?
+        return tail(log, c.follow, lines, "logs: no client log at ${log} yet.\nStart a client with `RUST_LOG=phux=debug phux attach` to record one;\nbare `phux logs` lists the ones that exist.")?
+    }
+    let all = inventory(dir, place.log())
+    if out.json { out.answer(all) } else { out.write(all.text(std.sys.Clock.wall().ns)) }
+    0
+}
+
+/// The first line says what is wrong, and each other what can be done.
+pub fn block(text: str) -> phux.Refusal {
+    let lines = text.split("\n")
+    phux.refused("cli_error", lines[0], std.text.join(lines.slice(1, lines.len()), "\n"), 1)
+}
+
+/// Shows the end of a file with the `tail` of the system. `missing` is said when it is not there.
+pub fn tail(path: str, follow: bool, lines: u32, missing: str) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if !(std.sys.Fs.exists(path) ?? false) { fail block(missing) }
+    let args: Vec<str> = ["tail", "-n", "${lines}"]
+    if follow { args.push("-f") }
+    args.push(path.clone())
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let done = try { std.sys.IoChild.wait(std.sys.spawn_io(std.sys.argv_command(args), how)?)? } catch { std.sys.IoError { .. } => std.sys.Exit.Unknown }
+    if done is .Code { code } && code == 0 { return 0 }
+    fail phux.refused("cli_error", "logs: could not read ${path}", "", 1)
+}
+
+/// The log that `--client` means.
+pub fn one_of(dir: str, pid: Option<u32>) -> str needs { std.sys.Fs } fails { phux.Refusal } {
+    if pid is .Some(n) { return "${dir}/client-${n}.log" }
+    let all = newest_first(dir)
+    if all.is_empty() {
+        fail block("logs: no client logs in ${dir} yet.\nStart a client with `RUST_LOG=phux=debug phux attach` to record one.")
+    }
+    all[0].path.clone()
+}
+
+/// Every `client-*.log` in `dir`, as the folder has them.
+pub fn client_logs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    ["${dir}/${e.name}" for e in std.sys.Fs.list(dir)? if is_client_log(e.name)]
+}
+
+priv fn is_client_log(name: str) -> bool { name.starts_with("client-") && name.ends_with(".log") }
+
+priv fn pid_of(path: str) -> Option<u32> {
+    let name = place.leaf(path)
+    let digits = name[std.num.min(7, name.len())..].strip_suffix(".log") ?? { return .None }
+    if !phux.is_digits(digits) { return .None }
+    let n = std.text.parse_u64(digits) ?? { return .None }
+    if n <= std.u32.MAX.to_u64() { .Some(n.to_u32()) } else { .None }
+}
+
+pub fn facts(path: str) -> Facts needs { std.sys.Fs } {
+    match try place.at_end(path) {
+        .Ok(s) => Facts { path: path.clone(), exists: true, size_bytes: .Some(s.len), modified_unix: if s.modified.ns < 0 { .None } else { .Some((s.modified.ns / SECOND).to_u64()) } },
+        .Err(_) => Facts { path: path.clone(), exists: false, size_bytes: .None, modified_unix: .None },
+    }
+}
+
+/// Those of one age by their names.
+priv fn newest_first(dir: str) -> Vec<ClientLog> needs { std.sys.Fs } {
+    let timed: Vec<(i64, str)> = []
+    for path in client_logs(dir) ?? [] {
+        timed.push((match try place.at_end(path) { .Ok(s) => s.modified.ns, .Err(_) => 0 }, path.clone()))
+    }
+    timed.sort_by({ a, b => if a.0 != b.0 { b.0.cmp(a.0) } else { a.1.cmp(b.1) } })
+    let out: Vec<ClientLog> = []
+    for (_, path) in timed {
+        let f = facts(path)
+        out.push(ClientLog { path: path.clone(), exists: f.exists, size_bytes: f.size_bytes, modified_unix: f.modified_unix, pid: pid_of(path) })
+    }
+    out
+}
+
+pub fn inventory(state_dir: str, server_log: str) -> Inventory needs { std.sys.Fs } {
+    Inventory { state_dir: state_dir.clone(), server_log: facts(server_log), client_logs: newest_first(state_dir) }
+}
+
+/// What a person reads, at the time `now`.
+pub fn Inventory.text(all: Inventory, now: i64) -> str needs { std.sys.Fs } {
+    let s = all.server_log
+    let out = "Server log (every spawn path writes here):\n  ${told(s.path, s.size_bytes, now)}\n\nClient logs (one per client pid, newest first):\n"
+    if all.client_logs.is_empty() { out.push("  none yet (opt in with RUST_LOG=phux=debug phux attach)\n") }
+    for i in 0..std.num.min(SHOWN, all.client_logs.len()) {
+        let c = all.client_logs[i]
+        out.push("  ${told(c.path, c.size_bytes, now)}\n")
+    }
+    if all.client_logs.len() > SHOWN { out.push("  ... and ${all.client_logs.len() - SHOWN} more (`phux service prune-logs` clears them)\n") }
+    out.push("\nState dir: ${all.state_dir}\n\nTail with `phux logs --server` or `phux logs --client [--pid PID]`;\n`phux doctor` checks the whole install.\n")
+    out
+}
+
+priv fn told(path: str, size: Option<u64>, now: i64) -> str needs { std.sys.Fs } {
+    let .Some(bytes) = size else { return "${path} (not created yet)" }
+    let age = match try place.at_end(path) {
+        .Ok(s) if now >= s.modified.ns => ", written ${how_old(((now - s.modified.ns) / SECOND).to_u64())} ago",
+        _ => "",
+    }
+    "${path} (${how_big(bytes)}${age})"
+}
+
+priv fn how_big(bytes: u64) -> str {
+    let (kib, mib): (u64, u64) = (1024, 1024 * 1024)
+    if bytes < kib { "${bytes} B" } else if bytes < mib { "${bytes / kib}.${bytes % kib * 10 / kib} KiB" } else { "${bytes / mib}.${bytes % mib * 10 / mib} MiB" }
+}
+
+priv fn how_old(secs: u64) -> str {
+    if secs < 60 { "${secs}s" } else if secs < 3600 { "${secs / 60}m" } else if secs < 86400 { "${secs / 3600}h" } else { "${secs / 86400}d" }
+}

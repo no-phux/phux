@@ -1,0 +1,46 @@
+/// What `phux show` is given: a file, standard input or an address, and what its content is.
+namespace phux.source
+
+@derive(Eq, Show)
+pub enum Source { Input, File(str), Address(str) }
+
+/// A file that is there is that file. What looks like one and is not there is no address.
+pub fn read(said: str) -> Source needs { std.sys.Fs } {
+    if said == "-" { return .Input }
+    if !said.contains("://") && (looks_like_a_file(said) || (std.sys.Fs.exists(said) ?? false)) { return .File(said.clone()) }
+    .Address(said.clone())
+}
+
+pub fn looks_like_a_file(said: str) -> bool {
+    if said.starts_with("/") || said.starts_with(".") || said.starts_with("~") { return true }
+    if !said.contains(".") && !said.contains(":") { return said != "localhost" && !said.starts_with("localhost/") }
+    !said.contains("/") && named(std.path.extension(said) ?? "") is .Some(_)
+}
+
+/// A drawing, which only a browser draws with all that is in it.
+pub const SVG: str = "image/svg+xml"
+pub const TEXT: str = "text/plain"
+
+/// The format that a name or the end of a file's name stands for.
+pub fn named(end: str) -> Option<str> {
+    .Some(match end.lower() {
+        "md" | "markdown" | "mdx" => "text/markdown",
+        "html" | "htm" => phux.opener.HTML.clone(),
+        "txt" | "text" | "log" | "diff" | "patch" | "csv" => TEXT.clone(),
+        "json" => "application/json",
+        "svg" => SVG.clone(),
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        _ => return .None,
+    })
+}
+
+priv const EACH: [str; 9] = ["md", "text", "json", "png", "jpg", "gif", "webp", "html", "svg"]
+
+/// The same for a whole format, such as `image/png`.
+pub fn format(said: str) -> Option<str> {
+    for one in EACH { if named(one) == .Some(said.clone()) { return .Some(said.clone()) } }
+    named(said)
+}

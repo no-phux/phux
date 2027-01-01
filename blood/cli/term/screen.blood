@@ -1,0 +1,183 @@
+/// What a terminal shows, as the server tells it and as people read it.
+namespace phux.screen
+
+@derive(std.Json, std.JsonSchema)
+pub struct Screen {
+    pub schema_version: u32 = 3,
+    /// Its number on this computer. Nothing for one of another.
+    pub pane: Option<u32> = .None,
+    pub cols: u16 = 0,
+    pub rows: u16 = 0,
+    pub cursor: Option<Cursor> = .None,
+    pub lines: Vec<str> = [],
+    pub scrollback: Vec<str> = [],
+    @std.Json(omit_empty: true)
+    pub cells: Option<Vec<Cell>> = .None,
+    /// Which rows go on in the next one.
+    @std.Json(omit_empty: true)
+    pub soft_wrap: Option<Wrap> = .None,
+    @std.Json(omit_empty: true)
+    pub truncated: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub truncated_reason: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub title: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub rendered: Option<Rendered> = .None,
+    @std.Json(omit_empty: true)
+    pub rendered_error: Option<str> = .None,
+}
+
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+pub struct Cursor { pub x: u16, pub y: u16, pub visible: bool }
+
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum Mark { Output, Input, Prompt }
+
+@derive(std.Json, std.JsonSchema, Copy)
+pub struct Cell {
+    pub col: u16,
+    pub row: u16,
+    /// What the shell marked it as.
+    @std.Json(omit_empty: true)
+    pub semantic: Option<Mark>,
+    pub style: phux.frame.Style,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Wrap { pub lines: Vec<u32> = [], pub scrollback: Vec<u32> = [] }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Rendered { pub format: str, pub data: str }
+
+/// What to read: lines above the screen (none, 0 for all, or the last so many), how each cell looks, and in which
+/// format it is rendered too.
+@derive(std.Json, Copy)
+pub struct Ask { pub scrollback: Option<u32> = .None, pub cells: bool = false, pub format: u8 = 0 }
+
+pub const METHOD: str = "GET_SCREEN"
+priv const FORMAT: str = "terminal.screen/1"
+/// More rows than that are never given.
+priv const MOST_ROWS: u64 = 10000
+
+pub fn read(mut l: phux.link.Link, of: phux.link.Found, ask: Ask) -> Screen needs { phux.Io } fails { phux.Refusal } {
+    let answer = l.read(of.block, METHOD, wire.Opaque { format: FORMAT, bytes: std.bytes.of_str(std.json.encode(ask)) })?
+    let text = std.text.from_utf8(answer.bytes) ?? { fail nonsense() }
+    let screen = std.json.decode<Screen>(text) ?? { fail nonsense() }
+    screen.pane = .Some(of.at.parts().1)
+    screen
+}
+
+priv fn nonsense() -> phux.Refusal { phux.refused("transport", "the server does not make sense: its screen can't be read", "", 1) }
+
+/// The flavor of a block that has no screen of text.
+pub fn without_one(mut l: phux.link.Link, of: phux.link.Found) -> Option<wire.Flavor> needs { phux.Io } fails { phux.Refusal } {
+    let flavor = l.declared(of)? ?? { return .None }
+    if flavor.methods.any({ m => m.name == METHOD }) { .None } else { .Some(flavor) }
+}
+
+/// Whether a block has one at all.
+pub fn has_one(mut l: phux.link.Link, of: phux.link.Found) -> bool needs { phux.Io } fails { phux.Refusal } { without_one(mut l, of)? is .None }
+
+/// For a command that types lines there.
+pub fn no_lines(at: phux.address.Address) -> phux.Refusal {
+    phux.refused("usage_error", "${at.there()} has no screen of text, so nothing can be run in it", "name a terminal; `phux ls --json` says of what kind each block is", 2)
+}
+
+/// Rows with those that go on in the next one joined, of what is above the screen and of the screen.
+pub fn Screen.whole(s: Screen) -> (Vec<str>, Vec<str>) {
+    let .Some(wrap) = s.soft_wrap else { return (s.scrollback.clone(), s.lines.clone()) }
+    let above = s.scrollback.len()
+    let all = above + s.lines.len()
+    let history: Vec<str> = []
+    let screen: Vec<str> = []
+    let line = ""
+    for i in 0..all {
+        let (row, goes_on) = if i < above { (s.scrollback[i].clone(), wrap.scrollback.contains(i.to_u32())) } else { (s.lines[i - above].clone(), wrap.lines.contains((i - above).to_u32())) }
+        line.push(row)
+        if goes_on && i + 1 < all { continue }
+        if i < above { history.push(line) } else { screen.push(line) }
+        line = ""
+    }
+    (history, screen)
+}
+
+/// Both together.
+pub fn Screen.text(s: Screen) -> Vec<str> {
+    let (out, screen) = s.whole()
+    out.append_cloned(screen)
+    out
+}
+
+/// At most the last `want` of them; 0 is as many as there may be.
+pub fn last(rows: Vec<str>, want: u32) -> Vec<str> {
+    let keep = if want == 0 { MOST_ROWS } else { std.num.min(want.to_u64(), MOST_ROWS) }
+    if rows.len() <= keep { rows.clone() } else { [r.clone() for r in rows[rows.len() - keep..]] }
+}
+
+/// Without the empty rows below the cursor.
+pub fn Screen.to_cursor(mut s: Screen) {
+    let .Some(cursor) = s.cursor else { return }
+    while s.lines.len() > cursor.y.to_u64() + 1 && s.lines[s.lines.len() - 1].trim().is_empty() { let _ = s.lines.pop() ?? "" }
+    let rows = s.lines.len()
+    if s.cells is .Some(cells) { s.cells = .Some([c for c in cells if c.row.to_u64() < rows]) }
+    if s.soft_wrap is .Some(w) { s.soft_wrap = .Some(Wrap { lines: [i for i in w.lines if i.to_u64() + 1 < rows], scrollback: w.scrollback.clone() }) }
+}
+
+pub fn Screen.unwrap(mut s: Screen) {
+    let (above, screen) = s.whole()
+    s.scrollback = above
+    s.lines = screen
+    s.soft_wrap = .Some(Wrap {})
+}
+
+/// Keeps the last `want` rows, and all that are on the screen.
+pub fn Screen.keep(mut s: Screen, want: u32) {
+    let most = if want == 0 { MOST_ROWS } else { std.num.min(want.to_u64(), MOST_ROWS) }
+    let room = if most > s.lines.len() { most - s.lines.len() } else { 0 }
+    if s.scrollback.len() <= room { return }
+    let gone = s.scrollback.len() - room
+    s.scrollback = [r.clone() for r in s.scrollback[gone..]]
+    if s.soft_wrap is .Some(w) { s.soft_wrap = .Some(Wrap { lines: w.lines.clone(), scrollback: [i - gone.to_u32() for i in w.scrollback if i.to_u64() >= gone] }) }
+    s.cut()
+}
+
+/// The same of the screen itself, for a person.
+pub fn Screen.clip(mut s: Screen, want: u32) {
+    if want == 0 || s.lines.len() <= want.to_u64() { return }
+    s.lines = [r.clone() for r in s.lines[s.lines.len() - want.to_u64()..]]
+    s.cut()
+}
+
+priv fn Screen.cut(mut s: Screen) {
+    s.truncated = .Some(true)
+    s.truncated_reason = .Some("row_window")
+}
+
+pub fn Screen.print(s: Screen, of: phux.link.Found, has_frame: bool, mut out: phux.Out) needs { phux.Io } {
+    if has_frame { s.print_framed(mut out) } else {
+        for row in s.scrollback { out.line(row) }
+        for row in s.lines { out.line(row) }
+        if !out.screen { return }
+    }
+    let cursor = if s.cursor is .Some(c) { "${c.x},${c.y}" } else { "none" }
+    let at = if s.pane is .Some(n) { "${n}" } else { of.at.there() }
+    let title = if s.title is .Some(t) { " title=${phux.quoted(t)}" } else { "" }
+    let cut = if s.truncated == .Some(true) { " truncated=${s.truncated_reason ?? "unknown"}" } else { "" }
+    out.line("pane=${at} ${s.cols}x${s.rows} cursor=${cursor}${title}${cut}")
+}
+
+priv fn Screen.print_framed(s: Screen, mut out: phux.Out) needs { phux.Io } {
+    let wide = s.cols.to_u64()
+    let bar = "─".repeat(wide)
+    if s.scrollback.is_empty() { out.line("┌${bar}┐") } else {
+        out.line("┌${"╌".repeat(wide)}┐")
+        for row in s.scrollback { out.line("┊${row}${blank(wide, row)}┊") }
+        out.line("├${bar}┤")
+    }
+    for row in s.lines { out.line("│${row}${blank(wide, row)}│") }
+    out.line("└${bar}┘")
+}
+
+priv fn blank(wide: u64, row: str) -> str { " ".repeat(wide - std.num.min(wide, row.char_count())) }

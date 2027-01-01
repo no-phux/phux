@@ -1,0 +1,217 @@
+/// The agents of a server, as far as the live status of each block, its name and what was said of it tell.
+namespace phux.agents
+
+@derive(std.Json, std.JsonSchema)
+pub struct Report {
+    pub terminal: str,
+    pub session: str,
+    pub window: str = "-",
+    pub agent: Identity,
+    pub state: str,
+    pub confidence: f64,
+    pub attention: str,
+    pub title: Option<str>,
+    pub cwd: Option<str>,
+    pub sources: Vec<Source>,
+    pub explanation: str,
+    pub agent_session: Option<Conversation> = .None,
+    /// What finds it: `%NAME`.
+    pub address: Option<str> = .None,
+    /// Why nothing does.
+    pub address_refusal: Option<str> = .None,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Identity { pub id: str, pub label: str, pub kind: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Source { pub kind: str, pub signal: str, pub confidence: f64, pub observed: str }
+
+/// The session of an agent, which is a block too.
+@derive(std.Json, std.JsonSchema)
+pub struct Conversation { pub resource: str, pub provider: str, pub native_id: Option<str> }
+
+/// A block, and what is known of the agent in it.
+pub struct One {
+    pub at: phux.address.Address,
+    pub key: wire.BlockKey,
+    pub session: wire.SessionKey,
+    /// It says that it is one, or somebody did.
+    pub is_agent: bool,
+    /// The block's own.
+    pub name: Option<str>,
+    /// It is told with the block that the agent is in.
+    pub is_session: bool,
+    /// A question of it is open.
+    pub asks: bool,
+    pub record: Record,
+    /// Grows when it says once more what it said before it was prompted.
+    pub said_again: u32,
+    pub report: Report,
+}
+
+/// What a terminal adds to its status: the program that was found in it, `claude` say.
+@derive(std.Json)
+priv struct Detail { agent: Option<str> = .None, said_again: Option<u32> = .None }
+
+/// Every block here, in the order of their numbers.
+pub fn all(mut l: phux.link.Link) -> Vec<One> needs { phux.Io } fails { phux.Refusal } {
+    let found: Vec<One> = []
+    for s in l.sessions()? {
+        let here = in_session(l, s)
+        // One that somebody said something of has the name that they gave it.
+        for i in 0..here.len() { if here[i].name is .Some(_) { if said_of(mut l, here[i].key)? is .Some(said) { here[i].tell(said) } } }
+        found.append_cloned(here)
+    }
+    found.sort_by_key({ o => o.at.local() ?? 0 })
+    let names: Vec<str> = []
+    for o in found { if o.report.address is .Some(a) { names.push(a.clone()) } }
+    for i in 0..found.len() {
+        let .Some(a) = found[i].report.address.clone() else { continue }
+        if [n.clone() for n in names if n == a].len() > 1 { found[i].report.address = .None; found[i].report.address_refusal = .Some(SEVERAL) }
+    }
+    found
+}
+
+priv const NOBODY: str = "nobody has said what it does"
+priv const SEVERAL: str = "selector_not_single"
+priv const NO_NAME: str = "invalid_agent_name"
+
+/// Every block of one session.
+pub fn in_session(l: phux.link.Link, s: wire.SessionView) -> Vec<One> { [one(l, s, b) for b in s.blocks] }
+
+priv fn one(l: phux.link.Link, s: wire.SessionView, b: wire.BlockView) -> One {
+    let its = session_in(l, s, b.block.key)
+    // The block's own word goes first, and not every kind has one.
+    let said = word(if b.status is .Some(st) && st.activity is .Known(a) { a } else { .Unknown })
+    if said is .None && its is .Some(x) { said = x.1.clone() }
+    let detail = detail_of<Detail>(b) ?? Detail {}
+    let program = detail.agent.clone()
+    let name = (b.block.name ?? (program ?? "unknown")).clone()
+    let is_session = is_conversation(b)
+    let is_agent = b.block.facts.converses || said is .Some(_) || program is .Some(_)
+    let state = (said ?? "unknown").clone()
+    let title: Option<str> = if b.status is .Some(st) { st.title.clone() } else { .None }
+    // Which agent it is, whatever a person calls its block.
+    let id = if is_agent { (program ?? name).clone() } else { "unknown" }
+    let sources: Vec<Source> = []
+    let explanation = NOBODY.clone()
+    if said is .Some(w) {
+        sources.push(Source { kind: "status", signal: "what its creator says", confidence: 1.0, observed: w.clone() })
+        explanation = "its creator says ${w}"
+    }
+    let at = l.address(b.block.alias)
+    One {
+        at: at.clone(), key: b.block.key, session: s.session.key, is_session, asks: !b.asks.is_empty(), is_agent: is_agent && !is_session,
+        name: b.block.name.clone(), said_again: detail.said_again ?? 0,
+        record: Record { name, kind: program.clone(), state: state.clone() },
+        report: Report {
+            terminal: at.there(), session: s.session.name.clone(), state: state.clone(), title: title.clone(),
+            agent: Identity { label: (title ?? id).clone(), id, kind: if is_agent { family(program) } else { "unknown" } },
+            confidence: if said is .Some(_) { 1.0 } else { 0.0 }, attention: attention_of(state),
+            cwd: if b.status is .Some(st) { st.directory.clone() } else { .None },
+            sources, explanation,
+            agent_session: if its is .Some(x) { .Some(x.0.clone()) } else { .None },
+            address: if b.block.name is .Some(n) && is_addressable(n) { .Some("%${n}") } else { .None },
+            address_refusal: if b.block.name is .Some(n) && !is_addressable(n) { .Some(NO_NAME) } else { .None },
+        },
+    }
+}
+
+/// Adds what was said of it to what was found out.
+pub fn One.tell(mut o: One, said: Declared) {
+    o.is_agent = true
+    said.tell(mut o.record)
+    o.report.agent = Identity { label: o.record.name.clone(), id: (o.record.kind ?? o.record.name).clone(), kind: family(o.record.kind) }
+    o.report.attention = o.record.attends()
+    // An integration finds here whether what it said still stands.
+    let sources: Vec<Source> = [Source { kind: "agent_record", signal: "what `phux agent set` said", confidence: 1.0, observed: std.json.encode(o.record) }]
+    sources.append_cloned(o.report.sources)
+    o.report.sources = sources
+}
+
+/// An agent's conversation is a block of its own, bound to the one that the agent runs in.
+pub fn is_conversation(b: wire.BlockView) -> bool { b.block.made_by.creator.text() == "phux.agent" && b.block.made_by.flavor.text() == "session" }
+
+/// What a session of an agent says of itself.
+@derive(std.Json)
+pub struct About {
+    /// What runs the agent, as `claude`.
+    pub provider: str,
+    /// The id that the conversation has there.
+    @std.Json(omit_empty: true)
+    pub native_id: Option<str> = .None,
+    /// The conversation that the first thing said to the agent begins, while it has none.
+    @std.Json(omit_empty: true)
+    pub fresh: Option<Fresh> = .None,
+    /// The process of the agent, as whoever opened the session says.
+    @std.Json(omit_empty: true)
+    pub pid: Option<i32> = .None,
+}
+
+@derive(std.Json)
+pub struct Fresh { pub id: str, pub directory: str, pub agent: str, pub model: FreshModel }
+
+@derive(std.Json)
+pub struct FreshModel {
+    pub provider: str,
+    pub id: str,
+    @std.Json(omit_empty: true)
+    pub variant: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct Says { pub provider: str, pub native_id: Option<str> = .None, pub fresh: Option<Fresh> = .None, pub pid: Option<i32> = .None, pub activity: str = "unknown" }
+
+pub fn detail_of<T: std.Json>(b: wire.BlockView) -> Option<T> {
+    let .Some(st) = b.status else { return .None }
+    let .Some(raw) = st.detail else { return .None }
+    let read: Option<T> = try std.json.decode<T>(raw.text())
+    read
+}
+
+/// The sessions of agents in a block, in the order of their numbers.
+pub fn sessions_of(s: wire.SessionView, host: wire.BlockKey) -> Vec<wire.BlockView> {
+    let all = [b.clone() for b in s.blocks if is_conversation(b) && b.block.bound_to == .Some(host)]
+    all.sort_by_key({ b => b.block.alias.n })
+    all
+}
+
+/// The session of the agent in a block when it has one, and what that says it does.
+priv fn session_in(l: phux.link.Link, s: wire.SessionView, host: wire.BlockKey) -> Option<(Conversation, Option<str>)> {
+    let its = sessions_of(s, host)
+    if its.len() != 1 { return .None }
+    let said = detail_of<Says>(its[0])?
+    let does: Option<str> = match said.activity { "idle" | "working" | "done" => .Some(said.activity.clone()), "needs_you" => .Some("blocked"), _ => .None }
+    .Some((Conversation { resource: l.address(its[0].block.alias).there(), provider: said.provider.clone(), native_id: said.native_id.clone() }, does))
+}
+
+priv fn word(a: wire.Activity) -> Option<str> { match a { .Idle => .Some("idle"), .Working => .Some("working"), .NeedsYou => .Some("blocked"), .Done => .Some("done"), .Unknown => .None } }
+
+/// Which agent this is, for a client that draws each in its own way.
+priv fn family(kind: Option<str>) -> str {
+    match kind ?? "" {
+        "aider" | "amp" | "claude" | "codex" | "gemini" | "goose" | "grok" | "omp" | "pi" => (kind ?? "").clone(),
+        "cursor-agent" => "cursor_agent",
+        "opencode" => "open_code",
+        _ => "declared",
+    }
+}
+
+/// Whether `%NAME` can name it.
+pub fn is_addressable(name: str) -> bool {
+    !name.is_empty() && name.len() <= 32 && name.skip_bytes(0, { b => b >= 'a' && b <= 'z' }) > 0
+        && name.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '_' || b == '-' }) == name.len()
+}
+
+/// Every word of `query` is in something that a person sees of it.
+pub fn Report.matches(r: Report, query: str) -> bool {
+    let seen = "${r.terminal}\n${r.session}\n${r.agent.id}\n${r.agent.label}\n${r.address ?? ""}\n${r.title ?? ""}\n${r.cwd ?? ""}".lower()
+    for w in query.lower().split_whitespace() { if !seen.contains(w) { return false } }
+    true
+}
+
+/// How a person names it, or how to make that possible.
+pub fn Report.address_column(r: Report) -> str {
+    if r.address is .Some(a) { a.clone() } else if r.address_refusal is .Some(_) { "(name it: phux agent set ${r.terminal} --name NAME)" } else { "-" }
+}

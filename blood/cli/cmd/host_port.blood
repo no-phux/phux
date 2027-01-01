@@ -1,0 +1,14 @@
+/// An address to listen at: numbers, never a name.
+namespace phux
+
+@derive(Eq, Show)
+pub struct HostPort { pub text: str }
+
+impl cli.Value for HostPort {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> HostPort fails { cli.ValueError } {
+        let said = texts[texts.len() - 1].clone()
+        match try std.sys.SocketAddr.parse(said) { .Ok(a) => HostPort { text: a.text() }, .Err(_) => fail unfit(said, "expected an address") }
+    }
+}

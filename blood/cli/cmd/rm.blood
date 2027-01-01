@@ -1,0 +1,57 @@
+/// `phux rm`.
+namespace phux.rm
+
+/// Remove a stopped pane, or delete an empty session
+///
+/// `TARGET` is a pane selector (`@N`, `%name`, a key `^ab23cd`) whose process has ended, or a session name with no
+/// panes. A pane that still runs, or a session that still has panes, is refused: stop it with `phux kill` first.
+@derive(phux.Verb)
+@phux.Verb(name: "rm", heading: "Sessions", order: 14, tool: "ends",
+    says: "Remove a pane whose process has ended, or delete a session with no panes. A pane that still runs, or a session that still has panes, is refused: stop it with phux_kill first. Requires confirm=true.",
+    examples: "phux rm @7\nphux rm --yes work",
+    after: "See also: `phux kill` stops a pane or session that still runs.")
+pub struct Rm {
+    /// The pane or session to remove.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Remove without asking. Without it, `phux rm` asks on a terminal and refuses with exit 2 when stdin is not one.
+    @phux.Verb(flag: "--yes", tool: "confirm", schema: r#"{"required":true,"const":true}"#, says: "Required explicit confirmation.")
+    pub yes: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Removed>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Removed { pub schema_version: u32 = 1, pub operation: str = "rm", pub target: str }
+
+pub fn run(c: Rm, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.of(mut out, c.target)?
+    if phux.link.read(target)? is .Tag(_) {
+        let n = l.blocks(target)?.len()
+        if n != 1 { fail phux.refused("selector_not_single", "'${target}' names ${n} blocks; rm takes one", "name one block (`@N` or a key `^ab23cd`)", 1) }
+    }
+    let held = l.thing(target)?
+    out.confirm(c.yes, "remove ${held.kind(target)}${target}${l.there()}")?
+    let kill = phux.command_line(["phux", "kill", c.target.clone()])
+    let ends = held.ends().len()
+    if held.thing is .Session(_) && ends > 0 {
+        fail phux.refused("cli_error", "there are still ${ends} blocks in ${phux.quoted(target)}", "remove them first, or end all of it with `${kill}`", 2)
+    }
+    match try l.done(held.thing.close_if_empty(), held.view) {
+        .Ok(_) => {},
+        .Err(no) => {
+            let why = no.clone()
+            if no.cause == "still_running" { why.remedy = if is_share(held) { "`${kill}` ends the share; the folder on disk stays as it is" } else { "`${kill}` ends it" } }
+            fail why
+        },
+    }
+    if out.json { out.answer(Removed { target }) } else { out.line("removed ${phux.quoted(target)}${l.there()}") }
+    0
+}
+
+/// Ending a share only takes the block away.
+priv fn is_share(held: phux.link.Held) -> bool {
+    let .Block(key) = held.thing else { return false }
+    let b = phux.link.view_of(held.view, key) ?? { return false }
+    b.block.made_by.creator.text() == "phux.share"
+}

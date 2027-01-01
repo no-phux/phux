@@ -1,0 +1,58 @@
+/// `phux man`: the manual page, as roff. Its text is that of `phux help` and of the reference page.
+namespace phux.man
+
+/// Print the phux(1) manual page
+///
+/// Writes the manual page as roff on stdout, rendered from this build's help text.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "man", heading: "Scripting", order: 149, alone: true,
+    examples: "phux man | man -l -\nphux man > ~/.local/share/man/man1/phux.1")
+pub struct Man {}
+
+pub fn run(_c: Man, mut out: phux.Out) -> u8 needs { phux.Io } { out.write(page(phux.commands())); 0 }
+
+/// What a reader looks for first. docs/reference/files.md has the rest.
+priv const FILES: [(str, str); 3] = [
+    ("$$XDG_CONFIG_HOME/phux/config.toml", "The configuration (`phux config path`); ~/.config when unset."),
+    ("$$XDG_RUNTIME_DIR/phux/${place.LINE_TWO}", "The server socket, unless PHUX_SOCKET or --socket names another."),
+    ("$$XDG_STATE_HOME/phux/server.log", "The server log; ~/.local/state when XDG_STATE_HOME is unset."),
+]
+
+priv fn page(root: phux.Node) -> str {
+    let out = ".TH PHUX 1 \"\" \"${literal("phux ${phux.VERSION}")}\" \"User Commands\"\n.SH NAME\nphux \\- ${literal(root.spec.about)}\n"
+    let at: u64 = 0
+    for s in phux.reference.sections(root) {
+        if at == 0 { out.push(".SH DESCRIPTION\n") } else if at == 1 { out.push(".SH COMMANDS\n") }
+        if at > 0 { out.push(".SS ${literal(s.words)}\n") }
+        at += 1
+        block(mut out, s.help, "")
+    }
+    for topic in [phux.help.TARGETS, phux.help.JSON] {
+        let (heading, body) = phux.help.cut(topic, "\n")
+        out.push(".SH ${literal(heading)}\n")
+        block(mut out, body, "  ")
+    }
+    tagged(mut out, "ENVIRONMENT", phux.help.rows(phux.help.ENVIRONMENT))
+    tagged(mut out, "EXIT STATUS", phux.help.rows(phux.help.EXIT_CODES))
+    tagged(mut out, "FILES", [(f.0.clone(), f.1.clone()) for f in FILES])
+    out.push(".SH SEE ALSO\nhttps://phux.sh/docs\n")
+    out
+}
+
+/// Lines that keep their columns.
+priv fn block(mut out: str, text: str, indent: str) {
+    out.push(".nf\n")
+    for line in text.lines() { out.push(literal(line.strip_prefix(indent) ?? line)); out.push("\n") }
+    out.push(".fi\n")
+}
+
+priv fn tagged(mut out: str, heading: str, all: Vec<(str, str)>) {
+    out.push(".SH ${heading}\n")
+    for (tag, text) in all { out.push(".TP\n${literal(tag)}\n${literal(text)}\n") }
+}
+
+/// Text that roff takes as it stands: no request, and a hyphen that can be copied.
+priv fn literal(text: str) -> str {
+    let body = text.replace("\\", "\\e").replace("-", "\\-")
+    if body.starts_with(".") || body.starts_with("'") { "\\&${body}" } else { body }
+}

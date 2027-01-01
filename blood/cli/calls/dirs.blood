@@ -1,0 +1,55 @@
+/// `list_dir` of a terminal, read on this computer: a server has terminals only where the script runs.
+namespace phux.calls
+
+priv const MOST_ENTRIES: u64 = 2000
+
+/// The folders in `path`, and its files with `files`. `~` and a path that is relative start from the terminal's folder.
+pub fn list_dir(cwd: Option<str>, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let path = folder(text(args, "path")? ?? "", cwd, home)?
+    let (start, files, most) = ((optional(args, "prefix")? ?? "").lower(), flag(args, "files")?, integer(args, "limit")? ?? 0)
+    let limit = if most > 0 { most.to_u64() } else { MOST_ENTRIES }
+    let (all, is_cut): (Vec<std.json.Value>, bool) = ([], false)
+    let status = match try std.sys.Fs.list(path) {
+        .Ok(found) => {
+            for e in found {
+                if !e.name.lower().starts_with(start) { continue }
+                let Some(one) = listed(path, e.name, files) else { continue }
+                if all.len() == limit { is_cut = true; break }
+                all.push(one)
+            }
+            "ok"
+        },
+        .Err(why) => why_not(path, why),
+    }
+    lua.object([("path", lua.text(path)), ("home", lua.text(home)), ("status", lua.text(status)), ("entries", lua.list(all)), ("truncated", .Bool { value: is_cut })])
+}
+
+/// A link counts as what it leads to. One that leads nowhere is left out.
+priv fn listed(path: str, name: str, files: bool) -> Option<std.json.Value> needs { std.sys.Fs } {
+    let at = std.path.join(path, name)
+    let is_dir = (place.at_end(at) ?? { return .None }).kind is .Dir
+    if !is_dir && !files { return .None }
+    let all: Vec<(str, std.json.Value)> = [("name", lua.text(name))]
+    if (try std.sys.Fs.read_link(at)) is .Ok(_) { all.push(("symlink", .Bool { value: true })) }
+    if !is_dir { all.push(("file", .Bool { value: true })) }
+    .Some(lua.object(all))
+}
+
+priv fn folder(path: str, cwd: Option<str>, home: str) -> str fails { Wrong } {
+    if path == "~" || path.starts_with("~/") {
+        if home.is_empty() { fail bad("the home directory is unknown") }
+        return if path.len() < 3 { home.clone() } else { std.path.join(home, path[2..].clone()) }
+    }
+    if path.starts_with("/") { return path.clone() }
+    let from = cwd.clone() ?? { fail bad("the terminal's working directory is unknown") }
+    if path.is_empty() { from } else { std.path.join(from, path) }
+}
+
+priv fn why_not(path: str, why: std.sys.IoError) -> str needs { std.sys.Fs } {
+    match why.kind {
+        .NotFound => "missing",
+        .Denied | .NotPermitted => "denied",
+        _ => if std.sys.Fs.exists(path) ?? false { "not_dir" } else { "missing" },
+    }
+}

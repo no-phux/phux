@@ -1,0 +1,198 @@
+/// Commands as tools of `phux mcp`: what each takes, and the command line that a call stands for.
+namespace phux.tool
+
+pub struct Tool {
+    pub name: str,
+    /// What it says of itself.
+    pub said: phux.Spec,
+    /// The words that run it: `snapshot`, or `tag` with one of `picks` behind it.
+    pub words: Vec<str>,
+    /// The commands that it is made of: one, or those below `words`.
+    priv parts: Vec<phux.Spec>,
+}
+
+/// Every command that says `tool:`, and those that `phux.more_tools` adds, in the order that tools have had so far. What
+/// a model reads first stays the same that way, and is not paid for again.
+pub fn all(root: phux.Node) -> Vec<Tool> {
+    let out = found(root, [], [])
+    for s in phux.more_tools() { out.push(Tool { name: name_of(s, []), said: s.clone(), words: own_words(s.said.name), parts: [s.clone()] }) }
+    out.sort_by_key({ t => ORDER.split(" ").find_index({ n => "phux_${n}" == t.name }) ?? ORDER.len() })
+    out
+}
+
+priv const ORDER: str = "ls snapshot send_keys upload paste run wait new kill detach watch ask launch spawn signal tag rename insert_pane move_pane swap_pane archive plugin_action plugin_profile rm relaunch agent_list agent_show agent_explain agent_questions agent_set agent_clear agent_wait agent_send_keys agent_prompt agent_answer agent_start agent_session_open agent_session_close agent_emit agent_log status doctor whoami mail_send mail_read mail_ack claim_take claim_renew claim_release claim_list resource_show resource_wait resource_methods show tree_snapshot tree_wait surface_snapshot document_navigate document_click document_type document_key document_scroll click_element app_open app_close approvals approve git share_ls share_read share_write share_edit share_grep share_changes share_rm"
+
+priv fn own_words(name: str) -> Vec<str> { [w.clone() for w in name.split(" ")] }
+
+priv fn name_of(s: phux.Spec, words: Vec<str>) -> str {
+    if !s.said.tool_name.is_empty() { return s.said.tool_name.clone() }
+    "phux_${std.text.join(words, "_").replace("-", "_")}"
+}
+
+/// `above` is what every command of a list takes.
+priv fn found(here: phux.Node, words: Vec<str>, above: Vec<phux.Take>) -> Vec<Tool> {
+    let out: Vec<Tool> = []
+    let s = here.spec.clone()
+    s.takes.append_cloned(above)
+    let is_list = here.leaf is .None
+    if !s.said.tool.is_empty() {
+        out.push(Tool { name: name_of(s, words), said: s.clone(), words: words.clone(), parts: if is_list { [u.spec.clone() for u in here.under] } else { [s.clone()] } })
+        if is_list { return out }
+    }
+    for u in here.under {
+        let below = words.clone()
+        below.push(u.name())
+        let under = u.clone()
+        under.spec.said.alone = under.spec.said.alone || s.said.alone
+        out.append_cloned(found(under, below, [t.clone() for t in s.takes if t.said.shared && t.said.flag == "--json"]))
+    }
+    out
+}
+
+/// The commands that `action` picks from.
+pub fn Tool.picks(t: Tool) -> Vec<str> { if t.parts[0].said.name == t.said.said.name { [] } else { [p.said.name.clone() for p in t.parts] } }
+
+pub fn Tool.reads(t: Tool) -> bool { t.said.said.tool == "reads" }
+pub fn Tool.ends(t: Tool) -> bool { t.said.said.tool == "ends" }
+
+/// What a caller may give, each once.
+pub fn Tool.takes(t: Tool) -> Vec<phux.Take> {
+    let out: Vec<phux.Take> = []
+    for p in t.parts { for x in p.takes { if !x.said.tool.is_empty() && !out.any({ had => had.said.tool == x.said.tool }) { out.push(x.clone()) } } }
+    out
+}
+
+/// The server has the key too, so a call with it can be repeated after this program has ended.
+pub fn Tool.keeps_key(t: Tool) -> bool { t.takes().any({ x => x.said.tool == "idempotency_key" }) }
+
+/// As `tools/list` has it, and with `answers` also what every one of them gives.
+pub fn Tool.listed(t: Tool, answers: bool) -> std.json.Value {
+    let s = t.said
+    let about = if !s.said.says.is_empty() { s.said.says.clone() } else if s.long.is_empty() { s.about.clone() } else { "${s.about}. ${s.long}" }
+    let out = phux.values.record([("name", phux.values.word(t.name)), ("description", phux.values.word(about)), ("inputSchema", t.input())])
+    // A client may refuse an answer that is not what the schema says, and that of a server may be newer than this program.
+    if s.answer is .Some(answer) && (answers || s.said.alone) { 
+        let whole = phux.mcp.with_place(phux.mcp.always(answer), t.takes().any({ x => x.said.complete == "targets" }))
+        out = phux.values.with(out, "outputSchema", if t.reads() { whole } else { phux.mcp.or_receipt(whole) })
+    }
+    phux.values.with(out, "annotations", phux.values.record([("readOnlyHint", phux.values.flag(t.reads())), ("destructiveHint", phux.values.flag(t.ends() || s.said.tool == "acts"))]))
+}
+
+priv const SOCKET: str = "{\"type\":\"string\",\"minLength\":1,\"maxLength\":4096,\"description\":\"Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.\"}"
+
+pub fn Tool.input(t: Tool) -> std.json.Value {
+    let fields = std.json.object()
+    let must: Vec<str> = []
+    let picks = t.picks()
+    if !picks.is_empty() { fields.push("action", phux.values.record([("type", phux.values.word("string")), ("enum", phux.values.words(picks))])); must.push("action") }
+    for x in t.takes() {
+        let name = x.said.tool.clone()
+        let patch = phux.values.of(x.said.schema)
+        let needed = match phux.values.at(patch, "required") { .Bool { value } => value, _ => x.must() && picks.is_empty() || t.parts.all({ p => p.takes.any({ y => y.said.tool == name && y.must() }) }) }
+        if needed { must.push(name.clone()) }
+        fields.push(name, t.field(x, phux.values.without(patch, "required")))
+    }
+    fields.push("socket", phux.values.of(SOCKET))
+    let out = phux.values.record([
+        ("type", phux.values.word("object")), ("additionalProperties", phux.values.flag(false)),
+        ("properties", fields.finish()), ("required", phux.values.words(must)),
+    ])
+    if !t.reads() { out = phux.mcp.with_key(out) }
+    if !t.takes().any({ x => x.said.tool == "target" && x.said.exact }) { out = phux.mcp.with_id(out) }
+    if t.said.said.schema.is_empty() { out } else { phux.values.merged(out, phux.values.of(t.said.said.schema)) }
+}
+
+priv fn Tool.field(t: Tool, x: phux.Take, patch: std.json.Value) -> std.json.Value {
+    let one = phux.values.record([("type", phux.values.word(if x.has_value() { "string" } else { "boolean" }))])
+    if !x.choices.is_empty() && x.has_value() { one = phux.values.with(one, "enum", phux.values.words(x.choices)) }
+    if x.is_list() { one = phux.values.record([("type", phux.values.word("array")), ("items", one)]) }
+    let about = (if x.said.says.is_empty() { x.help } else { x.said.says }).clone()
+    for y in t.takes() { if !y.long.is_empty() { about = about.replace("`--${y.long}`", "`${y.said.tool}`") } }
+    one = phux.values.with(one, "description", phux.values.word(about))
+    if patch is .Object { .. } { bounded(phux.values.merged(one, patch), patch) } else { bounded(one, .Null) }
+}
+
+/// How long a text and a list may be, unless `patch` says something of it.
+priv fn bounded(one: std.json.Value, patch: std.json.Value) -> std.json.Value {
+    match phux.values.text(one, "type") {
+        .Some("string") if !phux.values.has(one, "enum") && !phux.values.has(patch, "maxLength") => phux.values.merged(one, phux.values.of("{\"minLength\":1,\"maxLength\":4096}")),
+        .Some("array") => {
+            let out = phux.values.with(one, "items", bounded(phux.values.at(one, "items"), phux.values.at(patch, "items")))
+            if phux.values.has(patch, "maxItems") { out } else { phux.values.with(out, "maxItems", phux.values.of("64")) }
+        },
+        _ => one.clone(),
+    }
+}
+
+/// The words for a call whose arguments fit: `phux_kill {"target": "@3", "confirm": true}` is `kill --json --yes -- @3`.
+/// An argument that the command has nothing for is refused.
+pub fn Tool.line(t: Tool, args: std.json.Value) -> Vec<str> fails { phux.Refusal } {
+    let out = t.words.clone()
+    let part = t.parts[0].clone()
+    if phux.values.text(args, "action") is .Some(action) {
+        out.push(action.clone())
+        for p in t.parts { if p.said.name == action { part = p.clone() } }
+    }
+    t.only(part, args)?
+    if !part.said.adds.is_empty() { out.push(part.said.adds.clone()) }
+    // One that gives nothing but JSON has no word for it.
+    if part.takes.any({ x => x.long == "json" }) { out.push("--json") }
+    if phux.values.text(args, "socket") is .Some(path) { out.push("--socket=${path}") }
+    let known = [x.clone() for x in part.takes if !x.said.tool.is_empty()]
+    for x in known {
+        // With `url` the browser opens that page, so `browser` adds nothing.
+        let has_more = !x.has_value() && known.any({ y => y.long == x.long && y.has_value() && phux.values.has(args, y.said.tool) })
+        if x.is_option() && !has_more { out.append_cloned(option(x, args)) }
+    }
+    let waits = known.any({ x => x.said.dashed })
+    let plain: Vec<str> = []
+    let dashed: Vec<str> = []
+    for x in known {
+        if x.is_option() { continue }
+        let given = given_of(args, x.said.tool)
+        if x.said.dashed { dashed.append_cloned(given); continue }
+        // What follows `--` is for the program, so none can stand before these.
+        if waits && given.any({ g => g.starts_with("-") }) { fail phux.refused("usage_error", "`${x.said.tool}` cannot start with `-`", "", 2) }
+        plain.append_cloned(given)
+    }
+    if !waits && !plain.is_empty() { out.push("--") }
+    out.append_cloned(plain)
+    if !dashed.is_empty() { out.push("--"); out.append_cloned(dashed) }
+    out
+}
+
+/// Another command of the tool may take what this one does not.
+priv fn Tool.only(t: Tool, part: phux.Spec, args: std.json.Value) fails { phux.Refusal } {
+    for key in phux.values.keys_of(args) {
+        if key != "action" && key != "socket" && !part.takes.any({ x => x.said.tool == key }) {
+            fail phux.refused("unsupported_server", "`${key}` of ${t.name} does not work on a phux 2.0 server", "", 2)
+        }
+    }
+}
+
+/// `--tail=5`, once for each that was given. An option without a value is on when it is true, or when it is named.
+priv fn option(x: phux.Take, args: std.json.Value) -> Vec<str> {
+    let word = if x.long.is_empty() { "-${x.short}" } else { "--${x.long}" }
+    if x.said.value == "JSON" && phux.values.has(args, x.said.tool) { return ["${word}=${phux.values.at(args, x.said.tool).encode()}"] }
+    let given = given_of(args, x.said.tool)
+    if given.is_empty() && !x.said.adds.is_empty() { given = [x.said.adds.clone()] }
+    if x.has_value() { return ["${word}=${g}" for g in given] }
+    if given.any({ g => g == "true" || g == x.long }) { [word] } else { [] }
+}
+
+/// What was given for one name, as words.
+priv fn given_of(args: std.json.Value, name: str) -> Vec<str> {
+    match phux.values.at(args, name) {
+        .Null => [],
+        .List { items } => { let out: Vec<str> = []; for i in 0..items.len() { out.push(plain(items[i])) }; out },
+        one => [plain(one)],
+    }
+}
+
+priv fn plain(v: std.json.Value) -> str {
+    match v {
+        .Str { value } => value.clone(),
+        .Number { value } if value.text.contains("e") || value.text.contains("E") => "${v.as_f64() ?? 0.0}",
+        _ => v.encode(),
+    }
+}

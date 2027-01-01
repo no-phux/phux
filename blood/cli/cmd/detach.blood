@@ -1,0 +1,48 @@
+/// `phux detach`.
+namespace phux.detach
+
+/// Detach clients from a session
+///
+/// With `SESSION`, detaches every client attached to that session; with no argument, every attached client on the
+/// server. Each client's TUI exits cleanly.
+@derive(phux.Verb)
+@phux.Verb(name: "detach", heading: "Sessions", order: 15, tool: "ends",
+    says: "Force-detach every client attached to a session, or every client attached anywhere on the server if `session` is omitted, from outside any attach UI. This is the control-plane counterpart to the interactive `C-a d` self-detach, not a self-detach: it never attaches, and there is no live view of this MCP connection's own to end. Use it to reclaim a session that is attached (or wedged) elsewhere so it is free for the next attach. The session and its panes are unaffected — only the viewing clients are disconnected, each cleanly (a `DETACHED` frame, clean TUI exit). Returns `detached`, the number of clients actually disconnected; `0` means nobody was attached there, which is success, not a miss. Requires confirm=true: this forcibly ejects whatever human or agent is currently attached, without their say-so.",
+    schema: r#"{"properties":{"socket":{"minLength":null,"maxLength":null,"description":null}}}"#,
+    examples: "phux detach work\nphux detach --yes")
+pub struct Detach {
+    /// Session to detach clients from. Omit to detach every attached client on the server.
+    @phux.Verb(complete: "targets", tool: "session")
+    pub session: Option<str>,
+    /// Detach without asking. Without it, `phux detach` asks on a terminal and refuses with exit 2 when stdin is not one.
+    @phux.Verb(flag: "--yes", tool: "confirm", schema: r#"{"required":true,"const":true}"#, says: "Required explicit confirmation: this forcibly disconnects whoever is attached.")
+    pub yes: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Left>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Left { pub schema_version: u32 = 1, pub session: Option<str>, pub detached: u64 }
+
+pub fn run(c: Detach, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, name) = match c.session {
+        .Some(typed) => phux.link.to_change(mut out, typed, c.remote)?,
+        .None => (phux.link.at(mut out, c.remote, false)?, ""),
+    }
+    let session: Option<wire.SessionKey> = .None
+    if c.session is .Some(_) { session = .Some(l.known_session(name)?.session.key) }
+    let clients = [1u32 for one in l.host()?.clients if one.session is .Some(_) && (session is .None || one.session == session)].len()
+    out.confirm(c.yes, if c.session is .Some(_) { "detach the clients of ${name}${l.there()}" } else { "detach every client${l.there()}" })?
+    match try l.detaches(session) { .Ok(_) => {}, .Err(why) => fail phux.link.refusal(why) }
+    if out.json { out.answer(Left { session: if c.session is .Some(_) { .Some(name) } else { .None }, detached: clients }) } else { out.line("phux: detached ${clients} client(s)") }
+    0
+}
+
+/// Those that show the session, or all.
+priv fn phux.link.Link.detaches(mut l: phux.link.Link, session: Option<wire.SessionKey>) needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.send(client.DetachClients { request_id: id, session })?
+    loop { if l.answer(id)? is .Done(d) && d.request_id == id { return } }
+}
