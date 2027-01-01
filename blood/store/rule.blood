@@ -1,0 +1,107 @@
+/// The rules that a host's records keep, and how one that is broken is named. They are the core's.
+namespace store
+
+pub struct Broken { pub name: Name, pub rule: Rule }
+
+pub fn Broken.text(b: Broken) -> str { "${b.name.text()}: ${b.rule.text()}" }
+
+@derive(Copy)
+pub enum Rule {
+    StoredTwice,
+    RevisionZero,
+    BadName,
+    IntakeMissing(wire.SessionKey),
+    IntakeEphemeral,
+    NameTaken(wire.SessionKey),
+    OrdersOtherTab(wire.TabKey),
+    OrdersTabTwice(wire.TabKey),
+    EphemeralEmpty,
+    NoSession(wire.SessionKey),
+    NotOrdered,
+    TooDeep,
+    HoldsMissing(wire.BlockKey),
+    HoldsForeign(wire.BlockKey),
+    /// Its first spot.
+    PlacedTwice(wire.TabKey),
+    PlacedAndDetached(wire.TabKey),
+    NoPlace,
+    ShownNowhere(wire.BlockKey),
+    NotPlaceable(wire.TabKey),
+    AliasTaken(wire.BlockKey),
+    AliasNotSpent(wire.Alias),
+    HomeIsHere,
+    BorrowedHere,
+    Unbound,
+    BoundToMissing(wire.BlockKey),
+    BoundToUnfit(wire.BlockKey),
+    BoundApart(wire.BlockKey),
+    BoundLoop,
+    BoundTooDeep,
+    ActsForLoop,
+    ExternalTaken(wire.BlockKey),
+    ExternalNotRecorded,
+    RunZero,
+    RunDisagrees,
+    ExternalElsewhere(wire.BlockKey),
+    ExternalNotClosed(wire.BlockKey),
+    ExternalNotLeft(wire.BlockKey),
+    ClosesMissing,
+    ClosesIntake,
+    OwedHere,
+    OwedButHere,
+    StopButHere,
+    StopOver,
+}
+
+priv const MAX_NAME_BYTES: u64 = 256
+priv const MAX_LAYOUT_DEPTH: u64 = 64
+priv const MAX_BOUND_DEPTH: u64 = 64
+
+/// For a person.
+pub fn Rule.text(r: Rule) -> str {
+    match r {
+        .StoredTwice => "is stored twice",
+        .RevisionZero => "has revision zero",
+        .BadName => "has a name that is blank, over $MAX_NAME_BYTES bytes or unprintable",
+        .IntakeMissing(k) => "intake session ${k.text()} is missing",
+        .IntakeEphemeral => "is the intake session but ends when empty",
+        .NameTaken(k) => "has the name of session ${k.text()}",
+        .OrdersOtherTab(k) => "orders tab ${k.text()}, which is not its own",
+        .OrdersTabTwice(k) => "orders tab ${k.text()} twice",
+        .EphemeralEmpty => "ends when empty, and is empty",
+        .NoSession(k) => "belongs to missing session ${k.text()}",
+        .NotOrdered => "is not in its session's order",
+        .TooDeep => "nests past $MAX_LAYOUT_DEPTH levels",
+        .HoldsMissing(k) => "holds missing block ${k.text()}",
+        .HoldsForeign(k) => "holds block ${k.text()} of another session",
+        .PlacedTwice(k) => "is in more than one spot, first in tab ${k.text()}",
+        .PlacedAndDetached(k) => "is in tab ${k.text()} but marked detached",
+        .NoPlace => "has no place and no reason",
+        .ShownNowhere(k) => "is shown with block ${k.text()}, which has no spot for it",
+        .NotPlaceable(k) => "cannot be placed but is in tab ${k.text()}",
+        .AliasTaken(k) => "has the alias of block ${k.text()}",
+        .AliasNotSpent(alias) => "has alias @${alias.n}, which is not below the next one",
+        .HomeIsHere => "is on this host but recorded as remote",
+        .BorrowedHere => "runs here but is marked as borrowed",
+        .Unbound => "must be bound to a block and is not",
+        .BoundToMissing(k) => "is bound to missing block ${k.text()}",
+        .BoundToUnfit(k) => "is bound to block ${k.text()}, which takes none",
+        .BoundApart(k) => "is not in the session and on the host of block ${k.text()} it is bound to",
+        .BoundLoop => "is bound to itself",
+        .BoundTooDeep => "is bound more than $MAX_BOUND_DEPTH deep",
+        .ActsForLoop => "acts for itself",
+        .ExternalTaken(k) => "has the creator id of block ${k.text()}",
+        .ExternalNotRecorded => "has a creator id that is not recorded",
+        .RunZero => "has run zero",
+        .RunDisagrees => "has a run whose state, end and outcome disagree",
+        .ExternalElsewhere(k) => "names block ${k.text()}, which does not carry it",
+        .ExternalNotClosed(k) => "is marked closed, and block ${k.text()} is still here",
+        .ExternalNotLeft(k) => "is marked as gone, and block ${k.text()} is still here",
+        .ClosesMissing => "closes something that does not exist",
+        .ClosesIntake => "closes the intake session",
+        .OwedHere => "is owed to this host itself",
+        .OwedButHere => "is owed for a block still recorded here",
+        .StopButHere => "is pending for a run its block still has",
+        .StopOver => "is pending for a run that is over",
+    }
+}

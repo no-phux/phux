@@ -1,0 +1,184 @@
+/// Who has registered, and as which generation.
+namespace store
+
+/// What is known about a creator.
+@derive(Eq)
+pub struct Creator {
+    /// Its last generation. Zero: it never registered here.
+    pub generation: wire.CreatorGeneration,
+    /// When it last registered, or when the first of its blocks came.
+    pub seen_at: wire.Stamp,
+    /// What it last declared.
+    pub declaration: Option<str>,
+}
+
+/// A creator's registration, as it asks for one.
+pub struct Registration {
+    pub creator: wire.CreatorName,
+    /// What it declared, as it sent it.
+    pub declaration: str,
+    /// The hash of the secret that lets it prove later that it is the same one. The secret itself is never stored.
+    pub proof_hash: [u8; 32],
+    /// The lines, each by its proof's hash, that a live connection, a run or a stop depends on. The newest registration of
+    /// each stays.
+    pub held: Vec<[u8; 32]> = [],
+}
+
+/// Lines that nothing depends on whose newest proof is kept all the same, for each creator. One that never shows its proof
+/// starts a line every time, and would fill the store.
+pub const IDLE_LINES: u64 = 1000
+
+/// The name in `meta` of a generation that no creator is given any more, nor a lower one. There is one only after
+/// registrations were lost, whose creators nobody here may have heard of.
+priv const FLOOR: str = "generation_floor"
+
+pub fn Db.creator(db: Db, name: str) -> Option<Creator> needs { Sqlite } fails { Error } {
+    if db.one(t_creators(), [words(name)])? is .Some(raw) { .Some(creator_of(raw)) } else { .None }
+}
+
+priv fn creator_of(raw: RawRow) -> Creator {
+    Creator {
+        generation: wire.CreatorGeneration { n: unsigned(number(raw.get("generation")) ?? 0) },
+        seen_at: stamp(number(raw.get("seen_at")) ?? 0), declaration: text(raw.get("declaration")),
+    }
+}
+
+/// Every creator that was ever here, by name.
+pub fn Db.creators(db: Db) -> Vec<(wire.CreatorName, Creator)> needs { Sqlite } fails { Error } {
+    let found: Vec<(wire.CreatorName, Creator)> = []
+    for raw in db.each_row(t_creators())? { if creator_name(raw.get("name")) is .Some(name) { found.push((name.clone(), creator_of(raw))) } }
+    found.sort_by { a, b => a.0.cmp(b.0) }
+    found
+}
+
+pub fn Db.put_creator(db: Db, name: str, generation: u64, seen: wire.Stamp, declaration: Value) needs { Sqlite } fails { Error } {
+    db.put(t_creators(), [words(name), integer(generation), integer(seen.n), declaration.clone()])?
+}
+
+/// Remembers that a creator exists, without saying that it ever registered.
+pub fn Db.see_creator(db: Db, name: str) needs { Sqlite } fails { Error } {
+    if !db.has(t_creators(), [words(name)])? { db.put_creator(name, 0, db.now, .Null)? }
+}
+
+/// Gives a creator its next generation.
+pub fn Db.register(db: Db, asked: Registration) -> wire.CreatorGeneration needs { Sqlite } fails { Error } {
+    let name = asked.creator.text()
+    let had = if db.creator(name)? is .Some(creator) { creator.generation.n } else { 0 }
+    let next = std.num.max(had, db.floor()?) + 1
+    db.put_creator(name, next, db.now, words(asked.declaration))?
+    for gone in db.outlived(asked)? { db.drop(t_registrations(), [words(name), .Integer(gone)])? }
+    db.put(t_registrations(), [words(name), integer(next), .Blob(asked.proof_hash.to_vec())])?
+    wire.CreatorGeneration { n: next }
+}
+
+/// The registrations that nobody needs any more once another is made: all but the newest of each line, and the oldest of
+/// the lines that nothing depends on.
+priv fn Db.outlived(db: Db, asked: Registration) -> Vec<i64> needs { Sqlite } fails { Error } {
+    let held = std.BTreeSet.new<Vec<u8>>()
+    for line in asked.held { held.insert(line.to_vec()) }
+    let lines = std.BTreeSet.new<Vec<u8>>()
+    lines.insert(asked.proof_hash.to_vec())
+    let idle: u64 = 0
+    let gone: Vec<i64> = []
+    for row in db.conn.rows("SELECT generation, proof_hash FROM registrations WHERE creator = ?1 ORDER BY generation DESC", [words(asked.creator.text())])? {
+        let line = as_bytes(row[1])
+        let is_held = held.contains(line)
+        let is_newest = lines.insert(line)
+        if is_newest && !is_held { idle += 1 }
+        if !is_newest || (!is_held && idle > IDLE_LINES) { gone.push(number(row[0]) ?? 0) }
+    }
+    gone
+}
+
+pub fn Db.floor(db: Db) -> u64 needs { Sqlite } fails { Error } { db.own_number(FLOOR)? ?? 0 }
+
+/// What a start found out about creators before their damaged rows went.
+priv struct Doubts {
+    /// Creators whose counter or a registration of whose was damaged.
+    creators: std.BTreeSet<str>,
+    /// Set when commits are missing, which may have been registrations: the highest generation known from elsewhere, and how
+    /// many to skip then.
+    all: Option<(u64, u64)>,
+}
+
+pub fn Doubts.note(mut d: Doubts, aside: Aside) {
+    for one in aside.found {
+        let column = match one.raw.def.name { "creators" => "name", "registrations" => "creator", _ => continue }
+        if one.then is .Write(_) { continue }
+        if text(one.raw.get(column)) is .Some(name) { d.creators.insert(name.clone()) } else if d.all.is_none() {
+            // It may have been anyone's.
+            d.all = .Some((0, PAST_ANY))
+        }
+    }
+}
+
+/// Sees to it that no generation is given out twice. A counter that can't be trusted goes far past every generation that
+/// is still named anywhere: how many were given out since is not known.
+pub fn Db.raise(db: Db, rows: Rows, move doubts: Doubts) needs { Sqlite } fails { Error } {
+    let highest = db.highest(rows)?
+    let names = std.BTreeSet.new<str>()
+    for name in highest.keys_cloned() {
+        if db.creator(name)? is .None { doubts.creators.insert(name.clone()) }
+        names.insert(name.clone())
+    }
+    if doubts.all is .Some(beyond) {
+        let most = std.num.max(unsigned(db.conn.count("SELECT COALESCE(MAX(generation), 0) FROM creators", [])?), std.num.max(db.floor()?, beyond.0))
+        for (_, generation) in highest.entries_cloned() { most = std.num.max(most, generation) }
+        db.put_own(FLOOR, eight(most + beyond.1))?
+    }
+    for name in doubts.creators.to_vec_cloned() { names.insert(name.clone()) }
+    for name in names.to_vec_cloned() {
+        let creator = db.creator(name)?
+        let has = if creator is .Some(known) { known.generation.n } else { 0 }
+        let most = std.num.max(has, highest.get_cloned(name) ?? 0)
+        let next = if doubts.creators.contains(name) { std.num.max(most, db.in_past_runs(name)?) + PAST_ANY } else { most }
+        if next == has { continue }
+        db.shelve("creators", .Null, "{}", "the generation of $name was lost, and goes on after $next")?
+        let (seen, declared): (wire.Stamp, Value) = match creator {
+            .Some(known) => (known.seen_at, if known.declaration is .Some(said) { words(said) } else { .Null }),
+            .None => (db.now, .Null),
+        }
+        db.put_creator(name, next, seen, declared)?
+    }
+}
+
+/// A counter for every creator that a new store names, at what it is named with.
+pub fn Db.first_creators(db: Db, rows: Rows) needs { Sqlite } fails { Error } {
+    for (name, generation) in db.highest(rows)?.entries_cloned() { db.put_creator(name, generation, db.now, .Null)? }
+}
+
+/// The highest generation that each creator is named with by a block, a stop or a registration.
+priv fn Db.highest(db: Db, rows: Rows) -> std.BTreeMap<str, u64> needs { Sqlite } fails { Error } {
+    let highest = std.BTreeMap.new<str, u64>()
+    for block in rows.blocks {
+        let generation = if block.home is .Here && block.run is .Some(run) { run.generation.n } else { 0 }
+        raise_to(mut highest, block.made_by.creator.text(), generation)
+    }
+    for stop in rows.stops { raise_to(mut highest, stop.creator.text(), stop.run.generation.n) }
+    for row in db.conn.rows("SELECT creator, MAX(generation) FROM registrations GROUP BY creator", [])? {
+        raise_to(mut highest, sure_text(row[0], "a creator's name")?, sure_number(row[1], "a generation")?)
+    }
+    highest
+}
+
+priv fn raise_to(mut all: std.BTreeMap<str, u64>, name: str, generation: u64) {
+    all.insert(name.clone(), std.num.max(all.get_cloned(name) ?? 0, generation))
+}
+
+/// The highest generation in the earlier runs of a creator's blocks, and of blocks that are gone: nobody knows whose
+/// those were.
+priv fn Db.in_past_runs(db: Db, name: str) -> u64 needs { Sqlite } fails { Error } {
+    unsigned(db.conn.count("SELECT MAX(json_extract(runs.record, '$.generation')) FROM runs LEFT JOIN blocks ON blocks.key = runs.block WHERE blocks.creator = ?1 OR blocks.key IS NULL", [words(name)])?)
+}
+
+/// The highest generation that a store gave out, and whether every row that could say so was whole.
+pub fn Db.given_out(db: Db) -> (u64, bool) needs { Sqlite } fails { Error } {
+    let most: u64 = 0
+    let are_whole = true
+    for def in [t_creators(), t_registrations()] {
+        for raw in db.each_row(def)? {
+            if raw.is_whole() { most = std.num.max(most, unsigned(number(raw.get("generation")) ?? 0)) } else { are_whole = false }
+        }
+    }
+    (most, are_whole)
+}

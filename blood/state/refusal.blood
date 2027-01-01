@@ -1,0 +1,208 @@
+/// Why a request was refused, for a person and for a program. Nothing changed then.
+namespace state
+
+/// What a request needs on each record that it involves.
+@derive(Copy, Eq, Show)
+pub enum Verb { Observe, Organize, Create, Terminate }
+
+/// Names one record, or what a permission is about.
+@derive(Eq)
+pub enum Record {
+    Host,
+    Session(wire.SessionKey),
+    Tab(wire.TabKey),
+    Block(wire.BlockKey),
+    Close(wire.OperationId),
+    Owed { host: wire.HostKey, block: wire.BlockKey },
+    OtherHost(wire.HostKey),
+    Receipt(wire.OperationId),
+    External { creator: wire.CreatorName, id: wire.ExternalId },
+}
+
+pub fn Record.text(r: Record) -> str {
+    match r {
+        .Host => "host",
+        .Session(k) => "session ${k.text()}",
+        .Tab(k) => "tab ${k.text()}",
+        .Block(k) => "block ${k.text()}",
+        .Close(k) => "close ${k.text()}",
+        .Owed { host, block } => "close owed to host ${host.text()} for block ${block.text()}",
+        .OtherHost(k) => "host ${k.text()}",
+        .Receipt(k) => "receipt ${k.text()}",
+        .External { creator, id } => "${creator.text()} id ${id.text()}",
+    }
+}
+
+pub enum Refusal {
+    Unauthorized { verb: Verb, on: Record, bound_to: Option<wire.BlockKey> },
+    /// Only the server or the block's own creator, as it is registered now, may report this.
+    /// It may, once the owner said yes.
+    NeedsApproval,
+    /// What its creator says that opening it takes.
+    MayNotOpen,
+    NotTheOwner,
+    /// Another live registration of the same creator has the run. It is never taken over silently.
+    HeldElsewhere { block: wire.BlockKey, generation: wire.CreatorGeneration },
+    NotFound(Record),
+    Conflict(wire.Revision),
+    Stale,
+    Reused,
+    Closing,
+    TabLocked(wire.TabKey),
+    Intake,
+    NameTaken(wire.SessionKey),
+    NameReserved(str),
+    StillRunning(wire.BlockKey),
+    Uncertain(wire.BlockKey),
+    OnlyOnce(wire.BlockKey),
+    CreatorAway(wire.CreatorName),
+    ClosedHere(wire.BlockKey),
+    AlreadyHere(wire.BlockKey),
+    IdTaken(wire.BlockKey),
+    NothingToLock(wire.TabKey),
+    CloseOwed(wire.BlockKey),
+    Bound { block: wire.BlockKey, to: wire.BlockKey },
+    NoPlace(wire.BlockKey),
+    Layout(LayoutError),
+    TooNew { record: Record, need: str },
+    ChangedSince(Record),
+    NothingToUndo,
+    /// Somebody else could do more with it there than now.
+    GivesRights { block: wire.BlockKey, verb: wire.Verb },
+    /// It can't be read who else would gain by it.
+    NobodyKnowsWho,
+    TooEarly(wire.Stamp),
+    Breaks(store.Broken),
+    Unwritable { record: Record, why: str },
+    Invalid(str),
+}
+
+priv fn doing(verb: Verb) -> str {
+    match verb { .Observe => "see", .Organize => "change", .Create => "open something in", .Terminate => "end" }
+}
+
+pub fn Refusal.text(r: Refusal) -> str {
+    match r {
+        .Unauthorized { verb, on, bound_to } => {
+            let because = if bound_to is .Some(to) { ", which is bound to block ${to.text()} and goes with it" } else { "" }
+            "not allowed to ${doing(verb)} ${on.text()}$because"
+        },
+        .NeedsApproval => "the owner has to approve that you do that",
+        .MayNotOpen => "you may not open that",
+        .NotTheOwner => "only the server or the block's own creator, as registered now, may say this",
+        .HeldElsewhere { block, generation } => "block ${block.text()} is held by another connection of its creator, registration ${generation.n}",
+        .NotFound(record) => "${record.text()} does not exist",
+        .Conflict(current) => "changed: current revision ${current.n}",
+        .Stale => "not the current run",
+        .Reused => "this request id was already used for something else",
+        .Closing => "closing; undo the close first",
+        .TabLocked(tab) => "tab ${tab.text()} is locked; unlock it first",
+        .Intake => "the intake session stays",
+        .NameTaken(session) => "session ${session.text()} has this name",
+        .NameReserved(name) => "\"$name\" means something else to a command, so no session can be called that",
+        .StillRunning(block) => "block ${block.text()} may still be running",
+        .Uncertain(block) => "block ${block.text()} may still be running where nobody here can see it; close it, or wait for its creator to come back",
+        .OnlyOnce(block) => "block ${block.text()} can't be started again",
+        .CreatorAway(creator) => "${creator.text()} is not here to start it. Start the program that makes it on the computer of this server",
+        .ClosedHere(block) => "someone closed block ${block.text()} here; it comes back when someone opens it",
+        .AlreadyHere(block) => "block ${block.text()} is already here",
+        .IdTaken(block) => "its creator's id already means block ${block.text()}",
+        .NothingToLock(tab) => "everything in tab ${tab.text()} is closing or stopping",
+        .CloseOwed(block) => "block ${block.text()} is being closed on its host",
+        .Bound { block, to } => "blocks ${block.text()} and ${to.text()} belong together and would end up in different sessions; take ${block.text()} off screen first, or move them in one tab",
+        .NoPlace(block) => "block ${block.text()} has no place",
+        .Layout(why) => why.text(),
+        .TooNew { record, need } => "${record.text()} needs \"$need\", which this build does not know",
+        .ChangedSince(record) => "${record.text()} changed since",
+        .NothingToUndo => "nothing to undo",
+        .GivesRights { block, verb } => "there somebody would have ${verb_name(verb)} on ${block.text()}, who has not now; ask the owner to move it",
+        .NobodyKnowsWho => "it can't be read who is paired, so only the owner moves it now",
+        .TooEarly(_) => "the close can still be undone",
+        .Breaks(broken) => broken.text(),
+        .Unwritable { record, why } => "${record.text()} can't be written: $why",
+        .Invalid(why) => why.clone(),
+    }
+}
+
+/// What kind of failure it is, and the word for a program. A word never changes once a server has said it.
+pub fn Refusal.word(r: Refusal) -> (wire.ErrorCode, str) {
+    match r {
+        .Unauthorized { .. } => (.PermissionDenied, "not_allowed"),
+        .NeedsApproval => (.PermissionDenied, "needs_approval"),
+        .MayNotOpen => (.PermissionDenied, "not_allowed"),
+        .NotTheOwner => (.PermissionDenied, "not_the_owner"),
+        .HeldElsewhere { .. } => (.PreconditionFailed, "held_elsewhere"),
+        .NotFound(_) => (.NotFound, "not_found"),
+        .Conflict(_) => (.PreconditionFailed, "changed"),
+        .Stale => (.PreconditionFailed, "not_the_current_run"),
+        .Reused => (.PreconditionFailed, "operation_reused"),
+        .Closing => (.PreconditionFailed, "closing"),
+        .TabLocked(_) => (.PreconditionFailed, "tab_locked"),
+        .Intake => (.PreconditionFailed, "intake_stays"),
+        .NameTaken(_) => (.PreconditionFailed, "name_taken"),
+        .NameReserved(_) => (.InvalidCommand, "name_reserved"),
+        .StillRunning(_) => (.PreconditionFailed, "still_running"),
+        .Uncertain(_) => (.PreconditionFailed, "may_be_running"),
+        .OnlyOnce(_) => (.PreconditionFailed, "runs_only_once"),
+        .CreatorAway(_) => (.Unavailable, "creator_away"),
+        .ClosedHere(_) => (.PreconditionFailed, "closed_here"),
+        .AlreadyHere(_) => (.PreconditionFailed, "already_here"),
+        .IdTaken(_) => (.PreconditionFailed, "id_taken"),
+        .NothingToLock(_) => (.PreconditionFailed, "nothing_to_lock"),
+        .CloseOwed(_) => (.PreconditionFailed, "close_owed"),
+        .Bound { .. } => (.PreconditionFailed, "bound"),
+        .NoPlace(_) => (.PreconditionFailed, "no_place"),
+        .Layout(_) => (.InvalidCommand, "layout"),
+        .TooNew { .. } => (.Unsupported, "too_new"),
+        .ChangedSince(_) => (.PreconditionFailed, "changed_since"),
+        .NothingToUndo => (.PreconditionFailed, "nothing_to_undo"),
+        .GivesRights { .. } | .NobodyKnowsWho => (.PermissionDenied, "gives_rights"),
+        .TooEarly(_) => (.PreconditionFailed, "too_early"),
+        .Breaks(_) => (.PreconditionFailed, "breaks_a_rule"),
+        .Unwritable { .. } => (.RecordInvalid, "too_large"),
+        .Invalid(_) => (.InvalidCommand, "invalid"),
+    }
+}
+
+/// Every record that its text names.
+pub fn Refusal.named(r: Refusal) -> Vec<Record> {
+    match r {
+        .Unauthorized { on, bound_to, .. } => { let all: Vec<Record> = [on.clone()]; if bound_to is .Some(to) { all.push(.Block(to)) }; all },
+        .NotFound(on) | .ChangedSince(on) => [on.clone()],
+        .TooNew { record, .. } | .Unwritable { record, .. } => [record.clone()],
+        .Breaks(broken) => in_broken(broken),
+        .TabLocked(tab) | .NothingToLock(tab) => [.Tab(tab)],
+        .NameTaken(session) => [.Session(session)],
+        .HeldElsewhere { block, .. } => [.Block(block)],
+        .StillRunning(b) | .Uncertain(b) | .OnlyOnce(b) | .ClosedHere(b) | .AlreadyHere(b) | .IdTaken(b) | .CloseOwed(b) | .NoPlace(b) => [.Block(b)],
+        .Layout(.NotHere(b)) | .Layout(.AlreadyHere(b)) => [.Block(b)],
+        .Layout(.NoDivider(a, b)) => [.Block(a), .Block(b)],
+        .Bound { block, to } => [.Block(block), .Block(to)],
+        _ => [],
+    }
+}
+
+/// A record by the name that the store has for it.
+pub fn stored(name: store.Name) -> Record {
+    match name {
+        .Session(k) => .Session(k),
+        .Tab(k) => .Tab(k),
+        .Block(k) => .Block(k),
+        .Close(k) => .Close(k),
+        .Receipt(k) => .Receipt(k),
+        .Owed { host, block } => .Owed { host, block },
+        .Stop { block, .. } => .Block(block),
+        .Host | .External { .. } => .Host,
+    }
+}
+
+priv fn in_broken(broken: store.Broken) -> Vec<Record> {
+    let all: Vec<Record> = [stored(broken.name)]
+    match broken.rule {
+        .IntakeMissing(k) | .NameTaken(k) | .NoSession(k) => all.push(.Session(k)),
+        .OrdersOtherTab(k) | .OrdersTabTwice(k) | .PlacedTwice(k) | .PlacedAndDetached(k) | .NotPlaceable(k) => all.push(.Tab(k)),
+        .HoldsMissing(k) | .HoldsForeign(k) | .ShownNowhere(k) | .AliasTaken(k) | .BoundToMissing(k) | .BoundToUnfit(k) | .BoundApart(k) | .ExternalTaken(k) | .ExternalElsewhere(k) | .ExternalNotClosed(k) => all.push(.Block(k)),
+        _ => {},
+    }
+    all
+}

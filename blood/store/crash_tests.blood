@@ -1,0 +1,154 @@
+/// A server that stops at any write leaves all of a commit or none of it. SQLite only ever adds to the write-ahead file
+/// in a commit, and writes pages of the store in order when it folds that in. So what a stop leaves is a file up to some
+/// byte, and the tests put just that on the disk. `blood-store prove` stops the real program.
+namespace store
+
+priv const WAL_HEAD: u64 = 32
+/// A page in the write-ahead file and what stands before it.
+priv const FRAME: u64 = 4096 + 24
+
+priv fn put_file(path: str, holds: [u8]) needs { std.os.Libc } fails { Error } {
+    remove(path)?
+    let fd = open_private(path, std.os.O_EXCL)?
+    let at = 0u64
+    while at < holds.len() {
+        match try fd.borrow().pwrite(holds[at..holds.len()], at) {
+            .Ok(n) => at += n,
+            .Err(why) => { std.os.close_quiet(move fd); fail io(path, why) },
+        }
+    }
+    std.os.close_quiet(move fd)
+}
+
+priv fn holds(path: str) -> Vec<u8> needs { std.os.Libc } fails { Error } { read_start(path, 99_000_000)? ?? [] }
+
+priv fn left_by(path: str, db: [u8], log: [u8]) -> Seen needs { Io } fails { Error } {
+    for end in ["-shm", "-wal"] { remove("$path$end")? }
+    put_file(path, db)?
+    if !log.is_empty() { put_file("$path-wal", log)? }
+    look_in(path)?
+}
+
+/// Opens what a stop left, twice. Nothing of it is called damaged.
+priv fn after_stop(path: str, db: [u8], log: [u8]) -> Seen needs { Io } fails { Error } {
+    let seen = left_by(path, db, log)?
+    assert wrong(!seen.mended && seen.unseen.is_empty(), "a log of ${log.len()} bytes: mended") == ""
+    assert wrong(look_in(path)?.rows == seen.rows, "a log of ${log.len()} bytes: it reads otherwise the second time") == ""
+    seen
+}
+
+/// Rows of several tables that belong together.
+priv fn moves_all(was: Rows, last: u64) -> Transition {
+    let (tab, session) = (was.tabs[0].clone(), was.sessions[0].clone())
+    tab.name = .Some("t${last + 1}")
+    session.name = "s${last + 1}"
+    Transition { journal_seq: last + 1, now: NOW, deltas: [.PutSession(session), .PutTab(tab), .NextAlias(wire.Alias { n: was.next_alias.n + 9 })] }
+}
+
+test "stopped at any write of a commit, all of it is there or none" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let (one, two) = (move new_place()?, move new_place()?)
+        let Folder { dir, path } = move one
+        defer dir.close_quiet()
+        let Folder { dir: dir2, path: left } = move two
+        defer dir2.close_quiet()
+        let was = busy(path)?
+        let (store, read) = (move Store.open(path, NOW)?).apart()
+        defer store.close()
+        let before = holds("$path-wal")?.len()
+        store.commit(moves_all(was, read.journal_seq))?
+        let (db, log) = (holds(path)?, holds("$path-wal")?)
+        assert log.len() >= before + FRAME * 3
+        let (none, all) = (0u64, 0u64)
+        let size = before
+        let last = ""
+        while size <= log.len() {
+            let now = after_stop(left, db, log[0..size])?
+            let is_all = now.journal_seq == read.journal_seq + 1
+            if is_all {
+                let name = "s${now.journal_seq}"
+                assert wrong(now.rows.sessions.any({ s => s.name == name }) && now.rows.tabs.any({ t => t.name == .Some("t${now.journal_seq}") }), "$size: half") == ""
+                assert now.rows.next_alias.n == was.next_alias.n + 9
+                all += 1
+            } else {
+                assert wrong(now.journal_seq == read.journal_seq && now.rows == was, "$size: half of a commit") == ""
+                assert all == 0
+                none += 1
+            }
+            if size == log.len() { last = if is_all { "all" } else { "none" } }
+            // In the middle of a page, at its end, and one byte after that.
+            size = if size < log.len() && size + 1365 > log.len() { log.len() } else { size + 1365 }
+        }
+        // It was answered, so it is there.
+        assert last == "all" && none >= 9 && all >= 1
+    }
+}
+
+test "of a commit whose pages did not all arrive nothing is believed" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let (one, two) = (move new_place()?, move new_place()?)
+        let Folder { dir, path } = move one
+        defer dir.close_quiet()
+        let Folder { dir: dir2, path: left } = move two
+        defer dir2.close_quiet()
+        let was = busy(path)?
+        let (store, read) = (move Store.open(path, NOW)?).apart()
+        defer store.close()
+        let before = holds("$path-wal")?.len()
+        store.commit(moves_all(was, read.journal_seq))?
+        let (db, log) = (holds(path)?, holds("$path-wal")?)
+        // A machine that fails may keep the later pages of a commit without an earlier one.
+        let at = if before < WAL_HEAD { WAL_HEAD } else { before }
+        let pages = 0u64
+        while at + FRAME <= log.len() {
+            let torn = log.clone()
+            for i in at..at + FRAME { torn[i] = 0 }
+            let now = left_by(left, db, torn)?
+            // The clock stands still here, and a damaged log is kept under its time.
+            for kept in names_in(copies_dir(left))? { if kept.starts_with("damaged-") { remove("${copies_dir(left)}/$kept")? } }
+            assert wrong(now.rows.sessions == was.sessions && now.rows.tabs == was.tabs, "page $pages") == ""
+            // A later page says that there was a commit, so it is told. Without the last one it never was.
+            assert wrong(now.mended == (at + FRAME * 2 <= log.len()), "page $pages: told") == ""
+            pages += 1
+            at += FRAME
+        }
+        assert pages >= 3
+    }
+}
+
+test "stopped at any write while the log is folded in, nothing is lost" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let (one, two) = (move new_place()?, move new_place()?)
+        let Folder { dir, path } = move one
+        defer dir.close_quiet()
+        let Folder { dir: dir2, path: left } = move two
+        defer dir2.close_quiet()
+        let was = busy(path)?
+        let (store, read) = (move Store.open(path, NOW)?).apart()
+        defer store.close()
+        store.commit(moves_all(was, read.journal_seq))?
+        for n in 1..40 { store.commit(puts(read.journal_seq + n, n, "more $n"))? }
+        store.begin(NOW)?
+        store.end((try store.db.put_own(LOG, std.bytes.of_str(LOG_FOLLOWS))).is_ok())?
+        let (old, log) = (holds(path)?, holds("$path-wal")?)
+        assert store.db.conn.ask("PRAGMA wal_checkpoint(TRUNCATE)", [])? == .Integer(0)
+        let new = holds(path)?
+        assert new != old && new.len() >= old.len()
+        let want = Option<Rows>.None
+        let at = 0u64
+        while at <= new.len() {
+            // SQLite writes the pages in the order of their numbers, some of them not at all.
+            let half = new[0..at].to_vec()
+            if at < old.len() { half.push_bytes(old[at..old.len()]) }
+            let now = after_stop(left, half, log)?
+            assert wrong(now.journal_seq == read.journal_seq + 40, "folded $at bytes") == ""
+            if want is .Some(rows) { assert wrong(now.rows == rows, "folded $at bytes") == "" } else { want = .Some(now.rows.clone()) }
+            at += 2048 + 4096 * 3
+        }
+        // Stopped just before that is noted, it looks as if somebody had emptied the log. So it is told, and nothing is missing.
+        let now = left_by(left, new, [])?
+        let rows = want ?? was
+        assert now.mended && now.unseen[0].table == "log" && now.journal_seq == read.journal_seq + 40
+        assert now.rows.sessions == rows.sessions && now.rows.tabs == rows.tabs && now.rows.blocks == rows.blocks
+    }
+}

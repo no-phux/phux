@@ -1,0 +1,58 @@
+/// The rows of a screen as text, for a search.
+namespace terminal
+
+priv fn rows_of(b: TextBlock) -> Vec<str> { [line.clone() for line in b.text.split("\n")] }
+
+test "lines are joined, their blanks are gone, and each row is known by where it begins" {
+    let s = of(10, 4, "pad  \x1b[Ktext \r\n\r\nabcdefghijklmnopqrstuvwxy\r\nshort\r\nabcdefghi你z\r\nabcdefgh你z")
+    let b = s.text_block(0, 0)
+    assert b.text == "pad  text\n\nabcdefghijklmnopqrstuvwxy\nshort\nabcdefghi你z\nabcdefgh你z\n"
+    assert b.starts == [0, 10, 11, 21, 31, 37, 43, 52, 57, 68] && b.up == 0
+    assert s.text_block(10, 0).starts.is_empty() && s.text_block(99, 0).text.is_empty()
+}
+
+test "no line is cut where two parts meet" {
+    let s = Screen.new(Size { cols: 10, rows: 4, cell_w: 8, cell_h: 16 }, Kept {})
+    for n in 0..300 { s.write(std.bytes.of_str("line $n is longer than a row\r\n").view_of()) }
+    let (up, parts): (u64, Vec<str>) = (0, [])
+    loop {
+        let b = s.text_block(up, 0)
+        if b.starts.is_empty() { break }
+        up += b.starts.len()
+        parts.push(b.text.clone())
+    }
+    assert parts.len() > 1
+    parts.reverse()
+    let lines = [line.clone() for line in std.text.join(parts, "").split("\n")]
+    for n in 0..300 { assert lines[n] == "line $n is longer than a row" }
+}
+
+test "a part begins where the one before ended, also if there is more output meanwhile" {
+    let s = Screen.new(Size { cols: 20, rows: 4, cell_w: 8, cell_h: 16 }, Kept { lines: 2000, bytes: 10_000_000 })
+    let prints: fn(mut Screen, u64, u64) -> () = { s, from, to => for n in from..to { s.write(std.bytes.of_str("\r\nline $n").view_of()) } }
+    prints(mut s, 0, 10_000)
+    let first = s.text_block(0, 0)
+    assert first.text.ends_with("line 9999\n")
+    prints(mut s, 10_000, 10_300)
+    let second = s.text_block(first.starts.len(), first.last)
+    assert second.text.ends_with("\nline ${9_999 - first.starts.len()}\n") && second.up == first.starts.len() + 300
+    prints(mut s, 10_300, 20_000)
+    assert s.text_block(first.starts.len(), first.last).text.is_empty()
+}
+
+test "a window that gets smaller loses only rows without text beneath the cursor" {
+    let s = of(80, 24, "\x1b[H\x1b[2J")
+    for n in 1..41 { s.write(std.bytes.of_str("$n\r\n").view_of()) }
+    let wide = Size { cols: 80, rows: 60, cell_w: 8, cell_h: 16 }
+    s.resize(wide)
+    let first = s.text_block(0, 0)
+    let rows = rows_of(first)
+    let up = first.starts.len() - (rows.find_index({ row => row == "30" }) ?? 0)
+    s.resize({ let small = wide; small.rows = 24; small })
+    assert s.text_block(up, first.last).text.ends_with("\n29\n")
+}
+
+test "no number from outside ends the search" {
+    let s = of(80, 24, "one")
+    for n in [0xffff_ffffu64, 0x1_0000_0001, 0xffff_ffff_ffff_ffff] { assert s.text_block(n, 0).text.is_empty(); let _ = s.text_block(0, n); let _ = s.text_block(n, n) }
+}

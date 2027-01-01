@@ -1,0 +1,135 @@
+/// Requests that change what a block says of itself.
+namespace state
+
+priv const MAX_TAGS: u64 = 32
+
+/// Whether the caller may say what only a block's creator knows.
+pub fn Work.speaks_for(w: Work, block: wire.Block) fails { Refusal } { if !w.caller.is_server() && !w.caller.made(block) { fail .NotTheOwner } }
+
+pub fn Work.rename_block(mut w: Work, op: wire.OpBlockRename) fails { Refusal } {
+    w.may_edit(.Block(op.block))?
+    let block = w.block(op.block)?
+    let is_creator = w.caller.made(block)
+    let name = op.name.clone()
+    if op.name is .Some(base) && op.apart is .Some(apart) {
+        // Somebody else named it since.
+        if block.name is .Some(_) && block.name != apart.had { return }
+        name = .Some(w.name_apart(block, base))
+    }
+    // What a person chose is not its creator's to change.
+    if is_creator && block.chosen.name { return }
+    block.name = name
+    block.chosen.name = !is_creator
+    w.put_block(block)
+}
+
+/// The name, or that with the first number behind it that no block has that the caller can see.
+pub fn Work.name_apart(w: Work, block: wire.Block, base: str) -> str {
+    let taken = std.BTreeSet.new<str>()
+    w.m.blocks.for_each { key, other => if other.name is .Some(name) { if key != block.key && w.given.rights.has(.Observe, On.block(other)) { let _ = taken.insert(std.text.ascii_lower_str(name)) } } }
+    if block.name is .Some(held) { if apart_makes(base, held) && !taken.contains(std.text.ascii_lower_str(held)) { return held.clone() } }
+    let name = base.clone()
+    let n: u64 = 2
+    while taken.contains(std.text.ascii_lower_str(name)) { name = "$base-$n"; n += 1 }
+    name
+}
+
+/// Whether `name` is what comes of `base`: that, or that with a number behind it.
+priv fn apart_makes(base: str, name: str) -> bool {
+    let (base, name) = (std.text.ascii_lower_str(base), std.text.ascii_lower_str(name))
+    if name == base { return true }
+    if !name.starts_with("$base-") { return false }
+    let number = name[base.len() + 1..]
+    if number.is_empty() { return false }
+    for c in std.bytes.of_str(number) { if c < '0' || c > '9' { return false } }
+    true
+}
+
+pub fn Work.tag_block(mut w: Work, op: wire.OpBlockTag) fails { Refusal } {
+    w.may_edit(.Block(op.block))?
+    let block = w.block(op.block)?
+    let tags = std.BTreeSet.new<wire.TagName>()
+    for tag in block.tags { if !op.remove.contains(tag) { tags.insert(tag.clone()) } }
+    for tag in op.add { tags.insert(tag.clone()) }
+    if tags.len() > MAX_TAGS { fail .Invalid("a block has at most 32 tags") }
+    block.tags = tags.to_vec_cloned()
+    w.put_block(block)
+}
+
+pub fn Work.set_notices(mut w: Work, op: wire.OpBlockNotices) fails { Refusal } {
+    w.may_edit(.Block(op.block))?
+    let block = w.block(op.block)?
+    w.may(.Organize, .Session(block.session))?
+    block.notices = .Known(op.notices)
+    w.put_block(block)
+}
+
+pub fn Work.set_reach(mut w: Work, op: wire.OpSetReach) fails { Refusal } {
+    w.may_edit(.Block(op.block))?
+    let block = w.block(op.block)?
+    let is_creator = w.caller.made(block)
+    if is_creator && block.chosen.reach { return }
+    block.reach = op.reach
+    block.chosen.reach = !is_creator
+    w.put_block(block)
+}
+
+pub fn Work.set_acts_for(mut w: Work, op: wire.OpSetActsFor) fails { Refusal } {
+    let block = w.block(op.block)?
+    w.speaks_for(block)?
+    w.understood(.Block(op.block))?
+    if block.external is .None { fail .Invalid("only an announced block changes whom it acts for") }
+    block.acts_for = .Known(vouched(op.acts_for, block.made_by.creator)?)
+    w.put_block(block)
+}
+
+pub fn Work.set_facts(mut w: Work, key: wire.BlockKey, facts: wire.Facts) fails { Refusal } {
+    w.understood(.Block(key))?
+    w.put_block(wire.Block { facts: facts.clone(), ..w.block(key)? })
+}
+
+pub fn Work.rebind(mut w: Work, op: wire.OpRebind) fails { Refusal } {
+    let key = op.block
+    let was = w.block(key)?
+    w.speaks_for(was)?
+    w.understood(.Block(key))?
+    w.put_block(wire.Block { bound_to: .None, ..was.clone() })
+    let session = was.session
+    if op.bound_to is .Some(parent) { session = w.bind_to(was, parent)? }
+    let (binds, runs_in): (Option<wire.BlockKey>, Option<wire.BlockKey>) = (was.bound_to, if was.runs_in is .Some(r) { w.m.local(r) } else { .None })
+    // It is shown with what it runs in, or with what it is bound to, if that is near and not shown with it in turn.
+    let is_in: Option<wire.BlockKey> = .None
+    if op.runs_in is .Some(r) { if w.m.local(r) is .Some(host) { if w.can_show(host, key, session) { is_in = .Some(host) } } }
+    if is_in is .None { if op.bound_to is .Some(host) { if w.can_show(host, key, session) { is_in = .Some(host) } } }
+    let host = shown_with(was)
+    let follows = host is .Some(_) && (host == binds || host == runs_in)
+    let block = w.block(key)?
+    block.bound_to = op.bound_to
+    block.runs_in = op.runs_in
+    if follows && shown_with(block) != is_in {
+        let why: wire.Why = if is_in is .Some(block) { .ShownWith(wire.WhyShownWith { block }) } else { .NotPlaced }
+        block.detached = .Some(wire.Detached { why: .Known(why), since: w.given.now })
+    }
+    w.put_block(block)
+}
+
+pub fn Work.can_show(w: Work, host: wire.BlockKey, guest: wire.BlockKey, session: wire.SessionKey) -> bool {
+    if w.m.blocks.get_view(host) is .Some(block) { if block.session != session { return false } } else { return false }
+    let chain = w.m.chain_by(host) { b => shown_with(b) }
+    !(chain.any { b => b.key == guest })
+}
+
+/// Checks the block that another one is to be bound to, and takes that one to its session, which is the answer.
+pub fn Work.bind_to(mut w: Work, was: wire.Block, parent: wire.BlockKey) -> wire.SessionKey fails { Refusal } {
+    w.may(.Organize, .Block(parent))?
+    w.not_closing(.Block(parent))?
+    let to = w.block(parent)?
+    if to.home is .Unmatched(_) { fail .Invalid("nothing can be bound to a block that waits to be matched") }
+    if to.session == was.session { return to.session }
+    w.may(.Organize, .Session(to.session))?
+    w.not_closing(.Session(to.session))?
+    if was.detached is .None { fail .Bound { block: was.key, to: parent } }
+    let moving = w.followers([was.key], false)?
+    w.go_to(to.session, moving)?
+    to.session
+}

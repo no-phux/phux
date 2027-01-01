@@ -1,0 +1,107 @@
+/// What a newer build wrote survives this one, and what this one starts with comes back.
+namespace store
+
+/// `said` with one more field in each of its objects. An object of one field is a choice, not a record.
+priv fn with_news(said: str) -> str {
+    let out = std.bytes.Bytes.new()
+    // How many fields each open object has. A list counts none.
+    let open: Vec<u64> = []
+    let (is_text, is_escaped, is_list) = (false, false, Vec<bool>.new())
+    for b in std.bytes.of_str(said) {
+        if is_text {
+            if is_escaped { is_escaped = false } else if b == '\\' { is_escaped = true } else if b == '"' { is_text = false }
+        } else {
+            match b {
+                '"' => is_text = true,
+                '{' | '[' => { open.push(0); is_list.push(b == '[') },
+                ':' => open[open.len() - 1] += 1,
+                '}' | ']' => {
+                    let fields = open.pop() ?? 0
+                    if !(is_list.pop() ?? true) && fields > 1 { out.push_str(",\"later\":{\"n\":1,\"é\":[null,1.5]}") }
+                },
+                _ => {},
+            }
+        }
+        out.push_byte(b)
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// Every record of a store.
+priv fn said_in(path: str) -> Vec<(str, std.json.Value)> needs { Sqlite } fails { Error } {
+    let all: Vec<(str, std.json.Value)> = []
+    for table in RECORDS {
+        for (_, said) in ids(path, table)? {
+            all.push((table.clone(), std.json.decode<std.json.Value>(said) ?? { fail damaged(said) }))
+        }
+    }
+    all
+}
+
+test "what a newer build wrote survives being written by this one" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let _ = busy(path)?
+        for table in RECORDS { behind_its_back(path, "ALTER TABLE $table ADD COLUMN later BLOB")? }
+        {
+            let store = again(path)?
+            defer store.close()
+            for def in [t_sessions(), t_tabs(), t_blocks(), t_closes(), t_owed(), t_stops(), t_externals()] {
+                for raw in store.db.each_row(def)? {
+                    let cells = raw.cells.clone()
+                    for i in 0..cells.len() {
+                        if cells[i].name == "record" { cells[i].value = words(with_news(text(cells[i].value) ?? "")) }
+                        if cells[i].name == "later" { cells[i].value = .Blob([0, 0xff]) }
+                    }
+                    store.db.rewrite(raw, cells)?
+                }
+            }
+        }
+        let before = said_in(path)?
+        assert before.len() > 12
+        let (store, read) = (move Store.open(path, NOW)?).apart()
+        assert !read.mended
+        let deltas: Vec<Delta> = []
+        for row in read.rows.sessions { deltas.push(.PutSession(row.clone())) }
+        for row in read.rows.tabs { deltas.push(.PutTab(row.clone())) }
+        for row in read.rows.blocks { deltas.push(.PutBlock(row.clone())) }
+        for row in read.rows.closes { deltas.push(.PutClose(row.clone())) }
+        for row in read.rows.owed { deltas.push(.PutOwed(row.clone())) }
+        for row in read.rows.stops { deltas.push(.PutStop(row.clone())) }
+        for row in read.rows.externals { deltas.push(.PutExternal(row.clone())) }
+        let done = try store.commit(Transition { journal_seq: read.journal_seq + 1, now: NOW, deltas })
+        store.close()
+        done?
+        assert said_in(path)? == before
+        let c = Conn.open(path, .ReadOnly)?
+        defer c.close()
+        for table in RECORDS { assert c.count("SELECT COUNT(*) FROM $table WHERE later IS NOT x'00ff'", [])? == 0 }
+    }
+}
+
+test "a new store holds all of its seed, and a seed that breaks a rule makes no file" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let was = busy(path)?
+        let none = empty_seed()
+        none.rows.sessions = []
+        let absent = dir.join("none-v2.sqlite3")?
+        assert refuses_over(absent, none) is .Some(.Seed(_)) && !is_there(absent)
+        let payload = Payload { options: wire.Opaque { format: "a", bytes: [0, 255] }, saved: .Some(wire.Opaque { format: "b", bytes: [3] }) }
+        let lost = Claimed { operation: wire.OperationId { hi: 12, lo: 12 }, at: NOW }
+        let seed = Seed { rows: was.clone(), payloads: [(was.blocks[0].key, payload.clone())], claimed: [lost], journal_seq: 77, migrated_from: .Some("1.x") }
+        let new = dir.join("new-v2.sqlite3")?
+        Store.create(new, seed, NOW)?.close()
+        let (store, read) = (move Store.open(new, NOW)?).apart()
+        let held = try store.payload(was.blocks[0].key)
+        store.close()
+        assert !read.mended && read.rows == was && held? == .Some(payload) && read.claimed == [lost] && read.journal_seq == 77
+        assert refuses_over(new, empty_seed()) == .Some(.Exists(new.clone()))
+    }
+}
+
+priv fn refuses_over(path: str, seed: Seed) -> Option<Error> needs { Io } {
+    match try Store.create(path, seed, NOW) { .Ok(store) => { store.close(); .None }, .Err(why) => .Some(why) }
+}

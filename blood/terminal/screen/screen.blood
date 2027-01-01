@@ -1,0 +1,208 @@
+/// What a program has on its terminal: the engine, fed with what the program writes.
+namespace terminal
+
+/// How much history a terminal keeps, whichever is less.
+@derive(Copy)
+pub struct Kept { pub lines: u64 = 50_000, pub bytes: u64 = 10_485_760 }
+
+/// So much of a sequence that is not over yet is kept, for who goes on from here.
+pub const OPEN_BYTES: u64 = 64 * 1024 * 1024
+pub const IMAGE_BYTES: u64 = 64 * 1024 * 1024
+/// Code points are joined into one character.
+priv const CLUSTERS: u16 = 2027
+/// The engine is fed so much at once.
+priv const PIECE: u64 = 48 * 1024
+/// The most records of a program's status. The one that changed first goes.
+priv const STATUSES: u64 = 256
+
+pub struct Screen {
+    pub term: engine.Term,
+    pub size: Size,
+    priv mouse: engine.MouseEncoder,
+    /// What the terminal answers the program. Whoever runs it writes that.
+    pub answers: std.bytes.Bytes,
+    /// What the program said, in order.
+    pub said: Vec<Said>,
+    /// The program's own word for how it is (OSC 7501), by its id, as it came.
+    pub statuses: Vec<(str, std.bytes.Bytes)>,
+    /// How far it says it is (OSC 9;4), as it wrote that.
+    pub progress: str = "",
+    /// Where the shell began to read a command.
+    typed_from: Option<u64> = .None,
+    /// Where a program began that somebody wants to read alone.
+    began: Option<Began> = .None,
+}
+
+priv fn Size.report(s: Size) -> engine.SizeReport {
+    engine.SizeReport { rows: s.rows, cols: s.cols, cell_w: s.cell_w.to_u32(), cell_h: s.cell_h.to_u32() }
+}
+
+pub fn Screen.new(size: Size, kept: Kept) -> Screen {
+    let term = engine.new_term(size.cols.to_u64(), size.rows.to_u64())
+    // A character of several code points, such as a family emoji, takes the cells of one, also after a reset. One that an
+    // older server began keeps what it has.
+    term.default_modes.push(engine.ModeValue { mode: CLUSTERS, value: true })
+    let _ = engine.set_mode(mut term, CLUSTERS, true)
+    Screen.of(move term, size, kept)
+}
+
+/// Around an engine that is there already.
+pub fn Screen.of(move term: engine.Term, size: Size, kept: Kept) -> Screen {
+    term.max_lines = kept.lines
+    term.max_bytes = kept.bytes
+    engine.apply_scrollback(mut term)
+    term.continuation_max = OPEN_BYTES
+    engine.limit_images(mut term, IMAGE_BYTES)
+    let is_same = term.vt.cols() == size.cols.to_u64() && term.vt.rows() == size.rows.to_u64()
+    if !is_same || term.cell_w != size.cell_w.to_u32() || term.cell_h != size.cell_h.to_u32() { let _ = engine.resize(mut term, size.report()) }
+    Screen { term, size, mouse: new_mouse(size), answers: std.bytes.Bytes.new(), said: [], statuses: [] }
+}
+
+/// Whether anything on it may look different now.
+pub fn Screen.resize(mut s: Screen, size: Size) -> bool {
+    if size == s.size { return false }
+    s.resizes_with(size.report())
+    s.size = size
+    s.mouse = new_mouse(size)
+    s.deliver()
+    true
+}
+
+/// The program wrote this.
+pub fn Screen.write(mut s: Screen, data: [u8]) {
+    let at: u64 = 0
+    while at < data.len() {
+        let to = std.num.min(at + PIECE, data.len())
+        s.feed(data[at..to])
+        at = to
+    }
+    engine.close_rows(mut s.term)
+}
+
+priv fn Screen.feed(mut s: Screen, data: [u8]) {
+    // A question for a setting that is given up is answered as one for an unknown setting.
+    if (data[0] == 0x18 || data[0] == 0x1A) && std.bytes.starts_with(s.term.tail.view_of(), b"\x1bP$$q") { s.answers.push_str("\x1bP0$$r\x1b\\") }
+    if s.term.held.is_empty() { s.run(data); return }
+    let joined = std.mem.take(mut s.term.held)
+    joined.push_bytes(data)
+    s.run(joined.view_of())
+}
+
+priv fn Screen.run(mut s: Screen, data: [u8]) {
+    let at: u64 = 0
+    while at < data.len() {
+        let (next, step) = engine.advance(mut s.term, data, at)
+        // A picture in a file is for who can read the files of whoever looks, and that is not this host.
+        if step is .Transfer(_) { step = engine.complete_graphics(mut s.term, .Err(.Unsupported)) }
+        if step is .Decode { s.decode() } else { s.deliver() }
+        s.perform(data, move step)
+        at = next
+    }
+}
+
+priv fn Screen.deliver(mut s: Screen) {
+    let events: Vec<vt.Event> = []
+    s.term.vt.drain_events(mut events)
+    s.hear(move events)
+}
+
+priv fn Screen.hear(mut s: Screen, move events: Vec<vt.Event>) {
+    for e in move events {
+        match e {
+            .Reply(bytes) => s.answers.push_bytes(bytes.view_of()),
+            .Bell => s.said.push(.Bell),
+            .OscExt(.ProgramStatus { status, .. }) => s.status(status),
+            // `perform` has the rest, in more detail.
+            _ => {},
+        }
+    }
+}
+
+/// Makes pixels of the images that came as PNG.
+priv fn Screen.decode(mut s: Screen) {
+    let events: Vec<vt.Event> = []
+    s.term.vt.drain_events(mut events)
+    loop {
+        let .Some((id, png)) = engine.take_png(mut s.term) else { break }
+        if !engine.put_pixels(mut s.term, id, pixels_of(png.view_of())) { engine.reject_image(mut s.term, id, mut events, engine.BAD_DATA) }
+    }
+    s.hear(move events)
+}
+
+priv fn pixels_of(png: [u8]) -> Option<engine.Pixels> {
+    let caps = image.Caps { max_pixels: IMAGE_BYTES / 4, ..image.Caps.default() }
+    let all = image.decode(png, caps) ?? { return .None }
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_bytes(all.pixels.view_of())
+    .Some(engine.Pixels { w: all.w, h: all.h, bytes })
+}
+
+priv fn Screen.perform(mut s: Screen, data: [u8], move step: engine.Step) {
+    match move step {
+        .StatusQuery(end) => s.answers.push_str("\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth${end}"),
+        .Osc { from, to } => s.osc(data[from..to]),
+        .Size(kind) => s.answers.push_str(engine.size_report(match kind { 14 => 1, 16 => 2, 18 => 3, _ => 4 }, s.size.report())),
+        .Title => if s.term.title_report { s.answers.push_str("\x1b]l${s.term.vt.title()}\x1b\\") },
+        .Scheme => if s.is_light() is .Some(light) { s.answers.push_str(scheme(light)) },
+        .Reply(text) => s.answers.push_str(text),
+        .Reset => { s.begins_anew(); s.statuses = []; s.progress = "4;0;"; s.said.push(.Progress { state: 0, percent: .None }); s.said.push(.Reset) },
+        _ => {},
+    }
+}
+
+priv fn scheme(light: bool) -> str { if light { "\x1b[?997;2n" } else { "\x1b[?997;1n" } }
+
+/// None while nobody has told the colours.
+priv fn Screen.is_light(s: Screen) -> Option<bool> {
+    let .Some(c) = s.term.bg else { return .None }
+    // The weights of ITU-R BT.601, out of 1000.
+    .Some(299 * c.r.to_u32() + 587 * c.g.to_u32() + 114 * c.b.to_u32() > 127_500)
+}
+
+/// What it heard was for another process, and is answered and told already.
+pub fn Screen.forget_said(mut s: Screen) { s.said = []; s.answers = std.bytes.Bytes.new() }
+
+/// The colours of who looks at it, which a program may ask for.
+pub fn Screen.set_colors(mut s: Screen, fg: engine.Rgb, bg: engine.Rgb) {
+    let before = s.is_light()
+    s.term.fg = .Some(fg)
+    s.term.bg = .Some(bg)
+    s.term.vt.palette.base_fg = engine.to_rgb(fg)
+    s.term.vt.palette.base_bg = engine.to_rgb(bg)
+    let now = s.is_light()
+    if now == before || !s.term.vt.modes.color_scheme_reports { return }
+    if now is .Some(light) { s.answers.push_str(scheme(light)) }
+}
+
+pub fn Screen.title(s: Screen) -> str { s.term.vt.title().clone() }
+
+/// The folder that the program said it is in, as it came.
+pub fn Screen.folder(s: Screen) -> [u8] { s.term.pwd.view_of() }
+
+/// The bytes that mean nothing yet: a sequence or a character that is cut in two. They go with every picture.
+pub fn Screen.open_bytes(s: Screen) -> std.bytes.Bytes { engine.continuation(s.term) }
+
+/// All that it is, for an engine of the same format.
+pub fn Screen.whole(mut s: Screen) -> Option<std.bytes.Bytes> {
+    defer engine.close_rows(mut s.term)
+    engine.encode_snapshot(mut s.term)
+}
+
+/// The last rows of it as plain text, `lines` of them from the history, and rows that go on joined.
+pub fn Screen.text(mut s: Screen, lines: u64) -> str {
+    let past = s.past()
+    let pen = engine.new_pen(engine.EMIT_PLAIN)
+    let alternate = s.term.vt.is_alt_screen()
+    let cols = s.size.cols.to_u64()
+    let from = vt.AbsPoint.new(past - std.num.min(lines, past), 0)
+    let to = vt.AbsPoint.new(past + s.size.rows.to_u64() - 1, cols - 1)
+    engine.put_contents(mut pen, mut s.term, alternate, engine.Span { from, to, rectangle: false }, engine.Look { emit: engine.EMIT_PLAIN, unwrap: true, trim: true })
+    engine.close_rows(mut s.term)
+    std.text.from_utf8_lossy(pen.out.view_of())
+}
+
+/// How many rows are above the screen.
+pub fn Screen.past(s: Screen) -> u64 {
+    let all = engine.active_screen(s.term.vt)
+    all.pages.total_rows - std.num.min(all.pages.total_rows, all.rows)
+}

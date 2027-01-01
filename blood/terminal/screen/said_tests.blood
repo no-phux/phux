@@ -1,0 +1,68 @@
+/// The owner reads what somebody would send: two that write different bytes read differently.
+namespace terminal
+
+/// A key, pressed.
+priv fn pressed(key: u32, mods: u16, text: str = "", plain: u32 = 0) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_byte(EVENT_KEY)
+    b.push_u32_be(1)
+    b.push_u32_be(key)
+    b.push_u16_be(mods)
+    b.push_u16_be(0)
+    b.push_byte(0)
+    b.push_byte(if text == "" { 0 } else { 1 })
+    if text != "" { b.push_u32_be(text.len().to_u32()); b.push_str(text) }
+    b.push_byte(if plain == 0 { 0 } else { 1 })
+    if plain != 0 { b.push_u32_be(plain) }
+    b
+}
+
+priv fn pasted(bytes: [u8]) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    b.push_bytes([EVENT_PASTE, 1])
+    b.push_u32_be(bytes.len().to_u32())
+    b.push_bytes(bytes)
+    b
+}
+
+priv fn together(all: Vec<std.bytes.Bytes>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for one in all { b.push_u32_be(one.len().to_u32()); b.push_bytes(one.view_of()) }
+    b
+}
+
+priv const ENTER_KEY: u32 = 58
+priv const C_KEY: u32 = 22
+priv const CTRL_HELD: u16 = 2
+
+test "what a hand does is said in words" {
+    let click = std.bytes.Bytes.new()
+    click.push_byte(EVENT_POINTER)
+    click.push_u32_be(0)
+    click.push_u32_be(1)
+    click.push_u16_be(0)
+    click.push_u64_be((10.5f64).to_bits())
+    click.push_u64_be((20.0f64).to_bits())
+    let all = together([pressed(ENTER_KEY, 0, "a"), pressed(C_KEY, CTRL_HELD), click, pasted(std.bytes.of_str("rm x\n\x1b[2J"))])
+    let lines = (said("terminal.events/1", all.view_of()) ?? "").split("\n")
+    assert lines == ["Press Enter: a", "Press C with CTRL", "Press Left at 10.5, 20", "Paste 'rm x\\u{a}\\u{1b}[2J'"]
+    assert said("terminal.event/1", pressed(ENTER_KEY, 0, "a").view_of()) == Option.Some("Press Enter: a")
+    assert said("text/plain", std.bytes.of_str("ls")) == Option.Some("ls")
+}
+
+test "what nobody can read is not said" {
+    assert said("terminal.event/1", pasted([0xff]).view_of()) is .None
+    assert said("terminal.events/1", std.bytes.of_str("no events")) is .None
+    assert said("image/png", [0x89, 0x50, 0x4e, 0x47]) is .None
+}
+
+test "what a key writes is said too" {
+    let one = said("terminal.event/1", pressed(C_KEY, CTRL_HELD, "C", 0x63).view_of())
+    let other = said("terminal.event/1", pressed(C_KEY, CTRL_HELD, "C", 0x64).view_of())
+    assert one is .Some(_) && other is .Some(_) && one != other
+}
+
+test "a name can not change the line around it" {
+    assert quoted("a\u{202e}b\n") == "'a\\u{202e}b\\u{a}'" && plain_message("a\n\x07") == "a\n\\u{7}"
+    assert as_command(["a b", "it's", ""]) == "'a b' it'\\''s ''"
+}

@@ -1,0 +1,188 @@
+/// A copy of a store on which everything is tried first that is then done with the store itself, and the copies that are
+/// kept for who goes back to the program of before. The store is only read here.
+namespace store
+
+/// How the names begin of copies that something is tried on.
+priv const TRYING: str = ".trying-"
+/// How the name ends of a copy that nobody may go back to yet. With any other ending it is offered as a backup.
+priv const WAITS: str = ".waits"
+/// How the names begin of copies of what another program wrote last.
+priv const BEFORE: str = "before-phuxd-"
+/// So many of these stay, besides the first one.
+priv const KEPT_BEFORE: u64 = 3
+/// The value that says which registration was the last one of this program.
+priv const OURS: str = "phux.phuxd"
+
+/// A copy that may be opened and changed as the store would be.
+pub struct Trial {
+    pub path: str,
+    /// The copy of what another program wrote last, if one did. It has the name of a trial until `keeps`.
+    pub kept: Option<str> = .None,
+    /// Whether that one stays, whatever comes of the trial.
+    priv stays: bool = false,
+}
+
+/// Copies the store at `path`, which its server may have open and go on writing to.
+pub fn try_in_use(path: str) -> Trial needs { Io } fails { Error } {
+    check_place(path)?
+    // As much as `try_alone` needs, which comes when the terminals are in other hands already, and a little more.
+    has_room(path, size_of_store(path), space_left(path), HEADROOM)?
+    let made = copy_while(path, "trying", { ns => std.sys.Clock.sleep(std.time.nanos(ns)); true })?
+    let to = trying(path)?
+    rename(made, to)?
+    Trial { path: to }
+}
+
+/// Copies the store at `path`, byte for byte, with what it has not folded in yet. Only for who has its lock. If anyone but
+/// `creator` in this program registered last, there is another copy, for `keeps`.
+pub fn try_alone(path: str, creator: wire.CreatorName) -> Trial needs { Io } fails { Error } {
+    check_place(path)?
+    if find(path)? != .Ours { fail .Missing(path.clone()) }
+    let dir = copies_dir(path)
+    make_private_dir(dir)?
+    clear_partials(dir)
+    clears_trials(path)
+    has_room(path, size_of_store(path), space_left(path), 0)?
+    let trial = Trial { path: trying(path)? }
+    let done = try {
+        copy_parts(path, trial.path)?
+        if !is_ours_last(trial.path, creator) && had_a_server(trial.path) { trial.kept = .Some(keep(trial.path, dir)?) }
+    }
+    if done is .Err(why) { trial.failed(); fail why }
+    trial
+}
+
+/// Takes away what a program left that was killed while it tried something. Only for who has the lock of the store.
+pub fn clears_trials(path: str) needs { std.os.Libc } {
+    let dir = copies_dir(path)
+    for name in names_in(dir) ?? [] { if name.starts_with(TRYING) { remove("$dir/$name") ?? {} } }
+}
+
+/// Whether a copy to try something on, one to keep and what is written meanwhile fit on the disk.
+priv fn has_room(path: str, size: u64, left: Option<u64>, more: u64) fails { Error } {
+    let needs = size * 3 + HEADROOM + more
+    if left is .Some(free) { if free < needs { fail .NoRoom { at: path.clone(), needs, free } } }
+}
+
+/// Many times what a start writes.
+priv const STARTS: u64 = 8 * NEEDS
+
+/// Whether another program could open the store at `path`. It tries only once its server is gone, and with that every
+/// other way.
+pub fn could_open(path: str) needs { Disk } fails { Error } { opens_with(path, space_left(path))? }
+priv fn opens_with(path: str, left: Option<u64>) fails { Error } { if left is .Some(free) { if free < STARTS { fail .Full(path.clone()) } } }
+
+/// It is not needed any more.
+pub fn Trial.done(t: Trial) needs { std.os.Libc } {
+    let (dir, own) = split(t.path)
+    for name in names_in(dir) ?? [] { if name.starts_with(own) { remove("$dir/$name") ?? {} } }
+}
+
+/// Nothing came of it, so nothing is kept but what `keeps` gave its name: the store may have been written to since.
+pub fn Trial.failed(t: Trial) needs { std.os.Libc } {
+    if t.stays { return t.taken() }
+    t.done()
+    if t.kept is .Some(at) { for part in PARTS { remove("$at$part") ?? {} } }
+}
+
+/// The store is whole, so the copy of it is one to go back to. Before the store itself is opened.
+pub fn Trial.keeps(mut t: Trial) needs { std.os.Libc } fails { Error } {
+    let .Some(at) = t.kept else { return }
+    let (dir, name) = split(at)
+    let to = "$dir/${name[TRYING.len()..name.len() - WAITS.len()]}"
+    // The store goes last: without it nobody takes the rest for a copy.
+    for part in PARTS { if part != "" && is_there("$at$part") { rename("$at$part", "$to$part")? } }
+    rename(at, to)?
+    t.kept = .Some(to)
+    t.stays = true
+    sync_dir(dir)?
+}
+
+/// Of the copies of before, the first and the last ones stay.
+pub fn Trial.taken(t: Trial) needs { std.os.Libc } {
+    t.done()
+    let .Some(_) = t.kept else { return }
+    let (dir, _) = split(t.path)
+    let all: Vec<(i64, str)> = []
+    for name in names_in(dir) ?? [] {
+        if !name.starts_with(BEFORE) || !name.ends_with(".sqlite3") { continue }
+        if (look("$dir/$name") ?? .None) is .Some(file) { all.push((file.modified.ns, name.clone())) }
+    }
+    all.sort()
+    for i in 1..std.num.max(1, all.len().saturating_sub(KEPT_BEFORE)) { for part in PARTS { remove("$dir/${all[i].1}$part") ?? {} } }
+}
+
+/// Notes that this program registered as `creator` just now.
+pub fn Store.is_ours_now(mut s: Store, creator: wire.CreatorName, now: wire.Stamp) needs { Sqlite } fails { Error } {
+    s.begin(now)?
+    let done = try {
+        let generation = if s.db.creator(creator.text())? is .Some(known) { known.generation.n } else { 0 }
+        // Who keeps values counts their changes, and this is none of them.
+        s.db.data_write(.Host, OURS, std.bytes.of_str("$generation"), 0)?
+    }
+    s.end(done.is_ok())?
+    done?
+}
+
+/// Every server registers when it starts, so a registration after the one that is noted is another program's.
+priv fn is_ours_last(path: str, creator: wire.CreatorName) -> bool needs { Sqlite } {
+    let c = Conn.open(path, .ReadOnly) ?? { return false }
+    let same = try {
+        let (noted, last) = (c.rows("SELECT value FROM data WHERE at_kind = 'host' AND key = ?1", [words(OURS)])?, c.rows("SELECT generation FROM creators WHERE name = ?1", [words(creator.text())])?)
+        noted.len() == 1 && last.len() == 1 && std.text.from_utf8_lossy(as_bytes(noted[0][0])) == "${number(last[0][0]) ?? -1}"
+    }
+    c.close()
+    if same is .Ok(yes) { yes } else { false }
+}
+
+/// Each registers first. What none had yet was just begun, and a copy of it would only stand before those of what was lost.
+priv fn had_a_server(path: str) -> bool needs { Sqlite } {
+    let c = Conn.open(path, .ReadOnly) ?? { return true }
+    let found = try c.rows("SELECT 1 FROM creators LIMIT 1", [])
+    c.close()
+    if found is .Ok(rows) { !rows.is_empty() } else { true }
+}
+
+priv fn trying(path: str) -> str needs { std.sys.Random } fails { Error } { "${copies_dir(path)}/$TRYING${random_name()?}" }
+
+priv fn copy_parts(from: str, to: str) needs { std.os.Libc } fails { Error } {
+    // What is next to a store as `-shm` is only an index, and made again.
+    for part in PARTS { if part != "-shm" { let _ = copy_new("$from$part", "$to$part")? } }
+}
+
+/// One whole file if it can be read whole, or else the bytes as they are.
+priv fn keep(copy: str, dir: str) -> str needs { Io } fails { Error } {
+    let c = Conn.open(copy, .ReadOnly)?
+    let whole = try copy_of(c, dir, "$TRYING${BEFORE[..BEFORE.len() - 1]}", { _ => true })
+    c.close()
+    if whole is .Ok(at) { rename(at, "$at$WAITS")?; return "$at$WAITS" }
+    let now = std.time.utc(std.time.Timestamp { ns: std.time.wall_ns() })
+    let to = "$dir/$TRYING$BEFORE${std.time.format_civil(now, "%Y%m%dT%H%M%SZ")}-${random_name()?}.sqlite3$WAITS"
+    copy_parts(copy, to)?
+    sync_dir(dir)?
+    to
+}
+
+/// Whether there is a store that another program had last. Looking leaves no trace.
+pub fn is_from_another(path: str, creator: wire.CreatorName) -> bool needs { Sqlite, std.os.Libc } {
+    if (find(path) ?? .Other) != .Ours { return false }
+    let made: Vec<str> = ["$path-wal", "$path-shm"]
+    made.retain { file => !is_there(file) }
+    let is_ours = is_ours_last(path, creator)
+    for file in made { remove(file) ?? {} }
+    !is_ours
+}
+
+/// The open file with the lock, for who goes on with it as with one that was left open.
+pub fn Lock.leave(move l: Lock) -> i32 needs { std.os.Libc } {
+    let Lock { fd } = move l
+    std.os.into_raw(move fd)
+}
+
+/// The copy becomes a store of its own. The one that it is of stays as it is, so nothing else is kept.
+pub fn Trial.settles(t: Trial, path: str) needs { std.os.Libc } fails { Error } {
+    for part in PARTS { if part != "" && part != "-shm" && is_there("${t.path}$part") { rename("${t.path}$part", "$path$part")? } }
+    rename(t.path, path)?
+    sync_dir(split(path).0)?
+    t.failed()
+}
