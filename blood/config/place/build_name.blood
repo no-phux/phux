@@ -1,0 +1,34 @@
+/// Which build this program is. Packaging writes it into the finished program, so that another commit with the same code
+/// is the same program under another name: tools/src/release/build-name.ts. A build that nobody named is a stable one.
+namespace place
+
+priv const NAME_MARK: [u8; 32] = b"phux says which build it is here"
+/// For the channel, the commit and the 512 before it, a line each.
+priv const ROOM: u64 = 24 * 1024
+
+/// The mark, then the lines, then zeros.
+priv const NAMED: [u8; 24608] = unnamed()
+
+priv fn unnamed() -> [u8; 24608] {
+    let place: [u8; 24608] = [0; 24608]
+    for i in 0..32 { place[i] = NAME_MARK[i] }
+    place
+}
+
+@derive(Eq, Show)
+pub struct BuildName { pub channel: str = "", pub sha: str = "", pub ancestors: Vec<str> = [] }
+
+/// What was written into this program.
+pub fn own_name() -> BuildName {
+    let out: Vec<u8> = []
+    // It changes after the build, so the compiler must not know what is there.
+    let at = std.u64.black_box(32)
+    while at < 32 + ROOM && NAMED[at] != 0 { out.push(NAMED[at]); at = std.u64.black_box(at + 1) }
+    name_in(std.text.from_utf8(out) ?? "")
+}
+
+pub fn name_in(text: str) -> BuildName {
+    let lines = std.text.lines(text)
+    if lines.len() < 2 { return BuildName {} }
+    BuildName { channel: lines[0].clone(), sha: lines[1].clone(), ancestors: lines.slice(2, lines.len()) }
+}
