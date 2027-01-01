@@ -160,7 +160,8 @@ priv fn LogBook.stands_for(mut b: LogBook, one: LogLine) -> LogLine {
 }
 
 /// A new writer has to be told all that the one before did not confirm, or had only counted, in the order of the numbers.
-pub fn LogBook.begins_again(mut b: LogBook) {
+/// One that `ended` because it was told to says nothing of how the next one will do.
+pub fn LogBook.begins_again(mut b: LogBook, ended: bool = false) {
     let all: std.VecDeque<LogLine> = std.VecDeque.new()
     while b.forgotten.len() > 1 { b.joins_two() }
     let bare = std.mem.take(mut b.bare)
@@ -173,8 +174,8 @@ pub fn LogBook.begins_again(mut b: LogBook) {
     while b.told.pop_front() is .Some(one) { all.push_back(one) }
     while b.waits.pop_front() is .Some(one) { all.push_back(one) }
     b.waits = all
-    b.is_behind = !b.waits.is_empty()
-    b.is_tried = true
+    b.is_behind = !ended || !b.waits.is_empty()
+    b.is_tried = b.is_behind
 }
 
 /// Whether the writer has confirmed everything.
@@ -185,12 +186,16 @@ pub fn LogBook.is_told(b: LogBook) -> bool { b.waits.is_empty() && b.gap is .Non
 /// Whether nobody knows yet if any of it gets there.
 pub fn LogBook.is_unsure(b: LogBook) -> bool { b.has_writer && !b.is_tried && !b.is_written() }
 
+priv fn missing(lines: std.VecDeque<LogLine>) -> u64 {
+    let all: u64 = 0
+    for n in 0..lines.len() { if lines.get(n).cloned() is .Some(one) { if !one.is_gap { all += one.count } } }
+    all
+}
+
 /// How many are not in the log: those that never get there, and those that the last writer could not take.
 pub fn LogBook.failures(b: LogBook) -> u64 {
     if !b.is_behind { return b.lost }
-    let all = b.lost
-    for n in 0..b.waits.len() { if b.waits.get(n).cloned() is .Some(one) { if !one.is_gap { all += one.count } } }
-    all
+    b.lost + missing(b.waits) + missing(b.told)
 }
 
 // ---- For the next server ----
