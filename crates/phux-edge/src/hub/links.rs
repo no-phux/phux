@@ -20,6 +20,9 @@ use phux_protocol::v2::host::Computer;
 
 /// How long the other ends may take to hear that the links end.
 const PARTS_WITHIN: Duration = Duration::from_millis(250);
+/// How long the word to those that use the mail here may take to go out. Their
+/// connections are not among those that are waited for.
+const SAID_WITHIN: Duration = Duration::from_millis(50);
 
 /// See the [module](self).
 #[derive(Debug)]
@@ -55,6 +58,7 @@ impl Links {
     ///
     /// The config can't be read.
     pub fn follow(&self) -> Result<(), String> {
+        self.ways.inbound().set_leaving(false);
         let inbound = self.ways.follow();
         let computers = self.computers.follow(&self.ways);
         // One list that is wrong leaves the other alone.
@@ -87,9 +91,14 @@ impl Links {
         let inbound = self.ways.inbound();
         let links = inbound.connections();
         inbound.accept_only(&[]);
+        let has_mail_links = inbound.has_mail_links();
+        inbound.set_leaving(true);
         let supervisors = self.uplinks.borrow_mut().part();
         let heard = async {
             supervisors.wait().await;
+            if has_mail_links {
+                tokio::time::sleep(SAID_WITHIN).await;
+            }
             for link in &links {
                 heard(link).await;
             }
