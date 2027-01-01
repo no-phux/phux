@@ -1,0 +1,207 @@
+/// One turn of the app on a phone, as `desk.main` has it on a computer. The phone's own app says when.
+namespace phone
+
+/// The things of the app that live as long as its view.
+pub struct Held {
+    app: desk.app.App,
+    surface: ui.ios.Surface<desk.app.Event>,
+    /// The same view, for what only a window measures and uploads.
+    view: ui.Window,
+    edge: Edge = Edge {},
+    pace: desk.app.Pace,
+    /// Where the icons' font is.
+    icons: str,
+    /// Hosts that unlock a single computer keep its workspace separate.
+    storage: str = "",
+    /// The font with the marks of programs is beside it, and could be read.
+    marks: bool = false,
+    /// The fonts it was dressed in.
+    worn: Option<Vec<str>> = .None,
+    room: ui.WindowInfo = ui.WindowInfo {},
+    /// What came from outside, until the next turn.
+    came: Vec<desk.app.Event> = [],
+    /// What was open is open again.
+    begun: bool = false,
+    /// It begins with the list, whatever was open.
+    on_list: bool = false,
+    saved: str = "",
+    save_at: Option<u64> = .None,
+    due: Option<u64> = .Some(0),
+    /// Words that wait for the computer of their agent, and where agents were last started.
+    waiting: Vec<Waiting> = [],
+    last: Vec<LastFolder> = [],
+    last_changed: bool = false,
+}
+
+priv fn draw_all(a: desk.app.App, mut v: ui.View<desk.app.Event>) { for w in a.windows { desk.app.draw(w, a.panes, mut v) } }
+
+priv fn update(mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>) -> ui.Cmds<desk.app.Event> {
+    let out = move c
+    a.update(move e, mut out)
+    out
+}
+
+priv fn Held.give(mut h: Held, move e: desk.app.Event) {
+    ui.dispatch_with(mut h.surface.window, mut h.app, move e,
+        |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v),
+        |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
+}
+
+pub fn Held.route(mut h: Held, ev: ui.engine.HostEvent) {
+    ui.ios.route_with(mut h.surface.window, mut h.app, ev,
+        |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v),
+        |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
+}
+
+/// What is no event of the host: a size, and what an input method wrote.
+pub fn Held.put(mut h: Held, what: ui.Input) {
+    h.surface.window.input_with(mut h.app, what,
+        |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v),
+        |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
+}
+
+/// Text that is done. Dictation and some keyboards give Return as a newline at its end, and a program that reads keys
+/// takes that for a new line and not for Enter. Text of several lines is somebody's clipboard, and stays what it is.
+pub fn Held.wrote(mut h: Held, text: str) {
+    let before = before_return(text)
+    let enters = before is .Some(_)
+    let said = before ?? text.clone()
+    if !enters || !said.is_empty() { h.put(.Commit { text: said }) }
+    if enters { h.route(ui.engine.HostEvent { kind: ui.engine.EV_KEY, mods: 0, a: ui.engine.HOST_KEY_ENTER, b: 0, t_ns: h.surface.window.now_ns }) }
+}
+
+/// The text before the one Return at its end. None when it has another newline or none.
+priv fn before_return(text: str) -> Option<str> {
+    let end = if text.ends_with("\r\n") { 2 } else if text.ends_with("\n") || text.ends_with("\r") { 1 } else { return .None }
+    let said = text[..text.len() - end]
+    if said.contains("\n") || said.contains("\r") { .None } else { .Some(said.clone()) }
+}
+
+/// The windows that were open, or else the session used last on the first computer. Once it is known which there are.
+priv fn Held.begin(mut h: Held) needs { Io } {
+    let hosts = h.app.reached_hosts()
+    if h.begun || hosts.is_empty() { return }
+    h.begun = true
+    h.saved = std.sys.Fs.read_text(h.kept_at()) ?? ""
+    if !h.app.restore(h.saved) { h.app.open_window(hosts[0], .Last) }
+    if h.on_list { for w in mut h.app.windows { w.to_list() } }
+}
+
+pub fn Held.folder(h: Held) -> str needs { std.sys.Env, std.sys.Fs } {
+    if h.storage.is_empty() { bphux.net.state_dir() } else { h.storage.clone() }
+}
+
+priv fn Held.kept_at(h: Held) -> str needs { std.sys.Env, std.sys.Fs } { "${h.folder()}/phone.json" }
+
+/// Batch the JSON snapshot across a burst of input. The deadline never moves
+/// while scrolling, and the last turn of a burst has its own wake.
+pub fn Held.snapshot_due(mut h: Held, now: u64) -> bool {
+    let at = h.save_at ?? { h.save_at = .Some(now + 500_000_000); return false }
+    if now < at { return false }
+    h.save_at = .None
+    true
+}
+
+pub fn Held.keep(mut h: Held) needs { Io } {
+    if !h.begun { return }
+    let text = h.app.kept()
+    if text.is_empty() || text == h.saved { return }
+    let fault = desk.edge.save(h.kept_at(), text)
+    if !fault.is_empty() { h.app.say(fault) }
+    h.saved = text
+}
+
+priv fn Held.measure(mut h: Held) -> bool needs { Io, ui.WindowHost } {
+    let changed = false
+    if h.worn != .Some(h.app.fonts.clone()) {
+        h.worn = .Some(h.app.fonts.clone())
+        let at: Option<u64> = try h.icons.rfind("/")
+        let folder = if at is .Some(n) { h.icons[..n + 1].clone() } else { "" }
+        h.marks = desk.clothe(mut h.view, mut h.app, [h.icons.clone()], ["${folder}${desk.MARKS}"])
+        changed = true
+    }
+    h.app.panes.resize(h.app.look.size, h.app.manner.line)
+    desk.measure_screen(mut h.view, mut h.app, h.room.scale)
+    desk.learn_letters(h.view, mut h.app) || changed
+}
+
+/// Gives the app what it was told since the last turn. True when there was something.
+priv fn Held.deliver(mut h: Held, move more: Vec<desk.app.Event>) -> bool {
+    let all = std.mem.take(mut h.came)
+    all.append_move(move more)
+    if std.mem.take(mut h.app.opened) is .Some(win) { all.push(.Focus { win }) }
+    let any = !all.is_empty()
+    for e in mut all { h.give(std.mem.replace(mut e, .Woke)) }
+    any
+}
+
+/// Tells every window what the view has and how large it is, also one that has opened since that was last known. True when one had to be told.
+pub fn Held.fit(mut h: Held) -> bool {
+    let info = h.room
+    for w in mut h.app.windows { w.facts.marks_loaded = h.marks }
+    let late = [w.id for w in h.app.windows if w.facts.window != info]
+    for win in late { h.give(.In { win, msg: .Window { info } }) }
+    !late.is_empty()
+}
+
+/// Turns one picture of a page into pixels, and shows it.
+priv fn Held.paint(mut h: Held) -> bool needs { ui.WindowHost } {
+    let wins = [w.id for w in h.app.windows]
+    for id in wins { h.app.unhang(id, mut h.view) }
+    let sketch = h.app.to_paint() ?? { return false }
+    let pixels: Vec<u8> = []
+    let size: Option<(u64, u64)> = match try image.decode_into(sketch.bytes, image.Caps.default(), mut pixels) { .Ok(x) => .Some((x.w.to_u64(), x.h.to_u64())), .Err(_) => .None }
+    let done = desk.app.Painted { of: sketch.of.clone(), version: sketch.version, size, pixels }
+    let changed = false
+    for id in wins { if h.app.hang(id, done, mut h.view) { changed = true } }
+    changed
+}
+
+/// Hears the servers, brings the app up to date and shows it.
+pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
+    let now = std.sys.Clock.now()
+    h.app.now = now
+    for w in mut h.app.windows {
+        if !w.settling_slide() { continue }
+        w.advance_slide(now)
+        h.surface.window.invalidate()
+        if !w.sliding() { h.app.behind = true }
+    }
+    let news = h.edge.turn(mut h.app)
+    let changed = false
+    for l in mut h.app.lines { if l.turn() { changed = true } }
+    h.edge.dial(mut h.app)
+    h.edge.meets_old(h.app)
+    news.append_move(h.edge.landed(mut h.app))
+    if h.measure() { changed = true }
+    if h.deliver(move news) { changed = true }
+    h.begin()
+    if h.start_words(now) { h.keep_last(); changed = true }
+    if h.fit() { changed = true }
+    h.app.hear_programs()
+    h.app.hear_bells()
+    if h.app.tick() { changed = true }
+    if h.app.catch_up(changed || (if h.due is .Some(t) { now >= t } else { false })) { changed = true }
+    for id in [w.id for w in h.app.windows] { if h.app.sync_images(id, mut h.view) { changed = true } }
+    for w in mut h.app.windows { w.seen = !w.stowed }
+    if h.paint() { changed = true }
+    let soon = h.app.tell_seen()
+    for l in mut h.app.lines { l.send() }
+    let fresh = h.app.news(changed)
+    if h.pace.draws(fresh, now) { let _ = h.app.take_text_windows(); h.surface.window.invalidate() }
+    let until = h.pace.reads_at(now)
+    for l in mut h.app.lines { l.rest(until) }
+    h.edge.stands_on(h.app.look.kind)
+    h.surface.frame_with(h.app, handle, |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v))
+    if h.begun && h.snapshot_due(now) { h.keep() }
+    h.due = if soon || !h.came.is_empty() { .Some(now) } else { desk.app_wake(h.app, now) }
+}
+
+/// When the next turn is due although nothing happens.
+pub fn Held.wake(h: Held) -> Option<u64> {
+    let all: Vec<Option<u64>> = [h.due, h.save_at, h.edge.wake(), h.pace.wake(), h.words_wake()]
+    for l in h.app.lines { all.push(l.wake()) }
+    let at: Option<u64> = .None
+    for x in all { if x is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }
+    at
+}

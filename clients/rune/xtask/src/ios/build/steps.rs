@@ -19,9 +19,7 @@ use crate::paths;
 
 mod notices;
 
-/// The directory clippy already uses, so rust-cache can keep
-/// libghostty-vt-sys: a caller's `CARGO_TARGET_DIR`, or the Rune workspace
-/// target. CI must not set it: rust-cache hashes the job environment.
+/// Use the caller's `CARGO_TARGET_DIR` or the client workspace target.
 fn cargo_target_dir(env: &Env, rune: &Path) -> PathBuf {
     let configured = env.get("CARGO_TARGET_DIR").filter(|dir| !dir.is_empty());
     configured.map_or_else(|| rune.join("target"), PathBuf::from)
@@ -57,10 +55,6 @@ pub(crate) struct Build<'a, H> {
     pub sim: bool,
     pub release: bool,
     pub layout: Layout,
-    /// Optional bridge features, comma-separated for Cargo and its notice
-    /// metadata. Empty by default: an ordinary app build does not enable
-    /// the native `OpenCode` graph.
-    pub features: String,
 }
 
 impl<'a, H: Host> Build<'a, H> {
@@ -78,7 +72,6 @@ impl<'a, H: Host> Build<'a, H> {
             sim,
             release,
             layout,
-            features: String::new(),
         })
     }
 
@@ -143,10 +136,25 @@ impl<'a, H: Host> Build<'a, H> {
         fs::create_dir(&app).context(app.display().to_string())?;
         let triple = pick(self.sim, "aarch64-apple-ios-sim", "aarch64-apple-ios");
         let (library, flags, profile) = self.rust(triple)?;
+        let phone = self.out.join("phone");
+        let target = pick(self.sim, "ios-sim-arm64", "ios-arm64");
+        self.step(
+            "blood-phone",
+            2400,
+            cmd(
+                "bun tools/src/blood/phone.ts {} {} phone",
+                &[&target, &phone],
+            ),
+        )?;
         let tailnet = self
             .host
             .tailnet(self.out, &self.env, self.sim, self.release)?;
-        let ld_flags = [xlinker(&flags), tailnet.swift_flags.clone()].concat();
+        let ld_flags = [
+            xlinker(&flags),
+            tailnet.swift_flags.clone(),
+            cmd("-I {} {}", &[&phone, &phone.join("libBloodPhone.a")]),
+        ]
+        .concat();
         self.swift(&app, &sources, &library, ld_flags, identity)?;
         let fonts = self.copy_resources(&app, triple)?;
         self.embed_tailnet(&app, &tailnet)?;
@@ -171,7 +179,7 @@ impl<'a, H: Host> Build<'a, H> {
             &json!({
                 "schema": 1, "app": app, "target": triple, "minimum_ios": MIN_IOS,
                 "profile": profile, "revision": revision, "native_static_flags": flags,
-                "signed": self.sim, "identity": identity, "features": &self.features,
+                "signed": self.sim, "identity": identity, "features": "",
             }),
         )?;
         Ok(app)
@@ -189,19 +197,10 @@ impl<'a, H: Host> Build<'a, H> {
             fs::remove_file(&produced)?;
         }
         let line = "cargo rustc --manifest-path {} -p phux-rune-ios --lib --locked \
-            --target {} {}";
+            --target {} {} -- --print native-static-libs";
         let manifest = self.layout.rune.join("Cargo.toml");
         let release = pick(self.release, "--release", "");
-        let mut command = cmd(line, &[&manifest, &triple, &release]);
-        if !self.features.is_empty() {
-            command.push("--features".into());
-            command.push(self.features.clone());
-        }
-        command.extend(
-            ["--", "--print", "native-static-libs"]
-                .into_iter()
-                .map(str::to_owned),
-        );
+        let command = cmd(line, &[&manifest, &triple, &release]);
         let output = self.step("rust", 2400, command)?;
         let flags = native_static_flags(&output)?;
         if !produced.is_file() {

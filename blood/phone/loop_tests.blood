@@ -1,0 +1,70 @@
+/// What a turn does before anything is drawn.
+namespace phone
+
+priv fn held() -> Held {
+    let theme: ui.tokens.Theme = .Dark
+    Held { app: desk.app.App.new(true), surface: ui.ios.Surface.new<desk.app.Event>(4096, theme), view: ui.Window.headless(theme), pace: desk.app.Pace.new(), icons: "" }
+}
+
+test "a burst of 120 turns takes two snapshots and leaves no timer running" {
+    let h = held()
+    h.due = .None
+    let count: u64 = 0
+    for i in 0..120u64 {
+        if h.snapshot_due(i * 8_333_333) { count += 1 }
+    }
+    assert count == 1
+    let .Some(last) = h.wake() else { assert false; return }
+    assert h.snapshot_due(last)
+    assert h.wake() is .None
+}
+
+test "a window that opens after the size was told has it too, and is told once" {
+    let h = held()
+    h.room = ui.WindowInfo { w: 393.0, h: 852.0, scale: 3.0, focused: true }
+    assert !h.fit()
+    h.app.open_window("mac", .Last)
+    assert h.fit() && h.app.windows[0].facts.window == h.room
+    assert !h.fit()
+    h.room = ui.WindowInfo { w: 852.0, h: 393.0, scale: 3.0, focused: true }
+    assert h.fit() && h.app.windows[0].facts.window.w == 852.0
+}
+
+test "the size of the text is kept when the keyboard comes, and stays within what fits" {
+    let handle = std.hot.box_new<Held>(held())
+    for (asked, given) in [(1.35f32, 1.35f32), (3.1, 2.0), (0.5, 0.8)] {
+        look_of(handle, true, false, asked)
+        hand(handle, 59.0, 0.0, 336.0, 0.0, true)
+        let .Some(h) = std.hot.try_box_take<Held>(handle) else { assert false; return }
+        let x = h.app.hand
+        std.hot.box_put<Held>(handle, move h)
+        assert x is .Some(_)
+        if x is .Some(y) { assert y.text == given && y.keys && y.far }
+    }
+    std.hot.box_drop<Held>(handle)
+}
+
+priv fn told(h: Held) -> Vec<str> { [o.text.clone() for o in h.edge.orders if o.what == "ground"] }
+
+test "the phone is told what the app is drawn on, once for each change, and not what the system wears" {
+    let h = held()
+    h.edge.stands_on(h.app.look.kind)
+    h.edge.stands_on(h.app.look.kind)
+    assert told(h) == ["dark"]
+    // The person chose dark, so a phone that turns light changes nothing.
+    h.app.restyle(.Some(.Dark), h.app.look.size)
+    h.app.system_is(.Light)
+    h.edge.stands_on(h.app.look.kind)
+    assert told(h) == ["dark"]
+    // Left to the system, it goes along.
+    h.app.restyle(.None, h.app.look.size)
+    h.edge.stands_on(h.app.look.kind)
+    assert told(h) == ["dark", "light"]
+}
+
+test "a newline at the end of what a keyboard wrote is Enter, and text of several lines stays text" {
+    for (text, said) in [("ls\n", "ls"), ("\n", ""), ("\r", ""), ("a\r\n", "a"), ("日本\n", "日本")] {
+        assert before_return(text) == .Some(said.clone())
+    }
+    for text in ["", "ls", "a\nb", "a\nb\n", "a\n\n"] { assert before_return(text) is .None }
+}

@@ -1,0 +1,90 @@
+namespace phone
+
+test "phone settings release an early edit and read it back in a new workspace" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let dir = std.test.TempDir.with_prefix("phone-settings")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/Application Support/phux/config.toml"
+        for first in [true, false] {
+            let a = desk.app.App.new(true)
+            let e = Edge {}
+            a.effects.clear()
+            let w = a.open_with([], 0, true, 220.0)
+            let reply = e.turn(mut a)
+            assert reply.len() == 1
+            assert reply[0] is .Heard { news: .Ran { what, status: .Some(0), out, .. }, .. } && what == "path" && out == bphux.net.config_path()
+            // Substitute a sandbox before any watch or save can reach the person's files.
+            if reply[0] is .Heard { to, .. } {
+                a.heard(w, to, .Ran { what: "path", status: .Some(0), out: path.clone(), err: "" })
+            }
+            if first {
+                let changes = desk.base.Out {}
+                let facts = a.windows[w].facts.clone()
+                desk.settings.command(mut a.windows[w].areas.settings, facts, desk.base.named("bigger-text"), .None, mut changes)
+                a.carry_out(w, mut changes)
+            }
+            for _ in 0..2 {
+                for event in e.turn(mut a) {
+                    if event is .Heard { to, news } && to.area == "settings" { a.heard(w, to, news.clone()) }
+                }
+            }
+            let text = std.sys.Fs.read_text(path)?
+            assert text.contains("font-size = 14")
+            assert a.windows[w].areas.settings.config.text == text
+            assert a.windows[w].areas.settings.own.how is .Missing
+            assert a.windows[w].areas.settings.fault.is_empty()
+        }
+    } }
+}
+
+test "a page of the web leads out of the app, and what only the other computer has does not" {
+    let to = desk.app.Reach { line: 1, computer: "mini", url: "https://a.test/x" }
+    assert leads_out(to)
+    for url in ["http://localhost:3000/", "http://127.0.0.1/", "https://id.test/?redirect_uri=http%3A%2F%2Flocalhost%3A9%2F", "mailto:a@b.test", "file:///etc/passwd", "tel:1", "https://me:pw@a.test/"] {
+        assert !leads_out(desk.app.Reach { url: url.clone(), ..to.clone() })
+    }
+    assert !leads_out(desk.app.Reach { port: .Some(3000), ..to.clone() })
+}
+
+test "what the person picks goes to the pane that asked, and a picker that they leave says nothing" {
+    let e = Edge {}
+    let a = desk.app.App.new(true)
+    a.effects.clear()
+    provide { std.os.Libc } { provide { std.sys.Host } { a.effects.push(.Choose); assert e.turn(mut a).is_empty() } }
+    let n = e.orders[0].n
+    assert e.orders[0].what == "attach"
+    let came = e.answered(n, .Some("{\"files\":[\"/tmp/a.jpg\",\"/tmp/b c.pdf\"]}"))
+    assert came is .Some(.Heard { to, news: .Copied { items: .Files { paths }, .. } }) && to.area == desk.app.FETCHED && to.what == desk.app.CHOSEN && paths == ["/tmp/a.jpg", "/tmp/b c.pdf"]
+    // These are copies, so they go once they are sent.
+    assert e.pictures == ["/tmp/a.jpg", "/tmp/b c.pdf"]
+    for (said, why) in [(Option<str>.None, ""), (.Some("{\"files\":[],\"fault\":\"Too large.\"}"), "Too large.")] {
+        a.effects.push(.Choose)
+        provide { std.os.Libc } { provide { std.sys.Host } { assert e.turn(mut a).is_empty() } }
+        let last = e.orders[e.orders.len() - 1].n
+        assert e.answered(last, said.clone()) is .Some(.Heard { news: .Loaded { fault, .. }, .. }) && fault == why
+    }
+}
+
+test "a picker that is still reading says so, and its answer comes after that" {
+    let e = Edge {}
+    let a = desk.app.App.new(true)
+    a.effects.clear()
+    a.effects.push(.Choose)
+    provide { std.os.Libc } { provide { std.sys.Host } { assert e.turn(mut a).is_empty() } }
+    let n = e.orders[0].n
+    assert e.answered(n, .Some("{\"waits\":\"Getting the video ready.\"}")) is .Some(.Heard { news: .Loaded { text: .Some(says), fault, .. }, .. }) && says == "Getting the video ready." && fault.is_empty()
+    assert e.answered(n, .Some("{\"files\":[\"\\/tmp\\/a.mov\"],\"fault\":\"\"}")) is .Some(.Heard { news: .Copied { items: .Files { paths }, .. }, .. }) && paths == ["/tmp/a.mov"]
+    assert e.answered(n, .None) is .None
+}
+
+test "a picked file that cannot be read says that, and not that a phone runs no programs" {
+    let e = Edge {}
+    let a = desk.app.App.new(true)
+    a.effects.clear()
+    let to = desk.app.Asker { win: 1, area: desk.app.EARLY, what: "1" }
+    a.effects.push(.Exec { to, args: ["phux", "upload", "--json", "--timeout", "9m", "--remote", "mini", "--", "@1", "/nowhere/photo.jpg"], cwd: "" })
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let came = e.turn(mut a)
+        assert came.len() == 1 && came[0] is .Heard { news: .Ran { status: .Some(1), err, .. }, .. } && err == "This phone could not read it."
+    } }
+}

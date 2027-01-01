@@ -15,7 +15,6 @@ use serde_json::{Value, json};
 
 pub(crate) use super::BUNDLE_ID;
 
-pub(crate) const MARKER: &str = "RUNE_IOS_INPUT_OK";
 pub(crate) const XCRUN: &str = "/usr/bin/xcrun";
 /// Tries of read-only simulator calls.
 pub(crate) const QUERY_ATTEMPTS: u32 = 3;
@@ -38,20 +37,10 @@ impl std::fmt::Display for Stalled {
 
 impl std::error::Error for Stalled {}
 
-/// The lane's monotonic clock, replaceable in tests. `wall_unix_ms` is the
-/// host's wall clock for evidence only; no deadline is ever derived from it.
+/// The lane's monotonic clock, replaceable in tests.
 pub(crate) trait Clock {
     fn now(&self) -> f64;
     fn sleep(&self, seconds: f64);
-
-    /// The host wall clock as UTC epoch milliseconds, for chronology evidence.
-    fn wall_unix_ms(&self) -> i64 {
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .ok()
-            .and_then(|since| i64::try_from(since.as_millis()).ok())
-            .unwrap_or_default()
-    }
 }
 
 impl Clock for Instant {
@@ -83,22 +72,17 @@ pub(crate) struct Lane {
     pub transport: String,
     pub app: PathBuf,
     pub phux: PathBuf,
+    /// Serve with a 2.0 server.
+    pub line_two: bool,
     pub out: PathBuf,
     pub scratch: PathBuf,
     pub bundle_id: String,
     /// Only a simulator this lane created; nothing else is ever deleted.
     pub udid: Option<String>,
     pub server: Option<Child>,
-    /// The real, explicitly supplied `OpenCode` CLI for the independent
-    /// journey lane; never discovered from a user's HOME or PATH.
-    pub opencode_bin: Option<PathBuf>,
-    /// The isolated `OpenCode` service and its loopback model stub.
-    pub journey: Option<super::opencode::Fixture>,
-    /// Why and for how long the strict receipt wait ended, once it has.
-    pub opencode_receipt_wait: Option<super::opencode::failure::Wait>,
-    /// The failure chronology captured before the failure screenshot.
-    pub opencode_failure: Option<super::opencode::failure::Chronology>,
     pub env: Env,
+    /// What the server and its commands run with.
+    pub server_env: Env,
     pub sequence: u32,
     pub documents: Option<PathBuf>,
     /// The app processes launched: `""`, then `"resume-"`.
@@ -142,13 +126,6 @@ pub(crate) fn is_uuid(value: &str) -> bool {
     let hex = |c: char| c == '-' || c.is_ascii_hexdigit();
     let valid = |(at, c): (usize, char)| (c == '-') == hyphen(at) && hex(c);
     value.len() == 36 && value.char_indices().all(valid)
-}
-
-/// A shell command printing `[[marker]]`, whose echo does not contain it.
-pub(crate) fn marker_command(marker: &str) -> String {
-    let witness = format!("[[{marker}]]\n");
-    let octal: Vec<String> = witness.bytes().map(|b| format!("\\{b:03o}")).collect();
-    format!("printf '{}'", octal.concat())
 }
 
 pub(crate) fn wait_until(child: &mut Child, seconds: u64) -> std::io::Result<Option<ExitStatus>> {
@@ -310,12 +287,28 @@ impl Lane {
     }
 
     /// A screenshot of the owned simulator as `out/name` (read-only: retried).
-    pub(crate) fn screenshot(&mut self, name: &str) -> Result<()> {
+    pub(crate) fn screenshot(&mut self, name: &str) -> Result<Vec<u8>> {
         let (udid, path) = (self.owned()?, text(&self.out.join(name)));
         self.simctl_with(&["io", &udid, "screenshot", &path], 30, QUERY_ATTEMPTS)?;
-        let empty = fs::metadata(&path)?.len() == 0;
-        ensure!(!empty, "empty simulator screenshot {name}");
-        Ok(())
+        // Decode the actual PNG, excluding the status bar and home indicator.
+        // At this width neither 24- nor 32-bit rows need padding.
+        let sample = self.scratch.join("screen.bmp");
+        remove(&sample)?;
+        let decode = strings([
+            "/usr/bin/sips",
+            "-z",
+            "128",
+            "128",
+            "-s",
+            "format",
+            "bmp",
+            &path,
+            "--out",
+            &text(&sample),
+        ]);
+        self.run(&decode, 30, None)?;
+        screen_pixels(&fs::read(sample)?)
+            .with_context(|| format!("invalid simulator screenshot {name}"))
     }
 
     /// The app runs as a host process under its own simulator's device
@@ -340,4 +333,25 @@ impl Lane {
         }
         Ok(())
     }
+}
+
+fn screen_pixels(image: &[u8]) -> Result<Vec<u8>> {
+    ensure!(
+        image.len() >= 54 && image.starts_with(b"BM"),
+        "missing bitmap"
+    );
+    let offset = u32::from_le_bytes(image[10..14].try_into()?) as usize;
+    let bits = u16::from_le_bytes(image[28..30].try_into()?);
+    ensure!(matches!(bits, 24 | 32), "unsupported bitmap");
+    let stride = 128 * usize::from(bits / 8);
+    let pixels = image
+        .get(offset + 12 * stride..offset + 116 * stride)
+        .context("truncated bitmap")?;
+    let color = &pixels[..3];
+    let varied = pixels
+        .chunks_exact(usize::from(bits / 8))
+        .filter(|p| &p[..3] != color)
+        .count();
+    ensure!(varied >= 32, "blank screen");
+    Ok(pixels.to_vec())
 }

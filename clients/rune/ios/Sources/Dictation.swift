@@ -4,13 +4,13 @@ import UIKit
 
 /// A sheet that listens and shows what it heard, editable, over the
 /// terminal, with chips for where it goes (`TalkChips`); Send hands the
-/// words to Rune. On-device
+/// words to the selected computer. On-device
 /// recognition where the phone has it, so the words stay on the phone.
 @MainActor
 final class DictationSheet: UIViewController {
     let target: TalkRequest
     let chips: TalkChips
-    var send: ((TalkRequest, String) -> Void)?
+    var send: ((TalkRequest, String) -> TalkResult?)?
     private let words = UITextView()
     private let status = UILabel()
     private let sendButton = UIButton(configuration: .prominentGlass())
@@ -24,10 +24,15 @@ final class DictationSheet: UIViewController {
     /// Sent, cancelled or replaced: a permission answered late starts nothing.
     private var closed = false
     private var tapped = false
+    private let back: ReturnedWords?
 
-    init(target: TalkRequest, chips: TalkChips) {
+    /// With `back` it shows words that could not be sent, and does not listen.
+    init(target: TalkRequest, chips: TalkChips, back: ReturnedWords? = nil) {
         self.target = target
         self.chips = chips
+        self.back = back
+        began = back != nil
+        edited = back != nil
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .pageSheet
         if let sheet = sheetPresentationController {
@@ -48,6 +53,7 @@ final class DictationSheet: UIViewController {
         status.font = .preferredFont(forTextStyle: .subheadline)
         status.adjustsFontForContentSizeCategory = true
         status.textColor = .secondaryLabel
+        status.numberOfLines = 0
         status.text = "Listening…"
         words.font = .preferredFont(forTextStyle: .title3)
         words.adjustsFontForContentSizeCategory = true
@@ -66,13 +72,18 @@ final class DictationSheet: UIViewController {
         sendButton.configuration?.imagePlacement = .trailing
         sendButton.configuration?.imagePadding = 6
         sendButton.addAction(UIAction { [weak self] _ in self?.finish(sending: true) }, for: .primaryActionTriggered)
-        sendButton.isEnabled = false
+        sendButton.isEnabled = back != nil
+        if let back {
+            words.text = back.x.words
+            status.text = "Not sent. \(back.why)"
+        }
 
         let header = UIStackView(arrangedSubviews: [cancelButton, title, sendButton])
         header.alignment = .center
         header.spacing = 12
         title.textAlignment = .center
-        title.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        // Only the title takes the room that is left.
+        title.setContentHuggingPriority(.init(1), for: .horizontal)
         let column = UIStackView(arrangedSubviews: [header, chips, status, words])
         column.axis = .vertical
         column.spacing = 12
@@ -170,7 +181,8 @@ final class DictationSheet: UIViewController {
     }
 
     private func show(_ text: String?, final: Bool, failed: Bool) {
-        if let text, !edited {
+        guard !closed, !edited else { return }
+        if let text {
             words.text = text
             sendButton.isEnabled = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
@@ -204,10 +216,19 @@ final class DictationSheet: UIViewController {
     }
 
     private func finish(sending: Bool) {
-        closed = true
+        guard !closed else { return }
+        edited = true
         stop()
         let text = words.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if sending, !text.isEmpty { send?(chips.request, text) }
+        if sending {
+            guard !text.isEmpty else { return refuse("Type what you want to send.") }
+            switch send?(chips.request, text) {
+            case .sent: break
+            case .refused(let why): return refuse(why)
+            case nil: return refuse("Connect to a computer before sending.")
+            }
+        }
+        closed = true
         dismiss(animated: true)
     }
 }

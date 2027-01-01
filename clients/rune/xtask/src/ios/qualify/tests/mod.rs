@@ -3,13 +3,8 @@
 
 mod capture;
 mod discovery;
-mod flow;
 mod lane;
 mod limits;
-mod opencode_failure;
-mod opencode_launch;
-mod reader;
-mod reports;
 mod scene;
 mod simulator;
 mod supervise;
@@ -23,12 +18,11 @@ use std::rc::Rc;
 
 use serde_json::{Value, json};
 
-use super::lane::{Clock, Host, Lane, MARKER, Stalled};
+use super::lane::{Clock, Host, Lane, Stalled};
 use super::reports::{INPUT_CONTRACTS, SESSION};
 
 pub(super) const UDID: &str = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
 pub(super) const KEY: &str = "11111111-1111-4111-8111-111111111111";
-pub(super) const CHALLENGE: &str = "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE";
 
 /// What a scripted command does.
 pub(super) enum Reply {
@@ -44,11 +38,9 @@ pub(super) fn ok() -> Reply {
 pub(super) type Calls = Rc<RefCell<Vec<Vec<String>>>>;
 pub(super) type App = dyn FnMut(&[String]) -> Reply;
 
-/// A clock tests drive: `sleep` advances monotonic `now`; `wall` is host UTC
-/// epoch milliseconds, step-able independently of the monotonic deadline.
+/// A clock tests drive: `sleep` advances monotonic `now`.
 pub(super) struct Manual {
     pub now: Rc<Cell<f64>>,
-    pub wall: Rc<Cell<i64>>,
 }
 
 impl Clock for Manual {
@@ -59,14 +51,7 @@ impl Clock for Manual {
     fn sleep(&self, seconds: f64) {
         self.now.set(self.now.get() + seconds);
     }
-
-    fn wall_unix_ms(&self) -> i64 {
-        self.wall.get()
-    }
 }
-
-/// A deterministic host wall clock for evidence timestamps.
-pub(super) const WALL_UNIX_MS: i64 = 1_797_000_000_000;
 
 /// A lane over `root/out` whose commands `respond` answers; every argv is
 /// recorded (`xcrun simctl` dropped).
@@ -84,29 +69,16 @@ impl Fixture {
     where
         F: FnMut(&[String]) -> Reply + 'static,
     {
-        Self::new_with_wall(respond, &Rc::new(Cell::new(WALL_UNIX_MS)))
-    }
-
-    /// As [`Self::new`], with a host wall clock tests can step.
-    pub(super) fn new_with_wall<F>(respond: impl FnOnce(PathBuf) -> F, wall: &Rc<Cell<i64>>) -> Self
-    where
-        F: FnMut(&[String]) -> Reply + 'static,
-    {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         for name in ["out", "scratch", "documents"] {
             fs::create_dir(root.join(name)).unwrap();
         }
-        let (app, phux) = (root.join("Phux Rune.app"), root.join("phux"));
+        let (app, phux) = (root.join("Phux.app"), root.join("phux"));
         let scratch = root.join("scratch");
         let mut lane = Lane::new(&app, &phux, &root.join("out"), &scratch, "quic");
         let (calls, now) = (Calls::default(), Rc::new(Cell::new(0.0)));
-        lane.host = host(
-            respond(root.join("documents")),
-            calls.clone(),
-            now.clone(),
-            wall.clone(),
-        );
+        lane.host = host(respond(root.join("documents")), calls.clone(), now.clone());
         Self {
             lane,
             calls,
@@ -169,12 +141,8 @@ fn host(
     mut respond: impl FnMut(&[String]) -> Reply + 'static,
     calls: Calls,
     now: Rc<Cell<f64>>,
-    wall: Rc<Cell<i64>>,
 ) -> Host {
-    let clock = Box::new(Manual {
-        now: now.clone(),
-        wall,
-    });
+    let clock = Box::new(Manual { now: now.clone() });
     let exec = move |argv: &[String], _: &_, secs: u64, mut out: fs::File, _| {
         let argv = match argv {
             [xcrun, rest @ ..] if xcrun == "/usr/bin/xcrun" => rest.to_vec(),
@@ -202,14 +170,13 @@ fn host(
 /// The simulator app's host process path, as `ps -o comm=` reports it.
 pub(super) fn alive(argv: &[String]) -> Option<Reply> {
     let path = format!(
-        "/Users/x/Library/Developer/CoreSimulator/Devices/{}/data/Rune.app/Rune",
+        "/Users/x/Library/Developer/CoreSimulator/Devices/{}/data/Phux.app/Phux",
         UDID.to_uppercase()
     );
     (argv[0] == "/bin/ps").then_some(Reply::Out(path))
 }
 
-/// A cooperative app in `documents`: alive, screenshots, sealing,
-/// background/foreground receipts, and the glass probe.
+/// A cooperative app in `documents`: alive, screenshots and sealing.
 pub(super) fn app(documents: PathBuf) -> impl FnMut(&[String]) -> Reply {
     move |argv| {
         if let Some(reply) = alive(argv) {
@@ -219,16 +186,6 @@ pub(super) fn app(documents: PathBuf) -> impl FnMut(&[String]) -> Reply {
         match call.as_slice() {
             ["simctl", "io", _, "screenshot", path] => fs::write(path, b"png").unwrap(),
             ["simctl", "launch", _, "com.apple.springboard"] => background(&documents),
-            ["simctl", "launch", _, bundle, ..] if *bundle == super::BUNDLE_ID => {
-                foreground(&documents);
-            }
-            ["simctl", "spawn", _, "notifyutil", "-p", signal] => {
-                if *signal == super::reader::READER_SIGNAL {
-                    write(&documents.join("rune-reader.json"), &reader::receipt());
-                } else {
-                    write(&documents.join("rune-glass.json"), &scene::glass());
-                }
-            }
             _ => {}
         }
         ok()
@@ -237,7 +194,7 @@ pub(super) fn app(documents: PathBuf) -> impl FnMut(&[String]) -> Reply {
 
 fn background(documents: &Path) {
     for prefix in ["", "resume-"] {
-        let stem = documents.join(format!("{prefix}rune-connection-diagnostics"));
+        let stem = documents.join(format!("{prefix}blood-connection-diagnostics"));
         let status = stem.with_extension("status.json");
         if stem.with_extension("finish").exists() && !status.exists() {
             let trace = fs::read(stem.with_extension("jsonl")).unwrap_or_default();
@@ -248,19 +205,8 @@ fn background(documents: &Path) {
             );
         }
     }
-    let receipt = json!({"schema": 1, "background_frames": 3, "foreground_marker": CHALLENGE});
-    write(&documents.join("rune-background.json"), &receipt);
-}
-
-fn foreground(documents: &Path) {
-    let input = json!({"schema": 1, "foreground_marker": CHALLENGE, "input_through_native": true});
-    write(&documents.join("rune-foreground.json"), &input);
-    write(&documents.join("rune-lifecycle.json"), &lifecycle());
-}
-
-pub(super) fn lifecycle() -> Value {
-    json!({"schema": 1, "background_frames": 3, "resumed_frames": 4, "marker_seen": true,
-        "foreground_marker": CHALLENGE})
+    let receipt = json!({"schema": 1, "sealed":true});
+    write(&documents.join("blood-background.json"), &receipt);
 }
 
 pub(super) fn write(path: &Path, value: &Value) {
@@ -275,55 +221,6 @@ pub(super) fn error<T: std::fmt::Debug>(result: anyhow::Result<T>) -> String {
     format!("{:#}", result.unwrap_err())
 }
 
-pub(super) fn valid_report() -> Value {
-    json!({
-        "schema": 1, "session": SESSION, "frames": 3, "terminal_id": "123", "connected": true,
-        "input_through_native": true, "input_ready": true, "input_refusals": 0,
-        "composer_through_native": true, "composer": {"draft_empty": true, "pending": false},
-        "marker_seen": true, "transport": "paired-quic", "input_contracts": INPUT_CONTRACTS,
-        "onboarding_import": true, "onboarding_confirmed": true, "resumed_identity": false,
-        "surface_at_scale": true, "key_id": KEY,
-    })
-}
-
-/// The report and tree one process publishes for `marker`.
-pub(super) fn paired_evidence(marker: &str) -> (Value, Value) {
-    let mut report = valid_report();
-    report["tree_marker_seen"] = true.into();
-    report["tree_frames"] = 3.into();
-    let mut labels = vec![json!({"role": "label", "name": format!("[[{marker}]]")})];
-    if marker == MARKER {
-        labels.push(json!({"role": "label", "name": "[[RUNE_IOS_COMPOSER_OK]]"}));
-    } else {
-        let fields = report.as_object_mut().unwrap();
-        fields.remove("composer_through_native");
-        fields.remove("composer");
-        for (key, value) in [
-            ("onboarding_import", false),
-            ("onboarding_confirmed", false),
-        ] {
-            fields.insert(key.into(), value.into());
-        }
-        fields.insert("resumed_identity".into(), true.into());
-    }
-    let tree = json!({
-        "role": "window",
-        "qualification": {"schema": 1, "marker": marker, "frames": 3, "terminal_id": "123"},
-        "children": [
-            {"role": "label", "name": SESSION},
-            {"role": "generic", "key": "grid-123", "children": labels},
-        ],
-    });
-    (tree, report)
-}
-
-/// Publish one process's report and tree into `documents`.
-pub(super) fn publish(documents: &Path, marker: &str) {
-    let (tree, report) = paired_evidence(marker);
-    write(&documents.join("rune-qualification.json"), &report);
-    write(&documents.join("rune-tree.json"), &tree);
-}
-
 pub(super) fn row(
     connection: u64,
     attempt: u64,
@@ -336,23 +233,32 @@ pub(super) fn row(
     .to_string()
 }
 
-/// A clean trace: one usable attempt, then (with `input`) ready and injected.
-pub(super) fn trace(input: bool) -> String {
+pub(super) fn valid_report() -> Value {
+    json!({"schema":1, "session":SESSION, "pid":42, "key_id":KEY, "transport":"quic",
+        "resumed_identity":false, "input_contracts":INPUT_CONTRACTS,
+        "proof":{"marker":"B1234ABCD","older":"178"}})
+}
+
+/// A successful dial, optionally preceded by a separate enrollment.
+pub(super) fn trace(enroll: bool) -> String {
     let mut phases = vec![
         "attempt_started",
         "dial_started",
+        "dial_plan_started",
+        "dial_plan_ready",
+        "over_quic",
+        "tls_sign_started",
+        "tls_sign_returned",
         "dial_connected",
-        "hello_sent",
-        "hello_received",
-        "hello_accepted",
-        "topology_received",
-        "topology_applied",
     ];
-    if input {
-        phases.extend(["input_ready", "input_injected", "input_injected"]);
+    if enroll {
+        phases.splice(
+            ..0,
+            ["attempt_started", "enroll_runtime", "enroll_succeeded"],
+        );
     }
     let rows = (0..)
         .zip(phases)
-        .map(|(at, phase)| row(1, 1, at, at, phase) + "\n");
+        .map(|(at, phase)| row(if enroll && at < 3 { 2 } else { 1 }, 1, at, at, phase) + "\n");
     rows.collect()
 }

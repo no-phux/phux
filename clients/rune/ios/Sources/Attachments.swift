@@ -3,31 +3,34 @@ import PhotosUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// The paperclip's system menu and pickers. They run out of process and hand
-/// over only what was picked, so nothing here asks for the photo library;
-/// only the camera asks. Rune owns where each file goes (`attaching`).
+/// The system's menu and pickers for photos and files. They run out of process
+/// and hand over only what was picked, so nothing here asks for the photo
+/// library; only the camera asks. Blood owns where each file goes.
 @MainActor
 final class Attachments: NSObject {
     /// Under the server's 64 MiB, so a phone's copies of it stay bounded.
     nonisolated static let maximumBytes = 48 * 1024 * 1024
-    private static let maximumCount = 10
+    nonisolated private static let maximumCount = 10
 
     /// One picked file, or nil when it could not be read.
     struct File: Sendable {
         let fileExtension: String
         let data: Data
     }
-    /// Request, then each picked file in the order it was picked.
-    var picked: ((UInt64, File?) -> Void)?
+    /// The request, and all that was picked in its order. Empty when the person left the picker. A menu that they
+    /// put away says nothing.
+    var picked: ((UInt32, [PickedCopy]) -> Void)?
+    /// What the person reads until then. A video can take minutes to come out of the library.
+    var waits: ((UInt32, String) -> Void)?
     /// A picker covers the surface, or no longer does.
     var covering: ((Bool) -> Void)?
-    private var request: UInt64 = 0
+    private var request: UInt32 = 0
 
-    /// The menu's anchor: Rune draws the paperclip, UIKit opens from it.
+    /// Where the menu opens from.
     private let anchor = UIButton(type: .custom)
 
-    /// Open the paperclip's menu from `source` in `host`.
-    func show(request: UInt64, over host: UIView, at source: CGRect) {
+    /// Opens the menu from `source` in `host`.
+    func show(request: UInt32, over host: UIView, at source: CGRect) {
         guard presenter(over: host) != nil else { return }
         self.request = request
         func item(_ title: String, _ symbol: String, _ run: @escaping (Attachments, UIViewController) -> Void) -> UIAction {
@@ -53,8 +56,10 @@ final class Attachments: NSObject {
     }
 
     private func presenter(over host: UIView) -> UIViewController? {
-        guard let root = host.window?.rootViewController, root.presentedViewController == nil else { return nil }
-        return root
+        // What covers it takes the picker instead. Without this a menu that is still going away would swallow the tap.
+        var top = host.window?.rootViewController
+        while let over = top?.presentedViewController, !over.isBeingDismissed { top = over }
+        return top
     }
 
     private func photos(_ filter: PHPickerFilter, from presenter: UIViewController) {
@@ -139,23 +144,30 @@ final class Attachments: NSObject {
         return File(fileExtension: clean ? given : "bin", data: data)
     }
 
-    /// Read without loading what the cap would refuse.
-    nonisolated static func file(at url: URL) -> File? {
-        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= maximumBytes,
-              let data = try? Data(contentsOf: url) else { return nil }
-        return file(data, named: url.lastPathComponent)
+    /// A copy that only this app can read, and its path.
+    nonisolated static func kept(_ file: File) -> String? {
+        // The person reads this name while it is on its way.
+        let type = UTType(filenameExtension: file.fileExtension)
+        let kind = type?.conforms(to: .image) == true ? "photo" : type?.conforms(to: .movie) == true ? "video" : "file"
+        let name = "\(kind)-\(UUID().uuidString.prefix(8).lowercased()).\(file.fileExtension)"
+        let url = FileManager.default.temporaryDirectory.appending(path: name)
+        do { try file.data.write(to: url, options: [.atomic, .completeFileProtection]) } catch { return nil }
+        return url.path
     }
 
-    /// A photo's temporary file lives only for the callback that names it.
-    private static func load(_ provider: NSItemProvider) async -> File? {
-        let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
-        let image = types.first { [.png, .jpeg, .gif, .webP].contains($0) } ?? types.first { $0.conforms(to: .image) }
-        guard let type = image ?? types.first(where: { $0.conforms(to: .movie) }) else { return nil }
-        return await withCheckedContinuation { continuation in
-            _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
-                continuation.resume(returning: url.flatMap(file(at:)))
+    /// All of them in their order, one at a time, so that only one is converted at once.
+    private func gather(_ providers: [NSItemProvider], for request: UInt32) async -> [PickedCopy] {
+        var all: [PickedCopy] = []
+        for (at, provider) in providers.enumerated() {
+            let video = PickedCopy.kind(of: provider)?.conforms(to: .movie) == true
+            let count = providers.count == 1 ? "" : " (\(at + 1) of \(providers.count))"
+            waits?(request, "Getting the \(video ? "video" : "photo") ready\(count).")
+            let copy = await PickedCopy.load(provider) { [weak self] in
+                self?.waits?(request, "Making the video small enough to send\(count).")
             }
+            all.append(copy)
         }
+        return all
     }
 }
 
@@ -164,28 +176,37 @@ extension Attachments: PHPickerViewControllerDelegate, UIDocumentPickerDelegate,
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         let request = request
         picker.dismiss(animated: true)
-        Task {
-            for result in results { picked?(request, await Self.load(result.itemProvider)) }
-        }
+        let providers = results.map(\.itemProvider)
+        Task { picked?(request, await gather(providers, for: request)) }
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
         let request = request
         Task {
+            var all: [PickedCopy] = []
+            // The picker made these for this app alone.
             for url in urls.prefix(Self.maximumCount) {
-                let file = await Task.detached { Self.file(at: url) }.value
-                picked?(request, file)
+                all.append(await PickedCopy.keep(url) { [weak self] in
+                    self?.waits?(request, "Making the video small enough to send.")
+                })
             }
+            urls.forEach { try? FileManager.default.removeItem(at: $0) }
+            picked?(request, all)
         }
     }
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { picked?(request, []) }
 
     func imagePickerController(_ picker: UIImagePickerController,
                                didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
         let photo = (info[.originalImage] as? UIImage)?.jpegData(compressionQuality: 0.85)
         let request = request
         picker.dismiss(animated: true) { [weak self] in
-            self?.picked?(request, photo.flatMap { Self.file($0, named: "photo.jpg") })
+            let path = photo.flatMap { Self.file($0, named: "photo.jpg") }.flatMap(Self.kept)
+            self?.picked?(request, [path.map { .there($0) } ?? .unread])
         }
     }
-    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { picker.dismiss(animated: true) }
+    func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+        picker.dismiss(animated: true)
+        picked?(request, [])
+    }
 }

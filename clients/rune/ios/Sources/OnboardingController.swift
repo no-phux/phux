@@ -9,8 +9,6 @@ final class OnboardingController: UITableViewController {
 
     var connected: (([String: Any]) -> Void)?
     var closed: (() -> Void)?
-    /// "Look around first": the demo host, offered while no computer is open.
-    var demo: (() -> Void)?
     private let saved: [String: Any]?
     /// The computer this phone already opens.
     private let current: String?
@@ -87,11 +85,8 @@ final class OnboardingController: UITableViewController {
         dismiss(animated: true, completion: closed)
     }
 
-    /// The demo's section, last, while no computer is open.
-    private var offersDemo: Bool { current == nil && demo != nil }
-
     override func numberOfSections(in tableView: UITableView) -> Int {
-        screen == .choices ? (offersDemo ? 4 : 3) : 1
+        screen == .choices ? 3 : 1
     }
 
     override func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
@@ -105,7 +100,7 @@ final class OnboardingController: UITableViewController {
     override func tableView(_ tableView: UITableView, titleForHeaderInSection section: Int) -> String? {
         guard screen == .choices else { return nil }
         return [current == nil ? "Your terminals, wherever you are" : "Your computers",
-                "Choose how to connect", "More options", "Not ready to pair?"][section]
+                "Choose how to connect", "More options"][section]
     }
 
     override func tableView(_ tableView: UITableView, viewForHeaderInSection section: Int) -> UIView? {
@@ -165,10 +160,6 @@ final class OnboardingController: UITableViewController {
             return cell
         case (2, _):
             return row("Advanced setup", detail: "Enter connection settings by hand", icon: "slider.horizontal.3")
-        case (3, _):
-            let cell = row("Look around first", detail: "Try phux with a demo computer", icon: "eye")
-            cell.accessibilityIdentifier = "look-around"
-            return cell
         default:
             let choices = [("Scan pairing QR", "Use this phone's camera", "qrcode.viewfinder"),
                            ("Paste pairing link", "Use the link you copied from your computer", "doc.on.clipboard"),
@@ -277,7 +268,6 @@ final class OnboardingController: UITableViewController {
         case (1, 1): pasteLink()
         case (1, _): tailnet()
         case (2, _): advanced()
-        case (3, _): demo?()
         default: break
         }
     }

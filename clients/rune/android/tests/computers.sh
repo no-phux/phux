@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Run from any directory with Java 17 and an Android SDK. Only the host test
+# uses the standalone Android JSON implementation; the app uses the platform.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/.local/share/phux-mobile/android-sdk}}
+platforms=("$sdk"/platforms/android-*/android.jar)
+api=${ANDROID_JAR:-${platforms[${#platforms[@]}-1]}}
+[[ -f "$api" ]] || { echo "Set ANDROID_JAR to an SDK platform android.jar" >&2; exit 1; }
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/phux-computers.XXXXXXXX")
+trap 'rm -rf "$tmp"' EXIT
+json=${ANDROID_JSON_JAR:-$tmp/json.jar}
+if [[ -z "${ANDROID_JSON_JAR:-}" ]]; then
+    curl -fsSL --max-time 30 -o "$json" \
+        https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar
+fi
+echo "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79  $json" | shasum -a 256 -c -
+# Use the same pinned View classes the Android kit packages.
+ui=$(bun -e 'import { androidUi, exclusively, workspace } from "../../../tools/src/blood/desk.ts";
+  exclusively(workspace); console.log(androidUi())' | tail -1)
+javac --release 17 -cp "$api" -d "$tmp" ./*.java native/*.java \
+    "$ui"/java/org/bloodlang/ui/*.java tests/ComputersTest.java
+java -ea -cp "$tmp:$json:$api" dev.phux.phone.ComputersTest "$tmp"
+
+# Link only the recognizer, without the Android renderer or a running JVM.
+jdk=${JAVA_HOME:-$(javac -J-XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')}
+case "$(uname)" in
+    Darwin)
+        # The Nix linker wrapper can recursively invoke itself via xcrun.
+        source ../../../dev/lib/apple-toolchain-env.sh
+        platform=darwin
+        strip=-Wl,-dead_strip
+        ;;
+    Linux) platform=linux; strip=-Wl,--gc-sections ;;
+    *) exit 0 ;;
+esac
+"${BLOOD_CC:-clang}" -std=gnu2x -O2 -ffunction-sections "$strip" \
+    -I"$jdk/include" -I"$jdk/include/$platform" -I"$ui/.." tests/gestures.c -lm -o "$tmp/gestures"
+"$tmp/gestures"
+echo "Android swipe recognition passed"

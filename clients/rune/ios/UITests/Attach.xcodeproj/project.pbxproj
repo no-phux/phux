@@ -1,0 +1,96 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		A77AC4000000000000000001 /* Project */ = {
+			isa = PBXProject;
+			buildConfigurationList = A77AC4000000000000000008;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			knownRegions = (en, Base);
+			mainGroup = A77AC4000000000000000002;
+			productRefGroup = A77AC4000000000000000002;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (A77AC4000000000000000005);
+		};
+		A77AC4000000000000000002 = {
+			isa = PBXGroup;
+			children = (A77AC4000000000000000003, A77AC4000000000000000004);
+			sourceTree = "<group>";
+		};
+		A77AC4000000000000000003 = {
+			isa = PBXFileReference;
+			lastKnownFileType = sourcecode.swift;
+			path = AttachTests.swift;
+			sourceTree = "<group>";
+		};
+		A77AC4000000000000000004 = {
+			isa = PBXFileReference;
+			explicitFileType = wrapper.cfbundle;
+			includeInIndex = 0;
+			path = Attach.xctest;
+			sourceTree = BUILT_PRODUCTS_DIR;
+		};
+		A77AC4000000000000000005 /* Attach */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A77AC400000000000000000A;
+			buildPhases = (A77AC4000000000000000006);
+			buildRules = ();
+			dependencies = ();
+			name = Attach;
+			productName = Attach;
+			productReference = A77AC4000000000000000004;
+			productType = "com.apple.product-type.bundle.ui-testing";
+		};
+		A77AC4000000000000000006 = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (A77AC4000000000000000007);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A77AC4000000000000000007 = {
+			isa = PBXBuildFile;
+			fileRef = A77AC4000000000000000003;
+		};
+		A77AC4000000000000000008 = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A77AC4000000000000000009);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A77AC4000000000000000009 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphonesimulator;
+				SUPPORTED_PLATFORMS = iphonesimulator;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		A77AC400000000000000000A = {
+			isa = XCConfigurationList;
+			buildConfigurations = (A77AC400000000000000000B);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		A77AC400000000000000000B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_IDENTITY = "-";
+				CODE_SIGN_STYLE = Manual;
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = sh.phux.attach;
+				PRODUCT_NAME = Attach;
+			};
+			name = Debug;
+		};
+	};
+	rootObject = A77AC4000000000000000001 /* Project */;
+}

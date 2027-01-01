@@ -1,0 +1,18 @@
+/// `phone`: phux on a phone. The desktop app's own state and areas, laid out for one hand, on a surface that the
+/// phone's own app gives. It opens no window and no connection itself.
+Package {
+    name: "phone"
+    version: "0.1.0"
+    deps: [
+        Dep { name: "bphux", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio, .Tty], allow_ffi: true }
+        Dep { name: "desk", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio, .Tty], allow_ffi: true }
+        Dep { name: "image" }
+        Dep { name: "native", allow_ffi: true }
+        Dep { name: "ui", allow_ffi: true }
+        Dep { name: "ui.app", allow_ffi: true }
+        Dep { name: "ui.terminal", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler], allow_ffi: true }
+        Dep { name: "ui.tokens" }
+        Dep { name: "vt" }
+    ]
+    ffi: Ffi { symbols: ["phux_*"] }
+}

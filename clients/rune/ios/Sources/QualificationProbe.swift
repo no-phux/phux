@@ -1,389 +1,143 @@
 import UIKit
 
-/// The runner's request to exercise the Liquid Glass controls: a Darwin
-/// notification, posted inside the simulator after the terminal screenshot.
-private let glassSignal = "sh.phux.rune.qualification.glass"
-
-// Darwin notifications arrive on an arbitrary thread; like a wake, the weak
-// probe is read only after hopping to the main queue.
-private final class GlassSignalBox: @unchecked Sendable {
-    weak var probe: QualificationProbe?
-    func schedule() { DispatchQueue.main.async { [self] in probe?.glassRequested() } }
-}
-
-// Compiled only for the simulator: no device build can execute a command
-// from launch arguments or connect to an arbitrary host filesystem socket.
+/// Only a simulator launch can consume the one-use pairing fixture. Launch
+/// arguments never contain a credential or a command to execute.
 @MainActor
-final class QualificationProbe {
-    var composerStep = QualificationComposerStep.open
-    let composerMarker = QualificationEvidence.composerMarker
-    weak var surface: RuneView?
-    private let glassBox = GlassSignalBox()
-    /// The terminal's glass controls when the runner asked, until the tapped
-    /// back button's Sessions page shows its own.
-    private var glassBefore: [[String: Any]]?
-    private var glassRecorded = false
-    private let pairingLink: String?
-    private let resuming: Bool
-    let connectionEndpoint: String?
-    private let session: String
-    private let command: String
-    private let marker: String
-    private let openCodePrompt: String?
-    private let openCodeQuestion: String?
-    private let openCodeAgent: String?
-    /// The relaunch pass: the original and launched agents to reopen, and
-    /// the direct journey's prompt whose earlier turn must persist.
-    private let openCodeResumeOriginal: String?
-    private let openCodeResumeLaunched: String?
-    private let openCodeResumePrompt: String?
-    private(set) var progress = QualificationProgress()
-    private var backgroundFrames: UInt64?
-    private var backgroundTerminal: String?
-    private var foregroundMarker = ""
-    private var foregroundInputSent = false
-    private var composerCloseQueued = false
-    var keyboardControl: String? = "phone-more"
-    var controlProbe: [String: String] = [:]
-    private var inputContracts: [String] = []
-    private var imported = false
+final class QualificationProbe: NSObject {
+    let session: String
+    let onList: Bool
+    let resuming: Bool
+    private var contracts: [String] = []
     private var keyID: String?
-    private var connectedEndpoint: String?
-    /// The last input gate written to `rune-input-gate.json`.
-    private var inputGate: Bool?
-    var probeSnapshot: NSDictionary?
-    private lazy var walk = QualificationReader { [unowned self] in try write($0, name: $1) }
-    private lazy var openCodeJourney: QualificationOpenCode? = {
-        guard let prompt = openCodePrompt, let question = openCodeQuestion,
-              let agent = openCodeAgent else { return nil }
-        return QualificationOpenCode(agent: agent, prompt: prompt, question: question) {
-            [unowned self] in try write($0, name: $1)
-        }
-    }()
-    private lazy var openCodeResumeJourney: QualificationOpenCodeResume? = {
-        guard let original = openCodeResumeOriginal, let launched = openCodeResumeLaunched,
-              let prompt = openCodeResumePrompt else { return nil }
-        return QualificationOpenCodeResume(
-            original: original, launched: launched,
-            echo: QualificationEvidence.openCodeMarker + prompt) {
-            [unowned self] in try write($0, name: $1)
-        }
-    }()
+    private var transport: String?
+    private var failed = false
+    private var stage = "contracts"
+    #if targetEnvironment(simulator)
+    private var notes: [String] = []
+    #endif
+    private var stem: String { (resuming ? "resume-" : "") + "blood-connection-diagnostics" }
+
+    init?(arguments: [String]) {
+        #if targetEnvironment(simulator)
+        guard let at = arguments.firstIndex(of: "--qualification-session"),
+              arguments.indices.contains(at + 1), arguments[at + 1] == "blood-ios-native" else { return nil }
+        session = arguments[at + 1]
+        resuming = arguments.contains("--qualification-resume")
+        onList = !arguments.contains("--qualification-older")
+        super.init()
+        // Blood's renderer traces its frames to stderr when it is made, so stderr goes to a file this launch keeps.
+        _ = setenv("BLOOD_UI_METAL_TRACE", "2", 1)
+        _ = freopen(URL.documentsDirectory.appending(path: "blood-ui-metal-trace.txt").path, "a", stderr)
+        #else
+        return nil
+        #endif
+    }
 
     func testInputContracts() async throws {
         #if targetEnvironment(simulator)
-        let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
-                                                     appropriateFor: nil, create: true)
-        let name = (resuming ? "resume-" : "") + "rune-connection-diagnostics.jsonl"
-        let captured = directory.appendingPathComponent(name).path.withCString {
-            phux_rune_ios_capture_connection_diagnostics($0)
+        let trace = URL.documentsDirectory.appending(path: stem + ".jsonl")
+        guard trace.path.withCString({ phux_rune_ios_capture_connection_diagnostics($0) }) else {
+            throw NativeFailure.message("Could not start connection diagnostics.")
         }
-        if !captured { NSLog("Qualification connection diagnostics could not start.") }
-        inputContracts = try InputContractTests.run()
-        inputContracts += try NativeControlsContractTests.run()
-        inputContracts += try HapticsContractTests.run()
-        inputContracts += try RuneAccessibilityContractTests.run()
-        inputContracts += try await PairingContractTests.run()
-        inputContracts += try EarlierAppContractTests.run()
+        NotificationCenter.default.addObserver(self, selector: #selector(background),
+            name: UIApplication.willResignActiveNotification, object: nil)
+        contracts = try InputContractTests.run()
+        contracts += try HapticsContractTests.run()
+        contracts += try await PairingContractTests.run()
+        contracts += try EarlierAppContractTests.run()
         #endif
     }
 
     func prepareConnection() async throws -> [String: Any] {
         #if targetEnvironment(simulator)
-        if resuming {
-            guard let saved = try HostSettings.load() else { throw NativeFailure.message("No saved identity to resume.") }
-            try NativeIdentity(configuration: saved).validate(configuration: saved)
-            keyID = saved["key_id"] as? String
-            connectedEndpoint = saved["endpoint"] as? String
-            return saved
-        }
-        guard let pairingLink else { throw NativeFailure.message("Missing qualification pairing link.") }
-        let endpoint = connectionEndpoint, session = session
-        let flow = PairingFlow(enroll: { invite, _ in
-            var issued = try await NativeIdentity.enroll(configuration: invite.configuration, ticket: invite.ticket)
-            if let endpoint { issued["endpoint"] = endpoint }
-            issued["session"] = session
-            return issued
-        })
-        var saved: [String: Any]?
-        flow.connected = { saved = $0 }
-        flow.receive(pairingLink)
-        guard case .review = flow.stage else { throw NativeFailure.message("Pairing payload import failed.") }
-        flow.confirm() // Same explicit confirmation operation as the native button.
-        await flow.qualificationOperation?.value
-        guard let saved else { throw NativeFailure.message(flow.message ?? "Pairing did not connect.") }
-        imported = true
-        keyID = saved["key_id"] as? String
-        connectedEndpoint = saved["endpoint"] as? String
+        stage = resuming ? "resume" : "pairing"
+        let fixture = URL.documentsDirectory.appending(path: "qualification-connection.json")
+        if !resuming { try await pair(fixture) }
+        guard !FileManager.default.fileExists(atPath: fixture.path),
+              let saved = try HostSettings.load(), HostSettings.computerName == session,
+              let key = saved["key_id"] as? String, let endpoint = saved["endpoint"] as? String,
+              let scheme = URLComponents(string: endpoint)?.scheme, ["quic", "wss"].contains(scheme)
+        else { throw NativeFailure.message("Missing or invalid saved pairing.") }
+        try NativeIdentity(configuration: saved).validate(configuration: saved)
+        keyID = key
+        transport = scheme
+        stage = onList ? "session list" : "upgrade alert"
         return saved
         #else
         throw NativeFailure.message("Qualification is unavailable on a device.")
         #endif
     }
 
-    init?(arguments: [String]) {
+    #if targetEnvironment(simulator)
+    private func pair(_ fixture: URL) async throws {
+        let bytes = try Data(contentsOf: fixture)
+        try FileManager.default.removeItem(at: fixture)
+        guard let config = try JSONSerialization.jsonObject(with: bytes) as? [String: String],
+              let link = config["pairing_link"] else { throw NativeFailure.message("Invalid fixture.") }
+        let endpoint = config["qualification_endpoint"]
+        let flow = PairingFlow(enroll: { invite, _ in
+            var issued = try await NativeIdentity.enroll(configuration: invite.configuration, ticket: invite.ticket)
+            if let endpoint { issued["endpoint"] = endpoint }
+            return issued
+        })
+        var connected = false
+        flow.connected = { _ in connected = true }
+        flow.receive(link)
+        guard case .review = flow.stage else { throw NativeFailure.message("Pairing import failed.") }
+        flow.confirm()
+        await flow.qualificationOperation?.value
+        guard connected else { throw NativeFailure.message("Could not save pairing.") }
+    }
+
+    @objc private func background() {
+        guard FileManager.default.fileExists(atPath: URL.documentsDirectory.appending(path: stem + ".finish").path),
+              phux_rune_ios_finish_connection_diagnostics() else { return }
+        try? write(["schema": 1, "sealed": true], name: "blood-background.json")
+    }
+
+    /// Timings and other facts that every later write carries, so that the last checkpoint does not hide them.
+    func note(_ text: String) {
         #if targetEnvironment(simulator)
-        guard let parsed = QualificationProbeArguments(arguments) else { return nil }
-        self.session = parsed.session
-        self.command = parsed.command
-        self.marker = parsed.marker
-        self.openCodePrompt = parsed.openCode?.prompt
-        self.openCodeQuestion = parsed.openCode?.question
-        self.openCodeAgent = parsed.openCode?.agent
-        self.openCodeResumeOriginal = parsed.openCodeResume?.original
-        self.openCodeResumeLaunched = parsed.openCodeResume?.launched
-        self.openCodeResumePrompt = parsed.openCodeResume?.prompt
-        self.resuming = parsed.resuming
-        if parsed.openCodeResume != nil || parsed.resuming {
-            pairingLink = nil; connectionEndpoint = nil
-            observeGlassSignal()
-            return
-        }
-        guard let filename = parsed.configuration, filename == "qualification-connection.json" else { return nil }
-        do {
-            let configuration = try readQualificationFixture(filename)
-            guard let link = configuration["pairing_link"] as? String else { return nil }
-            self.pairingLink = link
-            self.connectionEndpoint = configuration["qualification_endpoint"] as? String
-        } catch { return nil }
-        observeGlassSignal()
-        #else
-        return nil
+        notes.append(text)
         #endif
     }
 
-    private func observeGlassSignal() {
-        glassBox.probe = self
-        let box = Unmanaged.passRetained(glassBox).toOpaque()
-        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(), box, { _, observer, _, _, _ in
-            guard let observer else { return }
-            Unmanaged<GlassSignalBox>.fromOpaque(observer).takeUnretainedValue().schedule()
-        }, glassSignal as CFString, nil, .deliverImmediately)
+    func checkpoint(_ name: String) throws {
+        stage = name
+        try write(["schema": 1, "stage": name, "notes": notes], name: "blood-probe-state.json")
     }
 
-    /// Note the terminal's glass controls, then tap the real back button.
-    /// Only after the terminal report: it must not disturb input evidence.
-    fileprivate func glassRequested() {
-        guard progress.finished, glassBefore == nil, !glassRecorded, let surface else { return }
-        let before = surface.glassEvidence
-        guard surface.tapNativeControl("phone-back") == .queued else {
-            failure("The native Liquid Glass back button could not be tapped."); return
-        }
-        glassBefore = before
+    func finish(_ proof: [String: Any]) throws {
+        guard !failed, let keyID, let transport else { throw NativeFailure.message("No paired identity.") }
+        var report: [String: Any] = ["schema": 1, "session": session, "key_id": keyID,
+            "transport": transport, "resumed_identity": resuming, "input_contracts": contracts,
+            "pid": ProcessInfo.processInfo.processIdentifier]
+        report["proof"] = proof
+        note(HandSurface.traceSummary())
+        note(HandPaceCounts.all.summary)
+        // The receipt takes no notes (its validator refuses other fields), so the timings go in the state file, written
+        // last, which a green run keeps as evidence too.
+        try checkpoint("finished")
+        try write(report, name: "blood-qualification.json")
     }
 
-    /// The Sessions page the glass back button opened, once its own glass
-    /// dock shows and the covered top bar's glass is gone. The drawer slides
-    /// in from the left, so the bar's trailing controls stay uncovered (and
-    /// rightly glass) until it lands; wait for all of them.
-    private func recordGlass() throws {
-        guard let before = glassBefore, !glassRecorded, let surface else { return }
-        let after = surface.glassEvidence
-        let ids = Set(after.compactMap { $0["id"] as? String })
-        let topBar: Set<String> = ["phone-back", "phone-more"]
-        guard ids.contains("phone-session-new"), ids.contains("phone-navigation-close"),
-              ids.isDisjoint(with: topBar) else { return }
-        try write(["schema": 1, "tapped": "phone-back", "terminal": before, "sessions": after],
-                  name: "rune-glass.json")
-        glassRecorded = true
-    }
-
-    func observe(bridge: NativeBridge, input: RuneInput, surfaceAtScale: Bool, didPresent: Bool) throws {
-        guard didPresent else { return }
-        if openCodeResumeJourney != nil || openCodeJourney != nil {
-            observeOpenCodeJourney(input: input)
-            return
-        }
-        try recordResumedFrame(bridge, input: input)
-        try recordGlass()
-        try walk.observe(surface)
-        guard !progress.finished else { return }
-        var report = try bridge.report(marker: marker)
-        if let message = report["error"] as? String, !message.isEmpty {
-            failure(message); return
-        }
-        if progress.refusedAfterReady(refusals: report["input_refusals"] as? UInt64 ?? 0) {
-            failure("input refused after input_ready"); return
-        }
-        recordProbe(report, input: input)
-        injectInput(report, input: input, bridge: bridge)
-        guard progress.injected, report["marker_seen"] as? Bool == true else { return }
-        if !resuming {
-            guard try exerciseComposer(input, bridge: bridge, report: report) else { return }
-            report["composer_through_native"] = true
-        }
-        // UIKit can still be resizing the surface as the keyboard arrives.
-        // Publish only a presented frame whose drawable matches the view.
-        guard surfaceAtScale else { return }
-        report["input_through_native"] = true
-        report["transport"] = connectedEndpoint?.hasPrefix("wss://") == true ? "paired-wss" : "paired-quic"
-        report["onboarding_import"] = imported
-        report["onboarding_confirmed"] = imported
-        report["resumed_identity"] = resuming
-        report["surface_at_scale"] = surfaceAtScale
-        report["key_id"] = keyID
-        report["input_contracts"] = inputContracts
-        report["input_evidence"] = "UIKit insertText entry; not physical OS typing or IME automation"
-        try progress.publish {
-            try QualificationEvidence.publish(report: report, tree: bridge.tree(), session: session,
-                marker: marker, didPresent: didPresent, write: { try self.write($0, name: $1) })
-        }
-        if progress.finished { recordProbe(report, input: input, afterAction: true) }
-    }
-
-    /// One OpenCode journey frame. A thrown guard is terminal: the failure
-    /// state must stop the next presented frame from typing or sending again.
-    /// The direct and relaunch passes are mutually exclusive and keep their
-    /// own receipts; neither falls through into the terminal proof.
-    private func observeOpenCodeJourney(input: RuneInput) {
-        if let journey = openCodeResumeJourney {
-            guard !progress.finished, let surface else { return }
-            do { try journey.observe(surface: surface) }
-            catch {
-                failure(error.localizedDescription)
-                try? write(["schema": 1, "error": error.localizedDescription],
-                           name: "rune-opencode-resume.json")
-            }
-            return
-        }
-        if let journey = openCodeJourney {
-            guard !progress.finished, let surface else { return }
-            do { try journey.observe(surface: surface, input: input) }
-            catch {
-                failure(error.localizedDescription)
-                try? write(["schema": 1, "error": error.localizedDescription],
-                           name: "rune-opencode.json")
-            }
-        }
-    }
-
-    private func recordResumedFrame(_ bridge: NativeBridge, input: RuneInput) throws {
-        guard let backgroundFrames, let backgroundTerminal else { return }
-        let expected = foregroundInputSent ? foregroundMarker : marker
-        let report = try bridge.report(marker: expected)
-        guard report["input_refusals"] as? UInt64 == 0 else {
-            throw NativeFailure.message("Rune refused terminal input during native foreground qualification.")
-        }
-        let frames = report["frames"] as? UInt64 ?? 0
-        guard frames > backgroundFrames, report["session"] as? String == session,
-              report["terminal_id"] as? String == backgroundTerminal,
-              report["marker_seen"] as? Bool == true,
-              QualificationEvidence.presents(expected, terminal: backgroundTerminal,
-                                             tree: try bridge.tree()) else { return }
-        if !foregroundInputSent {
-            try typeForegroundChallenge(bridge, input: input, report: report)
-            return
-        }
-        try write(["schema": 1, "background_frames": backgroundFrames, "resumed_frames": frames,
-                   "marker_seen": true, "foreground_marker": foregroundMarker], name: "rune-lifecycle.json")
-        self.backgroundFrames = nil
-    }
-
-    private func typeForegroundChallenge(_ bridge: NativeBridge, input: RuneInput, report: [String: Any]) throws {
-        // Initial qualification leaves the empty composer open. Dismiss it
-        // once through its own control and wait for the raw terminal editor.
-        if let composer = report["composer"] as? [String: Any] {
-            guard !composerCloseQueued, composer["draft_empty"] as? Bool == true,
-                  composer["pending"] as? Bool == false else { return }
-            switch tapQualificationControl("phone-compose", input: input, report: report) {
-            case .queued: composerCloseQueued = true
-            case .unavailable: break
-            case .rejected: throw NativeFailure.message("Rune rejected the resumed composer toggle.")
-            }
-            return
-        }
-        guard report["input_ready"] as? Bool == true,
-              input.context?.kind == "terminal", input.context?.wanted == true, input.isFirstResponder else { return }
-        foregroundInputSent = true
-        typeCommand(Self.markerCommand(foregroundMarker), input: input, bridge: bridge)
-        // Keep the last control dispatch with the already-collected scene
-        // receipt too; probe-state files are retained only on failed runs.
-        try write(["schema": 1, "foreground_marker": foregroundMarker, "input_through_native": true,
-                   "control_dispatch": controlProbe],
-                  name: "rune-foreground.json")
-    }
-
-    private func injectInput(_ report: [String: Any], input: RuneInput, bridge: NativeBridge) {
-        if !progress.injected, report["input_ready"] as? Bool == true,
-           report["session"] as? String == session, input.context == nil {
-            openKeyboard(input: input, report: report)
-            return
-        }
-        let shown = report["connected"] as? Bool == true &&
-              report["session"] as? String == session &&
-              (report["frames"] as? UInt64 ?? 0) > 0 &&
-              input.context?.kind == "terminal" && input.context?.wanted == true && input.isFirstResponder
-        let inputReady = report["input_ready"] as? Bool == true
-        if shown && !progress.injected { recordInputGate(inputReady) }
-        guard progress.claimInput(shown: shown, inputReady: inputReady,
-                                  refusals: report["input_refusals"] as? UInt64 ?? 0) else { return }
-        typeCommand(command, input: input, bridge: bridge)
-        recordProbe(report, input: input, afterAction: true)
-    }
-
-    /// What the driver names if no report arrives: a frame is shown, and
-    /// whether the client has said input would reach it. Written on change.
-    private func recordInputGate(_ ready: Bool) {
-        guard inputGate != ready else { return }
-        inputGate = ready
-        try? write(["schema": 1, "frame_shown": true, "input_ready": ready], name: "rune-input-gate.json")
-    }
-
-    func active(_ active:Bool, bridge:NativeBridge) {
-        guard !active else { return }
-        finishConnectionDiagnosticsIfRequested()
-        foregroundInputSent = false
-        composerCloseQueued = false
-        if let report = try? bridge.report(marker:marker) {
-            backgroundFrames = report["frames"] as? UInt64
-            backgroundTerminal = report["terminal_id"] as? String
-            foregroundMarker = UUID().uuidString
-            if let backgroundFrames {
-                do { try write(["schema":1,"background_frames":backgroundFrames,
-                                "foreground_marker":foregroundMarker],name:"rune-background.json") }
-                catch { failure(error.localizedDescription) }
-            }
-        }
-    }
-
-    private func finishConnectionDiagnosticsIfRequested() {
-        #if targetEnvironment(simulator)
-        guard let directory = try? FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
-                                                            appropriateFor: nil, create: false) else { return }
-        let name = (resuming ? "resume-" : "") + "rune-connection-diagnostics.finish"
-        guard FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path) else { return }
-        // Lifecycle only, never a frame poll. A failure is recorded separately
-        // from the authoritative first qualification report.
-        if !phux_rune_ios_finish_connection_diagnostics() {
-            NSLog("Qualification connection capture did not finish cleanly.")
-        }
-        #endif
-    }
-
-    func preparationFailure(_ message: String) {
-        guard progress.claimFailure() else { return }
-        #if targetEnvironment(simulator)
-        // The awaited enrollment operation has returned, and open() has never
-        // run. Publish the original failure only after seal cleanup returns:
-        // report visibility then acknowledges finalization without a surface,
-        // invented frame counts, or a second OS-lifecycle path.
-        QualificationEvidence.preparationFailure(
-            seal: { _ = phux_rune_ios_finish_connection_diagnostics() },
-            publish: {
-                try? self.write(["schema": 1, "error": message, "preparation_failed": true],
-                                name: "rune-qualification.json")
-            })
-        #endif
-    }
-
-    func failure(_ message: String) {
-        guard progress.claimFailure() else { return }
-        try? write(["schema":1, "error":message], name:"rune-qualification.json")
-    }
     func write(_ object: [String: Any], name: String) throws {
-        let directory = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
-                                                    appropriateFor: nil, create: true)
-        let bytes = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted,.sortedKeys])
-        try bytes.write(to: directory.appendingPathComponent(name), options: .atomic)
+        let bytes = try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        try bytes.write(to: URL.documentsDirectory.appending(path: name), options: [.atomic, .completeFileProtection])
+    }
+    #endif
+
+    /// `detail` is only ever a step's own message (a NativeFailure), never a platform error.
+    func preparationFailure(_: String, detail: String? = nil) {
+        #if targetEnvironment(simulator)
+        guard !failed else { return }
+        failed = true
+        // Never persist a platform error, pairing link or clipboard contents.
+        _ = phux_rune_ios_finish_connection_diagnostics()
+        var failure: [String: Any] = ["schema": 1, "error": stage, "preparation_failed": true]
+        if let detail { failure["detail"] = detail }
+        failure["notes"] = notes
+        try? write(failure, name: "blood-qualification.json")
+        #endif
     }
 }

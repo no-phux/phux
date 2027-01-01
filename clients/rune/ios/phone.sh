@@ -136,7 +136,7 @@ local_proof() (
     # The cache can evict the server while the simulator builds.
     cp -f "$server" "$evidence/phux" || exit 1
     cd clients/rune || exit 1
-    cargo test --locked --lib desk::phone:: || exit 1
+    cargo test --locked --package phux-rune-ios || exit 1
     cargo xtask ios build --target simulator --out "$evidence/simulator" || exit 1
     for transport in quic wss; do
         cargo xtask ios qualify --app "$evidence/simulator/Phux Rune.app" \

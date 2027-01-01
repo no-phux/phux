@@ -1,6 +1,0 @@
-# web-sys's `web_sys_unstable_apis` cfg switches several stable-named
-# bindings to their current spec signatures (f64 mouse/pointer offsets and
-# `getImageData` coordinates), which the client is written against; this
-# flag opts the whole (standalone) phux-web workspace in.
-[build]
-rustflags = ["--cfg=web_sys_unstable_apis"]

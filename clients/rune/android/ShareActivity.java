@@ -1,0 +1,128 @@
+package dev.phux.phone;
+
+import android.app.Activity;
+import android.content.Intent;
+import android.content.res.AssetManager;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.concurrent.atomic.AtomicReference;
+
+/** A shared session lives only as long as this activity. No bridge to paired computers. */
+public final class ShareActivity extends Activity {
+    private static final String ORIGIN = "https://appassets.androidplatform.net/";
+    private WebView page;
+
+    @Override protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        Intent intent = getIntent();
+        String link = null;
+        if (Intent.ACTION_SEND.equals(intent.getAction())) {
+            link = intent.getStringExtra(Intent.EXTRA_TEXT);
+        } else if (Intent.ACTION_VIEW.equals(intent.getAction())) {
+            link = intent.getDataString();
+        }
+        setIntent(new Intent());
+        if (link == null || link.length() > 16384) link = "";
+
+        page = local(this, new LocalPage(getAssets(), link.trim()));
+        setContentView(page);
+        page.loadUrl(ORIGIN + "index.html");
+    }
+
+    static WebView local(Activity activity, LocalPage client) {
+        activity.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        WebView page = new WebView(activity);
+        page.setFitsSystemWindows(true);
+        page.setSaveEnabled(false);
+        page.setImportantForAutofill(WebView.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        WebSettings settings = page.getSettings();
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        // Without a WebChromeClient to create another window, popups are
+        // discarded instead of replacing this page with the popup target.
+        settings.setSupportMultipleWindows(true);
+        settings.setJavaScriptEnabled(true);
+        page.setWebViewClient(client);
+        return page;
+    }
+
+    @Override protected void onDestroy() {
+        if (page != null) {
+            if (page.getParent() instanceof ViewGroup) ((ViewGroup) page.getParent()).removeView(page);
+            page.destroy();
+        }
+        super.onDestroy();
+    }
+
+    static class LocalPage extends WebViewClient {
+        static final String PAIRED = "https://paired.invalid/";
+        private final AssetManager assets;
+        private final AtomicReference<String> invite;
+
+        LocalPage(AssetManager assets, String link) {
+            this.assets = assets;
+            invite = link == null ? null : new AtomicReference<>(link);
+        }
+
+        @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+            // In particular, a program in a terminal cannot navigate this view.
+            return true;
+        }
+
+        @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            Uri uri = request.getUrl();
+            // WebView may fetch on several threads. Hand the invite off exactly once,
+            // without putting it in a URL, script, cache, or JavaScript interface.
+            if (invite != null && (ORIGIN + "invite").equals(uri.toString())) {
+                byte[] bytes = invite.getAndSet("").getBytes(StandardCharsets.UTF_8);
+                return new WebResourceResponse("text/plain", "UTF-8", 200, "OK",
+                        Collections.singletonMap("Cache-Control", "no-store"), new ByteArrayInputStream(bytes));
+            }
+            String name = uri.getLastPathSegment();
+            String type = mime(name);
+            String origin = invite == null ? PAIRED : ORIGIN;
+            if (type != null && (origin + name).equals(uri.toString())) {
+                try {
+                    return new WebResourceResponse(type, null, assets.open("phone/" + name));
+                } catch (IOException ignored) {
+                    // A missing local file must never fall through to the network.
+                }
+            }
+            return new WebResourceResponse("text/plain", "UTF-8", 404, "Not found", null,
+                    new ByteArrayInputStream(new byte[0]));
+        }
+
+        private String mime(String name) {
+            if (name == null) return null;
+            if (invite == null) {
+                if (name.equals("paired.html")) return "text/html";
+                if (name.equals("paired.js")) return "text/javascript";
+                if (name.endsWith(".html") || name.endsWith(".js")) return null;
+            }
+            switch (name) {
+                case "index.html": return "text/html";
+                case "phone.js":
+                case "phux.js": return "text/javascript";
+                case "phux.css": return "text/css";
+                case "phux.wasm": return "application/wasm";
+                case "PaperMono-Regular.woff2": return "font/woff2";
+                case "Icons.ttf": return "font/ttf";
+                default: return null;
+            }
+        }
+    }
+}

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use plist::{Dictionary, Value};
 use serde_json::json;
 
-use super::build::icons;
+use super::identity::icons;
 use super::{Fake, after, holds, temporary};
 use crate::ios::build::run::{Checkout, Env, Host, Step};
 use crate::ios::build::steps::Build;
@@ -156,7 +156,11 @@ fn notices_are_resolved_from_native_bridge_not_desktop() {
     let (_dir, out) = temporary();
     let app = out.join("App");
     fs::create_dir(&app).unwrap();
-    let mut answers = vec!["native notices\n", "{\"resolve\": {}}"];
+    let mut answers = vec![
+        "native notices\n",
+        "phux-rune-ios v0.1.0",
+        "{\"resolve\": {}}",
+    ];
     let mut host = Fake::new(move |_| Ok(answers.pop().unwrap().to_owned()));
     let mut build = Build::new(&mut host, &out, true, false).unwrap();
     let fonts = build.copy_resources(&app, "aarch64-apple-ios-sim").unwrap();
@@ -164,107 +168,26 @@ fn notices_are_resolved_from_native_bridge_not_desktop() {
     let bridge = paths::ios().join("bridge/Cargo.toml");
     assert_eq!(metadata.last(), Some(&bridge.display().to_string()));
     assert!(holds(metadata, "--locked"));
-    let script = &host.calls[1].command[2];
+    let tree = &host.calls[1].command;
+    assert_eq!(tree.last(), metadata.last());
+    assert_eq!(after(tree, "--target"), "aarch64-apple-ios-sim");
+    assert_eq!(after(tree, "--edges"), "normal,build");
+    let script = &host.calls[2].command[2];
     assert!(script.contains("phux-rune-ios"));
-    assert!(script.contains("renderNotices(crates, read, 'Phux') + identityNotices()"));
+    assert!(script.contains("phux-client-runtime"));
+    assert!(script.contains("'phux-rune'"));
+    assert!(!script.contains("runeNoticeReader"));
+    assert!(
+        script.contains("renderNotices(crates, read, 'Phux') + identityNotices() + engineNotice()")
+    );
     assert_eq!(
         fs::read_to_string(app.join("THIRD-PARTY-NOTICES.txt")).unwrap(),
         "native notices\n"
     );
     assert!(fonts.iter().any(|font| font == "Inter.ttf"));
     assert!(app.join("LICENSE").is_file() && app.join("Inter.ttf").is_file());
-}
-
-#[test]
-fn shipping_graph_links_opencode_and_ci_asserts_both_native_notices() {
-    let manifest: toml::Table =
-        toml::from_str(&fs::read_to_string(paths::rune().join("Cargo.toml")).unwrap()).unwrap();
-    let features = manifest
-        .get("features")
-        .and_then(toml::Value::as_table)
-        .expect("rune features");
-    let default: Vec<&str> = features
-        .get("default")
-        .and_then(toml::Value::as_array)
-        .expect("the shipping default")
-        .iter()
-        .filter_map(toml::Value::as_str)
-        .collect();
-    assert_eq!(
-        default,
-        ["opencode-view"],
-        "the shipping graph links the timeline"
-    );
-    for opt_in in ["plugin-ui", "native-qualification"] {
-        assert!(
-            features.get(opt_in).is_some() && !default.contains(&opt_in),
-            "{opt_in} stays opt-in"
-        );
-    }
-
-    let bridge: toml::Table =
-        toml::from_str(&fs::read_to_string(paths::ios().join("bridge/Cargo.toml")).unwrap())
-            .unwrap();
-    let opencode = bridge
-        .get("features")
-        .and_then(toml::Value::as_table)
-        .and_then(|features| features.get("opencode-view"))
-        .and_then(toml::Value::as_array)
-        .expect("the bridge's explicit opencode-view alias");
-    assert!(
-        opencode
-            .iter()
-            .any(|value| value.as_str() == Some("phux-rune/opencode-view")),
-        "the bridge keeps an explicit alias: {opencode:?}"
-    );
-
-    let workflow =
-        fs::read_to_string(paths::repo().join(".github/workflows/rune-build.yml")).unwrap();
-    for target in ["--target simulator", "--target device"] {
-        let build = workflow
-            .lines()
-            .find(|line| line.contains(target))
-            .unwrap_or_else(|| panic!("the {target} build"));
-        assert!(
-            !build.contains("--features"),
-            "the ordinary {target} build passes no feature flag: {build}"
-        );
-    }
-    let assertions = workflow
-        .split("- name: Assert native OpenCode bridge link and notices")
-        .skip(1)
-        .map(|block| block.split("\n      - ").next().unwrap_or(block).to_owned())
-        .collect::<Vec<_>>();
-    assert_eq!(
-        assertions.len(),
-        2,
-        "the simulator and device bundles each assert their notices: {assertions:?}"
-    );
-    for block in &assertions {
-        let apps = ["ios-simulator", "ios-device"]
-            .iter()
-            .filter(|candidate| block.contains(&format!("$RUNNER_TEMP/{candidate}/Phux Rune.app")))
-            .count();
-        assert_eq!(apps, 1, "each notices step names one bundle: {block}");
-    }
-    for app in ["ios-simulator", "ios-device"] {
-        let app_path = format!("$RUNNER_TEMP/{app}/Phux Rune.app");
-        let block = assertions
-            .iter()
-            .find(|block| block.contains(app_path.as_str()))
-            .unwrap_or_else(|| panic!("the {app} bundle's notices are asserted"));
-        for crate_name in ["session-view", "opencode-kit"] {
-            let grep = format!("grep -Fq '{crate_name}'");
-            assert!(
-                block.contains(grep.as_str()) && block.contains("THIRD-PARTY-NOTICES.txt"),
-                "the {app} {crate_name} notice is asserted: {block}"
-            );
-        }
-        assert!(
-            !block.contains("build.json"),
-            "the {app} notices prove the link, not build.json.features: {block}"
-        );
-    }
+    assert!(app.join("PhuxMarks.ttf").is_file());
+    assert!(!app.join("Settings.bundle").exists());
 }
 
 #[test]
