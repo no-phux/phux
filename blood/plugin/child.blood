@@ -40,6 +40,7 @@ pub fn run_to_end(move cmd: std.sys.Command, within: u64, room: Room) -> Ran nee
 }
 
 /// Where it may still say something.
+@derive(Copy)
 priv struct Open { out: bool = true, err: bool = true }
 
 /// Reads what is there, and waits a moment for it where nothing is closed yet: a closed end never makes anybody wait.

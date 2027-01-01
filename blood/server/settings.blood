@@ -7,10 +7,11 @@ pub struct Rules {
     /// As it was when this process started, for what counts from then on only.
     priv boot: config.Config = config.Config {},
     pub now: config.Config = config.Config {},
+    /// Why the file could not be read when this process started. Until it can be, what the process before had counts.
+    pub unread: Option<str> = .None,
+    /// Nobody knows what the person wants: the process before did not say.
+    pub is_unknown: bool = false,
 }
-
-/// What was read again: the whole of it, and what to say about it.
-pub struct Reread { pub config: config.Config, pub said: config.Reread }
 
 @derive(std.Json)
 priv struct Reloaded { changed: Vec<str>, waiting: Vec<str> }
@@ -18,33 +19,47 @@ priv struct Reloaded { changed: Vec<str>, waiting: Vec<str> }
 /// Why nothing starts then.
 pub const BROKEN: str = "cannot start: "
 
-/// With settings that can't be read nothing starts, as what they forbid would be allowed. What runs already goes on.
-pub fn Rules.first(goes_on: bool, mut notes: Vec<str>) -> Rules needs { std.sys.Fs, std.sys.Env } fails { Refused } {
-    let path = config.config_path()
-    let now = match try read_rules(path) {
-        .Ok(now) => now,
-        .Err(no) => {
-            if !goes_on { fail refused("$BROKEN${no.why}") }
-            notes.push("the settings are left out: ${no.why}")
-            (config.load_text("", path, config.Limits {}) ?? { fail no }).config
-        },
+/// With settings that can't be read nothing starts, as what they forbid would be allowed. What runs already goes on
+/// with those of the process `before`, which left them in its memory.
+pub fn Rules.first(path: str, before: Option<std.json.Value>) -> Rules needs { std.sys.Fs } fails { Refused } {
+    let no = match try read_rules(path) { .Ok(now) => return Rules { path: path.clone(), boot: now.clone(), now }, .Err(no) => no }
+    let memory = before ?? { fail refused("$BROKEN${no.why}") }
+    if memory.get_view("settings").cloned() is .Some(left) {
+        if (try config.from_left(left.encode())) is .Ok(now) { return Rules { path: path.clone(), boot: now.clone(), now, unread: .Some(no.why) } }
     }
-    Rules { path, boot: now.clone(), now }
+    let now = (config.load_text("", path, config.Limits {}) ?? { fail no }).config
+    Rules { path: path.clone(), boot: now.clone(), now, unread: .Some(no.why), is_unknown: true }
 }
 
-priv fn read_rules(path: str) -> config.Config needs { std.sys.Fs } fails { Refused } {
+/// What whoever has the plugins is told first. Of settings that nobody knows it hears nothing: it would end what runs.
+pub fn Rules.first_tells(r: Rules) -> Vec<Tell> {
+    let out: Vec<Tell> = []
+    if !r.is_unknown { out.push(.Follow(r.now.clone())) }
+    if r.unread is .Some(why) { out.push(.Unread(why.clone())) }
+    out
+}
+
+/// For the process after this one.
+pub fn Rules.left(r: Rules) -> str { if r.is_unknown { "null" } else { r.now.left() } }
+
+/// For a thread that may wait for the disk.
+pub fn read_rules(path: str) -> config.Config needs { std.sys.Fs } fails { Refused } {
     (config.load_file(path, config.Limits {}) catch { no => fail refused(no.text()) }).config
 }
 
-/// For a thread that may wait for the disk.
-pub fn Rules.again(r: Rules) -> Reread needs { std.sys.Fs } fails { Refused } {
-    let next = read_rules(r.path)?
-    Reread { said: config.reread(r.boot, r.now, next), config: next }
+/// The file, when it has to be read again. One reading is under way at most, and what is asked from now on waits for
+/// the next: this one may have seen what was there before.
+pub fn Host.rereads_now(mut h: Host) -> Option<str> {
+    if !h.rereads || h.read_for is .Some(_) { return .None }
+    h.rereads = false
+    h.read_for = .Some(std.mem.take(mut h.reloads))
+    h.starts.tells.push(.Asked)
+    .Some(h.rules.path.clone())
 }
 
 /// What these settings are about counts from now on. While they are wrong nothing changes.
-pub fn Host.took_rules(mut h: Host, read: Result<Reread, Refused>) {
-    let calls = std.mem.take(mut h.reloads)
+pub fn Host.took_rules(mut h: Host, read: Result<config.Config, Refused>) {
+    let calls = std.mem.take(mut h.read_for) ?? []
     match read {
         .Err(no) => {
             h.starts.tells.push(.Unread(no.why.clone()))
@@ -52,10 +67,11 @@ pub fn Host.took_rules(mut h: Host, read: Result<Reread, Refused>) {
             for number in calls { h.answered(number, .Err(failed_as(.Refused, no.why))) }
         },
         .Ok(new) => {
-            h.rules.now = new.config.clone()
+            let is = config.reread(h.rules.boot, h.rules.now, new)
+            h.rules = Rules { now: new.clone(), unread: .None, is_unknown: false, ..h.rules.clone() }
             h.follows_rules()
-            h.starts.tells.push(.Follow(new.config.clone()))
-            let said = std.json.encode(Reloaded { changed: new.said.changed.clone(), waiting: new.said.waiting.clone() })
+            h.starts.tells.push(.Follow(new.clone()))
+            let said = std.json.encode(Reloaded { changed: is.changed.clone(), waiting: is.waiting.clone() })
             for number in calls { h.answered(number, .Ok(json_of(said))) }
             h.say_changed(.Host, RELOADED, .Some(h.at.n))
         },
@@ -72,7 +88,7 @@ pub fn Host.follows_rules(mut h: Host) {
 /// The clients of the owner hear by this value that they have to read their settings again too.
 priv const RELOADED: str = "phux.config.reload/v1"
 
-/// `host.reload`. Who asks while they are read already hears the same.
+/// `host.reload`. Those who ask before they are read hear the same.
 pub fn Host.reload(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     h.reloads.push(h.waits_for(i, ask, h.method_of(ask.to, ask.method)?))
     h.rereads = true
