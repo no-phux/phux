@@ -128,7 +128,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: mac-try-edge
+          cache-on-failure: true
+      # As a release has it, or it does not fit into its place in phux.
       - name: Compile the edge
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: s
+          CARGO_PROFILE_DEV_DEBUG: none
         run: cargo build --locked -p phux-pairing --bin phux-edge
       - name: Build it
         run: |
@@ -136,8 +141,9 @@ jobs:
           mkdir "$own"
           bun tools/main.ts blood-store check
           (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$own/phux")
-          strip -x -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
+          strip -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
           codesign --force --sign - "$RUNNER_TEMP/phux-edge"
+          ls -l "$RUNNER_TEMP/phux-edge"
           bun tools/main.ts blood-carried put edge "$own/phux" "$RUNNER_TEMP/phux-edge"
           codesign --force --sign - "$own/phux"
       # No phux in Rust is on this Mac: with one, a step could go well through its server.
