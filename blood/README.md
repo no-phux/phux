@@ -19,6 +19,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 | [`cli/`](./cli) | The command line: `phux ls`, `phux run` and the rest | The first commands; the Rust one ships |
 | [`wire/`](./wire) | Protocol 2: every message and record, typed, to read and to write | For the server in Blood; `client/` still has its own |
+| [`machine/`](./machine) | What a server tells of the computer: folders, paths, checkouts, what works there, and files that clients send it | For the server in Blood |
 | [`store/`](./store) | The organization store, in the same file as the Rust server's | For the server in Blood; `blood-store prove` holds it against the Rust one |
 
 ## Where code goes
@@ -50,6 +51,7 @@ export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 (cd blood/client && $BLOOD test .)            # the terminal client
 (cd blood/server && $BLOOD test .)            # the server
 (cd blood/wire && $BLOOD test .)              # protocol 2
+(cd blood/machine && $BLOOD test .)           # what the server says of the computer
 bun tools/main.ts blood-wire                  # its messages and records anew, after a change to the schema
 bun tools/main.ts blood-store test .          # the store; it fetches SQLite and Lua first
 (cd blood/lua && $BLOOD test .)               # Lua, after that

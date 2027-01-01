@@ -1,0 +1,79 @@
+/// The pull request of a branch, as GitHub's own `gh` knows it. It has the account and the way to GitHub, so the server
+/// needs neither.
+namespace machine
+
+priv const GH_NS: u64 = 20_000_000_000
+priv const MOST_SAID: u64 = 4 * 1024 * 1024
+/// Who starts a server outside of a login has fewer folders with programs.
+priv const ELSEWHERE: [str; 3] = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"]
+priv const ASKS: [str; 4] = ["pr", "view", "--json", "number,title,state,url,headRefName,baseRefName,isDraft,reviewDecision,statusCheckRollup"]
+
+@derive(std.Json, Eq, Show)
+pub struct Check { pub name: str, pub workflow: Option<str>, pub state: str, pub url: Option<str> }
+@derive(std.Json, Eq, Show)
+pub struct PullRequest {
+    pub number: u64, pub title: str, pub state: str, pub url: str, pub head_ref: str, pub base_ref: str, pub is_draft: bool, pub review_decision: Option<str>, pub checks: Vec<Check>,
+}
+
+/// A run of an action, or the word of another service. Each fills in its own.
+@derive(std.Json)
+priv struct SaidCheck {
+    name: Option<str>, context: Option<str>, workflowName: Option<str>, status: Option<str>, conclusion: Option<str>, state: Option<str>, detailsUrl: Option<str>, targetUrl: Option<str>,
+}
+@derive(std.Json)
+priv struct SaidRequest {
+    number: u64, title: str = "", state: str = "", url: str = "", headRefName: str = "", baseRefName: str = "", isDraft: bool = false, reviewDecision: Option<str>, statusCheckRollup: Option<Vec<SaidCheck>>,
+}
+@derive(std.Json)
+priv struct SaidError { message: str }
+@derive(std.Json)
+priv struct SaidErrors { errors: Vec<SaidError> }
+
+pub fn Checkout.pull_request(c: Checkout) -> PullRequest needs { Runs } fails { Trouble } {
+    let program = c.around.program("gh") ?? ELSEWHERE.find({ one => is_program(one) }) ?? { fail trouble("gh_unavailable", "the GitHub CLI (gh) is not installed on this host") }
+    let sets = [("GH_PROMPT_DISABLED", "1"), ("GH_NO_UPDATE_NOTIFIER", "1"), ("GH_SPINNER_DISABLED", "1"), ("NO_COLOR", "1"), ("GIT_TERMINAL_PROMPT", "0")]
+    let ran = c.around.run("gh", program, c.root, ASKS, sets, GH_NS, MOST_SAID)?
+    if ran.is_cut { fail trouble("gh_failed", "GitHub answered more than the app reads.") }
+    if ran.ok { return request_of(lossy(ran.out))? }
+    fail why_none(ran.err, lossy(ran.out))
+}
+
+/// `gh` says why in words.
+priv fn why_none(err: str, out: str) -> Trouble {
+    if (try std.json.decode<SaidErrors>(out)) is .Ok(said) { if !said.errors.is_empty() { return refused_by_gh(std.text.join([one.message.clone() for one in said.errors], "\n")) } }
+    let (words, low) = (last_words(err, ""), std.text.ascii_lower_str(err))
+    for one in ["gh auth login", "not logged in", "authentication", "http 401"] { if low.contains(one) { return trouble("gh_unauthenticated", words) } }
+    refused_by_gh(words)
+}
+
+priv fn refused_by_gh(words: str) -> Trouble {
+    let low = std.text.ascii_lower_str(words)
+    if low.contains("no pull requests found") || low.contains("no open pull requests") { trouble("no_pull_request", "this branch has no pull request") } else { trouble("gh_failed", words) }
+}
+
+/// The word of `all` that it is, in small letters.
+priv fn known(word: str, all: [str]) -> str { if all.any({ one => one == word }) { std.text.ascii_lower_str(word) } else { "unknown" } }
+priv fn filled(text: Option<str>) -> Option<str> { if text is .Some(one) { if !one.is_empty() { return .Some(one.clone()) } }; .None }
+
+priv fn request_of(text: str) -> PullRequest fails { Trouble } {
+    let said = std.json.decode<SaidRequest>(text) ?? { fail trouble("gh_failed", "gh answered unreadable JSON") }
+    PullRequest {
+        number: said.number, title: said.title.clone(), state: known(said.state, ["OPEN", "CLOSED", "MERGED"]), url: said.url.clone(), head_ref: said.headRefName.clone(), base_ref: said.baseRefName.clone(), is_draft: said.isDraft,
+        review_decision: if filled(said.reviewDecision) is .Some(one) { .Some(known(one, ["APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"])) } else { .None },
+        checks: [check_of(one) for one in said.statusCheckRollup ?? []],
+    }
+}
+
+priv fn check_of(c: SaidCheck) -> Check {
+    let state = if c.status is .None && c.state is .Some(word) { state_of_word(word) } else { state_of_run(c.status ?? "COMPLETED", c.conclusion ?? "") }
+    Check { name: (c.name ?? c.context ?? "").clone(), workflow: filled(c.workflowName), state, url: filled(if c.detailsUrl is .None { c.targetUrl } else { c.detailsUrl }) }
+}
+
+priv fn state_of_word(word: str) -> str {
+    match word { "SUCCESS" => "success", "PENDING" | "EXPECTED" => "pending", "FAILURE" | "ERROR" => "failure", _ => "unknown" }
+}
+
+priv fn state_of_run(status: str, end: str) -> str {
+    if status != "COMPLETED" { return "pending" }
+    match end { "TIMED_OUT" | "STARTUP_FAILURE" | "ACTION_REQUIRED" => "failure", _ => known(end, ["SUCCESS", "FAILURE", "NEUTRAL", "SKIPPED", "CANCELLED"]) }
+}

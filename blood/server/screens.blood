@@ -36,6 +36,7 @@ pub fn Shells.view(mut s: Shells, m: creator.View, up: Option<Vec<u8>>) needs { 
 pub fn Shells.answer(mut s: Shells, request_id: u32, generation: wire.CreatorGeneration, block: Option<wire.BlockKey>, run: Option<wire.RunId>, call: agents.Call, now: u64) needs { Shelled } {
     let at = s.at(block ?? { return }, run ?? { return })
     let .Some(i) = at else { return s.failed(.Some(request_id), generation, .Refused, "its terminal is gone") }
+    if call.method == PORTS { return s.looks_for_ports(i, request_id) }
     match try s.result_of(i, call, now) {
         .Ok(result) => s.says.push(.MethodResult(creator.MethodResult { request_id, generation, result })),
         .Err(no) => s.failed(.Some(request_id), generation, .Refused, no.why),

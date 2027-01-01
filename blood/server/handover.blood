@@ -139,7 +139,7 @@ priv fn typed_of(one: std.json.Value) -> Option<TypedInput> {
 pub fn Host.memory(h: Host, typed: [TypedInput]) -> str {
     let sizes: Vec<str> = []
     h.sizes.each_kept({ block, drawn => sizes.push("[${text_of(block)},${text_of(drawn.size)},${std.json.encode(drawn.scale)}]") })
-    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"settings\":${h.rules.left()}}"
+    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"settings\":${h.rules.left()},\"allowed\":${std.json.encode(h.allowed)}}"
 }
 
 /// The programs that the process before this one started. Nobody starts another one beside them.
@@ -164,6 +164,7 @@ pub fn Host.knows_again(mut h: Host, memory: std.json.Value) {
         let scale = std.json.decode<Option<u16>>(items[2].encode()) ?? { continue }
         if fits(size, scale, size.unit) { h.sizes.goes_back(block, Drawn { size, scale }) }
     }
+    if word(memory, "allowed") is .Some(said) { h.allowed = machine.known_words(said) }
     h.types_again([t for one in entries(memory, "typed") if typed_of(one) is .Some(t)])
 }
 

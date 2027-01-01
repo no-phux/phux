@@ -150,6 +150,8 @@ pub struct Occupant {
     /// The last command that the shell ran, and how it ended.
     @std.Json(omit_empty) pub command: Option<str> = .None,
     @std.Json(omit_empty) pub exit: Option<i32> = .None,
+    /// Of the checkout that its folder is in.
+    @std.Json(omit_empty) pub branch: Option<str> = .None,
 }
 
 /// Who it is. `child` is the program that the terminal was made for.

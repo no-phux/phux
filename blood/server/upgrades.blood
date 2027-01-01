@@ -8,6 +8,8 @@ priv const CARRIES_NS: u64 = 5_000_000_000
 priv const ANSWERS_NS: u64 = 1_000_000_000
 /// So long clients have to hang up.
 priv const PARTS_NS: u64 = 500_000_000
+/// So long the programs that are ended have to be gone. One that hangs in a folder that is gone never is.
+priv const HELPERS_NS: u64 = 1_000_000_000
 /// What a client asks for meanwhile waits. More than this only a fault sends.
 priv const MOST_WITHHELD: u64 = 16384
 /// What the server in Rust says to the next program, which none that this one starts has to know.
@@ -43,6 +45,8 @@ priv enum UpgradeStep {
     Parts { until: u64 },
     /// The edge sends what it has left, and its process ends. The next program would not know it.
     Edge,
+    /// Nor would it know a `git` that still runs for somebody, or wait for that to end.
+    Helpers { until: u64 },
 }
 
 pub linear struct Upgrade {
@@ -65,7 +69,7 @@ priv struct UpgradeAnswer { began: bool, ends: Vec<WouldEnd> = [] }
 
 /// `host.upgrade`.
 pub fn Host.upgrade(mut h: Host, i: u64, ask: Use) fails { edge.No } {
-    let args = std.json.decode_bytes<UpgradeArgs>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+    let args = asked_in<UpgradeArgs>(ask)?
     if h.upgrading.asked is .Some(_) || h.is_upgraded { fail misasked("another upgrade is on its way") }
     let may_end = [key for text in args.may_end if (try wire.BlockKey.from_text(text)) is .Ok(key)]
     h.is_upgraded = true
@@ -156,7 +160,22 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
             up.step = .Parts { until: now + PARTS_NS }
         },
         .Parts { until } => if (now >= until || l.is_left()) && host.is_done() { l.outside.ends_now("restarting", now); up.step = .Edge },
-        .Edge => if l.outside.is_gone() && l.rests && host.is_done() { return l.becomes(mut host, move up, now) },
+        .Edge => if l.outside.is_gone() && l.rests && host.is_done() { files.rest(true); up.step = .Helpers { until: now + HELPERS_NS } },
+        .Helpers { until } => {
+            end_helpers()
+            if files.is_calm() && host.is_done() {
+                l.becomes(mut host, move up, now)
+                // It is still there, so it goes on.
+                return files.rest(false)
+            }
+            // The system waits for each thread before another program takes the place of this one, and nothing ends one
+            // that hangs in a folder that is gone. So there would be no server until that folder is back.
+            if now >= until {
+                files.rest(false)
+                host.notes.push("the upgrade was given up: a file or folder on this computer does not answer. Unmount it, or wait for it, and upgrade again")
+                return l.goes_on(mut host, move up, .None, now)
+            }
+        },
         .Looks | .Tries => {},
     }
     l.holds(move up)
@@ -168,7 +187,7 @@ priv fn Loop.is_left(l: Loop) -> bool { !l.conns.any({ c => c.client is .Some(_)
 /// When the next step is due, whatever happens until then.
 pub fn Loop.upgrades_at(l: Loop, now: u64) -> Option<u64> {
     let .Some(up) = l.upgrade else { return .None }
-    match up.step { .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), .Edge => if l.outside.is_gone() && l.rests { .Some(now) } else { .None }, _ => .None }
+    match up.step { .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), .Edge => if l.outside.is_gone() && l.rests { .Some(now) } else { .None }, .Helpers { .. } => .Some(now + CALMS_AGAIN_NS), _ => .None }
 }
 
 /// The program was tried, or can't be.
@@ -224,7 +243,7 @@ priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<e
     let Upgrade { call, file, step, .. } = move up
     if move file is .Some(fd) { std.os.close_quiet(move fd); let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {} }
     l.shells.stays()
-    if step is .Parts { .. } || step is .Edge { l.rests = false; host.starts.tells.push(.Resume) }
+    if step is .Parts { .. } || step is .Edge || step is .Helpers { .. } { l.rests = false; host.starts.tells.push(.Resume) }
     l.outside.stays(now)
     l.outside.tell(.Hold(false))
     if no is .Some(why) { host.answered(call, .Err(why.clone())) }
