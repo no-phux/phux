@@ -2,6 +2,10 @@
 
 -- Why it may not, or nil. `how` is read or write.
 local function denied(how, path)
+  -- C reads a path up to a NUL, and Blood as text: both have to mean the same file.
+  if find(path, "%z") or decode(encode(path)) ~= path then
+    return format("capability denied: fs.%s: a path must be text without a NUL byte", how)
+  end
   local answer = host({ op = "may", [how] = path })
   return answer.error and answer.error.message
 end
@@ -119,6 +123,17 @@ local function hold_code()
   -- What is called when something is thrown away is counted by no limit.
   globals.newproxy = nil
   debug.getmetatable(io.stdout).__metatable = false
+  -- What runs holds functions that no script may have: those of these files, and `pcall` without its guard. This one is a
+  -- call more on the stack than the one it stands for.
+  debug.getinfo = function(a, b, c)
+    local thread, at, what = nil, a, b
+    if type(a) == "thread" then thread, at, what = a, b, c end
+    if thread == running() then thread = nil end
+    what = gsub(what == nil and "nSlu" or tostring(what), "[f>]", "")
+    if thread then return getinfo(thread, at, what) end
+    local found = getinfo(tonumber(at) and tonumber(at) + 1 or at, what)
+    return found
+  end
   for name in pairs(debug) do
     if name ~= "getinfo" and name ~= "traceback" then debug[name] = nil end
   end

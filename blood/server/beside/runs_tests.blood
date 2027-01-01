@@ -86,10 +86,10 @@ test "a log that grew past all measure is put away but for its end" {
         defer { dir.close_quiet() }
         let path = "${dir.path()}/a.log"
         std.sys.write_text(path, "short")?
-        assert !rotate(path) && std.sys.Fs.read_text(path)? == "short"
+        assert rotate(path) == 5 && std.sys.Fs.read_text(path)? == "short"
         for round in 0..5 {
             std.sys.write_text(path, "first$round${"x".repeat(3 * 1024 * 1024)}last$round")?
-            assert rotate(path) && std.sys.Fs.read_text(path)? == ""
+            assert rotate(path) > 3 * 1024 * 1024 && std.sys.Fs.read_text(path)? == ""
         }
         for (n, round) in [(1u64, 4u64), (2, 3), (3, 2)] {
             let old = std.sys.Fs.read_text("$path.$n")?
@@ -97,4 +97,12 @@ test "a log that grew past all measure is put away but for its end" {
         }
         assert !std.sys.Fs.exists("$path.4")?
     }
+}
+
+test "a log that nobody writes is looked at seldom" {
+    let (soon, idle) = (next_look(0, 0, 2 * 1024 * 1024), next_look(0, 7, 7))
+    assert soon == 20_000_000 && idle == 3_000_000_000
+    // One that is written again is seen twice a second at the least, and sooner once it is full.
+    assert next_look(idle, 7, 8) == 500_000_000 && next_look(idle, 7, 2 * 1024 * 1024) < 100_000_000
+    assert next_look(soon, 7, 8) == 2 * soon && next_look(0, 0, 5) == soon
 }

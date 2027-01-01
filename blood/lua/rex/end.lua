@@ -136,4 +136,9 @@ function DO.script(what)
   return { code = 0, result = text and decode(text) }
 end
 
-return function(asked) return DO[asked.op](asked) or {} end
+return function(asked)
+  local f = DO[asked.op]
+  -- It says what the script may do, so there is one and no more.
+  if asked.op == "start" then DO.start = nil end
+  return f and f(asked) or {}
+end
