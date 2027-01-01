@@ -19,7 +19,13 @@ test "the server app is there before the server goes on" {
         let a = publish_server(root, publish_commit(root, .Next, NEXT_SHA)?)?
         let here = here_at(root)
         here.server_root = .Some("${root}/Server")
+        // An earlier phux, of a person who lets a group write.
+        let old = "${root}/Server/Versions/v1/phux"
+        std.sys.Fs.make_dir_all(place.folder(old))?
+        put_file(old, "", 0o775)?
+        std.sys.Fs.symlink("v1", "${root}/Server/Versions/Current")?
         assert went(root, Wish { channel: .Some(.Next) }, here)?.action == .Installed
+        assert std.sys.stat_mode(std.os.lstat_bytes(std.bytes.of_str(old))?) & 0o777 == 0o755
         assert noted(root, "handed") == ["true"]
         assert std.sys.Fs.read_link("${root}/Server/Versions/Current")? == "next.${NEXT_SHA}"
         assert text_of("${root}/Server/Versions/Current/${SERVER_APP}/Contents/MacOS/phux") == a.stem
