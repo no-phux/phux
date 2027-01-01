@@ -29,6 +29,26 @@ priv fn proc_of(pid: i32) -> Option<Proc> needs { std.sys.Fs, Bsd } {
     try { Proc { up: std.num.parse_i32(all[1])?, group: std.num.parse_i32(all[2])?, session: std.num.parse_i32(all[3])?, started: std.num.parse_u64(all[19])? } }
 }
 
+/// The terminal that a process has, as the path of its device.
+pub fn tty_of(pid: i32) -> Option<str> needs { std.sys.Fs, Bsd } {
+    if std.os.target() is .MacOs { return mac_tty(pid) }
+    let text = std.sys.Fs.read_text("/proc/$pid/stat") ?? { return .None }
+    let all = text[(text.rfind(")") ?? { return .None }) + 1..].trim().split(" ")
+    let device = std.num.parse_u64(if all.len() > 4 { all[4] } else { "" }) ?? { return .None }
+    // Linux has the terminals of programs under eight numbers, with 256 of them each at first and all under one now.
+    let (major, minor) = (device >> 8 & 0xfff, device & 0xff | device >> 12 & 0xfff00)
+    if major >= 136 && major < 144 { .Some("/dev/pts/${(major - 136) * 256 + minor}") } else { .None }
+}
+
+priv fn mac_tty(pid: i32) -> Option<str> needs { Bsd } {
+    let long: [u8; 136] = [0; 136]
+    if Bsd.proc_pidinfo(pid, 3, 0, mut long, 136) != 136 { return .None }
+    let device = std.bytes.load_u32_le(long, 108)
+    if device == 0xffff_ffff { return .None }
+    let digits = "000${device & 0xff_ffff}"
+    .Some("/dev/ttys${digits[std.num.min(3, digits.len() - 3)..]}")
+}
+
 /// `proc_bsdshortinfo`, which it says of everybody's processes, and `proc_bsdinfo`, for the start, of one's own.
 priv fn mac_proc(pid: i32) -> Option<Proc> needs { Bsd } {
     if !(std.os.target() is .MacOs) { return .None }

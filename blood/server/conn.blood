@@ -37,6 +37,9 @@ pub linear struct Conn {
     pub goes_to: Option<client.To> = .None,
     /// The poll knows it.
     pub is_watched: bool = false,
+    pub words: Words = .Phux,
+    /// What another protocol calls the request that it waits with.
+    pub asked: Option<str> = .None,
     /// Set if it is a program that makes blocks.
     pub door: Option<Door> = .None,
     /// Heard, and waiting until a change is on the disk.
@@ -72,9 +75,10 @@ pub fn Conn.new(id: u64, move fd: std.os.Fd, move peer: Peer, now_ns: u64) -> Co
 }
 
 pub fn Conn.waits(c: Conn) -> u64 { c.tx.len() - c.sent }
+pub fn Conn.has_ended(c: Conn) -> bool { c.ended }
 
 pub fn Conn.wants(c: Conn) -> Wants {
-    if c.has_unheard() { return .Rests }
+    if c.has_unheard() || c.words is .Browser && c.ended && c.waits() == 0 { return .Rests }
     if c.door is .Some(_) && c.waits() > BEHIND && !c.ended { return .Both }
     if c.ended || c.waits() > BEHIND { .Write } else if c.waits() == 0 { .Read } else { .Both }
 }
@@ -108,19 +112,19 @@ pub fn Conn.read(mut c: Conn, now_ns: u64) needs { std.os.Libc } {
     }
     if c.stage is .Leaves { .. } && !c.keeps { c.rx.clear() }
     // It said all of it, and may still wait for the answers.
-    if c.ended && c.rx.is_empty() { c.leaves(now_ns) }
+    if c.ended && c.rx.is_empty() && c.asked is .None { c.leaves(now_ns) }
 }
 
 priv fn Conn.longest(c: Conn) -> u64 { if c.stage is .In { wire.MAX_FRAME_LEN } else { wire.MAX_PRE_HELLO_FRAME_LEN } }
 
 /// Whether it can be heard now, without anything else from the other side.
 pub fn Conn.has_more(c: Conn) -> bool {
-    if c.held is .Some(_) || c.goes_to is .Some(_) || c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
+    if !(c.words is .Phux) || c.held is .Some(_) || c.goes_to is .Some(_) || c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
     (wire.frame_len(c.rx.view_of(), c.longest()) ?? { return true }) is .Some(_)
 }
 
 /// Whether there is enough to hear before more is read.
-priv fn Conn.is_full(c: Conn) -> bool { if c.door is .Some(_) { c.has_unheard() || c.rx.len() > LONGEST_LINE } else { c.has_more() } }
+priv fn Conn.is_full(c: Conn) -> bool { if c.words is .Browser { c.says_too_much() } else if c.door is .Some(_) { c.has_unheard() || c.rx.len() > LONGEST_LINE } else { c.has_more() } }
 
 /// Hears a few of the messages that are there.
 pub fn Conn.hear(mut c: Conn, mut host: Host, now_ns: u64) {
@@ -163,6 +167,7 @@ priv fn Conn.hear_held(mut c: Conn, mut host: Host) {
 /// Takes what the host has for its client, while there is room for it.
 pub fn Conn.take_from(mut c: Conn, mut host: Host, now_ns: u64) {
     if c.door is .Some(_) { return c.take_lines(mut host, now_ns) }
+    if c.words is .Browser { return c.take_answer(mut host, now_ns) }
     let .Some(id) = c.client else { return }
     if c.waits() <= BEHIND { host.take_out(id, mut c.tx, c.waits()) }
     if host.is_over(id) || host.is_cut(id) { c.leaves(now_ns) }

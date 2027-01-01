@@ -189,7 +189,7 @@ pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u
 }
 
 priv fn Loop.shuts_door(mut l: Loop) needs { Io } {
-    if l.shut_until is .None { std.sys.Poll.deregister_fd(mut l.poll, l.door.borrow()) ?? {} }
+    if l.shut_until is .None { l.shuts_doors() ?? {} }
     l.shut_until = .Some(NEVER)
 }
 
@@ -205,7 +205,7 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
         host.upgrade_answered(up.call, UpgradeAnswer { began: false, ends })
         return l.goes_on(mut host, move up, .None, now)
     }
-    let blob = written_for_next(l.door.borrow().raw_fd(), l.lock, runs)
+    let blob = written_for_next(l.doors.phux.borrow().raw_fd(), l.lock, runs)
     let path = "${l.socket}.upgrade"
     let _ = std.sys.Fs.remove(path) ?? {}
     let made = match try made_for_us(path) { .Ok(fd) => fd, .Err(why) => return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "no room for the upgrade: ${why}")), now) }
@@ -246,7 +246,7 @@ priv fn Loop.exec(l: Loop, up: Upgrade, memory: str) -> str needs { Io } {
     if seen(up.program) != up.seen { return "another program was installed meanwhile" }
     let _ = std.sys.Fs.write_at(file, up.written, std.bytes.of_str(memory)) catch { why => return "$why" }
     let fd = file.borrow().raw_fd()
-    let passed = [fd, l.door.borrow().raw_fd(), l.lock]
+    let passed = [fd, l.doors.phux.borrow().raw_fd(), l.lock]
     let args: Vec<str> = [up.program.clone()]
     args.append_move(again_args(std.os.args(), l.socket, fd))
     let failed = exec_with(passed, up.program, args)

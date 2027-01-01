@@ -19,6 +19,7 @@ the loop.
 | `views`, `shown`, `sizes`, `leases`, `typing`, `pace` | who looks, at what size, and who may type |
 | `makers`, `declared`, `terminals`, `screens` | who makes blocks. Only the last two know what a terminal is |
 | `door`, `spoken`, `written`, `declares`, `programs`, `programs_say`, `announced` | programs that make blocks ([docs/creators.md](../../docs/creators.md)) |
+| `interpreter`, `browser` | a second socket for programs of another protocol, and the one of terminal-browser |
 | `starts` | which program makes what, phux's own and those of plugins, and who waits for one |
 | `beside/` | the programs that run beside the server: `runs` has them all, `keeper` decides for plugins (`plan`), `lasting` and `hooks` say when one runs, `orphans` ends those of a server that was killed, `report` says how they are |
 | `upgrades`, `handover`, `terminals_go` | the next server process, and the file that it gets |

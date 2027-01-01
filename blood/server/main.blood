@@ -72,10 +72,12 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     let (kept, host) = open(address.path, lock)?
     let ready = try { host.register_own(mut kept, declaration() catch { _ => fail Refused { why: "what it can make has a name that none can have" } })?; if before is .Some(b) { std.os.from_raw(b.listener) } else { address.listen()? } }
     let door = match move ready { .Ok(door) => door, .Err(no) => { kept.close(); fail no } }
+    let reaches: Vec<(str, str)> = []
+    let doors = address.opens_aloud(move door, mut reaches, mut notes)
     host.socket = address.path.clone()
     host.program = installed(started_as())
     host.phux = phux_beside(host.program)
-    let settings = terminal.Settings { env: own_env(), shell: "", version: VERSION, socket: address.path.clone() }
+    let settings = terminal.Settings { env: own_env(), shell: "", version: VERSION, socket: address.path.clone(), reaches }
     rules.panes(mut settings)
     rules.panes_at_start(mut settings, host.phux, mut notes)
     host.shell = settings.shell.clone()
@@ -90,7 +92,7 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
         host.knows_programs(memory)
         host.was = memory
     }
-    serve(mut host, move kept, move settings, move door, signals, asked.alone_ns, move runs, edge) ?? { fail Refused { why: "the system can not wait for connections" } }
+    serve(mut host, move kept, move settings, move doors, signals, asked.alone_ns, move runs, edge) ?? { fail Refused { why: "the system can not wait for connections" } }
 }
 
 /// The edge that came with this program, and what it is asked for. Without one this server is for this computer alone.
