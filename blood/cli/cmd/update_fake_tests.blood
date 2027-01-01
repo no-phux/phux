@@ -8,7 +8,7 @@ pub const RELEASE_SEED: u8 = 7
 /// Releases in a folder: `files` by address, `anew` with what a manifest gives when it is read again, `log` with what was
 /// downloaded and `said` with what was shown.
 pub layer Fake(root: str): Outside needs { phux.Io } {
-    fn manifest(c: Channel) -> str fails { phux.Refusal } { served_at(root, manifest_url(c)) ?? { fail refusal(.Fetch, "no ${c.name()} manifest") } }
+    fn manifest(c: Channel) -> Option<str> fails { phux.Refusal } { served_at(root, manifest_url(c)) }
     fn manifest_signature(c: Channel) -> str fails { phux.Refusal } {
         let url = manifest_signature_url(c)
         served_at(root, url) ?? { fail refusal(.Fetch, "404 for ${url}") }

@@ -25,10 +25,10 @@ pub fn Way.of(is_look: bool, move asking: phux.upgrade.Asking) -> Way needs { st
 priv const READS_WITHIN: u64 = 30
 
 pub layer Net(way: view Way): Outside needs { phux.Io } {
-    fn manifest(c: Channel) -> str fails { phux.Refusal } {
-        let url = manifest_url(c)
-        try { read(url, .Some(End { until: way.until, within: way.within }))? } catch {
-            no => fail if no.message.contains("404") { refusal(.Fetch, "the ${c.name()} release manifest is not available (${url}); it is replaced in place when a release publishes, so retry in a minute") } else { no },
+    fn manifest(c: Channel) -> Option<str> fails { phux.Refusal } {
+        match try read(manifest_url(c), .Some(End { until: way.until, within: way.within })) {
+            .Ok(body) => .Some(body),
+            .Err(no) => if no.message.contains("404") { .None } else { fail no },
         }
     }
     fn manifest_signature(c: Channel) -> str fails { phux.Refusal } { read(manifest_signature_url(c), .Some(End { until: way.until, within: way.within }))? }

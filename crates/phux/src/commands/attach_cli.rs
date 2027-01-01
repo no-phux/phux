@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 pub(crate) use crate::commands::native::relay_hop;
-use phux_client::selector::{Selector, parse};
 use phux_config::socket::default_socket_path;
 
 use crate::commands::attach::asks;
@@ -93,27 +92,11 @@ pub(crate) const fn declared_attach_role(
     }
 }
 
-/// The added computer that `text` names, and the session there that holds what
-/// it names. `None` for a name of this computer.
+/// The added computer that `text` names, and what it names there. `None` for a
+/// name of this computer.
 fn elsewhere(text: &str) -> Result<Option<(String, String)>, ExitCode> {
-    let refused = |refusal: commands::json_err::Refusal| refusal.emit(false);
-    let found = commands::attach::far::split(text, &default_socket_path()).map_err(refused)?;
-    let Some((computer, target)) = found else {
-        return Ok(None);
-    };
-    if matches!(parse(&target), Ok(Selector::Session(_))) {
-        return Ok(Some((computer, target)));
-    }
-    let far = commands::attach::far::Far::open(
-        &computer,
-        commands::attach::far::Takes::Targets,
-        commands::attach::far::Ends::OnEvery,
-    )
-    .map_err(refused)?;
-    let session = commands::cli_runtime()?
-        .block_on(commands::verbs::session_of(&target, far.socket()))
-        .map_err(refused)?;
-    Ok(Some((computer, session)))
+    commands::attach::far::split(text, &default_socket_path())
+        .map_err(|refusal| refusal.emit(false))
 }
 
 /// Run `phux attach`: resolve the recording plan, then dial whichever
@@ -202,8 +185,8 @@ pub(crate) fn run(args: commands::AttachArgs, socket: Option<PathBuf>) -> ExitCo
         && let Some(found) = elsewhere(text).transpose()
     {
         return match found {
-            Ok((computer, session)) => {
-                attach_remote_target(&computer, Some(session), None, no_enroll, rec_spec)
+            Ok((computer, there)) => {
+                attach_remote_target(&computer, Some(there), None, no_enroll, rec_spec)
             }
             Err(code) => code,
         };

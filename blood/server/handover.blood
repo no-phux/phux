@@ -184,11 +184,18 @@ pub fn Host.memory(h: Host, typed: [TypedInput], back: str = "null") -> str {
 pub fn Host.knows_programs(mut h: Host, memory: std.json.Value) {
     if memory.get_view("log") is .Some(left) { h.log.goes_on(left) }
     h.knows_left(entries(memory, "left"))
+    for (name, pid) in makers_in(memory) { h.knows_running(name, pid) }
+}
+
+/// The creators that go along, and their processes.
+pub fn makers_in(memory: std.json.Value) -> Vec<(wire.CreatorName, i32)> {
+    let out: Vec<(wire.CreatorName, i32)> = []
     for one in entries(memory, "makers") {
         let .List { items } = one else { continue }
         if items.len() != 2 { continue }
-        h.knows_running(wire.part_from<wire.CreatorName>(items[0].encode()) ?? { continue }, std.num.parse_i32(items[1].encode()) ?? { continue })
+        out.push((wire.part_from<wire.CreatorName>(items[0].encode()) ?? { continue }, std.num.parse_i32(items[1].encode()) ?? { continue }))
     }
+    out
 }
 
 /// Knows it again, before there is a client.

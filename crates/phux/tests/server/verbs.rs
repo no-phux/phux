@@ -26,7 +26,7 @@ fn another(server: &Server, session: &str) -> String {
     made.out.trim().to_owned()
 }
 
-fn tab(blocks: &[Value], at: &str) -> Value {
+pub(crate) fn tab(blocks: &[Value], at: &str) -> Value {
     let block = blocks.iter().find(|block| block["at"] == at).unwrap();
     block["place"]["tab"].clone()
 }

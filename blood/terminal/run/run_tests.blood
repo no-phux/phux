@@ -10,15 +10,37 @@ test "a shell is typed to, resized, and its end is told" {
         b.type(n, "one\r", 1)
         b.sees("got one\r\n24 80\r\n")?
         assert(b.verdict(n, 1)? == .Taken)
-        b.ts.resize(n, Size { cols: 91, rows: 17 })?
+        b.ts.resize(n, Size { cols: 91, rows: 17 }, std.sys.Clock.now())?
         b.type(n, "\r", 2)
         b.sees("17 91\r\n")?
         assert(b.ends(n)? == .Exited(7))
         assert((b.ts.text(n, 0) ?? "").contains("got one"))
         b.type(n, "late", 3)
-        assert(b.verdict(n, 3)? == .NotTaken && (try b.ts.resize(n, Size { cols: 9, rows: 9 })).is_err())
+        assert(b.verdict(n, 3)? == .NotTaken && (try b.ts.resize(n, Size { cols: 9, rows: 9 }, std.sys.Clock.now())).is_err())
         b.ts.forget(n)
         assert(b.ts.text(n, 0) is .None)
+    }
+}
+
+test "what a program wrote for the size before is laid out at that size" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let wrote = "/tmp/phux-size-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+        defer { std.sys.Fs.remove(wrote) ?? {} }
+        // The space and the return at the last of 80 columns bring a line editor to the next row.
+        let n = b.sh("stty -echo; echo up; read a; printf '\\033[H\\033[J%080d \\r%044d' 0 0; : > $wrote; read a; echo over")?
+        b.sees("up\r\n")?
+        b.type(n, "\r", 1)
+        let waits = std.sys.Command { args: ["-c", "while ! [ -e $wrote ]; do sleep 0.01; done"], timeout_ns: 10_000_000_000, ..std.sys.command("/bin/sh") }
+        assert std.sys.Process.run_status(waits)?.status == .Code(0)
+        // Nobody has read it yet.
+        b.ts.resize(n, Size { cols: 52, rows: 24 }, std.sys.Clock.now())?
+        for _ in 0..3 { b.round()? }
+        let rows = [row.len() for row in (b.ts.text(n, 0) ?? "").split("\n") if !row.is_empty()]
+        std.test.assert_eq("$rows", rows == [124], true)
+        b.type(n, "\r", 2)
+        b.sees("over\r\n")?
     }
 }
 
