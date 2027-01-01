@@ -115,10 +115,12 @@ test("where there is a browser, what lacked only that has to pass", () => {
 });
 
 test("what the command line in Blood does not pass has a cause and exists", () => {
-  const { fails } = readCliList();
+  const { fails, alone } = readCliList();
   expect([...fails.keys()]).toEqual([...fails.keys()].toSorted());
-  expect([...fails.values()].filter((cause) => cause === "")).toEqual([]);
-  exist([...fails.keys()]);
+  const more = [...alone.keys()].filter((test) => !fails.has(test));
+  expect(more).toEqual(more.toSorted());
+  expect([...alone.values()].filter((cause) => cause === "")).toEqual([]);
+  exist([...alone.keys()]);
 });
 
 test("says which green tests had the Rust phux do something, and what", () => {

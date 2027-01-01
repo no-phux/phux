@@ -174,14 +174,18 @@ export interface CliList {
   readonly rust: readonly string[];
   /** Each test that does not pass yet, as `binary::module::test`, and why. */
   readonly fails: ReadonlyMap<string, string>;
+  /** Each that is red when no Rust phux helps, and why: those, and a few more. */
+  readonly alone: ReadonlyMap<string, string>;
 }
 
 export function readCliList(): CliList {
   const document = table(Bun.TOML.parse(readFileSync(repoPath(CLI_LIST), "utf8")));
-  const causes = Object.entries(table(document["fails"]));
+  const causes = (name: string): readonly (readonly [string, string])[] =>
+    Object.entries(table(document[name])).map(([test, cause]) => [test, str(cause) ?? ""]);
   return {
     rust: strings(document["rust"]),
-    fails: new Map(causes.map(([test, cause]) => [test, str(cause) ?? ""])),
+    fails: new Map(causes("fails")),
+    alone: new Map([...causes("fails"), ...causes("switch")]),
   };
 }
 

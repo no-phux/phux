@@ -74,8 +74,6 @@ fn an_uninstalled_2_0_checks_beside_a_running_1x_server_and_changes_nothing()
         cmd.env_clear()
             .envs(set.filter_map(|(name, value)| Some((name, value?))))
             .env("TMPDIR", &temp)
-            // By itself only a build in its folder looks where that 1.x server is.
-            .env("PHUX_PROFILE", "dev")
             .args(["preview-upgrade", "--socket"])
             .arg(old.old())
             .args(args);
