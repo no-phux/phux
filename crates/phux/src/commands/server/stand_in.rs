@@ -21,10 +21,12 @@ pub(super) fn beside() -> Option<PathBuf> {
     program.is_file().then_some(program)
 }
 
-/// Be that program, with this one's process, arguments and environment.
+/// Be that program, with this one's process, arguments and environment. It can
+/// not tell that it is for a development build, so it gets the profile said.
 pub(super) fn run(program: &Path) -> ExitCode {
     let why = Command::new(program)
         .args(std::env::args_os().skip(1))
+        .env("PHUX_PROFILE", phux_config::instance::profile())
         .exec();
     error!("server: {}: {why}", program.display());
     ExitCode::FAILURE
