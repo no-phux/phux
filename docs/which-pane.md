@@ -77,7 +77,7 @@ client. If you give systemd the environment of a pane (`systemctl --user
 import-environment`), all that it starts later looks as if it left that pane:
 `systemctl --user unset-environment PHUX_TERMINAL_ID` ends that.
 
-On a Mac, a program that a pane started as `sudo` and that goes on after its
+On a Mac, a program that a pane started with `sudo` and that goes on after its
 server crashed can't be told from you.
 
 The desktop app is yours also when you open it from a pane, with `open` on a Mac
