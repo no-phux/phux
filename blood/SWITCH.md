@@ -37,7 +37,8 @@ same commit. `stable` changes when the list is empty.
 - All that `phux` is packed as: Nix, deb, rpm, the archives, and the list of parts (SBOM) with Blood and the edge in it.
 - `phux update` from what is out to this one, with a phone, a paired computer, an open question, a page, a chat and mail.
 - Both phuxes give the same answers in `just beside-stable`, also for approvals, and for a question with `until`.
-- `blood.yml` with its judge, and `server-mac` in `blood-rest.yml`, are green on main, on both Linuxes and a Mac, with its edge as small as `build-edge.yml` wants it.
+- `blood.yml` with its judge, and `server-mac` in `blood-rest.yml`, are green on main, on both Linuxes and a Mac, with its edge
+  as small as `build-edge.yml` wants it.
 - `switch.yml` is green for the archives that would go out, and the time until a typed letter is seen is no longer than in Rust.
 - Two servers that start at once: one store, and one server; and the lock that is held while a program is starting.
 - What another account of the same computer gets, once that is decided, with a real connection of a second user in CI.
@@ -53,11 +54,8 @@ same commit. `stable` changes when the list is empty.
 - `.config/released-phux.json` and `LAST_IN_RUST` name the last release in Rust, both at once, and that is 2.0.5 or later. Only
   from then on do `phux update` and the installer keep a group out of the releases on a Mac, and who has umask 002 has no way
   back without that.
-- What the installer says when the server that runs is newer, the way back in `stable-update.sh`, and the comparison of typing
-  with the build that is out.
 - Before the tests of Rust go: the real program stopped at any write, and nothing lost.
-- No test needs a server in Rust that is compiled for it, and main's own jobs that try `target/debug/phux` take the phux that
-  people get. So does the rig of the phone app.
+- No test needs a server in Rust that is compiled for it, nor does the rig of the phone app.
 - What the docs and `phux update` say to who installed with `cargo install`.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
