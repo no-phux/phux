@@ -64,12 +64,18 @@ pub(in crate::server) fn as_made(options: Opaque) -> Opaque {
     let Ok(launch) = launch("", &options) else {
         return options;
     };
-    if launch.last_cwd.is_none() && launch.resume.is_none() {
+    // One that was tried says that the shell is next.
+    let (tried, program) = match launch.program_resume {
+        Some(record) if record.tried => (Some(record), None),
+        record => (None, record),
+    };
+    if launch.last_cwd.is_none() && launch.resume.is_none() && program.is_none() {
         return options;
     }
     let made = TerminalLaunch {
         last_cwd: None,
         resume: None,
+        program_resume: tried,
         ..launch
     };
     // What was read from text can be written as text.
@@ -167,7 +173,11 @@ impl Terminals {
             shell: (&settings.shell, self.login),
             config: &loader::config_path(),
         };
-        let (next, needs_owner) = ways.next(&launch, &saved);
+        let (next, asks) = ways.next(&launch, &saved);
+        // What a converted terminal had in its launch may be long over if its
+        // shell ran here since.
+        let is_from_before = saved.program.is_none() && again::tried(&next).is_some();
+        let needs_owner = asks || (is_from_before && kept.is_some());
         let is_new = needs_owner && ways.is_agent(&launch, &saved);
         let options = if next == launch {
             options.clone()

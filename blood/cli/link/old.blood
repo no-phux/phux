@@ -11,9 +11,9 @@ priv const BACK: str = "phux update --channel stable --version v0.194.0"
 priv const PANE: [str; 4] = ["PHUX_TERMINAL_ID", "PHUX_PANE", "PHUX_SESSION", "PHUX_WINDOW"]
 
 /// The commands that are this program's own in some form, whichever server is named.
-priv const OURS: str = "agent-pipe audit bootstrap channel claim completion config creator gen-reference-docs host host-pipe keeper logs lua mail man omarchy pair plugin policy preview-upgrade project relay report runtime-info server service skill stdio-bridge target-pipe terminfo theme update upgrade workload"
+priv const OURS: str = "agent-pipe audit bootstrap channel claim completion config creator gen-reference-docs host host-pipe keeper logs lua mail man pair plugin policy preview-upgrade project relay report runtime-info server service skill stdio-bridge target-pipe terminfo theme update upgrade workload"
 /// And in each of their forms.
-priv const WHOLE: str = "update upgrade channel service creator preview-upgrade theme omarchy stdio-bridge host-pipe agent-pipe target-pipe bootstrap pair relay"
+priv const WHOLE: str = "update upgrade channel service creator preview-upgrade theme stdio-bridge host-pipe agent-pipe target-pipe bootstrap pair relay"
 
 /// Only who becomes the other program needs it.
 pub shareable extern service Stdin {
@@ -96,7 +96,7 @@ pub fn far_way() -> str { "`${BACK}` brings back a phux that reaches it, and end
 
 priv fn does_not_start(why: str) -> phux.Refusal { phux.refused("cli_error", "the program of the phux 1.x server does not start: ${why}", "", 1) }
 
-priv fn with(move env: std.sys.EnvMap, key: str, value: str) -> std.sys.EnvMap { let as_was = env.clone(); std.sys.EnvMap.set(move env, key, value) ?? as_was }
+pub fn with(move env: std.sys.EnvMap, key: str, value: str) -> std.sys.EnvMap { let as_was = env.clone(); std.sys.EnvMap.set(move env, key, value) ?? as_was }
 
 priv fn of_server(socket: str) -> std.sys.EnvMap needs { phux.Io } {
     let env = std.sys.Env.snapshot()
@@ -112,60 +112,6 @@ priv fn is_in_a_pane_of(socket: str) -> bool needs { phux.Io } {
     let .Ok(a) = try place.at_end(of) else { return false }
     let .Ok(b) = try place.at_end(socket) else { return false }
     a.dev == b.dev && a.inode == b.inode
-}
-
-/// One that goes on beside the 2.0 server of `socket`, or where that would be.
-pub struct Beside {
-    pub socket: str,
-    pub pid: i32,
-    /// Whether a command that names it gets there.
-    pub is_reached: bool,
-}
-
-pub fn beside(socket: str) -> Option<Beside> needs { phux.Io } {
-    let old = "${place.folder(socket)}/${place.LINE_ONE}"
-    let pid = phux.upgrade.server_pid(old)?
-    let is_reached = match try kept_by(old, pid) { .Ok(kept) => { kept.close(); true }, .Err(_) => false }
-    .Some(Beside { socket: old, pid, is_reached })
-}
-
-/// How much is in it only its store knows, which this program can not read yet.
-pub fn Beside.words(b: Beside) -> str { "a phux 1.x server still runs here (pid ${b.pid}). its programs stay in it until they end" }
-
-/// For a document.
-pub fn Beside.document(b: Beside) -> std.json.Value {
-    phux.values.record([("socket", phux.values.word(b.socket)), ("pid", std.json.decode<std.json.Value>("${b.pid}") ?? .Null), ("panes", .Null), ("sessions", .Null)])
-}
-
-/// Tells a person of it, beside what they asked for.
-pub fn say(socket: str, mut out: phux.Out) needs { phux.Io } {
-    let .Some(b) = beside(socket) else { return }
-    out.say(.Warn, b.words())
-    out.hint(if b.is_reached {
-        "to look at it: `${phux.place.typed(b.socket, "attach")}`; to end it and them: `${phux.place.typed(b.socket, "server stop")}`"
-    } else { far_way() })
-}
-
-/// The same for the screen of an attach, which covers what was said before it: once for each such server. The first line is
-/// its title.
-pub fn card(socket: str) -> Option<str> needs { phux.Io } {
-    let pid = "${phux.upgrade.server_pid("${place.folder(socket)}/${place.LINE_ONE}")?}"
-    let known = "${place.state_dir()}/told-of-old"
-    if std.text.from_utf8_lossy(std.sys.Fs.read(known) ?? []) == pid { return .None }
-    let b = beside(socket)?
-    // Told again and again is worse than not at all.
-    std.sys.Fs.write_atomic(known, std.bytes.of_str(pid)) ?? { return .None }
-    let ways = if b.is_reached {
-        "To see them:\n  ${phux.place.typed(b.socket, "attach")}\nTo end it and them:\n  ${phux.place.typed(b.socket, "server stop")}"
-    } else { "To see them, with phux 1.x:\n  ${BACK}\nTo come back here:\n  phux update" }
-    .Some("The phux from before 2.0 still runs\nUntil they end, its programs stay in it.\n\n${ways}")
-}
-
-/// What a build says after it was installed.
-pub fn Beside.after_update(b: Beside, two: str) -> str needs { phux.Io } {
-    let goes_on = if b.is_reached { "\nTo go on with them:     ${phux.place.typed(b.socket, "attach")}" } else { "" }
-    let opens = if std.sys.Fs.exists("${place.store(two)}/v2.sqlite3") ?? false { "opens the 2.0 server that you have, with all that is in it" } else { "starts a new server with your sessions, their tabs and folders" }
-    "\nThis is phux 2.0. In a new terminal `phux` ${opens}.\nNothing was ended: ${b.words()}.${goes_on}\nTo go back to phux 1.x: ${BACK} (your 1.x sessions are as you left them, and what you make in 2.0 stays in 2.0)"
 }
 
 /// Why nothing is handed over.
@@ -212,7 +158,7 @@ priv linear struct Kept {
     path: str,
 }
 
-priv fn Kept.close(move k: Kept) needs { std.sys.Fs } { let Kept { file, .. } = move k; std.sys.Fs.close_quiet(move file) }
+pub fn Kept.close(move k: Kept) needs { std.sys.Fs } { let Kept { file, .. } = move k; std.sys.Fs.close_quiet(move file) }
 
 priv fn kept_by(socket: str, pid: i32) -> Kept needs { phux.Io } fails { No } {
     let by = std.sys.Env.var(HANDED_BY) ?? ""

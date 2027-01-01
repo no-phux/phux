@@ -1,0 +1,8 @@
+namespace phux.again
+
+priv fn parts_of(line: str) -> Option<(Vec<str>, Vec<str>)> { parts([w.clone() for w in line.split(" ")]) }
+
+test "the count parts the shell from the program" {
+    assert parts_of("resume-then-shell 2 /bin/zsh -l claude -- -l") == .Some((["/bin/zsh", "-l"].to_vec(), ["claude", "--", "-l"].to_vec()))
+    for bad in ["resume-then-shell", "resume-then-shell 0 sh", "resume-then-shell 3 sh", "resume-then-shell x sh"] { assert parts_of(bad) is .None }
+}
