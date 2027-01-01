@@ -38,7 +38,7 @@ const DESKTOP = [
   ".github/{workflows/blood-desktop.yml,actions/{desk-libs,wgpu-native}/**}",
   ".config/wgpu-native.json",
   ".config/hex.json",
-  "blood/{desktop,client,web,dev,voice}/**",
+  "blood/{desktop,client,web,words,dev,voice}/**",
   "plugins/claude-talk/**",
   "blood/lint-known.json",
   "tools/src/blood/{desk*,lint*,rig,lock,voice*}.ts",
