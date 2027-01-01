@@ -26,6 +26,7 @@ priv struct Said { pub joined: Vec<str> }
 
 priv fn asked() -> Vec<str> needs { phux.Io } fails { phux.Refusal } {
     let c = std.sys.argv_command(phux.there.edge_to(["joined"])?)
+    c.stdout = .Capture
     c.timeout_ns = ASKS_WITHIN
     let done = std.sys.Process.run_status(c) catch { e => fail phux.failed(phux.line.in_words(e)) }
     let said: Option<Said> = try std.json.decode<Said>(done.stdout)
