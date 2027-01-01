@@ -21,6 +21,9 @@ pub struct Review {
     is_second: bool = false,
 }
 
+/// What its creator said, for who read it.
+pub struct WasRead { review: Review, said: creator.Reviewed }
+
 /// Whether the server itself asks, after it ended and started.
 pub fn Review.is_of_server(r: Review) -> bool { r.client is .None }
 /// Whether the server begins it by itself, if nothing speaks against that.
@@ -44,9 +47,20 @@ pub fn Host.run_again(mut h: Host, i: u64, ask: client.Apply, op: wire.OpRunAgai
     }
     if h.waits_to_be_read(i, row, ask, op)? { return }
     if h.clients[i].calls >= MOST_CALLS { fail too_many() }
+    if op.options_digest is .Some(wanted) { return h.run_as_read(i, ask, op, wanted)? }
     h.clients[i].calls += 1
     h.review(Review { block: op.block, revision: row.revision, client: .Some(h.clients[i].id), ask: .Some(ask.clone()), op: op.clone() })
 }
+
+/// Starts what was read, and its creator is not asked again: it might say something else now.
+priv fn Host.run_as_read(mut h: Host, i: u64, ask: client.Apply, op: wire.OpRunAgain, wanted: wire.Digest) fails { edge.No } {
+    let was = h.calls.read.get_cloned(op.block) ?? { fail read_again() }
+    if of_options(was.said.options) != wanted { fail read_again() }
+    h.clients[i].calls += 1
+    h.starts_said(Review { client: .Some(h.clients[i].id), ask: .Some(ask.clone()), read: .None, op: op.clone(), ..was.review }, was.said)
+}
+
+priv fn of_options(options: wire.Opaque) -> wire.Digest { wire.Digest { bytes: std.crypto.sha256(options.bytes) } }
 
 /// Whether it waits for the program that says what would run. It is asked only if nothing else is wrong. What the owner has
 /// to approve counts as approved here: they decide once they can read what runs.
@@ -147,11 +161,13 @@ pub fn Host.reviewed(mut h: Host, said: creator.Reviewed) {
     if late is .Some(_) && review.is_of_server() && !review.only_says && !review.is_second { h.calls.left.push((said.request_id, review.block, review.revision)) }
     let said = h.left_to_person(review.block, said)
     if review.read is .Some(request) { return h.say_read(review, request, said) }
-    if (try h.start_reviewed(review, said)) is .Err(no) {
-        if h.holds_start(review, said, no) { return }
-        h.not_reviewed(review, no)
-    }
+    h.starts_said(review, said)
     if late is .Some((number, true)) { h.asks_once_more(number) }
+}
+
+priv fn Host.starts_said(mut h: Host, review: Review, said: creator.Reviewed) {
+    let .Err(no) = try h.start_reviewed(review, said) else { return }
+    if !h.holds_start(review, said, no) { h.not_reviewed(review, no) }
 }
 
 /// What it would run is known now, so the owner can be asked about it. Nothing else runs on their yes.
@@ -167,7 +183,7 @@ priv fn Host.holds_start(mut h: Host, review: Review, said: creator.Reviewed, no
 pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) fails { edge.No } {
     let .Some(row) = h.m.blocks.get_cloned(review.block) else { fail not_found("that block") }
     if row.revision != review.revision || (!review.is_of_server() && !review.as_made && h.begins_as_made(row.key)) { fail read_again() }
-    let digest = wire.Digest { bytes: std.crypto.sha256(said.options.bytes) }
+    let digest = of_options(said.options)
     if review.op.options_digest is .Some(wanted) { if wanted != digest { fail read_again() } }
     // Who brought no options asked for what is there: that its creator says it in other words makes it no other block.
     let op: wire.Op = .RunAgain(review.op.clone())
@@ -259,7 +275,9 @@ pub fn Host.say_read(mut h: Host, review: Review, request: u32, said: creator.Re
         is_cut = true
     } }
     let may_agree = h.clients[i].is_the_owner()
-    let digest = wire.Digest { bytes: std.crypto.sha256(said.options.bytes) }.text()
+    let digest = of_options(said.options).text()
+    h.forgets_read()
+    h.calls.read.insert(review.block, WasRead { review: review.clone(), said: said.clone() })
     let read = StartRead {
         argv: one.argv.clone(), directory: one.directory.clone(), env_names: one.env_names.clone(), note: one.note.clone(), whole, is_cut,
         needs_owner: said.needs_owner, may_agree, why_not: if h.clients[i].may_be_in.is_empty() { .None } else { h.clients[i].doubt() }, revision: review.revision.n, options_digest: digest,
@@ -285,6 +303,13 @@ pub fn Host.may_be_led_by(h: Host, unread: Vec<i32>) -> Vec<str> {
 pub fn is_hidden_by(blocks: Vec<str>) -> str {
     let all = std.text.join(["`phux kill $one`" for one in blocks], ", ")
     "phux can't tell whether this asks from inside of ${std.text.join(blocks, " or ")}: close it with $all, or in the app, and try again"
+}
+
+/// What was read of a block that is not as it was counts no more.
+priv fn Host.forgets_read(mut h: Host) {
+    let old: Vec<wire.BlockKey> = []
+    h.calls.read.for_each { key, was => if !(if h.m.blocks.get_view(key) is .Some(row) { row.revision == was.review.revision } else { false }) { old.push(key) } }
+    for key in old { let _ = h.calls.read.remove(key) }
 }
 
 /// Why nobody can say that a person asks, if so.
