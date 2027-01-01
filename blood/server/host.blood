@@ -370,17 +370,6 @@ pub fn Client.tell(mut c: Client, events: Vec<server.EventSent>) {
     }
 }
 
-/// These come often, and most from what puts out a lot. So they hold up no letter in another view.
-priv fn subject(change: wire.Open<wire.Change>) -> About {
-    match change {
-        .Known(.Status(c)) => .Block(c.block),
-        .Known(.Unseen(c)) => .Block(c.block),
-        .Known(.Finished(c)) => .Block(c.block),
-        .Known(.Custom(c)) => .Block(c.block),
-        _ => .Any,
-    }
-}
-
 /// Whether it hears of anything.
 pub fn Client.listens(c: Client) -> bool { c.wants.host || c.wants.every_session || !c.wants.sessions.is_empty() }
 
