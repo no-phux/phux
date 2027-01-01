@@ -1,4 +1,6 @@
 import { resolve } from "node:path";
+import { screensCheck } from "./screens.ts";
+import { judges } from "./judge-commands.ts";
 import { wordsCheck } from "./words.ts";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
@@ -259,6 +261,20 @@ export const commands: Record<string, Command> = {
       return 0;
     },
   },
+  "blood-screens": {
+    summary:
+      "End the programs behind a program's own screen at a bad moment, and look at what is left",
+    usage: "PHUX [SERVER]",
+    help: "Needs sway and dbus-daemon. SERVER is phuxd, where phux does not have it in itself.",
+    async run(args) {
+      const [phux, server, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await screensCheck(required(phux, "PHUX"), server, (line) => {
+        console.log(line);
+      });
+      return 0;
+    },
+  },
   "blood-packed": {
     summary:
       "Install a packed archive of the blood channel into a temporary HOME and attach with it",
@@ -375,4 +391,5 @@ export const commands: Record<string, Command> = {
       return check({ phux, blood }, positionals, Number(values.jobs));
     },
   },
+  ...judges,
 };

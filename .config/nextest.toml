@@ -212,6 +212,15 @@ priority = 50
 # profile.default, so everything else above (retries, the threads-required
 # clears) still applies. It also emits a junit report. CI lanes opt in with NEXTEST_PROFILE=ci; local
 # runs never select it.
+# `just server-judge`: a server that can not do something yet may leave a test
+# waiting for it, and the other tests go on.
+[profile.judge]
+slow-timeout = { period = "60s", terminate-after = 2 }
+
+# The same with a slow disk: some tests have hundreds of changes, one after another.
+[profile.judge-late]
+slow-timeout = { period = "60s", terminate-after = 6 }
+
 [profile.ci]
 fail-fast = false
 

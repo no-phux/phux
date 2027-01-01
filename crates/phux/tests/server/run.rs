@@ -14,9 +14,7 @@ use crate::life::session;
 use crate::server::{Server, runs, until};
 
 fn phux() -> std::path::PathBuf {
-    std::env::var_os("CARGO_BIN_EXE_phux")
-        .expect("cargo says where it built phux")
-        .into()
+    crate::server::built("phux").into()
 }
 
 /// Keeps its proof and announces one room. Each line is an external printf:
