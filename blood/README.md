@@ -5,7 +5,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | Folder | What it is | How far it is |
 |---|---|---|
 | [`engine/`](./engine/README.md) | The terminal engine, and in `engine/c` libghostty's C interface to it | In every shipped build that Blood can make a library for |
-| [`client/`](./client) | The terminal client, `bphux` | What `phux attach` runs; `just blood-tui-check` tries it |
+| [`client/`](./client) | The terminal client | What `phux attach` runs; `just blood-tui-check` tries it. [`tui/`](./tui) is the program `bphux` with it alone |
 | [`web/`](./web) | The client in a browser: `client/` as WebAssembly, and its page | What `phux web` gives out |
 | [`phone/`](./phone) | The mobile event loop and C interface | The iOS app and Android's opt-in native workspace |
 | [`desktop/`](./desktop/README.md) | The shared graphical workspace and desktop host | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
@@ -64,7 +64,7 @@ recorded. Times are printed and stop nothing. `--save` records anew.
 
 `.config/blood-toolchain.json` pins one Blood commit for the compiler, the engine
 and the terminal client. `bun tools/main.ts roll-blood` moves it to the newest commit whose CI
-passed; then run `blood pkg lock` in `blood/engine`, which locks for its whole workspace, and in `blood/client`. The `blood` workflow also tests that newest commit. When phux's
+passed; then run `blood pkg lock` in `blood/engine`, which locks for its whole workspace. The `blood` workflow also tests that newest commit. When phux's
 tests and the terminal client's pass on it, the workflow moves the pin and both
 locks and commits the browser module it built, so none is updated by hand. The
 release a commit calls itself also builds it. While Blood has not published that
