@@ -156,7 +156,7 @@ export const commands: Record<string, Command> = {
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
     usage: "BRANCH [--everything] [--x86] [--released] [--only NAMES]",
-    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, rune and rest, with spaces.",
+    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, rune and rest or a part of it, with spaces, and all of them run. With `changed` among them, those that the change needs.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,

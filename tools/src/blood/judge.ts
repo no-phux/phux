@@ -34,6 +34,11 @@ export function hasBrowser(env: Readonly<Record<string, string | undefined>>): b
   return is("CHROME");
 }
 
+/** Whether the test of a film can run. In CI it has to. */
+export function hasFfmpeg(env: Readonly<Record<string, string | undefined>>): boolean {
+  return (env["CI"] ?? "") !== "" || Bun.which("ffmpeg") !== null;
+}
+
 /** One of several parts of a run, side by side on other computers. */
 export interface Shard {
   readonly at: number;
@@ -88,6 +93,9 @@ export function verdict(
 /** So much longer the store takes for each change with `--late`: whoever counts on a quick disk is found. */
 const LATE_MS = "300";
 
+/** The tests that need ffmpeg beside a browser. */
+const FILM = "server::page::film::";
+
 /** An archive has the tests of other packages too. */
 const OURS = "package(phux) & kind(test)";
 
@@ -105,10 +113,13 @@ export async function judge(
 ): Promise<number> {
   if (!existsSync(server)) throw new Failure(`there is no ${server}`);
   const browser = hasBrowser(process.env);
-  const listed = shareOf(readJudges(browser), shard);
+  const films = hasFfmpeg(process.env);
+  const judges = readJudges(browser).filter((test) => films || !test.startsWith(FILM));
+  const listed = shareOf(judges, shard);
   if (what === "listed" && listed.length === 0) throw new Failure(`${LIST} names no test`);
   const filter = `${OURS} & (${what === "listed" ? filterset(listed) : what})`;
   if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
+  if (browser && !films) console.log(`left out: ${FILM}, which needs ffmpeg`);
   forget();
   try {
     const profile = late ? "judge-late" : "judge";
@@ -157,15 +168,18 @@ export function readCliList(): CliList {
 }
 
 /**
- * The tests that may fail here. Where there is a browser there is a screen too, and what needs no more than those
- * has to pass.
+ * The tests that may fail here. Where there is a browser there is a screen too, and what needs no more than what is
+ * there has to pass.
  */
 export function excused(
   fails: ReadonlyMap<string, string>,
   browser: boolean,
+  ffmpeg: boolean,
 ): ReadonlyMap<string, string> {
-  const isThere = (cause: string): boolean => /^here: needs a (browser|screen)\b/.test(cause);
-  return new Map([...fails].filter(([, cause]) => !(browser && isThere(cause))));
+  const isThere = (cause: string): boolean =>
+    browser &&
+    (/^here: needs a (browser|screen)\b/.test(cause) || (ffmpeg && cause === "here: needs ffmpeg"));
+  return new Map([...fails].filter(([, cause]) => !isThere(cause)));
 }
 
 /** What to say, and the exit status: every test has to pass but those that the list names. */
@@ -199,7 +213,7 @@ export async function judgeCli(cli: string, filter: string, shard?: Shard): Prom
   const beside = edge();
   for (const one of [cli, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
   const { rust, fails } = readCliList();
-  const may = excused(fails, hasBrowser(process.env));
+  const may = excused(fails, hasBrowser(process.env), hasFfmpeg(process.env));
   const part = shard === undefined ? [] : ["--partition", `slice:${shard.at}/${shard.of}`];
   forget();
   try {

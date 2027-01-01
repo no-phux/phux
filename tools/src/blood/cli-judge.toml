@@ -37,12 +37,10 @@ rust = [
 # `here:` fail with the Rust command line too, on a computer that lacks what
 # they name, so there is nothing to look for in them:
 # - The browser: Ubuntu's AppArmor lets no program make a sandbox, and Chromium
-#   starts without one only when it is told to. Only root can allow it. In CI
-#   `page-tests` in blood-pool.yml runs all 33, those with windows too.
-# - ffmpeg and `talks::claude` (Claude Code in CLAUDE): no CI job runs them.
+#   starts without one only when it is told to. Only root can allow it. CI
+#   does, and has the screen and ffmpeg: there these tests have to pass.
+# - `talks::claude` (Claude Code in CLAUDE): no CI job runs them.
 # - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night.
-# That CI has the Rust command line. Before `phux` is the one in Blood, it has
-# to run them with this one: till then nobody has seen them pass with it.
 [fails]
 "lifecycle_e2e::added_computer_e2e::a_copy_that_is_stopped_takes_its_way_along" = "the way in Rust: it looks for the socket of the bridge, and Blood has none"
 "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not" = "edge: sign-in, start and ways by address"
