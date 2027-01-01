@@ -1,5 +1,3 @@
-use std::fs;
-
 use super::*;
 use phux_protocol::wire::frame::FileUploadAck;
 use sha2::Digest as _;
