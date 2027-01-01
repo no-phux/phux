@@ -279,34 +279,6 @@ impl WorkloadPaths {
         self.enroll_test_scopes(key, chain_out, &["*@global"], None)
     }
 
-    /// Enroll `key` with those scopes, and put its chain at `chain_out` (tests only).
-    ///
-    /// # Panics
-    ///
-    /// When that fails.
-    #[cfg(any(test, feature = "testing"))]
-    #[allow(clippy::unwrap_used, reason = "tests only")]
-    pub fn enroll_test_scopes(
-        &self,
-        key: &rcgen::KeyPair,
-        chain_out: &Path,
-        scopes: &[&str],
-        enrolled_for: Option<EnrolledFor>,
-    ) -> RegisteredCredential {
-        let scopes = scopes.iter().map(ToString::to_string).collect();
-        let csr = rcgen::CertificateParams::new(vec!["client".to_owned()])
-            .unwrap()
-            .serialize_request(key)
-            .unwrap();
-        let material = ClientMaterial::from_pem(csr.pem().unwrap().as_bytes()).unwrap();
-        let expires = jiff::Timestamp::now().as_second() + 3600;
-        let prepared = prepare_enrollment(self, &material, expires).unwrap();
-        std::fs::write(chain_out, prepared.issued_chain_pem().unwrap()).unwrap();
-        prepared
-            .commit_replacing(&self.registry, scopes, expires, None, enrolled_for)
-            .unwrap()
-    }
-
     /// The default file names under `dir`.
     #[cfg(any(test, feature = "testing"))]
     #[must_use]

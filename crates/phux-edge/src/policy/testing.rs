@@ -9,22 +9,13 @@ use super::ConnectionGrant;
 use super::engine::PolicyError;
 use crate::auth::AuthenticatedCredential;
 
-/// Parse a test's literal scopes.
-///
-/// # Panics
-///
-/// When a scope does not parse.
-#[must_use]
-#[allow(clippy::expect_used, reason = "a test's literal scopes must parse")]
-pub fn parse_scopes(scopes: &[&str]) -> TerminalScopeSet {
-    TerminalScopeSet::parse_all(scopes).expect("test scopes parse")
-}
+pub use crate::test_support::parse_scopes;
 
 /// A scoped grant over `set`, as `credential`'s principal when there is one.
 ///
 /// # Errors
 ///
-/// [`PolicyError::Internal`] when `set` cannot back a grant.
+/// `PolicyError::Internal` when `set` cannot back a grant.
 pub fn scoped_grant(
     set: &TerminalScopeSet,
     credential: Option<&AuthenticatedCredential>,
