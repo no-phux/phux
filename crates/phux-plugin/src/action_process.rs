@@ -1,5 +1,4 @@
-//! Captured declaration resolution and command/environment preparation for both
-//! action transports. No adapter needs to reconstruct argv, state or authority scrubbing.
+//! Captured declaration resolution and command/environment preparation. No adapter needs to reconstruct argv, state or authority scrubbing.
 use crate::catalog::{CatalogSnapshot, CatalogStatus, ContributionId};
 use crate::{CommandSpec, PluginActionError, PluginActionRequest};
 use phux_config::plugin::PluginManifestAction;
@@ -8,7 +7,6 @@ use tokio::process::Command;
 
 pub(crate) struct PreparedAction {
     pub(crate) spec: CommandSpec,
-    pub(crate) state: PathBuf,
 }
 
 impl PreparedAction {
@@ -37,11 +35,10 @@ impl PreparedAction {
                     ("PHUX_ACTION_CONTEXT".into(), context),
                 ],
             },
-            state,
         })
     }
 
-    pub(crate) fn command(&self, invocation: Option<&Path>) -> std::io::Result<Command> {
+    pub(crate) fn command(&self) -> std::io::Result<Command> {
         let (program, args) = self.spec.argv.split_first().ok_or_else(|| {
             std::io::Error::new(std::io::ErrorKind::InvalidInput, "action argv is empty")
         })?;
@@ -53,9 +50,6 @@ impl PreparedAction {
         }
         for (key, value) in &self.spec.env {
             command.env(key, value);
-        }
-        if let Some(path) = invocation {
-            command.env("PHUX_PLUGIN_INVOCATION", path);
         }
         Ok(command)
     }

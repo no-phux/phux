@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use phux_core::block::{
     ActsFor, Attribution, Block, BlockKey, BlockRef, Chosen, CreatorGeneration, CreatorName,
     Detached, External, ExternalId, Extra, Facts, FlavorName, FlavorRef, Home, HostKey, LayoutNode,
-    Model, OnEnd, Outcome, PendingStop, Reach, Rows, Run, RunId, RunState, Tab, TabKey, Why,
+    Model, OnEnd, Open, Outcome, PendingStop, Reach, Rows, Run, RunId, RunState, Tab, TabKey, Why,
     read_row, write_row,
 };
 use phux_core::{FreshKeys, InstanceId, Revision, SequentialKeys, SessionKey, Stamp};
@@ -188,6 +188,7 @@ impl Records {
             outcome: None,
             proc: None,
             stop: None,
+            why: None,
         };
         let block = Block {
             key,
@@ -212,6 +213,8 @@ impl Records {
             }
             .into(),
             name: new.name,
+            tags: BTreeSet::new(),
+            notices: Open::default(),
             detached: Some(
                 Detached {
                     why: why.into(),
@@ -396,6 +399,5 @@ pub(super) fn base_of(block: &Block) -> (FlavorName, Option<Contributed>) {
         flavor: made_by.flavor.clone(),
         from,
     });
-    let base = made_by.base.as_ref().unwrap_or(&made_by.flavor);
-    (base.clone(), contributed)
+    (made_by.stands_on().clone(), contributed)
 }

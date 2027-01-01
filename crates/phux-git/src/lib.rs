@@ -7,10 +7,13 @@
 mod bounded;
 #[cfg(unix)]
 pub mod checkout;
+mod head;
 #[cfg(unix)]
 mod status;
 #[cfg(all(test, unix))]
 mod tests;
+
+pub use head::head;
 
 /// Where a change sits relative to the index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

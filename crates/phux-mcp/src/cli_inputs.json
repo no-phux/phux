@@ -16,6 +16,10 @@
         "description": "The id of the ask being answered, as carried by the `asked` event. Required: answering \"whatever is being asked right now\" is a level read, and a level read cannot tell one question from the next.",
         "type": "string"
       },
+      "revision": {
+        "description": "The revision of the question that was read, as `phux agent questions` prints it. If the question has changed since, nothing is sent, and the error says what is asked now. Without it the answer goes to the question as it stands.",
+        "type": "string"
+      },
       "target": {
         "description": "Target selector (resolves to one pane).",
         "type": "string"
@@ -29,6 +33,14 @@
       "id",
       "target"
     ]
+  },
+  "agent clear": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
   },
   "agent emit": {
     "positionals": [
@@ -53,6 +65,25 @@
       "target"
     ]
   },
+  "agent explain": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "file": {},
+      "format": {},
+      "kind": {},
+      "target": {},
+      "title": {}
+    }
+  },
+  "agent list": {
+    "positionals": [],
+    "properties": {
+      "query": {},
+      "state": {}
+    }
+  },
   "agent log": {
     "positionals": [
       "target"
@@ -74,6 +105,60 @@
     "required": [
       "target"
     ]
+  },
+  "agent page click": {
+    "positionals": [
+      "target",
+      "x",
+      "y"
+    ],
+    "properties": {
+      "target": {},
+      "x": {},
+      "y": {}
+    }
+  },
+  "agent page key": {
+    "positionals": [
+      "target",
+      "key"
+    ],
+    "properties": {
+      "key": {},
+      "target": {}
+    }
+  },
+  "agent page navigate": {
+    "positionals": [
+      "target",
+      "url"
+    ],
+    "properties": {
+      "target": {},
+      "url": {}
+    }
+  },
+  "agent page scroll": {
+    "positionals": [
+      "target",
+      "dx",
+      "dy"
+    ],
+    "properties": {
+      "dx": {},
+      "dy": {},
+      "target": {}
+    }
+  },
+  "agent page type": {
+    "positionals": [
+      "target",
+      "text"
+    ],
+    "properties": {
+      "target": {},
+      "text": {}
+    }
   },
   "agent prompt": {
     "positionals": [
@@ -128,6 +213,14 @@
       "text"
     ]
   },
+  "agent questions": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
   "agent send-keys": {
     "positionals": [
       "target",
@@ -178,6 +271,10 @@
       "target"
     ],
     "properties": {
+      "fresh": {
+        "description": "The conversation that the first message begins, as JSON.",
+        "type": "string"
+      },
       "native-id": {
         "description": "The provider's own opaque session id, when it has one.",
         "type": "string"
@@ -195,6 +292,27 @@
       "provider",
       "target"
     ]
+  },
+  "agent set": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "attention": {},
+      "kind": {},
+      "name": {},
+      "session": {},
+      "state": {},
+      "target": {}
+    }
+  },
+  "agent show": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
   },
   "agent start": {
     "positionals": [
@@ -244,6 +362,47 @@
       "name"
     ]
   },
+  "agent surface snapshot": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "out": {},
+      "target": {}
+    }
+  },
+  "agent tree click": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "name": {},
+      "node": {},
+      "pixel": {},
+      "role": {},
+      "target": {},
+      "timeout": {},
+      "wait-until": {}
+    }
+  },
+  "agent tree follow": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {},
+      "timeout": {},
+      "until": {}
+    }
+  },
+  "agent tree snapshot": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
   "agent wait": {
     "positionals": [
       "target"
@@ -276,6 +435,19 @@
       }
     },
     "required": []
+  },
+  "approvals": {
+    "positionals": [],
+    "properties": {}
+  },
+  "approve": {
+    "positionals": [
+      "id"
+    ],
+    "properties": {
+      "id": {},
+      "yes": {}
+    }
   },
   "archive": {
     "positionals": [],
@@ -314,6 +486,34 @@
       "archive"
     ]
   },
+  "ask": {
+    "positionals": [
+      "target",
+      "question"
+    ],
+    "properties": {
+      "elapsed-seconds": {},
+      "for-program": {},
+      "id": {},
+      "question": {},
+      "result": {},
+      "suggest": {},
+      "surface": {},
+      "target": {},
+      "timeout": {},
+      "wait": {}
+    }
+  },
+  "detach": {
+    "positionals": [
+      "session"
+    ],
+    "properties": {
+      "remote": {},
+      "session": {},
+      "yes": {}
+    }
+  },
   "doctor": {
     "positionals": [],
     "properties": {
@@ -328,7 +528,102 @@
     },
     "required": []
   },
+  "git": {
+    "positionals": [],
+    "properties": {},
+    "subcommands": [
+      "status",
+      "diff",
+      "log",
+      "branches",
+      "pr",
+      "show"
+    ]
+  },
+  "git branches": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "git diff": {
+    "positionals": [
+      "target",
+      "path"
+    ],
+    "properties": {
+      "path": {},
+      "staged": {},
+      "target": {},
+      "untracked": {}
+    }
+  },
+  "git log": {
+    "positionals": [
+      "target",
+      "path"
+    ],
+    "properties": {
+      "limit": {},
+      "path": {},
+      "skip": {},
+      "target": {}
+    }
+  },
+  "git pr": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "git show": {
+    "positionals": [
+      "target",
+      "sha"
+    ],
+    "properties": {
+      "sha": {},
+      "target": {}
+    }
+  },
+  "git status": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "insert-pane": {
+    "positionals": [
+      "target",
+      "new-pane"
+    ],
+    "properties": {
+      "new-pane": {},
+      "ratio": {},
+      "split": {},
+      "target": {}
+    }
+  },
+  "kill": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "idempotency-key": {},
+      "remote": {},
+      "server": {},
+      "target": {},
+      "yes": {}
+    }
+  },
   "launch": {
+    "after_dashes": "extra",
     "positionals": [
       "integration",
       "extra"
@@ -384,7 +679,33 @@
     },
     "required": []
   },
+  "ls": {
+    "positionals": [
+      "session"
+    ],
+    "properties": {
+      "all": {},
+      "detail": {},
+      "process": {},
+      "quiet": {},
+      "remote": {},
+      "session": {}
+    }
+  },
+  "mv": {
+    "positionals": [
+      "source",
+      "dest"
+    ],
+    "properties": {
+      "dest": {},
+      "ratio": {},
+      "source": {},
+      "split": {}
+    }
+  },
   "new": {
+    "after_dashes": "command",
     "positionals": [
       "name",
       "command"
@@ -435,45 +756,75 @@
     },
     "required": []
   },
-  "perf": {
-    "positionals": [],
-    "properties": {
-      "reset": {
-        "description": "Zero the server's metrics after each snapshot.",
-        "type": "boolean"
-      },
-      "watch": {
-        "description": "Poll this often and print each interval as a delta. A bare number is seconds.",
-        "type": "string"
-      }
-    },
-    "required": []
-  },
-  "perf trace": {
-    "positionals": [],
-    "properties": {
-      "out": {
-        "description": "Copy the trace here as well.",
-        "type": "string"
-      },
-      "seconds": {
-        "description": "How long to record. A bare number is seconds.",
-        "type": "string"
-      }
-    },
-    "required": []
-  },
-  "project inspect": {
+  "paste": {
     "positionals": [
-      "path"
+      "target",
+      "text"
     ],
     "properties": {
-      "path": {
-        "description": "Path inside the repository or worktree to inspect.",
-        "type": "string"
-      }
-    },
-    "required": []
+      "submit": {},
+      "target": {},
+      "text": {},
+      "timeout": {},
+      "untrusted": {},
+      "when-quiet": {}
+    }
+  },
+  "relaunch": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "after": {},
+      "approve-raw": {},
+      "target": {}
+    }
+  },
+  "rename": {
+    "positionals": [
+      "target",
+      "new-name"
+    ],
+    "properties": {
+      "new-name": {},
+      "remote": {},
+      "target": {}
+    }
+  },
+  "resource methods": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "resource show": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "resource wait": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "after": {},
+      "target": {},
+      "timeout": {}
+    }
+  },
+  "rm": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {},
+      "yes": {}
+    }
   },
   "run": {
     "positionals": [
@@ -506,9 +857,391 @@
       "command"
     ]
   },
+  "send-keys": {
+    "positionals": [
+      "target",
+      "keys"
+    ],
+    "properties": {
+      "keys": {},
+      "target": {},
+      "timeout": {},
+      "when-quiet": {}
+    }
+  },
+  "share changes": {
+    "positionals": [
+      "name"
+    ],
+    "properties": {
+      "after": {
+        "description": "Only those after this one: `next` of the last answer.",
+        "type": "string"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "wait": {
+        "description": "How long to wait when there is none, at most 1m.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "share edit": {
+    "positionals": [
+      "name",
+      "path"
+    ],
+    "properties": {
+      "base": {
+        "description": "Only if the file still has this version, as `read --json` and the last change said it.",
+        "type": "string"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "new": {
+        "description": "What takes its place.",
+        "type": "string"
+      },
+      "old": {
+        "description": "The text.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "old",
+      "new",
+      "name",
+      "path"
+    ]
+  },
+  "share grep": {
+    "positionals": [
+      "name",
+      "pattern",
+      "path"
+    ],
+    "properties": {
+      "context": {
+        "description": "Lines to show before and after each match.",
+        "type": "string"
+      },
+      "fixed": {
+        "description": "It is plain text.",
+        "type": "boolean"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "path": {
+        "description": "A folder or a file to search in.",
+        "type": "string"
+      },
+      "pattern": {
+        "description": "A regular expression.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "pattern"
+    ]
+  },
+  "share ls": {
+    "positionals": [
+      "name",
+      "path"
+    ],
+    "properties": {
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "path": {
+        "description": "A folder in it.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name"
+    ]
+  },
+  "share read": {
+    "positionals": [
+      "name",
+      "path"
+    ],
+    "properties": {
+      "line": {
+        "description": "The first line, from 1.",
+        "type": "string"
+      },
+      "max-bytes": {
+        "description": "The most bytes.",
+        "type": "string"
+      },
+      "max-lines": {
+        "description": "The most lines.",
+        "type": "string"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "offset": {
+        "description": "The first byte, from 0.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "path"
+    ]
+  },
+  "share rm": {
+    "positionals": [
+      "name",
+      "path"
+    ],
+    "properties": {
+      "base": {
+        "description": "Only if the file still has this version, as `read --json` and the last change said it.",
+        "type": "string"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The file.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "path"
+    ]
+  },
+  "share write": {
+    "positionals": [
+      "name",
+      "path"
+    ],
+    "properties": {
+      "base": {
+        "description": "Only if the file still has this version, as `read --json` and the last change said it.",
+        "type": "string"
+      },
+      "from": {
+        "description": "Read this file instead of stdin.",
+        "type": "string"
+      },
+      "idempotency-key": {
+        "description": "Make it safe to repeat: the same key gets the first answer again.",
+        "type": "string"
+      },
+      "if-absent": {
+        "description": "Only if there is no such file yet.",
+        "type": "boolean"
+      },
+      "name": {
+        "description": "The share.",
+        "type": "string"
+      },
+      "path": {
+        "description": "The file. Its folder is made when it is not there.",
+        "type": "string"
+      },
+      "text": {
+        "description": "Write this instead of stdin.",
+        "type": "string"
+      }
+    },
+    "required": [
+      "name",
+      "path"
+    ]
+  },
+  "show": {
+    "positionals": [
+      "file|address"
+    ],
+    "properties": {
+      "file|address": {},
+      "follow": {},
+      "name": {},
+      "network": {},
+      "new": {},
+      "ratio": {},
+      "session": {},
+      "split": {},
+      "target": {},
+      "type": {}
+    }
+  },
+  "signal": {
+    "positionals": [
+      "target",
+      "signal"
+    ],
+    "properties": {
+      "idempotency-key": {},
+      "signal": {},
+      "target": {},
+      "yes": {}
+    }
+  },
+  "snapshot": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "cells": {},
+      "cols": {},
+      "format": {},
+      "out": {},
+      "rendered": {},
+      "rows": {},
+      "scrollback": {},
+      "since-agent": {},
+      "tail": {},
+      "target": {},
+      "to-cursor": {},
+      "unwrap": {}
+    }
+  },
+  "spawn": {
+    "positionals": [
+      "command"
+    ],
+    "properties": {
+      "app": {},
+      "browser": {},
+      "command": {},
+      "cwd": {},
+      "display": {},
+      "headless": {},
+      "idempotency-key": {},
+      "parent": {},
+      "ratio": {},
+      "retain": {},
+      "satellite": {},
+      "session": {},
+      "split": {},
+      "target": {},
+      "window": {}
+    }
+  },
   "status": {
     "positionals": [],
     "properties": {},
     "required": []
+  },
+  "swap-pane": {
+    "positionals": [
+      "first",
+      "second"
+    ],
+    "properties": {
+      "first": {},
+      "second": {}
+    }
+  },
+  "tag": {
+    "positionals": [],
+    "properties": {},
+    "subcommands": [
+      "ls",
+      "add",
+      "rm"
+    ]
+  },
+  "tag add": {
+    "positionals": [
+      "target",
+      "tags"
+    ],
+    "properties": {
+      "tags": {},
+      "target": {}
+    }
+  },
+  "tag ls": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "target": {}
+    }
+  },
+  "tag rm": {
+    "positionals": [
+      "target",
+      "tags"
+    ],
+    "properties": {
+      "tags": {},
+      "target": {}
+    }
+  },
+  "upload": {
+    "positionals": [
+      "target",
+      "file"
+    ],
+    "properties": {
+      "extension": {},
+      "file": {},
+      "remote": {},
+      "target": {},
+      "timeout": {}
+    }
+  },
+  "wait": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "idle": {},
+      "output-only": {},
+      "regex": {},
+      "tail": {},
+      "target": {},
+      "timeout": {},
+      "until": {}
+    }
+  },
+  "watch": {
+    "positionals": [
+      "target"
+    ],
+    "properties": {
+      "after": {},
+      "all": {},
+      "target": {},
+      "timeout": {},
+      "until": {}
+    }
+  },
+  "whoami": {
+    "positionals": [],
+    "properties": {
+      "remote": {}
+    }
   }
 }

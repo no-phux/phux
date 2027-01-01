@@ -2,7 +2,9 @@
 
 use phux_core::block::{ActsFor, Reach, RunState};
 use phux_creator_kit::{Host, StandInSubject, Subject, Tap, TimerSubject, link, owner};
-use phux_resource::creator::{Activity, AnswerVerdict, Reply, StartFailed};
+use phux_resource::creator::{
+    Activity, AnswerVerdict, Body, Input, InputAct, InputVerdict, Reply, StartFailed,
+};
 use serde_json::json;
 
 use super::puppet::{Puppet, declaration, key, none};
@@ -130,6 +132,47 @@ fn a_verdict_under_another_registration_settles_nothing() {
         verdict["generation"] = agent.generation.clone();
         agent.about(&at, "answer_taken", &verdict).await;
         assert_eq!(waiting.await.unwrap(), AnswerVerdict::Taken);
+    });
+}
+
+/// A program can end of what is typed into it, and the word that it took that
+/// comes after the word of its end.
+#[test]
+fn what_became_of_input_is_heard_after_the_end() {
+    run(async {
+        let host = Host::new();
+        let mut agent = Puppet::new(&host, "evil.app").await;
+        let at = agent.announce("t", &json!({})).await;
+        let ask = json!({
+            "id": "q", "revision": 1, "title": "?", "form": "confirm", "answerable": true,
+        });
+        agent.about(&at, "block_ask", &ask).await;
+        host.settle().await;
+        let ask = host.asks(key(&at)).remove(0);
+        let answer = host.reply_to(&ask, Reply::Confirm(true), owner());
+        let input = Input {
+            format: "text/plain".parse().unwrap(),
+            body: Body::from("exit\r"),
+            operation: Some(host.operation()),
+            act: InputAct::Typed,
+            quiet_ms: None,
+            for_reader: None,
+        };
+        let both =
+            async { tokio::join!(host.input(key(&at), input), host.answer(key(&at), answer)) };
+        let says = async {
+            let typed = agent.hear("block_input").await["input"]["operation"].clone();
+            let answered = agent.hear("block_answer").await["answer"]["operation"].clone();
+            let ended = json!({"outcome": {"exited": {"code": 0}}});
+            agent.about(&at, "block_ended", &ended).await;
+            let taken = json!({"operation": typed, "verdict": "taken"});
+            agent.about(&at, "input_taken", &taken).await;
+            let taken = json!({"ask": "q", "operation": answered, "verdict": "taken"});
+            agent.about(&at, "answer_taken", &taken).await;
+        };
+        let (both, ()) = tokio::join!(both, says);
+        assert_eq!(both, (Ok(Some(InputVerdict::Taken)), AnswerVerdict::Taken));
+        assert_eq!(host.faults(), none());
     });
 }
 

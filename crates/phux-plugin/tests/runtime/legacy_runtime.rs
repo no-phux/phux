@@ -36,7 +36,7 @@ pub(super) fn fixture(script: &str) -> (tempfile::TempDir, PathBuf, CatalogSnaps
 }
 
 pub(super) fn request() -> PluginActionRequest {
-    let mut request = super::session_runtime::request();
+    let mut request = super::support::request();
     request.plugin_id = "test.legacy".into();
     request.action_id = "run".into();
     request

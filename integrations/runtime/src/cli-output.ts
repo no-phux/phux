@@ -72,15 +72,13 @@ export function parseWatchLines(stdout: string, executable: string, args: string
 }
 
 export function parseTagRows(stdout: string, verb: string, executable: string, args: string[]): TagRow[] {
-  const lines = stdout.trim().length === 0 ? [] : stdout.trim().split("\n");
-  if (lines.length === 0) throw invalidResponse(verb, executable, args, "expected at least one @N\\t<tag text> confirmation");
+  // A table with a heading; `@N\t<tags>` from an older phux.
+  const lines = stdout.trim().split("\n").filter((line) => line !== "" && !/^PANE\b/.test(line));
+  if (lines.length === 0) throw invalidResponse(verb, executable, args, "expected at least one pane and its tags");
   return lines.map((line) => {
-    const tab = line.indexOf("\t");
-    const terminal = tab < 0 ? "" : line.slice(0, tab);
-    if (!/^@\d+$/.test(terminal)) {
-      throw invalidResponse(verb, executable, args, "expected @N\\t<tag text> confirmation");
-    }
-    return { terminal, tagsText: line.slice(tab + 1) };
+    const row = /^(@\d+)(?:\s+(.*))?$/.exec(line);
+    if (row?.[1] === undefined) throw invalidResponse(verb, executable, args, "expected a pane and its tags");
+    return { terminal: row[1], tagsText: row[2] ?? "" };
   });
 }
 

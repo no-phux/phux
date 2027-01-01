@@ -1,0 +1,50 @@
+{"report":"state=idle:app=claude-code"}
+{"moment":"permission"}
+{"hook":"UserPromptSubmit"}
+{"report":"state=working:app=claude-code"}
+{"hook":"PreToolUse"}
+{"report":"state=working:app=claude-code:msg=TWFraW5nIGEgZmlsZQ=="}
+{"report":"state=blocked:app=claude-code:kind=permission:msg=YXBwcm92ZSBCYXNoOiB0b3VjaCBtYWRl"}
+{"hook":"PermissionRequest"}
+{"answered":"Do you want to proceed?"}
+{"report":"state=working:app=claude-code"}
+{"hook":"PostToolUse"}
+{"hook":"Stop"}
+{"report":"state=done:app=claude-code"}
+{"moment":"refusal"}
+{"report":"state=working:app=claude-code"}
+{"hook":"UserPromptSubmit"}
+{"report":"state=working:app=claude-code:msg=TWFraW5nIGFub3RoZXIgZmlsZQ=="}
+{"hook":"PreToolUse"}
+{"hook":"PermissionRequest"}
+{"report":"state=blocked:app=claude-code:kind=permission:msg=YXBwcm92ZSBCYXNoOiB0b3VjaCBvdGhlcg=="}
+{"answered":"Do you want to proceed?"}
+{"report":"state=idle:app=claude-code"}
+{"moment":"question"}
+{"hook":"UserPromptSubmit"}
+{"report":"state=working:app=claude-code"}
+{"hook":"PreToolUse"}
+{"report":"state=working:app=claude-code:msg=V2hpY2ggb25lPw=="}
+{"hook":"PermissionRequest"}
+{"report":"state=blocked:app=claude-code:kind=question:msg=YW5zd2VyOiBXaGljaCBvbmU/IChGaXJzdCDCtyBTZWNvbmQp"}
+{"answered":"Which one?"}
+{"report":"state=working:app=claude-code"}
+{"hook":"PostToolUse"}
+{"hook":"Stop"}
+{"report":"state=done:app=claude-code"}
+{"moment":"dialog"}
+{"report":"state=working:app=claude-code"}
+{"hook":"UserPromptSubmit"}
+{"hook":"PreToolUse"}
+{"report":"state=blocked:app=claude-code:kind=permission:msg=YXBwcm92ZSBhc2tlciAtIGFzayAoTUNQKQ=="}
+{"hook":"PermissionRequest"}
+{"answered":"Do you want to proceed?"}
+{"report":"state=working:app=claude-code"}
+{"report":"state=blocked:app=claude-code:kind=question:msg=TUNQIGlucHV0OiBhc2tlcg=="}
+{"hook":"Elicitation"}
+{"answered":"Go on?"}
+{"report":"state=working:app=claude-code"}
+{"hook":"ElicitationResult"}
+{"hook":"PostToolUse"}
+{"hook":"Stop"}
+{"report":"state=done:app=claude-code"}

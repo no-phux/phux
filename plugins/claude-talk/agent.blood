@@ -1,0 +1,174 @@
+/// The agent's side of ACP, the Agent Client Protocol, as far as phux asks for it. It only reads.
+namespace claude_talk
+
+/// phux keeps the last 200 entries. With more it says that there is more.
+pub const LAST: u64 = 300
+
+priv struct Asked { session: str, cwd: str }
+
+pub linear struct Agent {
+    /// Claude Code's folder.
+    priv home: str,
+    /// What phux is to get, in whole lines.
+    out: std.json.Writer = std.json.Writer.new(),
+    /// The session that phux looks at. None while it has to ask anew.
+    priv asked: Option<Asked> = .None,
+    /// None while there is no file of it.
+    priv session: Option<Session> = .None,
+    priv told: Vec<u64> = [],
+    priv title: str = "",
+}
+
+pub fn Agent.new(home: str) -> Agent { Agent { home: home.clone() } }
+
+pub fn Agent.close(move a: Agent) needs { std.sys.Fs } {
+    let Agent { session, .. } = move a
+    if move session is .Some(s) { s.close() }
+}
+
+priv fn Agent.lets_go(mut a: Agent) needs { std.sys.Fs } { if std.mem.take(mut a.session) is .Some(s) { s.close() } }
+
+pub fn Agent.hears(mut a: Agent, line: [u8]) needs { Files } {
+    let doc = std.json.Doc.parse_bytes(line) catch { std.json.Bad { .. } => { return } }
+    let n = doc.root()
+    let id = n.get("id") ?? { return }
+    let method = text_at(n, "method") ?? { return }
+    let name = std.text.from_utf8_lossy(id.raw_bytes())
+    match method {
+        "initialize" => a.answers(name, "{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true}}"),
+        "session/load" => {
+            let params = n.get("params") ?? { a.refuses(name, -32602, "Invalid params"); return }
+            a.loads(name, Asked { session: text_at(params, "sessionId") ?? "", cwd: text_at(params, "cwd") ?? "" })
+        },
+        _ => a.refuses(name, -32601, "Method not found"),
+    }
+}
+
+priv fn Agent.answers(mut a: Agent, id: str, result: str) {
+    a.out.object() { w => w.field_str("jsonrpc", "2.0"); w.field_raw("id", id) ?? {}; w.field_raw("result", result) ?? {} }
+    a.out.newline()
+}
+
+priv fn Agent.refuses(mut a: Agent, id: str, code: i64, why: str) {
+    a.out.object() { w =>
+        w.field_str("jsonrpc", "2.0")
+        w.field_raw("id", id) ?? {}
+        w.field_object("error") { e => e.field_i64("code", code); e.field_str("message", why) }
+    }
+    a.out.newline()
+}
+
+priv fn Agent.loads(mut a: Agent, id: str, move asked: Asked) needs { Files } {
+    a.lets_go()
+    a.told = []
+    a.title = ""
+    a.asked = .Some(asked)
+    a.opens() catch {
+        Unfit { why } => { a.asked = .None; a.refuses(id, -32603, why); return },
+    }
+    a.answers(id, "{}")
+}
+
+/// Says all there is, once there is a file.
+priv fn Agent.opens(mut a: Agent) needs { Files } fails { Unfit } {
+    let (session, cwd) = if a.asked is .Some(x) { (x.session.clone(), x.cwd.clone()) } else { return }
+    let path = file_of(a.home, session, cwd)? ?? { return }
+    a.keeps(Session.open(path)?)
+    let _ = a.reads()?
+    a.tells(a.conversation())?
+}
+
+priv fn Agent.reads(mut a: Agent) -> bool needs { Files } fails { Unfit } {
+    let s = std.mem.take(mut a.session) ?? { return false }
+    let some = try s.reads()
+    a.keeps(move s)
+    some?
+}
+
+priv fn Agent.keeps(mut a: Agent, move s: Session) needs { std.sys.Fs } {
+    let old = std.mem.replace(mut a.session, .Some(move s))
+    if move old is .Some(x) { x.close() }
+}
+
+priv fn Agent.conversation(a: Agent) -> Vec<u64> { if a.session is .Some(s) { s.conversation() } else { [] } }
+
+/// Says what is new since the last time.
+pub fn Agent.looks(mut a: Agent) needs { Files } {
+    if a.asked is .None { return }
+    // It is asked for again, and then what went wrong is said.
+    a.goes_on() catch { Unfit { .. } => a.changed() }
+}
+
+priv fn Agent.goes_on(mut a: Agent) needs { Files } fails { Unfit } {
+    if a.session is .None { return a.opens()? }
+    let is_same = if a.session is .Some(s) { s.is_same() } else { false }
+    if !is_same { a.changed(); return }
+    if !(a.reads()?) { return }
+    let now = a.conversation()
+    if a.told.is_empty() { return a.tells(now)? }
+    let last = a.told[a.told.len() - 1]
+    // Both are in order.
+    let i: u64 = 0
+    for at in now { if i < a.told.len() && a.told[i] == at { i += 1 } }
+    if i < a.told.len() { a.changed() } else { a.tells(now.filter({ at => at > last }))? }
+}
+
+/// Says those lines, or the last of them.
+priv fn Agent.tells(mut a: Agent, lines: [u64]) needs { Files } fails { Unfit } {
+    let from = if lines.len > LAST { lines.len - LAST } else { 0 }
+    for at in lines[from..] {
+        for one in a.says(at)? { a.update({ w => put(one, mut w) }) }
+        a.told.push(at)
+    }
+    let title = if a.session is .Some(s) { s.title.clone() } else { "" }
+    if title == a.title { return }
+    a.title = title.clone()
+    a.update({ w =>
+        w.field_str("sessionUpdate", "session_info_update")
+        w.field_str("title", title)
+    })
+}
+
+priv fn Agent.says(a: Agent, at: u64) -> Vec<Update> needs { Files } fails { Unfit } { if a.session is .Some(s) { s.says(at)? } else { [] } }
+
+priv fn Agent.update(mut a: Agent, says: (mut std.json.Writer) -> ()) {
+    let session = if a.asked is .Some(x) { x.session.clone() } else { return }
+    a.out.object() { w =>
+        w.field_str("jsonrpc", "2.0")
+        w.field_str("method", "session/update")
+        w.field_object("params") { p => p.field_str("sessionId", session); p.field_object("update") { u => says(mut u) } }
+    }
+    a.out.newline()
+}
+
+priv fn put(one: Update, mut w: std.json.Writer) {
+    match one {
+        .Said { who, id, text } => {
+            w.field_str("sessionUpdate", match who { .Person => "user_message_chunk", .Agent => "agent_message_chunk", .Thought => "agent_thought_chunk" })
+            w.field_str("messageId", id)
+            w.field_object("content") { c => text_content(text, mut c) }
+        },
+        .Calls { tool, name, asks } => {
+            w.field_str("sessionUpdate", "tool_call")
+            w.field_str("toolCallId", tool)
+            w.field_str("status", "in_progress")
+            w.field_str("name", name)
+            w.field_str("title", asks)
+        },
+        .Gave { tool, failed, text } => {
+            w.field_str("sessionUpdate", "tool_call_update")
+            w.field_str("toolCallId", tool)
+            w.field_str("status", if failed { "failed" } else { "completed" })
+            w.field_array("content") { all => all.object() { c => c.field_str("type", "content"); c.field_object("content") { t => text_content(text, mut t) } } }
+        },
+    }
+}
+
+priv fn text_content(text: str, mut w: std.json.Writer) { w.field_str("type", "text"); w.field_str("text", text) }
+
+/// It is another conversation now, as when a person went back in it.
+priv fn Agent.changed(mut a: Agent) {
+    a.asked = .None
+    a.out.object() { w => w.field_str("jsonrpc", "2.0"); w.field_str("method", "_phux/session/changed") }
+    a.out.newline()
+}

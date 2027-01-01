@@ -90,32 +90,24 @@ export interface LaunchResult {
   readonly argv: readonly string[];
 }
 
-export type SpatialDirection = "horizontal" | "vertical";
-
+/** What a 1.x and a 2.0 server both say of a pane that was placed. */
 export interface InsertPaneResult {
   readonly schema_version: 1;
   readonly operation: "insert-pane";
-  readonly session_id: number;
   readonly target_terminal_id: number;
   readonly new_terminal_id: number;
-  readonly direction: SpatialDirection;
-  readonly ratio: number;
 }
 
 export interface MovePaneResult {
   readonly schema_version: 1;
   readonly operation: "move-pane";
-  readonly session_id: number;
   readonly source_terminal_id: number;
   readonly target_terminal_id: number;
-  readonly direction: SpatialDirection;
-  readonly ratio: number;
 }
 
 export interface SwapPaneResult {
   readonly schema_version: 1;
   readonly operation: "swap-pane";
-  readonly session_id: number;
   readonly first_terminal_id: number;
   readonly second_terminal_id: number;
 }
@@ -135,7 +127,12 @@ export type WatchEvent =
   | { readonly event: "command_finished"; readonly terminal?: string; readonly exit_code: number | null }
   | { readonly event: "pane_closed"; readonly terminal?: string; readonly exit_status: number | null }
   | ({ readonly event: "asked"; readonly terminal?: string } & Omit<AskedEvent, "event" | "terminal">)
-  | { readonly event: "unknown"; readonly terminal?: string; readonly tag: number };
+  | { readonly event: "unknown"; readonly terminal?: string; readonly tag?: number; readonly name?: string };
+
+const WATCH_EVENTS = [
+  "title_changed", "command_started", "command_finished", "bell", "pane_spawned",
+  "pane_closed", "dirty", "idle", "asked", "unknown",
+] as const;
 
 export interface RenderedCell {
   readonly grapheme: string;
@@ -352,27 +349,13 @@ function spatialRoot(value: unknown, operation: string): RecordValue {
   return root;
 }
 
-function spatialDirection(value: unknown): SpatialDirection {
-  return oneOf(value, "$.direction", ["horizontal", "vertical"] as const);
-}
-
-function spatialRatio(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0 || value >= 1) {
-    throw new SchemaValidationError("$.ratio", "finite and strictly between 0 and 1");
-  }
-  return value;
-}
-
 export function parseInsertPaneResult(value: unknown): InsertPaneResult {
   const root = spatialRoot(value, "insert-pane");
   return {
     schema_version: 1,
     operation: "insert-pane",
-    session_id: integer(root.session_id, "$.session_id", 0),
     target_terminal_id: integer(root.target_terminal_id, "$.target_terminal_id", 0, 4_294_967_295),
     new_terminal_id: integer(root.new_terminal_id, "$.new_terminal_id", 0, 4_294_967_295),
-    direction: spatialDirection(root.direction),
-    ratio: spatialRatio(root.ratio),
   };
 }
 
@@ -381,11 +364,8 @@ export function parseMovePaneResult(value: unknown): MovePaneResult {
   return {
     schema_version: 1,
     operation: "move-pane",
-    session_id: integer(root.session_id, "$.session_id", 0),
     source_terminal_id: integer(root.source_terminal_id, "$.source_terminal_id", 0, 4_294_967_295),
     target_terminal_id: integer(root.target_terminal_id, "$.target_terminal_id", 0, 4_294_967_295),
-    direction: spatialDirection(root.direction),
-    ratio: spatialRatio(root.ratio),
   };
 }
 
@@ -394,7 +374,6 @@ export function parseSwapPaneResult(value: unknown): SwapPaneResult {
   return {
     schema_version: 1,
     operation: "swap-pane",
-    session_id: integer(root.session_id, "$.session_id", 0),
     first_terminal_id: integer(root.first_terminal_id, "$.first_terminal_id", 0, 4_294_967_295),
     second_terminal_id: integer(root.second_terminal_id, "$.second_terminal_id", 0, 4_294_967_295),
   };
@@ -420,15 +399,15 @@ export function parseAskedEvent(value: unknown): AskedEvent {
 
 export function parseWatchEvent(value: unknown, path = "$ (phux watch --json line)"): WatchEvent {
   const root = record(value, path);
-  const event = oneOf(root.event, `${path}.event`, [
-    "title_changed", "command_started", "command_finished", "bell", "pane_spawned",
-    "pane_closed", "dirty", "idle", "asked", "unknown",
-  ] as const);
+  const name = string(root.event, `${path}.event`);
+  const event = WATCH_EVENTS.find((known) => known === name);
   const terminal = root.terminal === undefined ? undefined : string(root.terminal, `${path}.terminal`);
   if (terminal !== undefined && !PANE_SELECTOR.test(terminal)) {
     throw new SchemaValidationError(`${path}.terminal`, "a canonical pane selector");
   }
   const base = terminal === undefined ? {} : { terminal };
+  // A newer phux tells of more; one such line must not lose the others.
+  if (event === undefined) return { event: "unknown", ...base, name };
   switch (event) {
     case "title_changed": return { event, ...base, title: string(root.title, `${path}.title`) };
     case "command_finished": return {
@@ -444,7 +423,7 @@ export function parseWatchEvent(value: unknown, path = "$ (phux watch --json lin
       id: string(root.id, `${path}.id`),
       question: string(root.question, `${path}.question`),
       suggestions: strings(root.suggestions, `${path}.suggestions`),
-      elapsed_seconds: root.elapsed_seconds === null ? null : integer(root.elapsed_seconds, `${path}.elapsed_seconds`, 0),
+      elapsed_seconds: root.elapsed_seconds === null || root.elapsed_seconds === undefined ? null : integer(root.elapsed_seconds, `${path}.elapsed_seconds`, 0),
     };
     case "unknown": return { event, ...base, tag: integer(root.tag, `${path}.tag`, 0) };
     default: return { event, ...base };

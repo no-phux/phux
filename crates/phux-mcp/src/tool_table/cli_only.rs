@@ -3,7 +3,7 @@
 /// CLI verbs on the `docs/agents.md#commands-agents-use` list that have
 /// no MCP tool, each with its reason. The parity gate requires
 /// every agent-facing verb there to have a tool or a row here.
-pub(crate) const CLI_ONLY: &[(&str, &str)] = &[
+pub const CLI_ONLY: &[(&str, &str)] = &[
     (
         "config distro list",
         "local distro package inventory; no server action",
@@ -62,18 +62,6 @@ pub(crate) const CLI_ONLY: &[(&str, &str)] = &[
         "mints a pairing secret; credential handling stays outside the model-facing set",
     ),
     ("mcp", "launches this adapter itself"),
-    (
-        "agent respond-question",
-        "structured responses require a human principal",
-    ),
-    (
-        "agent question-receipt",
-        "operator recovery for the structured response workflow",
-    ),
-    (
-        "terminal run",
-        "shell-facing composition returns the child's exit status; MCP uses `phux_terminal_create` and `phux_execution_result`",
-    ),
     (
         "on",
         "foreground shell subscription invokes an explicit local program; MCP does not run event handlers",

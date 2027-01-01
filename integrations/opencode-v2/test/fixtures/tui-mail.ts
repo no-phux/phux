@@ -6,12 +6,13 @@ import * as solid from "solid-js";
 // effect synchronously; the real host runs it in a mounted Solid slot.
 mock.module("solid-js", () => ({ ...solid, createEffect: (run: () => void) => run() }));
 const lifecycle: string[] = [];
-mock.module("../../src/lifecycle.js", () => ({
-  OpenCodeLifecycle: class {
-    constructor() { lifecycle.push("construct"); }
-    async observeState(id: string, state: string) { lifecycle.push(`show ${id} ${state}`); }
-    async ask(id: string) { lifecycle.push(`ask ${id}`); }
-    async deleteSession(id: string) { lifecycle.push(`clear ${id}`); }
+mock.module("../../src/active-pane.js", () => ({
+  ActivePane: class {
+    constructor({ target }: { target: string }) { lifecycle.push(`pane ${target}`); }
+    show(id: string | undefined, state: string) { lifecycle.push(`show ${id} ${state}`); }
+    offer() { lifecycle.push("offer"); }
+    ask(id: string) { lifecycle.push(`ask ${id}`); }
+    unload() { lifecycle.push("unload"); }
     async dispose() { lifecycle.push("dispose"); }
   },
 }));
@@ -22,18 +23,23 @@ const handlers = new Map<string, (event: unknown) => void>();
 const admitted: unknown[] = [];
 const errors: unknown[] = [];
 console.error = (...args) => { errors.push(args.map(String)); };
+let status = "idle";
 let route: { type: string; sessionID?: string } = { type: "session", sessionID: "visible" };
 const cleanup = await plugin.setup({
   client: { session: { synthetic: async (input: unknown) => {
     admitted.push(input);
     if (process.env.TEST_REFUSE === "1") throw new Error("service refused synthetic input");
   } } },
+  renderer: { isDestroyed: process.env.TEST_RELOAD !== "1" },
   ui: {
     slot: (slot: typeof slots[number]) => { slots.push(slot); return () => {}; },
     router: { current: () => route },
+    model: { current: () => undefined },
   },
+  storage: { memory: (_: string, { initial }: { initial: object }) => [initial, (change: (draft: object) => void) => change(initial)] },
   data: {
-    session: { status: () => "idle" },
+    session: { status: () => status, get: () => undefined },
+    location: { default: () => ({ directory: "/" }), agent: { list: () => undefined } },
     on: (name: string, handler: (event: unknown) => void) => {
       handlers.set(name, handler);
       return () => { handlers.delete(name); };
@@ -53,9 +59,9 @@ if (app !== undefined) {
     await new Promise((resolve) => setTimeout(resolve, 5));
   }
 }
-handlers.get("session.status")?.({ data: { sessionID: "visible", status: { type: "busy" } } });
+status = "running";
+app?.render();
 handlers.get("permission.asked")?.({ data: { sessionID: "visible" } });
-handlers.get("session.idle")?.({ data: { sessionID: "visible" } });
 route = { type: "home" };
 app?.render();
 const subscriptions = [...handlers.keys()];

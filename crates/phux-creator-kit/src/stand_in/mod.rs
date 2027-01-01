@@ -212,8 +212,8 @@ impl StandIn {
                 self.replaced = true;
                 return;
             }
-            "block_input" | "block_resize" | "run_answered" | "creator_refused" | "refused"
-            | "unsupported" => return,
+            "block_input" | "block_resize" | "block_watched" | "run_answered"
+            | "creator_refused" | "refused" | "unsupported" => return,
             what => json!({"type": "unsupported", "what": what, "request": request}),
         };
         self.mouth.say(&answer);

@@ -40,25 +40,22 @@ function outPath(request: RunRequest): string {
 
 test("document tools register with strict schemas that require an exact document target", () => {
   const { tools } = harness(() => completed({}));
-  for (const name of ["phux_documents", "phux_tree_snapshot", "phux_tree_wait", "phux_surface_snapshot"]) {
+  for (const name of ["phux_tree_snapshot", "phux_tree_wait", "phux_surface_snapshot"]) {
     const input = tools[name]?.input as { additionalProperties?: boolean; required?: string[] } | undefined;
     assert.equal(input?.additionalProperties, false, name);
-    if (name !== "phux_documents") assert.ok(input?.required?.includes("target"), name);
+    assert.ok(input?.required?.includes("target"), name);
   }
   assert.deepEqual((tools.phux_tree_wait!.input as { required: string[] }).required, ["target", "until"]);
 });
 
-test("phux_ls and phux_documents read every kind from one ls call", async () => {
+test("phux_ls reads every kind from one ls call", async () => {
   const fixture = JSON.parse(readFileSync(new URL("../../test/fixtures/session-list-v4.json", import.meta.url), "utf8"));
   const { requests, tools } = harness(() => completed(fixture));
   const listed = await tools.phux_ls!.execute({}, CONTEXT);
   const result = listed.metadata.result as { terminals: string[]; resources: { kind: string }[] };
   assert.deepEqual(result.terminals, ["@1"]);
   assert.deepEqual(result.resources.map((row) => row.kind), ["terminal", "accessibility_tree", "pixel_surface", "document"]);
-  const documents = await tools.phux_documents!.execute({}, CONTEXT);
-  assert.deepEqual((documents.metadata.result as { documents: { id: string }[] }).documents.map((entry) => entry.id), ["@2", "@3", "@4"]);
-  assert.match(documents.content, /"control": "page"/);
-  assert.deepEqual(requests.map((request) => request.args), [["ls", "--json", "--socket", "/tmp/private.sock"], ["ls", "--json", "--socket", "/tmp/private.sock"]]);
+  assert.deepEqual(requests.map((request) => request.args), [["ls", "--json", "--socket", "/tmp/private.sock"]]);
 });
 
 test("phux_ls keeps the header, sessions and first resources of a large inventory", async () => {
@@ -152,12 +149,21 @@ test("phux_tree_wait maps the CLI's match, timeout and closed tree to outcomes",
   assert.equal(requests.length, 6);
 });
 
-test("phux_tree_wait outcomes track the CLI's error messages", () => {
-  const source = readFileSync(new URL("../../../../crates/phux/src/commands/agent/tree.rs", import.meta.url), "utf8");
-  assert.match(source, /format!\("no document matched within \{secs\}s"\)/);
-  assert.match(source, /"the tree \{\} before a document matched"/);
-  assert.match(source, /if end == FollowEnd::Closed\s*\{\s*"closed"\s*\} else\s*\{\s*"disconnected"/);
-  assert.match(source, /json_err::codes::WORKLOAD,\s+format!\("no document matched/);
+test("phux_tree_wait knows both ends by what the CLI calls them", async () => {
+  const source = readFileSync(new URL("../../../../crates/phux/src/commands/verbs/document.rs", import.meta.url), "utf8");
+  assert.match(source, /Refusal::new\(codes::TIMED_OUT, /);
+  assert.match(source, /CliError::new\(codes::NO_SUCH_TARGET, why, ""\)\.with_cause_code\("closed"\)/);
+  const failed = (error: object) => completed(undefined, 1, JSON.stringify({ schema_version: 1, error, remedy: "", exit_code: 1 }));
+  const responses = [
+    failed({ code: "timed_out", message: "no document matched within 5s" }),
+    failed({ code: "no_such_target", cause_code: "closed", message: "the tree closed before a document matched" }),
+    failed({ code: "no_such_target", message: "nothing here has the number 2" }),
+  ];
+  const { tools } = harness(() => responses.shift()!);
+  const waits = () => tools.phux_tree_wait!.execute({ target: "@2", until: "x" }, CONTEXT);
+  assert.equal((await waits()).metadata.outcome, "timed_out");
+  assert.equal((await waits()).metadata.outcome, "closed");
+  await assert.rejects(waits(), /number 2/);
 });
 
 test("phux_surface_snapshot writes the frame to a private file and returns it as an image", async () => {

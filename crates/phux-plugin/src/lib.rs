@@ -3,8 +3,6 @@
 mod action_context;
 mod action_process;
 pub mod activation;
-pub mod invocation;
-pub use invocation::{InvocationEntry, InvocationLease, InvocationReceipt, InvocationStore};
 pub mod legacy;
 mod supervision;
 pub use legacy::{
@@ -16,27 +14,16 @@ mod catalog_diagnostics;
 mod catalog_identity;
 mod catalog_projection;
 pub mod health;
-pub mod paths;
-pub mod session;
-pub mod wire;
-mod wire_bounds;
-pub use session::{
-    ActionSession, SessionOutcome, SessionOutput, start_action_session,
-    start_action_session_blocking, start_catalog_action_session,
-    start_catalog_action_session_blocking,
-};
 mod launch;
-mod links;
+pub mod paths;
 pub mod run_log;
-pub mod sidebar;
 pub mod startup_log;
-pub mod widgets;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use phux_config::plugin;
 use phux_config::plugin::actions::supported_actions;
-use phux_config::plugin::{self, PluginManifestAction};
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
@@ -44,11 +31,8 @@ pub use action_context::{ActionContext, ActionSource, ActionTarget};
 pub use launch::{
     KindClaim, KindLaunchError, LaunchError, LaunchMode, LaunchableIntegration, NativeExecution,
     ResolvedLaunch, auth_command, builtin_integrations, builtin_program_path, executable_on_path,
-    executable_path, integration_for_kind, kind_matches, list_launchable, resolve_launch,
-    resolve_launch_for_kind,
-};
-pub use links::{
-    ConfiguredLink, LinkCommand, LinkContext, configured_links, handler_for, links_from_catalog,
+    executable_path, integration_for_kind, is_launched, kind_matches, list_launchable,
+    resolve_launch, resolve_launch_for_kind,
 };
 
 /// One child-process execution request, shared by plugin actions, hooks,
@@ -257,9 +241,6 @@ pub enum PluginActionError {
         "stdio-v1 requires an invoking client adapter; client-only effects are unsupported headlessly"
     )]
     ClientOnlyUnsupported,
-    /// Session API requires explicit stdio-v1 opt-in.
-    #[error("action does not declare protocol = stdio-v1")]
-    ProtocolRequired,
     /// Catalog refuses ambiguous configured identities.
     #[error("plugin {0:?} has conflicting enabled manifest identities")]
     ConflictingIdentity(String),
@@ -366,17 +347,6 @@ pub fn run_configured_action_blocking(
         .enable_all()
         .build()?
         .block_on(run_with_log(config_path, request, log_path))
-}
-
-/// Find the configured plugin's root and the requested action.
-fn resolve_action(
-    config_path: &Path,
-    request: &PluginActionRequest,
-) -> Result<(PathBuf, PluginManifestAction), PluginActionError> {
-    action_process::resolve_catalog_action(
-        &catalog::CatalogSnapshot::load(config_path, 0)?,
-        request,
-    )
 }
 
 #[cfg(test)]

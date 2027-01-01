@@ -1,0 +1,279 @@
+/// The reader on made-up sessions, without phux or Claude.
+namespace claude_talk
+
+priv const SESSION: str = "11111111-2222-3333-4444-555555555555"
+priv const WRONG: str = "no: this version of Claude Code writes its sessions in another way"
+
+priv bundle Real = { std.os.Libc, std.sys.Fs, std.sys.Env }
+
+/// A folder of Claude's with one session in it, and a reader of it.
+priv linear struct Case { place: std.r#test.TempDir, home: str, folder: str, path: str, agent: Agent }
+
+priv fn Case.new() -> Case needs { Real } fails { std.sys.IoError } {
+    let place = std.r#test.TempDir.with_prefix("claude-talk")?
+    let home = std.sys.Fs.resolve(place.path()) ?? place.path()
+    let folder = "$home/projects/-work"
+    std.sys.Fs.make_dir_all(folder) ?? {}
+    Case { place, home: home.clone(), folder: folder.clone(), path: "$folder/$SESSION.jsonl", agent: Agent.new(home) }
+}
+
+priv fn Case.end(move c: Case) needs { Real } {
+    let Case { place, agent, .. } = move c
+    agent.close()
+    place.close() ?? {}
+}
+
+priv fn Case.write(c: Case, lines: [str]) needs { Real } fails { std.sys.IoError } { c.adds("${std.text.join(lines.to_vec(), "\n")}\n")? }
+
+priv fn Case.adds(c: Case, text: str) needs { Real } fails { std.sys.IoError } {
+    let file = std.sys.Fs.open(c.path, .Append)?
+    std.sys.Fs.write_all(file, text) ?? {}
+    std.sys.Fs.close(move file)?
+}
+
+/// Runs a test on a case of its own.
+priv fn on_case(does: (mut Case) -> () fails E) needs { Real } fails { std.sys.IoError, E } {
+    let c = Case.new()?
+    defer c.end()
+    does(mut c)?
+}
+
+/// What it says, in short.
+priv fn Case.said(mut c: Case) -> Vec<str> {
+    let lines = std.text.from_utf8_lossy(c.agent.out.view_of())
+    c.agent.out.clear()
+    let out: Vec<str> = []
+    for line in lines.lines() { out.push(short(line)) }
+    out
+}
+
+priv fn Case.load(mut c: Case) -> Vec<str> needs { Real } { c.load_of(SESSION) }
+
+priv fn Case.load_of(mut c: Case, session: str) -> Vec<str> needs { Real } {
+    c.agent.hears(asks_load(session))
+    c.said()
+}
+
+priv fn Case.looks(mut c: Case) -> Vec<str> needs { Real } { c.agent.looks(); c.said() }
+
+priv fn asks_load(session: str) -> str {
+    let name = std.json.encode<str>(session)
+    "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"session/load\",\"params\":{\"sessionId\":$name,\"cwd\":\"/work\",\"mcpServers\":[]}}"
+}
+
+priv fn short(line: str) -> str {
+    let doc = std.json.Doc.parse(line) ?? { return "no JSON: $line" }
+    let n = doc.root()
+    if n.get("result") is .Some(_) { return "loaded" }
+    if n.get("error") is .Some(e) { return "no: ${text_at(e, "message") ?? ""}" }
+    let params = n.get("params") ?? { return text_at(n, "method") ?? "" }
+    if text_at(params, "sessionId") != .Some(SESSION) { return "of another session" }
+    let u = params.get("update") ?? { return "no update" }
+    let kind = text_at(u, "sessionUpdate") ?? ""
+    let text = if u.get("content") is .Some(content) { words(content) } else { "" }
+    match kind {
+        "user_message_chunk" => "user: $text",
+        "agent_message_chunk" => "agent: $text",
+        "agent_thought_chunk" => "thought: $text",
+        "tool_call" => "${text_at(u, "toolCallId") ?? ""}: ${text_at(u, "name") ?? ""} ${text_at(u, "title") ?? ""}",
+        "tool_call_update" => "${text_at(u, "toolCallId") ?? ""} ${text_at(u, "status") ?? ""}: $text",
+        "session_info_update" => "title: ${text_at(u, "title") ?? ""}",
+        _ => "unknown $kind",
+    }
+}
+
+priv fn words(content: std.json.DocNode) -> str {
+    if text_at(content, "text") is .Some(text) { return text }
+    let first = content.at(0) ?? { return "" }
+    let inner = first.get("content") ?? { return "" }
+    text_at(inner, "text") ?? ""
+}
+
+/// A line with a message. `more` is what else it has, and `content` is JSON.
+priv fn note(uuid: str, parent: str, kind: str, content: str, more: str = "") -> str {
+    let before = if parent.is_empty() { "null" } else { "\"$parent\"" }
+    "{\"type\":\"$kind\",\"uuid\":\"$uuid\",\"parentUuid\":$before,\"message\":{\"role\":\"$kind\",\"id\":\"m$uuid\",\"content\":$content}$more}"
+}
+
+priv fn user(uuid: str, parent: str, text: str) -> str { note(uuid, parent, "user", std.json.encode<str>(text)) }
+priv fn agent(uuid: str, parent: str, text: str) -> str { note(uuid, parent, "assistant", "[{\"type\":\"text\",\"text\":\"$text\"}]") }
+
+/// One part of the reply `m`.
+priv fn part(uuid: str, parent: str, block: str) -> str { note(uuid, parent, "assistant", "[$block]").replace("\"id\":\"m$uuid\"", "\"id\":\"m\"") }
+priv fn calls(uuid: str, parent: str, tool: str, command: str) -> str {
+    part(uuid, parent, "{\"type\":\"tool_use\",\"id\":\"$tool\",\"name\":\"Bash\",\"input\":{\"command\":\"$command\"}}")
+}
+priv fn gives(uuid: str, parent: str, tool: str, content: str, failed: bool = false) -> str {
+    note(uuid, parent, "user", "[{\"type\":\"tool_result\",\"tool_use_id\":\"$tool\",\"content\":$content,\"is_error\":$failed}]")
+}
+
+priv fn attached(uuid: str, parent: str, more: str) -> str {
+    "{\"type\":\"attachment\",\"uuid\":\"$uuid\",\"parentUuid\":\"$parent\",\"attachment\":{$more}}"
+}
+priv fn cut(uuid: str, after: str) -> str {
+    "{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"parentUuid\":null,\"uuid\":\"$uuid\",\"logicalParentUuid\":\"$after\"}"
+}
+
+test "a conversation is said and goes on" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        c.write([
+            "{\"type\":\"a-kind-of-later\",\"uuid\":4,\"x\":[]}", "no json \"uuid\"", "[\"uuid\"]", "{\"type\":\"ai-title\",\"aiTitle\":\"Lists\"}",
+            user("1", "", "Hi<system-reminder>\nx</system-reminder>"),
+            part("2", "1", "{\"type\":\"thinking\",\"thinking\":\"hm\"}"),
+            part("3", "2", "{\"type\":\"text\",\"text\":\"Hello\"}"),
+            calls("4", "3", "t1", "ls"),
+            gives("5", "4", "t1", "[{\"type\":\"text\",\"text\":\"a\\nb\"}]"),
+            note("s", "5", "assistant", "[{\"type\":\"text\",\"text\":\"of a helper\"}]", ",\"isSidechain\":true"),
+        ])?
+        c.adds("{\"type\":\"user\",\"uuid\":\"6\"")?
+        assert c.load() == ["user: Hi", "thought: hm", "agent: Hello", "t1: Bash ls", "t1 completed: a\nb", "title: Lists", "loaded"]
+        assert c.looks().is_empty()
+        c.adds(",\"parentUuid\":\"5\",\"message\":{\"content\":\"More\"}}\n")?
+        assert c.looks() == ["user: More"]
+        c.write(["{\"type\":\"custom-title\",\"customTitle\":\"Mine\"}", "{\"type\":\"ai-title\",\"aiTitle\":\"Other\"}", agent("7", "6", "Yes")])?
+        assert c.looks() == ["agent: Yes", "title: Mine"]
+    }? }
+}
+
+test "what no person said is not theirs" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        c.write([
+            user("1", "", "<command-name>/model</command-name> <command-args>opus</command-args>"),
+            user("2", "1", "<local-command-stdout>x</local-command-stdout>"),
+            user("a", "2", "<bash-input>ls</bash-input>"),
+            user("b", "a", "<bash-stdout>one\n</bash-stdout><bash-stderr></bash-stderr>"),
+            note("3", "b", "user", "\"x\"", ",\"isMeta\":true"),
+            note("4", "3", "user", "\"x\"", ",\"origin\":{\"kind\":\"task-notification\"}"),
+            attached("5", "4", "\"type\":\"date\",\"prompt\":\"x\""),
+            attached("6", "5", "\"type\":\"queued_command\",\"commandMode\":\"prompt\",\"prompt\":\"x\",\"origin\":{\"kind\":\"peer\"}"),
+            attached("7", "6", "\"type\":\"queued_command\",\"commandMode\":\"prompt\",\"prompt\":\"Also this\",\"origin\":{\"kind\":\"human\"}"),
+            note("8", "7", "user", "[{\"type\":\"image\",\"source\":{}},{\"type\":\"text\",\"text\":\"see\"}]"),
+        ])?
+        assert c.load() == ["user: /model opus", "user: !ls", "user: one", "user: Also this", "user: [image]", "user: see", "loaded"]
+    }? }
+}
+
+test "tools that ran at once are all there" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        c.write([
+            user("1", "", "Go"), calls("2", "1", "t1", "one"), calls("3", "2", "t2", "two"), gives("4", "2", "t1", "\"first\""),
+            calls("5", "3", "t3", "three"), gives("6", "3", "t2", "\"second\"", true),
+        ])?
+        assert c.load() == ["user: Go", "t1: Bash one", "t2: Bash two", "t1 completed: first", "t3: Bash three", "t2 failed: second", "loaded"]
+        c.write([gives("7", "5", "t3", "\"third\""), agent("8", "6", "Done")])?
+        assert c.looks() == ["t3 completed: third", "agent: Done"]
+    }? }
+}
+
+test "what someone went back from is gone" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        c.write([user("1", "", "A"), agent("2", "1", "a"), user("3", "2", "B"), agent("4", "3", "b")])?
+        let _ = c.load()
+        c.write([user("5", "2", "C")])?
+        assert c.looks() == ["_phux/session/changed"]
+        assert c.looks().is_empty()
+        assert c.load() == ["user: A", "agent: a", "user: C", "loaded"]
+    }? }
+}
+
+test "before a compaction is shown and its summary is not" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        c.write([
+            user("1", "", "A"), user("x", "1", "gone"), user("2", "1", "B"), cut("3", "2"),
+            note("4", "3", "user", "\"summary\"", ",\"isCompactSummary\":true"), user("5", "4", "C"), cut("6", "nowhere"), user("7", "6", "D"),
+        ])?
+        assert c.load() == ["user: A", "user: B", "user: C", "user: D", "loaded"]
+    }? }
+}
+
+test "only the last of a long one is said, and no line is too long" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        let lines: Vec<str> = [user("0", "", "0")]
+        for i in 1..1000 { lines.push(user("$i", "${i - 1}", "$i")) }
+        c.write(lines)?
+        let said = c.load()
+        assert said.len() == LAST + 1 && said[0] == "user: 700" && said[LAST - 1] == "user: 999"
+        c.write([user("1000", "999", "é".repeat(50000)), calls("1001", "1000", "t", "x"), gives("1002", "1001", "t", "\"${"é".repeat(50000)}\"")])?
+        c.agent.looks()
+        let out = c.agent.out.view_of().to_vec()
+        let long = c.said()
+        assert long.len() == 3 && long[0].len() > 65536 && long[2].len() > 4096
+        assert out.len() < 100000
+    }? }
+}
+
+test "a session begins without a file" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        assert c.load() == ["loaded"]
+        assert c.looks().is_empty()
+        c.write([user("1", "", "Hi")])?
+        assert c.looks() == ["user: Hi"]
+        std.sys.Fs.rename(c.path, "${c.path}.old")?
+        c.write([user("1", "", "Other")])?
+        assert c.looks() == ["_phux/session/changed"]
+    }? }
+}
+
+test "words that are not where they were are not guessed" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        for one in [
+            "{\"type\":\"user\",\"uuid\":\"1\",\"parentUuid\":null,\"text\":\"Hi\"}",
+            note("1", "", "assistant", "[{\"type\":\"text\",\"words\":\"Hi\"}]"),
+            note("1", "", "assistant", "[{\"type\":\"tool_use\",\"id\":\"t\"}]"),
+        ] {
+            std.sys.write_text(c.path, "$one\n")?
+            assert c.load() == [WRONG]
+        }
+        std.sys.Fs.remove(c.path)?
+        let _ = c.load()
+        c.write([user("1", "", "Hi")])?
+        let _ = c.looks()
+        c.write(["{\"type\":\"user\",\"uuid\":\"2\",\"parentUuid\":\"1\"}"])?
+        assert c.looks() == ["_phux/session/changed"]
+        assert c.load() == [WRONG]
+    }? }
+}
+
+test "only a file of a session is opened" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        let secret = "${c.home}/secret.jsonl"
+        std.sys.write_text(secret, "${user("1", "", "secret")}\n")?
+        for name in ["../../secret", "*", "", "$SESSION/x", "$SESSION\n", "/etc/passwd"] { assert c.load_of(name) == ["no: this is no session of Claude Code"] }
+        std.sys.Fs.symlink(secret, c.path)?
+        assert c.load() == ["no: the file of this session can't be read"]
+        std.sys.Fs.remove(c.path)?
+        std.sys.Fs.make_dir_all(c.path)?
+        assert c.load()[0].contains("not a file of yours")
+        std.sys.Fs.remove_tree(c.path)?
+        let away = "${c.home}/away"
+        std.sys.Fs.make_dir_all(away)?
+        std.sys.Fs.rename(secret, "$away/$SESSION.jsonl")?
+        std.sys.Fs.symlink(away, "${c.home}/projects/-link")?
+        assert c.load()[0].contains("not a file of yours")
+    }? }
+}
+
+test "of two files the one of the folder counts" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        c.write([user("1", "", "Hi")])?
+        std.sys.Fs.make_dir_all("${c.home}/projects/-else")?
+        std.sys.write_text("${c.home}/projects/-else/$SESSION.jsonl", "")?
+        assert c.load() == ["user: Hi", "loaded"]
+        std.sys.Fs.rename(c.folder, "${c.home}/projects/-third")?
+        assert c.load()[0].contains("two files")
+    }? }
+}
+
+test "phux is answered as ACP has it" {
+    provide { std.os.Libc, std.sys.SystemFs, std.sys.SystemEnv } { on_case() { c =>
+        c.agent.hears("{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":1}}")
+        assert std.text.from_utf8_lossy(c.agent.out.view_of()) == "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true}}}\n"
+        c.agent.out.clear()
+        c.agent.hears("{\"jsonrpc\":\"2.0\",\"id\":\"p\",\"method\":\"session/prompt\",\"params\":{}}")
+        assert std.text.from_utf8_lossy(c.agent.out.view_of()) == "{\"jsonrpc\":\"2.0\",\"id\":\"p\",\"error\":{\"code\":-32601,\"message\":\"Method not found\"}}\n"
+        c.agent.out.clear()
+        c.agent.hears("no json")
+        c.agent.hears("{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\"}")
+        assert c.said().is_empty()
+    }? }
+}

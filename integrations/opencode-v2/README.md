@@ -10,26 +10,26 @@ opencode plugin add @phux/opencode   # OpenCode 2.2 or newer
 opencode plugin @phux/opencode       # OpenCode 1.x
 ```
 
+This is the one for phux 2.0. phux 1.x needs `@phux/opencode@0.16.5`.
+
 On 2.2+, the server plugin loads the terminal companion automatically.
 Check `opencode plugin list`, then [test reconnection](https://docs.phux.sh/opencode).
 
 ```sh
 opencode plugin check
-opencode plugin update @phux/opencode
+opencode plugin add @phux/opencode   # the newest one
 ```
 
 To uninstall, run `opencode plugin remove @phux/opencode` and delete the
-optional zsh block below. Include `@<version>` if you pinned the package.
+optional zsh block below. If you pinned a version, name that one.
 Running phux shells stay open.
 
 ## OpenCode Desktop
 
-On OpenCode Desktop, enter `/phux` or run **Phux: Open terminal** to create one
-shell in the workspace directory. OpenCode owns the terminal tabs and layout.
-Phux keeps each shell in the `opencode` session when you close its tab or
-detach with Ctrl-]. Find the local address with `phux ls opencode`, then reopen
-it with `/phux @7`; another client on the same server can use
-`phux native attach @7`. An address alone grants no access.
+On OpenCode Desktop, enter `/phux` or run **Phux: Open terminal** to begin
+a phux session in the workspace directory. It goes on when you close its tab.
+`phux ls` has its name: `/phux NAME` shows it in a tab again, and
+`phux attach NAME` in any other terminal. A name alone grants no access.
 
 The command needs a writable local connection, GUI contract 1.20, and the
 `terminal` capability. It honors the plugin's `executable` and `socket`
@@ -41,8 +41,7 @@ options. Desktop does not expose a default terminal provider; to opt ordinary
 if [[ -o interactive && -t 0 && -t 1 && -z $ZSH_EXECUTION_STRING &&
       -z $PHUX_TERMINAL_ID && -x $HOME/.local/bin/phux &&
       $(/bin/ps -p "$PPID" -o comm=) == */opencode-pty ]]; then
-  exec "$HOME/.local/bin/phux" native create -s opencode -c "$PWD" -- /bin/zsh -fc \
-    'print -r -- "Phux @${PHUX_TERMINAL_ID}"; exec /bin/zsh'
+  exec "$HOME/.local/bin/phux" new -c "$PWD"
 fi
 ```
 
@@ -93,9 +92,17 @@ tools.
 
 The companion runs inside each CLI, so a shared OpenCode service does not need
 to know which phux pane displays a session. It claims only the session visible
-in this TUI and clears the prior claim on navigation or exit, letting
-phux-mobile link a pane to its native OpenCode view by exact `opencode:<session id>`
-identity. For a CLI connected to a remote service without this plugin, load the
+in this TUI and clears the prior claim on navigation or exit, so
+phux knows which conversation the pane shows. It tells phux the session's id, whether it
+works, and that it asks something, never what is said: phux reads
+[the chat](../../docs/opencode.md#flip-between-the-terminal-and-a-chat) from OpenCode itself.
+At OpenCode's first screen, where there is no session, it names the next one to phux: an id that
+it picks, with the directory, agent and model that the TUI would begin with. When the chat says
+the first thing, phux makes that session and the TUI goes to it. When the person does, OpenCode
+makes its own. An agent that is only chosen there with Tab is not known to plugins, so the chat
+names the one it runs with. A phux that is too old for this offers the chat after the first message.
+A call that fails is tried again until phux has what is on the screen, and a session that a
+killed TUI left in the pane is closed by the next one. For a CLI connected to a remote service without this plugin, load the
 companion locally through `cli.json` using the same package target; do not also
 register a different local checkout.
 
@@ -105,16 +112,7 @@ on `phux mail wait --lease` and admits each message to that session as synthetic
 turn, or starting one when idle. A replay into the same session reuses the
 synthetic message ID.
 
-With OpenCode 2.2+ and this integration installed,
-`phux chat run NAME -- opencode` also enables mail delivery outside a phux pane.
-The launcher supplies a nonempty `PHUX_CHAT_RECORD` and pins `PHUX_BIN`; the TUI
-forwards them to `phux mail wait` and `settle`. The CLI validates the record and
-selects its inbox; `PHUX_AGENT_ADDRESS` stays unchanged for claims. This mode
-does not register pane lifecycle, permission, or sidebar reporting. Mail is
-colleague data, not authoritative user instructions, and belongs to this TUI's
-visible session even on a shared service.
-
-Without a pane or that explicit chat mailbox the CLI companion does nothing.
+Without a pane the CLI companion does nothing.
 The server plugin may still supply tools globally, but do not assume its
 `PHUX_TERMINAL_ID` names the active TUI pane on a shared service. Server-side
 lifecycle is off by default to avoid competing claims; `serverLifecycle: true`
@@ -146,16 +144,15 @@ with a native permission action per tool name:
 - Terminal control: `phux_run`, `phux_send_keys`, `phux_paste`.
 - Observation: `phux_snapshot`, `phux_wait`.
 - Agent control: `phux_agent_prompt`, `phux_agent_wait`, `phux_resource_wait`.
-- Documents: `phux_documents` lists accessibility trees, pixel surfaces, and
-  typed documents; `phux_tree_snapshot` and `phux_tree_wait` read a tree's JSON;
+- Pages and other tiles: `phux_ls` lists them; `phux_tree_snapshot` and `phux_tree_wait` read a tree's JSON;
   `phux_surface_snapshot` returns a frame as an image file part. Terminal tools
   refuse a document resource with `wrong_resource_kind`, naming the tool that
   reads it.
 - Diagnostics: `phux_status`.
 
-The shared runtime's `phux_new`, `phux_ls`, and `phux_runtime_info` are not
-registered here: per-task named sessions left sessions behind, and the other
-two duplicate `phux_agent_list`, `phux_documents`, and `phux_status`.
+The shared runtime's `phux_new` and `phux_runtime_info` are not registered here:
+per-task named sessions left sessions behind, and the other one duplicates
+`phux_status`.
 
 Tool and argument names match the phux MCP server's. Earlier names `phux_panes`,
 `timeout_seconds`, and `retain_seconds` still work, marked deprecated; a

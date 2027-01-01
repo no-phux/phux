@@ -47,8 +47,9 @@ test("inventory accepts every canonical Rust producer kind and rejects malformed
   const model = readFileSync(new URL("phux-client/src/agent/detect/model.rs", crates), "utf8");
   const fixed = [...model.matchAll(/pub const [A-Z]+: Self = Self\(std::borrow::Cow::Borrowed\("([a-z_]+)"\)\);/g)]
     .map((match) => match[1]!);
-  assert.deepEqual(fixed, ["plugin", "declared", "unknown"], "AgentKind's fixed values must remain discoverable");
-  const kinds = [...families.sort(), ...fixed];
+  assert.deepEqual(fixed, ["declared", "unknown"], "AgentKind's fixed values must remain discoverable");
+  // "plugin" is what a phux of 1.x says of an agent that a plugin declared.
+  const kinds = [...families.sort(), "plugin", ...fixed];
   assert.deepEqual(kinds, ["aider", "amp", "claude", "codex", "cursor_agent", "gemini", "goose", "grok", "omp", "open_code", "pi", "plugin", "declared", "unknown"]);
   const parsed = parseAgentStateList({ schema_version: 1, agents: kinds.map((kind) => ({
     ...agentPane, agent: { ...agentPane.agent, kind },
@@ -191,27 +192,27 @@ test("new machine parsers reject incompatible versions and malformed event paylo
   }), /exactly 2 entries/);
 });
 
-test("spatial parsers require canonical operations, fields, directions, and ratios", () => {
-  assert.equal(parseInsertPaneResult({
-    schema_version: 1, operation: "insert-pane", session_id: 1,
-    target_terminal_id: 3, new_terminal_id: 4, direction: "vertical", ratio: 0.4,
-  }).new_terminal_id, 4);
-  assert.equal(parseMovePaneResult({
-    schema_version: 1, operation: "move-pane", session_id: 1,
-    source_terminal_id: 4, target_terminal_id: 3, direction: "horizontal", ratio: 0.6,
-  }).source_terminal_id, 4);
-  assert.equal(parseSwapPaneResult({
-    schema_version: 1, operation: "swap-pane", session_id: 1,
-    first_terminal_id: 3, second_terminal_id: 4,
-  }).second_terminal_id, 4);
-  assert.throws(() => parseInsertPaneResult({
-    schema_version: 1, operation: "move-pane", session_id: 1,
-    target_terminal_id: 3, new_terminal_id: 4, direction: "vertical", ratio: 0.4,
-  }), SchemaValidationError);
-  assert.throws(() => parseMovePaneResult({
-    schema_version: 1, operation: "move-pane", session_id: 1,
-    source_terminal_id: 4, target_terminal_id: 3, direction: "diagonal", ratio: 1,
-  }), SchemaValidationError);
+test("a pane that was placed reads the same from a 1.x and a 2.0 server", () => {
+  const insert = { schema_version: 1, operation: "insert-pane", target_terminal_id: 3, new_terminal_id: 4 };
+  const move = { schema_version: 1, operation: "move-pane", source_terminal_id: 4, target_terminal_id: 3 };
+  const swap = { schema_version: 1, operation: "swap-pane", first_terminal_id: 3, second_terminal_id: 4 };
+  const old = { session_id: 1, direction: "vertical", ratio: 0.4 };
+  const blocks = { target_block: "aaaa", new_block: "bbbb" };
+  for (const more of [old, blocks]) {
+    assert.deepEqual(parseInsertPaneResult({ ...insert, ...more }), insert);
+    assert.deepEqual(parseMovePaneResult({ ...move, ...more }), move);
+    assert.deepEqual(parseSwapPaneResult({ ...swap, ...more }), swap);
+  }
+  assert.throws(() => parseInsertPaneResult(move), SchemaValidationError);
+  assert.throws(() => parseMovePaneResult({ ...move, source_terminal_id: "4" }), SchemaValidationError);
+});
+
+test("a wait on a 2.0 server has no cursor, and a watch there may tell of more", () => {
+  const waited = parseResourceWaitResult({ schema_version: 1, resource: "@7", outcome: "exited", exit: { status: 0, signal: null } });
+  assert.deepEqual([waited.outcome, "cursor" in waited, "evidence_lost" in waited], ["exited", false, false]);
+  const asked = { event: "asked", terminal: "@1", id: "q", question: "Go on?", suggestions: [] };
+  assert.deepEqual(parseWatchEvent(asked), { ...asked, elapsed_seconds: null });
+  assert.deepEqual(parseWatchEvent({ event: "exited", terminal: "@1", exit_code: 3 }), { event: "unknown", terminal: "@1", name: "exited" });
 });
 
 test("agent prompt, agent wait, resource wait and status refuse a version past 1", () => {

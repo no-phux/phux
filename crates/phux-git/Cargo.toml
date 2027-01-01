@@ -21,3 +21,6 @@ libc = "0.2.191"
 memchr.workspace = true
 serde = { workspace = true }
 serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile.workspace = true

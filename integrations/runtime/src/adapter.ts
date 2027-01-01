@@ -1,3 +1,28 @@
+import type {
+  AgentEmitOptions,
+  AgentLifecycleState,
+  AgentPromptOptions,
+  AgentSessionOpenOptions,
+  AgentTargetOptions,
+  AgentWaitOptions,
+  AskOptions,
+  CreateOptions,
+  ExecutionOptions,
+  LaunchOptions,
+  PhuxProbe,
+  RenderedSnapshotOptions,
+  ResourceWaitOptions,
+  RunOptions,
+  SnapshotOptions,
+  SpatialOptions,
+  SpawnOptions,
+  TagAction,
+  TerminalSignal,
+  WaitOptions,
+  WaitOutcome,
+  WatchCollection,
+  WatchOptions,
+} from "./adapter-options.js";
 import { retryUpgradeSeal } from "./agent-session.js";
 import { commandFailed, diagnosticSuffix, screenParser, treeWaitOutcome } from "./cli-failure.js";
 import { errorText, invalidResponse, parseAgentConfirmation, parseJson, parseTagRows, parseWatchLines } from "./cli-output.js";
@@ -62,9 +87,9 @@ import {
   type SpawnResult,
   type SwapPaneResult,
   type TagRow,
-  type WatchEvent,
 } from "./schemas.js";
 
+export * from "./adapter-options.js";
 export type {
   AgentEmitResult,
   AgentEventType,
@@ -92,137 +117,6 @@ export interface PhuxCliOptions {
   readonly gate?: VersionGate;
   readonly maxStdoutBytes?: number;
   readonly maxStderrBytes?: number;
-}
-
-export interface ExecutionOptions {
-  /** Abort this local subprocess invocation. */
-  readonly signal?: AbortSignal;
-  /** Kill this local subprocess if it has not exited within this many ms. */
-  readonly timeoutMs?: number;
-  /** The agent whose own integration asks, and no person: a 2.0 server then keeps a name that a person gave. */
-  readonly agentKind?: string;
-}
-
-export interface SnapshotOptions extends ExecutionOptions {
-  readonly target?: string;
-  /** true or zero means all retained history; a positive number bounds it. */
-  readonly scrollback?: boolean | number;
-  readonly cells?: boolean;
-  readonly tail?: number;
-  readonly unwrap?: boolean;
-}
-
-export interface WaitOptions extends ExecutionOptions {
-  readonly target?: string;
-  readonly until?: string;
-  readonly idleMs?: number;
-  readonly regex?: string;
-  readonly tail?: number;
-  readonly outputOnly?: boolean;
-  /** phux's own wait deadline, in seconds (distinct from local timeoutMs). */
-  readonly phuxTimeoutSeconds?: number;
-}
-
-export interface WaitOutcome {
-  readonly outcome: "satisfied" | "timed_out";
-  readonly screen: ScreenState;
-  readonly warning?: string;
-}
-
-export interface CreateOptions extends ExecutionOptions {
-  readonly cwd?: string;
-  readonly command?: readonly string[];
-}
-
-export interface RunOptions extends ExecutionOptions {
-  /** phux's own sentinel deadline, in seconds (distinct from local timeoutMs). */
-  readonly phuxTimeoutSeconds?: number;
-}
-
-export type AgentLifecycleState = "idle" | "working" | "blocked" | "done";
-export interface AgentWaitOptions extends RunOptions {
-  readonly until?: readonly AgentLifecycleState[];
-}
-export interface AgentPromptOptions extends AgentWaitOptions {
-  readonly wait?: boolean;
-  readonly expectAgent?: string;
-  readonly expectKind?: string;
-}
-export interface ResourceWaitOptions extends RunOptions {
-  readonly after?: string;
-}
-
-export interface AgentTargetOptions extends ExecutionOptions {
-  readonly target: string;
-}
-
-export interface AgentSessionOpenOptions extends ExecutionOptions {
-  readonly provider: string;
-  readonly nativeId?: string;
-}
-
-export interface AgentEmitOptions extends ExecutionOptions {
-  readonly data?: Readonly<Record<string, unknown>>;
-}
-
-export type SplitDirection = "horizontal" | "vertical";
-
-export interface PlacementOptions {
-  readonly target?: string;
-  readonly split?: SplitDirection;
-  readonly ratio?: number;
-}
-
-export interface SpawnOptions extends ExecutionOptions, PlacementOptions {
-  readonly satellite?: string;
-  readonly cwd?: string;
-  readonly command?: readonly string[];
-  readonly retainSeconds?: number;
-}
-
-export interface LaunchOptions extends ExecutionOptions, PlacementOptions {
-  readonly cwd?: string;
-  readonly extra?: readonly string[];
-}
-
-export interface SpatialOptions extends ExecutionOptions {
-  readonly direction?: SplitDirection;
-  readonly ratio?: number;
-}
-
-export interface RenderedSnapshotOptions extends ExecutionOptions {
-  readonly session?: string;
-  readonly cols: number;
-  readonly rows: number;
-}
-
-export interface AskOptions extends ExecutionOptions {
-  readonly id?: string;
-  readonly suggestions?: readonly string[];
-  readonly elapsedSeconds?: number;
-}
-
-export type TerminalSignal = "interrupt" | "freeze" | "resume" | "terminate" | "kill";
-export type TagAction = "ls" | "add" | "rm";
-
-export interface WatchOptions extends ExecutionOptions {
-  readonly target: string;
-  /** Required collection window. The streaming CLI is always stopped after this bound. */
-  readonly durationMs: number;
-  readonly maxEvents: number;
-}
-
-export interface WatchCollection {
-  readonly events: readonly WatchEvent[];
-  readonly truncated: boolean;
-  readonly ended: boolean;
-}
-
-export interface PhuxProbe {
-  readonly available: boolean;
-  readonly version?: string;
-  readonly rawVersion?: string;
-  readonly reason?: string;
 }
 
 export const MINIMUM_PHUX_VERSION = "0.1.0";
@@ -371,11 +265,11 @@ export class PhuxCli {
     options: SpatialOptions = {},
   ): Promise<MovePaneResult> {
     validateSpatial(source, target, options);
-    const args = ["move-pane", "--json"];
+    const args = ["mv", "--json"];
     pushSpatialGeometry(args, options);
     this.pushSocket(args);
     args.push(source, target);
-    return this.jsonCommand("move-pane", args, options, parseMovePaneResult);
+    return this.jsonCommand("mv", args, options, parseMovePaneResult);
   }
 
   async swapPane(
@@ -442,6 +336,7 @@ export class PhuxCli {
       if (options.nativeId.trim().length === 0) throw new TypeError("nativeId must be non-empty");
       args.push("--native-id", options.nativeId);
     }
+    if (options.fresh !== undefined) args.push("--fresh", JSON.stringify(options.fresh));
     args.push("--json");
     this.pushSocket(args);
     return this.jsonCommand("agent session open", args, options, parseAgentSessionOpenResult);
@@ -695,7 +590,7 @@ export class PhuxCli {
   }
 
   async signal(target: string, signal: TerminalSignal, options: ExecutionOptions = {}): Promise<void> {
-    const args = ["signal", ...(signal === "terminate" || signal === "kill" ? ["--yes"] : []), target, signal];
+    const args = ["signal", ...(signal === "freeze" || signal === "resume" ? [] : ["--yes"]), target, signal];
     this.pushSocket(args);
     await this.completed("signal", args, options, false);
   }

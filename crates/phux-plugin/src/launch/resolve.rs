@@ -221,6 +221,21 @@ pub fn integration_for_kind(kind: &str, launchable: &[LaunchableIntegration]) ->
     }
 }
 
+/// Whether an integration of the enabled plugins starts `argv`, or the start of
+/// it, in a terminal.
+#[must_use]
+pub fn is_launched(config_path: &Path, argv: &[String]) -> bool {
+    let loaded = load_templates(config_path).unwrap_or_default();
+    loaded.iter().any(|entry| {
+        let template = entry.template.as_ref().ok();
+        let launch = template.and_then(|one| one.launch.as_ref());
+        launch.is_some_and(|launch| {
+            let own = integration::expand_launch_argv(&launch.command, &entry.plugin_root, &[]);
+            !own.is_empty() && argv.starts_with(&own)
+        })
+    })
+}
+
 /// Every launchable integration of the enabled plugins, in config then
 /// filename order; unparseable templates are skipped.
 ///

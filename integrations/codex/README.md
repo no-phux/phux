@@ -1,7 +1,6 @@
 # phux for Codex
 
-Install the Codex plugin. It requires `phux` on `PATH`,
-with its `phux-mcp` companion beside it or on `PATH`.
+Install the Codex plugin. It requires `phux` on `PATH`.
 
 ```sh
 codex plugin marketplace add no-phux/phux
@@ -25,10 +24,6 @@ The plugin starts `phux mcp` and passes through the pane, tmux and profile
 environment. Ask Codex to check its phux mail or invoke the `phux:phux-mail`
 skill; it reads on demand and acknowledges each message after
 handling it. An idle Codex waits for a prompt.
-
-For an invited conversation, start Codex with `phux chat run NAME -- codex`.
-The skill uses the exact conversation record supplied by the launcher to select
-the inbox. From a Rex terminal, run `rex run -- phux chat run NAME -- codex`.
 
 To remove the plugin, run `codex plugin remove phux@phux`. If you registered a
 standalone `phux` MCP server earlier, use one installation per Codex session to

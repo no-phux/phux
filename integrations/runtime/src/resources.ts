@@ -13,8 +13,6 @@ import {
 /** Kinds `phux ls --json` names today (crates/phux-core/src/session_list.rs). */
 export const RESOURCE_KINDS = ["terminal", "agent_session", "accessibility_tree", "pixel_surface", "document", "unknown"] as const;
 export type KnownResourceKind = typeof RESOURCE_KINDS[number];
-/** The kinds MCP `phux_documents` lists: trees, surfaces and typed documents. */
-export const DOCUMENT_KINDS = ["accessibility_tree", "pixel_surface", "document"] as const;
 
 /** The creators of 2.0 whose blocks are what 1.x has a kind for. */
 const BLOCK_KINDS: ReadonlyMap<string, KnownResourceKind> = new Map([
@@ -54,16 +52,6 @@ export interface OpaqueResource {
 
 export type ResourceEntry = KnownResource | OpaqueResource;
 
-/** The MCP `phux_documents` entry shape, projected from the inventory. */
-export interface DocumentEntry {
-  readonly id: string;
-  readonly kind: typeof DOCUMENT_KINDS[number];
-  readonly parent: string | null;
-  readonly name: string | null;
-  readonly producer: string | null;
-  readonly control: string | null;
-}
-
 /** `phux agent tree snapshot|follow --json`: the newest document, null before the first publish. */
 export interface TreeDocument {
   readonly schema_version: 1;
@@ -92,8 +80,9 @@ export interface SurfaceFacts {
 export interface ResourceWaitFields {
   readonly resource: string;
   readonly outcome: "exited" | "gone" | "timed_out";
-  readonly cursor: string | null;
-  readonly evidence_lost: boolean;
+  /** A 2.0 server has neither: the same wait again answers. */
+  readonly cursor?: string | null;
+  readonly evidence_lost?: boolean;
 }
 
 const SELECTOR = /^(?:[^/\s]+\/)?@\d+$/;
@@ -178,21 +167,6 @@ function parseBlock(row: RecordValue, numbers: ReadonlyMap<unknown, unknown>, pa
   return { id, kind, name, parent, lifecycle, exit: null, key: string(row.id, `${path}.id`) };
 }
 
-export function isDocumentKind(kind: string): kind is DocumentEntry["kind"] {
-  return (DOCUMENT_KINDS as readonly string[]).includes(kind);
-}
-
-export function documentEntries(resources: readonly ResourceEntry[]): DocumentEntry[] {
-  return resources.flatMap((resource) => "opaque" in resource || !isDocumentKind(resource.kind) ? [] : [{
-    id: resource.id,
-    kind: resource.kind,
-    parent: resource.parent,
-    name: resource.name,
-    producer: resource.producer ?? null,
-    control: resource.control ?? null,
-  }]);
-}
-
 export function parseTreeDocument(value: unknown): TreeDocument {
   const root = record(value, "$ (phux agent tree --json CLI shape)");
   if (!("document" in root)) throw new SchemaValidationError("$.document", "present (null before the first publish)");
@@ -224,7 +198,7 @@ export function parseResourceWaitResult(value: unknown): ResourceWaitFields & Re
     ...root,
     resource: string(root.resource, "$.resource"),
     outcome: oneOf(root.outcome, "$.outcome", ["exited", "gone", "timed_out"] as const),
-    cursor: nullableString(root.cursor, "$.cursor"),
-    evidence_lost: boolean(root.evidence_lost, "$.evidence_lost"),
+    ...(root.cursor === undefined ? {} : { cursor: nullableString(root.cursor, "$.cursor") }),
+    ...(root.evidence_lost === undefined ? {} : { evidence_lost: boolean(root.evidence_lost, "$.evidence_lost") }),
   };
 }

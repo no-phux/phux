@@ -6,10 +6,6 @@ use std::sync::Arc;
 use std::sync::Mutex;
 use tokio::process::{Child, Command};
 
-pub(crate) const fn group_supported() -> bool {
-    cfg!(any(target_os = "linux", target_os = "macos"))
-}
-
 /// A revocable native group witness, created only after `process_group(0)`.
 /// Other platforms hold no PID. It cannot signal after disarm, even if a
 /// transport retains an Arc past reap.

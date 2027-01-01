@@ -15,8 +15,8 @@ use std::time::{Duration, Instant};
 
 use phux_work::federation::Gateway;
 use phux_work::{
-    ClaimFilter, ClaimOutcome, Client, Endpoint, Error, Exchange, ListFilter, OperationId,
-    ReadMail, SendMail, TakeClaim, WaitMail, run_keeper,
+    ClaimFilter, ClaimOutcome, Client, Endpoint, Error, Exchange, OperationId, ReadMail, SendMail,
+    TakeClaim, WaitMail, run_keeper,
 };
 
 /// The satellite's link to its hub, in process.
@@ -60,7 +60,12 @@ impl Federation {
 
 fn keeper(endpoint: &Endpoint) {
     let serving = endpoint.clone();
-    thread::spawn(move || run_keeper(&serving, Duration::from_secs(30)).expect("keeper"));
+    thread::spawn(move || {
+        run_keeper(&serving, Duration::from_secs(30), &|| {
+            Ok(vec!["min-api".into(), "min-web".into()])
+        })
+        .expect("keeper")
+    });
     let deadline = Instant::now() + Duration::from_secs(5);
     while UnixStream::connect(&endpoint.socket).is_err() {
         assert!(Instant::now() < deadline, "keeper never bound its socket");
@@ -157,6 +162,20 @@ fn satellites_reach_each_other_through_the_hub() {
 }
 
 #[test]
+fn mail_to_a_machine_that_did_not_join_is_refused_from_either_side() {
+    let net = Federation::new();
+    for from in [&net.hub, &net.satellite("min-api")] {
+        let refused = send(from, "@3", &["min-web/@2", "edge/@2"], "hi").unwrap_err();
+        assert!(
+            matches!(&refused, Error::NotJoined { address } if address == "edge/@2"),
+            "{refused}"
+        );
+        assert!(!refused.write_outcome_unknown());
+    }
+    assert!(read(&net.satellite("min-web"), "@2").unwrap().is_empty());
+}
+
+#[test]
 fn claims_are_shared_and_held_under_the_satellite_name() {
     let net = Federation::new();
     let boxed = net.satellite("min-api");
@@ -199,14 +218,10 @@ fn a_wait_through_the_gateway_takes_hub_mail() {
 #[test]
 fn only_mail_and_claims_cross() {
     let net = Federation::new();
-    let refused = net.satellite("min-api").list(ListFilter {
-        repo: None,
-        archived: false,
-    });
-    assert!(
-        matches!(refused, Err(Error::InvalidText { .. })),
-        "{refused:?}"
-    );
+    let gateway = Gateway::new(net.hub.clone(), "min-api").unwrap();
+    let request = r#"{"build":"any","request":{"op":"list","repo":null,"archived":false}}"#;
+    let refused = gateway.answer(request, None);
+    assert!(refused.contains("bad_request"), "{refused}");
     assert!(Gateway::new(net.hub.clone(), "hub").is_err());
     assert!(Gateway::new(net.hub, "a b").is_err());
 }
