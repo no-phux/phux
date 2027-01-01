@@ -73,7 +73,11 @@ printf '#!/bin/sh\ncase "$*" in "-t "*/Versions/v1.5.0/*) echo 4711 ;; *) exit 1
 chmod 755 "$TMP/bin/lsof"
 mkdir -p "$versions/v1.0.0" "$versions/v1.5.0" "$versions/v2.0.0"
 ln -sfn v2.0.0 "$versions/Current"
-install_mac >/dev/null 2>&1 || fail "reinstall"
+own="${versions%/Server/Versions}"
+chmod g+w "${own%/*}" "$own" "$own/Server" "$versions" "$versions/v2.0.0"
+(umask 002; install_mac) >/dev/null 2>&1 || fail "reinstall"
+open="$(find "${own%/*}" ! -type l -perm -020)"
+[[ $open == "${own%/*}" ]] || fail "a group may write in $open"
 [[ $(cd "$versions" && echo *) == 'Current v1.5.0 v2.0.0 v9.8.7' ]] || fail "prune: $(cd "$versions" && echo *)"
 [[ $(readlink "$versions/Current") == v9.8.7 ]] || fail "Current after reinstall"
 
