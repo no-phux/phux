@@ -85,17 +85,11 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
     let mut words = words.into_iter().peekable();
     let keeps_log = words.next_if(|word| word == "--log").is_some();
     let started = if keeps_log {
-        log_dir(words).map(Work::Log)
+        log_dir(words).and_then(|dir| Ok(Work::Log(dir, sockets(words_alone)?)))
     } else {
-        Asked::of(words).map(Work::Edge)
+        Asked::of(words).and_then(|asked| Ok(Work::Edge(asked, sockets(words_and_hands)?)))
     };
-    let started = started.and_then(|work| {
-        let sockets = sockets().map_err(|why| {
-            format!("phuxd starts this program; by itself it can do nothing: {why}")
-        })?;
-        Ok((work, sockets))
-    });
-    let (work, sockets) = match started {
+    let work = match started {
         Ok(started) => started,
         Err(why) => {
             complain(&format!("phux-edge: {why}"));
@@ -106,9 +100,9 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
     let _log = crate::telemetry::init()
         .inspect_err(|why| complain(&format!("phux-edge has no log: {why}")));
     crate::telemetry::install_server_panic_hook();
-    let asked = match work {
-        Work::Edge(asked) => asked,
-        Work::Log(dir) => return keeps_the_log(&dir, sockets.0),
+    let (asked, sockets) = match work {
+        Work::Edge(asked, sockets) => (asked, sockets),
+        Work::Log(dir, words) => return keeps_the_log(&dir, words),
     };
     let _raised = crate::descriptors::raise_descriptor_limit();
     match run(asked, sockets) {
@@ -134,8 +128,8 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
 
 /// What this process is for.
 enum Work {
-    Edge(Asked),
-    Log(PathBuf),
+    Edge(Asked, (OwnedFd, OwnedFd)),
+    Log(PathBuf, OwnedFd),
 }
 
 fn log_dir(mut words: impl Iterator<Item = OsString>) -> Result<PathBuf, String> {
@@ -177,17 +171,29 @@ fn complain(why: &str) {
     drop(writeln!(io::stderr(), "{why}"));
 }
 
-/// Both sockets, where no program that this one starts has them.
-fn sockets() -> io::Result<(OwnedFd, OwnedFd)> {
-    let words = taken(rustix::stdio::stdin())?;
-    let hands = taken(rustix::stdio::stdout())?;
+fn words_alone() -> io::Result<OwnedFd> {
+    taken(rustix::stdio::stdin())
+}
+
+fn words_and_hands() -> io::Result<(OwnedFd, OwnedFd)> {
+    Ok((words_alone()?, taken(rustix::stdio::stdout())?))
+}
+
+fn sockets<T>(take: fn() -> io::Result<T>) -> Result<T, String> {
+    given(take)
+        .map_err(|why| format!("phuxd starts this program; by itself it can do nothing: {why}"))
+}
+
+/// What `take` takes, where no program that this one starts has it.
+fn given<T>(take: fn() -> io::Result<T>) -> io::Result<T> {
+    let sockets = take()?;
     let nothing = std::fs::File::options()
         .read(true)
         .write(true)
         .open("/dev/null")?;
     rustix::stdio::dup2_stdin(&nothing)?;
     rustix::stdio::dup2_stdout(&nothing)?;
-    Ok((words, hands))
+    Ok(sockets)
 }
 
 fn taken(fd: impl AsFd) -> io::Result<OwnedFd> {

@@ -146,9 +146,9 @@ do now. The command line passes them on.
 ## The log
 
 The [audit log](../../docs/security.md#audit-log) is a chain that one writer signs, and holds its folder locked while it
-runs. That writer is a process of its own, `phux-edge --log DIR`. `phuxd` starts it, it opens no network, and it hears
-nobody else. `DIR` is the folder that has `audit.jsonl`. So the key is not in the process that strangers talk to. This is
-no wall against somebody who already runs programs as the same user: they can read the key's file.
+runs. That writer is a process of its own, `phux-edge --log DIR`. `phuxd` starts it. It listens nowhere, dials nobody,
+and hears only `phuxd`, though nothing would hold it back from a network. `DIR` is the folder that has `audit.jsonl`.
+So the key is not in the process that strangers talk to. This is no wall against somebody who already runs programs as the same user: they can read the key's file.
 
 It has one socket, as descriptor 0, with a JSON object in each line, 128 KiB at most.
 
@@ -162,12 +162,14 @@ It has one socket, as descriptor 0, with a JSON object in each line, 128 KiB at 
 | It says | That means |
 | --- | --- |
 | `{"log": BUILD}` | Its first line. |
-| `{"wrote": 12}` | Nothing up to that number is needed again: it is written, or was no good. What is only counted is not written yet, so this can be a minute behind. |
-| `{"failed": "…"}` | It can't write, and ends. `phuxd` starts the next one after a pause that grows, and says again what was not written. |
+| `{"wrote": 12}` | Nothing up to that number is needed again: it is written, or it was no good and that is written. What is only counted is not written yet, so this can be a minute behind. |
+| `{"failed": "…"}` | It can't write, and ends. It has said `wrote` for what it did write. `phuxd` starts the next one after a pause that grows, and says again what was not written. |
 
 - Nothing that happens waits for the log, and a server without one goes on. `phuxd` keeps lines until they are written, as
   many as it has room for, and `phux doctor` says when there are gaps.
-- A line that can't be read is left out. How many that were is in a summary with the action `unread`, within a minute.
+- A line that can't be read is left out, and so is one whose number is not above the last one. How many that were is in
+  a summary with the action `unread` or `old`, before the log says `wrote` for any of them.
+- The number of a line that can't be read counts only when it is the next one.
 - When the log dies between writing and saying so, a line can be there twice. A record has no place for `n`, and its
   format does not change for this.
 - Two processes see things, so times can go back a little from one record to the next. The chain goes by the number.

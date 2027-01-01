@@ -103,7 +103,9 @@ async fn what_happened_is_written_once_and_when_it_did() -> Tested {
     server.says(&done(7, 3000, "APPLY name")).await?;
     server.wrote(7).await?;
     server.ends().await?;
-    let records = kept(dir.path())?;
+    let mut records = kept(dir.path())?;
+    // A server says nothing twice to the same log, so that is written down.
+    records.retain(|one| one.action != "old");
     assert_eq!(
         actions(&records),
         ["APPLY close", "APPLY move", "APPLY name"]
@@ -115,7 +117,11 @@ async fn what_happened_is_written_once_and_when_it_did() -> Tested {
     server.says(&done(8, 4000, "APPLY split")).await?;
     server.wrote(8).await?;
     server.ends().await?;
-    assert_eq!(kept(dir.path())?.len(), 4);
+    let records = kept(dir.path())?;
+    assert_eq!(actions(&records).last(), Some(&"APPLY split"));
+    let old = records.iter().filter(|one| one.action == "old");
+    let old: Option<u64> = old.map(|one| one.detail["count"].as_u64()).sum();
+    assert_eq!(old, Some(2));
     Ok(())
 }
 
@@ -154,10 +160,17 @@ async fn what_is_only_counted_is_not_said_to_be_written() -> Tested {
 async fn a_line_that_is_no_good_is_counted_and_the_next_is_written() -> Tested {
     let dir = crate::test_support::private_tempdir();
     let mut server = Server::new(dir.path()).await?;
-    let mut bad = done(1, 0, "APPLY close");
-    bad["record"]["more"] = json!(true);
-    server.says(&bad).await?;
+    let bad = |n| {
+        let mut bad = done(n, 0, "APPLY close");
+        bad["record"]["more"] = json!(true);
+        bad
+    };
+    server.says(&bad(1)).await?;
     server.wrote(1).await?;
+    // It is in the log before the server hears that it can forget the line.
+    assert_eq!(actions(&kept(dir.path())?), ["unread"]);
+    // What comes after such a number would seem to be old.
+    server.says(&bad(u64::MAX)).await?;
     server.says(&json!("x".repeat(3 * LONGEST))).await?;
     server.says(&json!({ "what": 1 })).await?;
     let when = (THEN, THEN + 5000);
@@ -167,13 +180,13 @@ async fn a_line_that_is_no_good_is_counted_and_the_next_is_written() -> Tested {
     server.wrote(3).await?;
     server.ends().await?;
     let records = kept(dir.path())?;
-    assert_eq!(actions(&records), ["missing", "APPLY move", "unread"]);
-    let counts = (&records[0].detail["count"], &records[2].detail["count"]);
-    assert_eq!(counts, (&json!(40), &json!(3)));
-    assert_eq!(
-        records[0].detail["last_ts"],
-        json!("2026-01-01T00:00:05.000Z")
-    );
+    let (unread, rest): (Vec<_>, Vec<_>) =
+        records.into_iter().partition(|one| one.action == "unread");
+    let count: Option<u64> = unread.iter().map(|one| one.detail["count"].as_u64()).sum();
+    assert_eq!(count, Some(4));
+    assert_eq!(actions(&rest), ["missing", "APPLY move"]);
+    assert_eq!(rest[0].detail["count"], json!(40));
+    assert_eq!(rest[0].detail["last_ts"], json!("2026-01-01T00:00:05.000Z"));
     Ok(())
 }
 
