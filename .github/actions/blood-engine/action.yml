@@ -16,6 +16,10 @@ inputs:
     description: Off for a job that needs only the engine. BLOOD is then unset when the run built one.
     required: false
     default: "true"
+  engine:
+    description: Off for a job that needs only the compiler. GHOSTTY_DIR is then unset when no job of the run built one.
+    required: false
+    default: "true"
   kept-run:
     description: An earlier run that passed on the same files, to take its engine.
     required: false
@@ -124,7 +128,7 @@ runs:
       shell: bash
       run: cd blood/engine && "$BLOOD" pkg fetch
     - name: Build the engine
-      if: steps.handed.outputs.engine != 'true'
+      if: steps.handed.outputs.engine != 'true' && inputs.engine == 'true'
       shell: bash
       env:
         TOOLCHAINS: ${{ steps.toolchain.outputs.directory }}
