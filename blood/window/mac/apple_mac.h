@@ -49,7 +49,7 @@ enum { kCGEventLeftMouseDown = 1, kCGEventLeftMouseUp, kCGEventRightMouseDown, k
 enum { kCGEventOtherMouseDown = 25, kCGEventOtherMouseUp, kCGEventOtherMouseDragged };
 enum { kCGMouseEventClickState = 1, kCGMouseEventButtonNumber = 3 };
 enum { kAXErrorSuccess = 0, kAXErrorInvalidUIElement = -25202, kAXValueTypeCGPoint = 1, kAXValueTypeCGSize = 2 };
-enum { kCVPixelFormatType_32BGRA = 0x42475241, SCStreamOutputTypeScreen = 0, NSApplicationActivateAllWindows = 1, NSUTF8StringEncoding = 4 };
+enum { kCVPixelFormatType_32BGRA = 0x42475241, SCStreamOutputTypeScreen = 0, NSApplicationActivateIgnoringOtherApps = 2, NSUTF8StringEncoding = 4 };
 
 /* What it gives, its name, and what it takes. */
 #define CALLS(CALL) \

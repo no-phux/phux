@@ -116,7 +116,7 @@ int64_t phux_window_starts(const uint8_t *said, uint64_t len) {
 }
 
 int32_t phux_window_to_front(int32_t pid) {
-    @autoreleasepool { return [[NSRunningApplication runningApplicationWithProcessIdentifier:pid] activateWithOptions:NSApplicationActivateAllWindows]; }
+    @autoreleasepool { return [[NSRunningApplication runningApplicationWithProcessIdentifier:pid] activateWithOptions:NSApplicationActivateIgnoringOtherApps]; }
 }
 
 /* As its menu does. */

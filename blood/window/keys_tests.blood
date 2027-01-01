@@ -9,7 +9,7 @@ priv fn press(key: str, mods: u16, text: str, unshifted: u32 = 0) -> engine.KeyE
 }
 
 test "a key goes by what it types and not by where it is" {
-    let k = Keyboard.new()
+    let k = Keyboard { is_mac: false }
     // The A of a French keyboard is where the American Q is.
     std.test.assert_eq("a", k.did(press("KeyQ", 0, "a")?), [Act.Mods(0), Act.Key(30, true)])
     std.test.assert_eq("held", k.did(press("KeyQ", tile.CTRL, "", 'a')?), [Act.Key(30, false), Act.Mods(4), Act.Key(30, true)])
@@ -17,7 +17,7 @@ test "a key goes by what it types and not by where it is" {
 }
 
 test "a character of another keyboard gets a key once" {
-    let k = Keyboard.new()
+    let k = Keyboard { is_mac: false }
     let first = k.types("é")
     let .Keymap(map) = first[0].clone() else { assert false; return }
     assert map.contains("key <K183> { [ U00E9 ] }")
