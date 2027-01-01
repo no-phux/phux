@@ -127,12 +127,12 @@ pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
 }
 
 /// Registers what makes blocks in this process. The secret is only for who comes back from elsewhere.
-pub fn Host.register_own(mut h: Host, mut kept: store.Store, made: wire.Declaration) needs { store.Sqlite } fails { Refused } {
+pub fn Host.register_own(mut h: Host, mut kept: store.Store, id: u64, made: wire.Declaration) needs { store.Sqlite } fails { Refused } {
     let line = h.fresh()
     let declared = std.text.from_utf8_lossy(wire.to_json(made) ?? { fail refused("what it can make can not be written down") })
     let asked = store.Registration { creator: made.name.clone(), declaration: declared, proof_hash: line }
     let generation = kept.register(asked, h.at) catch { why => fail refused(why.text()) }
-    h.is_up(Maker { id: 1, name: made.name.clone(), declaration: made.clone(), generation: .Some(generation), line })
+    h.is_up(Maker { id, name: made.name.clone(), declaration: made.clone(), generation: .Some(generation), line })
 }
 
 /// What ran when an earlier server ended can't be reached by this one, except for what goes on here. It ended, unless its
@@ -148,7 +148,7 @@ pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) n
         // A program may still have it, and says so when it comes back.
         if !(h.makers.any({ m => !m.has_door && m.name == block.made_by.creator })) { continue }
         if goes_on.any({ one => one.0 == key && one.1 == run.id }) {
-            h.later(.Own(.RunResumed { block: key, run: run.id, generation: h.makers[0].generation ?? { continue }, proc: run.proc.clone() }))
+            h.later(.Own(.RunResumed { block: key, run: run.id, generation: h.makers[h.maker_named(block.made_by.creator) ?? { continue }].generation ?? { continue }, proc: run.proc.clone() }))
             continue
         }
         let is_there = if run.proc is .Some(p) { identity_of(p.pid) == Option.Some(p) } else { false }

@@ -48,6 +48,7 @@ priv linear struct Loop {
     /// Set while the server ends: nobody else comes in, and everybody hears why.
     ends: Option<u64>,
     shells: Shells,
+    sessions: Sessions,
     /// The next program is this process.
     upgrade: Option<Upgrade>,
     /// The open lock of the store.
@@ -65,9 +66,13 @@ priv fn interest(w: Wants) -> std.sys.Interest {
     }
 }
 
+/// The creators in this process, by the number that the host has them under.
+pub const TERMINALS: u64 = 1
+pub const LOGS: u64 = 2
+
 /// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`. The store has threads of its
 /// own, as it waits for the disk.
-pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>) needs { Io } fails { std.sys.IoError } {
+pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move sessions: Sessions, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>) needs { Io } fails { std.sys.IoError } {
     let lock = kept.lock()
     let poll = match try std.sys.Poll.open() {
         .Ok(p) => p,
@@ -82,8 +87,8 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let socket = settings.socket.clone()
     let book = book_from(settings.env, mut host.notes)
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
-    let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, upgrade: .None, lock, socket }
-    host.after_restart(l.shells.take_up(move runs, mut host))
+    let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, upgrade: .None, lock, socket }
+    host.after_restart(l.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
     scope {
         let keeps = fork { worker.keep() }
@@ -151,18 +156,21 @@ priv fn Loop.carry(mut l: Loop, mut host: Host, worker: store.Worker, now: u64) 
         for i in 0..host.makers.len() {
             // Who has a door takes it there.
             if host.makers[i].has_door { continue }
-            for what in std.mem.take(mut host.makers[i].told) { l.shells.told(what, host.alias_for(what), now) }
+            let for_logs = host.makers[i].id == LOGS
+            for what in std.mem.take(mut host.makers[i].told) { if for_logs { l.sessions.told(what, host.at) } else { l.shells.told(what, host.alias_for(what), now) } }
         }
         l.shells.hear()
-        let (maker, says) = (1u64, l.shells.take_says())
-        if says.is_empty() { break }
-        for what in move says { host.heard(maker, move what) }
+        let (terminals, logs) = (l.shells.take_says(), l.sessions.take_says())
+        if terminals.is_empty() && logs.is_empty() { break }
+        for what in move terminals { host.heard(TERMINALS, move what) }
+        for what in move logs { host.heard(LOGS, move what) }
     }
     for one in move host.take_jobs() {
         let Job { number, job, at } = move one
         worker.give(number, move job, at)
     }
     l.shells.keep_only { block, run => host.runs_now(block, run) }
+    l.sessions.keep_only { block, run => host.runs_now(block, run) }
     // What was told may have to be written to a terminal, and what was started has to be watched.
     l.shells.ts.step(mut l.poll, now)?
 }

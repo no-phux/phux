@@ -77,6 +77,7 @@ priv fn pid_of(text: str) -> Option<u32> {
 
 priv struct Pairs { pid: u32, argv: Option<Vec<str>> = .None, cwd: Option<str> = .None }
 /// Wrong from here on, and whose it was if that was said before.
+@derive(Copy)
 priv struct Wrong { pid: Option<u32> }
 
 priv fn pairs_of(head: str) -> Pairs fails { Wrong } {

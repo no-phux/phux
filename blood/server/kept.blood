@@ -205,6 +205,7 @@ pub fn Host.landed(mut h: Host, p: Pending) {
     if p.done.receipt is .Some(row) { h.kept.young.note(row, h.at) }
     for one in p.homes { h.homes.insert((one.block, one.run), one.clone()) }
     h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })
+    h.tell_hosts(p.done)
     for what in p.done.happened { h.acts_on(what, p.ask) }
     for effect in p.done.effects { h.carry_out(effect) }
     if h.has_programs() { h.tells_stops(); h.tells_released() }

@@ -86,6 +86,8 @@ pub struct Host {
     pub answers: agents.Answers,
     pub approvals: Approvals = Approvals {},
     pub hooks: Hooks = Hooks {},
+    /// What blocks were told of the agents in them.
+    pub agents_told: std.BTreeMap<wire.BlockKey, ToldAgent> = std.BTreeMap.new(),
     pub timers: Vec<Timer> = [],
     /// Closes that could not end are not tried before this.
     pub closes_again: u64 = 0,

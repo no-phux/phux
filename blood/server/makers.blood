@@ -42,7 +42,7 @@ pub fn Host.maker_at(h: Host, name: wire.CreatorName, generation: wire.CreatorGe
 /// The registration that has the current run of this block.
 pub fn Host.maker_of(h: Host, block: wire.Block) -> Option<u64> {
     let run = block.run?
-    if run.state == .Ended && h.came_along.contains((block.key, run.id)) { return .Some(0) }
+    if run.state == .Ended && h.came_along.contains((block.key, run.id)) { return h.maker_named(block.made_by.creator) }
     h.maker_at(block.made_by.creator, run.generation)
 }
 
@@ -166,7 +166,7 @@ pub fn Host.hear_one(mut h: Host, i: u64, what: wire.FromCreator) {
             let digest = wire.Digest { bytes: std.crypto.sha256(s.state.bytes) }
             h.report(i, .RunSaved { block: s.block, run: s.run, digest: .Some(digest) }, Beside { saved: .Some((s.block, s.state.clone())) })
         },
-        .StatusChanged(s) => if h.holds(i, s.block, s.run) { let news = h.live.status(h.m, s.block, s.status, h.at); h.announce(news) },
+        .StatusChanged(s) => if h.holds(i, s.block, s.run) { let news = h.live.status(h.m, s.block, s.status, h.at); h.announce(news); h.tell_host(s.block) },
         .Asked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask(h.m, s.block, s.ask, h.at); h.announce(news) },
         .Unasked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask_over(h.m, s.block, s.ask, h.at); h.announce(news) },
         .Reported(s) => if h.holds(i, s.block, s.run) { h.reported(s) },

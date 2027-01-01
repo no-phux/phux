@@ -99,6 +99,7 @@ priv fn run_named(line: std.json.Value) -> (wire.BlockKey, wire.RunId) fails { R
 pub fn can_go_on(all: [u8]) fails { Refused } {
     let before = read_before(all)?
     for one in move before.runs {
+        if one.creator == SESSIONS { let _ = log_carried(one.carried, MOST_RECORDS) catch { why => fail damaged_file(why.why) }; continue }
         terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) }
     }
 }
