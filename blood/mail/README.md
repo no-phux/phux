@@ -1,7 +1,7 @@
 # Mail and claims
 
 The letters between agents and their claims on paths are in one SQLite file for each state folder,
-`work/work-v1.sqlite`, schema 3. Only one process opens it: the keeper, `phux keeper`. The Rust program has the same file,
+`work/work-v1.sqlite`, schema 3. Only one process opens it: the keeper, which phux starts by itself. The Rust program has the same file,
 lock, socket and lines, so either can go on where the other stopped.
 
 ## Asking
