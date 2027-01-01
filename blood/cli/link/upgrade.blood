@@ -1,4 +1,0 @@
-/// Has a running server go on in the program that is installed now.
-namespace phux.upgrade
-
-pub fn again(mut out: phux.Out, socket: str) -> Result<(), str> needs { phux.Io } { .Err("could not restart the server at ${socket} to bind a listener: this phux can not do that yet") }

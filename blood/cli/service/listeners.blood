@@ -108,7 +108,7 @@ pub fn Plan.bound(p: Plan, mut out: phux.Out) -> Result<bool, str> needs { phux.
     if p.asks_for().is_empty() { return .Ok(false) }
     let first = p.missing() ?? { return .Ok(false) }
     if first.is_empty() { return .Ok(false) }
-    if phux.upgrade.again(mut out, p.at) is .Err(why) { return .Err(why) }
+    if phux.upgrade.in_place(p.at, out.json) is .Err(why) { return .Err(why) }
     let begun = std.sys.Clock.now()
     loop {
         let late = std.sys.Clock.now() - begun >= BINDS_WITHIN
