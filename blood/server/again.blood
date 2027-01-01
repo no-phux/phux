@@ -23,7 +23,8 @@ priv fn unread(why: str) -> edge.No { edge.No.new(.PreconditionFailed, "not_revi
 
 pub fn Host.run_again(mut h: Host, i: u64, ask: client.Apply, op: wire.OpRunAgain) fails { edge.No } {
     let row = h.seen_block(i, wire.BlockRef { host: h.m.host, block: op.block })?
-    let trial = edge.Asked { op: ask.op.clone(), options: [] }
+    // The digest is of what its creator is about to say, so no options come with it.
+    let trial = edge.Asked { op: .RunAgain(wire.OpRunAgain { options_digest: .None, ..op.clone() }), options: [] }
     edge.check(trial, h.m, h.clients[i].caller, h.clients[i].viewer)?
     if state.may_be_running(row) { fail edge.No.new(.PreconditionFailed, "still_running", "it is still running") }
     if h.clients[i].calls >= MOST_CALLS { fail too_many() }

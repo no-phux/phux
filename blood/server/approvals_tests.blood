@@ -227,3 +227,23 @@ test "what runs again is read first, and that runs" {
     let .Some(row) = b.h.m.blocks.get_cloned(block) else { assert false; return }
     assert state.may_be_running(row)
 }
+
+test "the owner has run what they read, and nothing else" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Exited(wire.OutcomeExited { code: 0 }), why: .None }, Beside {})?
+    b.settle()
+    let owner = b.owner()
+    let read = wire.Digest { bytes: std.crypto.sha256(json_of("{}").bytes) }
+    for (digest, no) in [(wire.Digest { bytes: [7; 32] }, "not_reviewed"), (read, "")] {
+        let .Some(row) = b.h.m.blocks.get_cloned(block) else { assert false; return }
+        b.changes(owner, .RunAgain(wire.OpRunAgain { block, expected: row.revision, options_digest: .Some(digest) }))
+        let asked: Option<u32> = .None
+        for t in b.h.makers[0].told { if t is .Review(r) { asked = .Some(r.request_id) } }
+        b.h.reviewed(creator.Reviewed { request_id: asked ?? 0, generation: wire.CreatorGeneration { n: 1 }, options: json_of("{}"), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: true })
+        b.settle()
+        std.test.assert_eq("why", b.reason(owner)?, no)
+        let .Some(now) = b.h.m.blocks.get_cloned(block) else { assert false; return }
+        assert state.may_be_running(now) == no.is_empty()
+    }
+}
