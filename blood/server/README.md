@@ -15,7 +15,7 @@ the loop.
 | `guests` | who comes from another computer |
 | `settings`, `panes` | what the settings say, when they are read again, and what programs in terminals meet |
 | `looks`, `checkouts`, `files`, `files_apart` | what the computer is asked ([`blood/machine`](../machine) finds it out), on threads beside the loop |
-| `finds`, `buttons`, `clipboards`, `awake` | search in folders, mouse buttons of who leaves, copy and paste of linked computers, and no sleep |
+| `finds`, `buttons`, `clipboards`, `awake`, `linked` | search in folders, mouse buttons of who leaves, copy and paste of linked computers, no sleep, and what linked computers are called |
 | `away` | what a phone hears while it is away |
 | `shares` | folders that several work in ([`blood/share`](../share) does what is asked), on threads too |
 | `reach`, `ports`, `forwards` | ports for a client elsewhere: where it may get to, who listens, and the bytes of each connection |
@@ -41,6 +41,10 @@ anybody told. If the store can't take it, it never was.
 
 What is known of agents in general is in [`blood/agents`](../agents), and which agents there are is data in
 [`blood/shipped`](../shipped).
+
+A program that the system ends together with the server ended with it, and begins again with the next one. Nobody can tell
+apart who sent the signal, so one that somebody ends with `kill`, from outside of phux and less than a second before the
+server ends, is there again too.
 
 A new kind of block is a creator. No file but its own asks what kind a block is.
 

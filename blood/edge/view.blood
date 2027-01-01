@@ -97,6 +97,18 @@ pub fn Live.wholes(l: Live, m: state.Model, is_so: Now -> bool, may: wire.Block 
     all.len()
 }
 
+/// A computer that is linked here is called so, and can be reached or not.
+pub fn Live.link(mut l: Live, line: wire.HostLine) -> News {
+    if l.links.get_cloned(line.host) == Option.Some(line.clone()) { return News.none() }
+    l.links.insert(line.host, line.clone())
+    l.own(.Host(line.clone()))
+}
+
+pub fn Live.link_gone(mut l: Live, host: wire.HostKey) -> News {
+    if l.links.remove(host) is .None { return News.none() }
+    l.own(.HostGone(wire.ChangeHostGone { host }))
+}
+
 pub fn Live.client(mut l: Live, line: wire.ClientLine) -> News {
     if l.clients.get_cloned(line.client.id) == Option.Some(line.clone()) { return News.none() }
     l.clients.insert(line.client.id, line.clone())
