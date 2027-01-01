@@ -21,6 +21,7 @@ const ENGINE = [
   ".github/actions/{blood-engine,setup-rust-lane,test-build}/**",
   ".config/blood-toolchain.json",
   "blood/{ghostty,engine}/**",
+  "blood/{workspace.blood,package.lock}",
   "tools/src/dev/blood.ts",
 ];
 /** The Rust side of the engine's C calls. C passes structs differently on each processor. */
