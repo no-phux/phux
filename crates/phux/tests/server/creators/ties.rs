@@ -221,3 +221,36 @@ fn a_program_ties_its_block_to_the_pane_that_it_runs_in() -> Tested {
     assert!(answers[1]["answer"]["failed"].is_object(), "{heard}");
     Ok(())
 }
+
+/// What a program calls no read takes the right to type, also where it asks
+/// for less.
+#[test]
+fn who_only_looks_calls_nothing_that_changes_something() -> Tested {
+    let host = Devices::new(&["/no/such/browser".to_owned()])?;
+    let mut declared = declaration("acme.rooms");
+    declared["flavors"][0]["methods"] = json!([{
+        "name": "wipe", "effect": "write", "need": {"verbs": ["observe"]},
+        "timeout_ms": 30_000,
+    }]);
+    let mut door = Door::open(&host.here.socket());
+    door.send_line(&json!({"type": "creator_register", "declaration": declared}).to_string());
+    let ready = door.until_type("creator_ready");
+    let announce = json!({
+        "type": "block_announce", "generation": ready["generation"],
+        "announce": {
+            "external": "one", "flavor": "room", "name": "one", "session": "work",
+            "reach": "granted",
+        },
+    });
+    door.send_line(&announce.to_string());
+    let block: BlockKey = block_id(&door.until_type("block_announced")).parse()?;
+    door.send_line(&list_done(&ready));
+    let mut looks = host.device(
+        "looks",
+        &[&format!("inventory,observe@session:{}", host.session)],
+    );
+    let refused = call(&mut looks, block, "wipe", &json!({}));
+    assert!(refused.is_err());
+    assert!(door.is_quiet());
+    Ok(())
+}
