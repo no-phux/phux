@@ -7,6 +7,7 @@ pub enum Scripting {
     @Family(with: true) Tools(phux.tools.Tools),
     Completion(phux.completion.Completion),
     GenReference(phux.gen_reference.GenReference),
+    @Family(with: true) Creator(phux.creator.Creator),
     @Family(with: true) Resource(phux.resource.Resource),
     RuntimeInfo(phux.runtime_info.RuntimeInfo),
     Whoami(phux.whoami.Whoami),
@@ -15,12 +16,13 @@ pub enum Scripting {
     @Family(with: true) Gone(phux.gone.Alone),
 }
 
-pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io, phux.creator.Starts } fails { Refusal } {
     match c {
         .Mcp(one) => phux.mcp.run(one, mut out),
         .Tools(one) => phux.tools.run(one, mut out)?,
         .Completion(one) => phux.completion.run(one, mut out)?,
         .GenReference(one) => phux.gen_reference.run(one, mut out)?,
+        .Creator(one) => phux.creator.run(one, mut out),
         .Resource(one) => phux.resource.run(one, mut out)?,
         .RuntimeInfo(one) => phux.runtime_info.run(one, mut out),
         .Whoami(one) => phux.whoami.run(one, mut out)?,

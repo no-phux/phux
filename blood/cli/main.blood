@@ -41,10 +41,10 @@ pub fn main() -> u8 needs { Io } {
     if words.len() > 0 && words[0] == phux.tui.CLIENT {
         return provide { std.os.ExitCleanup, std.sys.ProcSys, bphux.net.ResizeSym, bphux.net.ParentSym, bphux.net.ModeSym } { bphux.attach_command(words[1..]) }
     }
-    provide { phux.old.Stdin, plugin.Carried, bphux.net.ModeSym, lua.Library } { answered() }
+    provide { phux.old.Stdin, plugin.Carried, bphux.net.ModeSym, lua.Library, terminal.Sys, tile.Session } { answered() }
 }
 
-priv fn answered() -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library } {
+priv fn answered() -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library, phux.creator.Starts } {
     // A reader that goes away, such as `head`, ends the output and is no failure.
     std.sys.Process.ignore_sigpipe()
     let words = typed()
@@ -53,7 +53,7 @@ priv fn answered() -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Libr
     out.end(code)
 }
 
-priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library } {
+priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library, phux.creator.Starts } {
     let root = commands()
     let typed = w.all.clone()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
@@ -74,7 +74,7 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.S
     match try run(root, line, words, w, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
 }
 
-priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library } fails { Refusal } {
+priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library, phux.creator.Starts } fails { Refusal } {
     let given = line.given[0].clone()
     let asked = match try Root.take(mut given) {
         .Ok(a) => a,

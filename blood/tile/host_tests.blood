@@ -1,0 +1,98 @@
+namespace tile
+
+/// A kind of block that says what it hears.
+priv struct Echo { says: Vec<Say> = [], ticks: u64 = NEVER }
+
+impl Tile for Echo {
+    fn folder() -> str { "echoes" }
+    fn declaration() -> str { "{}" }
+    fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary) { (saved.clone(), wire.StartSummary { argv: [] }) }
+    fn begin(start: Start, now: u64) -> Self { Echo { says: [.Started] } }
+    fn does(mut t: Self, move order: Order, now: u64) {
+        match move order {
+            .Call(n, call) => t.says.push(.Answer(n, .Ok(call.args))),
+            .Input(_) => for body in [1u8, 2] { t.says.push(.Picture(Picture { output: "a", format: "x", body: [body] })) },
+            .Again => t.says.push(.Status(wire.Status { title: .Some("again") })),
+            .Stop(_) => t.says.push(.Over(.Finished(wire.OutcomeFinished { ok: true }))),
+            _ => {},
+        }
+    }
+    fn hears(mut t: Self, bytes: [u8], now: u64) {}
+    fn due(t: Self) -> u64 { t.ticks }
+    fn wakes(mut t: Self, now: u64) {}
+    fn take_says(mut t: Self) -> Vec<Say> { std.mem.take(mut t.says) }
+}
+
+priv const KEY: str = r#""block":"aaaaaaaaaaaaaaaaaaaaaaaaaa","run":1"#
+
+priv fn said(mut h: Host<Echo>) -> str {
+    h.step(0)
+    for what in move std.mem.take(mut h.to_do) { if what is .Tidy(n, _) { h.tidied(n) } }
+    let all = ""
+    while h.lines.pop_front() is .Some(line) { all = "$all${std.text.from_utf8_lossy(line.view_of())}" }
+    all
+}
+
+priv fn tells(mut h: Host<Echo>, line: str) -> str { h.hears(hear(std.bytes.of_str(line)), "/f", .Ok([]), 0); said(mut h) }
+
+priv fn greeted(mut h: Host<Echo>, runs: str) -> str {
+    let line = "{\"type\":\"creator_ready\",\"generation\":3,\"proof\":\"cA==\",\"limits\":{\"credit\":100},\"runs\":[$runs]}"
+    let .Ready(r) = hear(std.bytes.of_str(line)) else { return "not ready: $line" }
+    h.comes_back(r, 0)
+    said(mut h)
+}
+
+priv const START: str = r#"{"type":"block_start","start":{"block":{"host":"aaaaaaaaaaaaaaaaaaaaaaaaaa","block":"aaaaaaaaaaaaaaaaaaaaaaaaaa"},"run":1,"flavor":"echo","options":{"format":"x","bytes":""}}}"#
+priv const RUN: str = r#"{"block":{"host":"aaaaaaaaaaaaaaaaaaaaaaaaaa","block":"aaaaaaaaaaaaaaaaaaaaaaaaaa"},"run":1,"flavor":"echo","state":"running"}"#
+
+test "one is started, asked and closed" {
+    let h: Host<Echo> = Host.new()
+    assert greeted(mut h, "") == "{\"type\":\"list_done\",\"generation\":3}\n"
+    assert tells(mut h, START).starts_with(r#"{"type":"block_started","block":"aaaaaaaaaaaaaaaaaaaaaaaaaa","run":1,"generation":3}"#)
+    let answer = tells(mut h, "{\"type\":\"block_call\",\"request\":7,\"of\":{$KEY},\"call\":{\"method\":\"m\",\"args\":{\"format\":\"y\",\"bytes\":\"YQ==\"}}}")
+    assert answer == "{\"type\":\"block_result\",\"request\":7,\"answer\":{\"ok\":{\"format\":\"y\",\"bytes\":\"YQ==\"}}}\n"
+    assert tells(mut h, "{\"type\":\"block_stop\",$KEY,\"how\":\"now\"}").contains(r#""type":"block_ended""#)
+    assert h.is_empty()
+    assert tells(mut h, "{\"type\":\"block_stop\",$KEY,\"how\":\"now\"}").contains("unobserved")
+}
+
+test "only the newest picture waits for its turn" {
+    let h: Host<Echo> = Host.new()
+    let _ = greeted(mut h, "")
+    let _ = tells(mut h, START)
+    assert tells(mut h, "{\"type\":\"block_input\",$KEY,\"input\":{\"body\":\"\"}}") == ""
+    h.shows(0)
+    assert said(mut h).contains(r#""body":"Ag==""#)
+    h.shows(0)
+    assert said(mut h) == ""
+}
+
+test "what ended while nobody heard is said when the server is back" {
+    let h: Host<Echo> = Host.new()
+    let _ = greeted(mut h, "")
+    let _ = tells(mut h, START)
+    h.is_alone()
+    assert greeted(mut h, RUN).contains(r#""type":"run_resumed""#)
+    h.is_alone()
+    h.stops_all(0, 0)
+    assert said(mut h) == ""
+    let back = greeted(mut h, RUN)
+    assert back.contains("run_resumed") && back.contains(r#""ok":true"#)
+    // One that began before this program did.
+    assert greeted(mut h, RUN).contains("unobserved")
+}
+
+test "one that the server does not know any more ends" {
+    let h: Host<Echo> = Host.new()
+    let _ = greeted(mut h, "")
+    let _ = tells(mut h, START)
+    let _ = greeted(mut h, "")
+    assert h.is_empty()
+}
+
+test "a line that is none asks for nothing" {
+    for line in ["", "[", "{}", "{\"type\":\"block_start\"}", "{\"type\":\"block_input\",\"block\":1}", "{\"type\":\"creator_ready\"}"] {
+        let heard = hear(std.bytes.of_str(line))
+        assert heard is .Note(_) || heard is .Nothing
+    }
+}
