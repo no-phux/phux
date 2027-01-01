@@ -312,7 +312,10 @@ jobs:
             "$@"
           }
           mkdir .people
-          HOME="$PWD/.people" again sh scripts/install.sh --channel "$CHANNEL" --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
+          # By its commit, as the installer takes next for blood.
+          was=""
+          if [ "$CHANNEL" = blood ]; then was="$(curl -fsSL --retry 5 "https://github.com/$GITHUB_REPOSITORY/releases/download/channels/blood.json" | jq -er .products.phux.sha)"; fi
+          HOME="$PWD/.people" again sh scripts/install.sh --channel "$CHANNEL" ${was:+--revision "$was"} --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
           build="$("$out" --version)"
           # BLOOD was the channel's branch before main, and all of its builds come before main's.
           again git fetch -q --no-tags --depth=513 origin main +refs/heads/BLOOD:refs/remotes/origin/BLOOD

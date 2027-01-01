@@ -331,6 +331,19 @@ test("a published phux never runs in a job that has Apple's keys", () => {
   expect(upgrade["continue-on-error"]).toBeUndefined();
 });
 
+test("the last blood is tried by the one that people have, and not by next", () => {
+  for (const [file, id, name] of [
+    ["build-cli.yml", "build", "Upgrade the servers that people have"],
+    ["build-cli.yml", "mac-upgrade", "Upgrade the servers that people have"],
+    ["desk-proof.yml", "linux", "Use it with the phux that people have"],
+  ] as const) {
+    const step = steps(job(workflow(file), id)).find((one) => one["name"] === name);
+    // The installer takes next for blood, unless a commit is named.
+    expect(run(step ?? {})).toContain("channels/blood.json");
+    expect(run(step ?? {})).toContain('--channel "$CHANNEL" ${was:+--revision "$was"}');
+  }
+});
+
 test("only main signs and publishes", () => {
   const blood = workflow("blood.yml");
   expect(str(job(blood, "publish")["if"])).toContain("github.ref == 'refs/heads/main'");
