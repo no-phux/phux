@@ -172,3 +172,21 @@ pub fn clipboard_answer(text: [u8]) -> std.bytes.Bytes {
     out.push_str("\x1b\\")
     out
 }
+
+/// What is typed for the program when input of this format comes. Colours are only taken note of.
+pub fn Screen.bytes_of(mut s: Screen, format: str, body: std.bytes.Bytes) -> std.bytes.Bytes fails { Refused } {
+    let acts: Vec<Act> = match format {
+        "terminal.bytes/1" => return owned(body.view_of()),
+        "terminal.event/1" => [read_act(body.view_of()) ?? { fail Refused { why: "that is no event" } }],
+        "terminal.events/1" => read_acts(body.view_of()) ?? { fail Refused { why: "those are no events" } },
+        "terminal.colors/1" => {
+            let .Some((fg, bg)) = read_colors(body.view_of()) else { fail Refused { why: "those are no colors" } }
+            s.set_colors(fg, bg)
+            return std.bytes.Bytes.new()
+        },
+        _ => fail Refused { why: "a terminal takes terminal.bytes/1, terminal.event/1, terminal.events/1 and terminal.colors/1" },
+    }
+    let all = std.bytes.Bytes.new()
+    for act in acts { all.push_bytes((s.typed(act) ?? { fail Refused { why: "unsafe paste" } }).view_of()) }
+    all
+}

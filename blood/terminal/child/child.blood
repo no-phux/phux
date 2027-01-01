@@ -144,14 +144,15 @@ pub fn Child.resize(c: Child, size: Size) -> bool needs { Tty } {
     (try Sys.resize(c.fd.borrow().raw_fd(), size.cols.to_u32(), size.rows.to_u32(), size.width(), size.height())).is_ok()
 }
 
-/// How it ended, if it has. The system tells that once, so it is kept.
-pub fn Child.ended(mut c: Child) -> Option<Outcome> needs { Tty } {
+/// How it ended, if it has. The system tells that once, so it is kept. With `is_gone` its watch said that it has
+/// ended; a process that is another one's child can still be there then.
+pub fn Child.ended(mut c: Child, is_gone: bool = false) -> Option<Outcome> needs { Tty } {
     if c.outcome is .Some(_) { return c.outcome }
     c.outcome = match try Sys.ended(c.pid) {
         .Ok(n) => .Some(if n < 256 { Outcome.Exited(n) } else { Outcome.Signaled(n - 256) }),
         .Err(e) if e.code == std.os.EAGAIN || e.code == std.os.EINTR => .None,
         // It is not a child of this process.
-        .Err(_) => if exists(c.pid) { .None } else { .Some(.Unobserved) },
+        .Err(_) => if !is_gone && exists(c.pid) { .None } else { .Some(.Unobserved) },
     }
     c.outcome
 }
@@ -193,6 +194,11 @@ pub fn longest_line(bytes: [u8], cr_ends: bool) -> u64 {
     most
 }
 
+/// Whether a program that this process becomes has the terminal too.
+pub fn Child.stays_open(c: Child, stays: bool) needs { Tty } fails { std.os.Errno } {
+    let _ = std.os.Libc.fcntl(c.fd.borrow().raw_fd(), std.os.F_SETFD, if stays { 0 } else { std.os.FD_CLOEXEC })?
+}
+
 /// Lets go of it and gives the terminal to the caller. The program notices nothing.
 pub fn Child.leave(move c: Child) -> std.os.Fd needs { std.os.Libc } {
     let Child { fd, ends, starts, .. } = move c
@@ -201,7 +207,7 @@ pub fn Child.leave(move c: Child) -> std.os.Fd needs { std.os.Libc } {
     fd
 }
 
-priv fn shut(move fd: Option<std.os.Fd>) needs { std.os.Libc } { if move fd is .Some(f) { std.os.close_quiet(move f) } }
+pub fn shut(move fd: Option<std.os.Fd>) needs { std.os.Libc } { if move fd is .Some(f) { std.os.close_quiet(move f) } }
 
 /// Closes the terminal.
 pub fn Child.close(move c: Child) needs { std.os.Libc } { std.os.close_quiet((move c).leave()) }

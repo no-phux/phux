@@ -146,6 +146,9 @@ priv fn Screen.is_light(s: Screen) -> Option<bool> {
     .Some(299 * c.r.to_u32() + 587 * c.g.to_u32() + 114 * c.b.to_u32() > 127_500)
 }
 
+/// What it heard was for another process, and is answered and told already.
+pub fn Screen.forget_said(mut s: Screen) { s.said = []; s.answers = std.bytes.Bytes.new() }
+
 /// The colours of who looks at it, which a program may ask for.
 pub fn Screen.set_colors(mut s: Screen, fg: engine.Rgb, bg: engine.Rgb) {
     let before = s.is_light()
