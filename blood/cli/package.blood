@@ -12,4 +12,5 @@ Package {
         }
     ]
     ffi: Ffi {},
+    test_caps: [.Fs]
 }

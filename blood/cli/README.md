@@ -9,7 +9,8 @@ program, which is the one that ships.
    is a short one.
 2. Add one line to the enum of its heading (`cmd/sessions.blood`, `panes.blood`, `maintain.blood`, `scripting.blood`) and
    one to the `match` below it. A heading of your own is a new enum and a line in `cmd/all.blood`.
-3. Compare the help: `phux gen-reference-docs --out DIR` has to give the section that `docs/reference/cli.md` has.
+3. Compare the help: `phux gen-reference-docs --out DIR` has to give the section that `docs/reference/cli.md` has. A tool
+   has to be what `crates/phux-mcp/tests/golden/catalog.json` says of it, which a test looks at.
 
 The struct is the only declaration. Its comment is the help, each field is an option or an argument, and the parser,
 `--help`, completion, the reference page and the MCP tool are made from it. `verb/derive.blood` lists the attributes.
@@ -19,6 +20,9 @@ The struct is the only declaration. Its comment is the help, each field is an op
 | take `--json` | `pub json: phux.Json<Answer>` with `@phux.Verb(with: true)`; `Answer` derives `std.Json` and `std.JsonSchema` |
 | offer names on Tab | `complete: "targets"`; `link/names.blood` knows what the word means |
 | be a tool of `phux mcp` | `tool: "reads"`, `"writes"`, `"acts"` or `"ends"`; the last makes the caller say `confirm` |
+| give that tool a parameter | `tool: "timeout_secs"` on the field; one without it is not offered. `schema: r#"{"minimum":1}"#` adds to the schema, and `says: "…"` is for a text that is not the help |
+| keep a tool as it was | `tool_name: "phux_ls"` where the command is called otherwise, `any_exit: true` if its document is the answer whatever the exit code. `tool:` on a list of commands makes one tool, whose `action` picks one |
+| have a second tool for a command | a struct beside it with the `name` of the command, and a line in `phux.more_tools` (`cmd/all.blood`) |
 | read a value of its own kind | `impl cli.Value`, as `phux.Seconds` does |
 
 ## Use these
@@ -34,5 +38,6 @@ The struct is the only declaration. Its comment is the help, each field is an op
 ## Not here yet
 
 - QUIC, TLS and iroh: `phux.there.dial` is the one place that connects to another computer, for `--remote`.
-- The configuration. `link/names.blood` and the name of a session in `phux new` wait for it.
-- The server. A command that needs one starts `phuxd` from the folder that `phux` itself is in.
+- The configuration. `phux.kept` reads the few settings that a command needs, and not the files under `extends`.
+  `link/names.blood` and the name of a session in `phux new` wait for the whole.
+- The server. A command that needs one starts `phuxd` from the folder that `phux` itself is in, and `phux server` becomes it.
