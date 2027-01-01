@@ -7,10 +7,74 @@ use serde_json::{Value, json};
 
 use super::words::Words;
 use super::{Narrator, Secrets, answers, refuses};
-use crate::commands::enroll::{self, FarHost, HeldIdentity, Settlement};
+use crate::commands::enroll::{
+    self, ClientIdentityFiles, FarHost, Going, HeldIdentity, Settlement,
+};
 use crate::commands::host::settle_renewed;
 use crate::commands::json_err::{CliError, codes};
 use crate::exit_codes::EXIT_FAILURE;
+
+/// What [`enroll::settle_identity`] is to do.
+struct Asked {
+    name: String,
+    /// Not known where the key came with a link.
+    ssh_host: Option<String>,
+    remote_phux: String,
+    fresh: ClientIdentityFiles,
+    held: HeldIdentity,
+    is_recorded: bool,
+    is_quiet: bool,
+}
+
+impl Asked {
+    fn of(mut words: Words, dir: &Path) -> Result<Self, String> {
+        let ssh_host = words.value("--ssh")?;
+        let remote_phux = words
+            .value("--remote-phux")?
+            .unwrap_or_else(|| "phux".to_owned());
+        let fresh = PathBuf::from(words.needs("--fresh")?);
+        let held = HeldIdentity {
+            certificate: words.value("--held")?.map(PathBuf::from),
+            private_key: words.value("--held-key")?.map(PathBuf::from),
+        };
+        let (is_recorded, is_dropped) = (words.is("--recorded"), words.is("--dropped"));
+        let is_quiet = words.is("--quiet");
+        let name = words.one("the name of a computer")?;
+        if is_recorded == is_dropped {
+            return Err("`settle` needs `--recorded` or `--dropped`".to_owned());
+        }
+        if is_recorded && ssh_host.is_none() {
+            return Err("`settle --recorded` needs `--ssh`".to_owned());
+        }
+        if ssh_host
+            .as_deref()
+            .is_some_and(|host| host.is_empty() || host.starts_with('-'))
+        {
+            return Err("`--ssh` needs a computer".to_owned());
+        }
+        let fresh = enroll::enrolled_pair(dir, &name, &fresh)
+            .ok_or("`--fresh` is no certificate that `enroll` wrote for it")?;
+        Ok(Self {
+            name,
+            ssh_host,
+            remote_phux,
+            fresh,
+            held,
+            is_recorded,
+            is_quiet,
+        })
+    }
+
+    /// No key goes that an entry names.
+    fn goes(&self, dir: &Path) -> Result<(), String> {
+        if !self.is_recorded {
+            return Going::unrecorded(&self.fresh).is_free();
+        }
+        enroll::is_recorded(&self.name, &self.fresh)?;
+        let workload = self.held.replacement(dir, &self.name, false);
+        Going::replaced(&self.held, &self.fresh, &workload).is_free()
+    }
+}
 
 pub(super) fn run(mut words: Words, _: Secrets) -> Result<ExitCode, String> {
     if words.is("--renewed") {
@@ -20,63 +84,41 @@ pub(super) fn run(mut words: Words, _: Secrets) -> Result<ExitCode, String> {
             Err(why) => refuses(&why, EXIT_FAILURE),
         });
     }
-    let ssh_host = words.needs("--ssh")?;
-    let remote_phux = words
-        .value("--remote-phux")?
-        .unwrap_or_else(|| "phux".to_owned());
-    let fresh = PathBuf::from(words.needs("--fresh")?);
-    let held = HeldIdentity {
-        certificate: words.value("--held")?.map(PathBuf::from),
-        private_key: words.value("--held-key")?.map(PathBuf::from),
-    };
-    let (is_recorded, is_dropped) = (words.is("--recorded"), words.is("--dropped"));
-    let is_quiet = words.is("--quiet");
-    let name = words.one("the name of a computer")?;
-    if is_recorded == is_dropped {
-        return Err("`settle` needs `--recorded` or `--dropped`".to_owned());
-    }
-    if ssh_host.starts_with('-') {
-        return Err("`--ssh` needs a computer".to_owned());
-    }
     let dir = phux_config::instance::state_dir().join("remotes");
-    let fresh = enroll::enrolled_pair(&dir, &name, &fresh)
-        .ok_or("`--fresh` is no certificate that `enroll` wrote for it")?;
-    if let Err(why) = goes(
-        &name,
-        &fresh.certificate,
-        held.certificate.as_deref(),
-        is_recorded,
-    ) {
+    let asked = Asked::of(words, &dir)?;
+    if let Err(why) = asked.goes(&dir) {
         let why = CliError::new(codes::REGISTRY, why, "nothing was taken back");
         return Ok(refuses(&why, EXIT_FAILURE));
     }
-    let far = FarHost {
-        ssh_host: &ssh_host,
-        remote_phux: &remote_phux,
+    let Some(ssh_host) = &asked.ssh_host else {
+        return Ok(forgets(&asked.fresh));
     };
-    let workload = held.replacement(&dir, &name, false);
-    let mut narrator = Narrator::new(&name, is_quiet);
-    enroll::login(&ssh_host);
+    let far = FarHost {
+        ssh_host,
+        remote_phux: &asked.remote_phux,
+    };
+    let workload = asked.held.replacement(&dir, &asked.name, false);
+    let mut narrator = Narrator::new(&asked.name, asked.is_quiet);
+    enroll::login(ssh_host);
     let settlement = enroll::settle_identity(
         &far,
-        Some(&fresh),
-        is_recorded,
-        &held,
+        Some(&asked.fresh),
+        asked.is_recorded,
+        &asked.held,
         &workload,
         &mut |event| narrator.says(&event),
     );
     Ok(says(&settlement, &narrator.warnings))
 }
 
-/// No key goes that an entry names.
-fn goes(name: &str, fresh: &Path, held: Option<&Path>, is_recorded: bool) -> Result<(), String> {
-    if is_recorded {
-        return enroll::is_replaced(name, held, fresh);
-    }
-    if enroll::names(name, fresh)? {
-        return Err(format!("the entry {name} names the new certificate"));
-    }
-    Ok(())
+/// Without a way there only the files go.
+fn forgets(fresh: &ClientIdentityFiles) -> ExitCode {
+    fresh.discard_if_fresh();
+    let id = fresh.credential_id.as_deref().unwrap_or("ID");
+    let warning = format!(
+        "the new key is gone here and still valid on the other computer; take it back there with `phux workload revoke {id}`"
+    );
+    says(&Settlement::default(), &[warning])
 }
 
 fn says(settlement: &Settlement, warnings: &[String]) -> ExitCode {

@@ -63,6 +63,9 @@ impl Asked {
         if asked.ssh_host.starts_with('-') {
             return Err("`--ssh` needs a computer".to_owned());
         }
+        if asked.hardware_key && asked.role == HostRole::Satellite {
+            return Err("`--hardware-key` is for a remote: a satellite gets no key".to_owned());
+        }
         let narrator = Narrator::new(&asked.name, is_quiet);
         Ok((asked, narrator))
     }

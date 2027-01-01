@@ -341,6 +341,18 @@ fn words_that_are_not_known_end_it() -> Tested {
         &["enroll-link", "--", "box"],
         &["join"],
         &["ticket", "--expires-in", "soon", "--", "box"],
+        &["ticket", "--expires-in", "59", "--", "box"],
+        &["ticket", "--expires-in", "86401", "--", "box"],
+        &[
+            "enroll",
+            "--ssh",
+            "box",
+            "--role",
+            "satellite",
+            "--hardware-key",
+            "--",
+            "box",
+        ],
         &["settle", "--ssh", "box", "--fresh", "/a.pem", "--", "box"],
         &["pair", "more"],
         // Without a socket there is nobody to answer.
