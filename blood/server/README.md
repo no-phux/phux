@@ -3,7 +3,7 @@
 `phuxd` takes the arguments of `phux server` and listens where the one in `crates/phux-server` would. It keeps
 sessions, tabs and blocks in the [store](../store), runs terminals, lets other programs make blocks, and can be
 replaced by another build of itself while everything in it goes on. What it does not have yet: listeners beyond the
-Unix socket (`--quic` and its like are refused), plugins that talk with agents. Settings in Lua need nothing here: no server runs Lua, `phux lua` does.
+Unix socket (`--quic` and its like are refused). Settings in Lua need nothing here: no server runs Lua, `phux lua` does.
 
 One thread owns all state and waits for everything in one poll. `Host` is that state: every step of it takes what
 happened and never waits, and it touches no socket, disk or program. Work that blocks has a thread of its own and wakes
@@ -22,6 +22,7 @@ the loop.
 | `views`, `shown`, `sizes`, `leases`, `typing`, `pace` | who looks, at what size, and who may type |
 | `makers`, `declared`, `terminals`, `screens` | who makes blocks. Only the last two know what a terminal is |
 | `asking`, `looking`, `sessions`, `agent_hosts` | what is asked in a terminal, which program is in front, the logs of agents and what blocks hear of them |
+| `talks`, `talking`, `talk_finds`, `beside/talkers` | the conversation with an agent, through the program of a plugin that reads it or reaches the agent |
 | `answering`, `rights`, `approvals`, `would` | who may answer, and what the owner has to say yes to |
 | `door`, `spoken`, `written`, `declares`, `programs`, `programs_say`, `announced` | programs that make blocks ([docs/creators.md](../../docs/creators.md)) |
 | `interpreter`, `browser` | a second socket for programs of another protocol, and the one of terminal-browser |

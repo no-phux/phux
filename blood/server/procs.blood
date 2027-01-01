@@ -31,6 +31,8 @@ priv fn proc_of(pid: i32) -> Option<Proc> needs { std.sys.Fs, Bsd } {
     try { Proc { up: std.num.parse_i32(all[1])?, group: std.num.parse_i32(all[2])?, session: std.num.parse_i32(all[3])?, started: std.num.parse_u64(all[19])? } }
 }
 
+pub fn group_of(pid: i32) -> Option<i32> needs { std.sys.Fs, Bsd } { .Some(proc_of(pid)?.group) }
+
 /// The terminal that a process has, as the path of its device.
 pub fn tty_of(pid: i32) -> Option<str> needs { std.sys.Fs, Bsd } {
     if std.os.target() is .MacOs { return mac_tty(pid) }

@@ -212,12 +212,17 @@ priv fn Loop.hears_beside(mut l: Loop, mut host: Host, one: Say) {
         .Rests(all) => { l.rests = true; host.goes_along = all.clone() },
         .Found(names) => host.found_installed(names),
         .Note(text) => host.notes.push(text.clone()),
+        .Talkers(all) => l.sessions.has_talkers(all),
+        .TalkSays(number, news) => l.sessions.talk_says(number, news, host.at),
+        .TalkOver(number) => l.sessions.talk_is_over(number),
     }
 }
 
 /// Passes on what the host wants of the store and of who makes blocks, and what those say, until nobody has more.
 priv fn Loop.carry(mut l: Loop, mut host: Host, worker: store.Worker, now: u64) needs { Io } fails { std.sys.IoError } {
     l.shells.clock = agents.Now { at: host.at, ns: now }
+    l.sessions.clock = now
+    l.sessions.is_leaving = l.upgrade is .Some(_)
     l.shells.ts.step(mut l.poll, now)?
     l.shells.hear()
     l.shells.look()
@@ -229,6 +234,8 @@ priv fn Loop.carry(mut l: Loop, mut host: Host, worker: store.Worker, now: u64) 
             for what in host.mail_for(i) { if for_logs { l.sessions.told(what, host.at) } else { l.shells.told(what, host.alias_for(what), now, host.up_for(what)) } }
         }
         l.shells.hear()
+        for one in std.mem.take(mut host.newest_told) { l.sessions.newest_in(one.0, one.1) }
+        l.sessions.look_for_agents(l.shells)
         let (terminals, logs) = (l.shells.take_says(), l.sessions.take_says())
         if terminals.is_empty() && logs.is_empty() { break }
         for what in move terminals { host.heard(TERMINALS, move what) }
@@ -240,6 +247,7 @@ priv fn Loop.carry(mut l: Loop, mut host: Host, worker: store.Worker, now: u64) 
     }
     l.shells.keep_only { block, run => host.runs_now(block, run) }
     l.sessions.keep_only { block, run => host.runs_now(block, run) }
+    host.starts.tells.append_move(l.sessions.take_tells())
     // What was told may have to be written to a terminal, and what was started has to be watched.
     l.shells.ts.step(mut l.poll, now)?
 }
@@ -338,6 +346,7 @@ pub fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conns
 priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u64> {
     let at = other
     if host.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if l.sessions.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.looks_next() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.ts.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if host.unheld_until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }

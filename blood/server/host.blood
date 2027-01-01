@@ -108,6 +108,8 @@ pub struct Host {
     pub installed: Installed = Installed {},
     /// What blocks were told of the agents in them.
     pub agents_told: std.BTreeMap<wire.BlockKey, ToldAgent> = std.BTreeMap.new(),
+    /// The newest session in a block, for those that talk with its agent.
+    pub newest_told: Vec<(wire.BlockKey, Option<wire.BlockKey>)> = [],
     pub timers: Vec<Timer> = [],
     /// Closes that could not end are not tried before this.
     pub closes_again: u64 = 0,
