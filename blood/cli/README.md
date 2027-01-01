@@ -12,8 +12,8 @@ program, which is the one that ships.
 3. Take it out of `rust` in `tools/src/blood/cli-judge.toml` and out of `verb/later.blood`, and run `just cli-judge`: every
    end-to-end test has to pass but those that the file names, each with its cause.
 4. Test the help: the pages and the tools made from it are held to those in `docs/reference` and to
-   `crates/phux-mcp/tests/golden/catalog.json`. A line that is meant to differ stands in `reference/differs.txt`, or in
-   `reference/catalog_tests.blood` with its reason.
+   `crates/phux-mcp/tests/golden/catalog.json`. A line that is meant to differ stands in `reference/differs.txt`; the
+   catalog is written anew.
 
 The struct is the only declaration. Its comment is the help, each field is an option or an argument, and the parser,
 `--help`, completion, the reference page and the MCP tool are made from it. `verb/derive.blood` lists the attributes.
