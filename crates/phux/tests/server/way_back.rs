@@ -25,6 +25,7 @@ mod memory;
 mod missions;
 mod pages;
 mod side_by_side;
+mod stays_old;
 mod waited_for;
 
 /// The released phux, and phux in Blood as a release hands it out.

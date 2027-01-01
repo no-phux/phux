@@ -62,6 +62,30 @@ priv fn Asking.ask(a: Asking, socket: str, is_usual: bool, which: Which) -> Went
     upgraded(socket, a.quiet)
 }
 
+/// What a person can do about the older server at `socket`. `and` follows what `phux upgrade` does, which starts the
+/// server's own program again: one of another installation stays as old as it is.
+pub fn remedy_at(socket: str, and: str = "") -> str needs { phux.Io } {
+    if stays_old(socket) is .Some(program) { return "the server runs ${program}, of another installation: update that one" }
+    "`${phux.place.typed(socket, "upgrade")}` takes it along${and}"
+}
+
+/// The program of the server, if an upgrade would change nothing.
+priv fn stays_old(socket: str) -> Option<str> needs { phux.Io } {
+    let pid = server_pid(socket)?
+    if is_replaced(pid) { return .None }
+    let bin = own_bin()
+    if bin.is_empty() { bin = place.folder(phux.place.program() ?? { return .None }) }
+    let program = program_of(pid)?
+    if is_from(program, bin, phux.update.server_root()) { .None } else { .Some(program) }
+}
+
+/// Whether another program is by now where that one was started. Only Linux says so.
+priv fn is_replaced(pid: i32) -> bool needs { std.sys.Fs } {
+    let image = std.sys.Fs.read_link("/proc/${pid}/exe") ?? { return false }
+    let named = image.strip_suffix(" (deleted)") ?? { return false }
+    phux.update.there(named)
+}
+
 priv fn upgraded(socket: str, quiet: bool) -> Went needs { phux.Io } {
     let ack = try { provide { Live(socket.clone(), quiet) } { asked()? } } catch {
         phux.line.Trouble.Unreached { kind, .. } if phux.line.is_nobody(kind) => return .NoServer,
