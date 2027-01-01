@@ -53,13 +53,19 @@ mod tests;
 mod tests_add;
 
 use add::run_add;
+pub(crate) use add::{add_failure_error, hardware_key_ready};
 pub use add_code::read_link;
+pub(crate) use add_ssh::provisioned_phux;
 pub use args::HostAction;
 use discover::run_discover;
-pub(crate) use enrollment::{PreviousEnrollment, enroll_remote_over_ssh};
-pub(crate) use inbound::revoke_satellite;
+pub(crate) use enrollment::{
+    EnrollmentReport, PreviousEnrollment, Ready, Route, enroll_remote_over_ssh, pin,
+    previous_enrollment, ready_in,
+};
+pub(crate) use inbound::{TicketMode, joins, revoke_satellite, ticket};
 use list::run_list;
 use manage::{run_attach, run_enabled, run_remove, run_rename, run_show};
+pub(crate) use renew::{new_key, settle_renewed};
 use renew::{run_renew, run_upgrade};
 
 pub(crate) mod inbound;

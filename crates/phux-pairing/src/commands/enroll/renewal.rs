@@ -17,6 +17,7 @@ use super::events::{EnrollEvent, Retired};
 use super::flow::FarHost;
 use super::identity::{
     CERT_EXTENSION, ClientIdentityFiles, HeldIdentity, KEY_EXTENSION, WorkloadEnrollment,
+    is_enrolled_file,
 };
 use super::pair::json_document_in;
 use super::ssh::{SSH_FAILED, SshOutput, ssh_run_with_stdin};
@@ -31,6 +32,18 @@ pub(crate) struct Waiting {
 
 fn path_of(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.renewal"))
+}
+
+fn ids_in(text: &str) -> Option<(String, String)> {
+    let (old, new) = text.trim_end().split_once('\n')?;
+    let are_ids = is_canonical_credential_id(old) && is_canonical_credential_id(new);
+    are_ids.then(|| (old.to_owned(), new.to_owned()))
+}
+
+/// The id of the key for `name` that waits, if one does.
+pub(super) fn waiting_key(dir: &Path, name: &str) -> Option<String> {
+    let text = fs::read_to_string(path_of(dir, name)).ok()?;
+    ids_in(&text).map(|(_, new)| new)
 }
 
 /// Whether the renewal of `name` broke off, so that another one finishes it.
@@ -114,9 +127,7 @@ impl Waiting {
         let mut text = String::new();
         self.file.rewind().ok()?;
         self.file.read_to_string(&mut text).ok()?;
-        let (old, new) = text.trim_end().split_once('\n')?;
-        let are_ids = is_canonical_credential_id(old) && is_canonical_credential_id(new);
-        are_ids.then(|| (old.to_owned(), new.to_owned()))
+        ids_in(&text)
     }
 
     /// From here on `new` waits for the place of `old`.
@@ -151,6 +162,14 @@ pub(crate) fn files_of(dir: &Path, name: &str, id: &str) -> ClientIdentityFiles 
         credential_id: Some(id.to_owned()),
         fresh: true,
     }
+}
+
+/// The pair with the certificate `path`, if an enrollment wrote it for `name`.
+pub(crate) fn enrolled_pair(dir: &Path, name: &str, path: &Path) -> Option<ClientIdentityFiles> {
+    is_enrolled_file(path, dir, name, CERT_EXTENSION).then(|| ClientIdentityFiles {
+        fresh: true,
+        ..ClientIdentityFiles::existing(path, &path.with_extension("key"))
+    })
 }
 
 /// Take back a key that waits and that nothing is going to name. It may have
