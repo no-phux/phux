@@ -48,6 +48,9 @@ test("only the rehearsal builds a release without a tag, and it signs, publishes
   const release = workflow("release.yml");
   expect(table(job(release, "cli-build")["with"])["sign"] ?? true).toBe(true);
   expect(table(job(release, "desk-build")["with"])["sign"]).toBe(true);
+  // The installer asks for Apple's signature, and of a release it is never kept from that.
+  expect(table(job(rehearsal, "install")["with"])["unsigned"]).toBe(true);
+  expect(job(release, "desk-install")["with"]).toBeUndefined();
   expect(rehearsal["permissions"]).toEqual({ actions: "read", contents: "read" });
   expect(workflowText("release-rehearsal.yml")).not.toMatch(
     /secrets\.\w|secrets: |gh release|: write/,
