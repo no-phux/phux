@@ -10,10 +10,10 @@ use super::super::enroll::{
     HeldIdentity, Settlement,
 };
 use super::super::json_err::{CliError, codes};
+use super::super::quote::shell_quote;
 use super::super::remote::{self, RemoteEntry};
 use super::super::satellite as satellite_registry;
 use super::super::service;
-use super::super::ssh_bootstrap::shell_quote;
 
 use super::HostRole;
 use super::add::{add_failure_error, registry_failure, reject_entry};
