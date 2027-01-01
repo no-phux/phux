@@ -19,9 +19,9 @@ test "a picture lets all pass but what comes after it in its view" {
     o.say(server.Pong { nonce: 5 }, of_two, false)
     o.say(server.Pong { nonce: 6 })
     let to = std.bytes.Bytes.new()
-    o.take(mut to)
+    o.take(mut to, 0)
     assert nonces(to) == [5, 6, 1]
-    while !o.is_empty() { o.take(mut to) }
+    while !o.is_empty() { o.take(mut to, 0) }
     assert nonces(to) == [5, 6, 1, 2, 3, 4]
     assert o.total() == 0 && !o.has_picture()
 }
@@ -33,4 +33,36 @@ test "one that reads nothing is given up" {
     assert o.is_behind(wire.StreamId { n: 1 }) && o.is_full() && !o.is_lost
     for _ in 0..200 { o.say(much) }
     assert o.is_lost
+}
+
+test "an answer waits for its line in the log, and what views show does not" {
+    let o = Out.new()
+    let view: Option<wire.StreamId> = .Some(wire.StreamId { n: 1 })
+    let opened: Option<wire.StreamId> = .Some(wire.StreamId { n: 2 })
+    o.say(server.Pong { nonce: 1 })
+    o.is_asked()
+    // It was said before its line was added, and the next one after.
+    o.say(server.Pong { nonce: 2 })
+    o.waits_for_line(7)
+    o.say(server.Pong { nonce: 3 }, .None, false, opened)
+    o.say(server.Pong { nonce: 4 }, view, false)
+    o.say(server.Pong { nonce: 5 }, opened, false)
+    o.say_behind(server.Pong { nonce: 6 })
+    let to = std.bytes.Bytes.new()
+    o.take(mut to, 6)
+    assert nonces(to) == [1, 4, 6]
+    assert o.is_held(6) && !o.has_next(6) && o.has_next(7)
+    o.take(mut to, 7)
+    assert nonces(to) == [1, 4, 6, 2, 3, 5] && o.is_empty() && o.total() == 0
+}
+
+test "one that is sent away is not told what the log does not have" {
+    let o = Out.new()
+    o.waits_for_line(7)
+    o.say(server.Pong { nonce: 1 })
+    o.drops_held(6)
+    o.say(server.Pong { nonce: 2 })
+    let to = std.bytes.Bytes.new()
+    o.take(mut to, 6)
+    assert nonces(to) == [2] && o.total() == 0
 }

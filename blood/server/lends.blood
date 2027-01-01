@@ -40,12 +40,26 @@ pub struct Lends {
     /// When blocks were told that nobody answered.
     priv noted: Vec<(wire.BlockKey, u64)> = [],
     /// What to tell the programs.
-    priv answers: Vec<(u64, Vec<u8>)> = [],
+    priv answers: Vec<LentAnswer> = [],
     priv last: u64 = 0,
 }
 
-/// The answers that have come, by the number of the request.
-pub fn Lends.take_answers(mut l: Lends) -> Vec<(u64, Vec<u8>)> { std.mem.take(mut l.answers) }
+/// It goes once the line with the number `after` is in the log.
+priv struct LentAnswer { id: u64, body: Vec<u8>, after: u64 }
+
+/// The answers that can go, by the number of the request.
+pub fn Host.takes_key_answers(mut h: Host) -> Vec<(u64, Vec<u8>)> {
+    let (passed, all): (u64, Vec<(u64, Vec<u8>)>) = (h.log.passed(), [])
+    for one in move std.mem.take(mut h.lends.answers) { if one.after > passed { h.lends.answers.push(move one) } else { all.push((one.id, one.body.clone())) } }
+    all
+}
+
+/// Whether one waited only for the log, and can go now.
+pub fn Host.has_key_answer(h: Host) -> bool { let passed = h.log.passed(); h.lends.answers.any { one => one.after <= passed } }
+
+priv fn Host.answers_keys(mut h: Host, id: u64, move body: Vec<u8>, is_logged: bool) {
+    h.lends.answers.push(LentAnswer { id, body, after: if is_logged && h.log.has_writer { h.log.wants_last() } else { 0 } })
+}
 
 pub fn Host.lend(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     if !h.lends.is_on { fail misasked("this server does not forward ssh-agents: set `[forward] agent = true` there") }
@@ -62,8 +76,8 @@ pub fn Host.lend(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let one = h.lends.asked.remove(n) ?? { return }
     // Anything else than what was asked for is a no.
     let is_right = said.len() > 8 && said[8] == one.expects
-    h.lends.answers.push((id, if is_right { said[8..].to_vec() } else { [KEYS_REFUSED] }))
     h.logs_signature(one.key, .Some((client, id)), if is_right { .None } else { .Some("the offering client refused") })
+    h.answers_keys(id, if is_right { said[8..].to_vec() } else { [KEYS_REFUSED] }, one.key is .Some(_))
     h.say_json(i, ask, "null")
 }
 
@@ -72,19 +86,23 @@ pub fn Host.asks_keys(mut h: Host, block: Option<wire.BlockKey>, message: [u8]) 
     let expects: u8 = match message[0] { 11 => 12, 13 => 14, _ => return .None }
     let key = signing_key(message)
     h.drops_offers()
-    if h.lends.offers.is_empty() { h.says_no_keys(block, key, "no client offers an agent"); return .None }
+    if h.lends.offers.is_empty() { return h.says_no_keys(block, key, "no client offers an agent") }
     let client = h.lends.offers[h.lends.offers.len() - 1]
-    if h.lends.asked.len() >= MOST_LENT { h.says_no_keys(block, key, "too many requests are waiting"); return .None }
+    if h.lends.asked.len() >= MOST_LENT { return h.says_no_keys(block, key, "too many requests are waiting") }
     h.lends.last += 1
     h.lends.asked.push(Lent { id: h.lends.last, client, block, message: message.to_vec(), key, expects, until: h.now + LENDS_NS })
     h.hands_requests()
     .Some(h.lends.last)
 }
 
-/// Nobody could be asked.
-priv fn Host.says_no_keys(mut h: Host, block: Option<wire.BlockKey>, key: Option<str>, why: str) {
+/// Nobody could be asked. The no to a signature has a number, as it waits for its line in the log.
+priv fn Host.says_no_keys(mut h: Host, block: Option<wire.BlockKey>, key: Option<str>, why: str) -> Option<u64> {
     h.notes_unanswered(block, why)
     h.logs_signature(key, .None, .Some(why.clone()))
+    if key is .None { return .None }
+    h.lends.last += 1
+    h.answers_keys(h.lends.last, [KEYS_REFUSED], true)
+    .Some(h.lends.last)
 }
 
 /// Gives each client that waits what is asked of it.
@@ -125,10 +143,10 @@ pub fn Host.settles_lends(mut h: Host) {
     for one in std.mem.take(mut h.lends.asked) {
         let is_there = h.lends.offers.contains(one.client)
         if is_there && h.now < one.until { h.lends.asked.push(one.clone()); continue }
-        h.lends.answers.push((one.id, [KEYS_REFUSED]))
         let why = if is_there { "the offering client did not answer in time" } else { "the offering client disconnected" }
         h.notes_unanswered(one.block, why)
         h.logs_signature(one.key, .Some((one.client, one.id)), .Some(why))
+        h.answers_keys(one.id, [KEYS_REFUSED], one.key is .Some(_))
     }
 }
 

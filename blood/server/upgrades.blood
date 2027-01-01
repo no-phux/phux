@@ -176,6 +176,8 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
         },
         .Leaves { until } => if host.is_done() && (now >= until || l.shells.can_all_go() && l.shares.can_go()) { return l.carries(mut host, move up, files, now) },
         .Answers { until } => if now >= until || host.owes_nothing() {
+            // An answer that still waits for the log goes out, as the next server would not know of it.
+            if host.log.is_waited_for() { host.log.holds_nobody() }
             host.returns = .Some(now)
             host.parts()
             l.say_all(mut host, now)

@@ -83,6 +83,15 @@ pub fn Host.doer(h: Host, client: u32) -> Option<Doer> { .Some(h.clients[h.at(cl
 /// For the log, how the owner's reads are kept: each by itself, if the settings or an administrator say so.
 pub fn Host.log_reads(h: Host) -> str { if h.has_full_log || h.rules.now.audit.reads is .Full { "full" } else { "summary" } }
 
+/// What this client is told of what it just did waits until the log has it, as far as it was written down by now.
+priv fn Host.answers_behind_log(mut h: Host, client: u32) {
+    if !h.log.has_writer { return }
+    if h.at(client) is .Some(i) { h.clients[i].out.waits_for_line(h.log.wants_last()) }
+}
+
+/// This client did it, and hears of it after that.
+pub fn Host.logs_of(mut h: Host, client: u32, entry: LogEntry) { h.logs(entry); h.answers_behind_log(client) }
+
 /// Nobody in particular did it, or its detail says who.
 pub fn Host.logs(mut h: Host, entry: LogEntry) { h.log.add(h.at.n, .None, false, entry.text()) }
 
@@ -90,6 +99,8 @@ priv fn Host.logs_deed(mut h: Host, by: Doer, deed: Deed) {
     let detail = "{${deed.more}\"client\":${by.client},\"name\":${std.json.encode(by.name)}}"
     let entry = LogEntry { kind: deed.kind.clone(), actor: by.actor.clone(), action: deed.action.clone(), target: deed.target.clone(), detail }
     h.log.add(h.at.n, .Some(by.name.clone()), deed.only_reads, entry.text())
+    // What is only counted is no line of its own.
+    if !(deed.only_reads && by.actor == LogActor {} && h.log_reads() == "summary") { h.answers_behind_log(by.client) }
 }
 
 /// A client did what it asked for.
@@ -111,7 +122,7 @@ pub fn Host.logs_refusal(mut h: Host, client: u32, action: str, no: edge.No) {
     if no.code != .PermissionDenied { return }
     let by = h.doer(client)
     let (actor, name): (LogActor, Option<str>) = if by is .Some(one) { (one.actor.clone(), .Some(one.name.clone())) } else { (LogActor {}, .None) }
-    h.logs(LogEntry { kind: "command.refused", actor, action: action.clone(), outcome: "denied", detail: "{\"client\":$client,\"name\":${std.json.encode(name)},\"reason\":${std.json.encode(no.message)}}" })
+    h.logs_of(client, LogEntry { kind: "command.refused", actor, action: action.clone(), outcome: "denied", detail: "{\"client\":$client,\"name\":${std.json.encode(name)},\"reason\":${std.json.encode(no.message)}}" })
 }
 
 /// A client came, or is gone.
@@ -120,7 +131,7 @@ pub fn Host.logs_connection(mut h: Host, client: u32, comes: bool) {
     let guest = h.clients[h.at(client) ?? { return }].guest.clone()
     let (kind, action) = if comes { ("connection.open", "open") } else { ("connection.close", "close") }
     if guest is .Some(one) { if one.transport == "quic" || one.transport == "wss" {
-        return h.logs(LogEntry { kind, actor: by.actor, action, detail: "{\"client\":$client,\"source\":${std.json.encode(one.from)}}" })
+        return h.logs_of(client, LogEntry { kind, actor: by.actor, action, detail: "{\"client\":$client,\"source\":${std.json.encode(one.from)}}" })
     } }
     h.logs_deed(by, Deed { kind, action, only_reads: true })
 }
@@ -130,6 +141,7 @@ pub fn Host.logs_clipboard(mut h: Host, client: u32, block: wire.BlockKey, bytes
     let Option.Some(by) = h.doer(client) else { return }
     let who = if asked is .Some(one) { "{\"client\":${one.client},\"name\":${std.json.encode(one.name)}}" } else { "null" }
     h.logs_deed(by, Deed { kind: "clipboard.read", action: "read", target: .Some(resource(block)), more: "\"bytes\":$bytes,\"asked_by\":$who," })
+    if asked is .Some(one) { h.answers_behind_log(one.client) }
 }
 
 // ---- What the owner decides ----
@@ -141,6 +153,7 @@ priv fn Host.logs_approval(mut h: Host, kind: str, by: Option<Doer>, shown: Appr
 
 pub fn Host.logs_held(mut h: Host, by: Doer, shown: Approval) {
     h.logs_approval("approval.held", .Some(by.clone()), shown, "held", "{\"id\":\"${shown.id}\",\"client\":${by.client},\"name\":${std.json.encode(by.name)}}")
+    h.answers_behind_log(by.client)
 }
 
 /// `ended` is approved, denied, expired or withdrawn.
@@ -148,4 +161,6 @@ pub fn Host.logs_decided(mut h: Host, shown: Approval, requester: u32, by: Optio
     let (client, name): (Option<u32>, Option<str>) = if by is .Some(one) { (.Some(one.client), .Some(one.name.clone())) } else { (.None, .None) }
     let detail = "{\"id\":\"${shown.id}\",\"ended\":\"$ended\",\"not_done\":${std.json.encode(not_done)},\"requester\":$requester,\"client\":${std.json.encode(client)},\"name\":${std.json.encode(name)}}"
     h.logs_approval("approval.decided", by, shown, if ended == "approved" { "approved" } else { "rejected" }, detail)
+    h.answers_behind_log(requester)
+    if client is .Some(one) { h.answers_behind_log(one) }
 }

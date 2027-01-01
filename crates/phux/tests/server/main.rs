@@ -29,6 +29,7 @@ mod answers;
 mod ask_wait;
 mod asks;
 mod audited;
+mod audited_first;
 mod begins;
 mod box_there;
 mod browser_cert;

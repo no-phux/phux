@@ -287,3 +287,44 @@ test "one of another build, or that says what nobody knows, is not told anything
         }
     }
 }
+
+test "who did something hears of it once it is written, or once nobody writes" {
+    for how in ["it is written", "its writer could not", "its writer only ended"] {
+        let b = new_bench()?
+        b.h.log.has_writer = true
+        let (owner, other) = (b.owner(), b.owner())
+        let _ = (b.heard(owner)?, b.heard(other)?)
+        b.changes(owner, .SessionRename(wire.OpSessionRename { session: b.ours, name: "new" }))
+        // What is only counted holds nothing back.
+        b.asks(other, .HostRead(client.HostRead { request_id: 1 }))
+        assert b.heard(owner)?.done == 0 && b.h.holds_answer(owner) && !b.h.holds_answer(other) && !b.h.owes_nothing()
+        // One line less is not enough.
+        b.h.log.wrote(b.h.log.last - 2)
+        assert b.heard(owner)?.done == 0
+        match how {
+            "it is written" => b.h.log.wrote(b.h.log.last),
+            "its writer could not" => b.h.log.holds_nobody(),
+            _ => b.h.log.begins_again(),
+        }
+        assert b.heard(owner)?.done == if how == "its writer only ended" { 0 } else { 1 }
+        // The next writer says it with the same number.
+        b.h.log.wrote(b.h.log.last)
+        assert b.heard(owner)?.done == if how == "its writer only ended" { 1 } else { 0 } && !b.h.log.is_waited_for()
+    }
+}
+
+test "the no to an approval waits too, for both" {
+    let b = new_bench()?
+    b.h.log.has_writer = true
+    let block = b.block(b.ours)?
+    let (owner, agent) = (b.owner(), b.guest([everywhere([.Inventory, .Observe, .Input], [.Input])]))
+    b.h.log.wrote(b.h.log.last)
+    let (operation, request_id) = b.next()
+    b.asks(agent, .SendInput(client.SendInput { request_id, operation, block: b.here(block), act: .Program, input: wire.Opaque { format: "terminal.text/1", bytes: std.bytes.of_str("x") } }))
+    b.h.log.wrote(b.h.log.last)
+    let _ = (b.heard(owner)?, b.heard(agent)?)
+    b.decide(owner, b.waiting()[0].id, false)
+    assert b.heard(agent)?.fails.is_empty() && b.heard(owner)?.results.is_empty()
+    b.h.log.wrote(b.h.log.last)
+    assert b.heard(agent)?.fails.len() == 1 && b.heard(owner)?.results.len() == 1
+}
