@@ -68,8 +68,11 @@ pub fn Host.begins_later(h: Host, key: wire.BlockKey, id: wire.RunId) -> bool {
     h.who.waits.any { one => if one.1 is .Starts { block, run, .. } { block == key && run == id } else { false } }
 }
 
+/// Whether something waits for it.
+pub fn Host.asks_who(h: Host) -> bool { !h.who.waits.is_empty() }
+
 /// Whether nothing is still to be done that the next server would not know of.
-pub fn Host.is_done(h: Host) -> bool { !h.has_work() && h.who.waits.is_empty() }
+pub fn Host.is_done(h: Host) -> bool { !h.has_work() && !h.asks_who() }
 
 /// Whether what this client asks may depend on who is paired.
 pub fn Host.depends_on_who(h: Host, i: u64, ask: wire.FromClient) -> bool {

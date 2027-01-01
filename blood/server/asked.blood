@@ -92,7 +92,7 @@ pub fn Host.listeners_text(h: Host) -> str { "{\"schema_version\":1,\"listeners\
 
 priv fn Host.asks_edge(mut h: Host, i: u64, ask: Use, what: EdgeAsk) fails { edge.No } {
     let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
-    if h.edge.is_there { h.edge.asks.push((number, what)) } else { h.edge_is_silent(number, what) }
+    if h.edge.can_be_asked() { h.edge.asks.push((number, what)) } else { h.edge_is_silent(number, what) }
 }
 
 @derive(std.Json, Copy)

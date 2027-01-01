@@ -84,7 +84,7 @@ priv const NOBODY: u32 = 0xffff_ffff
 
 /// The edge has settings of its own, and reads them again before anybody hears that it is done.
 priv fn Host.rereads_edge(mut h: Host, number: u32, said: str) {
-    if !h.edge.is_there { return h.answered(number, .Ok(json_of(said))) }
+    if !h.edge.can_be_asked() { return h.answered(number, .Ok(json_of(said))) }
     h.reread.push((number, said.clone()))
     h.edge.asks.push((number, .Config))
 }

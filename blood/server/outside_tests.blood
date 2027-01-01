@@ -269,6 +269,25 @@ test "who was renewed stays longer, and who asks where it is reached hears it fr
     }
 }
 
+test "who asks before the edge has said a word waits for it" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let h = bare_host()?
+        let p = pairs(mut h)?
+        defer { p.close() }
+        let conns: Vec<Conn> = []
+        defer { close_all(move conns) }
+        let id = h.join(client.Hello.new("here"), Peer {})
+        h.clients[0].out = Out.new()
+        h.edge.is_there = false
+        h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: "host.listeners", args: json_of("null") }))
+        assert h.clients[0].out.is_empty() && h.edge.asks.len() == 1
+        // One that ended without a word answers nothing more.
+        h.edge = EdgeSeen {}
+        h.ask(id, .BlockRead(client.BlockRead { request_id: 10, to: .Host, method: "host.listeners", args: json_of("null") }))
+        assert said_to(mut h, id)? == .BlockResult(server.BlockResult { request_id: 10, result: json_of("{\"schema_version\":1,\"listeners\":[]}"), operation: .None })
+    }
+}
+
 /// What client `id` is told, with the next message in it.
 priv fn said_to(mut h: Host, id: u32) -> wire.ToClient fails { Misread } {
     let out = std.bytes.Bytes.new()

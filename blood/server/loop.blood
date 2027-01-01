@@ -309,7 +309,7 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
             std.sys.Poll.modify_fd(mut l.poll, l.conns[n].fd.borrow(), Whose.Conn(l.conns[n].id).token(), interest(wants))?
         }
     }
-    if l.shut_until == Option.Some(NEVER) && l.upgrade is .None && !host.has_work() {
+    if l.shut_until == Option.Some(NEVER) && l.upgrade is .None && host.is_back() {
         host.knows_again(std.mem.replace(mut host.was, .Null))
         host.begins()
         l.shut_until = .Some(now)
