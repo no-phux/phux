@@ -31,3 +31,41 @@ test "the variables come after the arguments, also empty ones, and end at an emp
 test "a program knows where it is" {
     provide { std.sys.Host, Bsd } { assert(std.sys.Fs.exists(own_program())? && own_program().starts_with("/")) }
 }
+
+/// Whether the process whose number this script says first counts as one that left a block.
+priv fn has_left(script: str, name: str) -> bool needs { terminal.Runs, std.sys.Fs, std.sys.Process, std.sys.Clock, Bsd } fails { Refused } {
+    let (source, writes) = terminal.pipe() catch { _ => fail refused("no pipe") }
+    let env = std.sys.EnvMap.empty().set("PATH", "/usr/bin:/bin") ?? std.sys.EnvMap.empty()
+    let errand = terminal.Errand { argv: ["/bin/sh", "-c", script.clone()], env: (move env).set(name, "/a/socket") ?? std.sys.EnvMap.empty(), is_bound: true }
+    let begun = try terminal.Program.start(errand, .Some(writes.borrow()))
+    std.os.close_quiet(move writes)
+    let p = match move begun { .Ok(p) => p, .Err(_) => { std.os.close_quiet(move source); fail refused("not started") } }
+    p.goes()
+    let said = std.bytes.Bytes.new()
+    for _ in 0..300 {
+        let _ = try said.read_from_fd_upto(source, 64)
+        // One that starts another and ends gives it to the system first.
+        if p.ended() is .Some(_) || !script.contains("setsid") && said.len() > 0 { break }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    let pid: Option<i32> = try std.num.parse_i32(std.text.from_utf8_lossy(said.view_of()).trim())
+    let peer = peer_of(pid, "/a/socket")
+    p.signal(std.sys.SIGKILL)
+    p.close()
+    std.os.close_quiet(move source)
+    if peer.leaders.is_empty() { fail refused("nothing is known of it") }
+    peer.has_left
+}
+
+test "what the server runs itself never was in a block, and what left one is known by its variables" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        // A hook, and something that it started.
+        assert !has_left("echo $$$$; sleep 5; :", "PHUX_TERMINAL_SERVER")?
+        assert !has_left("sleep 5 & echo $!; wait", "PHUX_TERMINAL_SERVER")?
+        // A daemon from a block, whose shell is gone.
+        assert has_left("setsid sleep 5 >/dev/null 2>&1 & echo $!; sleep 0.1", "PHUX_TERMINAL_SERVER")?
+        // A program that makes blocks is none that somebody sits at, whoever started it.
+        assert has_left("echo $$$$; sleep 5; :", "PHUX_CREATOR_SERVER")?
+        assert !has_left("echo $$$$; sleep 5; :", "PHUX_OTHER")?
+    }
+}

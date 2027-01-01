@@ -115,7 +115,7 @@ priv fn mac_vars(all: [u8]) -> str {
 }
 
 /// Who is at the other end of a connection to `socket`.
-pub fn peer_of(pid: Option<i32>, socket: str) -> Peer needs { std.sys.Fs, Bsd } {
+pub fn peer_of(pid: Option<i32>, socket: str) -> Peer needs { std.sys.Fs, std.sys.Process, Bsd } {
     let p = Peer { is_certain: false }
     let .Some(first) = pid else { return p }
     let (at, all): (i32, Vec<i32>) = (first, [])
@@ -128,13 +128,14 @@ pub fn peer_of(pid: Option<i32>, socket: str) -> Peer needs { std.sys.Fs, Bsd } 
         at = one.up
     }
     // What the system itself started for a block, such as an app, never was in one.
-    if !p.leaders.contains(1) { p.has_left = all.any({ one => is_marked(one, socket) }) }
+    if p.leaders.contains(1) { return p }
+    // Nor was what this server runs, such as a hook, which has the variables of the block that it is about.
+    let is_ours = all.contains(std.sys.Process.pid().to_i32())
+    p.has_left = all.any({ one => is_marked(one, "PHUX_CREATOR_SERVER", socket) || !is_ours && is_marked(one, "PHUX_TERMINAL_SERVER", socket) })
     p
 }
 
-priv fn is_marked(pid: i32, socket: str) -> bool needs { std.sys.Fs, Bsd } {
-    var_of(pid, "PHUX_TERMINAL_SERVER") == Option.Some(socket.clone()) || var_of(pid, "PHUX_CREATOR_SERVER") == Option.Some(socket.clone())
-}
+priv fn is_marked(pid: i32, name: str, socket: str) -> bool needs { std.sys.Fs, Bsd } { var_of(pid, name) == Option.Some(socket.clone()) }
 
 // ---- When something began, as text ----
 
