@@ -24,7 +24,7 @@ pub(super) async fn link(
     lasts: DurationArg<Secs, 1_000, DAY_MS>,
     host: Option<PairHost>,
 ) -> Done {
-    if let Some(no) = crate::commands::policy::locked(Feature::Pairing) {
+    if let Some(no) = crate::commands::locked::locked(Feature::Pairing) {
         return Err(Refusal::from_error(no, EXIT_FAILURE));
     }
     let (to, warning) = server.shown_by(name).await?;
