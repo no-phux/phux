@@ -5,7 +5,7 @@ use std::error::Error;
 use std::os::unix::fs::PermissionsExt as _;
 
 use crate::line::Computer;
-use crate::server::until;
+use crate::server::{SOON, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -43,6 +43,124 @@ fn a_shell_begins_at_home_when_its_folder_is_withheld_and_a_command_does_not() -
         "new", "--json", "-s", "command", "--cwd", folder, "--", "cat",
     ])?;
     assert_ne!(made.code, Some(0), "{made:?}");
+    Ok(())
+}
+
+/// At home a command would do what was meant for its folder, also when it is
+/// started again. Where it was made will do, if it was elsewhere last.
+#[test]
+fn a_command_does_not_start_at_home_when_its_folder_is_gone() -> Tested {
+    let here = Computer::new()?;
+    let _server = here.starts(&["--session", "first"])?;
+    let home = here.home.path().canonicalize()?;
+    let (made, last) = (home.join("gone\u{1b}made"), home.join("last"));
+    let folder = made.to_str().ok_or("no folder")?;
+    let does = "pwd >> \"$HOME/ran\"; cd \"$HOME/last\" && \
+                printf '\\033]7;file://%s\\007' \"$PWD\"; echo ready; read line";
+    let ran = || std::fs::read_to_string(home.join("ran")).unwrap_or_default();
+    let start = || {
+        let spawn = ["spawn", "--retain", "--session", "first", "--cwd", folder];
+        here.phux(&[&spawn[..], &["--", "/bin/sh", "-c", does]].concat())
+    };
+    let is_refused = |told: &str| {
+        for words in ["can't enter \"", "gone\\u{1b}made", "No such file"] {
+            assert!(told.contains(words), "{words}: {told}");
+        }
+    };
+
+    let gone = start()?;
+    assert_ne!(gone.code, Some(0), "{gone:?}");
+    is_refused(&gone.err);
+    assert_eq!(ran(), "");
+
+    std::fs::create_dir(&made)?;
+    std::fs::create_dir(&last)?;
+    let there = start()?;
+    assert_eq!(there.code, Some(0), "{there:?}");
+    let at = there.out.trim();
+    let ends = || {
+        until("it waits", || {
+            let shown = here.phux(&["snapshot", at]).ok()?.out;
+            shown.contains("ready").then_some(())
+        });
+        here.does(&["send-keys", at, "Enter"])?;
+        until("it ended", || {
+            let listed: serde_json::Value =
+                serde_json::from_str(&here.phux(&["ls", "--json", "first"]).ok()?.out).ok()?;
+            let blocks = listed["blocks"].as_array()?;
+            let block = blocks.iter().find(|block| block["at"] == at)?;
+            (block["state"] == "ended").then_some(())
+        });
+        Ok::<_, Box<dyn Error>>(())
+    };
+    let again = || {
+        let mut person = here.at_a_terminal("relaunch", &[at, "--approve-raw"]);
+        person.await_painted(&["[y/N]"], SOON);
+        person.send(b"y\r");
+        person.wait_exit(SOON);
+        person.painted()
+    };
+    ends()?;
+    std::fs::remove_dir(&last)?;
+    again();
+    ends()?;
+    let begun = format!("{folder}\n");
+    assert_eq!(ran(), begun.repeat(2));
+
+    std::fs::remove_dir(&made)?;
+    again();
+    until("it says why", || {
+        let listed = here.phux(&["ls", "--json", "first"]).ok()?.out;
+        listed.contains("can't enter").then_some(())
+    });
+    assert_eq!(ran(), begun.repeat(2));
+    Ok(())
+}
+
+/// A tile whose folder is gone when the server starts again stays, says why and
+/// holds up no other. Once the folder is back, so is the tile.
+#[test]
+fn a_tile_whose_folder_is_gone_waits_for_it_and_others_do_not() -> Tested {
+    let here = Computer::new()?;
+    let folder = here.home.path().join("gone");
+    std::fs::create_dir(&folder)?;
+    let server = here.starts(&["--session", "other"])?;
+    let in_folder = folder.to_str().ok_or("no folder")?;
+    // A shell that somebody named starts again without a word of theirs.
+    here.does(&[
+        "new", "--json", "-s", "work", "--cwd", in_folder, "--", "/bin/sh",
+    ])?;
+    here.does(&["new", "--json", "-s", "last", "--", "/bin/sh"])?;
+    here.stops()?;
+    drop(server);
+    std::fs::remove_dir(&folder)?;
+
+    let _server = here.starts(&[])?;
+    let block = |session: &str| {
+        let listed = here.phux(&["ls", "--json", session]).ok()?.out;
+        let listed: serde_json::Value = serde_json::from_str(&listed).ok()?;
+        listed["blocks"].as_array()?.first().cloned()
+    };
+    let is = |session: &str, state: &str| {
+        until(&format!("{session} is {state}"), || {
+            let block = block(session)?;
+            (block["state"] == state).then_some(block)
+        })
+    };
+    is("other", "running");
+    is("last", "running");
+    let gone = is("work", "ended");
+    let at = gone["at"].as_str().ok_or("no number")?;
+    let note = gone["note"].as_str().unwrap_or_default();
+    assert!(note.contains("can't enter"), "{gone}");
+
+    here.phux(&["relaunch", at])?;
+    assert_eq!(is("work", "ended")["at"], gone["at"]);
+    std::fs::create_dir(&folder)?;
+    until("it may start", || {
+        (here.phux(&["relaunch", at]).ok()?.code == Some(0)).then_some(())
+    });
+    assert_eq!(is("work", "running")["at"], gone["at"]);
     Ok(())
 }
 
