@@ -38,7 +38,7 @@ priv fn Going.is_kept(g: Going, block: wire.BlockKey) -> bool { g.b.state(block)
 priv fn Going.tries_first(g: Going) -> bool { if g.l.upgrade is .Some(up) { up.step is .Keeps { .. } } else { false } }
 
 test "an upgrade goes on once the store has what waited for it" {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd, inside.Place, inside.Own } {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.Tasks.Live, terminal.Sys, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd, inside.Place, inside.Own } {
         let dir = short_dir()?
         defer { dir.close_quiet() }
         let g = going(dir.path())?
@@ -56,7 +56,7 @@ test "an upgrade goes on once the store has what waited for it" {
 }
 
 test "an upgrade is refused while the store fails, and what waits is kept later" {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd, inside.Place, inside.Own } {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.Tasks.Live, terminal.Sys, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd, inside.Place, inside.Own } {
         let dir = short_dir()?
         defer { dir.close_quiet() }
         let g = going(dir.path())?
@@ -75,7 +75,7 @@ test "an upgrade is refused while the store fails, and what waits is kept later"
 }
 
 test "what ends while an upgrade is on its way, and can't be kept, stops that at any step" {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd, inside.Place, inside.Own } {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.Tasks.Live, terminal.Sys, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd, inside.Place, inside.Own } {
         let dir = short_dir()?
         defer { dir.close_quiet() }
         let g = going(dir.path())?
