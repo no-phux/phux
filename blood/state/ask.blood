@@ -80,6 +80,8 @@ pub struct Given {
     pub seed: [u8; 32],
     /// Whether somebody listens who does not see everything, for whom also what did not change decides what can be told.
     pub whole_before: bool = false,
+    /// What a block that runs again runs, as its creator said it, if who asked brought nothing.
+    pub runs: Option<wire.Digest> = .None,
 }
 
 /// Something that happened, for who acts on it.

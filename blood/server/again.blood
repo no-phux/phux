@@ -13,6 +13,8 @@ pub struct Review {
     /// The request of `host.review`: it is only read, and nothing runs.
     read: Option<u32> = .None,
     op: wire.OpRunAgain,
+    /// What the run before left was not counted.
+    as_made: bool = false,
 }
 
 priv fn read_again() -> edge.No {
@@ -27,6 +29,8 @@ pub fn Host.run_again(mut h: Host, i: u64, ask: client.Apply, op: wire.OpRunAgai
     let trial = edge.Asked { op: .RunAgain(wire.OpRunAgain { options_digest: .None, ..op.clone() }), options: [] }
     edge.check(trial, h.m, h.clients[i].caller, h.clients[i].viewer)?
     if state.may_be_running(row) { fail edge.No.refused(.StillRunning(op.block), h.m, h.clients[i].viewer, h.at) }
+    // Who may not start it hears that before its creator is asked. What the owner has to approve waits until they can read it.
+    if h.lacks_on(i, needs(.Create), state.On.block(row), "run it again") is .Some(no) { if no.refusal.reason != "needs_approval" { fail no } }
     if h.clients[i].calls >= MOST_CALLS { fail too_many() }
     h.clients[i].calls += 1
     h.review(Review { block: op.block, revision: row.revision, client: .Some(h.clients[i].id), ask: .Some(ask.clone()), op: op.clone() })
@@ -47,9 +51,10 @@ pub fn Host.review_with(mut h: Host, key: wire.BlockKey, review: Review, answer:
     let .Some(payload) = payload else { return h.not_reviewed(review, unread("how to start it is not on record")) }
     let i = h.maker_named(row.made_by.creator) ?? { return h.not_reviewed(review, unread("its creator is away")) }
     let generation = h.makers[i].generation ?? { return h.not_reviewed(review, unread("its creator is away")) }
-    let number = h.waits(.Review(review.clone()), REVIEWS_MS)
+    let (as_made, with) = (h.begins_as_made(key), h.starts_with(key, payload))
+    let number = h.waits(.Review(Review { as_made, ..review.clone() }), REVIEWS_MS)
     h.asks_of(number, h.makers[i].id)
-    h.makers[i].told.push(.Review(creator.Review { request_id: number, generation, flavor: base_of(row.made_by), options: payload.options.clone(), saved: payload.saved.clone() }))
+    h.makers[i].told.push(.Review(creator.Review { request_id: number, generation, flavor: base_of(row.made_by), options: with.options.clone(), saved: with.saved.clone() }))
 }
 
 pub fn Host.not_reviewed(mut h: Host, review: Review, no: edge.No) {
@@ -85,11 +90,12 @@ priv fn Host.holds_start(mut h: Host, review: Review, said: creator.Reviewed, no
 
 pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) fails { edge.No } {
     let .Some(row) = h.m.blocks.get_cloned(review.block) else { fail not_found("that block") }
-    if row.revision != review.revision { fail read_again() }
+    if row.revision != review.revision || (!review.as_made && h.begins_as_made(row.key)) { fail read_again() }
     let digest = wire.Digest { bytes: std.crypto.sha256(said.options.bytes) }
     if review.op.options_digest is .Some(wanted) { if wanted != digest { fail read_again() } }
-    let op: wire.Op = .RunAgain(wire.OpRunAgain { options_digest: .Some(digest), ..review.op.clone() })
-    let beside = Beside { options: [said.options.clone()] }
+    // Who brought no options asked for what is there: that its creator says it in other words makes it no other block.
+    let op: wire.Op = .RunAgain(review.op.clone())
+    let beside = Beside { options: [said.options.clone()], runs: .Some(digest) }
     let .Some(client) = review.client else {
         if said.needs_owner { h.name_stopped(row.key, said.summary) } else { h.change_or_note(state.Caller.server(), .Op(op), beside) }
         return
@@ -97,7 +103,7 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let .Some(ask) = review.ask else { return }
     let .Some(i) = h.at(client) else { return }
     let _ = h.seen_block(i, wire.BlockRef { host: h.m.host, block: review.block })?
-    if said.needs_owner { h.clients[i].may_start(row)? }
+    if said.needs_owner && !h.has_the_key(h.clients[i], row.key) { h.clients[i].may_start(row)? }
     // Other options make it a new one: a right on what it was says nothing of what it will be.
     let on = state.On.block(row, review.op.options_digest is .Some(_))
     if h.need_to_open(row.made_by) is .Some(need) { if h.lacks_on(i, need, on, "open that") is .Some(no) { fail no } }
@@ -142,7 +148,8 @@ priv const MOST_SHOWN: u64 = 4096
 /// Reads what a block would run, for a person who may then agree to it.
 pub fn Host.read_start(mut h: Host, i: u64, request: u32, block: wire.BlockKey) fails { edge.No } {
     let row = h.seen_block(i, wire.BlockRef { host: h.m.host, block })?
-    if state.may_be_running(row) { fail edge.No.new(.PreconditionFailed, "still_running", "it is still running") }
+    // Until it ends that may still change, but not while a key starts it.
+    if state.may_be_running(row) && !h.begins_as_made(block) { fail edge.No.new(.PreconditionFailed, "still_running", "it is still running") }
     h.clients[i].calls += 1
     let op = wire.OpRunAgain { block, expected: row.revision }
     h.review(Review { block, revision: row.revision, client: .Some(h.clients[i].id), ask: .None, read: .Some(request), op })
@@ -162,7 +169,7 @@ pub fn Host.say_read(mut h: Host, review: Review, request: u32, said: creator.Re
         whole = .Some("${text[..kept]}… (cut: ${text.len() - kept} more bytes)")
         is_cut = true
     } }
-    let may_agree = h.clients[i].viewer.rights.is_owners && h.clients[i].viewer.is_person && h.clients[i].caller.block is .None && h.clients[i].doubt() is .None
+    let may_agree = h.clients[i].is_the_owner()
     let digest = wire.Digest { bytes: std.crypto.sha256(said.options.bytes) }.text()
     let read = StartRead {
         argv: one.argv.clone(), directory: one.directory.clone(), env_names: one.env_names.clone(), note: one.note.clone(), whole, is_cut,
@@ -177,10 +184,11 @@ pub fn Client.doubt(c: Client) -> Option<str> {
     if c.caller.evidence == .Issued { .None } else { .Some("phux can't tell which program asks (its server has to see your processes)") }
 }
 
+/// Whether it is the owner who says so. `Host.has_the_key` is the other way.
 pub fn Client.may_start(c: Client, row: wire.Block) fails { edge.No } {
     let is_outside = c.caller.block is .None
     let doubt = c.doubt()
-    if c.viewer.rights.is_owners && c.viewer.is_person && is_outside && doubt is .None { return }
+    if c.is_the_owner() { return }
     let how = if is_outside { doubt ?? "press Enter in it, and not from inside of another block" } else { "press Enter in it, and not from inside of another block" }
     fail edge.No.new(.PreconditionFailed, "needs_owner", "@${row.alias.n} would run a command again, and only a person may say so: $how")
 }

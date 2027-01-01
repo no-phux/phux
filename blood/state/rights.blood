@@ -136,6 +136,11 @@ pub fn Rights.holds(r: Rights) -> bool {
 /// nothing.
 pub fn Rights.approves(r: Rights) -> bool { r.is_owners && !r.only_looks && r.within.is_empty() }
 
+/// Whether somebody got this to start that very block: `create` on it, and not on where it is.
+pub fn Rights.is_key_to(r: Rights, block: wire.BlockKey) -> bool {
+    if r.clauses is .Some(all) { all.any { one => one.on == .Block(block) && one.verbs.contains(.Create) } } else { false }
+}
+
 /// Who was given one block may type into it, and not answer what is asked there: that is for who has more.
 pub fn Rights.to_answer(r: Rights) -> Rights {
     let less = r.clone()

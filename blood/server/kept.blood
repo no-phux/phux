@@ -29,7 +29,7 @@ pub enum Then {
 }
 
 /// What came with a request and is not in it.
-pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
+pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub runs: Option<wire.Digest> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
 
 priv struct Pending { number: u64, done: state.Done, ask: state.Ask, was: state.Model, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
 
@@ -143,6 +143,7 @@ pub fn Host.given_to(mut h: Host, caller: state.Caller, rights: state.Rights, as
 /// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
 pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
     let given = h.given_to(caller, rights, ask, beside.filled)
+    given.runs = beside.runs.clone()
     let was = h.m.clone()
     let done = h.m.apply(operation, ask, move given, caller)?
     let pending = Pending { number: 0, done, ask: ask.clone(), was, then: then.clone(), at: h.at }

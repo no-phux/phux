@@ -73,6 +73,7 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     let d = said.config.defaults
     host.approvals.patience = Patience { waits_ms: d.approval_ttl_secs.to_u64() * 1000, of_one: d.approval_max_pending.to_u64(), of_all: d.approval_max_pending_total.to_u64() }
     let shell = d.shell ?? (std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh")
+    host.has_edge = !edge.is_empty()
     host.socket = address.path.clone()
     host.program = installed(started_as())
     host.phux = phux_beside(host.program)

@@ -75,6 +75,8 @@ pub struct Host {
     priv last: u32 = 0,
     /// Everybody who is paired, here or not. None while that can't be read.
     pub paired: Option<Vec<Guest>> = .None,
+    /// Whether anybody can come from another computer at all.
+    pub has_edge: bool = false,
     /// The edge, as far as others ask for it.
     pub edge: EdgeSeen = EdgeSeen {},
     pub makers: Vec<Maker> = [],
