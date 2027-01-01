@@ -121,9 +121,10 @@ priv fn Arriving.apps_in_two(a: Arriving) -> u64 {
     let of: std.BTreeMap<wire.BlockKey, (u64, u64)> = std.BTreeMap.new()
     for r in a.resources {
         if !(r.kind is .Picture || r.kind is .Tree) || a.left_out.contains(a.session_of(r)) { continue }
-        let up = r.parent ?? { continue }
-        let (pictures, trees) = of.get_cloned(up) ?? (0, 0)
-        let _ = of.insert(up, if r.kind is .Picture { (pictures + 1, trees) } else { (pictures, trees + 1) })
+        let up = a.up_of(r) ?? { continue }
+        if !(up.kind is .Terminal) { continue }
+        let (pictures, trees) = of.get_cloned(up.key) ?? (0, 0)
+        let _ = of.insert(up.key, if r.kind is .Picture { (pictures + 1, trees) } else { (pictures, trees + 1) })
     }
     let n = 0u64
     of.for_each { _up, both => if both.0 == 1 && both.1 == 1 { n += 1 } }

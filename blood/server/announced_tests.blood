@@ -186,3 +186,46 @@ test "an end that the store could not take counts when it is said again" {
     // It is no block to keep once it is over.
     assert t.b.h.m.blocks.get_cloned(block) is .None
 }
+
+priv fn asks_till(id: str, revision: u64, until: u64) -> str {
+    "\"type\":\"block_ask\",\"id\":\"$id\",\"revision\":$revision,\"title\":\"?\",\"form\":\"confirm\",\"answerable\":true,\"until\":$until"
+}
+
+test "a question goes away by itself when its time is over, and is not asked again" {
+    let t = acme_and_other()?
+    let _ = t.announces(t.acme, "t")?
+    let block = t.has(t.acme, "t")
+    let at = t.b.h.at.n
+    let _ = [t.of(t.acme, block, asks_till("late", 1, at + 9000))?, t.of(t.acme, block, asks_till("soon", 1, at + 1000))?, t.of(t.acme, block, asks_till("never", 1, at + 500))?]
+    // One that is given more time has it.
+    assert t.of(t.acme, block, asks_till("never", 2, at + 20_000))? == ""
+    let owner = t.b.owner()
+    let _ = t.b.heard(owner)?
+    // After the time, those that are still open, and how long it waits then.
+    for (after, open, next) in [(999u64, ["late", "soon", "never"].to_vec(), 1u64), (1000, ["late", "never"].to_vec(), 8000), (9500, ["never"].to_vec(), 10_500), (30_000, [], 0)] {
+        t.b.h.at = wire.Stamp { n: at + after }
+        t.b.h.step()
+        let now = t.b.h.live.blocks.get_cloned(block) ?? { assert false; return }
+        let left: Vec<str> = [one.id.text().clone() for one in now.asks]
+        for one in open { assert left.contains(one) }
+        std.test.assert_eq("open after $after", left.len(), open.len())
+        let waits = t.b.h.until() ?? 0
+        if next > 0 { std.test.assert_eq("waits after $after", waits, t.b.h.now + next * 1_000_000) }
+        std.test.assert_eq("needs a person after $after", t.activity(block) == .Known(.NeedsYou), !open.is_empty())
+    }
+    assert t.of(t.acme, block, asks_till("soon", 1, at + 90_000))?.contains("after it was settled")
+    assert t.of(t.acme, block, asks_till("soon", 2, at + 90_000))? == ""
+    // One that comes back after its time goes at once.
+    assert t.of(t.acme, block, asks_till("old", 1, at + 1))? == "" && t.b.h.until() == Option.Some(t.b.h.now)
+    t.b.h.step()
+    assert t.b.h.live.blocks.get_cloned(block) is .Some(now) && now.asks.len() == 1
+    // The time of another program is any number.
+    let _ = t.says(t.acme, "{\"type\":\"block_unask\",\"ask\":\"soon\",\"generation\":${t.acme},\"block\":\"${block.text()}\",\"run\":${t.b.run_of(block).n}}")?
+    t.b.h.step()
+    for (n, until) in [(3u64, 18_446_744_073_709_551_615u64), (4, 9_007_199_254_740_991)] {
+        assert t.of(t.acme, block, asks_till("soon", n, until))? == ""
+        t.b.h.at = wire.Stamp { n: t.b.h.at.n + 100_000 }
+        t.b.h.step()
+        assert t.b.h.until() == Option.Some(t.b.h.now + 86_400_000_000_000)
+    }
+}
