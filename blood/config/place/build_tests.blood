@@ -8,3 +8,10 @@ test "a server stays with its kind of build" {
     assert BuildKind.Release.refuses(.None) == Option.Some("refusing to hot-swap a release server into an unidentified build")
     assert BuildKind.Local.refuses(.None) is .None && BuildKind.Local.refuses(.Some(.Dev)) is .Some(_)
 }
+
+test "the name of a build is read up to the zeros" {
+    assert name_in("blood\n0123456789\naa\nbb\n") == BuildName { channel: "blood", sha: "0123456789", ancestors: ["aa", "bb"] }
+    assert name_in("") == BuildName {}
+    // Nobody named this one.
+    assert own_name() == BuildName {}
+}

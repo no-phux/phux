@@ -19,7 +19,7 @@ pub fn prepare(bin: str, names: Vec<str>, version: str) needs { std.sys.Fs, std.
         doubled("${bin}/${name}", "${preparing}/${name}", "could not save ${bin}/${name} before replacing it")?
         sync_file("${preparing}/${name}", "saved binary")?
     }
-    let sha = own_name().sha
+    let sha = place.own_name().sha
     let saved = Saved {
         schema_version: JOURNAL_FORM, version: version.clone(), channel: followed(.None, bin).name(),
         sha: if sha.is_empty() { .None } else { .Some(sha) }, built_for: built_for().name(), binaries: names.clone(),
