@@ -334,16 +334,15 @@ function uploadBuilt(channel: CommitChannel, dist: string, built: Record<string,
 }
 
 /**
- * Publish the desktop app built at `sha` beside the CLI that the blood channel has now. Runs after
+ * Publish the desktop app built at `sha` beside the CLI that `channel` has now. Runs after
  * the CLI's publish and never at the same time: both write the manifest.
  */
-function publishDesktop(sha: string, dist: string): void {
+function publishDesktop(channel: CommitChannel, sha: string, dist: string): void {
   valid(SHA, sha, "sha");
-  const channel = "blood";
   const built = verifiedDesktop(channel, sha, dist);
   const current = publishedManifest(channel);
   const phux = manifestEntry(current);
-  if (!isTable(phux)) throw new Failure("the blood channel has no CLI yet");
+  if (!isTable(phux)) throw new Failure(`the ${channel} channel has no CLI yet`);
   const previous = entrySha(current, DESKTOP);
   // Of two pushes the later one may be done first. An app never goes back.
   if (overtaken(previous, sha)) {
@@ -401,13 +400,14 @@ function publishCommit(
 
 export const releaseManifest: Command = {
   summary: "Build or publish the channel manifests, or check their fixtures.",
-  usage: "stable|next|blood|blood-desktop|lts|fixtures [args]",
+  usage: "stable|next|next-desktop|blood|blood-desktop|lts|fixtures [args]",
   help: `  stable --out PATH [--publish]            build stable.json from the published releases
   lts --tag vX.Y.Z --out PATH [--publish]  point lts.json at a signed, soaked stable release
   next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel;
                                            with --no-desktop the channel has no Phux Blood after it;
                                            --built-by RUN names the run that built it in the notes
-  blood-desktop --sha SHA --dist DIR       publish Phux Blood built at SHA to the blood channel
+  next-desktop|blood-desktop --sha SHA --dist DIR
+                                           publish Phux Blood built at SHA to that channel
   fixtures [--check]                       rewrite or check the golden fixtures`,
   run(args) {
     const flag = { type: "string" } as const;
@@ -437,8 +437,13 @@ export const releaseManifest: Command = {
       return 0;
     }
     switch (command) {
+      case "next-desktop":
       case "blood-desktop":
-        publishDesktop(required(values.sha, "--sha"), required(values.dist, "--dist"));
+        publishDesktop(
+          command === "next-desktop" ? "next" : "blood",
+          required(values.sha, "--sha"),
+          required(values.dist, "--dist"),
+        );
         return 0;
       case "stable":
         return stable(required(values.out, "--out"), values.publish === true);

@@ -21,7 +21,7 @@ use super::identity::{
 };
 use super::pair::json_document_in;
 use super::ssh::{SSH_FAILED, SshOutput, ssh_run_with_stdin};
-use super::workload::{Settlement, accept_and_store, identity_stem, valid_name};
+use super::workload::{Settlement, accept_and_store, failed_there, identity_stem, valid_name};
 
 /// A new key that may not have its place yet: the file `NAME.renewal`, with the
 /// id of the old key and of the new one. Whoever renews holds its lock.
@@ -272,8 +272,5 @@ fn why(output: &SshOutput) -> (String, bool) {
     let said = refused.and_then(|refused| refused["error"]["message"].as_str().map(str::to_owned));
     let is_said = said.is_some();
     let why = said.unwrap_or_else(|| output.failure_detail());
-    (
-        format!("`phux workload renew` failed there: {why}"),
-        is_said,
-    )
+    (failed_there("renew", &why), is_said)
 }

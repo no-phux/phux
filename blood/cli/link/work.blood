@@ -54,6 +54,7 @@ priv fn at_hub(line: str, patience: mail.Patience) -> mail.Reply needs { phux.Io
 
 priv fn at_edge(e: Failed) -> Wrong {
     if e.code == "invalid_config" { return Wrong { fault: .None, refusal: phux.refused(e.code, e.message, e.hint, 2) } }
+    if e.code == "hub_not_asked" { return of_fault(.NotAsked { message: e.message.clone() }) }
     let out = of_fault(.Keeper { message: e.message.clone() })
     out.refusal.message = e.message.clone()
     out.refusal.remedy = e.hint.clone()
@@ -98,6 +99,7 @@ pub fn of_fault(why: mail.Fault) -> Wrong {
         .Busy => ("mission_busy", 1, "retry; if it persists, check `keeper.log` beside the work store"),
         .Stale { .. } => ("mission_busy", 1, "restart the programs that still run the older phux, then retry; repeating this is safe"),
         .Keeper { .. } | .BadRequest { .. } => ("mission_store", 1, "the write may have committed; reconcile state before retrying. For keyed writes, keep the original operation id and identical arguments; never blindly use a fresh id. Check keeper.log beside the work store"),
+        .NotAsked { .. } => ("mission_store", 1, "see that the hub runs, and with `phux workload list` there that it still knows this computer. An older phux 2.0 on the hub refuses mail and claims until it is updated"),
         .NoClaim { .. } => ("claim_not_found", 1, "inspect `phux claim list`; acquire anew rather than renewing an expired receipt. If another address took it, such as the pane this agent has left, add `--as @N`"),
         .NoMail { .. } => ("mail_not_found", 1, "check the id with `phux mail read --all`"),
         .NotJoined { .. } => ("mail_not_joined", 1, "on the hub run `phux host ticket --mail-only NAME`, then on that machine `phux host join --mail-only -` with the code it prints"),
@@ -114,6 +116,9 @@ pub fn Wrong.of_send(w: Wrong, operation: str, is_json: bool) -> phux.Refusal {
     let out = w.refusal.clone()
     let .Some(why) = w.fault else { return out }
     let is_open = why is .Keeper { .. } | .BadRequest { .. } | .Store { .. } | .OperationConflict { .. }
+    // Nobody has to look for a letter that was never there.
+    let is_settled = why is .NotAsked { .. } | .NotJoined { .. }
+    if !is_json && is_settled { return out }
     if !is_json { out.remedy = "work-store operation id: ${operation}; keep it for reconciliation\n${out.remedy}"; return out }
     out.of_work(operation, if is_open { "unknown" } else { "not_applied" })
 }

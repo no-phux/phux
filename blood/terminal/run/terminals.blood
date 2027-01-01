@@ -156,10 +156,10 @@ pub fn Terminals.set_reader(mut ts: Terminals, n: u64, name: Option<str>) needs 
     if ts.find(n) is .Some(i) { ts.all[i].t.set_reader(name) }
 }
 
-pub fn Terminals.resize(mut ts: Terminals, n: u64, size: Size) needs { Runs } fails { Refused } {
+pub fn Terminals.resize(mut ts: Terminals, n: u64, size: Size, now: u64) needs { Runs } fails { Refused } {
     if size.cols == 0 || size.rows == 0 { fail Refused { why: "not a size in cells" } }
     let .Some(i) = ts.find(n) else { fail Refused { why: GONE } }
-    ts.all[i].t.resize(size, mut ts.news)
+    ts.all[i].t.resize(size, now, mut ts.news)
 }
 
 pub fn Terminals.signal(mut ts: Terminals, n: u64, signal: i32, now: u64) needs { Runs } fails { Refused } {

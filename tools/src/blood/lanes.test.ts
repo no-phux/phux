@@ -1,3 +1,4 @@
+import { APART_OF_TESTS } from "./same-rust.ts";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
@@ -54,6 +55,24 @@ test("the engine, an unknown path and no known base run everything", () => {
   expect(chosen(["crates/phux-vt/src/lib.rs"])).toContain("pool_x86");
 });
 
+test("a push to main leaves to ci.yml what that tries of it", () => {
+  const beside = (paths: string[] | undefined) => lanes(paths, false, true);
+  expect(beside(["clients/rune/src/main.rs", "plugins/nvim/src/main.rs"])).toMatchObject({
+    rune: false,
+    rest: "",
+  });
+  const protocol = ["crates/phux-protocol/src/lib.rs"];
+  expect(beside(protocol)).toEqual({ ...lanes(protocol, false), rune: false });
+  // ci.yml does not try the phone client on a new engine, and no other job starts from blood-rest.yml.
+  expect(beside(["blood/engine/grid/grid.blood"]).rune).toBe(true);
+  expect(beside([".github/workflows/blood-rest.yml"]).rest).toBe("integrations server-mac");
+  expect(beside(undefined)).toMatchObject({
+    rune: true,
+    rest: "integrations server-mac",
+    counts: false,
+  });
+});
+
 test("a change of one test runs that test", () => {
   const one = lanes(["crates/phux/tests/far_links.rs"], false);
   expect(one).toMatchObject({ pool: true, pool_x86: false, client: false, unit_mode: "narrow" });
@@ -102,6 +121,23 @@ test("the server and the command line in Blood are judged for what they are made
   // Alone, they have all of phux's tests and start nothing else.
   const one = only(lanes(undefined, false), ["judge"]);
   expect(one).toMatchObject({ ...whole, pool: false, client: false, rest: "", e2e: false });
+});
+
+// Of these jobs only the pool, the phone apps and `native` ask for Rust. What the judges and the client have of it is
+// the archive of the same Rust (same-rust.ts).
+test("a change in phux's Blood alone compiles no Rust", () => {
+  const members = readFileSync(repoPath("blood/workspace.blood"), "utf8").match(/"[a-z/]+"/g) ?? [];
+  // The Rust links the engine for as long as it is there.
+  const own = members
+    .map((member) => member.slice(1, -1))
+    .filter((one) => !one.startsWith("engine"));
+  for (const name of own) {
+    const path = `blood/${name}/any.blood`;
+    const one = lanes([path], false);
+    expect([name, one]).toMatchObject([name, { pool: false, pool_x86: false, rune: false }]);
+    expect(["", "server-mac"]).toContain(one.rest);
+    expect(APART_OF_TESTS.test(path)).toBe(true);
+  }
 });
 
 test("no package of phux in Blood is left out", () => {

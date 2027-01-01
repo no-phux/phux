@@ -8,6 +8,8 @@ pub struct Kept { pub lines: u64 = 50_000, pub bytes: u64 = 10_485_760 }
 /// So much of a sequence that is not over yet is kept, for who goes on from here.
 pub const OPEN_BYTES: u64 = 64 * 1024 * 1024
 pub const IMAGE_BYTES: u64 = 64 * 1024 * 1024
+/// Code points are joined into one character.
+priv const CLUSTERS: u16 = 2027
 /// The engine is fed so much at once.
 priv const PIECE: u64 = 48 * 1024
 /// The most records of a program's status. The one that changed first goes.
@@ -36,7 +38,12 @@ priv fn Size.report(s: Size) -> engine.SizeReport {
 }
 
 pub fn Screen.new(size: Size, kept: Kept) -> Screen {
-    Screen.of(engine.new_term(size.cols.to_u64(), size.rows.to_u64()), size, kept)
+    let term = engine.new_term(size.cols.to_u64(), size.rows.to_u64())
+    // A character of several code points, such as a family emoji, takes the cells of one, also after a reset. One that an
+    // older server began keeps what it has.
+    term.default_modes.push(engine.ModeValue { mode: CLUSTERS, value: true })
+    let _ = engine.set_mode(mut term, CLUSTERS, true)
+    Screen.of(move term, size, kept)
 }
 
 /// Around an engine that is there already.

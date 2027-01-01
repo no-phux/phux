@@ -16,6 +16,11 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      # To look for a rare failure: only the WSS journey, with its reopening step this often more.
+      reopens:
+        type: string
+        default: "0"
 
 concurrency:
   # Plan each SHA independently. A docs-only push must never displace a build.
@@ -72,6 +77,7 @@ jobs:
     uses: ./.github/workflows/rune-build.yml
     with:
       hosts: macos
+      reopens: ${{ inputs.reopens || '0' }}
 
   rune-macos:
     name: rune-macos

@@ -12,7 +12,6 @@ mod names;
 mod peek;
 mod ports;
 mod record;
-#[cfg(target_os = "linux")]
 mod there_and_back;
 mod through;
 

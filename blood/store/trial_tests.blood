@@ -91,3 +91,10 @@ test "a store that is written to is copied with every commit, and stays as it is
         assert names_in(copies_dir(path))?.is_empty()
     }
 }
+
+test "who has no room for the copies hears how much it takes" {
+    assert (try has_room("/s/v2.sqlite3", 50_000_000, .Some(200_000_000), 0)) is .Ok(_)
+    assert (try has_room("/s/v2.sqlite3", 50_000_000, .None, 0)) is .Ok(_)
+    let .Err(why) = try has_room("/s/v2.sqlite3", 50_000_000, .Some(60_000_000), 0) else { assert false; return }
+    assert why.text().ends_with("no room for that beside /s/v2.sqlite3: it needs 152 MB, and 60 MB are free")
+}

@@ -6,7 +6,7 @@ namespace place
 pub const LINE_TWO: str = "phux2.sock"
 pub const LINE_ONE: str = "phux.sock"
 
-/// `PHUX_PROFILE`, or `dev` for a program that cargo has just built, so that it never meets the phux in use.
+/// `PHUX_PROFILE`, or `dev` for a program that a developer has just built, so that it never meets the phux in use.
 pub fn profile() -> str needs { std.sys.Env, std.sys.Process } {
     let said = (std.sys.Env.var("PHUX_PROFILE") ?? "").trim().clone()
     if said.is_empty() { return if is_dev() { "dev" } else { "default" } }
@@ -20,7 +20,9 @@ priv fn fits(b: u8) -> bool {
     b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '.' || b == '_' || b == '-'
 }
 
+/// A developer's build says so in itself (`written`), and one of cargo's lies in its target folder.
 pub fn is_dev() -> bool needs { std.sys.Process } {
+    if written() == '2' { return true }
     let own = std.sys.Process.self_path() ?? ""
     own.contains("/target/")
 }
@@ -28,8 +30,13 @@ pub fn is_dev() -> bool needs { std.sys.Process } {
 /// How a development build starts its edge, which lies in a folder from where it would take the files of the phux in use.
 /// What it is started with stays the same process.
 pub fn in_profile(words: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Process } {
-    if !is_dev() || std.sys.Env.var_non_empty("PHUX_PROFILE").is_some() { return words.clone() }
-    let out: Vec<str> = ["/usr/bin/env", "PHUX_PROFILE=${profile()}"]
+    if is_dev() { says(words, std.sys.Env.var("PHUX_PROFILE"), profile()) } else { words.clone() }
+}
+
+/// WORDS, started with the profile NAME. SAID is what they would be told without that.
+priv fn says(words: Vec<str>, said: Option<str>, name: str) -> Vec<str> {
+    if said is .Some(s) && s == name { return words.clone() }
+    let out: Vec<str> = ["/usr/bin/env", "PHUX_PROFILE=${name}"]
     out.append_cloned(words)
     out
 }
@@ -51,9 +58,9 @@ pub fn runtime_dir() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
 }
 
 /// The sockets of the phux that somebody works with.
-priv fn in_use() -> Vec<str> needs { std.sys.Env } {
+priv fn in_use() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let dirs: Vec<str> = ["/tmp/phux-${user()}"]
-    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(dir) && !dir.starts_with("/tmp/") { dirs.push("${dir}/phux") }
+    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(dir) && !place.guard.is_temporary(dir) { dirs.push("${dir}/phux") }
     if std.os.current_euid() is .Some(uid) { dirs.push("/run/user/${uid}/phux") }
     let all: Vec<str> = []
     for d in dirs { all.push("${d}/${LINE_ONE}"); all.push("${d}/${LINE_TWO}") }
@@ -75,7 +82,7 @@ pub fn socket() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
 }
 
 /// Somebody works with it.
-priv fn is_in_use(socket: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+pub fn is_in_use(socket: str) -> bool needs { std.sys.Env, std.sys.Fs } {
     for s in in_use() { if same(socket, s) { return true } }
     false
 }

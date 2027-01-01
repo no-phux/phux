@@ -211,7 +211,7 @@ pub fn Seat.was_clicked(mut s: Seat) { s.finder.may_be_answered() }
 // ---- What is told of it ----
 
 /// Its status without what its terminal knows: the title and the folder.
-pub fn Seat.status(s: Seat) -> wire.Status {
+pub fn Seat.status(s: Seat, book: Book) -> wire.Status {
     let detail = s.d.clone()
     let status = wire.Status { activity: .Known(s.does), note: if s.is_frozen { .Some("frozen") } else { .None } }
     // A session says what goes on in the conversation that a person sees. Of the others only one that waits counts then.
@@ -220,7 +220,11 @@ pub fn Seat.status(s: Seat) -> wire.Status {
         status.activity = .Known(w.does())
         status.progress = if w.percent is .Some(done) { .Some(wire.Progress { done, total: .Some(100) }) } else { .None }
         if status.note is .None { status.note = w.note.clone() }
-        if w.app is .Some(app) { detail.agent = .Some(app.clone()) }
+        if w.app is .Some(app) {
+            detail.agent = .Some(app.clone())
+            // In the word that is used for one that was seen, so that it is one kind whoever tells.
+            detail.agent_kind = if book.at(app) is .Some(_) { .Some(app.clone()) } else { .Some(book.kind_of(app) ?? app) }
+        }
     } }
     if detail != (Detail {}) { status.detail = try wire.Raw.from_json(std.json.encode(detail)) }
     status

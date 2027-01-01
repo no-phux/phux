@@ -19,6 +19,7 @@ use crate::server::{until, until_within};
 
 mod cut_off;
 mod forwarded;
+mod kept_away;
 mod memory;
 mod missions;
 mod pages;
@@ -42,7 +43,11 @@ impl Programs {
 
     /// Somebody who has the released one.
     pub fn computer(&self) -> Tested<Computer> {
-        let mut here = Computer::new()?;
+        self.computer_at(tempfile::tempdir()?)
+    }
+
+    fn computer_at(&self, home: tempfile::TempDir) -> Tested<Computer> {
+        let mut here = Computer::at(home, PathBuf::new())?;
         here.is_released = true;
         here.program = here.home.path().join(".local/bin/phux");
         installs(&here, &self.rust)?;
@@ -384,7 +389,9 @@ fn what_the_released_one_can_not_read_is_refused_and_everything_runs_on() -> Tes
     let at = makes(&here, "runs", &["/bin/cat"])?;
     crosses(&here, server.id(), &programs.blood)?;
     let changes = |from: &str, to: &str| {
-        format!("LC_ALL=C sed -i 's/\"{from}\"/\"{to}\"/' left; \"$real\" --version <left; exit")
+        format!(
+            "LC_ALL=C perl -pi -e 's/\"{from}\"/\"{to}\"/' left; \"$real\" --version <left; exit"
+        )
     };
     let lacks = |word: &str| format!("\"$real\" --version <left | grep -v {word}; exit");
     for (script, why) in [

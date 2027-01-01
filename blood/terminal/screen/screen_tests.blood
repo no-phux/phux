@@ -173,3 +173,18 @@ test "a picture says whether it leaves older lines out" {
     let all = s.picture(0) ?? { fail std.NotFound {} }
     assert !all.leaves_out && std.text.from_utf8_lossy(all.bytes.view_of()).contains("row 0\r\n")
 }
+
+test "a character of several code points has the cells of one, also for who looks" {
+    let size = Size { cols: 20, rows: 3 }
+    for reset in ["", "\x1b[?2027l\x1bc"] {
+        for text in ["\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}", "1\u{fe0f}\u{20e3}", "\u{2764}\u{fe0f}", "\u{1f1f3}\u{1f1f1}"] {
+            let s = Screen.new(size, Kept {})
+            // One of them goes up into the history.
+            s.write(std.bytes.of_str("${reset}${text}|\r\n\r\n\r\n${text}|"))
+            let other = Screen.of(engine.new_term(20, 3), size, Kept {})
+            other.write((s.picture(0) ?? { fail std.NotFound {} }).bytes.view_of())
+            for one in [s.text(9), other.text(9)] { std.test.assert_eq("$text: $one", one.split("$text|").len(), 3) }
+            assert engine.active_screen(s.term.vt).cursor.col == 3 && engine.active_screen(other.term.vt).cursor.col == 3
+        }
+    }
+}

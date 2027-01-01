@@ -1,4 +1,3 @@
-import { check as checkEdge, plan as planEdge, take as takeEdge } from "./edge-build.ts";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
@@ -12,8 +11,9 @@ import { voice } from "./voice.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
-import { isCarried, put, take } from "./carried.ts";
-import { takeCompiler, takeTests } from "./same-rust.ts";
+import { edges } from "./edge-commands.ts";
+import { takeCompiler } from "./same-rust.ts";
+import { ready } from "./ready-commands.ts";
 import { check as checkArchive } from "./test-archive.ts";
 import { CLIENT_CHECKS, LIVE_CHECKS } from "./live-checks.ts";
 import { filesToJudge, hookFile, lint, lintGiven, lintWritten, warmFor } from "./lint.ts";
@@ -131,8 +131,8 @@ export const commands: Record<string, Command> = {
   },
   "blood-lanes": {
     summary: "Choose blood.yml's jobs by what changed since its last green commit (CI).",
-    usage: "BRANCH [--everything] [--x86] [--released] [--only NAMES]",
-    help: "--x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, rune and rest or a part of it, with spaces, and all of them run. With `changed` among them, those that the change needs.",
+    usage: "BRANCH [--everything] [--x86] [--released] [--beside] [--only NAMES]",
+    help: "--beside leaves out what ci.yml tries of the same push. --x86: only phux's tests on x86_64, unless they have passed on these files. --released says that this run builds the release archives, which need the engine. NAMES are of pool, client, judge, desktop, rune and rest or a part of it, with spaces, and all of them run. With `changed` among them, those that the change needs.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
@@ -141,12 +141,13 @@ export const commands: Record<string, Command> = {
           everything: { type: "boolean", default: false },
           x86: { type: "boolean", default: false },
           released: { type: "boolean", default: false },
+          beside: { type: "boolean", default: false },
           only: { type: "string", default: "" },
         },
       });
       const names = values.only.split(/[\s,]+/).filter((name) => name !== "");
-      const { everything, x86, released } = values;
-      const options = { everything, x86, released, names };
+      const { everything, x86, released, beside } = values;
+      const options = { everything, x86, released, beside, names };
       return chooseLanes(required(positionals[0], "BRANCH"), options);
     },
   },
@@ -177,27 +178,6 @@ export const commands: Record<string, Command> = {
       return built(required(sha, "SHA"), required(into, "DIRECTORY"), known);
     },
   },
-  "blood-same-rust": {
-    summary: "Take the tests that an earlier commit compiled from the same Rust (CI).",
-    usage: "tests CPU FILE [TARGETS E2E]",
-    help: "It looks for a green package run whose commit is on origin/main, and takes the archive of all compiled tests to FILE, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it. Output `run` names that run, and is empty when they are to be compiled.",
-    run([action, cpu, file, targets = "", e2e]) {
-      if (action !== "tests") throw new UsageError("tests");
-      return takeTests(required(cpu, "CPU"), required(file, "FILE"), targets, e2e === "true");
-    },
-  },
-  "blood-edge": {
-    summary:
-      "Find the phux-edge that a build of phux carries, or say which are to be compiled (CI).",
-    usage: "plan all|linux|macos | take TARGET FILE | check PROGRAM",
-    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count.",
-    run([action, what, file]) {
-      if (action === "plan") return planEdge(required(what, "HOSTS"));
-      if (action === "take") return takeEdge(required(what, "TARGET"), required(file, "FILE"));
-      if (action === "check") return checkEdge(required(what, "PROGRAM"));
-      throw new UsageError("plan, take or check");
-    },
-  },
   "blood-test-archive": {
     summary: "Fail unless an archive of compiled tests has every program that is to run (CI).",
     usage: "FILE TARGETS E2E",
@@ -211,15 +191,6 @@ export const commands: Record<string, Command> = {
     help: "NAME is the artifact, and FILE gets the tar in it. It comes from this run, from a green package run whose commit is on origin/main or origin/BLOOD, or from a push to one of them in which the jobs that try the compiler were green. With --trial it may be of any run of this repository: never where something is published, or kept for that. Output `run` is empty when there is none.",
     run([name, file, trial]) {
       return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
-    },
-  },
-  "blood-carried": {
-    summary: "Take the edge or the page of phux web out of a built phux, or put one in",
-    usage: "take|put edge|page PHUX FILE",
-    run([verb, what = "", phux, file]) {
-      if (verb !== "take" && verb !== "put") throw new UsageError("take or put");
-      if (!isCarried(what)) throw new UsageError("edge or page");
-      return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },
   "blood-words": {
@@ -365,4 +336,6 @@ export const commands: Record<string, Command> = {
     },
   },
   ...judges,
+  ...ready,
+  ...edges,
 };

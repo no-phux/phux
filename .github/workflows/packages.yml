@@ -1,4 +1,4 @@
-# The signed apt and dnf repositories, and the AUR phux-bin package. Packages
+# The signed apt and dnf repositories, and the AUR phux-bin package once there is a key for it. Packages
 # stay on their vX.Y.Z releases; the metadata, rebuilt from the newest ones,
 # is the `repodata` release (as channels/ holds the manifests). GitHub Pages
 # would serve the same tree, but the org has Pages creation turned off.
@@ -61,10 +61,24 @@ jobs:
             [[ -f $asset ]] || gh release delete-asset repodata "$asset" --yes
           done
 
-  # Skipped cleanly until the maintainer creates the AUR account and adds
-  # its key as AUR_SSH_PRIVATE_KEY.
+  # A job's name cannot read a secret, and nobody should take the next job for a published package.
+  aur-key:
+    name: is there a key for the AUR?
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      there: ${{ steps.key.outputs.there }}
+    steps:
+      - id: key
+        env:
+          THERE: ${{ secrets.AUR_SSH_PRIVATE_KEY != '' }}
+        run: echo "there=$THERE" >>"$GITHUB_OUTPUT"
+
+  # The package does not exist until the maintainer has an AUR account and its key is AUR_SSH_PRIVATE_KEY.
+  # Until then this only writes what it would publish.
   aur:
-    name: AUR phux-bin
+    name: ${{ needs.aur-key.outputs.there == 'true' && 'AUR phux-bin' || 'AUR phux-bin (skipped, no AUR_SSH_PRIVATE_KEY)' }}
+    needs: aur-key
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -87,15 +101,17 @@ jobs:
           path: ${{ runner.temp }}/aur
           include-hidden-files: true
           retention-days: 7
+      - name: Say that nothing was published
+        if: needs.aur-key.outputs.there != 'true'
+        run: |
+          echo "::notice::AUR_SSH_PRIVATE_KEY is not set: phux-bin $TAG was not published to the AUR"
+          echo "**Skipped:** \`AUR_SSH_PRIVATE_KEY\` is not set, so phux-bin $TAG was not published to the AUR." >>"$GITHUB_STEP_SUMMARY"
       - name: Push to aur.archlinux.org
+        if: needs.aur-key.outputs.there == 'true'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [[ -z $AUR_SSH_PRIVATE_KEY ]]; then
-            echo "AUR_SSH_PRIVATE_KEY is not set; not publishing phux-bin to the AUR"
-            exit 0
-          fi
           mkdir -p ~/.ssh && chmod 700 ~/.ssh
           printf '%s\n' "$AUR_SSH_PRIVATE_KEY" > ~/.ssh/aur && chmod 600 ~/.ssh/aur
           # Published at https://aur.archlinux.org (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4).

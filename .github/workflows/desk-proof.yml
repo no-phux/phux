@@ -10,6 +10,10 @@ on:
         description: The commit that the packages were built from.
         required: true
         type: string
+      channel:
+        description: The channel that they are for, next or blood.
+        default: blood
+        type: string
       phux:
         description: This run built phux too, as cli-TARGET. Else the app is tried with the one that is out.
         required: true
@@ -32,6 +36,10 @@ jobs:
       fail-fast: false
       matrix:
         part: [install, scripts]
+    # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && format('desk-proof-{0}-{1}', github.run_id, matrix.part) || (matrix.part == 'install' && 'mac-side-1' || 'mac-side-2') }}
+      queue: max
     runs-on: macos-26
     timeout-minutes: 15
     env:
@@ -53,36 +61,28 @@ jobs:
         name: Make a copy of phux that takes a key of this run
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
           OWN: ${{ inputs.phux }}
           REF: ${{ inputs.ref }}
           UNSIGNED: ${{ inputs.signed && '0' || '1' }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
-          archive="phux-blood.$REF-$TARGET.tar.gz" earlier=""
-          fetched() { # NAME SHA256
-            "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber blood -R "$GITHUB_REPOSITORY" --pattern "$1"
-            echo "$2  $1" | shasum -a 256 --check
-          }
+          archive="phux-$CHANNEL.$REF-$TARGET.tar.gz" earlier=""
           if [ "$OWN" = true ]; then
             "$GITHUB_WORKSPACE/.github/again.sh" gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET"
-            # The newest one that is out and comes before this commit, which may be out itself by now.
-            gh release view blood -R "$GITHUB_REPOSITORY" --json assets >out.json
-            its() { gh api "repos/$GITHUB_REPOSITORY/compare/$1...$2" --jq .status; }
-            while read -r name digest; do
-              sha="${name#phux-blood.}"
-              sha="${sha%%-*}" order="$(its "$sha" "$REF")"
-              # BLOOD was the channel's branch before main, and its builds come before main's.
-              if [ "$order" = diverged ] && [[ "$(its "$sha" BLOOD)" =~ ^(ahead|identical)$ ]]; then order=ahead; fi
-              if [ "$order" = ahead ]; then earlier="$name"; fetched "$name" "$digest"; break; fi
-            done < <(jq -r --arg end "-$TARGET.tar.gz" '.assets | sort_by(.createdAt) | reverse[] |
-              select(.name | startswith("phux-blood.") and endswith($end)) | "\(.name) \(.digest | ltrimstr("sha256:"))"' out.json)
-            if [ -z "$earlier" ]; then echo "::notice::No phux that is out comes before this one: no update from it is shown"; fi
+            earlier="$(bash "$GITHUB_WORKSPACE/packaging/blood-desktop/earlier.sh" phux "$CHANNEL" "$REF" "$TARGET")"
+            # One of 1.x has no server that this one takes over.
+            if [ -n "$earlier" ]; then tar -xzOf "$earlier" "${earlier%.tar.gz}/phux" >out && chmod 755 out; fi
+            if ! ./out preview-upgrade --help >/dev/null 2>&1; then
+              earlier="" && echo "::notice::No phux 2.0 that is out comes before this one: no update from it is shown"
+            fi
           else
-            "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber channels -R "$GITHUB_REPOSITORY" --pattern blood.json
-            named() { jq -er --arg target "$TARGET" ".products.phux.artifacts[\$target].$1" blood.json; }
+            "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber channels -R "$GITHUB_REPOSITORY" --pattern "$CHANNEL.json"
+            named() { jq -er --arg target "$TARGET" ".products.phux.artifacts[\$target].$1" "$CHANNEL.json"; }
             archive="$(named name)"
-            fetched "$archive" "$(named sha256)"
+            "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber "$CHANNEL" -R "$GITHUB_REPOSITORY" --pattern "$archive"
+            echo "$(named sha256)  $archive" | shasum -a 256 --check
           fi
           bash "$GITHUB_WORKSPACE/packaging/blood-desktop/proof-phux.sh" "$archive" "$RUNNER_TEMP/kit" ${earlier:+"$earlier"}
       - name: Unpack the app
@@ -101,22 +101,19 @@ jobs:
           app="$(find "$RUNNER_TEMP/phux" -maxdepth 1 -name '*.app')"
           ditto "$app" /Applications/Phux.app
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f /Applications/Phux.app
-      # One signed build to the next, as a person has it. The first signed run has none before it.
-      - name: Get the signed app of an earlier run
+      # One signed build to the next, as a person has it. A channel's first has none before it.
+      - name: Get the signed app that is out
         if: matrix.part == 'install' && inputs.signed
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+          REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
-          # A later push may have built its own already, and an update never goes back.
-          run=""
-          while read -r id sha branch; do
-            if [ "$branch" = BLOOD ] || [ "$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...$GITHUB_SHA" --jq .status)" = ahead ]; then run="$id"; break; fi
-          done < <(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=desk-aarch64-apple-darwin&per_page=100" --jq \
-            '.artifacts[] | select(.expired | not) | .workflow_run | select(.head_branch == ("main", "BLOOD")) | "\(.id) \(.head_sha) \(.head_branch)"')
-          if [ -z "$run" ]; then echo "::notice::no earlier signed app: this run does not show an update from one"; exit 0; fi
-          gh run download "$run" --repo "$GITHUB_REPOSITORY" --name desk-aarch64-apple-darwin --dir "$RUNNER_TEMP/from"
-          echo "FROM=$RUNNER_TEMP/from" >>"$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/from" && cd "$RUNNER_TEMP/from"
+          from="$(bash "$GITHUB_WORKSPACE/packaging/blood-desktop/earlier.sh" phux-desktop "$CHANNEL" "$REF" "$TARGET")"
+          if [ -z "$from" ]; then echo "::notice::no earlier signed app: this run does not show an update from one"; exit 0; fi
+          echo "FROM=$PWD" >>"$GITHUB_ENV"
       - name: Install, use, update, go back and remove
         if: matrix.part == 'install'
         env:
@@ -232,12 +229,14 @@ jobs:
       # It may be out before the phux of its own commit.
       - name: Use it with the phux that people have
         if: ${{ !cancelled() && runner.arch == 'X64' }}
+        env:
+          CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/people"
-          HOME="$RUNNER_TEMP/people" sh scripts/install.sh --channel blood --no-service --no-repo --no-modify-path --install-dir "$RUNNER_TEMP/people/bin"
+          bash packaging/published-phux.sh "$CHANNEL" "$RUNNER_TEMP/people"
           export PHUX="$RUNNER_TEMP/people/bin/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
           "$PHUX" --version
+          if ! "$PHUX" preview-upgrade --help >/dev/null 2>&1; then echo "::notice::people have phux 1.x on $CHANNEL, which has no app"; exit 0; fi
           bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/people" blood/desktop/scripts/{typing,splits,find,opens}.desk
       - name: Install it as from a numbered release
         if: ${{ !cancelled() }}

@@ -80,11 +80,17 @@ priv fn part(bytes: [u8], mut at: u64, len: u64) -> std.bytes.Bytes fails { Refu
     owned(bytes[at - len..at])
 }
 
+priv fn Carried.head(c: Carried) -> Option<Head> {
+    let bytes = c.bytes.view_of()
+    .Some(std.json.decode_bytes<Head>(bytes[..std.bytes.find_byte(bytes, 0, bytes.len(), '\n')]) ?? { return .None })
+}
+
+/// The program that goes on in it.
+pub fn Carried.child(c: Carried) -> Option<i32> { if c.format == GOES_ON { .Some(c.head()?.child) } else { .None } }
+
 /// Where in the file of its upgrade the server in Rust has the engine of this one, and how long it is.
 pub fn Carried.stored(c: Carried) -> Option<(u64, u64)> {
-    let bytes = c.bytes.view_of()
-    let head: Head = std.json.decode_bytes<Head>(bytes[..std.bytes.find_byte(bytes, 0, bytes.len(), '\n')]) ?? { return .None }
-    let place = head.copy?
+    let place = c.head()?.copy?
     let len: u64 = 0
     for one in place.parts { len = len.saturating_add(one) }
     .Some((place.at, len))

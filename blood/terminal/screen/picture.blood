@@ -81,6 +81,8 @@ priv fn Screen.put_history(mut s: Screen, mut out: std.bytes.Bytes, lines: u64, 
     let past = s.past()
     let count = std.num.min(lines, past)
     if count == 0 { return }
+    // Whoever looks may start with either, and would give an emoji other cells.
+    s.put_mode(mut out, CLUSTERS)
     let end = s.put_rows(mut out, past - count, past, most)?
     out.push_str("\x1b[0m")
     // A glyph past the edge says that the last row goes on. The screen is drawn over it.
@@ -119,6 +121,7 @@ priv fn Screen.put_screen(mut s: Screen, mut out: std.bytes.Bytes, images: bool,
     for on in [false, true] {
         for mode in [47u16, 1047, 1049] { if (engine.get_mode(s.term, mode) ?? false) == on { s.put_mode(mut out, mode) } }
     }
+    s.put_mode(mut out, CLUSTERS)
     let past = s.past()
     let _ = s.put_rows(mut out, past, past + s.size.rows.to_u64(), most)?
     if images { s.put_images(mut out, most)? }

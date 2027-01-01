@@ -196,7 +196,7 @@ pub fn Shells.resize(mut s: Shells, i: u64, size: wire.Size) needs { Shelled } {
     let now = cells(size)
     if s.all[i].size == now { return }
     s.names_readers()
-    s.ts.resize(s.all[i].n, now) ?? { return }
+    s.ts.resize(s.all[i].n, now, s.clock.ns) ?? { return }
     s.all[i].size = now
     s.hear()
 }
@@ -367,6 +367,6 @@ pub fn Shells.status(mut s: Shells, i: u64) {
     // What is a question is told of by itself, and the work keeps its name meanwhile.
     if !about.title.starts_with("phux-ask") { s.all[i].title = if about.title.is_empty() { .None } else { agents.as_line(about.title) } }
     let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
-    let status = wire.Status { title: s.all[i].title.clone(), directory: s.all[i].folder.clone(), ..s.all[i].seat.status() }
+    let status = wire.Status { title: s.all[i].title.clone(), directory: s.all[i].folder.clone(), ..s.all[i].seat.status(s.book) }
     s.says.push(.StatusChanged(creator.StatusChanged { generation, block, run, status }))
 }
