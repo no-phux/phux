@@ -33,6 +33,21 @@ test "what a program wrote last is kept, however much it was" {
     }
 }
 
+test "what a program is told is in its environment, and not among the words that everybody can read" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let poll = std.sys.Poll.open() catch { _ => fail refused("no poller") }
+        let r = Runs.new(move poll)
+        let e = plain_errand("echo \"$$SAID\"; ps -o args= -p $$$$")
+        e.env = e.env.set("SAID", "a secret") ?? { assert false; std.sys.EnvMap.empty() }
+        let begun = try r.start(e, .Heard, true)
+        if begun is .Ok(both) { r.goes(both.0) }
+        let (over, until): (Vec<Over>, u64) = ([], std.sys.Clock.now() + 20_000_000_000)
+        while begun.is_ok() && over.is_empty() && std.sys.Clock.now() < until { r.wait(std.sys.Clock.now() + 20_000_000); over = r.look() }
+        (move r).close()
+        assert over.len() == 1 && over[0].out.starts_with("a secret\n/bin/sh -c") && !over[0].out[9..].contains("secret")
+    }
+}
+
 test "what a program leaves behind ends with it, and holds up nobody" {
     provide { std.sys.Host, std.os.Libc, terminal.Sys } {
         let one = over_with("sleep 100 & echo $!", .None, 0)?

@@ -32,6 +32,8 @@ priv linear struct Run {
     has_ended: bool = false,
     how: Option<Result<terminal.Outcome, terminal.NotStarted>> = .None,
     over_at: u64 = 0,
+    /// Nothing of its group is left either, so its number may be somebody else's.
+    is_gone: bool = false,
     /// It was asked to end, and is not asked any more then.
     kills_at: Option<u64> = .None,
     was_killed: bool = false,
@@ -97,7 +99,7 @@ pub fn Runs.goes(mut r: Runs, n: u64) needs { terminal.Runs } { if r.at(n) is .S
 pub fn Runs.stop(mut r: Runs, n: u64, within_ns: u64, now: u64) needs { terminal.Runs } {
     let i = r.at(n) ?? { return }
     r.all[i].is_whole = true
-    if r.all[i].kills_at is .None && within_ns > 0 { r.all[i].p.signal(std.os.SIGTERM) }
+    if r.all[i].kills_at is .None && within_ns > 0 { r.all[i].signal(std.os.SIGTERM) }
     r.all[i].kills_at = .Some(std.num.min(r.all[i].kills_at ?? NEVER, now + within_ns))
 }
 
@@ -160,8 +162,18 @@ priv fn Pipe.shut(mut p: Pipe, mut poll: std.sys.Poller) needs { std.os.Libc, st
 
 priv fn Pipe.close(move p: Pipe) needs { std.os.Libc } { let Pipe { fd, .. } = move p; terminal.shut(move fd) }
 
+/// To all of its group. Once somebody asked how it ended, only what it left behind keeps its number.
+priv fn Run.signal(mut r: Run, signal: i32) needs { terminal.Runs } { if r.has_rest() { r.p.signal(signal) } }
+
+/// Whether it or something of its group is still there. Once nothing was, nobody looks again.
+priv fn Run.has_rest(mut r: Run) -> bool needs { terminal.Runs } {
+    if r.how is .None { return true }
+    r.is_gone = r.is_gone || !r.p.has_group()
+    !r.is_gone
+}
+
 priv fn Run.look(mut r: Run, now: u64) needs { terminal.Runs } {
-    if r.kills_at is .Some(at) { if now >= at && !r.was_killed { r.p.signal(std.sys.SIGKILL); r.was_killed = true } }
+    if r.kills_at is .Some(at) { if now >= at && !r.was_killed { r.signal(std.sys.SIGKILL); r.was_killed = true } }
     // While nobody asked how it ended, its number can't be given to another group: so nobody asks before it is known
     // that it has ended, and what it left behind is ended first.
     if r.how is .Some(_) || r.p.ends is .Some(_) && !r.has_ended { return }
@@ -171,14 +183,15 @@ priv fn Run.look(mut r: Run, now: u64) needs { terminal.Runs } {
     if r.how is .None { return }
     r.over_at = now
     // The system could not say when it ended.
-    if !r.has_ended && ends_rest && r.p.has_group() { r.p.signal(std.sys.SIGKILL) }
+    if !r.has_ended && ends_rest { r.signal(std.sys.SIGKILL) }
+    let _ = r.has_rest()
 }
 
 /// One that was asked to end is over when all that it started is.
-priv fn Run.is_over(r: Run, now: u64) -> bool needs { terminal.Runs } {
+priv fn Run.is_over(mut r: Run, now: u64) -> bool needs { terminal.Runs } {
     if r.kills_at is .Some(at) { if now > at + GIVES_UP_NS { return true } }
     if r.how is .None { return false }
-    if r.kills_at is .Some(_) && r.p.has_group() { return false }
+    if r.kills_at is .Some(_) && r.has_rest() { return false }
     now >= r.over_at + DRAINS_NS || r.out.fd is .None && r.err.fd is .None
 }
 
