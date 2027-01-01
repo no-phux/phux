@@ -53,6 +53,20 @@ test("the engine, an unknown path and no known base run everything", () => {
   expect(chosen(["crates/phux-vt/src/lib.rs"])).toContain("pool_x86");
 });
 
+test("a push to main leaves to ci.yml what that tries of it", () => {
+  const beside = (paths: string[] | undefined) => lanes(paths, false, true);
+  expect(beside(["clients/rune/src/main.rs", "plugins/nvim/src/main.rs"])).toMatchObject({
+    rune: false,
+    rest: "",
+  });
+  const protocol = ["crates/phux-protocol/src/lib.rs"];
+  expect(beside(protocol)).toEqual({ ...lanes(protocol, false), rune: false });
+  // ci.yml does not try the phone client on a new engine, and no other job starts from blood-rest.yml.
+  expect(beside(["blood/engine/grid/grid.blood"]).rune).toBe(true);
+  expect(beside([".github/workflows/blood-rest.yml"]).rest).toBe("integrations");
+  expect(beside(undefined)).toMatchObject({ rune: true, rest: "integrations", counts: false });
+});
+
 test("a change of one test runs that test", () => {
   const one = lanes(["crates/phux/tests/far_links.rs"], false);
   expect(one).toMatchObject({ pool: true, pool_x86: false, client: false, unit_mode: "narrow" });
