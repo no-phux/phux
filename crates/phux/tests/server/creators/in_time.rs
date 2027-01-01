@@ -7,8 +7,8 @@ use phux_protocol::v2::{self as wire, Open, Private, Reply, Verdict};
 use serde_json::{Value, json};
 
 use super::{announce, block_id, list_done, named, register};
-use crate::cli::phux;
 use crate::asks::now_ms;
+use crate::cli::phux;
 use crate::client::{Client, same};
 use crate::door::Door;
 use crate::life::session;

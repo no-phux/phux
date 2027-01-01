@@ -59,8 +59,7 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - What the installer says when the server that runs is newer, the way back in `stable-update.sh`, and the comparison of typing
   with the build that is out.
 - Before the tests of Rust go: the real program stopped at any write, and nothing lost.
-- No test needs a server in Rust that is compiled for it, and main's own jobs that try `target/debug/phux` take the phux that
-  people get. So does the rig of the phone app.
+- Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
 - The last release in Rust has the words of `phux update` for who installed with `cargo install`: they run that phux, and hear of it
   only there. The docs say it too.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
