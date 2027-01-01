@@ -64,6 +64,7 @@ judges = [
   "server::copies::a_server_without_time_is_asked_again",
   "server::cut::a_computer_with_another_key_is_not_shown",
   "server::damage::a_backup_takes_the_place_of_a_damaged_store",
+  "server::damage::a_server_begins_anew_beside_a_damaged_store",
   "server::damage::a_server_starts_after_one_that_hangs_up",
   "server::damage::a_server_starts_beside_the_lock_of_one_that_is_dying",
   "server::damage::ensure_does_not_count_one_that_hangs_up",
