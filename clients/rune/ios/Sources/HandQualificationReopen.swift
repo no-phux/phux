@@ -97,9 +97,12 @@ extension HandSurface {
     /// That step again and again, with the app left and entered in between. Only a run that looks for a rare failure asks
     /// for it. After a failure it also tries whether leaving and entering the app helps.
     func reopens(_ probe: QualificationProbe) async throws {
+        defer { QualificationRelay.dials = 0 }
         for round in 0..<probe.reopens {
+            // The one that failed was dialled for 3 seconds.
+            QualificationRelay.dials = Double(round % 4) + 0.5
             do { try await reopenKeepsTyping(probe) } catch {
-                probe.note("reopen \(round + 1) of \(probe.reopens) failed: \(standing)")
+                probe.note("reopen \(round + 1) of \(probe.reopens) dialled for \(QualificationRelay.dials) s failed: \(standing)")
                 try? await leaveAndEnter()
                 try? await Task.sleep(for: .seconds(5))
                 let read = (try? await wordAboveCaret()) ?? "nothing"

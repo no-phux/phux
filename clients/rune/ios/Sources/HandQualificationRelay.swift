@@ -24,6 +24,10 @@ enum QualificationRelay {
         let ends = Ends(mine, network)
         if isFast { ends.speedUp() }
         latest = ends
+        if dials > 0 {
+            ends.setSilent(true)
+            DispatchQueue.global().asyncAfter(deadline: .now() + dials) { ends.setSilent(false) }
+        }
         Thread { pump(from: mine, to: network, ends: ends, shaped: false) }.start()
         Thread { pump(from: network, to: mine, ends: ends, shaped: true) }.start()
         return blood
@@ -31,6 +35,9 @@ enum QualificationRelay {
 
     /// How much the latest connection has passed on, to the app and from it.
     static var passed: String { latest?.passed() ?? "none" }
+
+    /// How long the next connections pass nothing at first, in seconds, as if each were dialled for that long.
+    static var dials = 0.0
 
     /// Connections from now on are slow until `speedUp()`.
     static func slowDown() { isFast = false }
