@@ -2,11 +2,18 @@
 namespace phuxd
 
 /// A picture of it: for one view that asked, or for all.
-pub fn Shells.cut(mut s: Shells, i: u64, asked: Option<u32>, why: Option<wire.CutWhy>) {
+/// How many lines a viewer of a terminal wants above the screen, 0 for all, if that is what it sent up: 1, then the number.
+priv fn older(up: Option<Vec<u8>>) -> Option<u64> {
+    let all = up?
+    if all.len() != 5 || all[0] != 1 { return .None }
+    .Some(all[1].to_u64() << 24 | all[2].to_u64() << 16 | all[3].to_u64() << 8 | all[4].to_u64())
+}
+
+pub fn Shells.cut(mut s: Shells, i: u64, asked: Option<u32>, why: Option<wire.CutWhy>, lines: u64 = terminal.USUAL_HISTORY) {
     if asked is .None && !s.all[i].is_watched { return }
     let one = s.all[i].clone()
     let size = wire.Size { width: one.size.cols.to_u32(), height: one.size.rows.to_u32(), unit: .Known(.Cells) }
-    let bytes = s.ts.picture(one.n, terminal.USUAL_HISTORY) ?? { return s.failed(asked, one.generation, .Failed, "nothing of it is there to show") }
+    let bytes = s.ts.picture(one.n, lines) ?? { return s.failed(asked, one.generation, .Failed, "nothing of it is there to show") }
     s.says.push(.Cut(creator.Cut {
         request_id: asked, generation: one.generation, block: one.block, run: one.run, output: SCREEN, format: terminal.OUTPUT,
         after: one.seq, size: .Some(size), why, bytes: bytes.view_of().to_vec(),
@@ -17,11 +24,11 @@ pub fn Shells.failed(mut s: Shells, request: Option<u32>, generation: wire.Creat
     if request is .Some(request_id) { s.says.push(.RequestFailed(creator.RequestFailed { request_id, generation, failure, why: why.clone() })) }
 }
 
-pub fn Shells.view(mut s: Shells, m: creator.View) needs { Shelled } {
+pub fn Shells.view(mut s: Shells, m: creator.View, up: Option<Vec<u8>>) needs { Shelled } {
     // All output that the picture will have in it goes before it.
     s.hear()
     match s.at(m.block, m.run) {
-        .Some(i) => s.cut(i, .Some(m.request_id), .None),
+        .Some(i) => s.cut(i, .Some(m.request_id), .None, older(up) ?? terminal.USUAL_HISTORY),
         .None => s.failed(.Some(m.request_id), m.generation, .Failed, "its terminal is gone"),
     }
 }

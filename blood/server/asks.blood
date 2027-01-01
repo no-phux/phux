@@ -93,8 +93,7 @@ pub fn Host.carry_out_ask(mut h: Host, i: u64, ask: wire.FromClient) fails { edg
         })?,
         .DataRead(m) => h.data_read(i, m)?,
         .DataWrite(m) => h.data_write(i, m)?,
-        // Nothing that is drawn here asks for what a client says of itself.
-        .ViewUp(_) => {},
+        .ViewUp(m) => h.view_up(At { client, stream: m.stream }, m.bytes),
         _ => fail not_yet(ask.name()),
     }
 }
@@ -247,9 +246,10 @@ pub fn Host.view_open(mut h: Host, i: u64, ask: client.ViewOpen) fails { edge.No
     let only_looks = ask.only_looks == Option.Some(true) || h.lacks(i, flavor.input_need, key) is .Some(_)
     let ending: Option<wire.EndWhy> = if state.may_run(run.state) { .None } else { .Some(.RunEnded) }
     let pace: Option<Pace> = if delivery == .Snapshot && ask.answers == Option.Some(true) { .Some(Pace {}) } else { .None }
+    let up: Option<Vec<u8>> = if ask.up is .Some(up) { if up.len() <= UP_BYTES { .Some(up.clone()) } else { .None } } else { .None }
     let v = View {
         block: key, run: run.id, output: output.name.clone(), format: format.clone(), input: if only_looks { [] } else { flavor.input.clone() },
-        only_looks, gives_way: ask.gives_way == Option.Some(true), goes, ending, pace,
+        only_looks, gives_way: ask.gives_way == Option.Some(true), goes, ending, pace, up,
     }
     let size: Option<wire.Size> = .None
     if ask.size is .Some(s) { if !only_looks && h.lacks(i, needs(.Bind), key) is .None && s.unit == flavor.size {
