@@ -218,7 +218,11 @@ pub fn Host.is_done(h: Host) -> bool { !h.has_work() && !h.asks_who() }
 /// Whether what this client asks may depend on who is paired.
 pub fn Host.depends_on_who(h: Host, i: u64, ask: wire.FromClient) -> bool {
     match ask {
-        .Apply(m) => !h.clients[i].viewer.rights.is_owners || (m.op is .RunAgain(_) && !(m.options.clone() ?? []).is_empty() && !h.clients[i].is_the_owner()),
+        .Apply(m) => {
+            let .RunAgain(op) = m.op else { return !h.clients[i].viewer.rights.is_owners }
+            // What somebody read counts only while no key starts it.
+            if (m.options.clone() ?? []).is_empty() { op.options_digest is .Some(_) || !h.clients[i].viewer.rights.is_owners } else { !h.clients[i].is_the_owner() }
+        },
         // It does what somebody else asked, or says what a run would begin with.
         .BlockCall(m) => m.to is .Host && m.method == "host.approve",
         .BlockRead(m) => m.to is .Host && m.method == "host.review",
