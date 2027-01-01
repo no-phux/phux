@@ -107,7 +107,7 @@ priv fn Files.does(f: Files, from: std.sync.Channel<Chore>) needs { Chores } {
         let rests = f.rests.load(.Acquire)
         match chore {
             .Read(number, piece) => { let _ = f.read.send(.Piece(number, if rests { .Err(failed_as(.Failed, NOT_NOW)) } else { f.at(piece.path, READ_NS, { => try piece_of(piece) }) })) },
-            .Try { program, left } => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { tried(program, left) })) },
+            .Try { program, left } => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { match try tried(program, left) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) } })) },
             .Reread(path) => { let _ = f.read.send(.Settings(f.at(path, READ_NS, { => try read_rules(path) }))) },
         }
         f.did(f.busy)
@@ -336,14 +336,28 @@ pub const CAN_GO_ON: str = "upgrade-blob-readable"
 pub const TRIES_NS: u64 = 30_000_000_000
 priv const MOST_TRIED: u64 = 64 * 1024
 
-priv fn tried(program: str, left: str) -> Result<(), str> needs { std.sys.Process, machine.Helpers } {
+/// What only looks like a no: the file is still being written, or it is new at its place and a Mac ended it at its first
+/// start, before it said anything.
+priv fn is_too_early(out: machine.Ran) -> bool {
+    std.text.ascii_lower_str(out.err).contains("text file busy") || std.os.target() is .MacOs && out.code is .None && !out.is_cut && out.out.is_empty() && out.err.is_empty()
+}
+
+/// It is asked again for so long at most, if it was too early.
+priv const EARLY_NS: u64 = 1_000_000_000
+
+pub fn tried(program: str, left: str) needs { std.sys.Process, std.sys.Clock, machine.Helpers } fails { Refused } {
     let c = std.sys.command("/bin/sh")
     c.args = ["-c", if left.is_empty() { TRY.clone() } else { TRY_WITH.clone() }, "sh", program.clone(), left.clone()]
     c.timeout_ns = TRIES_NS
-    let out = machine.run_helper(c, MOST_TRIED) catch { why => return .Err("$program can't be run: ${why}") }
-    if !out.ok { return .Err("$program can't take over: ${std.text.trim(out.err)}") }
-    if !left.is_empty() && !std.text.from_utf8_lossy(out.out).contains(CAN_GO_ON) { return .Err("$program does not say that it can take over") }
-    .Ok(())
+    let (since, rest) = (std.sys.Clock.now(), 1_000_000u64)
+    let out = machine.run_helper(c, MOST_TRIED) catch { why => fail Refused { why: "$program can't be run: ${why}" } }
+    while is_too_early(out) && std.sys.Clock.now() - since < EARLY_NS {
+        std.sys.Clock.sleep(std.time.nanos(rest))
+        rest *= 2
+        out = machine.run_helper(c, MOST_TRIED) catch { why => fail Refused { why: "$program can't be run: ${why}" } }
+    }
+    if !out.ok { fail Refused { why: "$program can't take over: ${std.text.trim(out.err)}" } }
+    if !left.is_empty() && !std.text.from_utf8_lossy(out.out).contains(CAN_GO_ON) { fail Refused { why: "$program does not say that it can take over" } }
 }
 
 /// The `phux` in the folder of this program.
