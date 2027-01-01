@@ -1,0 +1,104 @@
+/// An upgrade while the store could not take something that happened here.
+namespace phuxd
+
+/// A server on its way to an upgrade, and a terminal in it whose end the store could not take.
+priv linear struct Going { b: Bench, l: Loop, files: Files, words: std.os.Fd, hands: std.os.Fd, block: wire.BlockKey, owner: u32 }
+
+priv fn going(dir: str) -> Going needs { Io } fails { std.sys.IoError, std.os.Errno, wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    let (block, owner) = (b.block(b.ours)?, b.owner())
+    let Pairs { o, words, hands } = pairs(mut b.h)?
+    let l = starting(move o, dir) catch { why => { std.os.close_quiet(move words); std.os.close_quiet(move hands); fail why } }
+    l.socket = "$dir/s"
+    b.ends_with(block, 3)
+    b.store_says(false)
+    Going { b, l, files: Files.new(), words, hands, block, owner }
+}
+
+priv fn Going.close(move g: Going) needs { Io } {
+    let Going { l, files, words, hands, .. } = move g
+    l.close()
+    files.release()
+    std.os.close_quiet(move words)
+    std.os.close_quiet(move hands)
+}
+
+/// Somebody asks for it, and the program that is installed was looked at.
+priv fn Going.is_asked(mut g: Going) needs { Io } {
+    g.b.calls(g.owner, .Host, "host.upgrade", json_of("{}"))
+    let call = if std.mem.take(mut g.b.h.upgrading.asked) is .Some(asked) { asked.call } else { 0 }
+    g.l.holds(Upgrade { call, may_end: [], program: "/phux" })
+    g.l.was_tried(mut g.b.h, .Ok(()), g.b.h.now)
+}
+
+priv fn Going.does(mut g: Going, after_ns: u64 = 0) needs { Io, machine.Helpers } { g.l.upgrades(mut g.b.h, g.files, g.b.h.now + after_ns) }
+
+priv fn Going.is_kept(g: Going, block: wire.BlockKey) -> bool { g.b.state(block) == Option.Some(wire.RunState.Ended) }
+
+priv fn Going.tries_first(g: Going) -> bool { if g.l.upgrade is .Some(up) { up.step is .Keeps { .. } } else { false } }
+
+test "an upgrade goes on once the store has what waited for it" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd, inside.Place, inside.Own } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let g = going(dir.path())?
+        defer { g.close() }
+        g.is_asked()
+        // That is tried at once, and everybody is heard meanwhile.
+        assert g.b.h.is_busy()
+        g.does()
+        assert g.tries_first() && !g.b.h.upgrading.withholds && g.l.upgrades_at(g.b.h.now) == Option.Some(g.b.h.now + KEEPS_NS)
+        g.b.settle()
+        g.does()
+        assert g.is_kept(g.block) && g.b.h.upgrading.withholds
+        assert !g.tries_first() && g.l.upgrade is .Some(_)
+    }
+}
+
+test "an upgrade is refused while the store fails, and what waits is kept later" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd, inside.Place, inside.Own } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let g = going(dir.path())?
+        defer { g.close() }
+        for (after_ns, why) in [(0u64, "is full"), (KEEPS_NS, "does not answer")] {
+            g.is_asked()
+            if after_ns == 0 { g.b.store_says(false) }
+            g.does(after_ns)
+            let said = g.b.heard(g.owner)?.fails
+            assert said.len() == 1 && said[0].message.contains(why) && said[0].message.contains("Nothing has ended")
+            assert g.l.upgrade is .None && !g.b.h.upgrading.withholds && !g.is_kept(g.block)
+        }
+        g.b.settle()
+        assert g.is_kept(g.block)
+    }
+}
+
+test "what ends while an upgrade is on its way, and can't be kept, stops that at any step" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd, inside.Place, inside.Own } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let g = going(dir.path())?
+        defer { g.close() }
+        g.b.later_by(1000)
+        g.b.settle()
+        for (step, is_answered) in [(UpgradeStep.Calms, false), (UpgradeStep.Leaves { until: NEVER }, false), (UpgradeStep.Answers { until: NEVER }, true), (UpgradeStep.Edge, true), (UpgradeStep.Helpers { until: NEVER }, true)] {
+            let other = g.b.block(g.b.ours)?
+            g.is_asked()
+            g.does()
+            assert g.b.h.upgrading.withholds
+            let call = if g.l.upgrade is .Some(up) { up.call } else { 0 }
+            g.l.holds(Upgrade { call, may_end: [], program: "/phux", step })
+            g.b.ends_with(other, 3)
+            g.b.store_says(false)
+            g.does()
+            assert g.l.upgrade is .None && !g.b.h.upgrading.withholds
+            assert g.b.heard(g.owner)?.fails.len() == (if is_answered { 0 } else { 1 })
+            assert g.b.h.upgrading.failed.is_some() == is_answered
+            // It is tried again, and is not lost.
+            g.b.later_by(1000)
+            g.b.settle()
+            assert g.is_kept(other)
+        }
+    }
+}
