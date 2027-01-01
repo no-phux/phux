@@ -1,0 +1,72 @@
+namespace phux.stats.host
+
+test "sysctl of a Mac is read, and a key that is missing leaves only its own out" {
+    let s = Sample {}
+    s.read_sysctl("vm.loadavg: { 1.04 1.51 1.68 }\nhw.ncpu: 18\nvm.swapusage: total = 6144.00M  used = 5015.94M  free = 1128.06M  (encrypted)\nkern.memorystatus_level: 87\n")
+    assert s.load == .Some([1.04, 1.51, 1.68])
+    assert s.cores == .Some(18)
+    assert s.swap_used_mb == .Some(5016)
+    assert s.mem_free_pct == .Some(87.0)
+    let less = Sample {}
+    less.read_sysctl("hw.ncpu: 8\nvm.swapusage: total = 0.00M  used = 0.00M  free = 0.00M\n")
+    assert less.load is .None
+    assert less.mem_free_pct is .None
+    assert less.swap_used_mb == .Some(0)
+    assert swap_used("total = 2.00G  used = 1.50G  free = 0.50G") == .Some(1536)
+    assert swap_used("used =") is .None
+}
+
+test "the files of Linux are read" {
+    assert loads("0.52 0.58 0.59 1/389 12345\n") == .Some([0.52, 0.58, 0.59])
+    assert loads("") is .None
+    let s = Sample {}
+    s.read_meminfo("MemTotal:       16000000 kB\nMemFree:         1000000 kB\nMemAvailable:    4000000 kB\nSwapCached:            0 kB\nSwapTotal:       2097148 kB\nSwapFree:        1048572 kB\n")
+    assert s.mem_free_pct == .Some(25.0)
+    assert s.swap_used_mb == .Some(1024)
+}
+
+test "free space stands before the part in use, also where a name has spaces" {
+    assert free_in("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/disk3s5 100 1 81835938 23% /System/Volumes/My Data\n") == .Some(83.8)
+    assert free_in("") is .None
+}
+
+test "the three largest programs, by their names" {
+    let top = largest("  4096 /usr/sbin/small\n4641568 /Applications/OrbStack.app/Contents/MacOS/OrbStack Helper\n838176 /opt/homebrew/bin/claude\n828208 phux\nbogus line\n")
+    assert [p.name.clone() for p in top] == ["OrbStack Helper", "claude", "phux"]
+    assert [p.mb for p in top] == [4532, 818, 808]
+}
+
+test "a week stays, without its programs" {
+    let h = History {}
+    for i in 0..MOST + 6 { h.takes(Sample { t: i.to_i64(), top: [Process { name: "x", mb: 1 }] }) }
+    assert h.samples.len() == MOST
+    assert h.samples[0].t == 6
+    assert h.samples.all({ s => s.top.is_empty() })
+}
+
+test "a short peak is still there in a day of few points" {
+    let now = 2 * DAY
+    let h = History {}
+    h.takes(Sample { t: now - DAY - 60000, load: .Some([99.0, 0.0, 0.0]) })
+    for i in 0..1440i64 {
+        h.takes(Sample { t: now - DAY + (i + 1) * 60000, load: .Some([if i == 100 { 9.5 } else { 1.0 }, 0.0, 0.0]), mem_free_pct: .Some(if i == 100 { 3.0 } else { 50.0 }) })
+    }
+    let load = h.points(now, { s => if s.load is .Some(l) { .Some(l[0]) } else { .None } }, true)
+    assert load.len() == POINTS
+    assert load[8] == .Some(9.5)
+    assert [1u32 for v in load if v == .Some(1.0)].len() == 119
+    assert h.points(now, { s => s.mem_free_pct }, false)[8] == .Some(3.0)
+}
+
+test "what everybody gets is small, also after a week" {
+    let now = 8 * DAY
+    let widest = Sample { load: .Some([1234.56, 1234.56, 1234.56]), cores: .Some(4294967295), mem_free_pct: .Some(33.3), swap_used_mb: .Some(18446744073709551615), disk_free_gb: .Some(123456.7), agents: .Some(4294967295) }
+    let h = History {}
+    for i in 0..1440i64 { let s = widest.clone(); s.t = now - (1439 - i) * 60000; h.takes(s) }
+    let last = widest.clone()
+    last.t = now
+    last.top = [Process { name: "x".repeat(48), mb: 18446744073709551615 }, Process { name: "x".repeat(48), mb: 1 }, Process { name: "x".repeat(48), mb: 1 }]
+    let text = document("h".repeat(255), last, h)
+    assert text.len() <= 16384
+    assert phux.values.items_of(phux.values.at(phux.values.at(phux.values.of(text), "series"), "load1")).len() == POINTS
+}
