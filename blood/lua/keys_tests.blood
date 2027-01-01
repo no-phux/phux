@@ -1,0 +1,52 @@
+namespace lua
+
+priv fn canonical(said: str) -> Option<str> { .Some(Key.read(said)?.text()) }
+priv fn phux_key(said: str) -> Option<str> { .Some(Key.read(said)?.in_phux()) }
+priv fn typed(said: str) -> Option<str> { Key.read(said)?.chords[0].typed() }
+
+test "a key has one form" {
+    assert Key.read("Cmd+Shift+D") == Key.read("shift+cmd+d") && canonical("Cmd+Shift+D") == Option.Some("shift+cmd+d")
+    let k = Key.read("resize/ctrl+b>c") ?? { assert false; return }
+    assert k.mode == Option.Some("resize") && k.chord_text() == "ctrl+b>c" && k.in_phux() == "C-b c"
+    assert canonical("ctrl+/") == Option.Some("ctrl+/") && canonical("shift+>") == Option.Some("shift+>") && canonical("ctrl++") == Option.Some("ctrl++")
+}
+
+test "keys as phux writes them" {
+    for (said, want) in [("ctrl+alt+left", "C-M-Left"), ("alt+[KeyH]", "M-h"), ("f5", "F5"), ("cmd+d", "D-d"), ("ctrl+alt+cmd+l", "C-M-D-l"), ("ctrl+[BracketLeft]", "C-[")] {
+        assert phux_key(said) == Option.Some(want.clone())
+    }
+}
+
+test "keys as a terminal sends them" {
+    for (said, want) in [("ctrl+h", "\u{8}"), ("ctrl+l", "\u{c}"), ("alt+l", "\u{1b}l"), ("up", "\u{1b}[A"), ("shift+a", "A"), ("shift+tab", "\u{1b}[Z")] {
+        assert typed(said) == Option.Some(want.clone())
+    }
+    assert typed("cmd+a") is .None && typed("ctrl+f5") is .None
+}
+
+test "what is no key" {
+    for said in ["hyper+d", "ctrl+foo", "", "ctrl+", "f25", "f05", "a>", "my mode/a", "[Nothing]"] { assert Key.read(said) is .None }
+}
+
+test "names of types are a closed schema" {
+    let s = schema_of(json(r#"{"file":"string","ratio":"number?"}"#))?
+    assert describe(s) == "file, ratio?"
+    check_args(s, json(r#"{"file":"a.log"}"#))?
+    assert (try check_args(s, json(r#"{"file":"a","bogus":1}"#))) == Result.Err(Trouble { why: "no argument named \"bogus\"; the action takes file, ratio?" })
+    assert (try check_args(s, object([]))) == Result.Err(Trouble { why: "missing argument \"file\"; the action takes file, ratio?" })
+    assert (try schema_of(json(r#"{"n":"int"}"#))).is_err() && (try schema_of(json("3"))).is_err()
+}
+
+test "what a schema says of one argument" {
+    let s = json(r#"{"type":"object","properties":{"n":{"type":"integer","minimum":2},"d":{"enum":["up","down"]},"o":{"type":"object"},"l":{"type":"array"}}}"#)
+    check_args(s, json(r#"{"n":4,"d":"up","o":{},"l":{},"other":true}"#))?
+    assert (try check_args(s, json(r#"{"n":4.5}"#))) == Result.Err(Trouble { why: "argument \"n\" must have type integer" })
+    assert (try check_args(s, json(r#"{"n":1}"#))) == Result.Err(Trouble { why: "argument \"n\" must be at least 2" })
+    assert (try check_args(s, json(r#"{"d":"left"}"#))) == Result.Err(Trouble { why: "argument \"d\" must be one of \"up\", \"down\"" })
+}
+
+test "KEY=VALUE has the type that the schema wants" {
+    let s: Option<std.json.Value> = .Some(schema_of(json(r#"{"name":"string","n":"number","o":"object"}"#))?)
+    assert typed_value(s, "name", "12") == text("12") && typed_value(s, "n", "12") == json("12") && typed_value(s, "o", "{\"a\":1}") == json(r#"{"a":1}"#)
+    assert typed_value(s, "x", "12") == json("12") && typed_value(s, "x", "true") == json("true") && typed_value(s, "x", "null") == text("null") && typed_value(.None, "x", "hi") == text("hi")
+}

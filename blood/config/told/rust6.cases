@@ -1,0 +1,116 @@
+### phux-config/it/parse 1
+## config.toml
+[defaults]
+shell          = "/bin/zsh"
+history-limit  = 50000
+
+[keybindings]
+prefix = "ctrl+space"
+
+# Bindings under the prefix.
+[keybindings.prefix-table]
+"c"        = { action = "new-pane", direction = "horizontal" }
+"v"        = { action = "new-pane", direction = "vertical" }
+"x"        = "kill-pane"
+"n"        = "new-tab"
+"tab"      = "next-tab"
+"h"        = { action = "focus-pane", direction = "left" }
+"j"        = { action = "focus-pane", direction = "down" }
+"k"        = { action = "focus-pane", direction = "up" }
+"l"        = { action = "focus-pane", direction = "right" }
+"d"        = "detach"
+"shift+r"  = "rename-tab"
+
+# Global table: bindings that fire without a prefix.
+[keybindings.global]
+
+[status]
+left   = ["session"]
+center = ["windows"]
+right  = [{ kind = "clock", format = "%H:%M" }]
+
+[[hooks.pane-exit]]
+when   = { exit-code = 0 }
+action = "noop"
+
+[[hooks.pane-exit]]
+when   = { exit-code = "*" }
+action = { kind = "notify", text = "pane {pane} exited with {exit-code}" }
+
+[theme]
+fg = "#cdd6f4"
+bg = "#1e1e2e"
+### phux-config/it/parse 2
+## config.toml
+[defaults]
+shell = "/bin/zsh"
+histroy-limit = 50000  # typo: histroy
+### phux-config/it/parse 3
+## config.toml
+[sidebar]
+position = "floating"
+### phux-config/it/parse 4
+## config.toml
+[sidebar]
+wdith = 20
+### phux-config/it/parse 5
+## config.toml
+[status]
+position = "floating"
+### phux-config/it/parse 8
+## config.toml
+[defaults]
+history-limit = "not a number"
+### phux-config/it/parse 9
+## config.toml
+[labs]
+predictive-echo = true
+### phux-config/it/parse 10
+## config.toml
+[labs]
+predictive-echo = false
+### phux-config/it/parse 11
+## config.toml
+[experimental]
+predictive-echo = true
+### phux-config/it/parse 12
+## config.toml
+[experimental]
+predictive-echo = true
+[labs]
+predictive-echo = false
+### phux-config/it/parse 13
+## config.toml
+[labs]
+retired-lab = true
+### phux-config/it/parse 14
+## config.toml
+[audit]
+reads = "full"
+### phux-config/it/parse 15
+## config.toml
+[audit]
+reads = "summary"
+### phux-config/it/parse 16
+## config.toml
+[audit]
+reads = "off"
+### phux-config/loader 1
+## config.toml
+[host]
+color = "violet"
+
+[[remote]]
+name = "mini"
+endpoint = "quic://mini:8788"
+color = "teal"
+
+[[satellites]]
+name = "box"
+endpoint = "quic://box:8788"
+color = "navy"
+### phux-config/loader 2
+## config.toml
+[defaults]
+shell = "/bin/zsh"
+history-limit = 1234
