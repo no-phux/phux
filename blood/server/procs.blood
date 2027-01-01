@@ -201,20 +201,22 @@ pub fn peer_of(pid: Option<i32>, socket: str, server: i32) -> Peer needs { std.s
         let .Some(one) = proc_of(at) else { break }
         all.push(at)
         if identity_of(at) is .Some(it) { p.above.push(it) }
+        // The system did not say which session it is in.
+        if one.session < 0 { break }
         if !sessions.contains(one.session) {
             sessions.push(one.session)
-            // One that is there and can not be told from a later process with its number leaves it open who this is.
-            if identity_of(one.session) is .Some(leader) { p.leaders.push(leader) } else if proc_of(one.session) is .Some(_) { break }
+            // A Mac does not say when the program of another user began, such as `login` above every shell of its Terminal.
+            if identity_of(one.session) is .Some(leader) { p.leaders.push(leader) } else if one.session != 1 && proc_of(one.session) is .Some(_) { p.unread.push(one.session) }
         }
         // What the server runs itself, such as a hook, stays in its session. The program of a block leads one of its own.
         // What a creator starts is told by its variables.
         if one.up == server { p.is_of_a_run = !is_of_a_maker(at, socket) && if proc_of(server) is .Some(own) { own.session != one.session } else { true } }
         at = one.up
     }
-    // What the system itself started for a block, such as an app, never was in one.
-    if !sessions.contains(1) {
-        // What the server runs itself, such as a hook, has the variables of a block and never was in one.
-        let is_ours = all.contains(server)
+    // What the server runs itself, such as a hook, has the variables of a block and never was in one.
+    let is_ours = all.contains(server)
+    // Nor was what the system itself started for a block, such as an app. The server can be in that session too.
+    if is_ours || !sessions.contains(1) {
         p.has_left = all.any({ one => is_of_a_maker(one, socket) || !is_ours && is_marked(one, socket) })
     }
     p

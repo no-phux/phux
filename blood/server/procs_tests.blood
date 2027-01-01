@@ -9,9 +9,8 @@ test "the system says who a process is, and where it came from" {
         assert is.pid == me && is.boot_id != [0; 16] && Option.Some(is) == identity_of(me)
         // All the way up to the first one.
         let peer = peer_of(.Some(me), "/no/socket", 0)
-        // A Mac says nothing of when the program of another user began.
-        let leader = identity_of(p.session)
-        assert peer.leaders.any({ one => Option.Some(one.clone()) == leader }) || std.os.target() is .MacOs && leader is .None
+        // A Mac does not say when the program of another user began, and nobody is taken for a stranger for that.
+        if std.os.target() is .MacOs { assert peer.is_certain } else { assert peer.leaders.any({ one => Option.Some(one.clone()) == identity_of(p.session) }) }
         assert identity_of(2147483646) is .None
     }
 }
@@ -89,6 +88,22 @@ test "who comes before the records say that its block runs is known to come" {
         b.store_says(true)
     }
     assert b.h.led_by([one.clone()]) == Option.Some(b.here(block)) && !b.h.is_about_to_know([one])
+}
+
+test "a program below one of another user is the owner's, unless that may be the program of a block" {
+    let b = new_bench()?
+    let block = b.opens(b.session("work")?)?
+    let one = wire.ProcIdentity { pid: 70, pgid: 70, start_raw: 5, boot_id: [9; 16] }
+    b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), proc: .Some(one.clone()) }))
+    b.settle()
+    for (other, is_owner) in [(71i32, true), (70i32, false)] {
+        let it = b.joins("it", Peer { unread: [72, other] })
+        let .Some(i) = b.h.at(it) else { assert false; return }
+        assert b.h.clients[i].caller.block is .None && b.h.clients[i].is_the_owner() == is_owner
+    }
+    let inside = b.joins("inside", Peer { leaders: [one], unread: [71] })
+    let .Some(i) = b.h.at(inside) else { assert false; return }
+    assert b.h.clients[i].caller.evidence == .SameSession
 }
 
 test "a program that outlives its block is not the owner, and what the server runs itself is not taken for one" {
