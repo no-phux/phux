@@ -355,6 +355,10 @@ fn taken(fd: impl AsFd) -> io::Result<OwnedFd> {
 
 /// Other programs of this user can't look into this one from now on, and it
 /// leaves no memory behind when it falls.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(clippy::missing_const_for_fn, reason = "only Linux has it")
+)]
 pub fn hide() {
     #[cfg(target_os = "linux")]
     {
