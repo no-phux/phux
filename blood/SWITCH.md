@@ -58,8 +58,7 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - `.config/released-phux.json` and `LAST_IN_RUST` name the last release in Rust, both at once, and that is 2.0.5 or later. Only
   from then on do `phux update` and the installer keep a group out of the releases on a Mac, and who has umask 002 has no way
   back without that.
-- What the installer says when the server that runs is newer, the way back in `stable-update.sh`, and the comparison of typing
-  with the build that is out.
+- The way back in `stable-update.sh`, and the comparison of typing with the build that is out.
 - Before the tests of Rust go: the real program stopped at any write, and nothing lost.
 - No test needs a server in Rust that is compiled for it, and main's own jobs that try `target/debug/phux` take the phux that
   people get. So does the rig of the phone app.
