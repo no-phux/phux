@@ -1,0 +1,18 @@
+namespace phux.tailnet
+
+priv const SAID: str = r#"{"BackendState":"Running","CurrentTailnet":{"Name":"me"},"Self":{"DNSName":"Studio.t.ts.net."},"Peer":{"1":{"DNSName":"Mini.t.ts.net.","OS":"linux","TailscaleIPs":["100.70.0.4","fd7a:0::4","x"]},"2":{"HostName":"box","OS":"iOS","Online":true},"3":{"DNSName":"out.t.ts.net.","Location":{"City":"x"}},"4":{"OS":"linux"}}}"#
+
+test "the list has the computers of the tailnet, those that are on first" {
+    let t = read(SAID, "/t")
+    assert t.state is .Running && t.name == .Some("me") && t.own_name == .Some("studio.t.ts.net") && [p.name.clone() for p in t.peers] == ["box", "mini"]
+    let mini = t.peers[1].clone()
+    assert mini.for_ssh() == "mini.t.ts.net" && mini.addresses == ["100.70.0.4", "fd7a:0::4"] && mini.fits() && !t.peers[0].fits() && t.peers[0].for_ssh() == "box"
+    for name in ["MINI", "mini.t.ts.net.", "fd7a::4", "100.70.0.4"] { assert mini.is_called(name) }
+    for name in ["", ".", "mini.other", "100.70.0.5"] { assert !mini.is_called(name) }
+}
+
+test "what is no list of the client is a client that does not answer" {
+    for said in ["", "no", "[]", r#"{"BackendState":"NoState"}"#] { assert read(said, "/t").state is .NotRunning }
+    let out = read(r#"{"BackendState":"NeedsLogin","AuthURL":"javascript:x","Peer":{"1":{"HostName":"a"}}}"#, "/t")
+    assert out.state is .NeedsLogin && out.auth_url is .None && out.peers.is_empty()
+}

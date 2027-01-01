@@ -1,0 +1,61 @@
+/// What a program here keeps up to date for every client, under a name of its plugin at the server, and the files that
+/// it has for itself in between.
+namespace phux.published
+
+pub fn here(mut l: phux.link.Link, key: str) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    match l.data_read(.Host, key)? { .Some(b) => .Some(std.text.from_utf8_lossy(b)), .None => .None }
+}
+
+/// The names that begin with `phux.` are the server's, so a plugin puts `com.` before its own.
+pub fn keep(mut l: phux.link.Link, key: str, text: str) needs { phux.Io } fails { phux.Refusal } {
+    l.data_set(.Host, key, .Some(std.bytes.of_str(text))) catch { no =>
+        fail if LOST.any({ code => no.code == code }) { no } else { phux.refused("transport", "the server refused ${key["com.".len()..]}: ${no.message}", "check this connection's grant covers `bind@global`", 1) }
+    }
+}
+
+priv const LOST: [str; 3] = ["server_disconnected", "timeout", "transport"]
+
+/// The folder, which is for this person alone when it is made here. `what` is said when it can't be made: `usage state`.
+pub fn folder(dir: str, what: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc } fails { phux.Refusal } {
+    if place.guard.forbidden(dir) is .Some(why) { fail unopened(dir, what, why) }
+    if std.sys.Fs.exists("${dir}/.") ?? false { return }
+    std.sys.Fs.make_dir_all(dir) catch { e => fail unopened(dir, what, phux.line.in_words(e)) }
+    phux.files.with_mode(dir, 0o700) catch { why => fail unopened(dir, what, why.text) }
+}
+
+/// The folder's lock, until its file is closed. `.None` when another run has it and this one does not wait.
+pub fn locked(dir: str, what: str, waits: bool) -> Option<std.os.Fd> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc } fails { phux.Refusal } {
+    folder(dir, what)?
+    let lock = std.sys.Fs.open("${dir}/lock", .ReadWriteCreate) catch { e => fail unopened(dir, what, phux.line.in_words(e)) }
+    if (try std.sys.Fs.lock(lock, if waits { .Exclusive } else { .ExclusiveNonBlocking })) is .Err(e) {
+        std.sys.Fs.close_quiet(move lock)
+        if e.kind is .WouldBlock { return .None }
+        fail unopened(dir, what, phux.line.in_words(e))
+    }
+    .Some(move lock)
+}
+
+priv fn unopened(dir: str, what: str, why: str) -> phux.Refusal { phux.refused("transport", "cannot open ${what} at ${dir}: ${why}", "check the directory is writable", 1) }
+
+/// Writes a file in one step.
+pub fn save(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let aside = "${path}.tmp"
+    std.sys.Fs.write(aside, std.bytes.of_str(text))?
+    std.sys.Fs.rename(aside, path)?
+}
+
+/// What a bundled plugin keeps, in the folder that the server gives it when it runs there.
+pub fn folder_of(id: str, given: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if std.sys.Env.var("PHUX_PLUGIN_ID") == .Some(id.clone()) && !given.is_empty() { return given.clone() }
+    plugin.state_of(place.state_dir(), id)
+}
+
+/// A file for each server.
+pub fn file_for(out: phux.Out) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let name = ""
+    for c in (if out.socket.is_empty() { place.socket() } else { out.socket.clone() }).chars() {
+        let fits = c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+        name.push_scalar(if fits { c } else { '_' })
+    }
+    "${name}.json"
+}

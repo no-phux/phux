@@ -1,0 +1,179 @@
+/// Opening blocks: what a creator is asked for, and whether what was asked for came up.
+namespace phux.link
+
+/// A block to make. Its options travel beside it, so that no record has what may be secret.
+pub struct Opening { pub block: wire.NewBlock, pub options: wire.Opaque }
+
+@derive(std.Json)
+priv struct Launch { terminal: Shell }
+
+@derive(std.Json)
+priv struct Shell {
+    argv: Vec<str>,
+    cwd: Option<str>,
+    env: Vec<Vec<str>>,
+    @std.Json(omit_empty: true)
+    restore: Option<Vec<u64>> = .None,
+}
+
+pub const TERMINAL: str = "phux.terminal"
+
+/// A terminal: a command if there is one, else the person's shell. `record` is what the server keeps of it, so that a
+/// program that is started again goes on where it was.
+pub fn terminal(command: Vec<str>, cwd: Option<str>, env: Vec<phux.Assignment>, record: Option<str> = .None) -> Opening fails { phux.Refusal } {
+    let restore: Option<Vec<u64>> = if record is .Some(r) { .Some([r.byte(i).to_u64() for i in 0..r.len()]) } else { .None }
+    let launch = Launch { terminal: Shell { argv: command.clone(), cwd: cwd.clone(), env: [[e.key.clone(), e.value.clone()] for e in env], restore } }
+    let kind = Kind { creator: TERMINAL, flavor: if command.is_empty() { "shell" } else { "command" } }
+    opening(kind, wire.Opaque { format: "v1.launch/1", bytes: std.bytes.of_str(std.json.encode(launch)) })?
+}
+
+pub struct Kind { pub creator: str, pub flavor: str }
+
+/// A block of any creator. The creator says what `options` are.
+pub fn opening(kind: Kind, options: wire.Opaque) -> Opening fails { phux.Refusal } {
+    let made_by = try { wire.FlavorRef { creator: wire.CreatorName.new(kind.creator)?, flavor: wire.FlavorName.new(kind.flavor)? } } catch { why => fail refusal(.Nonsense(why.text())) }
+    let block = wire.NewBlock {
+        made_by, options_digest: wire.Digest { bytes: std.crypto.sha256(options.bytes) }, on_end: .Remove, reach: .Granted, borrow: false, start: .Yes,
+    }
+    Opening { block, options: options.clone() }
+}
+
+/// The same with options that are written in JSON.
+pub fn in_json<T: std.Json>(kind: Kind, options: T) -> Opening fails { phux.Refusal } { opening(kind, json_args(std.json.encode(options)))? }
+
+pub fn json_args(text: str) -> wire.Opaque { wire.Opaque { format: "application/json", bytes: std.bytes.of_str(text) } }
+
+/// A tab with that one block.
+pub fn tab_of(o: Opening) -> wire.NewTab { wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [o.block.clone()], front: 0 }) } }
+
+/// What came of a request to open something.
+@derive(std.Json, std.JsonSchema)
+pub struct Opened {
+    pub schema_version: u32 = 1,
+    /// Its number on `satellite`, or on this computer.
+    pub terminal_id: Option<u32>,
+    pub satellite: Option<str>,
+    pub session: Option<str>,
+    /// Whether an earlier request under the same key did it.
+    pub replayed: bool,
+    /// That phux's server was started for it on that computer.
+    @std.Json(omit_empty: true)
+    pub started_server: Option<bool>,
+    pub block: Option<BlockRow>,
+}
+
+/// Its number. A program that was over at once has taken its block with it.
+pub fn Opened.number(o: Opened) -> u32 fails { phux.Refusal } {
+    o.terminal_id ?? { fail phux.refused("cli_error", "the block was made and has already gone", "", 1) }
+}
+
+/// `@7`, with the computer that it is on.
+pub fn Opened.at(o: Opened) -> str {
+    let home: phux.address.Home = if o.satellite is .Some(name) { .On(name.clone()) } else { .Here }
+    if o.terminal_id is .Some(n) { phux.address.Address.of(wire.Alias { n }, home).text() } else { "" }
+}
+
+/// Opens a block as the operation `named`, if it has one. A place that is gone still answers a request that was
+/// carried out before.
+pub fn Link.put(mut l: Link, o: Opening, named: Option<wire.OperationId>, at: Result<wire.PlaceAt, phux.Refusal>) -> Opened needs { phux.Io } fails { phux.Refusal } {
+    let applied = match at {
+        .Ok(place) => {
+            let own = if named is .Some(id) { id } else { operation()? }
+            l.change_as(own, .Open(wire.OpOpen { block: o.block.clone(), at: place.clone() }), [o.options.clone()])?
+        },
+        .Err(no) => {
+            let .Some(own) = named else { fail no.clone() }
+            let done = l.became(own)? ?? { fail no.clone() }
+            if done.blocks.is_empty() { fail no.clone() }
+            done
+        },
+    }
+    l.opened(applied)?
+}
+
+/// Takes away again what was made for nothing. What went wrong first is what counts.
+pub fn Link.take_back(mut l: Link, block: wire.BlockKey) needs { phux.Io } { let _ = l.change(Thing.Block(block).close(), []) ?? { return } }
+
+/// The session for a block that is put beside nothing: the one that was named, else that of the block this was typed
+/// in, else the one a person was shown last, who looks there next.
+pub fn Link.for_a_new_one(mut l: Link, named: Option<str>) -> wire.SessionKey needs { phux.Io } fails { phux.Refusal } {
+    if named is .Some(name) { return l.known_session(name)?.session.key }
+    if l.own()? is .Some(f) { return f.session }
+    let host = l.host()?
+    let last: Option<wire.SessionLine> = .None
+    for s in host.sessions {
+        // The intake is there before anyone made a session.
+        if s.host != host.host || s.session.key == host.intake && s.blocks == 0 { continue }
+        if last is .Some(had) && !is_newer(s, had) { continue }
+        last = .Some(s.clone())
+    }
+    if last is .Some(s) { s.session.key } else { host.intake }
+}
+
+/// Of those that nobody was shown, the oldest.
+priv fn is_newer(a: wire.SessionLine, b: wire.SessionLine) -> bool {
+    let (x, y) = (if a.shown_at is .Some(at) { at.n } else { 0 }, if b.shown_at is .Some(at) { at.n } else { 0 })
+    x > y || x == y && a.session.created.n <= b.session.created.n
+}
+
+priv const STARTS_WITHIN: u64 = 10
+priv const SAYS_WHY_WITHIN: u64 = 1
+
+/// What `applied` opened, once its program runs. Fails when that can not be started.
+pub fn Link.opened(mut l: Link, applied: wire.Applied) -> Opened needs { phux.Io } fails { phux.Refusal } {
+    let session = applied.session
+    let row: Option<BlockRow> = .None
+    let (computer, number): (Option<str>, Option<u32>) = (if l.home is .On(name) { .Some(name.clone()) } else { .None }, .None)
+    if applied.blocks.len() > 0 {
+        let made = applied.blocks[0]
+        number = .Some(l.address(made.alias).parts().1)
+        // One that has ended already is gone, and that is no mistake.
+        match try l.block("^${made.block.block.text()}") {
+            .Ok(found) => {
+                session = .Some(found.session)
+                match try l.started(found) { .Ok(it) => row = .Some(it), .Err(no) => if no.code != "no_such_target" { fail no } }
+            },
+            .Err(no) => if no.code != "no_such_target" { fail no },
+        }
+    }
+    let name: Option<str> = .None
+    for s in l.host()?.sessions { if session == .Some(s.session.key) { name = .Some(s.session.name.clone()) } }
+    Opened { terminal_id: number, satellite: computer, session: name, replayed: applied.again, started_server: if l.started { .Some(true) } else { .None }, block: row }
+}
+
+/// The block once it is not starting any more.
+pub fn Link.started(mut l: Link, found: Found) -> BlockRow needs { phux.Io } fails { phux.Refusal } {
+    l.watch(found.session)?
+    let until = std.sys.Clock.now() + STARTS_WITHIN * phux.SECOND
+    loop {
+        let s = l.current()?
+        let b = view_of(s, found.block.block) ?? { fail phux.refused("no_such_target", "it has just gone", LIST, 1) }
+        let is_starting = if b.block.run is .Some(r) { r.state is .Starting } else { false }
+        if is_starting && l.news(.Some(until))? { continue }
+        let .Some(why) = never_ran(b) else { return l.row(s, b) }
+        let at = found.at.text()
+        let said = (l.said_why(found)? ?? why).clone()
+        fail phux.refused("spawn_failed", "the program of ${at} did not start: ${said}", "${at} is kept: `phux rm --yes ${at}` takes it away", 1)
+    }
+}
+
+pub fn view_of(s: wire.SessionView, key: wire.BlockKey) -> Option<wire.BlockView> {
+    for b in s.blocks { if b.block.key == key { return .Some(b.clone()) } }
+    .None
+}
+
+priv fn never_ran(b: wire.BlockView) -> Option<str> {
+    let .Some(run) = b.block.run else { return .None }
+    let .Some(.Known(.NotStarted(no))) = run.outcome else { return .None }
+    .Some(if no.errno is .Some(n) { config.errno_reason(n) } else { no.stage.clone() })
+}
+
+/// The server's own words for it come a moment later.
+priv fn Link.said_why(mut l: Link, found: Found) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    let until = std.sys.Clock.now() + SAYS_WHY_WITHIN * phux.SECOND
+    loop {
+        let b = view_of(l.current()?, found.block.block) ?? { return .None }
+        if b.status is .Some(s) { if s.note is .Some(note) { return .Some(note.clone()) } }
+        if !l.news(.Some(until))? { return .None }
+    }
+}

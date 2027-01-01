@@ -1,0 +1,110 @@
+/// Every request of the other computer and how far it is. It is trusted with nothing: only a list and a signature pass,
+/// only with the keys that it may use, and a signature only after the person here said yes to that one.
+namespace phux.lend
+
+/// The server waits no longer, so a later signature would be for nobody.
+pub const WAITS: u64 = 60 * phux.SECOND
+/// More at once are refused.
+pub const MOST_OPEN: u64 = 64
+/// How long nobody is asked after a question that nobody answered: what is typed then was meant for that one.
+pub const PAUSE: u64 = phux.SECOND
+
+@derive(Copy, Eq)
+pub enum Step { Lists, LooksForKey, WaitsItsTurn, Asked, Signs }
+
+pub struct One { pub id: u64, pub message: Vec<u8>, pub until: u64, pub step: Step, pub key: str = "" }
+
+/// How a request went, for a person who is told.
+@derive(Copy, Eq, Show)
+pub enum Went { Signed, NotOffered, Expired }
+
+/// What has to be done now.
+pub enum Do {
+    /// Ask the agent here for request `id`.
+    Send { id: u64, message: Vec<u8> },
+    /// Ask the person.
+    Ask { id: u64, key: str },
+    Reply { id: u64, message: Vec<u8> },
+    /// Say how request `id` went.
+    Tell { id: u64, key: str, went: Went },
+}
+
+pub struct Asks {
+    pub only: Option<Vec<str>>,
+    pub open: Vec<One> = [],
+    pub todo: Vec<Do> = [],
+    /// Until when nobody is asked.
+    priv pause: Option<u64> = .None,
+}
+
+priv fn Asks.at(a: Asks, id: u64) -> Option<u64> { a.open.find_index({ one => one.id == id }) }
+
+pub fn Asks.ends(mut a: Asks, id: u64, message: [u8]) {
+    a.open.retain({ one => one.id != id })
+    a.todo.push(.Reply { id, message: message.to_vec() })
+    a.next()
+}
+
+priv fn Asks.goes_to(mut a: Asks, i: u64, step: Step) {
+    let one = a.open[i].clone()
+    one.step = step
+    a.open[i] = one
+}
+
+pub fn Asks.takes(mut a: Asks, id: u64, message: Vec<u8>, now: u64) {
+    // The same number twice would let one yes count for the other.
+    if a.at(id) is .Some(_) { a.ends(id, [FAILURE]); return }
+    let step: Step = if !message.is_empty() && message[0] == LIST { .Lists } else { .LooksForKey }
+    if a.open.len() >= MOST_OPEN || message.len() > MOST || step == .LooksForKey && key_of(message) is .None { a.todo.push(.Reply { id, message: [FAILURE] }); return }
+    a.open.push(One { id, message: message.clone(), until: now + WAITS, step })
+    a.todo.push(.Send { id, message: [LIST] })
+}
+
+/// What the agent here answered; `.None` when it did not.
+pub fn Asks.answered(mut a: Asks, id: u64, answer: Option<Vec<u8>>) {
+    let i = a.at(id) ?? { return }
+    let said = answer ?? { a.ends(id, [FAILURE]); return }
+    if a.open[i].step == .Signs { a.todo.push(.Tell { id, key: a.open[i].key.clone(), went: .Signed }); a.ends(id, said); return }
+    let keys = allowed(listed(said) ?? { a.ends(id, [FAILURE]); return }, a.only)
+    if a.open[i].step == .Lists { a.ends(id, list_of(keys)); return }
+    let wanted = key_of(a.open[i].message) ?? []
+    let key = keys.find({ k => k.blob == wanted }) ?? { a.todo.push(.Tell { id, key: fingerprint(wanted), went: .NotOffered }); a.ends(id, [FAILURE]); return }
+    let one = a.open[i].clone()
+    one.key = "${fingerprint(key.blob)} (${printable(key.comment)})"
+    one.step = .WaitsItsTurn
+    a.open[i] = one
+    a.next()
+}
+
+/// One question at a time.
+priv fn Asks.next(mut a: Asks) {
+    if a.pause is .Some(_) { return }
+    if a.open.any({ one => one.step == .Asked }) { return }
+    let i = a.open.find_index({ one => one.step == .WaitsItsTurn }) ?? { return }
+    a.goes_to(i, .Asked)
+    a.todo.push(.Ask { id: a.open[i].id, key: a.open[i].key.clone() })
+}
+
+/// The person's word, which counts for the question that is there and for no other.
+pub fn Asks.says(mut a: Asks, id: u64, yes: bool, now: u64) {
+    let i = a.at(id) ?? { return }
+    if a.open[i].step != .Asked { return }
+    if !yes || now >= a.open[i].until { a.ends(id, [FAILURE]); return }
+    a.goes_to(i, .Signs)
+    a.todo.push(.Send { id, message: a.open[i].message.clone() })
+    a.next()
+}
+
+/// Refuses what waited too long. Says when to look again.
+pub fn Asks.late(mut a: Asks, now: u64) -> Option<u64> {
+    if a.pause is .Some(until) { if until <= now { a.pause = .None; a.next() } }
+    let over = [one.clone() for one in a.open if one.until <= now]
+    if over.any({ one => one.step == .Asked }) { a.pause = .Some(now + PAUSE) }
+    for one in over {
+        if one.step == .Asked || one.step == .WaitsItsTurn { a.todo.push(.Tell { id: one.id, key: one.key.clone(), went: .Expired }) }
+        a.ends(one.id, [FAILURE])
+    }
+    let first = a.pause
+    for one in a.open { first = .Some(std.num.min(first ?? one.until, one.until)) }
+    first
+}

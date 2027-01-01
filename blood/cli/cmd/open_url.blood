@@ -1,0 +1,57 @@
+/// `phux open-url`: a question whose answer is that a person agreed. Their client opens the link, where they are.
+namespace phux.open_url
+
+/// Ask to open a link on your own machine
+///
+/// Run inside a phux pane. The person at it is asked, with the whole link, and it opens on their machine; only http and
+/// https links are asked about. Exits 0 once they agreed and 1 when they did not: declined, unanswered for 60 seconds,
+/// or no client can ask.
+///
+/// On a server with no screen, panes' programs use it as their browser (`[defaults] browser-shim`).
+@derive(phux.Verb)
+@phux.Verb(name: "open-url", heading: "Tabs and panes", order: 49,
+    examples: "phux open-url https://phux.sh\nphux open-url http://localhost:3000")
+pub struct OpenUrl {
+    /// The link.
+    pub url: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Agreed>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Agreed {
+    pub schema_version: u32 = 1,
+    pub url: str,
+    pub opened: bool = true,
+}
+
+priv const OPENS: str = "open_link"
+priv const MAX_ASKED: u64 = 2048
+
+pub fn run(c: OpenUrl, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let link = phux.web.link(c.url) catch { why => fail phux.refused("usage_error", why.text, "", 2) }
+    let l = phux.link.here(mut out, false)?
+    if !l.has(OPENS) { fail not_opened("the server runs an older phux (${l.version()}), which opens no links", "`${phux.place.typed(l.socket, "upgrade")}` takes it along") }
+    let own = l.own()? ?? { fail phux.refused("usage_error", "this does not run in a pane, so there is nobody to ask", "run it in one", 2) }
+    if link.text.len() > MAX_ASKED { fail unopened("the link is over 2048 bytes", link) }
+    // Such a client lists the questions of every session.
+    if !l.host()?.clients.any({ one => one.features.contains(OPENS) }) { fail unopened("no client here can open links", link) }
+    let id = "open-url-${std.sys.Process.pid()}"
+    let ask = l.ask(own, phux.link.Asked { id, question: "Open a link to ${link.host}?", link: .Some(link.text.clone()) })?
+    let state = l.answer_to(own, ask, std.sys.Clock.now() + phux.link.LINK_WITHIN)? ?? l.unask(own, ask)?
+    if state.state != "answered" { fail unopened("nobody answered", link) }
+    if state.answer != .Some("yes") { fail not_opened("the person said no", "") }
+    if out.json { out.answer(Agreed { url: c.url.clone() }) }
+    0
+}
+
+priv fn not_opened(why: str, remedy: str) -> phux.Refusal { phux.refused("not_answered", "not opened: ${why}", remedy, 1) }
+
+/// A person can still open it themselves.
+priv fn unopened(why: str, link: phux.web.Link) -> phux.Refusal needs { phux.Io } {
+    let remedy = "open it yourself: ${link.text}"
+    if link.port_there() is .Some(port) {
+        remedy.push("\nto reach port ${port} on ${place.host()} from your machine, run `phux forward -L ${port} --remote ${place.host()}` there first")
+    }
+    not_opened(why, remedy)
+}

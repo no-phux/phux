@@ -1,0 +1,92 @@
+/// A question for whoever is at a block, and the answer to it, which is never typed there.
+namespace phux.link
+
+/// `docs/scripting.md` says what each field means.
+@derive(std.Json)
+pub struct Asked {
+    pub id: str,
+    pub question: str,
+    @std.Json(omit_empty: true)
+    pub suggestions: Vec<str> = [],
+    /// The agent there shows it in a dialog of its own, and it is answered there alone.
+    @std.Json(omit_empty: true)
+    pub for_program: Option<bool> = .None,
+    /// A page that opens on that person's own machine if they say yes.
+    @std.Json(omit_empty: true)
+    pub link: Option<str> = .None,
+}
+
+/// A question by its name, and the number it got, since a name may be asked again.
+@derive(std.Json, Eq)
+pub struct AskRef {
+    pub id: str,
+    @std.Json(omit_empty: true)
+    pub revision: Option<u64> = .None,
+}
+
+/// `state` is `open`, `answered` or `withdrawn`.
+@derive(std.Json, Eq)
+pub struct AskState { pub state: str, pub answer: Option<str> }
+
+/// How long a question about a link is open.
+pub const LINK_WITHIN: u64 = 60 * phux.SECOND
+/// How often somebody who waits looks whether they were interrupted.
+priv const LOOKS: u64 = 200 * phux.MS
+
+pub fn Link.ask(mut l: Link, of: Found, what: Asked) -> AskRef needs { phux.Io } fails { phux.Refusal } {
+    // Before it is asked, so that its end is not missed.
+    l.watch(of.session)?
+    let said = l.call(of.block, "ask", wire.Opaque { format: "terminal.ask/1", bytes: std.bytes.of_str(std.json.encode(what)) })?
+    // An older server says only that it was asked.
+    if said.bytes.is_empty() { AskRef { id: what.id.clone() } } else { read_json(said)? }
+}
+
+pub fn Link.became_of(mut l: Link, of: Found, ask: AskRef) -> AskState needs { phux.Io } fails { phux.Refusal } {
+    read_json(l.read(of.block, "answer", named(ask))?)?
+}
+
+/// Asks no more. Gives what became of it, which may be an answer that was just given.
+pub fn Link.unask(mut l: Link, of: Found, ask: AskRef) -> AskState needs { phux.Io } fails { phux.Refusal } {
+    let _ = l.call(of.block, "unask", named(ask))?
+    l.became_of(of, ask)?
+}
+
+/// Its answer. `.None`: nobody gave one until `until`, or whoever waits was interrupted, and it is still open.
+pub fn Link.answer_to(mut l: Link, of: Found, ask: AskRef, until: u64) -> Option<AskState> needs { phux.Io } fails { phux.Refusal } {
+    let watcher = std.sys.Signals.open([.Int]) ?? { fail phux.refused("cli_error", "signals cannot be watched", "", 1) }
+    let got = try l.answer_or_stop(of, ask, until, watcher)
+    std.sys.Signals.close(move watcher) ?? {}
+    got?
+}
+
+priv fn Link.answer_or_stop(mut l: Link, of: Found, ask: AskRef, until: u64, watcher: std.sys.SignalWatcher) -> Option<AskState> needs { phux.Io } fails { phux.Refusal } {
+    loop {
+        if !is_open(l.current()?, of.block.block, ask) {
+            let state = match try l.became_of(of, ask) {
+                .Ok(state) => state,
+                .Err(no) if no.code == "server_disconnected" => fail no,
+                // What runs there now does not know of it, or nothing does.
+                .Err(_) => fail phux.refused("not_answered", "what ran there went away, and nobody had answered it", "", 1),
+            }
+            if state.state != "open" { return .Some(state.clone()) }
+        }
+        loop {
+            let now = std.sys.Clock.now()
+            if now >= until || (std.sys.Signals.try_recv(watcher) ?? .None) is .Some(_) { return .None }
+            if l.news(.Some(std.num.min(until, now + LOOKS)))? { break }
+        }
+    }
+}
+
+/// The server says so before it says that it is over.
+priv fn is_open(s: wire.SessionView, block: wire.BlockKey, ask: AskRef) -> bool {
+    let b = view_of(s, block) ?? { return false }
+    b.asks.any({ a => a.id.text() == ask.id && (ask.revision is .None || ask.revision == .Some(a.revision)) })
+}
+
+priv fn named(ask: AskRef) -> wire.Opaque { wire.Opaque { format: "terminal.answer/1", bytes: std.bytes.of_str(std.json.encode(ask)) } }
+
+pub fn read_json<T: std.Json>(said: wire.Opaque) -> T fails { phux.Refusal } {
+    let text = std.text.from_utf8(said.bytes) ?? { fail refusal(.Nonsense("it is not text")) }
+    std.json.decode<T>(text) ?? { fail phux.refused("cli_error", "the server answered something else", "", 1) }
+}

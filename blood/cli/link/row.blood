@@ -1,0 +1,268 @@
+/// A block as `--json` shows it. Several commands print it, and scripts read it, so it is one record.
+namespace phux.link
+
+@derive(std.Json, std.JsonSchema, Show)
+pub struct BlockRow {
+    pub id: str,
+    /// How it is written here, with its computer.
+    pub at: Option<str>,
+    pub host: Option<str>,
+    pub creator: Option<str>,
+    pub flavor: Option<str>,
+    pub name: Option<str>,
+    pub title: str,
+    pub program: Option<str>,
+    pub directory: Option<str>,
+    pub state: str,
+    pub activity: Option<str>,
+    pub outcome: Option<RowOutcome>,
+    pub note: Option<str>,
+    pub converses: bool,
+    pub needs_you: bool,
+    pub notices: str,
+    pub session: str,
+    pub place: Option<RowPlace>,
+    pub runs_in: Option<RowRef>,
+    pub started_by: Who,
+    pub acts_for: Who,
+}
+
+@derive(std.Json, std.JsonSchema, Show)
+pub struct RowRef { pub block: str, pub host: str }
+
+@derive(std.Json, std.JsonSchema, Show)
+pub struct RowOutcome { pub how: str, pub ok: Option<bool>, pub code: Option<i32>, pub signal: Option<i32> }
+
+@derive(std.Json, std.JsonSchema, Show)
+@std.Json(tag: "kind", rename_all: "snake_case")
+pub enum RowPlace {
+    Tab { tab: str, behind: bool },
+    Detached { reason: str, with: Option<str> },
+}
+
+/// Who started it or acts for it. `kind` is one of owner, credential, phux, block, person, agent, program, shared,
+/// unknown.
+@derive(std.Json, std.JsonSchema, Show)
+pub struct Who { pub kind: str, pub block: Option<RowRef>, pub name: Option<str>, pub evidence: Option<str> }
+
+priv fn nobody(kind: str) -> Who { Who { kind: kind.clone(), block: .None, name: .None, evidence: .None } }
+
+priv fn reference(b: wire.BlockRef) -> RowRef { RowRef { block: b.block.text(), host: b.host.text() } }
+
+/// The name of a choice that this phux does not know.
+priv fn tag(raw: wire.Raw) -> str {
+    let v = std.json.decode<std.json.Value>(raw.text()) ?? { return "unknown" }
+    if v.as_str() is .Some(s) { return s.clone() }
+    if v is .Object { keys, .. } && keys.len() > 0 { return keys[0].clone() }
+    "unknown"
+}
+
+/// The blocks of a session in the order of its tabs, those without one last.
+pub fn in_order(s: wire.SessionView) -> Vec<wire.BlockView> {
+    let keys: Vec<wire.BlockKey> = []
+    for t in tabs_of(s) { for stack in stacks(t.layout) { keys.append_cloned(stack.blocks) } }
+    let out: Vec<wire.BlockView> = []
+    for k in keys { for b in s.blocks { if b.block.key == k { out.push(b.clone()) } } }
+    let loose: Vec<wire.BlockView> = [b.clone() for b in s.blocks if !keys.contains(b.block.key)]
+    loose.sort_by_key({ b => b.block.alias.n })
+    out.append_cloned(loose)
+    out
+}
+
+pub fn tabs_of(s: wire.SessionView) -> Vec<wire.Tab> {
+    let out: Vec<wire.Tab> = []
+    for key in s.session.tabs { for t in s.tabs { if t.key == key { out.push(t.clone()) } } }
+    out
+}
+
+pub fn stacks(n: wire.LayoutNodeStack) -> Vec<wire.Stack> {
+    match n {
+        .Leaf(stack) => [stack.clone()],
+        .Split(split) => {
+            let out = stacks(split.first)
+            out.append_cloned(stacks(split.second))
+            out
+        },
+    }
+}
+
+/// What a person reads for it: its own name, what it calls itself, or what it is.
+pub fn title(b: wire.BlockView) -> str {
+    if b.block.name is .Some(name) && !name.trim().is_empty() { return name.clone() }
+    if b.status is .Some(st) { if st.title is .Some(t) && !t.trim().is_empty() { return t.clone() } }
+    b.block.made_by.flavor.text()
+}
+
+pub fn Link.row(l: Link, s: wire.SessionView, b: wire.BlockView) -> BlockRow {
+    let (state, activity) = state(s, b)
+    let is_over = state == "ended"
+    let status = b.status
+    BlockRow {
+        id: b.block.key.text(),
+        at: .Some(l.address(b.block.alias).text()),
+        host: match b.block.home { .Here => .Some(s.host.text()), .On(h) => .Some(h.text()), .Unmatched(_) => .None },
+        creator: .Some(b.block.made_by.creator.text()),
+        flavor: .Some(b.block.made_by.flavor.text()),
+        name: b.block.name.clone(),
+        title: title(b),
+        program: program(b),
+        directory: if status is .Some(st) { st.directory.clone() } else { .None },
+        state,
+        activity,
+        outcome: outcome(b.block),
+        note: note(b, is_over),
+        converses: b.block.facts.converses,
+        needs_you: needs_you(b),
+        notices: match b.block.notices { .Known(.UnreadOnly) => "unread_only", .Known(.Off) => "off", _ => "on" },
+        session: s.session.key.text(),
+        place: place(s, b.block),
+        runs_in: if b.block.runs_in is .Some(r) { .Some(reference(r)) } else { .None },
+        started_by: who(b.block.started_by),
+        acts_for: match b.block.acts_for { .Known(.One(one)) => who(one), .Known(.Shared) => nobody("shared"), _ => nobody("unknown") },
+    }
+}
+
+/// What a terminal says of the program in it.
+@derive(std.Json)
+pub struct Detail { pub agent: Option<str>, pub occupant: Option<Occupant> }
+
+@derive(std.Json, Show)
+pub struct Occupant {
+    pub foreground: str,
+    pub is_pane_shell: bool = false,
+    pub background: bool = false,
+    pub password: bool = false,
+    pub line_mode: bool = false,
+    pub script: Option<str>,
+}
+
+pub fn occupant(b: wire.BlockView) -> Option<Occupant> { if b.status is .Some(st) { in_front(st) } else { .None } }
+
+pub fn in_front(st: wire.Status) -> Option<Occupant> {
+    let .Some(raw) = st.detail else { return .None }
+    match try std.json.decode<Detail>(raw.text()) { .Ok(d) => d.occupant.clone(), .Err(_) => .None }
+}
+
+priv fn program(b: wire.BlockView) -> Option<str> {
+    let .Some(o) = occupant(b) else { return .None }
+    .Some((o.script ?? o.foreground).clone())
+}
+
+/// Whether a program that people talk to reads there.
+pub fn Link.converses(mut l: Link, to: Found) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let b = view_of(l.session(to.session)?, to.block.block) ?? { return false }
+    if b.block.facts.converses { return true }
+    let .Some(st) = b.status else { return false }
+    if doing(b) is .Some(_) { return true }
+    let .Some(raw) = st.detail else { return false }
+    match try std.json.decode<Detail>(raw.text()) { .Ok(d) => d.agent is .Some(_), .Err(_) => false }
+}
+
+pub fn needs_you(b: wire.BlockView) -> bool {
+    if !b.asks.is_empty() { return true }
+    if b.status is .Some(st) { st.activity == .Known(.NeedsYou) } else { false }
+}
+
+priv fn note(b: wire.BlockView, is_over: bool) -> Option<str> {
+    let said: Option<str> = if b.status is .Some(st) { st.note.clone() } else { .None }
+    let .Some(down) = b.down else { return said }
+    if said is .Some(_) && is_over && down.why == .Known(.CreatorAway) { return said }
+    if down.note is .Some(n) { .Some(n.clone()) } else { said }
+}
+
+/// A close that can still be undone takes it along.
+pub fn is_closing(s: wire.SessionView, key: wire.BlockKey) -> bool {
+    let at = key
+    for _ in 0..64u64 {
+        for c in s.closes {
+            let takes = match c.target {
+                .Block(b) => b == at,
+                .Session(k) => k == s.session.key,
+                .Tab(t) => s.tabs.any({ tab => tab.key == t && stacks(tab.layout).any({ stack => stack.blocks.contains(at) }) }),
+            }
+            if takes { return true }
+        }
+        let .Some(i) = s.blocks.find_index({ b => b.block.key == at }) else { return false }
+        let .Some(next) = s.blocks[i].block.bound_to else { return false }
+        at = next
+    }
+    false
+}
+
+priv fn state(s: wire.SessionView, b: wire.BlockView) -> (str, Option<str>) {
+    if is_closing(s, b.block.key) { return ("closing", .None) }
+    if b.block.home is .Unmatched(_) { return ("unmatched", .None) }
+    let run: Option<wire.RunState> = if b.block.run is .Some(r) { .Some(r.state) } else { .None }
+    if run is .Some(.Ended) | .Some(.Failed) { return ("ended", .None) }
+    if b.down is .Some(_) { return ("down", .None) }
+    let word = match run {
+        .None => "not_started",
+        .Some(.Starting) => "starting",
+        .Some(.Stopping) => "stopping",
+        .Some(.Lost) => "lost",
+        .Some(_) => return ("running", doing(b)),
+    }
+    (word, .None)
+}
+
+priv fn doing(b: wire.BlockView) -> Option<str> {
+    let .Some(st) = b.status else { return .None }
+    match st.activity { .Known(.Idle) => .Some("idle"), .Known(.Working) => .Some("working"), .Known(.NeedsYou) => .Some("needs_you"), .Known(.Done) => .Some("done"), _ => .None }
+}
+
+priv fn outcome(b: wire.Block) -> Option<RowOutcome> {
+    let .Some(run) = b.run else { return .None }
+    let .Some(how) = run.outcome else { return .None }
+    let out = RowOutcome { how: "unknown", ok: .None, code: .None, signal: .None }
+    match how {
+        .Known(.Exited(e)) => { out.how = "exited"; out.ok = .Some(e.code == 0); out.code = .Some(e.code) },
+        .Known(.Signaled(e)) => { out.how = "signaled"; out.ok = .Some(false); out.signal = .Some(e.signal) },
+        .Known(.Finished(e)) => { out.how = "finished"; out.ok = .Some(e.ok) },
+        .Known(.NotStarted(_)) => { out.how = "not_started"; out.ok = .Some(false) },
+        .Known(.Unobserved) => { out.how = "unobserved" },
+        .Unknown(raw) => { out.how = tag(raw) },
+    }
+    .Some(out)
+}
+
+priv fn place(s: wire.SessionView, b: wire.Block) -> Option<RowPlace> {
+    for t in s.tabs {
+        for stack in stacks(t.layout) {
+            if !stack.blocks.contains(b.key) { continue }
+            let front = stack.blocks[std.num.min(stack.front.to_u64(), stack.blocks.len() - 1)]
+            return .Some(.Tab { tab: t.key.text(), behind: front != b.key })
+        }
+    }
+    let .Some(d) = b.detached else { return .None }
+    let reason = match d.why {
+        .Known(.NotPlaced) => "not_placed", .Known(.Hidden) => "hidden", .Known(.NoView) => "no_view", .Known(.ShownWith(_)) => "shown_with",
+        .Known(.Popup(_)) => "popup", .Known(.ShownOn(_)) => "shown_on", .Unknown(raw) => tag(raw),
+    }
+    .Some(.Detached { reason, with: if d.why is .Known(.ShownWith(w)) { .Some(w.block.text()) } else { .None } })
+}
+
+pub fn who(a: wire.Attribution) -> Who {
+    let kind = match a.party {
+        .Known(.Principal(.Known(.Owner))) => "owner",
+        .Known(.Principal(.Known(.Credential(_)))) => "credential",
+        .Known(.Principal(.Known(.System))) => "phux",
+        .Known(.Block(_)) => "block",
+        .Known(.Outside(o)) => match o.kind { .Known(.Person) => "person", .Known(.Agent) => "agent", .Known(.Program) => "program", .Unknown(_) => "unknown" },
+        _ => "unknown",
+    }
+    let named: Option<str> = if a.party is .Known(.Principal(.Known(.Credential(id)))) { .Some(id.clone()) } else { .None }
+    let evidence = match a.evidence {
+        .Known(.Issued) => "issued", .Known(.SameSession) => "same_session", .Known(.Vouched(_)) => "vouched", .Known(.Relayed(_)) => "relayed",
+        .Known(.Imported) => "imported", .Known(.Unconfirmed) => "unconfirmed", .Unknown(raw) => tag(raw),
+    }
+    Who { kind, block: if a.party is .Known(.Block(b)) { .Some(reference(b)) } else { .None }, name: if a.label is .Some(l) { .Some(l.clone()) } else { named }, evidence: .Some(evidence) }
+}
+
+priv const SHORTEST: u64 = 6
+
+/// A key in as few letters as tell it from the others.
+pub fn short_key(key: str, among: Vec<str>) -> str {
+    let n = SHORTEST
+    while n < key.len() && among.any({ k => k != key && k.starts_with(key[..n]) }) { n += 1 }
+    "^${key[..std.num.min(n, key.len())]}"
+}

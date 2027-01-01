@@ -1,0 +1,371 @@
+/// `phux forward` while it runs. One loop has all: the server, the ports that are listened on, and each connection.
+///
+/// While the server is away the ports here stay taken, and refuse. When it is back they work again, and the ones there are
+/// asked for anew.
+namespace phux.forward
+
+pub bundle Runs = { phux.Io, Sockets }
+
+priv const LISTEN: str = "host.forward.listen"
+priv const ANNOUNCE: str = "host.forward.announce"
+priv const NEXT: str = "host.forward.next"
+/// How long to wait before the server, or a port there, is asked for again.
+pub const AGAIN_NS: u64 = 1_000_000_000
+/// How long a port there is asked for again. A server that has not noticed yet that the old connection is gone holds it
+/// for that.
+priv const STILL_HELD_NS: u64 = 35_000_000_000
+
+/// What the answer to a call is for: a connection, or the place of a port in `held`.
+@derive(Copy)
+priv enum Waits { Next, Opened(u64), Read(u64), Wrote(u64), Held(u64), Nothing }
+
+@derive(std.Json, Copy)
+priv struct Accepted { listener: u64, id: u64 }
+@derive(std.Json, Copy)
+priv struct Stopped { listener: u64 }
+@derive(std.Json, Copy)
+priv struct News { accepted: Option<Accepted> = .None, stopped: Option<Stopped> = .None }
+
+pub struct Forwards {
+    here: Vec<Here>,
+    there: Vec<There>,
+    /// Those that the server could not listen for again yet, and when they are asked for next and for the last time.
+    held: Vec<There> = [],
+    again: u64 = 0,
+    gives_up: u64 = 0,
+    carried: Vec<Carried> = [],
+    waits: Map<u32, Waits>,
+    /// Whether `next` waits there.
+    listens: bool = false,
+    last: u64 = 0,
+}
+
+/// How serving ends when the server is still there.
+@derive(Copy, Eq)
+priv enum Ending { Stopped, NothingLeft }
+
+pub fn Forwards.new(move here: Vec<Here>, move there: Vec<There>) -> Forwards { Forwards { here, there, waits: std.Map.new() } }
+
+/// This goes on for days, and somebody may have cleared the folder of the edge since the last question.
+priv fn Questions.finds_edge(mut q: Questions) needs { Runs } { q.edge = phux.there.edge([]) ?? [] }
+
+/// Until Ctrl-C, or until other clients ended all of it.
+pub fn Forwards.run(mut f: Forwards, mut l: phux.link.Link, mut out: phux.Out) -> u8 needs { Runs } fails { phux.Refusal } {
+    let poll = std.sys.Poll.open() catch { e => fail phux.failed("cannot wait: ${phux.line.in_words(e)}") }
+    defer std.sys.Poll.close(mut poll) ?? {}
+    let q = Questions.of([])
+    defer q.close()
+    let is_first = true
+    loop {
+        let done = try f.serves(mut l, mut q, mut poll, is_first, mut out)
+        q.drops()
+        f.drops_all(mut poll)
+        l.close()
+        match move done {
+            .Ok(.Stopped) => return 0,
+            .Ok(.NothingLeft) => { out.say(.Info, "no forward is left: other clients closed them, or the server could not listen again"); return 0 },
+            .Err(why) => if !why.is_lost() { fail said_no(why) },
+        }
+        out.say(.Warn, "lost the phux connection; open connections were closed, reconnecting")
+        if !back(mut l, mut f, mut poll, mut out)? { return 0 }
+        is_first = false
+    }
+}
+
+/// What the server says no to is all that a person has to read.
+pub fn said_no(why: phux.line.Trouble) -> phux.Refusal { if why is .Refused(no) { phux.Refusal { code: "", message: no.message.clone() } } else { phux.link.refusal(why) } }
+
+/// The server, once it is there again. False with Ctrl-C.
+pub fn back(mut l: phux.link.Link, mut f: Forwards, mut poll: std.sys.Poller, mut out: phux.Out) -> bool needs { Runs } fails { phux.Refusal } {
+    let told = ""
+    loop {
+        match l.tries() {
+            .Back => return true,
+            .Never(no) => fail no,
+            // Once for each reason.
+            .Later(why) => if !why.is_empty() && why != told { out.say(.Warn, "$why; trying again"); told = why },
+        }
+        if !f.refuses_all(mut poll, std.sys.Clock.now() + AGAIN_NS, mut out)? { return false }
+    }
+}
+
+/// Whoever connects meanwhile sees at once that nobody is there. False with Ctrl-C.
+priv fn Forwards.refuses_all(mut f: Forwards, mut poll: std.sys.Poller, until: u64, mut out: phux.Out) -> bool needs { Runs } fails { phux.Refusal } {
+    let signals = phux.stop.held()?
+    defer signals.close() ?? {}
+    let stop = ctrl_c(signals)
+    let watched = watches(mut poll, stop, Wants {}, Wants { read: true })
+    defer { let _ = watches(mut poll, stop, watched, Wants {}) }
+    while std.sys.Clock.now() < until {
+        for h in mut f.here {
+            for fd in h.arrived(mut out, std.sys.Clock.now()) { refuses(fd) }
+            h.watch(mut poll)
+        }
+        try { waits(mut poll, .Some(until))? } catch { no => fail phux.failed(no.why) }
+        if is_ready(stop) { return false }
+    }
+    true
+}
+
+pub fn ctrl_c(signals: std.sys.SignalWatcher) -> i32 needs { std.sys.Signals } { if std.sys.Signals.poll_fd(signals) is .Some(fd) { fd.raw_fd() } else { -1 } }
+pub fn is_ready(fd: i32) -> bool needs { std.os.Libc } { fd >= 0 && std.os.term_poll(fd, std.os.POLLIN, 0) != 0 }
+
+// ---- While the server is there ----
+
+priv fn Forwards.serves(mut f: Forwards, mut l: phux.link.Link, mut q: Questions, mut poll: std.sys.Poller, is_first: bool, mut out: phux.Out) -> Ending needs { Runs } fails { phux.line.Trouble } {
+    f.listens_there(mut l, is_first, mut out)?
+    f.announces(mut l)?
+    l.goes_many()?
+    if is_first { f.prints(mut out) } else { out.say(.Info, "reconnected") }
+    let signals = phux.stop.held() catch { no => fail .Nonsense(no.message) }
+    defer signals.close() ?? {}
+    let stop = ctrl_c(signals)
+    let fd = l.socket_fd()
+    let on_stop = watches(mut poll, stop, Wants {}, Wants { read: true })
+    defer { let _ = watches(mut poll, stop, on_stop, Wants {}) }
+    let on_server = Wants {}
+    let done: Result<Ending, phux.line.Trouble> = loop {
+        match try f.turns(mut l, mut q, mut poll, mut out) { .Ok(true) => {}, .Ok(false) => break .Ok(.NothingLeft), .Err(why) => break .Err(why.clone()) }
+        on_server = watches(mut poll, fd, on_server, Wants { read: true, write: l.owes() })
+        if (try waits(mut poll, f.until(q))) is .Err(no) { break .Err(.Nonsense(no.why)) }
+        if is_ready(stop) { break .Ok(.Stopped) }
+    }
+    let _ = watches(mut poll, fd, on_server, Wants {})
+    done?
+}
+
+/// At first all have to listen. Later the others go on without one.
+priv fn Forwards.listens_there(mut f: Forwards, mut l: phux.link.Link, is_first: bool, mut out: phux.Out) needs { Runs } fails { phux.line.Trouble } {
+    f.there.append_move(std.mem.take(mut f.held))
+    let now = std.sys.Clock.now()
+    f.again = now + AGAIN_NS
+    f.gives_up = now + STILL_HELD_NS
+    let i: u64 = 0
+    while i < f.there.len() {
+        f.there[i].id = .None
+        match try l.host_says(LISTEN, std.json.encode(f.there[i].spec)) {
+            .Ok(said) => { f.there[i].listens(said, mut out) catch { _ => fail .Nonsense("that is no listener") }; i += 1 },
+            .Err(.Refused(_)) if !is_first => f.held.push(f.there.remove(i) ?? { continue }),
+            .Err(why) => fail why,
+        }
+    }
+}
+
+/// Has the server list those here. It lists only so many of one client, and the others work as well.
+priv fn Forwards.announces(mut f: Forwards, mut l: phux.link.Link) needs { Runs } fails { phux.line.Trouble } {
+    for i in 0..f.here.len() {
+        f.here[i].id = .None
+        match try l.host_says(ANNOUNCE, std.json.encode(f.here[i].spec)) {
+            .Ok(said) => f.here[i].id = .Some((std.json.decode<Listener>(said) catch { _ => fail .Nonsense("that is no listener") }).id),
+            .Err(.Refused(_)) if i > 0 => {},
+            .Err(why) => fail why,
+        }
+    }
+}
+
+priv fn Forwards.prints(f: Forwards, mut out: phux.Out) needs { std.sys.Stdio } {
+    for one in f.here { out.line("Forwarding ${one.at} to ${one.to()} on the server; Ctrl-C stops") }
+    for one in f.there { out.line("Forwarding ${one.at()} on the server to ${one.to()} here; Ctrl-C stops") }
+}
+
+/// All that can be done without waiting. False when nothing is left to do.
+priv fn Forwards.turns(mut f: Forwards, mut l: phux.link.Link, mut q: Questions, mut poll: std.sys.Poller, mut out: phux.Out) -> bool needs { Runs } fails { phux.line.Trouble } {
+    for said in l.answers()? { f.hears(mut l, mut q, said, mut out)? }
+    if f.here.is_empty() && f.there.is_empty() && f.held.is_empty() { return false }
+    let now = std.sys.Clock.now()
+    if !f.listens { f.listens = true; f.waits.insert(l.sends_read(NEXT, phux.link.host_json("{}"))?, .Next) }
+    if !f.held.is_empty() && now >= f.again { f.asks_again(mut l, now)? }
+    f.takes_here(mut l, mut q, now, mut out)?
+    for c in mut f.carried { if !c.asks.is_empty() && c.is_gone() { c.is_over = true } }
+    q.keeps([c.asks.clone() for c in f.carried if !c.is_over])
+    if !q.line.is_empty() { q.finds_edge() }
+    for one in q.look(now) { f.is_told(mut l, one, now, mut out)? }
+    f.carries(mut l, mut poll, mut out)?
+    l.hands_over()?
+    for h in mut f.here { h.watch(mut poll) }
+    for c in mut f.carried { c.watch(mut poll) }
+    true
+}
+
+priv fn Forwards.until(f: Forwards, q: Questions) -> Option<u64> needs { std.sys.Clock } {
+    let at = q.until(std.sys.Clock.now()) ?? std.u64.MAX
+    if !f.held.is_empty() { at = std.num.min(at, f.again) }
+    for h in f.here { at = std.num.min(at, h.until() ?? std.u64.MAX) }
+    for c in f.carried { at = std.num.min(at, c.until() ?? std.u64.MAX) }
+    if at == std.u64.MAX { .None } else { .Some(at) }
+}
+
+priv fn Forwards.asks_again(mut f: Forwards, mut l: phux.link.Link, now: u64) needs { Runs } fails { phux.line.Trouble } {
+    f.again = now + AGAIN_NS
+    for i in 0..f.held.len() {
+        if f.held[i].asked is .Some(_) { continue }
+        let call = l.sends_call(LISTEN, phux.link.host_json(std.json.encode(f.held[i].spec)))?
+        f.held[i].asked = .Some(call)
+        f.waits.insert(call, .Held(call.to_u64()))
+    }
+}
+
+priv fn Forwards.takes_here(mut f: Forwards, mut l: phux.link.Link, mut q: Questions, now: u64, mut out: phux.Out) needs { Runs } fails { phux.line.Trouble } {
+    for i in 0..f.here.len() {
+        for fd in f.here[i].arrived(mut out, now) {
+            f.last += 1
+            f.carried.push(Carried.here(f.last, f.here[i].n, fd, f.here[i].to()))
+            if place.machine_policy() is .Some(_) { f.asks(mut q, about_from(peer_of(fd) ?? ""), mut out) } else { f.opens(mut l, f.last, i)? }
+        }
+    }
+}
+
+priv fn Forwards.opens(mut f: Forwards, mut l: phux.link.Link, n: u64, port: u64) needs { Runs } fails { phux.line.Trouble } {
+    f.waits.insert(l.sends_call(OPEN, phux.link.host_json(f.here[port].reach()))?, .Opened(n))
+}
+
+/// Has the connection that came last wait for the edge.
+priv fn Forwards.asks(mut f: Forwards, mut q: Questions, about: Vec<str>, mut out: phux.Out) needs { Runs } {
+    let i = f.carried.len() - 1
+    f.carried[i].asks = about.clone()
+    q.finds_edge()
+    if (try q.ask(about)) is .Err(no) { f.breaks(i, no.why, mut out) }
+}
+
+/// The edge answered, for all that wait for the same.
+priv fn Forwards.is_told(mut f: Forwards, mut l: phux.link.Link, a: Answer, now: u64, mut out: phux.Out) needs { Runs } fails { phux.line.Trouble } {
+    for i in 0..f.carried.len() {
+        if f.carried[i].is_over || f.carried[i].asks != a.about { continue }
+        f.carried[i].asks = []
+        match a.at {
+            .Err(why) => f.breaks(i, why, mut out),
+            .Ok(at) => match f.carried[i].began {
+                .Here(port) => if f.port(port) is .Some(h) { f.opens(mut l, f.carried[i].n, h)? },
+                .There => f.reaches(i, if a.about == about_unix() { .None } else { .Some(at.clone()) }, now, mut out),
+            },
+        }
+    }
+}
+
+priv fn Forwards.reaches(mut f: Forwards, i: u64, at: Option<Vec<std.sys.SocketAddr>>, now: u64, mut out: phux.Out) needs { Runs } {
+    if (try f.carried[i].reaches(at, now)) is .Err(no) { f.breaks(i, no.why, mut out) }
+}
+
+/// Each connection takes what came for it and sends what it has. Who is done is closed there as well.
+priv fn Forwards.carries(mut f: Forwards, mut l: phux.link.Link, mut poll: std.sys.Poller, mut out: phux.Out) needs { Runs } fails { phux.line.Trouble } {
+    let now = std.sys.Clock.now()
+    for i in 0..f.carried.len() {
+        let n = f.carried[i].n
+        if (try f.carried[i].dials(now)) is .Err(no) { out.say(.Warn, "${f.carried[i].to}: ${no.why}"); f.carried[i].is_over = true }
+        loop {
+            match f.carried[i].step() {
+                .Nothing => break,
+                .Read => { let (method, args) = read_of(f.carried[i].id ?? 0); f.waits.insert(l.sends_read(method, args)?, .Read(n)) },
+                .Write(piece) => { let (method, args) = write_of(move piece); f.waits.insert(l.sends_call(method, args)?, .Wrote(n)) },
+            }
+        }
+    }
+    let i: u64 = 0
+    while i < f.carried.len() {
+        if !f.carried[i].is_over { i += 1; continue }
+        let c = f.carried.remove(i) ?? { continue }
+        if c.id is .Some(id) { f.closes_there(mut l, id)? }
+        c.ends(mut poll)
+    }
+}
+
+priv fn Forwards.closes_there(mut f: Forwards, mut l: phux.link.Link, id: u64) needs { Runs } fails { phux.line.Trouble } {
+    let (method, args) = close_of(id)
+    f.waits.insert(l.sends_call(method, args)?, .Nothing)
+}
+
+// ---- What the server says ----
+
+priv fn Forwards.hears(mut f: Forwards, mut l: phux.link.Link, mut q: Questions, said: phux.link.Said, mut out: phux.Out) needs { Runs } fails { phux.line.Trouble } {
+    let .Some(of) = f.waits.remove(said.call) else { return }
+    match of {
+        .Nothing => {},
+        .Next => match said.what { .Ok(news) => f.learns(mut l, mut q, news, mut out)?, .Err(why) => fail .Nonsense(why.clone()) },
+        .Held(call) => f.held_or_not(call.to_u32(), said.what, mut out),
+        .Opened(n) => f.was_opened(mut l, n, said.what, mut out)?,
+        .Read(n) => match said.what {
+            .Ok(piece) => { if f.at(n) is .Some(i) { if (try f.carried[i].hears(piece)) is .Err(no) { f.breaks(i, no.why, mut out) } } },
+            .Err(why) => if f.at(n) is .Some(i) { f.breaks(i, why, mut out) },
+        },
+        .Wrote(n) => if f.at(n) is .Some(i) { if said.what is .Err(why) { f.breaks(i, why, mut out) } else { f.carried[i].was_taken() } },
+    }
+}
+
+priv fn Forwards.at(f: Forwards, n: u64) -> Option<u64> { f.carried.find_index { c => c.n == n && !c.is_over } }
+
+/// The server ended it, and not the programs at its ends.
+priv fn Forwards.breaks(mut f: Forwards, i: u64, why: str, mut out: phux.Out) needs { std.sys.Stdio } {
+    f.carried[i].is_over = true
+    match f.carried[i].began {
+        .There => out.say(.Warn, "${f.carried[i].to}: $why"),
+        .Here(port) => if f.port(port) is .Some(h) { f.here[h].warn(why, mut out) },
+    }
+}
+
+priv fn Forwards.port(f: Forwards, n: u64) -> Option<u64> { f.here.find_index { h => h.n == n } }
+
+priv fn Forwards.was_opened(mut f: Forwards, mut l: phux.link.Link, n: u64, said: Result<Vec<u8>, str>, mut out: phux.Out) needs { Runs } fails { phux.line.Trouble } {
+    let at = f.at(n)
+    match said {
+        .Err(why) => if at is .Some(i) { f.breaks(i, "refused: $why", mut out) },
+        .Ok(number) => {
+            let id = std.num.parse_u64(std.text.from_utf8(number) ?? "") ?? { fail .Nonsense("that is no number") }
+            let .Some(i) = at else { return f.closes_there(mut l, id)? }
+            f.carried[i].id = .Some(id)
+            if f.carried[i].began is .Here(port) { if f.port(port) is .Some(h) { f.here[h].works() } }
+        },
+    }
+}
+
+/// Only at the last time it is said why not.
+priv fn Forwards.held_or_not(mut f: Forwards, call: u32, said: Result<Vec<u8>, str>, mut out: phux.Out) needs { Runs } {
+    let .Some(i) = f.held.find_index { t => t.asked == .Some(call) } else { return }
+    f.held[i].asked = .None
+    match said {
+        .Ok(listener) => if (try f.held[i].listens(std.text.from_utf8(listener) ?? "", mut out)) is .Ok(_) { f.there.push(f.held.remove(i) ?? { return }) },
+        .Err(why) => if std.sys.Clock.now() >= f.gives_up { out.say(.Warn, "$why; nothing more reaches ${f.held[i].to()} that way"); let _ = f.held.remove(i) ?? { return } },
+    }
+}
+
+/// Somebody connected there, or another client ended a listener.
+priv fn Forwards.learns(mut f: Forwards, mut l: phux.link.Link, mut q: Questions, said: Vec<u8>, mut out: phux.Out) needs { Runs } fails { phux.line.Trouble } {
+    f.listens = false
+    let news = (std.json.decode<Option<News>>(std.text.from_utf8(said) ?? "") catch { _ => fail .Nonsense("that is no news") }) ?? { return }
+    if news.stopped is .Some(one) { f.was_stopped(one.listener, mut out) }
+    let .Some(one) = news.accepted else { return }
+    // What is not known here is not left open there.
+    let .Some(i) = f.there.find_index { t => t.id == .Some(one.listener) } else { return f.closes_there(mut l, one.id)? }
+    f.last += 1
+    let t = f.there[i].clone()
+    f.carried.push(Carried.there(f.last, one.id, t.to()))
+    let about = about_to(t, place.machine_policy() is .Some(_))
+    if !about.is_empty() { f.asks(mut q, about, mut out); return }
+    f.reaches(f.carried.len() - 1, if t.is_unix { .None } else { known(t.spec.host, t.spec.port) }, std.sys.Clock.now(), mut out)
+}
+
+priv fn Forwards.was_stopped(mut f: Forwards, listener: u64, mut out: phux.Out) needs { Runs } {
+    if (f.here.find_index { h => h.id == .Some(listener) }) is .Some(i) {
+        out.say(.Warn, "another client closed the forward on ${f.here[i].at}; nothing more reaches ${f.here[i].to()}")
+        f.leaves(i)
+    }
+    if (f.there.find_index { t => t.id == .Some(listener) }) is .Some(i) {
+        out.say(.Warn, "another client closed the forward from the server's port ${f.there[i].spec.listen_port}; nothing more reaches ${f.there[i].to()}")
+        let _ = f.there.remove(i) ?? { return }
+    }
+}
+
+/// A port here is free again. What it carries ends with it.
+priv fn Forwards.leaves(mut f: Forwards, i: u64) needs { std.os.Libc } {
+    let one = f.here.remove(i) ?? { return }
+    one.closes()
+    for c in mut f.carried { if c.began == .Here(one.n) { c.is_over = true } }
+}
+
+/// The server is gone, and with it every connection.
+priv fn Forwards.drops_all(mut f: Forwards, mut poll: std.sys.Poller) needs { Runs } {
+    for c in mut f.carried { c.ends(mut poll) }
+    f.carried.clear()
+    f.waits.clear()
+    f.listens = false
+    for t in mut f.held { t.asked = .None }
+}

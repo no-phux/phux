@@ -1,0 +1,81 @@
+/// `phux share link`: a link that shows one block or one session in a browser (docs/security.md#share-links).
+///
+/// `phux-edge share-link` makes it, as the keys, the addresses and the certificate are there. It is told a key and never
+/// a name, and answers one line of JSON. The link is a secret: it goes to standard output and nowhere else.
+namespace phux.shares
+
+/// What the edge said: the link, and what a person reads with it, each with `warn` or `info` before it.
+@derive(std.Json)
+priv struct FromEdge {
+    link: str = "",
+    credential_id: str = "",
+    expires_at: str = "",
+    says: Vec<Vec<str>> = [],
+}
+
+@derive(std.Json)
+priv struct LinkMade { schema_version: u32 = 1, link: str, credential_id: str, name: str, expires_at: str }
+
+/// A key with its flag, and what reaches past what is meant.
+priv struct ToShow { flag: str, key: str, warning: str = "" }
+
+pub fn link(c: ToLink, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let shows = to_show(mut l, c.name)?
+    if !shows.warning.is_empty() { out.say(.Warn, shows.warning) }
+    let made = from_edge(l.socket, shows, c)?
+    if out.json {
+        out.answer(LinkMade { link: made.link.clone(), credential_id: made.credential_id.clone(), name: c.name.clone(), expires_at: made.expires_at.clone() })
+        return 0
+    }
+    out.line(made.link)
+    for one in made.says { if one.len() == 2 { out.say(if one[0] == "warn" { .Warn } else { .Info }, one[1]) } }
+    out.say(.Info, "whoever has this link sees ${c.name} until ${made.expires_at}, and can change nothing")
+    out.say(.Info, "`phux pair revoke ${made.credential_id}` ends it before")
+    0
+}
+
+priv fn from_edge(socket: str, shows: ToShow, c: ToLink) -> FromEdge needs { phux.Io } fails { phux.Refusal } {
+    let args: Vec<str> = ["share-link", "--socket", socket.clone(), shows.flag.clone(), shows.key.clone(), "--secs", "${c.ttl.ns / phux.SECOND}"]
+    if c.host is .Some(host) { args.push("--host"); args.push(host.clone()) }
+    args.push("--")
+    args.push(c.name.clone())
+    let cmd = std.sys.argv_command(phux.there.edge_to(args)?)
+    cmd.stdout = .Capture
+    let done = std.sys.Process.run(cmd) ?? { fail phux.failed("could not run phux-edge") }
+    let said = phux.values.of(done.stdout.trim())
+    if (try said.get("error")) is .Ok(no) { fail phux.pair.refusal(no, if phux.values.text(no, "code") == .Some("permission_denied") { 1 } else { 2 }) }
+    // Never what it printed: that may be half of a link.
+    std.json.decode<FromEdge>(done.stdout.trim()) ?? { fail phux.failed("phux-edge made no link, and does not say why") }
+}
+
+/// The block or the session of that name. When there are both it is not guessed: a session shows more.
+priv fn to_show(mut l: phux.link.Link, name: str) -> ToShow needs { phux.Io } fails { phux.Refusal } {
+    let .Some(session) = l.session_called(name)? else { return a_block(mut l, name)? }
+    for m in l.called(name)? {
+        fail phux.refused("ambiguous_target", "${name} is both a session and ${l.address(m.alias).there()} in one", "give the number of the block, or `phux rename` one of them", 2)
+    }
+    ToShow { flag: "--session", key: session.session.key.text(), warning: "${name} is a session: whoever has the link also sees what is opened or shared there later" }
+}
+
+priv fn a_block(mut l: phux.link.Link, name: str) -> ToShow needs { phux.Io } fails { phux.Refusal } {
+    let found = l.block(name)?
+    if found.block.host != l.hello().host { fail phux.refused("usage_error", "${name} is on another computer", "make the link there", 2) }
+    let kind = l.declared(found)? ?? {
+        fail phux.refused("usage_error", "what ${name} shows is not known now: its creator is away", "start it first, so that you know what you share", 2)
+    }
+    let warning = ""
+    for o in kind.outputs { if warning.is_empty() && o.watch.class is .Some(class) { warning = shows_more(name, class) } }
+    ToShow { flag: "--block", key: found.block.block.text(), warning }
+}
+
+/// What is in some blocks reaches past them.
+pub fn shows_more(name: str, class: wire.Open<wire.ControlClass>) -> str {
+    let what = match class {
+        .Known(.Page) => "a web page, as it is with your logins",
+        .Known(.Window) => "a window of an application",
+        .Known(.Display) => "a whole screen, with every application on it",
+        .Unknown(_) => "more than this phux knows",
+    }
+    "${name} shows ${what}: whoever has the link sees all of that, live"
+}

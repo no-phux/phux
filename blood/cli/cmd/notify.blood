@@ -1,0 +1,67 @@
+/// `phux notify`.
+namespace phux.notify
+
+/// Post a note for a pane, shown as a toast
+///
+/// The desktop app and the TUI show the note as a toast; a `warn` or `error` note for a pane out of sight also raises a
+/// system notification. Each note replaces the pane's last one. The pane keeps its last five notes for `phux resource
+/// show`, where a note replaces the one with its `--id`. Inside a pane the note is about that pane; elsewhere, the focused
+/// pane.
+@derive(phux.Verb)
+@phux.Verb(name: "notify", heading: "Agents", order: 72,
+    examples: "phux notify \"formatted 3 files\"\nphux notify --level error \"build failed\" \"3 errors in src/lib.rs\"\nphux notify --id deploy \"deploy 90%\"")
+pub struct Notify {
+    /// What the note says, on one line.
+    pub title: str,
+    /// More detail, shown under the title.
+    pub body: Option<str>,
+    /// How much it matters.
+    @phux.Verb(flag: "--level", value: "LEVEL", default: "info")
+    pub level: Level,
+    /// The pane the note is about (a selector). Default: this pane.
+    @phux.Verb(flag: "--pane", value: "TARGET", complete: "targets")
+    pub pane: Option<str>,
+    /// Name the note, so a later note with this id replaces it in the pane's history.
+    @phux.Verb(flag: "--id", value: "ID")
+    pub id: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Noted>,
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Level {
+    @cli.Value(case_insensitive: true)
+    Info,
+    @cli.Value(alias: "warning", case_insensitive: true)
+    Warn,
+    @cli.Value(case_insensitive: true)
+    Error,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Noted { pub schema_version: u32 = 1, pub terminal: str, pub note: Note }
+
+/// What a program in a terminal can say of itself too.
+@derive(std.Json, std.JsonSchema)
+pub struct Note {
+    pub title: str,
+    @std.Json(omit_empty: true)
+    pub body: Option<str>,
+    pub level: str,
+}
+
+pub fn run(c: Notify, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.id is .Some(_) { fail phux.no_longer("--id", "leave it out: each note stands beside the others") }
+    let (l, target) = if c.pane is .Some(typed) { phux.link.of(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
+    let to = about(mut l, if c.pane is .Some(_) { .Some(target) } else { .None })?
+    let note = Note { title: c.title.clone(), body: c.body.clone(), level: match c.level { .Info => "info", .Warn => "warn", .Error => "error" } }
+    let _ = l.call(to.block, "notify", wire.Opaque { format: "terminal.notify/1", bytes: std.bytes.of_str(std.json.encode(note)) })?
+    if out.json { out.answer(Noted { terminal: to.at.there(), note }) }
+    0
+}
+
+/// The named block, the one that this was typed in, or the one in front: what a plugin runs is in none.
+priv fn about(mut l: phux.link.Link, pane: Option<str>) -> phux.link.Found needs { phux.Io } fails { phux.Refusal } {
+    if pane is .None && l.own()? is .None { if l.in_front()? is .Some(f) { return f } }
+    l.block_to_change(pane)?
+}

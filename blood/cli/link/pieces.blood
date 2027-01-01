@@ -1,0 +1,124 @@
+/// A file of a computer, a piece at a time. Every piece can be asked for and sent again, so a line that breaks and a
+/// server that has no time only cost time; whoever waits says how much.
+namespace phux.link
+
+/// As much as a server takes of one file, and in one piece.
+pub const MOST_SENT: u64 = 67108864
+pub const PIECE: u64 = 1048576
+
+pub const UNFIT: str = "the server's answer does not fit what was sent"
+
+/// A piece that a server gives. `sum` is that of the whole, with the last one.
+pub struct Piece { pub size: u64, pub data: Vec<u8>, pub sum: Option<Vec<u8>> }
+
+/// A piece for a server, which knows the file by `id`. `sum` is that of the whole, with the last one.
+pub struct Put { pub id: wire.OperationId, pub offset: u64 = 0, pub extension: str, pub data: Vec<u8> = [], pub sum: Option<Vec<u8>> = .None }
+
+/// How far it is there, and where once it is whole.
+pub struct Landed { pub next: u64, pub path: Option<str> }
+
+@derive(std.Json)
+priv struct FileAsked { path: str, offset: u64, max_bytes: u64 }
+
+pub fn Link.read_piece(mut l: Link, path: str, offset: u64, most: u64) -> Piece needs { phux.Io } fails { phux.line.Trouble } {
+    let args = std.json.encode(FileAsked { path: path.clone(), offset, max_bytes: most })
+    let answer = l.ask_block(.Host, "host.file", wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(args) })?
+    piece_of(answer.bytes) catch { _ => fail .Nonsense("that is no piece of a file") }
+}
+
+priv fn piece_of(b: [u8]) -> Piece fails { std.Malformed } {
+    let at: u64 = 0
+    let size = bphux.read_uint(b, mut at, 8)?
+    let data = bphux.read_block(b, mut at)?.to_vec()
+    if !bphux.read_some(b, mut at)? { return Piece { size, data, sum: .None } }
+    if b.len() - at != 32 { fail std.Malformed { at } }
+    Piece { size, data, sum: .Some(b[at..].to_vec()) }
+}
+
+pub fn Link.put_piece(mut l: Link, p: Put) -> Landed needs { phux.Io, std.sys.Random } fails { phux.line.Trouble } {
+    let id = operation() catch { no => fail .Nonsense(no.message) }
+    let answer = l.calls(id, .Host, "host.put", wire.Opaque { format: "host.put/1", bytes: p.as_sent() }, false)?
+    match landed(answer.bytes) { .Ok(a) => a, .Err(why) => fail why }
+}
+
+pub fn Put.as_sent(p: Put) -> Vec<u8> {
+    let b = std.bytes.Bytes.new()
+    b.push_u64_be(p.id.hi)
+    b.push_u64_be(p.id.lo)
+    b.push_u64_be(p.offset)
+    b.push_u32_be(p.extension.len().to_u32())
+    b.push_str(p.extension)
+    b.push_u32_be(p.data.len().to_u32())
+    b.push_bytes(p.data)
+    b.push_byte(if p.sum is .Some(_) { 1 } else { 0 })
+    if p.sum is .Some(sum) { b.push_bytes(sum) }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+priv const WITH: u64 = 1
+priv const FAILED: u64 = 2
+priv const UPLOADED: u64 = 5
+
+/// The answer is a `COMMAND_RESULT` of phux 1.x.
+priv fn landed(answer: [u8]) -> Result<Landed, phux.line.Trouble> {
+    match try result_of(answer) { .Ok(r) => r, .Err(_) => .Err(.Nonsense("that is not an upload answer")) }
+}
+
+priv fn result_of(answer: [u8]) -> Result<Landed, phux.line.Trouble> fails { std.Malformed } {
+    let b = bphux.field(answer, 2) ?? b""
+    let at: u64 = 0
+    let tag = bphux.read_uint(b, mut at, 1)?
+    if tag == FAILED {
+        let code = wire.ErrorCode.from_number(bphux.read_uint(b, mut at, 2)?.to_u16())
+        return .Err(.Refused(server.Failed { code, message: bphux.read_text(b, mut at)?, outcome: .Some(.Refused) }))
+    }
+    if tag != WITH || bphux.read_uint(b, mut at, 1)? != UPLOADED { fail std.Malformed { at } }
+    let next = bphux.read_uint(b, mut at, 8)?
+    .Ok(Landed { next, path: if bphux.read_some(b, mut at)? { .Some(bphux.read_text(b, mut at)?) } else { .None } })
+}
+
+/// From now on nobody waits past `until`, also not for a server that comes back.
+pub fn Link.ends_at(mut l: Link, until: u64) { l.line.until = until }
+
+pub fn Link.is_late(l: Link) -> bool needs { std.sys.Clock } { l.line.until > 0 && std.sys.Clock.now() >= l.line.until }
+
+/// `read_piece` until it is answered.
+pub fn Link.gives(mut l: Link, path: str, offset: u64, most: u64) -> Piece needs { phux.Io } fails { phux.line.Trouble } {
+    loop {
+        match try l.read_piece(path, offset, most) {
+            .Ok(p) => return p,
+            .Err(why) => if why.is_lost() { l.returns(why)? } else { fail why },
+        }
+    }
+}
+
+/// `put_piece` until it is answered.
+pub fn Link.takes(mut l: Link, p: Put) -> Landed needs { phux.Io, std.sys.Random } fails { phux.line.Trouble } {
+    loop {
+        match try l.put_piece(p) {
+            .Ok(a) => return a,
+            .Err(why) => if why.is_lost() { l.returns(why)? } else if is_busy(why) { l.rests()? } else { fail why },
+        }
+    }
+}
+
+/// Has the server forget what it has of a file that will not be whole: no file has the sum of this last piece. Where
+/// nobody takes it, the server clears up by itself in time.
+pub fn Link.forgets(mut l: Link, sent: Put) needs { phux.Io, std.sys.Random } {
+    match try l.put_piece(Put { id: sent.id, offset: sent.offset, extension: sent.extension.clone(), sum: .Some([0u8; 32].to_vec()) }) { .Ok(_) | .Err(_) => {} }
+}
+
+/// It refused only for now.
+priv fn is_busy(why: phux.line.Trouble) -> bool { why is .Refused(no) && no.code is .ResourceExhausted && no.message.contains("retry this chunk") }
+
+/// A line that breaks at once each time is not made again without a pause.
+priv fn Link.rests(l: Link) needs { std.sys.Clock } fails { phux.line.Trouble } {
+    std.sys.Clock.sleep(std.time.nanos(LOOK_AGAIN))
+    if l.is_late() { fail .Nonsense("it took too long") }
+}
+
+/// Connects again after `why`, which is what is wrong if nobody is there.
+priv fn Link.returns(mut l: Link, why: phux.line.Trouble) needs { phux.Io } fails { phux.line.Trouble } {
+    l.rests()?
+    if !l.is_back() { fail why.clone() }
+}

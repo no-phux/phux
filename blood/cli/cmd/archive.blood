@@ -1,0 +1,167 @@
+/// `phux archive`.
+namespace phux.archive.cmd
+
+/// Export sessions to an archive file, or import one
+///
+/// `export` writes the running server's sessions, split trees, directories, and resumable agent sessions as JSON.
+/// `import` recreates an archive's missing sessions, persistent and with their panes as dormant records, without
+/// starting any process.
+@derive(phux.Family)
+@phux.Family(name: "archive", heading: "Sessions", order: 23, tool: "writes",
+    says: "Export the running server's sessions as an archive document, or import an archive file: its missing sessions are recreated empty and persistent, and nothing is started.",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    examples: "phux archive export -o sessions.json\nphux archive import --plan sessions.json\nphux archive import sessions.json")
+pub enum Archive { Export(Export), Import(Import) }
+
+/// Write the running server's sessions as a JSON archive
+@derive(phux.Verb)
+@phux.Verb(name: "export")
+pub struct Export {
+    /// Write the archive to a path instead of stdout.
+    @phux.Verb(flag: "-o, --output", value: "PATH")
+    pub output: Option<str>,
+    /// It is JSON anyway.
+    @phux.Verb(flag: "--json", hidden: true)
+    pub json: bool,
+}
+
+/// Recreate an archive's missing sessions without starting them
+///
+/// Each missing session becomes a persistent session and each archived local pane a dormant record; nothing is launched
+/// until `phux restore`. A session of the same name on the server is skipped.
+@derive(phux.Verb)
+@phux.Verb(name: "import")
+pub struct Import {
+    /// JSON archive path, or '-' to read from stdin.
+    @phux.Verb(tool: "archive", schema: r#"{"required":false,"description":null}"#)
+    pub archive: str,
+    /// Print the archive's session, host, and directory organization and do not dial a server.
+    @phux.Verb(flag: "--plan")
+    pub plan: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Imported>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Imported {
+    pub schema_version: u32 = 2,
+    pub restored: Vec<str>,
+    /// Those that the server has already.
+    pub skipped_existing: Vec<str>,
+    @std.Json(omit_empty: true)
+    pub failed: Vec<Failed>,
+    @std.Json(omit_empty: true)
+    pub warnings: Vec<Warning>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Failed { pub name: str, pub reason: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Warning { pub session: str, pub message: str }
+
+@derive(std.Json)
+priv struct Planned { schema_version: u32 = 1, command: str = "archive import --plan", ok: bool = true, lines: Vec<str> }
+
+pub fn run(c: Archive, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match try done(c, mut out) {
+        .Ok(code) => code,
+        // What to do about a file is said by why it was not taken.
+        .Err(no) => { if no.code != "cli_error" || !no.remedy.is_empty() { fail no }; out.say(.Error, no.message); 1 },
+    }
+}
+
+priv fn done(c: Archive, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Export(one) => export(one.output, mut out)?,
+        .Import(one) if one.plan => plan(one.archive, mut out)?,
+        .Import(one) => import(one.archive, mut out)?,
+    }
+}
+
+priv fn export(output: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let host = l.host()?
+    let used = last_shown(host, .None)
+    let all = phux.archive.Archive { schema_version: phux.archive.SCHEMA, sessions: [] }
+    for s in host.sessions {
+        // Every server has an intake of its own.
+        if s.host != host.host || s.blocks == 0 && s.session.key == host.intake { continue }
+        let shown = last_shown(host, .Some(s.session.key))
+        let front: Option<wire.BlockKey> = if shown is .Some(b) { .Some(b.block) } else { .None }
+        l.watch(s.session.key)?
+        let one = phux.archive.saved(l.current()?, front)
+        for w in one.warnings { out.say(.Warn, w) }
+        one.session.active = shown is .Some(_) && shown == used
+        all.sessions.push(one.session)
+    }
+    let text = std.json.encode_pretty(all)
+    let .Some(path) = output else { out.line(text); return 0 }
+    match try written(path, text) { .Ok(_) => 0, .Err(why) => fail phux.refused("cli_error", "could not write ${path}: ${phux.line.in_words(why)}") }
+}
+
+priv fn written(path: str, text: str) needs { phux.Io } fails { std.sys.IoError } {
+    let dir = place.folder(path)
+    if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+/// The block that a client shows, of a session if one is named. The client that came last counts.
+priv fn last_shown(host: wire.HostView, session: Option<wire.SessionKey>) -> Option<wire.BlockRef> {
+    let last: Option<wire.ClientLine> = .None
+    for c in host.clients {
+        if c.block is .None || session is .Some(_) && c.session != session { continue }
+        if last is .Some(had) { if had.client.id > c.client.id { continue } }
+        last = .Some(c.clone())
+    }
+    if last is .Some(c) { c.block } else { .None }
+}
+
+/// What is in it, without a server.
+priv fn plan(path: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let text = try { text_of(path, false)? } catch { no => fail phux.refused("cli_error", "could not read ${path}: ${no.why}") }
+    let lines = phux.archive.lines(phux.archive.read(text)?)
+    if out.json { out.answer(Planned { lines: [l.trim_end().clone() for l in lines if !l.trim_end().is_empty()] }) } else { for l in lines { out.line(l) } }
+    0
+}
+
+/// Why a file was not read.
+priv struct Unread { why: str }
+
+/// `-` is stdin if `pipes`, else a file.
+priv fn text_of(path: str, pipes: bool) -> str needs { phux.Io } fails { Unread } {
+    let bytes = try {
+        if pipes && path == "-" { std.sys.Stdio.read_all_bytes(std.u64.MAX)?.view_of().to_vec() } else { std.sys.Fs.read(path)? }
+    } catch { why => fail Unread { why: phux.line.in_words(why) } }
+    std.text.from_utf8(bytes) ?? { fail Unread { why: "stream did not contain valid UTF-8" } }
+}
+
+priv fn import(path: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let from = if path == "-" { "from stdin" } else { path }
+    let text = try { text_of(path, true)? } catch { no => fail phux.refused("cli_error", "could not read workspace archive ${from}: ${no.why}") }
+    let all = phux.archive.read(text)?
+    let known = [s.session.name.clone() for s in l.host()?.sessions]
+    let done = Imported { restored: [], skipped_existing: [s.name.clone() for s in all.sessions if known.contains(s.name)], failed: [], warnings: [] }
+    for s in all.sessions {
+        if known.contains(s.name) { continue }
+        match try made(mut l, s) {
+            .Ok(_) => {
+                if phux.archive.lost(s) is .Some(message) { done.warnings.push(Warning { session: s.name.clone(), message }) }
+                done.restored.push(s.name.clone())
+            },
+            .Err(no) => {
+                if no.code == "server_disconnected" { fail no }
+                done.failed.push(Failed { name: s.name.clone(), reason: no.message.clone() })
+            },
+        }
+    }
+    for f in done.failed { out.say(.Error, "archive import: session ${phux.quoted(f.name)} failed: ${f.reason}") }
+    out.answer(done)
+    if done.failed.is_empty() { 0 } else { 1 }
+}
+
+priv fn made(mut l: phux.link.Link, s: phux.archive.Session) needs { phux.Io } fails { phux.Refusal } {
+    let m = phux.archive.made(s)?
+    let _ = l.change(m.op, m.options)?
+}

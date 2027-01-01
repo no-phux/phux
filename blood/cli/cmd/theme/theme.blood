@@ -1,0 +1,255 @@
+/// `phux theme`.
+namespace phux.theme
+
+/// Install, list, and select colour themes
+///
+/// A theme is a directory holding an Omarchy-schema `colors.toml`. Installed themes live under the phux data dir;
+/// enabled plugins may contribute more. `set` edits `[theme] name` in your config and signals attached clients to
+/// repaint; everything else is local.
+@derive(phux.Family)
+@phux.Family(name: "theme", heading: "Maintain", order: 120, examples: "phux theme list\nphux theme set tokyo-night\nphux theme show")
+pub enum Theme { Install(Install), List(List), Off(Off), Remove(Remove), Set(Set), Show(ShowOne) }
+
+/// Install a theme from a git URL or a local directory
+///
+/// SOURCE is cloned with the system `git` (or copied) into the managed theme directory (`$XDG_DATA_HOME/phux/themes`,
+/// else `~/.local/share/phux/themes`) and must hold `colors.toml` at its root. A local file is converted: an
+/// `OpenCode` theme (`.json`, the terminal or the desktop kind), else a Ghostty theme. An `OpenCode` theme that draws
+/// both modes also installs `NAME-light`. Installing the same name again replaces it. Nothing in a theme is executed.
+@derive(phux.Verb)
+@phux.Verb(name: "install", alone: true)
+pub struct Install {
+    /// Git URL, local theme directory, or Ghostty or `OpenCode` theme file.
+    @phux.Verb(value: "SOURCE", complete: "files")
+    pub source: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Installed>,
+}
+
+/// List installed and plugin-provided themes; `*` marks the selected one
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "list", alone: true, also: "ls")
+pub struct List {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Themes>,
+}
+
+/// Select no theme: phux's own colours, or those of a distro, show again
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "off")
+pub struct Off {
+    /// Only stop following a colors.toml, so that a theme that the config names shows again
+    @phux.Verb(flag: "--file")
+    pub file: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.cfg.Said>,
+}
+
+/// Remove an installed theme by name
+///
+/// A plugin-provided theme is refused here: disable the plugin instead.
+@derive(phux.Verb)
+@phux.Verb(name: "remove", alone: true, also: "rm")
+pub struct Remove {
+    /// Catalog name.
+    @phux.Verb(value: "NAME", complete: "themes")
+    pub name: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.cfg.Said>,
+}
+
+/// Select a theme: write `[theme] name` (or `file`) and signal a reload
+///
+/// With NAME, the catalog entry must exist and load. With `--file`, any `colors.toml` path is accepted (`~/` expands).
+/// The other key is removed so exactly one selects.
+@derive(phux.Verb)
+@phux.Verb(name: "set")
+pub struct Set {
+    /// Catalog name (see `phux theme list`).
+    @phux.Verb(value: "NAME", complete: "themes")
+    pub name: Option<str>,
+    /// A `colors.toml` to follow instead of a catalog name.
+    @phux.Verb(flag: "--file", value: "PATH", complete: "files")
+    pub file: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.cfg.Said>,
+}
+
+/// Show a theme's resolved colours, or the selected theme's when NAME is omitted
+///
+/// Prints the mode, every semantic colour after the fallback cascade, the palette-0..15 mapping, and the
+/// foreground-on-background contrast ratio.
+@derive(phux.Verb)
+@phux.Verb(name: "show", alone: true)
+pub struct ShowOne {
+    /// Catalog name. Omit for the theme `config.toml` selects.
+    @phux.Verb(value: "NAME", complete: "themes")
+    pub name: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Shown>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Installed { pub schema_version: u32 = 1, pub installed: std.json.Value, @std.Json(omit_empty: true) pub mode: Option<str> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Themes { pub schema_version: u32 = 1, pub active: Option<str>, pub file: Option<str>, pub themes: Vec<std.json.Value> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Shown { pub schema_version: u32 = 1, pub theme: OneShown }
+
+@derive(std.Json, std.JsonSchema)
+pub struct OneShown {
+    pub name: str, pub path: str, pub source: std.json.Value, pub mode: str,
+    pub colors: std.json.Value, pub ansi16: Vec<str>, pub contrast: Contrast,
+}
+
+@derive(std.Json, std.JsonSchema, Copy)
+pub struct Contrast { pub foreground_on_background: f64 }
+
+pub fn run(c: Theme, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let json = out.json
+    try {
+        match c {
+            .Install(one) => install(one.source, mut out)?,
+            .List(_) => list(mut out)?,
+            .Off(one) => off(one, mut out)?,
+            .Remove(one) => remove(one.name, mut out)?,
+            .Set(one) => set(one, mut out)?,
+            .Show(one) => show(one.name, mut out)?,
+        }
+    } catch {
+        config.Trouble { path, message } => {
+            let why = (config.Trouble { path, message }).text()
+            // The Rust program says what to do only in JSON.
+            fail if json { phux.refused("registry", why, "run `phux theme list` to see installed themes", 1) } else { phux.failed(why) }
+        },
+    }
+    0
+}
+
+/// A theme that can be named. `by` is the plugin that brings it, or empty for one that was installed.
+pub struct Entry { pub name: str, pub dir: str, pub by: str = "" }
+
+pub fn of_plugins(c: config.Config) -> Vec<Entry> needs { phux.Io } {
+    let out: Vec<Entry> = []
+    for m in plugin.running(c, config.config_path(), phux.VERSION) {
+        for t in m.themes { out.push(Entry { name: t.name.clone(), dir: std.path.join(m.root, t.path), by: m.id.clone() }) }
+    }
+    out
+}
+
+/// All of them by name. An installed one hides that of a plugin, and a later plugin that of an earlier one.
+pub fn catalog(c: config.Config) -> Vec<Entry> needs { phux.Io } {
+    let all: Map<str, Entry> = Map.new()
+    for e in of_plugins(c) { all.insert(e.name.clone(), Entry { name: e.name.clone(), dir: e.dir.clone(), by: e.by.clone() }) }
+    if themes_dir() is .Some(at) {
+        for e in std.sys.Fs.list(at) ?? [] {
+            let dir = std.path.join(at, e.name)
+            if config.is_theme_name(e.name) && config.is_file(std.path.join(dir, FILE)) { all.insert(e.name.clone(), Entry { name: e.name.clone(), dir }) }
+        }
+    }
+    let out: Vec<Entry> = [Entry { name: e.name.clone(), dir: e.dir.clone(), by: e.by.clone() } for (_, e) in all.entries()]
+    out.sort_by_key { e => e.name.clone() }
+    out
+}
+
+/// The file that each theme has.
+pub const FILE: str = "colors.toml"
+
+pub fn themes_dir() -> Option<str> needs { std.sys.Env } { .Some(std.path.join(config.data_root()?, "themes")) }
+
+priv fn find(name: str, all: Vec<Entry>) -> Entry fails { config.Trouble } {
+    if !config.is_theme_name(name) { fail plugin.trouble("${phux.quoted(name)} is not a usable theme name (lowercase letters, digits, `.`, `_`, `+`, `-`)") }
+    for e in all { if e.name == name { return Entry { name: e.name.clone(), dir: e.dir.clone(), by: e.by.clone() } } }
+    fail plugin.trouble("no theme named ${phux.quoted(name)}; `phux theme list` shows what is installed")
+}
+
+pub fn colors(path: str) -> config.Colors needs { phux.Io } fails { config.Trouble } {
+    config.colors_at(path) catch { e => fail plugin.trouble(e.why) }
+}
+
+pub fn Entry.source(e: Entry) -> std.json.Value {
+    if e.by.is_empty() { return phux.values.record([("source", phux.values.word("installed"))]) }
+    phux.values.record([("source", phux.values.word("plugin")), ("plugin", phux.values.word(e.by))])
+}
+
+pub fn Entry.record(e: Entry) -> std.json.Value {
+    phux.values.record([("name", phux.values.word(e.name)), ("dir", phux.values.word(e.dir)), ("source", e.source())])
+}
+
+priv fn list(mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let c = phux.cfg.loaded()?.config
+    let all = catalog(c)
+    let file = c.theme.rest.get("file") ?? ""
+    let active = if file.is_empty() { c.theme.rest.get("name") ?? "" } else { "" }
+    if out.json { out.answer(Themes { active: some(active), file: some(file), themes: [e.record() for e in all] }); return }
+    let table = phux.Table.of(["", "THEME", "SOURCE"])
+    if !file.is_empty() { table.row(["*", file.clone(), "file"]) }
+    for e in all { table.row([if e.name == active { "*" } else { "" }, e.name.clone(), if e.by.is_empty() { "installed" } else { "plugin ${e.by}" }]) }
+    if !table.rows.is_empty() { out.table(table) }
+    if all.is_empty() { out.line("No themes installed. Install one with `phux theme install URL`.") }
+}
+
+priv fn some(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
+
+priv fn show(name: Option<str>, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let c = phux.cfg.loaded()?.config
+    let file = c.theme.rest.get("file") ?? ""
+    let wanted = name ?? c.theme.rest.get("name") ?? ""
+    let is_file = name is .None && !file.is_empty()
+    if !is_file && name is .None && wanted.is_empty() { fail plugin.trouble("no theme selected; name one, or `phux theme set NAME`") }
+    let at = if is_file { Entry { name: file.clone(), dir: config.expand_home(file) } } else { find(wanted, catalog(c))? }
+    let found = colors(if is_file { at.dir.clone() } else { std.path.join(at.dir, FILE) })?
+    let contrast = found.get("foreground").contrast(found.get("background"))
+    if out.json {
+        let each = phux.values.record([(key.clone(), phux.values.word(hex)) for (key, hex) in found.sorted()])
+        out.answer(Shown { theme: OneShown {
+            name: at.name.clone(), path: at.dir.clone(), source: if is_file { .Null } else { at.source() }, mode: found.mode(),
+            colors: each, ansi16: found.ansi16(), contrast: Contrast { foreground_on_background: contrast },
+        } })
+        return
+    }
+    out.line("${at.name} (${found.mode()}, ${at.dir})")
+    out.line("foreground on background: ${std.text.fmt_f64_fixed(contrast, 2)}:1${if contrast < 4.5 { " (below WCAG AA 4.5:1)" } else { "" }}")
+    for (key, hex) in found.sorted() { out.line("${key} = ${hex}") }
+    out.line("palette = ${std.text.join(found.ansi16(), " ")}")
+}
+
+priv fn set(c: Set, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    if (c.name is .Some(_)) == (c.file is .Some(_)) { fail plugin.trouble("pass exactly one of NAME or --file PATH") }
+    let file = c.file ?? ""
+    let label = file.clone()
+    let all = phux.cfg.loaded()?.config
+    if c.name is .Some(name) { let _ = colors(std.path.join(find(name, catalog(all))?.dir, FILE))?; label = name.clone() } else { let _ = colors(config.expand_home(file))? }
+    let (on, off) = if c.name is .Some(_) { ("theme.name", "theme.file") } else { ("theme.file", "theme.name") }
+    // Both at once, so a file that can not be written never has neither.
+    config.write_edits(config.config_path(), [(off, .Unset), (on, .Set(.Str(label.clone())))], phux.cfg.themes())?
+    changed("set", label, mut out)
+}
+
+priv fn off(c: Off, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let edits: Vec<(str, config.Edit)> = [("theme.file", .Unset)]
+    if !c.file { edits.push(("theme.name", .Unset)) }
+    config.write_edits(config.config_path(), edits, phux.cfg.themes())?
+    let now = phux.cfg.loaded()?.config.theme.rest
+    changed("off", now.get("file") ?? now.get("name") ?? "none", mut out)
+}
+
+/// Lets those that are attached paint it, and says what it is now.
+priv fn changed(verb: str, label: str, mut out: phux.Out) needs { phux.Io } {
+    let lines: Vec<str> = ["theme = ${label}"]
+    match try phux.cfg.ring_quietly(out.socket) {
+        .Ok(true) => lines.push("reload signalled to attached clients"),
+        .Ok(false) => lines.push("no running server at ${if out.socket.is_empty() { place.socket() } else { out.socket.clone() }}; clients pick it up on attach"),
+        .Err(why) => out.say(.Error, why.text),
+    }
+    phux.cfg.told(mut out, "theme $verb", lines)
+}
+
+priv fn remove(name: str, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let e = find(name, catalog(phux.cfg.loaded()?.config))?
+    if !e.by.is_empty() { fail plugin.trouble("${name} is provided by plugin ${e.by}; `phux plugin disable ${e.by}` removes it") }
+    std.sys.Fs.remove_tree(e.dir) catch { no => fail plugin.trouble("could not remove ${e.dir}: ${config.io_reason(no)}") }
+    phux.cfg.told(mut out, "theme remove", ["removed ${name}"])
+}

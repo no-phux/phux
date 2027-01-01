@@ -1,0 +1,39 @@
+/// What `phux-edge` answers to a command: one line, the last of its output. Meanwhile it talks to the person on the others.
+namespace phux.there
+
+@derive(std.Json)
+priv struct Refusing { error: Option<NotDone> = .None }
+
+@derive(std.Json)
+priv struct NotDone { code: str, message: str, hint: str = "" }
+
+/// `secret` is given on descriptor 3, where no other user of this computer sees it.
+pub fn asked(args: Vec<str>, secret: Option<str> = .None) -> str needs { phux.Io } fails { phux.Refusal } {
+    let cmd = std.sys.argv_command(edge_to(args)?)
+    let (said, code) = if secret is .Some(s) { with_secret(cmd, s)? } else { last_line(cmd)? }
+    if code == 0 { return said }
+    if (std.json.decode<Refusing>(said) ?? Refusing {}).error is .Some(no) { fail phux.refused(no.code, no.message, no.hint, code) }
+    // What it said may be half of a secret.
+    fail phux.refused("cli_error", "phux-edge ended and did not say why", "", code)
+}
+
+/// More than any link or code has. A socket holds it before anybody reads.
+pub const LONGEST_SECRET: u64 = 16 * 1024
+
+priv fn with_secret(cmd: std.sys.Command, secret: str) -> (str, u8) needs { phux.Io } fails { phux.Refusal } {
+    if secret.len() > LONGEST_SECRET { fail phux.refused("usage_error", "that is too long for a link or a code", "paste the whole of it, and nothing else", 2) }
+    let far = try { full_of(secret)? } catch { e => fail phux.failed("could not pass it on: ${phux.line.in_words(e)}") }
+    let own = phux.spawned.lend(3, move far)
+    let done = try last_line(cmd)
+    phux.spawned.give_back(3, own)
+    done?
+}
+
+/// What reads `secret` and then the end.
+priv fn full_of(secret: str) -> std.os.Fd needs { phux.Io } fails { std.sys.IoError } {
+    let (near, far) = std.sys.Unix.pair()?
+    let written = try std.sys.Fs.write_all(near, std.bytes.of_str(secret).view_of())
+    std.sys.close_quiet(move near)
+    if written is .Err(e) { std.sys.close_quiet(move far); fail e }
+    far
+}

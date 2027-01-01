@@ -1,0 +1,163 @@
+/// Turns a struct into a command: what it says about itself, and the struct with what was typed.
+namespace phux
+
+/// A command, from a struct. The comment above it is its help, and each field is an option or an argument.
+///
+/// ```
+/// /// List sessions
+/// ///
+/// /// Prints one line per session.
+/// @derive(phux.Verb)
+/// @phux.Verb(name: "ls", also: "list", heading: "Sessions", examples: "phux ls\nphux ls -l work", tool: "reads")
+/// pub struct Ls {
+///     /// List this session's panes.
+///     pub session: Option<str>,
+///     /// Print only names.
+///     @phux.Verb(flag: "-q, --quiet", conflicts: "--json")
+///     pub quiet: bool,
+///     @phux.Verb(with: true)
+///     pub json: Json,
+/// }
+/// ```
+@deriver(derive_verb, attrs: Said, uses: [Said, Spec, Given, Misuse, head, one, taken, with_more, cli.Value])
+pub trait Verb {
+    fn declare(mut s: Spec);
+    fn take(mut g: Given) -> Self from {} fails { Misuse };
+}
+
+/// What the attributes say. Those of a command come first, then those of a field.
+@derive(Eq, Show)
+pub struct Said {
+    /// The word that is typed.
+    pub name: str = "",
+    /// Other words for it, one space between each.
+    pub also: str = "",
+    /// Where `phux help all` lists it, and how far down: a lower number is higher. Of an option: where its command's help
+    /// does, if not under `Flags`.
+    pub heading: str = "",
+    pub order: u64 = 999,
+    /// One on each line.
+    pub examples: str = "",
+    /// Said below everything else.
+    pub after: str = "",
+    /// It works and no list names it.
+    pub hidden: bool = false,
+    /// `reads`, `writes`, `acts` or `ends`: `phux mcp` offers it as a tool that does so much. A field is part of the tool
+    /// only if it says here what the tool calls it. Of a list of commands it makes one tool, whose `action` picks one.
+    pub tool: str = "",
+    /// What the tool is called, if not after the command: `phux_ls`.
+    pub tool_name: str = "",
+    /// What the tool says of it, if that is not its help.
+    pub says: str = "",
+    /// JSON to change the schema with that the tool has otherwise: `{"minimum":1}`. `null` takes something out, and
+    /// `"required"` says of a field whether the tool needs it.
+    pub schema: str = "",
+    /// Of a command: options that a call of the tool always has. Of a field: what it is when the call leaves it out.
+    pub adds: str = "",
+    /// It is always the number of a block, so the tool offers no `resource_id` beside it.
+    pub exact: bool = false,
+    /// Whatever the exit code, what it printed is its answer: `phux run` exits as the command did.
+    pub any_exit: bool = false,
+    /// It asks no server, so `--socket` means nothing to it.
+    pub alone: bool = false,
+
+    /// `-q, --quiet`. A field without it is an argument.
+    pub flag: str = "",
+    /// What stands for the value in the help. Without it the name of the field.
+    pub value: str = "",
+    /// What it is when it is not given.
+    pub default: str = "",
+    /// What it is when it is given with no value.
+    pub bare: str = "",
+    /// A value counts only after `=`.
+    pub joined: bool = false,
+    /// What it can not stand beside: `--all, --quiet`. An argument goes by `--` and its name.
+    pub conflicts: str = "",
+    /// What it is nothing without, written the same way.
+    pub needs: str = "",
+    /// Only one of those that name the same group.
+    pub group: str = "",
+    /// It takes every word after its first, also one that looks like an option.
+    pub greedy: bool = false,
+    /// It takes every word that is left, also one that is an option of phux.
+    pub raw: bool = false,
+    /// It takes a number below zero, which looks like an option.
+    pub signed: bool = false,
+    /// It takes only what comes after `--`.
+    pub dashed: bool = false,
+    /// A list that has to have something in it.
+    pub required: bool = false,
+    /// Every command below takes it too.
+    pub shared: bool = false,
+    /// Its options are for itself, and none of them stands before a command below it.
+    pub unmixed: bool = false,
+    /// What a shell offers for it: `targets`, `hosts`, `files`.
+    pub complete: str = "",
+    /// It names something that is there, which a shell can't offer: an empty word is refused, as for one that it can.
+    pub names: bool = false,
+    /// The field is itself a group of options.
+    pub with: bool = false,
+    /// In a list of commands: the one that runs when none below it is named.
+    pub itself: bool = false,
+    /// Of a list of commands: each of them takes `--json`, and it may stand before them.
+    pub json: bool = false,
+}
+
+priv const TEXTS: [str; 18] = ["adds", "name", "also", "heading", "examples", "after", "tool", "tool_name", "says", "schema", "flag", "value", "default", "bare", "conflicts", "needs", "group", "complete"]
+priv const MARKS: [str; 16] = ["json", "unmixed", "names", "exact", "any_exit", "itself", "signed", "raw", "hidden", "alone", "joined", "greedy", "dashed", "required", "shared", "with"]
+
+priv fn said(s: std.meta.Schema, mut b: std.meta.Builder, attrs: Vec<std.meta.AttrArg>) -> std.meta.Expr fails { std.meta.Refused } {
+    let inits: Vec<std.meta.FieldInit> = []
+    for key in TEXTS {
+        let value = std.meta.str_lit(mut b, std.meta.attr_str(attrs, key, "")?)
+        inits.push(std.meta.FieldInit { name: key.clone(), value })
+    }
+    for key in MARKS {
+        let value = std.meta.bool_lit(mut b, std.meta.attr_bool(attrs, key)?)
+        inits.push(std.meta.FieldInit { name: key.clone(), value })
+    }
+    let order = std.meta.attr_int(attrs, "order", 999)?
+    inits.push(std.meta.FieldInit { name: "order", value: std.meta.u64_lit(mut b, order.to_u64()) })
+    std.meta.quote_record(mut b, std.meta.declared_use(s, "phux.Said")?, inits)
+}
+
+priv fn call(mut b: std.meta.Builder, callee: std.meta.Def, move type_args: Vec<std.meta.Ty>, move args: Vec<std.meta.CallArg>) -> std.meta.Expr {
+    std.meta.push_expr(mut b, .Call { callee, type_args, has_member: false, member: "", args })
+}
+
+priv fn built(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let info = std.meta.def_info(s, s.target)
+    let .Struct { fields, .. } = info.shape else { fail std.meta.Refused { field: "", reason: "a command is a struct" } }
+    let b = std.meta.builder(s)
+    let to = std.meta.param(mut b, 0)
+    let one = std.meta.declared_use(s, "phux.one")?
+    let taken = std.meta.declared_use(s, "phux.taken")?
+    let about = std.meta.str_lit(mut b, info.doc)
+    let own = said(s, mut b, std.meta.def_attrs(s, s.target))?
+    let steps: Vec<std.meta.Expr> = [call(mut b, std.meta.declared_use(s, "phux.head")?, [], [std.meta.inout_arg(to), std.meta.read_arg(about), std.meta.read_arg(own)])]
+    let inits: Vec<std.meta.FieldInit> = []
+    for f in fields {
+        let got = if std.meta.attr_bool(f.attrs, "with")? {
+            let words = said(s, mut b, f.attrs)?
+            steps.push(call(mut b, std.meta.declared_use(s, "phux.with_more")?, [f.ty], [std.meta.inout_arg(to), std.meta.read_arg(words)]))
+            std.meta.trait_call_typed(mut b, s.trait_def, "take", [f.ty], [std.meta.inout_arg(to)])
+        } else {
+            if f.doc.trim().is_empty() { fail std.meta.Refused { field: f.name.clone(), reason: "say in a comment what it does: that is its help" } }
+            let name = std.meta.str_lit(mut b, f.name)
+            let doc = std.meta.str_lit(mut b, f.doc)
+            let words = said(s, mut b, f.attrs)?
+            steps.push(call(mut b, one, [f.ty], [std.meta.inout_arg(to), std.meta.read_arg(name), std.meta.read_arg(doc), std.meta.read_arg(words)]))
+            call(mut b, taken, [f.ty], [std.meta.inout_arg(to), std.meta.read_arg(name)])
+        }
+        inits.push(std.meta.FieldInit { name: f.name.clone(), value: std.meta.push_expr(mut b, .Propagate { value: got }) })
+    }
+    std.meta.emit(b, [
+        std.meta.ImplFn { name: "declare", overflow: .Default, body: std.meta.block_stmts(mut b, steps) },
+        std.meta.ImplFn { name: "take", overflow: .Default, body: std.meta.quote_record(mut b, s.target, inits) },
+    ])
+}
+
+@budget(max_steps: 8000000)
+pub fn derive_verb(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try { built(s)? } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}

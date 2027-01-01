@@ -1,0 +1,55 @@
+/// Names that a shell offers on Tab. Nothing is started and no other computer is dialed for them.
+namespace phux.names
+
+/// A person waits at the key.
+priv const WITHIN: u64 = 300 * 1000000
+
+/// `what` is the word of a `complete:`.
+pub fn known(what: str, words: Vec<str>, mut out: phux.Out) -> Vec<phux.offer.Candidate> needs { phux.Io } {
+    if what == "hosts" || what == "projects" || what == "themes" { return configured(what) }
+    if what != "targets" || words.any({ w => w == "--remote" || w.starts_with("--remote=") }) { return [] }
+    targets(said(words) ?? place.socket()) ?? []
+}
+
+/// What the settings name. None when they can not be read.
+priv fn configured(what: str) -> Vec<phux.offer.Candidate> needs { phux.Io } {
+    let c = phux.cfg.in_use() ?? { return [] }
+    match what {
+        "hosts" => {
+            let out: Vec<phux.offer.Candidate> = []
+            for r in c.remote {
+                // With one name twice nobody knows which is meant.
+                if out.any({ o => o.value == r.name }) { return [] }
+                out.push(phux.offer.Candidate { value: r.name.clone(), about: r.endpoint.clone() })
+            }
+            out
+        },
+        "projects" => [phux.offer.Candidate { value: p.name.clone(), about: p.path.clone() } for p in c.projects],
+        _ => [phux.offer.Candidate { value: t.name.clone(), about: "" } for t in phux.theme.catalog(c)],
+    }
+}
+
+/// The `--socket` of the line.
+priv fn said(words: Vec<str>) -> Option<str> {
+    let found: Option<str> = .None
+    for i in 0..words.len() {
+        if words[i] == "--" { break }
+        if words[i] == "--socket" && i + 1 < words.len() { found = .Some(words[i + 1].clone()) }
+        if words[i].starts_with("--socket=") { found = .Some(words[i][9..].clone()) }
+    }
+    found
+}
+
+priv fn targets(socket: str) -> Vec<phux.offer.Candidate> needs { phux.Io } fails { phux.Refusal } {
+    let until = std.sys.Clock.now() + WITHIN
+    let l = phux.link.quick(socket, WITHIN)?
+    let host = l.host()?
+    let out: Vec<phux.offer.Candidate> = []
+    let lines = phux.ls.in_order(host)
+    for s in lines { if s.blocks > 0 || s.session.key != host.intake { out.push(phux.offer.Candidate { value: s.session.name.clone(), about: "session" }) } }
+    for s in lines {
+        let _ = l.hurry(.Some(until))
+        for b in phux.ls.rows(mut l, s.session.key)? { if b.at is .Some(at) { out.push(phux.offer.Candidate { value: at.clone(), about: phux.printable(b.title) }) } }
+    }
+    out
+}

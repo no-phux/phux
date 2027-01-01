@@ -1,0 +1,35 @@
+namespace phux.old
+
+priv fn old_with(panes: u64, sessions: u64, is_reached: bool = true) -> Beside { Beside { socket: "/run/phux.sock", pid: 7, is_reached, kept: .Some(phuxd.OldKept { panes, sessions }) } }
+priv fn some_came() -> phuxd.Came { phuxd.Came { along: phuxd.Along { elsewhere: 2, others: 1 } } }
+priv fn none_came() -> phuxd.Came { phuxd.Came { why: .Some("it is damaged") } }
+
+test "it says what stays in the old server, and what came from it" {
+    assert old_with(3, 1).words(.None) == "a phux 1.x server still runs here (pid 7). 3 panes in 1 session stay in it until they end"
+    let unread = Beside { socket: "/run/phux.sock", pid: 7, is_reached: true }
+    assert unread.words(.None).contains(". its programs stay")
+    assert unread.words(.Some(some_came())).ends_with("until they end; their names, tabs and folders came along when 2.0 began, but not 2 panes on other computers and 1 document or page")
+    assert alone(phuxd.Came { along: phuxd.Along { sessions: 12, tabs: 30, panes: 1 } }) == "12 sessions of phux 1.x came along, with 30 tabs and 1 pane"
+    assert alone(none_came()).ends_with("did not come along: it is damaged")
+}
+
+priv fn newer_tab(session: str, folder: Option<str>) -> phuxd.Newer { phuxd.Newer { session: session.clone(), folder: folder.clone() } }
+
+test "what is newer there has a command that opens it here" {
+    let socket = "/run/phux2.sock"
+    assert lacks(phuxd.OnlyThere {}, socket) == ""
+    let newer: Vec<phuxd.Newer> = [newer_tab("api", .Some("/home/me/my api")), newer_tab("api", .None), newer_tab("web", .Some("/tmp/\u{1b}[2J")), newer_tab("\u{202e}bew", .None)]
+    let lines = lacks(phuxd.OnlyThere { newer, has: ["web"] }, socket).split("\n")
+    assert [l.trim().clone() for l in lines.slice(2, lines.len())] == ["phux --socket /run/phux2.sock new --json -s 'api' -c '/home/me/my api'",
+        "phux --socket /run/phux2.sock spawn --session 'api'", "phux --socket /run/phux2.sock spawn --session 'web'"]
+    assert lacks(phuxd.OnlyThere { newer: [newer_tab("web", .None) for _ in 0..NAMED + 2] }, socket).ends_with("\n  and 2 more")
+}
+
+test "the card has what came and the commands to copy" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        assert old_with(30, 4).on_card(.None) == "The phux from before 2.0 still runs\nUntil they end, 30 panes in 4 sessions stay in it.\n\nTo see them:\n  phux --socket /run/phux.sock attach\nTo end it and them:\n  phux --socket /run/phux.sock server stop"
+        assert old_with(1, 1).on_card(.Some(some_came())).contains("\nTheir names, tabs and folders came along when 2.0 began, but not 2 panes on other computers and 1 document or page.\n\n")
+        let far = old_with(1, 1, false).on_card(.Some(none_came()))
+        assert far.contains("did not come along: it is damaged.") && far.contains("\n  ${BACK}\n") && !far.contains("--socket")
+    }
+}

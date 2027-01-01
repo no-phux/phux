@@ -1,0 +1,136 @@
+/// Carries bytes between the two outputs of this process and the server, until one side ends.
+/// crates/phux/src/commands/stdio_bridge.rs is the reference.
+namespace phux.bridge
+
+/// A quiet side may be quiet for ever. Who takes nothing does not keep the bridge for longer than this.
+pub const PATIENCE: u64 = 30 * phux.SECOND
+/// How long a server that takes nothing more may go on saying why.
+priv const LAST_WORDS: u64 = phux.SECOND
+priv const PIECE: u64 = 32 * 1024
+
+pub struct Splice {
+    /// What the client says and hears, which are pipes as sshd makes them, and the server.
+    input: i32,
+    output: i32,
+    server: i32,
+    patience: u64 = PATIENCE,
+    opening: Opening,
+    priv up: Way = Way {},
+    priv down: Way = Way {},
+}
+
+/// What was read for one side, and when that side has to have taken it.
+priv struct Way { bytes: std.bytes.Bytes = std.bytes.Bytes.new(), until: u64 = 0 }
+
+pub struct Broken {
+    pub why: str,
+    /// Nobody is at the other end, as when ssh has ended. That is no failure.
+    pub is_gone: bool = false,
+}
+
+priv fn broken(code: i32) -> Broken { Broken { why: phux.line.in_words(std.sys.io_of(code, "")), is_gone: code == std.os.EPIPE } }
+
+pub bundle Carries = { std.os.Libc, std.sys.Clock }
+
+pub fn Splice.runs(mut s: Splice) needs { Carries } fails { Broken } {
+    loop {
+        let met = s.waits()?
+        if met.to_server {
+            if (try s.up.goes_to(s.server)) is .Err(why) { s.hears_why(); fail why }
+        }
+        if met.to_client { s.down.goes_to(s.output)? }
+        if met.of_client {
+            let (said, is_over) = taken(s.input)?
+            if is_over { break }
+            s.opening.takes(said, mut s.up.bytes)
+            s.up.until = std.sys.Clock.now() + s.patience
+        }
+        if met.of_server && s.hears()? { break }
+    }
+    // What the server said already is the client's.
+    while !s.down.bytes.is_empty() { if s.waits_for_client()? { s.down.goes_to(s.output)? } }
+}
+
+/// Takes what the server says. True at its end.
+priv fn Splice.hears(mut s: Splice) -> bool needs { Carries } fails { Broken } {
+    let (said, is_over) = taken(s.server)?
+    s.down.bytes.push_bytes(said)
+    s.down.until = std.sys.Clock.now() + s.patience
+    is_over
+}
+
+/// A server that refuses a client says why and hangs up, and what the client said next has nowhere to go then.
+priv fn Splice.hears_why(mut s: Splice) needs { Carries } {
+    s.up.bytes.clear()
+    let end = std.sys.Clock.now() + LAST_WORDS
+    let is_over = false
+    while !(is_over && s.down.bytes.is_empty()) {
+        let fds = std.os.poll_batch(if is_over || !s.down.bytes.is_empty() { -1 } else { s.server }, std.os.POLLIN)
+        fds.items[1] = wanted(s.output, std.os.POLLOUT, !s.down.bytes.is_empty())
+        if !polled(mut fds, 2, end) { return }
+        if fds.items[1].revents != 0 { if (try s.down.goes_to(s.output)) is .Err(_) { return } }
+        if fds.items[0].revents != 0 { match try s.hears() { .Ok(ended) => is_over = ended, .Err(_) => return } }
+    }
+}
+
+@derive(Copy)
+priv struct Met { of_client: bool, to_client: bool, of_server: bool, to_server: bool }
+
+/// Waits until something can be done. A side is read only once the other one has all that it said before.
+priv fn Splice.waits(mut s: Splice) -> Met needs { Carries } fails { Broken } {
+    let (up, down) = (!s.up.bytes.is_empty(), !s.down.bytes.is_empty())
+    let fds = std.os.poll_batch(if up { -1 } else { s.input }, std.os.POLLIN)
+    fds.items[1] = wanted(s.output, std.os.POLLOUT, down)
+    fds.items[2] = wanted(s.server, if up { std.os.POLLOUT } else { 0 } | if down { 0 } else { std.os.POLLIN }, up || !down)
+    let until = std.num.min(if up { s.up.until } else { NEVER }, if down { s.down.until } else { NEVER })
+    if !polled(mut fds, 3, until) { fail stalled() }
+    let at = fds.items[2].revents
+    // One that hung up says so whatever was asked.
+    let is_gone = at & (std.os.POLLIN | std.os.POLLOUT) == 0 && at != 0
+    Met {
+        of_client: fds.items[0].revents != 0, to_client: fds.items[1].revents != 0,
+        of_server: !down && (at & std.os.POLLIN != 0 || is_gone), to_server: up && (at & std.os.POLLOUT != 0 || is_gone),
+    }
+}
+
+priv fn Splice.waits_for_client(s: Splice) -> bool needs { Carries } fails { Broken } {
+    let fds = std.os.poll_batch(s.output, std.os.POLLOUT)
+    if !polled(mut fds, 1, s.down.until) { fail stalled() }
+    fds.items[0].revents != 0
+}
+
+priv fn stalled() -> Broken { Broken { why: "stdio bridge write stalled" } }
+
+priv const NEVER: u64 = 0xffff_ffff_ffff_ffff
+
+/// A descriptor below 0 is passed over, while one that nothing is asked of would still say that it hung up.
+priv fn wanted(fd: i32, events: i16, is_wanted: bool) -> std.os.PollFd { std.os.PollFd { fd: if is_wanted { fd } else { -1 }, events, revents: 0 } }
+
+/// False once it is past `until` and nothing can be done.
+priv fn polled(mut fds: std.os.PollBatch, n: u64, until: u64) -> bool needs { Carries } {
+    let now = std.sys.Clock.now()
+    let left: i32 = if until == NEVER { -1 } else { (until.saturating_sub(now) / phux.MS + 1).to_i32() }
+    match try std.os.Libc.poll(mut fds, std.ffi.CNfds.from_u64(n), left) { .Ok(met) => met > 0 || now < until, .Err(_) => true }
+}
+
+/// What is there now, and whether that was all.
+priv fn taken(fd: i32) -> (Vec<u8>, bool) needs { std.os.Libc } fails { Broken } {
+    let buf = std.Vec.filled<u8>(PIECE, 0)
+    match try std.os.Libc.read(fd, mut buf) {
+        .Ok(n) => (buf[..n.to_u64()].to_vec(), n == 0),
+        .Err(e) => if is_later(e) { ([], false) } else { fail broken(e.code) },
+    }
+}
+
+priv fn is_later(e: std.os.Errno) -> bool { e.code == std.os.EINTR || e.code == std.os.EAGAIN }
+
+/// A pipe that says it has room takes this much (PIPE_BUF). More could wait for who reads it, and with it everything here.
+priv fn sure() -> u64 { if std.os.target() is .MacOs { 512 } else { 4096 } }
+
+priv fn Way.goes_to(mut w: Way, fd: i32) needs { std.os.Libc } fails { Broken } {
+    let all = w.bytes.view_of()
+    match try std.os.Libc.write(fd, all[..std.num.min(all.len(), sure())]) {
+        .Ok(n) => w.bytes.consume(n.to_u64()),
+        .Err(e) => if !is_later(e) { fail broken(e.code) },
+    }
+}

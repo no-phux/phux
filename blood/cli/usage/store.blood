@@ -1,0 +1,117 @@
+/// What stays from one run to the next. Hooks start one for every change of an agent, and each is a program of its own:
+/// without this a busy computer would ask a vendor all the time.
+namespace phux.usage
+
+/// A vendor is asked no more often than this, unless somebody asks for it.
+priv const APART: i64 = 120000
+/// An older reading is `stale`.
+pub const STALE_AFTER: i64 = 1800000
+/// A publish so soon after the last run does nothing.
+priv const RUNS_APART: i64 = 10000
+/// The wait after the first 429 of a vendor, which doubles with each, and the longest.
+priv const WAITS: i64 = 180000
+priv const WAITS_MOST: i64 = 900000
+
+@derive(std.Json)
+pub struct State {
+    pub sources: Sources = Sources {},
+    /// The last wish of a client for a new reading that was heard.
+    pub refresh_seen: Option<str> = .None,
+    pub last_run_ms: i64 = 0,
+}
+
+@derive(std.Json)
+pub struct Sources {
+    pub claude: Source = Source {},
+    @std.Json(rename: "codex-wham")
+    pub codex: Source = Source {},
+    pub grok: Source = Source {},
+}
+
+@derive(std.Json)
+pub struct Source {
+    /// What was last read well.
+    pub last_good: Option<Plan> = .None,
+    pub last_attempt_ms: i64 = 0,
+    /// How many 429 came one after the other, and until when nothing is asked.
+    pub rate_limited: u32 = 0,
+    pub retry_at_ms: i64 = 0,
+    /// Why the last one failed, and whether the vendor refused the sign-in.
+    pub last_error: Option<str> = .None,
+    pub rejected: bool = false,
+    /// Which plan it was, without what it has left: who is not due says it without a look at the sign-in.
+    pub identity: Option<Plan> = .None,
+    /// Until when the Keychain is left alone.
+    pub credentials_retry_at_ms: i64 = 0,
+}
+
+pub fn State.ran_just_now(s: State, now: i64) -> bool { just_now(s.last_run_ms, now, RUNS_APART) }
+
+/// A time later than now is from a clock that was ahead, and counts as none.
+priv fn just_now(at: i64, now: i64, apart: i64) -> bool { at != 0 && at <= now && now - at < apart }
+
+/// Whether it may be asked. A wish for a new reading never ends the wait after a 429.
+pub fn Source.is_due(s: Source, now: i64, eager: bool) -> bool {
+    !s.waits(now) && (eager || !just_now(s.last_attempt_ms, now, APART))
+}
+
+/// It had a 429, and asks nothing for now. Nobody waits longer than the longest wait.
+priv fn Source.waits(s: Source, now: i64) -> bool { now < s.retry_at_ms && s.retry_at_ms - now <= WAITS_MOST }
+
+pub fn Source.fails_with(mut s: Source, why: str, rejected: bool) { s.last_error = .Some(why.clone()); s.rejected = rejected }
+
+/// Takes what came of a question.
+pub fn Source.takes(mut s: Source, who: Plan, got: Result<Vec<Window>, Trouble>, now: i64) -> Plan {
+    match got {
+        .Ok(windows) => {
+            let good = who.now("ok", .None, .Some(now), windows)
+            s.last_good = .Some(good.clone())
+            s.rate_limited = 0
+            s.retry_at_ms = 0
+            s.last_error = .None
+            s.rejected = false
+            return good
+        },
+        .Err(.Throttled) => {
+            s.rate_limited = std.num.min(s.rate_limited, 8) + 1
+            s.retry_at_ms = now + std.num.min(WAITS << (s.rate_limited - 1).to_i64(), WAITS_MOST)
+            s.last_error = .None
+            s.rejected = false
+        },
+        .Err(.Rejected(why)) => s.fails_with(why, true),
+        .Err(.Failed(why)) => s.fails_with(why, false),
+    }
+    s.last(who, now)
+}
+
+/// What was last read, and how far it can be trusted.
+pub fn Source.last(s: Source, who: Plan, now: i64) -> Plan {
+    if s.waits(now) { return s.with_last(who, if s.last_good is .Some(_) { "stale" } else { "error" }, .Some("rate limited, retry in ${wait(s.retry_at_ms - now)}")) }
+    if s.last_error is .Some(why) { return s.with_last(who, if s.rejected { "unavailable" } else { "error" }, .Some(why.clone())) }
+    let .Some(good) = s.last_good else { return s.with_last(who, "error", .Some("no reading yet")) }
+    let is_old = if good.fetched_at_ms is .Some(at) { now - at > STALE_AFTER } else { true }
+    s.with_last(who, if is_old { "stale" } else { "ok" }, .None)
+}
+
+pub fn Source.with_last(s: Source, who: Plan, status: str, error: Option<str>) -> Plan {
+    let .Some(good) = s.last_good else { return who.now(status, error, .None, []) }
+    who.now(status, error, good.fetched_at_ms, good.windows)
+}
+
+/// The file, locked for the whole run: two hooks at once ask once, and an older reading never goes over a newer one.
+pub linear struct Store { priv lock: std.os.Fd, priv path: str }
+
+/// `.None` when another run has it and this one does not wait.
+pub fn open(dir: str, waits: bool) -> Option<(Store, State)> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc } fails { phux.Refusal } {
+    let .Some(lock) = phux.published.locked(dir, "usage state", waits)? else { return .None }
+    let path = "${dir}/state.json"
+    let text = std.sys.Fs.read_text(path) ?? ""
+    .Some((Store { lock: move lock, path }, std.json.decode<State>(text) ?? State {}))
+}
+
+pub fn Store.save(s: Store, state: State) needs { std.sys.Fs } fails { std.sys.IoError } { phux.published.save(s.path, std.json.encode_pretty(state))? }
+
+pub fn Store.end(move s: Store) needs { std.sys.Fs } {
+    let Store { lock, .. } = move s
+    std.sys.Fs.close_quiet(move lock)
+}

@@ -1,0 +1,200 @@
+/// The calls that run, who waits for them, and what became of those with a key.
+namespace phux.mcp
+
+/// Calls with a key are kept until this program ends, so that one that is repeated does nothing twice.
+priv const MOST_KEPT: u64 = 128
+priv const INSPECT: str = "inspect the operation and server state before retrying"
+
+priv struct Running { tag: u64, tool: phux.tool.Tool, args: std.json.Value }
+
+/// A request without an answer yet.
+priv struct Waiting { id: std.json.Value, tag: u64 }
+
+priv struct Kept { key: str, name: str, args: std.json.Value, tag: u64, answer: Option<Answer> }
+
+pub linear struct Calls {
+    priv tools: Vec<phux.tool.Tool>,
+    /// This program serves one share and nothing of its owner.
+    priv is_for_share: bool,
+    priv jobs: Jobs,
+    priv running: Vec<Running> = [],
+    priv waiting: Vec<Waiting> = [],
+    priv kept: Vec<Kept> = [],
+    priv last: u64 = 0,
+}
+
+pub fn Calls.new(tools: Vec<phux.tool.Tool>, is_for_share: bool) -> Calls {
+    Calls { tools: tools.clone(), is_for_share, jobs: Jobs.none() }
+}
+
+pub fn Calls.close(move c: Calls) needs { std.sys.Process } {
+    let Calls { jobs, .. } = move c
+    jobs.close()
+}
+
+pub fn Calls.rest(c: Calls) -> Option<u64> needs { std.sys.Clock } { c.jobs.rest() }
+
+pub fn Calls.awaits(c: Calls, id: std.json.Value) -> bool { c.waiting.any({ w => w.id == id }) }
+
+/// Stops what was asked as `id`, if it has no answer yet. A call with a key goes on: others may ask for it again.
+pub fn Calls.cancel(mut c: Calls, id: std.json.Value) -> bool needs { std.sys.Process } {
+    let at = c.waiting.find_index({ w => w.id == id }) ?? { return false }
+    let tag = c.waiting[at].tag
+    c.waiting = [w.clone() for w in c.waiting if w.id != id]
+    if !c.kept.any({ k => k.tag == tag }) {
+        c.jobs.stop(tag)
+        c.running = [r.clone() for r in c.running if r.tag != tag]
+    }
+    true
+}
+
+/// The answers of calls that ended, with the requests that they belong to.
+pub fn Calls.look(mut c: Calls) -> Vec<(std.json.Value, Answer)> needs { std.sys.Process } {
+    let out: Vec<(std.json.Value, Answer)> = []
+    for done in c.jobs.look() {
+        let at = c.running.find_index({ r => r.tag == done.tag }) ?? { continue }
+        let answer = heard(c.running[at].tool, c.running[at].args, done)
+        c.running = [r.clone() for r in c.running if r.tag != done.tag]
+        c.settle(done.tag, answer)
+        for w in c.waiting { if w.tag == done.tag { out.push((w.id.clone(), answer.clone())) } }
+        c.waiting = [w.clone() for w in c.waiting if w.tag != done.tag]
+    }
+    out
+}
+
+priv fn Calls.settle(mut c: Calls, tag: u64, answer: Answer) {
+    for i in 0..c.kept.len() { if c.kept[i].tag == tag { c.kept[i].answer = .Some(answer.clone()) } }
+}
+
+/// Answers the call, or begins it: then `look` has the answer later.
+pub fn Calls.call(mut c: Calls, id: std.json.Value, name: str, args: std.json.Value) -> Option<Answer> needs { phux.Io } {
+    match try c.taken(id, name, args) { .Ok(answer) => answer, .Err(no) => .Some(refused(no)) }
+}
+
+priv fn Calls.taken(mut c: Calls, id: std.json.Value, name: str, given: std.json.Value) -> Option<Answer> needs { phux.Io } fails { phux.Refusal } {
+    if name == STATUS { return .Some(Answer { document: c.status(given)? }) }
+    let args = aimed(given)?
+    if c.unconfirmed(name, args) is .Some(no) { return .Some(no) }
+    let background = match phux.values.at(args, "background") {
+        .Null if !phux.values.has(args, "background") => false,
+        .Bool { value } => value,
+        _ => fail phux.refused("", "`background` must be a boolean", "", 2),
+    }
+    args = phux.values.without(args, "background")
+    let .Some(key) = c.key_of(name, args, background)? else {
+        c.last += 1
+        let tag = c.last
+        if c.begun(tag, name, args) is .Some(no) { return .Some(no) }
+        c.waiting.push(Waiting { id: id.clone(), tag })
+        return .None
+    }
+    args = phux.values.with(args, "idempotency_key", phux.values.word(key))
+    let at = c.keep(key, name, args)?
+    if background { return .Some(Answer { document: receipt(key) }) }
+    if c.kept[at].answer is .Some(answer) { return .Some(answer.clone()) }
+    c.waiting.push(Waiting { id: id.clone(), tag: c.kept[at].tag })
+    .None
+}
+
+/// Where the call with this key is kept. One that is new begins.
+priv fn Calls.keep(mut c: Calls, key: str, name: str, args: std.json.Value) -> u64 needs { phux.Io } fails { phux.Refusal } {
+    if c.kept.find_index({ k => k.key == key }) is .Some(at) {
+        if c.kept[at].name == name && phux.values.same(c.kept[at].args, args) { return at }
+        fail phux.refused("idempotency_conflict", "this key already belongs to different arguments or a different tool", INSPECT, 2)
+    }
+    if c.kept.len() >= MOST_KEPT {
+        fail phux.refused("idempotency_capacity", "adapter retry ledger is full; no operation started. Reconnect only after reconciling pending operations", INSPECT, 2)
+    }
+    c.last += 1
+    let tag = c.last
+    let server_has_it = c.tools.any({ t => t.name == name && t.keeps_key() })
+    let answer = c.begun(tag, name, if server_has_it { args.clone() } else { phux.values.without(args, "idempotency_key") })
+    c.kept.push(Kept { key: key.clone(), name: name.clone(), args: args.clone(), tag, answer })
+    c.kept.len() - 1
+}
+
+/// Starts the command of a call. Returns why there is none.
+priv fn Calls.begun(mut c: Calls, tag: u64, name: str, args: std.json.Value) -> Option<Answer> needs { phux.Io } {
+    match try c.start(tag, name, args) { .Ok(_) => .None, .Err(no) => .Some(refused(no)) }
+}
+
+priv fn Calls.start(mut c: Calls, tag: u64, name: str, args: std.json.Value) needs { phux.Io } fails { phux.Refusal } {
+    if c.is_for_share {
+        if !is_of_share(name) { fail phux.refused("share_key_only", "a share key cannot call ${name}", "call another phux_share_* tool, or start `phux mcp` without PHUX_SHARE_KEY", 1) }
+        if phux.values.has(args, "socket") { fail phux.refused("", "a share key cannot set `socket`; share calls use this process's owner socket", "", 2) }
+    }
+    let tool = c.tools.find({ t => t.name == name }) ?? { fail phux.refused("", "unknown tool: ${name}", "", 2) }
+    if phux.admit.why_not(args, tool.input()) is .Some(why) { fail phux.refused("", why, "", 2) }
+    c.jobs.start(tag, tool.line(args)?)?
+    c.running.push(Running { tag, tool: tool.clone(), args: args.clone() })
+}
+
+/// What an agent in a sandbox may use, which has the key of a share. Only a grant limits which shares.
+pub fn is_of_share(name: str) -> bool { name == STATUS || name.starts_with("phux_share_") && name != "phux_share_changes" }
+
+/// What ends something is asked for twice. This is a question to who calls; the server has rules of its own.
+priv fn Calls.unconfirmed(c: Calls, name: str, args: std.json.Value) -> Option<Answer> {
+    let tool = c.tools.find({ t => t.name == name && t.ends() })?
+    if phux.values.at(args, "confirm") == phux.values.flag(true) || is_harmless(name, args) { return .None }
+    // One that is only a tool has the name of the command that it stands for.
+    let effect = std.text.join([w.clone() for w in tool.words if w != "tool"], " ")
+    let message = phux.values.word("${name} is destructive; pass `confirm: true`")
+    let retry = phux.values.record([("tool", phux.values.word(name)), ("arguments", phux.values.with(args, "confirm", phux.values.flag(true)))])
+    let approval = phux.values.record([
+        ("kind", phux.values.word("explicit_confirmation")), ("required", phux.values.flag(true)), ("effect", phux.values.word(effect)), ("retry", retry),
+        ("policy", phux.values.word("An authorized caller must approve this exact effect before retrying. This is not server authorization.")),
+    ])
+    let error = phux.values.record([("code", phux.values.word("confirmation_required")), ("message", message)])
+    .Some(Answer { document: phux.values.record([("schema_version", phux.values.of("1")), ("error", error), ("approval", approval)]), bad: true })
+}
+
+/// A call that can be taken back, or that refuses something.
+priv fn is_harmless(name: str, args: std.json.Value) -> bool {
+    match name {
+        "phux_signal" => { let signal = phux.values.text(args, "signal") ?? ""; signal == "freeze" || signal == "resume" },
+        "phux_approve" => phux.values.text(args, "decision") == .Some("deny"),
+        _ => false,
+    }
+}
+
+priv fn Calls.key_of(c: Calls, name: str, args: std.json.Value, background: bool) -> Option<str> fails { phux.Refusal } {
+    let .Some(key) = phux.values.text(args, "idempotency_key") else {
+        if !background && !phux.values.has(args, "idempotency_key") { return .None }
+        fail phux.refused("invalid_idempotency_key", "background calls require a nonzero 32-hex-digit idempotency_key", INSPECT, 2)
+    }
+    let _ = phux.link.keyed(.Some(key.clone()))?
+    if !c.tools.any({ t => t.name == name && !t.reads() }) { fail phux.refused("invalid_argument", "idempotency_key and background are only available on mutating tools", INSPECT, 2) }
+    .Some(std.text.ascii_lower_str(key))
+}
+
+priv fn about(key: str, state: str) -> std.json.Value {
+    phux.values.record([
+        ("schema_version", phux.values.of("1")), ("operation_id", phux.values.word(key)), ("adapter_receipt_id", phux.values.word(key)),
+        ("scope", phux.values.record([("kind", phux.values.word("mcp_adapter"))])), ("state", phux.values.word(state)),
+    ])
+}
+
+priv fn receipt(key: str) -> std.json.Value { phux.values.with(about(key, "pending"), "status_tool", phux.values.word(STATUS)) }
+
+/// `phux_operation_status`: what became of a call with a key. It waits for nothing.
+priv fn Calls.status(c: Calls, args: std.json.Value) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
+    if phux.admit.why_not(args, phux.values.of(r#"{"properties":{"idempotency_key":{"type":"string"}},"required":["idempotency_key"]}"#)) is .Some(why) { fail phux.refused("", why, "", 2) }
+    let key = std.text.ascii_lower_str(phux.values.text(args, "idempotency_key") ?? "")
+    let _ = phux.link.keyed(.Some(key.clone()))?
+    let kept = c.kept.find({ k => k.key == key }) ?? {
+        fail phux.refused("operation_not_found", "no operation with this key in this adapter; do not blindly resubmit after reconnecting", INSPECT, 2)
+    }
+    match kept.answer {
+        .Some(answer) => phux.values.with(about(key, if answer.bad { "failed" } else { "completed" }), if answer.bad { "error" } else { "result" }, answer.document),
+        .None => {
+            // The server may hold the call until somebody allows it, and only it knows. What was asked may have secrets in
+            // it, so the receipt says which tool and no more.
+            let socket = phux.values.text(kept.args, "socket") ?? place.socket()
+            let check = phux.values.record([
+                ("tool", phux.values.word("phux_approvals")), ("arguments", phux.values.record([("socket", phux.values.word(socket))])),
+                ("requires", phux.values.word("caller with inventory and observe on Global approval records; delegate if refused")),
+            ])
+            phux.values.with(phux.values.with(receipt(key), "approval_check", check), "request", phux.values.record([("tool", phux.values.word(kept.name))]))
+        },
+    }
+}

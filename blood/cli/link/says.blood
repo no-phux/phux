@@ -1,0 +1,38 @@
+/// A question to `phux-edge` that it answers with one line of JSON, for commands that print what it says.
+namespace phux.there
+
+/// What it answers. It asks the person itself what it has to, and tells on stderr how far it is.
+pub fn edge_says(args: Vec<str>) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
+    let (said, code) = last_line(std.sys.argv_command(edge_to(args)?))?
+    answered(said, code)?
+}
+
+/// The same for what nobody else may see, which the edge reads from its descriptor 3.
+pub fn edge_says_to(args: Vec<str>, secret: str) -> std.json.Value needs { phux.Io } fails { phux.Refusal } {
+    let words: Vec<str> = ["/bin/sh", "-c", "exec 3<&0 </dev/null; exec \"$@\"", "sh"]
+    words.append_cloned(edge_to(args)?)
+    let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let done = try {
+        let child = std.sys.spawn_io(std.sys.argv_command(words), how)?
+        // One that reads nothing says why itself.
+        child.write_all(std.bytes.of_str("${secret}\n")) ?? {}
+        child.close_stdin()
+        (move child).close()?
+    } catch { e => fail phux.failed("could not run phux-edge: ${phux.line.in_words(e)}") }
+    let lines = done.stdout.trim().split("\n")
+    answered(lines[lines.len() - 1], code_of(done.status))?
+}
+
+priv fn answered(said: str, code: u8) -> std.json.Value fails { phux.Refusal } {
+    // Never what it printed: a secret may be in that.
+    let v = std.json.Value.parse(said) ?? { fail phux.refused("cli_error", "phux-edge ended with ${code} and did not say why", "install phux again", if code == 0 { 1 } else { code }) }
+    let no = v.get("error") ?? { return v }
+    fail phux.pair.refusal(no, if code == 0 { 1 } else { code })
+}
+
+/// Becomes the edge, for what goes on until somebody ends it. It only comes back when that failed.
+pub fn becomes_edge(args: Vec<str>) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let words = edge_to(args)?
+    let gone = provide { std.sys.ProcSys } { try std.sys.exec_replace(words[0], words, std.sys.Env.snapshot()) }
+    fail phux.failed("could not run ${words[0]}: ${match gone { .Err(e) => "${e}", .Ok(_) => "it did not start" }}")
+}

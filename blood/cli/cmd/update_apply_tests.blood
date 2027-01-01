@@ -1,0 +1,319 @@
+namespace phux.update
+
+priv const STEM: str = "phux-v1.0.0-aarch64-apple-darwin"
+priv const PAPERS_NOW: [str; 4] = ["README.md", "LICENSE", "NOTICE", "THIRD-PARTY-NOTICES.md"]
+priv const PAPERS_ONCE: [str; 3] = ["README.md", "LICENSE-MIT", "LICENSE-APACHE"]
+
+pub fn put_file(path: str, text: str, mode: u16) needs { std.sys.Fs } fails { std.sys.IoError } {
+    if there(path) { std.sys.Fs.remove(path)? }
+    write_new(path, text, .Some(mode))?
+}
+
+pub fn text_of(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "nothing at ${path}" }
+
+pub fn sh(line: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    std.sys.Process.run(reading(["/bin/sh", "-c", line.clone()]))?.stdout
+}
+
+/// An archive as a release has it, with one file more if `extra` has a name.
+pub fn release_archive(dir: str, stem: str, papers: [str], extra: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let stage = "${dir}/build/${stem}"
+    std.sys.Fs.make_dir_all(stage)?
+    put_file("${stage}/phux", "#!/bin/sh\nnew phux\n", 0o755)?
+    put_file("${stage}/phux-mcp", "#!/bin/sh\nnew mcp\n", 0o755)?
+    for name in papers { put_file("${stage}/${name}", name, 0o644)? }
+    if !extra.is_empty() { put_file("${stage}/${extra}", "rm -rf /", 0o644)? }
+    let path = "${dir}/${stem}.tar.gz"
+    let _ = sh("tar -czf '${path}' -C '${dir}/build' '${stem}'")?
+    path
+}
+
+pub fn seed(bin: str, mode: u16) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(bin)?
+    put_file("${bin}/phux", "#!/bin/sh\nold phux\n", mode)?
+    put_file("${bin}/phux-mcp", "#!/bin/sh\nold mcp\n", mode)?
+}
+
+/// Which pair is in place: `old`, `new`, or what there is else.
+priv fn pair(bin: str) -> str needs { std.sys.Fs } {
+    let (phux, mcp) = (text_of("${bin}/phux"), text_of("${bin}/phux-mcp"))
+    for which in ["old", "new"] { if phux == "#!/bin/sh\n${which} phux\n" && mcp == "#!/bin/sh\n${which} mcp\n" { return which.clone() } }
+    "${phux}${mcp}"
+}
+
+priv fn staged_in(root: str, bin: str) -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero, phux.Refusal } {
+    let archive = release_archive(root, STEM, PAPERS_NOW, "")?
+    unpack_verified(archive, STEM, staging(bin)?)?
+}
+
+priv fn code_of<T>(r: Result<T, phux.Refusal>) -> str { match r { .Ok(_) => "fine", .Err(no) => "${no.code}: ${no.message}" } }
+
+test "an archive of a release unpacks, and a member too many is refused before that" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        for (stem, papers, last) in [(STEM, PAPERS_NOW.to_vec(), "NOTICE"), ("phux-v0.35.0-aarch64-apple-darwin", PAPERS_ONCE.to_vec(), "LICENSE-APACHE")] {
+            let into = "${root}/into-${stem}"
+            std.sys.Fs.make_dir_all(into)?
+            let staged = unpack_verified(release_archive(root, stem, papers, "")?, stem, into)?
+            assert is_file("${staged}/phux") && is_file("${staged}/phux-mcp") && is_file("${staged}/${last}")
+        }
+        let into = "${root}/hostile"
+        std.sys.Fs.make_dir_all(into)?
+        let hostile = release_archive("${root}/h", STEM, PAPERS_NOW, "payload.sh")?
+        let said = code_of(try unpack_verified(hostile, STEM, into))
+        assert said.starts_with("update_archive_rejected") && said.contains("payload.sh")
+        assert !there("${into}/${STEM}")
+    }
+}
+
+test "a link, a path out of it, another name and half an archive are refused" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let good = release_archive(root, STEM, PAPERS_NOW, "")?
+        let _ = sh("cd '${root}' && head -c 120 '${good}' > half.tar.gz && cd build/${STEM} && rm NOTICE && ln -s /etc/passwd NOTICE && cd .. && tar -czf ../link.tar.gz ${STEM} && rm -r ${STEM}/phux ${STEM}/NOTICE && tar -czf ../without.tar.gz ${STEM} && mkdir ${STEM}/phux && tar -czf ../folder.tar.gz ${STEM} && touch ../out && tar -P -czf ../up.tar.gz ../out ${STEM}")?
+        for (name, why) in [("half", "`tar` exited"), ("link", "`NOTICE` is a symlink"), ("without", "does not contain"), ("folder", "unexpected member"), ("up", "unexpected member `../out`")] {
+            let into = "${root}/into-${name}"
+            std.sys.Fs.make_dir_all(into)?
+            let said = code_of(try unpack_verified("${root}/${name}.tar.gz", STEM, into))
+            assert said.starts_with("update_archive_rejected") && said.contains(why)
+        }
+        assert code_of(try unpack_verified(good, "phux-v2.0.0-aarch64-apple-darwin", root)).contains("unexpected member")
+    }
+}
+
+test "only the published digest will do" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/a"
+        put_file(path, "abc", 0o600)?
+        let right = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        assert verify_digest(path, right, "a")? == right
+        assert verify_digest(path, std.text.ascii_upper_str(right), "a")? == right
+        let wrong = "0".repeat(64)
+        assert code_of(try verify_digest(path, wrong, "a")) == "update_checksum_mismatch: checksum mismatch for a: the release publishes ${wrong}, the download hashed to ${right}"
+        assert code_of(try verify_digest("${path}b", right, "a")).starts_with("update_checksum_invalid")
+    }
+}
+
+test "the programs are replaced with their mode, and come back" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let bin = "${dir.path()}/bin"
+        seed(bin, 0o700)?
+        let done = replace_programs(bin, staged_in(dir.path(), bin)?, "0.12.1", .Next)?
+        assert done.programs == ["phux-mcp", "phux"] && done.backup == "${bin}/${BACKUP}" && pair(bin) == "new"
+        for name in PROGRAMS { assert std.sys.Fs.lstat("${bin}/${name}")?.mode & 0o7777 == 0o700 }
+        let back = rollback(bin)?
+        assert back.version == "0.12.1" && pair(bin) == "old" && !there("${bin}/${BACKUP}")
+        assert code_of(try rollback(bin)).starts_with("update_no_backup: no saved binaries at")
+    }
+}
+
+/// The folder as it is at `stop`, which is what is left when the computer stops there.
+priv fn seen(at: Step, stop: Step, bin: str, copy: str) needs { std.sys.Process } {
+    if at == stop { let copied: Option<str> = try sh("cp -a '${bin}' '${copy}'"); assert copied is .Some(_) }
+}
+
+priv fn goes_on(copy: str) -> bool needs { std.sys.Fs } {
+    let lock = try { locked(copy)? } catch { no => { assert no.message.contains("retry with the restored phux binary"); return false } }
+    release(move lock)
+    true
+}
+
+test "an update that stops leaves the old pair until it is done" {
+    provide { std.sys.Host } {
+        for stop in [Step.Journal, .FirstVisible, .First, .AllVisible, .All, .OlderVisible, .Older, .DoneVisible, .Done] {
+            let dir = std.r#test.TempDir.new()?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let (bin, copy) = ("${dir.path()}/bin", "${dir.path()}/copy")
+            seed(bin, 0o755)?
+            persist(bin, .Lts)?
+            let older = stop is .OlderVisible | .Older | .DoneVisible | .Done
+            if older { std.sys.Fs.create_dir("${bin}/${BACKUP}")?; put_file("${bin}/${BACKUP}/sentinel", "older", 0o600)? }
+            let staged = staged_in(dir.path(), bin)?
+            let _ = replace_in_steps(bin, staged, "0.12.1", .Next, { at => seen(at, stop, bin, copy) })?
+            let done = stop is .DoneVisible | .Done
+            assert there(copy)
+            assert goes_on(copy) == done
+            assert pair(copy) == (if done { "new" } else { "old" })
+            assert channel_in(copy) == .Some(if done { Channel.Next } else { Channel.Lts })
+            assert !there("${copy}/${JOURNAL}")
+            if older && !done { assert text_of("${copy}/${BACKUP}/sentinel") == "older" }
+        }
+    }
+}
+
+test "a way back that stops leaves the new pair until it is done" {
+    provide { std.sys.Host } {
+        for stop in [Step.Journal, .FirstVisible, .First, .AllVisible, .All, .DoneVisible, .Done] {
+            let dir = std.r#test.TempDir.new()?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let (bin, copy) = ("${dir.path()}/bin", "${dir.path()}/copy")
+            seed(bin, 0o755)?
+            persist(bin, .Lts)?
+            let _ = replace_programs(bin, staged_in(dir.path(), bin)?, "0.12.1", .Next)?
+            let _ = rollback_in_steps(bin, { at => seen(at, stop, bin, copy) })?
+            let done = stop is .DoneVisible | .Done
+            assert goes_on(copy) == done
+            assert pair(copy) == (if done { "old" } else { "new" })
+            assert channel_in(copy) == .Some(if done { Channel.Lts } else { Channel.Next })
+            assert there("${copy}/${BACKUP}") == !done && !there("${copy}/${JOURNAL}")
+        }
+    }
+}
+
+test "an update that fails puts the old pair back and says why" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let bin = "${dir.path()}/bin"
+        seed(bin, 0o755)?
+        let staged = staged_in(dir.path(), bin)?
+        // `phux-mcp` is replaced, and then there is no `phux`.
+        std.sys.Fs.remove("${staged}/phux")?
+        assert code_of(try replace_programs(bin, staged, "0.12.1", .Next)).starts_with("update_install_failed: could not set mode 755")
+        assert pair(bin) == "old" && !there("${bin}/${JOURNAL}") && !there("${bin}/${BACKUP}") && channel_in(bin) == .Some(.Stable)
+    }
+}
+
+test "a journal of a newer phux stops every way" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let bin = "${dir.path()}/bin"
+        seed(bin, 0o755)?
+        let _ = replace_programs(bin, staged_in(dir.path(), bin)?, "0.12.1", .Next)?
+        let path = "${bin}/${BACKUP}/manifest.json"
+        let newer = text_of(path).replace("\"schema_version\": 1", "\"schema_version\": 2")
+        assert newer != text_of(path)
+        put_file(path, newer, 0o600)?
+        assert code_of(try rollback(bin)).contains("is from a newer phux; roll back with that release")
+        assert pair(bin) == "new"
+        std.sys.Fs.create_dir("${bin}/${JOURNAL}")?
+        put_file("${bin}/${JOURNAL}/manifest.json", newer, 0o600)?
+        assert code_of(try recover(bin)).contains("is from a newer phux; finish it with that release")
+        assert pair(bin) == "new"
+    }
+}
+
+test "a backup that lacks a program or names another is not taken" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let bin = "${dir.path()}/bin"
+        seed(bin, 0o755)?
+        let _ = replace_programs(bin, staged_in(dir.path(), bin)?, "0.12.1", .Next)?
+        let path = "${bin}/${BACKUP}/manifest.json"
+        let text = text_of(path)
+        std.sys.Fs.remove("${bin}/${BACKUP}/phux-mcp")?
+        assert code_of(try rollback(bin)).contains("phux-mcp is missing; the backup is incomplete and was not applied")
+        for other in [text.replace("phux-mcp", "../../x"), "{}", "not json"] {
+            put_file(path, other, 0o600)?
+            assert code_of(try rollback(bin)).starts_with("update_no_backup")
+        }
+        assert pair(bin) == "new"
+    }
+}
+
+priv fn is_taken(bin: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open("${bin}/.phux-update.lock", .ReadWriteCreate)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let got = try std.sys.Fs.lock(fd, .ExclusiveNonBlocking)
+    got is .Err(_)
+}
+
+test "one at a time changes the programs" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let bin = dir.path()
+        assert !is_taken(bin)?
+        let first = locked(bin)?
+        let taken = try is_taken(bin)
+        release(move first)
+        assert taken is .Ok(true)
+        assert !is_taken(bin)?
+    }
+}
+
+test "a lock that is a link is not followed" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        std.sys.Fs.symlink("${dir.path()}/target", "${dir.path()}/.phux-update.lock")?
+        assert code_of(try recover_through(dir.path())).contains("could not open update lock")
+        assert !there("${dir.path()}/target")
+    }
+}
+
+priv fn recover_through(bin: str) needs { std.sys.Fs } fails { phux.Refusal } { release(locked(bin)?) }
+
+test "a journal that was never whole is thrown away" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let bin = "${dir.path()}/bin"
+        seed(bin, 0o755)?
+        std.sys.Fs.create_dir("${bin}/.phux-update-transaction.preparing")?
+        put_file("${bin}/.phux-update-transaction.preparing/phux", "half", 0o600)?
+        recover_through(bin)?
+        assert pair(bin) == "old" && !there("${bin}/.phux-update-transaction.preparing")
+    }
+}
+
+test "an install without phux-mcp gets none" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let bin = "${dir.path()}/bin"
+        std.sys.Fs.create_dir(bin)?
+        put_file("${bin}/phux", "old", 0o755)?
+        assert replace_programs(bin, staged_in(dir.path(), bin)?, "0.12.1", .Next)?.programs == ["phux"]
+        assert !there("${bin}/phux-mcp")
+    }
+}
+
+test "a folder that can't be written says so" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let bin = "${dir.path()}/bin"
+        std.sys.Fs.create_dir(bin)?
+        set_mode(bin, 0o500)?
+        let made = try staging(bin)
+        set_mode(bin, 0o700)?
+        // With all rights the mode stops nobody.
+        if made is .Err(no) { assert no.message.contains("must be writable") }
+    }
+}
+
+test "the channel that was asked for is before the file, and the file keeps its mode" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let bin = dir.path()
+        assert followed(.None, bin) is .Stable
+        persist(bin, .Next)?
+        assert channel_in(bin) == .Some(.Next) && followed(.None, bin) is .Next && followed(.Some(.Stable), bin) is .Stable
+        set_mode("${bin}/${CHANNEL_FILE}", 0o644)?
+        persist(bin, .Lts)?
+        assert std.sys.Fs.lstat("${bin}/${CHANNEL_FILE}")?.mode & 0o777 == 0o644 && followed(.None, bin) is .Lts
+        std.sys.Fs.remove("${bin}/${CHANNEL_FILE}")?
+        std.sys.Fs.symlink("${bin}/x", "${bin}/${CHANNEL_FILE}")?
+        assert code_of(try persist(bin, .Lts)).contains("not a regular channel file")
+    }
+}
+
+test "an older Mac is refused" {
+    for (macos, fine) in [("14.4", true), ("15", true), ("26.1.2", true), ("14.3.1", false), ("14", false), ("11.7.10", false)] {
+        let said = code_of(try require_system(.Some(macos.clone())))
+        assert (said == "fine") == fine
+    }
+    assert code_of(try require_system(.None)) == "fine"
+}

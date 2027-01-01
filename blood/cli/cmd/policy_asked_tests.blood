@@ -1,0 +1,39 @@
+namespace phux.policy
+
+priv fn decided(transport: str, rest: str, sources: str = "", trusted: bool = true) -> Ruled {
+    read_ruled(std.json.Value.parse("{\"is_trusted\":${trusted},\"document\":{\"explain\":{\"sources\":[${sources}],\"decisions\":[{\"transport\":\"${transport}\",${rest}}]}}}") ?? .Null, transport)
+}
+
+test "a rule about a way counts, and one about who is at its other end is not asked yet" {
+    let yes = decided("quic", "\"allowed\":true,\"plugin\":null")
+    assert yes.no is .None && !yes.by_plugin
+    assert decided("quic", "\"allowed\":false,\"reason\":\"IT: network.deny-transports in P\"").no == .Some("IT: network.deny-transports in P")
+    for rule in ["allow-ingress", "deny-ingress", "allow-hosts", "deny-egress"] {
+        assert decided("overlay", "\"allowed\":false,\"reason\":\"IT: network.${rule} in P\"").no is .None
+    }
+    assert decided("ws", "\"allowed\":true", "{\"ws-listen-plugin\":null},{\"ws-listen-plugin\":{\"path\":\"/opt/p\"}}").by_plugin
+    assert !decided("ws", "\"allowed\":true", "{\"ws-listen-plugin\":null}").by_plugin
+}
+
+test "what nobody can make sense of forbids it" {
+    for text in ["null", "{}", "{\"document\":{\"explain\":{\"decisions\":[{\"transport\":\"ws\",\"allowed\":true}]}}}"] {
+        assert read_ruled(std.json.Value.parse(text)?, "quic").no is .Some(_)
+        assert !lets_look(std.json.Value.parse(text)?)
+    }
+    assert decided("quic", "\"allowed\":\"yes\"").no is .Some(_)
+    // Whatever it says, when it can't be trusted.
+    assert decided("quic", "\"allowed\":true", "", false).no is .Some(_)
+    assert decided("quic", "\"allowed\":false,\"reason\":\"network.deny-hosts\"", "", false).no is .Some(_)
+}
+
+priv fn looks(trusted: bool, sources: str) -> bool {
+    lets_look(std.json.Value.parse("{\"is_trusted\":${trusted},\"document\":{\"version\":\"2.0.2\",\"explain\":{\"sources\":[${sources}]}}}") ?? .Null)
+}
+priv fn least(v: str) -> str { "{\"allow-update-check\":true,\"min-version\":\"${v}\"}" }
+
+test "phux looks for a newer one where each source lets this version do it" {
+    let on = "{\"allow-update-check\":true,\"min-version\":null}"
+    assert looks(true, "") && looks(true, on) && looks(true, least("2")) && looks(true, least("2.0.2"))
+    assert !looks(false, on) && !looks(true, "${on},{\"allow-update-check\":false,\"min-version\":null}")
+    for v in ["2.0.3", "2.1", "99", "what"] { assert !looks(true, "${on},${least(v)}") }
+}

@@ -1,0 +1,34 @@
+namespace phux.approvals
+
+priv fn held(move method: str, move signal: Option<str>, move subjects: Vec<str>) -> Approval {
+    Approval { id: "0123456789abcdef0123456789abcdef", requester: Requester { client: 4, credential_id: .Some("sha256:ab") }, method, signal, subjects, requested_at_ms: 1000, expires_at_ms: 121000 }
+}
+
+test "a row names who asks, what for and how long" {
+    let lines = table([held("SIGNAL_TERMINAL", .Some("kill"), ["terminal:3"])], 21000).lines()
+    assert(lines == [
+        "ID                                ACTION              REQUESTER             EXPIRES",
+        "0123456789abcdef0123456789abcdef  Force-quit pane @3  client 4 (sha256:ab)  in 100s",
+    ])
+}
+
+test "whoever agrees sees every pane, though the row counts them" {
+    let asked = question(held("KILL_RESOURCES", .None, ["terminal:1", "terminal:2", "terminal:3", "terminal:5"]), 21000)
+    for part in ["Close 4 panes", "Method: 'KILL_RESOURCES'", "Signal: none", "Subjects: 'terminal:1', 'terminal:2', 'terminal:3', 'terminal:5'"] { assert asked.contains(part) }
+}
+
+test "what whoever asks wrote can not act on the terminal" {
+    let a = held("SESSION_RENAME", .None, ["session:a\x1b[2J"])
+    a.sent = .Some("one\n\x1b]0;x\x07two")
+    let asked = question(a, 21000)
+    assert asked.contains("Session rename session 'a\\u{1b}[2J'")
+    assert asked.contains("Sent with it (whoever asks wrote this):\n    one\n")
+    assert !asked.contains("\x1b")
+}
+
+test "a credential request says whose words they are" {
+    let a = held("CREDENTIAL_REQUEST", .None, [])
+    a.credential = .Some(Credential { request: CredentialRequest { provider: "desktop", references: ["op://vault/item/field"], purpose: "Run tests" }, provider: Requester { client: 8, client_name: .Some("a label") } })
+    let text = std.text.join(table([a], 1000).lines(), "\n")
+    for part in ["1Password credential request", "Purpose (untrusted requester text): 'Run tests'", "Bound provider: client 8 (local connection; no workload credential)", "Announced name (not identity): 'a label'", "Reference: 'op://vault/item/field'"] { assert text.contains(part) }
+}

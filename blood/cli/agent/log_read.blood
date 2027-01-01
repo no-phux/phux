@@ -1,0 +1,126 @@
+/// Reads the records of an agent's session: in order, each once, and never past a hole without saying so.
+namespace phux.agents
+
+@derive(std.Json, Copy)
+priv struct Read {
+    @std.Json(omit_empty: true) after: Option<u64> = .None,
+    @std.Json(omit_empty: true) tail: Option<u64> = .None,
+}
+
+@derive(std.Json)
+priv struct Page { about: Says, before: u64, records: Vec<Kept>, more: bool = false }
+
+@derive(Copy)
+pub enum End {
+    /// Everything that is kept was read, or the session is closed, or nobody wants more.
+    Over,
+    Disconnected,
+    /// Those between these two are no longer kept.
+    Lost { after: u64, next: u64 },
+}
+
+pub struct Records {
+    its: Its,
+    /// How many to begin with, from the end.
+    tail: Option<u64>,
+    /// The number of the last that was read.
+    last: Option<u64> = .None,
+    /// Each is printed at once.
+    streams: bool,
+    pub about: Option<Says> = .None,
+    pub kept: Vec<Kept> = [],
+}
+
+/// Takes the next record. `Some` when there is a hole before it.
+pub fn Records.take(mut r: Records, k: Kept, mut out: phux.Out) -> Option<End> needs { phux.Io } {
+    if r.last is .Some(after) {
+        if k.seq <= after { return .None }
+        if k.seq != after + 1 { return .Some(.Lost { after, next: k.seq }) }
+    }
+    r.last = .Some(k.seq)
+    if !r.streams { r.kept.push(k.clone()) }
+    else if out.json { out.line(std.json.encode(k)) }
+    else { out.line("${k.seq}\t${k.ts_ms}\t${k.kind}\t${k.data.encode()}") }
+    .None
+}
+
+/// Reads everything that is kept and was not read yet.
+pub fn Records.read(mut r: Records, mut l: phux.link.Link, mut out: phux.Out) -> Option<End> needs { phux.Io } fails { phux.Refusal } {
+    loop {
+        let args = wire.Opaque { format: "agent.read/1", bytes: std.bytes.of_str(std.json.encode(Read { after: r.last, tail: r.tail })) }
+        let answer = match try l.read(r.its.block, "read", args) {
+            .Ok(a) => a,
+            .Err(why) => match why.code { "no_such_target" => return .Some(.Over), "server_disconnected" => return .Some(.Disconnected), _ => fail why },
+        }
+        let page: Page = phux.link.read_json(answer)?
+        if r.about is .None { r.about = .Some(page.about.clone()) }
+        // What is left out from here on would be missing. None of the first ones may be.
+        r.tail = .None
+        if r.last is .None { r.last = .Some(page.before) }
+        for k in page.records { if r.take(k, mut out) is .Some(end) { return .Some(end) } }
+        if !page.more { return .None }
+    }
+}
+
+/// Goes on with what comes. First it listens, so that nothing is missed between the two.
+pub fn Records.follow(mut r: Records, mut l: phux.link.Link, mut out: phux.Out) -> End needs { phux.Io } fails { phux.Refusal } {
+    let of = phux.link.Found { at: r.its.at.clone(), block: r.its.block, session: r.its.session, name: .None, made_by: wire.FlavorRef { creator: wire.CreatorName.new("phux.agent") ?? { return .Over }, flavor: wire.FlavorName.new("session") ?? { return .Over } } }
+    let f = phux.link.Follow.one(of)
+    while !out.closed {
+        let news = match try f.next(mut l, .None) {
+            .Ok(.Some(news)) => news,
+            .Ok(.None) => return .Over,
+            .Err(why) => if why.is_lost() { return .Disconnected } else { fail phux.link.refusal(why) },
+        }
+        for n in news {
+            let end: Option<End> = match n {
+                .Whole => r.read(mut l, mut out)?,
+                .Gone(_) => .Some(.Over),
+                .Read(s) => if s.blocks.any({ b => b.block.key == r.its.block.block }) { .None } else { .Some(.Over) },
+                .Event(e) => r.hears(e, mut l, mut out)?,
+                _ => .None,
+            }
+            if end is .Some(why) { return why }
+        }
+    }
+    .Over
+}
+
+priv fn Records.hears(mut r: Records, e: server.EventSent, mut l: phux.link.Link, mut out: phux.Out) -> Option<End> needs { phux.Io } fails { phux.Refusal } {
+    match e.event.change {
+        .Known(.BlockGone(gone)) => if gone.block == r.its.block.block { .Some(.Over) } else { .None },
+        .Known(.Custom(c)) => {
+            if c.block != r.its.block.block || c.name != "recorded" { return .None }
+            let next = (r.last ?? 0) + 1
+            if e.body is .Some(body) {
+                let k: Option<Kept> = try phux.link.read_json<Kept>(body)
+                if k is .Some(one) && one.seq <= next { return r.take(one, mut out) }
+            }
+            r.read(mut l, mut out)?
+        },
+        _ => .None,
+    }
+}
+
+priv fn log(c: Log, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, rest) = phux.link.of_read(mut out, c.target)?
+    let its = its_session(mut l, "agent log", rest)?
+    let r = Records { its, tail: c.tail, streams: c.follow || !out.json }
+    let end: End = if c.follow {
+        let signals = phux.stop.held()?
+        l.stops_on(signals)
+        let done = try r.follow(mut l, mut out)
+        signals.close() ?? {}
+        done?
+    } else { r.read(mut l, mut out)? ?? .Over }
+    match end {
+        .Over => {},
+        .Disconnected => { out.say(.Error, "server closed the connection while following ${c.target}"); return 1 },
+        .Lost { after, next } => { out.say(.Error, "${c.target} evicted records ${after + 1}..${next} before this follower read them; rerun to read what is retained"); return 1 },
+    }
+    if c.follow || !out.json { return 0 }
+    let parent: Option<str> = if r.its.host is .Some(h) { .Some(h.at.text()) } else { .None }
+    let (provider, native_id): (Option<str>, Option<str>) = if r.about is .Some(a) { (.Some(a.provider.clone()), a.native_id.clone()) } else { (.None, .None) }
+    out.answer(Logged { resource: r.its.at.text(), parent, provider, native_id, records: r.kept.clone() })
+    0
+}

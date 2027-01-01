@@ -1,0 +1,99 @@
+/// `phux relay connect`: the server here waits at a relay. crates/phux/src/commands/relay/connect.rs is the reference.
+namespace phux.relay
+
+priv struct Connected { relay: str, token_file: str, cert_fingerprint: Option<str>, config_path: str, policy_set: bool, tunnel: Tunnel }
+
+/// `state` is `up`, `down` or `no_server`.
+priv struct Tunnel { state: str, error: Option<str> = .None }
+
+/// How long the server has to reach the relay, and how often it is asked.
+priv const REACHES_WITHIN: u64 = 10 * phux.SECOND
+priv const ASKS_EVERY: u64 = 200
+priv const ONE_ASK: u64 = 2 * phux.SECOND
+
+priv fn connect(c: Connect, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    may_wait_at(c)?
+    let args: Vec<str> = ["relay", "connect"]
+    if c.cert_fingerprint is .Some(pin) { args.append_cloned(["--cert-fingerprint", pin.clone()]) }
+    args.append_cloned(["--", c.relay.clone()])
+    let entry = phux.there.edge_says_to(args, token())?
+    let (relay, file, pin) = (phux.values.text(entry, "relay") ?? c.relay, phux.values.text(entry, "token_file") ?? "", phux.values.text(entry, "cert_fingerprint"))
+    let config_path = config.config_path()
+    let fields: Vec<(str, Option<toml.Value>)> = [("token-file", .Some(.Str(file.clone()))), ("cert-fingerprint", if pin is .Some(p) { .Some(.Str(p.clone())) } else { .None })]
+    config.registry.put(config_path, .Connector, relay, fields) catch { no => fail unwritten(no.text()) }
+    let policy_set = pairs()?
+    let done = Connected { relay, token_file: file, cert_fingerprint: pin, config_path, policy_set, tunnel: tunnel(phux.place.chosen(out), relay, out.json) }
+    if out.json { out.answer(done.document()) } else { done.show(mut out) }
+    0
+}
+
+priv fn Connected.document(c: Connected) -> std.json.Value {
+    let tunnel: Vec<(str, std.json.Value)> = [("state", phux.values.word(c.tunnel.state))]
+    if c.tunnel.error is .Some(why) { tunnel.push(("error", phux.values.word(why))) }
+    phux.values.record([
+        ("schema_version", phux.values.of("1")), ("relay", phux.values.word(c.relay)), ("token_file", phux.values.word(c.token_file)),
+        ("cert_fingerprint", phux.pair.maybe(c.cert_fingerprint)), ("config_path", phux.values.word(c.config_path)),
+        ("policy_set", phux.values.flag(c.policy_set)), ("tunnel", phux.values.record(tunnel)),
+    ])
+}
+
+/// What can be refused before somebody types the token is. The edge looks at all of it again.
+priv fn may_wait_at(c: Connect) needs { phux.Io } fails { phux.Refusal } {
+    if phux.doctor.rules() is .Some(read) {
+        match read {
+            .Ok(r) => if r.refuses("phux relay") is .Some(no) { fail phux.refused("permission_denied", no, phux.doctor.ASK_THEM, 2) },
+            .Err(why) => fail phux.refused("permission_denied", "what the policy of this machine allows could not be read: ${why}", phux.doctor.ASK_THEM, 2),
+        }
+    }
+    may_dial(c.relay, c.cert_fingerprint)?
+}
+
+/// One line. The edge looks whether it is a token.
+priv fn token() -> str needs { phux.Io } {
+    if std.sys.Stdio.is_tty(0) { std.sys.Stdio.write_err_bytes("Paste the tunnel token `phux relay pair` printed: ") ?? {} }
+    phux.answer().trim().clone()
+}
+
+/// A server waits at a relay only in paired mode. Whether that had to be set.
+priv fn pairs() -> bool needs { phux.Io } fails { phux.Refusal } {
+    let path = config.config_path()
+    let k = phux.cfg.loaded() catch { e => fail phux.refused("invalid_config", "${path}: ${e.text()}", "fix it (`phux config check`), then rerun `phux relay connect`", 1) }
+    match k.config.policy.mode {
+        .Some(.Paired) => false,
+        .None => { phux.pair.write_mode() catch { no => fail unwritten(no.message) }; true },
+        .Some(.Local) => fail phux.refused("invalid_config", "[policy] mode = \"local\" admits no relay, so the server would refuse the connector just written",
+            "set mode = \"paired\" in ${path} to let the server dial the relay", 1),
+    }
+}
+
+priv fn unwritten(why: str) -> phux.Refusal { phux.refused("registry", "relay connect: could not write config.toml: ${why}", "fix config.toml (`phux config check`), then rerun `phux relay connect`", 1) }
+
+/// Has the server read its settings again, and waits until it has reached the relay.
+priv fn tunnel(socket: str, relay: str, quiet: bool) -> Tunnel needs { phux.Io } {
+    if (try phux.pair.heard_within(socket, ONE_ASK)) is .Err(_) { return Tunnel { state: "no_server" } }
+    if (try phux.pair.starts_again(socket, quiet)) is .Err(why) { return Tunnel { state: "down", error: .Some(why.text) } }
+    let until = std.sys.Clock.now() + REACHES_WITHIN
+    let last: Option<str> = .None
+    while std.sys.Clock.now() < until {
+        if (try phux.pair.heard_within(socket, ONE_ASK)) is .Ok(h) {
+            for s in h.all {
+                if s.transport != "relay" || s.addr != .Some(relay.clone()) { continue }
+                if s.bound { return Tunnel { state: "up" } }
+                last = .Some(s.waiting.clone() ?? "")
+            }
+        }
+        phux.pair.pause(ASKS_EVERY)
+    }
+    Tunnel { state: "down", error: last }
+}
+
+priv fn Connected.show(c: Connected, mut out: phux.Out) needs { phux.Io } {
+    out.line("This server now dials relay ${c.relay}.\n  token   ${c.token_file} (owner-only)\n  config  [[connector]] in ${c.config_path}")
+    if c.policy_set { out.line("  policy  set [policy] mode = \"paired\" (a connector needs it)") }
+    out.line(match c.tunnel.state {
+        "up" => "  tunnel  up",
+        "no_server" => "  tunnel  dials when the server starts (`phux server --ensure`)",
+        _ => if c.tunnel.error is .Some(why) { "  tunnel  down, redialing: ${why}" } else { "  tunnel  not up yet; `phux doctor` shows its state" },
+    })
+    out.line("\nMint a device link through it with the route `phux relay pair` enrolled:\n  phux pair --relay-route ROUTE")
+}

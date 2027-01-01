@@ -1,0 +1,13 @@
+namespace phux.logs
+
+
+test "a file that is not there yet is no mistake" {
+    assert how_big(1023) == "1023 B" && how_big(1536) == "1.5 KiB" && how_big(5 * 1024 * 1024) == "5.0 MiB"
+    assert how_old(59) == "59s" && how_old(60) == "1m" && how_old(7200) == "2h" && how_old(3 * 86400) == "3d"
+}
+
+test "only a client's own log is one" {
+    assert is_client_log("client-7.log") && is_client_log("client-x.log")
+    assert !is_client_log("client-7.txt") && !is_client_log("server.log")
+    assert pid_of("/a/client-7.log") == .Some(7) && pid_of("/a/client-x.log") is .None && pid_of("/a/client-99999999999.log") is .None
+}

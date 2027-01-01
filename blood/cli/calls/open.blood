@@ -1,0 +1,199 @@
+/// What opens blocks. A whole window comes in one request, so it is there with all its blocks or not at all.
+namespace phux.calls
+
+/// A block to make, and what is typed into it once it is there.
+priv struct New { opening: phux.link.Opening, typed: Option<str> }
+
+/// A layout to make, with its blocks by their place in `all`.
+priv struct Spec { all: Vec<New>, layout: Node }
+priv enum Node { Leaf(u64), Split(Halves) }
+priv struct Halves { axis: wire.Axis, share: wire.Share, first: Node, second: Node }
+
+priv fn Node.first(n: Node) -> u64 { match n { .Leaf(at) => at, .Split(s) => s.first.first() } }
+
+priv fn Spec.tab(s: Spec, name: Option<str>) -> wire.NewTab { wire.NewTab { name: name.clone(), locked: false, layout: s.stacks(s.layout) } }
+
+priv fn Spec.stacks(s: Spec, n: Node) -> wire.LayoutNodeNewStack {
+    match n {
+        .Leaf(at) => .Leaf(wire.NewStack { blocks: [s.all[at].opening.block.clone()], front: 0 }),
+        .Split(h) => .Split(wire.SplitNewStack { axis: h.axis, share: h.share, first: s.stacks(h.first), second: s.stacks(h.second) }),
+    }
+}
+
+priv fn Spec.options(s: Spec) -> Vec<wire.Opaque> { [new.opening.options.clone() for new in s.all] }
+
+/// `layout`, or one shell when it is left out.
+priv fn spec(args: std.json.Value) -> Spec fails { Wrong } {
+    let s = Spec { all: [], layout: .Leaf(0) }
+    let said = lua.part(args, "layout")
+    if said is .Null { s.all.push(block_to_make(lua.object([]))?) } else { s.layout = node(said, mut s.all)? }
+    s
+}
+
+/// `{block = {...}}` or `{split = {...}}`.
+priv fn node(said: std.json.Value, mut all: Vec<New>) -> Node fails { Wrong } {
+    if !said.is_object() { fail bad("layout must be a table") }
+    if said.get_view("block") is .Some(_) {
+        let block = lua.part(said, "block")
+        if !(block is .Null) && !block.is_object() { fail bad("block must be a table") }
+        all.push(block_to_make(block)?)
+        return .Leaf(all.len() - 1)
+    }
+    let split = lua.part(said, "split")
+    if split is .Null { fail bad("a layout node needs block or split") }
+    if !split.is_object() { fail bad("split must be a table") }
+    for side in ["before", "after"] { if lua.part(split, side) is .Null { fail bad("split needs ${side}") } }
+    let (along, part) = (axis(split)? ?? wire.Axis.Row, share(split)?)
+    let first = node(lua.part(split, "before"), mut all)?
+    .Split(Halves { axis: along, share: part, first, second: node(lua.part(split, "after"), mut all)? })
+}
+
+/// `flavor`, `options` and `label` of one block.
+priv fn block_to_make(said: std.json.Value) -> New fails { Wrong } {
+    let flavor = optional(said, "flavor")?
+    let new = if flavor is .Some(kind) && !lua.is_terminal(kind) { New { opening: made_by(kind, said)?, typed: .None } } else { terminal_to_make(lua.part(said, "options"))? }
+    new.opening.block.name = optional(said, "label")?
+    new
+}
+
+/// A block of another kind: `flavor` as its `kind` says it, and its creator's own `options`, written as `format` says.
+priv fn made_by(kind: str, said: std.json.Value) -> phux.link.Opening fails { Wrong } {
+    let parts = kind.split("/")
+    if parts.len() != 2 { fail bad("flavor must be CREATOR/FLAVOR, not ${config.escaped(kind)}") }
+    let options = wire.Opaque { format: required(said, "format")?, bytes: written(lua.part(said, "options")) }
+    try { phux.link.opening(phux.link.Kind { creator: parts[0].clone(), flavor: parts[1].clone() }, options)? }
+        catch { _ => fail bad("flavor must be CREATOR/FLAVOR, not ${config.escaped(kind)}") }
+}
+
+/// `command`, `shell`, `cwd` and `initial_input`. `exit` is taken and means nothing: a pane goes with its program.
+priv fn terminal_to_make(options: std.json.Value) -> New fails { Wrong } {
+    if !(options is .Null) && !options.is_object() { fail bad("options must be a table") }
+    let (command, cwd) = (argv(options)?, text(options, "cwd")?)
+    let opening = try { phux.link.terminal(command, cwd, [])? } catch { no => fail bad(no.message) }
+    New { opening, typed: text(options, "initial_input")? }
+}
+
+/// Words run as they are. A line, and words with a `shell`, run in a shell; "none" is no shell.
+pub fn argv(options: std.json.Value) -> Vec<str> fails { Wrong } {
+    let said = text(options, "shell")? ?? ""
+    let shell = if said == "none" { "" } else { said }
+    if lua.part(options, "command") is .Str { value: line } { return [if shell.is_empty() { "/bin/sh" } else { shell }, "-c", line] }
+    let all = words(options, "command", "command must be a list of strings")?
+    if shell.is_empty() { return all }
+    if all.is_empty() { return [shell] }
+    [shell, "-c", std.text.join([quoted(word) for word in all], " ")]
+}
+
+priv fn quoted(word: str) -> str {
+    let is_plain = !word.is_empty() && !std.bytes.of_str(word).any({ b => !std.text.is_ascii_alnum(b) && !std.bytes.of_str("-_./=:,+@%").contains(b) })
+    if is_plain { word.clone() } else { phux.shell_quoted(word) }
+}
+
+/// Types what each new block is to begin with.
+priv fn Calls.type_first(mut c: Calls, made: [wire.Made], all: Vec<New>) needs { Io } fails { Wrong } {
+    for i in 0..std.num.min(made.len(), all.len()) { if all[i].typed is .Some(said) { c.type_text(made[i].block, said)? } }
+}
+
+priv fn nothing_made() -> Wrong { internal("the server made it but named nothing") }
+
+priv fn window(done: wire.Applied, session: wire.SessionKey, tab: wire.TabKey, made: [wire.Made]) -> std.json.Value {
+    lua.object([
+        ("window_id", lua.text(window_id(session, tab))), ("block_ids", lua.list([lua.text(block_id(m.alias)) for m in made])), ("revision", revision(done, session)),
+    ])
+}
+
+priv fn windows(args: std.json.Value) -> Vec<(Option<str>, Spec)> fails { Wrong } {
+    let said = lua.part(args, "initial_windows")
+    let is_list = said is .Null | .List { .. } || said.is_object() && lua.members(said).is_empty()
+    if !is_list { fail bad("initial_windows must be a list") }
+    let all: Vec<(Option<str>, Spec)> = []
+    for one in lua.items_in(args, "initial_windows") {
+        if !one.is_object() { fail bad("each initial window must be a table") }
+        all.push((optional(one, "window_label")?, spec(one)?))
+    }
+    all
+}
+
+pub fn Calls.create_session(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let wanted = windows(args)?
+    let name = optional(args, "label")? ?? c.free_name()?
+    let options: Vec<wire.Opaque> = []
+    for (_, s) in wanted { options.append_cloned(s.options()) }
+    let done = c.change(.SessionCreate(wire.OpSessionCreate { name, lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [s.tab(label) for (label, s) in wanted] }), options)?
+    let session = done.session ?? { fail nothing_made() }
+    let all: Vec<(str, std.json.Value)> = [("session_id", lua.text(session_id(session)))]
+    if !wanted.is_empty() { all.push(("initial_windows", lua.list(c.begun(done, session, wanted)?))) }
+    lua.object(all)
+}
+
+/// The windows that a new session came with. Its blocks are in `done` in the order of the windows.
+priv fn Calls.begun(mut c: Calls, done: wire.Applied, session: wire.SessionKey, wanted: Vec<(Option<str>, Spec)>) -> Vec<std.json.Value> needs { Io } fails { Wrong } {
+    let from = 0u64
+    let all: Vec<std.json.Value> = []
+    for i in 0..std.num.min(wanted.len(), done.tabs.len()) {
+        let to = std.num.min(from + wanted[i].1.all.len(), done.blocks.len())
+        c.type_first(done.blocks[from..to], wanted[i].1.all)?
+        all.push(window(done, session, done.tabs[i], done.blocks[from..to]))
+        from = to
+    }
+    all
+}
+
+/// The first `lua-N` that no session is called.
+priv fn Calls.free_name(mut c: Calls) -> str needs { Io } fails { Wrong } {
+    let all = [s.name.clone() for s in sessions(c.host()?)]
+    for n in 1..all.len() + 2 { if !all.contains("lua-${n}") { return "lua-${n}" } }
+    "lua"
+}
+
+pub fn Calls.new_window(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let s = spec(args)?
+    let done = c.change(.TabOpen(wire.OpTabOpen { session, tab: s.tab(optional(args, "window_label")?) }), s.options())?
+    if done.tabs.is_empty() { fail nothing_made() }
+    c.type_first(done.blocks, s.all)?
+    window(done, session, done.tabs[0], done.blocks)
+}
+
+/// A block in no window.
+pub fn Calls.new_block(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let (made, done) = c.open(block_to_make(args)?, .Detached(wire.PlaceAtDetached { session, why: .NotPlaced }))?
+    lua.object([("block_id", lua.text(block_id(made.alias))), ("revision", revision(done, session))])
+}
+
+priv fn Calls.open(mut c: Calls, new: New, at: wire.PlaceAt) -> (wire.Made, wire.Applied) needs { Io } fails { Wrong } {
+    let done = c.change(.Open(wire.OpOpen { block: new.opening.block.clone(), at: at.clone() }), [new.opening.options.clone()])?
+    if done.blocks.is_empty() { fail nothing_made() }
+    if new.typed is .Some(said) { c.type_text(done.blocks[0].block, said)? }
+    (done.blocks[0].clone(), done)
+}
+
+/// A layout beside a block. The server takes several blocks at once only as a window of their own, so this one is made
+/// block by block.
+pub fn Calls.new_split(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let s = spec(args)?
+    let named = optional(args, "anchor_id")?
+    let anchor = if named is .Some(id) {
+        if id.starts_with("split:") { fail unsupported("anchoring a new split on a split") }
+        c.block(id)?.block.key
+    } else { c.focused(optional(args, "window_id")?)? }
+    let (first, _) = c.open(s.all[s.layout.first()], beside(args, anchor)?)?
+    let (blocks, borders): (Vec<std.json.Value>, Vec<(wire.BlockKey, wire.BlockKey)>) = ([], [(anchor, first.block.block)])
+    c.fill(s, s.layout, first, mut blocks, mut borders)?
+    c.read_again(session)?
+    let w = c.whole()?
+    let splits = [if w.between(a, b) is .Some(one) { lua.text(one.id) } else { std.json.Value.Null } for (a, b) in borders]
+    lua.object([("anchor_id", w.id(anchor)), ("block_ids", lua.list(blocks)), ("split_ids", lua.list(splits)), ("revision", std.json.Value.from_u64(w.view.r#view))])
+}
+
+/// `made` stands where all of `n` belongs, and is its first block.
+priv fn Calls.fill(mut c: Calls, s: Spec, n: Node, made: wire.Made, mut blocks: Vec<std.json.Value>, mut borders: Vec<(wire.BlockKey, wire.BlockKey)>) needs { Io } fails { Wrong } {
+    let .Split(h) = n else { blocks.push(lua.text(block_id(made.alias))); return }
+    let at: wire.PlaceAt = .Beside(wire.PlaceAtBeside { block: made.block.block, side: after(h.axis), share: .Some(h.share) })
+    let (next, _) = c.open(s.all[h.second.first()], at)?
+    borders.push((made.block.block, next.block.block))
+    c.fill(s, h.first, made, mut blocks, mut borders)?
+    c.fill(s, h.second, next, mut blocks, mut borders)?
+}

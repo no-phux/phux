@@ -1,0 +1,54 @@
+/// `phux version`.
+namespace phux.version
+
+/// Show this client's and the server's versions
+///
+/// Prints the package and protocol versions of this `phux` and of the server it reaches (`--remote HOST`: that
+/// host's). Without a server it prints the client's lines and exits 1. Does not start a server.
+@derive(phux.Verb)
+@phux.Verb(name: "version", heading: "Maintain", order: 117,
+    examples: "phux version\nphux version --json\nphux version --remote mini")
+pub struct Version {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Versions>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Versions { pub schema_version: u32 = 1, pub client: Build, pub server: Build }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Build { pub version: str, pub protocol: Protocol }
+
+@derive(std.Json, std.JsonSchema, Copy)
+pub struct Protocol { pub major: u16, pub minor: u16, pub patch: u16 }
+
+pub fn Protocol.text(p: Protocol) -> str { "${p.major}.${p.minor}.${p.patch}" }
+
+pub fn ours() -> Protocol { Protocol { major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch } }
+
+/// The one that installers compare, which is that of 1.x.
+pub fn installers() -> Protocol { Protocol { major: 1, minor: 0, patch: 0 } }
+pub fn theirs(l: phux.link.Link) -> Protocol {
+    let v = l.hello()
+    Protocol { major: v.major, minor: v.minor, patch: v.patch }
+}
+
+pub fn run(c: Version, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let client: Vec<(str, str)> = [("Client version", phux.update.own_label()), ("Client protocol", ours().text())]
+    let l = match try phux.link.at(mut out, c.remote, false) {
+        .Ok(l) => l,
+        .Err(no) => {
+            if !out.json { for line in phux.key_values(client) { out.line(line) } }
+            fail no
+        },
+    }
+    if out.json {
+        out.answer(Versions { client: Build { version: phux.update.own_label(), protocol: ours() }, server: Build { version: l.version(), protocol: theirs(l) } })
+        return 0
+    }
+    client.append_cloned([("Server version", l.version()), ("Server protocol", theirs(l).text())])
+    for line in phux.key_values(client) { out.line(line) }
+    0
+}

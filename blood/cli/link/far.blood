@@ -1,0 +1,161 @@
+/// Which computer a TARGET is on: `box/@2`, `box/work`, `box/work:logs`.
+///
+/// `box/@2` can only be a block there. `box/work` can also be a name on this computer, and then it is that one. So what
+/// changes something takes only `box/@2` from another computer: with a name, what it does would hang on whether the one
+/// here is still there. A linked computer (`[[satellites]]`) goes before one that was added (`[[remote]]`).
+/// crates/phux/src/commands/attach/far.rs is the reference.
+namespace phux.far
+
+/// How a computer is reached.
+@derive(Eq, Show)
+pub enum Way {
+    /// It is this one.
+    Here,
+    /// Through the server here.
+    Linked(str),
+    /// `phux-edge` goes there.
+    Added(str),
+}
+
+pub fn Way.computer(w: Way) -> str { match w { .Here => "", .Linked(name) | .Added(name) => name.clone() } }
+
+/// What a command does with its target.
+@derive(Copy, Eq, Show)
+pub enum Asks { Reads, Changes }
+
+/// A target as the server there reads it, and where that is. Nothing is looked up when `--socket` names a server.
+pub fn split(mut out: phux.Out, text: str, asks: Asks) -> (Way, str) needs { phux.Io } fails { phux.Refusal } {
+    let here: (Way, str) = (.Here, text.clone())
+    if !out.socket.is_empty() { return here }
+    let .Some((computer, rest)) = halves(text) else { return here }
+    if !is_exact(rest) && asks is .Changes {
+        if !(known(computer) is .Here) {
+            out.elsewhere = "this looks only on this computer; to change something on '${computer}', name the pane by its number: `phux snapshot ${text} --json` shows it, ${computer}/@N"
+        }
+        return here
+    }
+    let way = dialed(mut out, computer)?
+    if way is .Here || !is_exact(rest) && is_here(mut out, text, "name a pane on '${computer}' by its number, ${computer}/@N")? { return here }
+    (way, rest)
+}
+
+/// Refuses a target on another computer for what works on this one alone. `why` ends the sentence.
+pub fn stays(mut out: phux.Out, text: str, why: str) needs { phux.Io } fails { phux.Refusal } {
+    if !out.socket.is_empty() { return }
+    let .Some((computer, rest)) = halves(text) else { return }
+    if known(computer) is .Here { return }
+    if is_exact(rest) && !(dialed(mut out, computer)? is .Here) {
+        fail phux.refused("usage_error", "${text} is on '${computer}', and ${why}", "run it on '${computer}', or name one on this computer", 2)
+    }
+    out.elsewhere = "this looks only on this computer; for one on '${computer}', run it there"
+}
+
+/// Why a command takes the name of a session here alone.
+pub const OF_HERE: str = "this takes the name of a session of this computer"
+
+/// What `phux ls` is given: a computer, a session there, or a session here, which goes first.
+pub fn listed(mut out: phux.Out, text: str) -> (Way, Option<str>) needs { phux.Io } fails { phux.Refusal } {
+    if text.contains("/") || !out.socket.is_empty() {
+        let (way, rest) = split(mut out, text, .Reads)?
+        return (way, .Some(rest))
+    }
+    let way = dialed(mut out, text)?
+    if way is .Here || is_here(mut out, text, "`phux ls --remote ${phux.shell_word(text)}` lists that computer")? { return (.Here, .Some(text.clone())) }
+    (way, .None)
+}
+
+/// The computer and what is there, when `text` reads so.
+pub fn halves(text: str) -> Option<(str, str)> {
+    let at = text.find("/") ?? { return .None }
+    let (computer, rest) = (text[..at].clone(), text[at + 1..].clone())
+    if computer.is_empty() { return .None }
+    let said: Option<phux.words.Target> = try phux.words.read(rest)
+    match said {
+        .Some(.Number { .. }) | .Some(.Key { .. }) | .Some(.Block { .. }) | .Some(.Named(_)) | .Some(.Tab { .. }) => .Some((computer, rest)),
+        _ => .None,
+    }
+}
+
+/// Whether no name on this computer can be `COMPUTER/` and `rest`.
+priv fn is_exact(rest: str) -> bool {
+    let said: Option<phux.words.Target> = try phux.words.read(rest)
+    match said { .Some(.Number { .. }) | .Some(.Key { .. }) | .Some(.Block { .. }) => true, _ => false }
+}
+
+/// How `computer` is reached when that is known. Settings that can't be read name none.
+pub fn known(computer: str) -> Way needs { phux.Io } {
+    let c = phux.cfg.in_use() ?? { return .Here }
+    if linked(c).contains(computer.clone()) { .Linked(computer.clone()) } else if added(c, computer) is .Some(_) { .Added(computer.clone()) } else { .Here }
+}
+
+/// The names of the computers that the server here has linked.
+pub fn linked(c: config.Config) -> Vec<str> {
+    let names = [s.name.clone() for s in c.satellites]
+    if twice(names) is .Some(_) { return [] }
+    [s.name.clone() for s in c.satellites if s.enabled]
+}
+
+/// The one that was added under that name.
+pub fn added(c: config.Config, name: str) -> Option<config.RemoteConfigEntry> {
+    if twice([r.name.clone() for r in c.remote]) is .Some(_) { return .None }
+    for r in c.remote { if r.name == name { return .Some(r.clone()) } }
+    .None
+}
+
+/// With one name twice nobody knows which is meant.
+pub fn twice(names: Vec<str>) -> Option<str> {
+    for i in 0..names.len() { if names.slice(0, i).contains(names[i].clone()) { return .Some(names[i].clone()) } }
+    .None
+}
+
+/// How a command that names a computer reaches it, and what stands behind its `:`. Nothing is looked up with `--socket`.
+pub fn path(mut out: phux.Out, text: str) -> (Way, str) needs { phux.Io } fails { phux.Refusal } {
+    let here: (Way, str) = (.Here, text.clone())
+    let at = text.find(":") ?? { return here }
+    if !out.socket.is_empty() || text[..at].contains("/") { return here }
+    let way = dialed(mut out, text[..at].clone())?
+    if way is .Here { here } else { (way, text[at + 1..].clone()) }
+}
+
+/// The same for a target. It never goes to another computer because one is switched off.
+pub fn dialed(mut out: phux.Out, computer: str) -> Way needs { phux.Io } fails { phux.Refusal } {
+    let c = phux.cfg.in_use() ?? { return .Here }
+    let is_linked = linked(c).contains(computer.clone())
+    if added(c, computer) is .None { return if is_linked { .Linked(computer.clone()) } else { .Here } }
+    if twice([s.name.clone() for s in c.satellites]) is .Some(name) {
+        fail phux.refused("usage_error", "which computer '${computer}' is cannot be read: duplicate satellite name ${phux.quoted(name)}", "`phux config check` shows what is wrong", 2)
+    }
+    if is_linked { out.say(.Warn, "'${computer}' is both a linked and an added computer; the linked one is meant"); return .Linked(computer.clone()) }
+    if c.satellites.any({ s => s.name == computer }) {
+        fail phux.refused("usage_error", "'${computer}' is a linked computer that is switched off, and an added one has the same name",
+            "`phux host enable ${computer}` switches it on; or give one of the two another name", 2)
+    }
+    .Added(computer.clone())
+}
+
+/// Whether a session, a tab or a block of this computer is called `text`. A server that is there and does not answer has
+/// not said no.
+priv fn is_here(mut out: phux.Out, text: str, remedy: str) -> bool needs { phux.Io } fails { phux.Refusal } {
+    match try names(mut out, text) {
+        .Ok(yes) => yes,
+        .Err(no) => fail phux.refused("transport", "'${text}' may be a name on this computer, and its server does not say: ${no.message}", remedy, 1),
+    }
+}
+
+priv fn names(mut out: phux.Out, text: str) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let l = match try phux.link.here(mut out, false) { .Ok(l) => l, .Err(no) => if no.code == "no_server" { return false } else { fail no } }
+    has_name(mut l, text)?
+}
+
+/// Whether the server at the end of `l` has a session, a tab or a block called `text`.
+pub fn has_name(mut l: phux.link.Link, text: str) -> bool needs { phux.Io } fails { phux.Refusal } {
+    if l.session_called(text)? is .Some(_) { return true }
+    let words = phux.words.read(text) ?? { return false }
+    match try l.resolve(words.text()) {
+        .Ok(found) => !found.is_empty(),
+        .Err(.Refused(no)) if no.code is .NotFound => false,
+        // It is known here, and is a tab.
+        .Err(.Refused(no)) if no.code is .InvalidCommand => true,
+        .Err(why) => fail phux.link.refusal(why),
+    }
+}

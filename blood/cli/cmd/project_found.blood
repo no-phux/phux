@@ -1,0 +1,108 @@
+/// The checkout that a name or a folder means, and its recipe.
+namespace phux.project
+
+/// Where a checkout has its recipe.
+priv const RECIPE: str = ".phux/project.toml"
+priv const MOST_BYTES: u64 = 65536
+
+pub struct Found {
+    /// Its name in the config, when that was typed.
+    pub name: Option<str> = .None,
+    /// The top of the checkout, or the folder itself.
+    pub root: str,
+    /// What all worktrees of a repository have in common: its git folder.
+    pub identity: str,
+    /// The file may not be there.
+    pub recipe: str,
+    /// The config names the recipe, so nobody has to approve it.
+    pub is_from_config: bool = false,
+}
+
+pub fn Found.session(p: Found) -> str { phux.repo.session_name(p.root) }
+
+/// The same for every worktree, however it was opened.
+pub fn Found.label(p: Found) -> str {
+    let of = if place.leaf(p.identity) == ".git" { place.folder(p.identity) } else { p.identity.clone() }
+    let name = place.leaf(of)
+    if name.is_empty() { p.root.clone() } else { name }
+}
+
+/// What is approved: these bytes at this place of this repository.
+pub fn Found.approval(p: Found, sha256: str) -> Approval {
+    let inside = "${p.root}/"
+    Approval { identity: p.identity.clone(), recipe: if p.recipe.starts_with(inside) { p.recipe[inside.len()..].clone() } else { p.recipe.clone() }, sha256: sha256.clone() }
+}
+
+/// A name of the config first, else a path.
+pub fn meant(target: Option<str>) -> Found needs { phux.Io } fails { phux.repo.Unfit } {
+    let .Some(said) = target else { return at(".")? }
+    for e in catalog()? {
+        if e.name != said { continue }
+        let p = found_at(e.path)?
+        p.name = .Some(e.name.clone())
+        if e.recipe is .Some(own) { p.recipe = from_home(own)?; p.is_from_config = true }
+        return p
+    }
+    at(said)?
+}
+
+/// The same for a path of the config.
+pub fn found_at(path: str) -> Found needs { phux.Io } fails { phux.repo.Unfit } { at(from_home(path)?)? }
+
+pub fn at(path: str) -> Found needs { phux.Io } fails { phux.repo.Unfit } {
+    let dir = std.sys.Fs.resolve(path) catch { e => fail no("${path}: ${config.io_reason(e)}") }
+    let is = place.at_end(dir) catch { e => fail no("${path}: ${config.io_reason(e)}") }
+    if !(is.kind is .Dir) { fail no("${dir} is not a directory") }
+    let (root, identity) = checkout(dir) ?? (dir.clone(), dir.clone())
+    Found { root, identity, recipe: std.path.join(root, RECIPE) }
+}
+
+priv fn checkout(dir: str) -> Option<(str, str)> needs { phux.Io } {
+    let root = phux.repo.top(dir) ?? { return .None }
+    let common = phux.repo.git(root, ["rev-parse", "--git-common-dir"]) ?? { return .None }
+    .Some((root.clone(), std.sys.Fs.resolve(std.path.join(root, common.trim())) ?? { return .None }))
+}
+
+pub fn catalog() -> Vec<config.ProjectConfigEntry> needs { phux.Io } fails { phux.repo.Unfit } {
+    let c = config.load_file(config.config_path(), config.Limits {}) catch { e => fail no("could not read config: ${e.text()}") }
+    let all = c.config.projects.clone()
+    for i in 0..all.len() { for j in 0..i { if all[j].name == all[i].name { fail no("duplicate project name ${phux.quoted(all[i].name)}") } } }
+    all
+}
+
+pub fn from_home(path: str) -> str needs { std.sys.Env } fails { phux.repo.Unfit } {
+    if path == "~" || path.starts_with("~/") {
+        let home = std.sys.Env.var("HOME") ?? ""
+        if home.is_empty() { fail no("${path}: HOME is not set") }
+        return if path == "~" { home } else { std.path.join(home, path[2..].clone()) }
+    }
+    if !path.starts_with("/") { fail no("${path}: catalog paths must be absolute or start with `~/`") }
+    path.clone()
+}
+
+/// What is in a recipe, or nothing when there is no such file.
+pub fn text_at(path: str) -> Option<str> needs { phux.Io } fails { phux.repo.Unfit } {
+    let is = match try place.at_end(path) { .Ok(s) => s, .Err(e) => if e.kind is .NotFound { return .None } else { fail no("${path}: ${config.io_reason(e)}") } }
+    if !(is.kind is .File) { fail no("${path} is not a regular file") }
+    if is.len > MOST_BYTES { fail no("${path} is larger than ${MOST_BYTES} bytes") }
+    let bytes = std.sys.Fs.read_regular_bounded(path, MOST_BYTES) catch { e => fail no("${path}: ${config.io_reason(e)}") }
+    .Some(bytes.into_str() ?? { fail no("${path}: stream did not contain valid UTF-8") })
+}
+
+/// A recipe that can be run.
+pub struct Read { pub sha256: str, pub text: str, pub tabs: Vec<Tab> }
+
+/// Everything is checked before anybody is asked to trust it. `.None` when there is no recipe.
+pub fn Found.read(p: Found) -> Option<Read> needs { phux.Io } fails { phux.repo.Unfit } {
+    let .Some(text) = text_at(p.recipe)? else {
+        if p.is_from_config { fail no("recipe ${p.recipe} from config.toml does not exist") }
+        return .None
+    }
+    let recipe = recipe_in(text) catch { e => fail no("${p.recipe}: ${e.why}") }
+    let tabs = tabs_in(recipe, p.root) catch { e => fail no("${p.recipe}: ${e.why}") }
+    .Some(Read { sha256: digest(text), text: text.clone(), tabs })
+}
+
+pub fn digest(text: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(text))) }
+
+pub fn no(why: str) -> phux.repo.Unfit { phux.repo.Unfit { why: why.clone() } }

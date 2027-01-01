@@ -1,0 +1,56 @@
+/// The elements of an accessibility tree. Each has an id: in a browser's tree, which is a list, its `nodeId`, and elsewhere
+/// the way to it from the root, such as `0.3.1`.
+namespace phux.element
+
+@derive(Eq, Show)
+pub struct Element {
+    pub id: str,
+    /// As its program calls it: `AXButton`, `push button`.
+    pub role: str,
+    /// What a person reads on it.
+    pub name: str,
+}
+
+/// Every element, in the order of the tree.
+pub fn all(tree: std.json.Value) -> Vec<Element> {
+    let out: Vec<Element> = []
+    if phux.values.at(tree, "nodes") is .List { items } {
+        for i in 0..items.len() { if of_page(items[i]) is .Some(e) { out.push(e) } }
+    } else { nested(tree, mut out) }
+    out
+}
+
+priv fn of_page(n: std.json.Value) -> Option<Element> {
+    if phux.values.at(n, "ignored") == phux.values.flag(true) { return .None }
+    let id = phux.values.text(n, "nodeId")?
+    .Some(Element { id, role: phux.values.text(phux.values.at(n, "role"), "value") ?? "", name: phux.values.text(phux.values.at(n, "name"), "value") ?? "" })
+}
+
+priv fn nested(n: std.json.Value, mut out: Vec<Element>) {
+    let title = phux.values.text(n, "title") ?? ""
+    let name = if title.is_empty() { phux.values.text(n, "description") ?? "" } else { title }
+    if phux.values.text(n, "id") is .Some(id) { out.push(Element { id, role: phux.values.text(n, "role") ?? "", name }) }
+    if phux.values.at(n, "children") is .List { items } { for i in 0..items.len() { nested(items[i], mut out) } }
+}
+
+/// The one with this id, or with this name. An exact name is better than a part of one, and neither goes by capitals.
+pub fn find(elements: Vec<Element>, id: Option<str>, name: str, role: Option<str>) -> Element fails { phux.Refusal } {
+    let found: Vec<Element> = if id is .Some(own) { [e.clone() for e in elements if e.id == own] } else { named(elements, std.text.lower(name), role) }
+    if found.len() == 1 { return found[0].clone() }
+    let why = if found.len() > 1 { many(found) } else if elements.is_empty() { "no node matches: the tree names no nodes (its producer predates node ids)" } else { "no node matches" }
+    fail phux.refused("no_such_target", why, "`phux agent tree snapshot TARGET` shows what there is", 1)
+}
+
+priv fn named(elements: Vec<Element>, name: str, role: Option<str>) -> Vec<Element> {
+    let fits: Vec<Element> = if role is .Some(r) { [e.clone() for e in elements if std.text.ascii_lower_str(e.role) == std.text.ascii_lower_str(r)] } else { elements.clone() }
+    let exact: Vec<Element> = [e.clone() for e in fits if std.text.lower(e.name) == name]
+    if exact.is_empty() { [e.clone() for e in fits if std.text.lower(e.name).contains(name)] } else { exact }
+}
+
+priv const MOST: u64 = 20
+
+priv fn many(found: Vec<Element>) -> str {
+    let out = "${found.len()} nodes match:"
+    for i in 0..std.num.min(found.len(), MOST) { let e = found[i].clone(); out.push(" [${e.id}] ${e.role} ${std.json.encode(e.name)};") }
+    out
+}
