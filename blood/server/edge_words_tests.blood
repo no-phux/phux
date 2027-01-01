@@ -1,13 +1,14 @@
-/// The lines that the edge's own tests read too (crates/phux-edge/words.jsonl), and what this server makes of them.
+/// The lines that the edge's own tests read too, and what this server makes of them.
 namespace phuxd
 
 @derive(std.Json)
 priv struct Example { to: str, then: str, why: str, line: str }
 
-/// From wherever in the repo the tests run.
+/// From wherever in the repo the tests run. The file is crates/phux-edge/words.jsonl; until that crate is on this branch
+/// there is a copy of it here, which goes with the merge.
 priv fn examples() -> Vec<Example> needs { std.sys.Fs } fails { Misread } {
     for up in ["", "../", "../../", "../../../"] {
-        let text = std.sys.Fs.read_text("${up}crates/phux-edge/words.jsonl") ?? { continue }
+        let text = std.sys.Fs.read_text("${up}crates/phux-edge/words.jsonl") ?? std.sys.Fs.read_text("${up}blood/server/edge_words.jsonl") ?? { continue }
         let all: Vec<Example> = []
         for line in text.split("\n") { if !line.is_empty() { all.push(std.json.decode<Example>(line) ?? { fail Misread { why: "the example is no JSON: $line" } }) } }
         return all
