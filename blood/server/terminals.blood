@@ -14,7 +14,7 @@ pub const CONTRACT: u16 = 1
 priv const PIECE: u64 = 65536
 
 /// What a step of the terminals takes.
-pub bundle Shelled = { terminal.Runs, std.sys.Fs, Bsd }
+pub bundle Shelled = { terminal.Runs, std.sys.Fs, std.sys.Clock, Bsd }
 
 // ---- What they declare ----
 
@@ -63,6 +63,7 @@ priv struct Shell {
     size: terminal.Size,
     is_watched: bool = false,
     folder: Option<str>,
+    owed: Owed = Owed {},
     /// The one that its program said last, and whether there was output since the system was asked.
     said_folder: Option<str> = .None,
     may_have_moved: bool = false,
@@ -97,6 +98,8 @@ pub linear struct Shells {
     priv book: agents.Book,
     priv pace: agents.Pace,
     priv finds: Finds = Finds {},
+    /// What is kept on the disk, if anything is.
+    pub lines: Option<Lines> = .None,
 }
 
 pub fn Shells.new(base: u64, move settings: terminal.Settings, clock: agents.Now, move book: agents.Book) -> Shells {
@@ -176,7 +179,8 @@ pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u6
         terminal.Refused { why } => { s.says.push(.StartFailed(creator.StartFailed { message: why, ..no })); return },
         terminal.NotStarted { stage, errno } => { s.says.push(.StartFailed(creator.StartFailed { stage, errno: .Some(errno), message: "its program can not be started", ..no })); return },
     }
-    s.all.push(Shell { n: made, block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted, leaves: Leaves.of(saved, secret), seat: agents.Seat.new(s.pace, s.clock) })
+    if s.lines is .Some(l) { s.ts.seed(made, l.seed(m.block, size.rows.to_u64())) }
+    s.all.push(Shell { n: made, owed: Owed.of(m.options, s.clock.ns), block: m.block, run: m.run, generation: m.generation, size, folder, branch_is: .Wanted, leaves: Leaves.of(saved, secret), seat: agents.Seat.new(s.pace, s.clock) })
 }
 
 pub fn Shells.resize(mut s: Shells, i: u64, size: wire.Size) needs { Shelled } {
@@ -276,6 +280,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             s.put_out(i, bytes)
             s.all[i].is_new = true
             s.all[i].may_have_moved = true
+            s.all[i].owed.touch(s.clock.ns)
             if s.all[i].was_looked_at { s.hear_modes(i); s.tells(i) } else { s.all[i].was_looked_at = true; s.all[i].looks_at = 0 }
         },
         .Redrawn => s.cut(i, .None, .Some(.Restarted)),
@@ -304,6 +309,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             s.tells(i)
             s.cut(i, .None, .Some(.Final))
             s.keep(i, true)
+            s.all[i].owed.at_once()
             s.all[i].is_over = true
             s.says.push(.Ended(creator.Ended { generation, block, run, outcome: .Known(outcome_of(how)) }))
         },

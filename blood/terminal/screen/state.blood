@@ -120,3 +120,14 @@ pub fn Screen.rendered(mut s: Screen, how: Drawing, lines: u64, most: u64) -> Re
     engine.close_rows(mut s.term)
     if pen.out.len() > most { .Err(pen.out.len()) } else { .Ok(move pen.out) }
 }
+
+/// What its usual screen shows, with the last `lines` rows above it, in at most `most` bytes.
+pub fn Screen.kept_text(mut s: Screen, lines: u64, most: u64) -> Option<std.bytes.Bytes> {
+    if s.term.vt.is_alt_screen() { return .None }
+    let above = lines
+    loop {
+        if s.rendered(Drawing { unwrap: true }, above, most) is .Ok(text) { return .Some(text) }
+        if above == 0 { return .None }
+        above /= 2
+    }
+}

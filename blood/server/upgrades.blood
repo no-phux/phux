@@ -372,7 +372,8 @@ pub fn left_in(fd: i32) -> Vec<u8> needs { std.os.Libc } fails { Refused } {
 }
 
 /// The runs that go on have a creator again. Gives those that do.
-pub fn Loop.take_up(mut l: Loop, move runs: Vec<GoesOn>, mut host: Host) -> Vec<(wire.BlockKey, wire.RunId)> needs { Shelled } {
+pub fn Loop.take_up(mut l: Loop, move runs: Vec<GoesOn>, mut host: Host) -> Vec<(wire.BlockKey, wire.RunId)> needs { Shelled, std.sys.Env, std.sys.Process } {
+    l.shells.lines = Lines.open(host.rules, place.store(host.socket), mut host.notes)
     let there: Vec<(wire.BlockKey, wire.RunId)> = []
     for one in move runs {
         let GoesOn { creator, block, run, carried, fd, engine } = move one

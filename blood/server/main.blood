@@ -49,7 +49,7 @@ priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
         let reads = [fork { files.reads_files() } for _ in 0..READERS]
         let (tries, rules) = (fork { files.tries_servers() }, fork { files.reads_rules() })
         let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
-        let turns = fork { files.in_turn(around) }
+        let (turns, lines) = (fork { files.in_turn(around) }, fork { files.writes_lines() })
         if (try run(asked, signals, files)) is .Err(no) { says_why(no.why, named_in(asked)); code = 1 }
         files.finish()
         if !files.calms(CALMS_NS) { std.sys.Process.exit(code) }
@@ -58,6 +58,7 @@ priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
         rules.join()
         for one in move lookers { one.join() }
         turns.join()
+        lines.join()
     }
     files.release()
     std.sys.Signals.close(move signals) ?? {}

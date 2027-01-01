@@ -206,6 +206,17 @@ pub fn Terminals.rendered(mut ts: Terminals, n: u64, how: Drawing, lines: u64, m
     .Some(ts.left[at].screen.rendered(how, lines, most))
 }
 
+/// The same of its usual screen with colors, and rows that go on joined. None while another one is shown. What is at
+/// the top goes first where there is more than `most`.
+pub fn Terminals.kept_text(mut ts: Terminals, n: u64, lines: u64, most: u64) -> Option<std.bytes.Bytes> {
+    if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return ts.all[i].t.screen.kept_text(lines, most) }
+    let at = (ts.left.find_index { one => one.n == n })?
+    ts.left[at].screen.kept_text(lines, most)
+}
+
+/// What one shows before its program says anything.
+pub fn Terminals.seed(mut ts: Terminals, n: u64, text: str) { if ts.find(n) is .Some(i) { ts.all[i].t.screen.write(std.bytes.of_str(text)); ts.all[i].t.screen.forget_said() } }
+
 /// What a list of terminals shows of one.
 pub struct About {
     pub title: str,

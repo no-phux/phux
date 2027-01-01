@@ -120,6 +120,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         let copies = fork { worker.make_copies() }
         let keeps_beside = fork { provide { std.sys.Env.Snapshot } { beside.keep(around) } }
         end = try l.rounds(mut host, worker, files, beside, signals, alone_ns)
+        l.keeps(host, files, true)
         files.finish()
         beside.tell(.Stop)
         // The next server could go on with the same file as soon as the store is free.
@@ -164,6 +165,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.outside.carries(host, mut l.conns, now)
         l.upgrades(mut host, files, now)
         l.settle(mut host, now)?
+        l.keeps(host, files)
         let end = l.end_at(alone_ns)
         if end is .Some(t) { if now >= t { return } }
         if l.ends is .Some(_) && !host.is_left() { for i in 0..l.conns.len() { l.conns[i].leaves(now) } }
@@ -182,6 +184,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
                 .Piece(number, said) => host.answered(number, said),
                 .Tried(said) => l.was_tried(mut host, said, now),
                 .Settings(read) => { host.took_rules(read); l.shells.follows(host.rules); host.shell = l.shells.shell() },
+                .Note(why) => host.notes.push(why),
                 .Found(whom, said) => if whom is .Host(number) { host.found(number, said) } else { l.shells.found(whom, said) },
             }
         }

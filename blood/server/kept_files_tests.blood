@@ -1,0 +1,73 @@
+/// The files of what terminals showed: what is written, what goes, and what somebody else may put there.
+namespace phuxd
+
+priv fn kept_by(n: u32, excluded: [str]) -> Rules { Rules { now: config.Config { restore: config.RestoreConfig { scrollback: n, scrollback_exclude: excluded.to_vec(), ..config.RestoreConfig {} }, ..config.Config {} } } }
+
+priv const ONE: wire.BlockKey = wire.BlockKey { hi: 1, lo: 2 }
+
+test "an open folder is closed, what is no file of a block goes, and with none wanted everything" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let (at, notes): (str, Vec<str>) = ("${dir.path()}/scrollback", [])
+        assert Lines.open(kept_by(0, []), dir.path(), mut notes) is .None && !(std.sys.Fs.exists(at) ?? true)
+        std.sys.Fs.create_dir_mode(at, 0o755)?
+        std.sys.Fs.write("$at/${ONE.text()}", b"was here\n")?
+        std.sys.Fs.write("$at/half.tmp", b"secret")?
+        let .Some(l) = Lines.open(kept_by(5, []), dir.path(), mut notes) else { assert false; return }
+        assert l.known == [ONE] && std.sys.Fs.list(at)?.len() == 1 && std.sys.Fs.lstat(at)?.mode & 0o777 == 0o700
+        assert l.seed(ONE, 2).starts_with("was here\x1b[0m\r\n\x1b[2m-- before the restart, 20")
+        // Nobody knows what the person wants: it stays.
+        assert Lines.open(Rules { is_unknown: true, ..kept_by(0, []) }, dir.path(), mut notes) is .None && (std.sys.Fs.exists(at) ?? false)
+        assert Lines.open(kept_by(0, []), dir.path(), mut notes) is .None && !(std.sys.Fs.exists(at) ?? true) && notes.is_empty()
+    }
+}
+
+test "a file is the owner's alone, and a link in its place is not read" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let notes: Vec<str> = []
+        let .Some(l) = Lines.open(kept_by(5, []), dir.path(), mut notes) else { assert false; return }
+        l.known.push(ONE)
+        let text = std.bytes.Bytes.new()
+        text.push_str("one\x1b]0;x\x07\r\ntwo\r\n")
+        let file = l.file(ONE, .Some(move text))
+        let path = file.path.clone()
+        (move file).write()?
+        assert std.sys.Fs.read_text(path)? == "one\ntwo" && std.sys.Fs.lstat(path)?.mode & 0o777 == 0o600
+        std.sys.Fs.rename(path, "${dir.path()}/other")?
+        std.os.symlink("${dir.path()}/other", path)?
+        assert l.seed(ONE, 2) == ""
+        l.file(ONE, .None).write()?
+        assert !(std.sys.Fs.exists(path) ?? true)
+    }
+}
+
+test "output is kept once it is quiet, and a flood every ten seconds" {
+    let o = Owed {}
+    assert o.until() is .None
+    o.at_once()
+    assert o.until() is .None
+    o.touch(5)
+    assert o.until() == Option.Some(5 + QUIET_NS)
+    o.touch(9 * QUIET_NS)
+    assert o.until() == Option.Some(5 + FLOODS_NS)
+    o.at_once()
+    assert o.until() is .Some(t) && t <= FLOODS_NS
+}
+
+test "a session, a block and a program that the person named are never kept" {
+    let b = new_bench()?
+    let (work, secrets) = (b.session("work")?, b.session("secrets")?)
+    let (open, hidden) = (b.block(work)?, b.block(secrets)?)
+    let l = Lines { dir: "/", most: 5, excluded: ["secrets", "cat", "named"].to_vec(), known: [] }
+    assert l.may_keep(b.h.m, open, .Some("sh")) && !l.may_keep(b.h.m, hidden, .Some("sh"))
+    assert !l.may_keep(b.h.m, open, .Some("cat")) && !l.may_keep(b.h.m, open, .None) && !l.may_keep(b.h.m, ONE, .Some("sh"))
+    let .Some(row) = b.h.m.blocks.get_cloned(open) else { assert false; return }
+    row.name = .Some("named")
+    let _ = b.h.m.blocks.insert(open, row)
+    assert !l.may_keep(b.h.m, open, .Some("sh"))
+    l.excluded = []
+    assert l.may_keep(b.h.m, open, .None) && !l.may_keep(b.h.m, ONE, .Some("sh"))
+}
