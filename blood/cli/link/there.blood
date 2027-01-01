@@ -31,9 +31,9 @@ priv fn tried(computer: str, starts: bool, wait: u64, name: str) -> phux.line.Li
 
 /// Greets the server of `computer` at the end of a way that is being opened.
 pub fn by_way(computer: str, way: i32, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
-    let l = phux.line.way(way, wait, name)?
+    let l = match try phux.line.way(way, wait, name) { .Ok(l) => l, .Err(why) => { std.sys.close_quiet(std.os.from_raw(way)); fail why } }
     // 1.x may hang up before its refusal is out.
-    if (try l.enter()) is .Err(why) { fail if why.is_lost() && is_old(computer) { .Old } else { why } }
+    if (try l.enter()) is .Err(why) { l.close(); fail if why.is_lost() && is_old(computer) { .Old } else { why } }
     l
 }
 

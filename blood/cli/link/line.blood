@@ -67,6 +67,11 @@ pub fn to(socket: str, through: str, patience: u64, name: str = "phux") -> Line 
     let fd = try { std.sys.Unix.connect(socket)? } catch { e => fail .Unreached { kind: e.kind, why: in_words(e) } }
     let pid: Option<i32> = match try std.sys.Unix.peer(fd) { .Ok(p) => p.pid(), .Err(_) => .None }
     let l = fresh(std.os.into_raw(move fd), pid, patience, name)
+    if (try l.meets(through)) is .Err(why) { l.close(); fail why }
+    l
+}
+
+priv fn Line.meets(mut l: Line, through: str) needs { Io } fails { Trouble } {
     if !through.is_empty() {
         l.send(client.To { request_id: 1, computer: through.clone() })?
         match l.soon()? {
@@ -76,7 +81,6 @@ pub fn to(socket: str, through: str, patience: u64, name: str = "phux") -> Line 
         }
     }
     l.greet()?
-    l
 }
 
 /// A way to another computer, once the edge says that it got there. Nobody is greeted yet.

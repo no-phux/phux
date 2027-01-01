@@ -41,12 +41,13 @@ priv fn become(n: i32, fd: i32) needs { phux.Io } {
     let _ = std.os.Libc.fcntl(fd, COPY, n) ?? 0
 }
 
+/// Starts the program of its arguments with this input, and ends at once. So that one is no child of this process, which
+/// may go on for long and would have to see it end.
+priv const LEAVES: str = "exec 3<&0; \"$@\" <&3 3<&- &"
+
 priv fn started(argv: Vec<str>) needs { phux.Io } fails { std.sys.IoError } {
+    let words: Vec<str> = ["/bin/sh", "-c", LEAVES, "sh"]
+    words.append_cloned(argv)
     let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Null, stderr: .Inherit, own_group: false, reset_sigpipe: true }
-    // It ends when the other end is closed.
-    match std.sys.spawn_io(std.sys.argv_command(argv), how)?.detach() {
-        .Ok(_) => {},
-        // Only on Windows.
-        .Err(e) => { let std.sys.IoDetachError { child, error } = move e; match try child.close() { .Ok(_) | .Err(_) => fail error } },
-    }
+    let _ = std.sys.spawn_io(std.sys.argv_command(words), how)?.wait()?
 }
