@@ -88,28 +88,13 @@ pub fn Host.register_own(mut h: Host, mut kept: store.Store, made: wire.Declarat
     h.is_up(Maker { id: 1, name: made.name.clone(), declaration: made.clone(), generation: .Some(generation), line })
 }
 
-/// What ran when an earlier server ended can't be reached by this one, except for what goes on here. It ended, unless its
-/// process is still there.
-pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) needs { std.sys.Fs, Bsd } {
+/// What ran when an earlier server ended can't be reached by this one, except for what goes on here.
+pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) needs { std.sys.Fs, std.sys.Clock, Bsd } {
+    h.begins_copies()
     h.kept.young = state.Young.of(h.m, h.at)
     h.prunes()
     h.came_along = goes_on.to_vec()
-    let (over, lost): (Vec<(wire.BlockKey, wire.RunId)>, Vec<(wire.BlockKey, wire.RunId)>) = ([], [])
-    for key in h.m.blocks_where({ b => if b.run is .Some(run) { state.may_run(run.state) } else { false } }) {
-        let block = h.m.blocks.get_cloned(key) ?? { continue }
-        let run = block.run ?? { continue }
-        // A program may still have it, and says so when it comes back.
-        if !(h.makers.any({ m => !m.has_door && m.name == block.made_by.creator })) { continue }
-        if goes_on.any({ one => one.0 == key && one.1 == run.id }) {
-            h.later(.Own(.RunResumed { block: key, run: run.id, generation: h.makers[0].generation ?? { continue }, proc: run.proc.clone() }))
-            continue
-        }
-        let is_there = if run.proc is .Some(p) { identity_of(p.pid) == Option.Some(p) } else { false }
-        if is_there { lost.push((key, run.id)) } else { over.push((key, run.id)) }
-    }
-    for one in lost { h.later(.Own(.RunLost { block: one.0, run: one.1 })) }
-    for one in over { h.later(.Own(.RunEnded { block: one.0, run: one.1, outcome: .Unobserved, why: .None })) }
-    for one in over { h.later(.Again(one.0)) }
+    h.settle_runs(goes_on)
     let all = h.m.blocks_where { _ => true }
     h.says_who_is_away(all)
     h.waits_for_old_programs()

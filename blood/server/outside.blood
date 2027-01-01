@@ -45,9 +45,12 @@ pub linear struct Outside {
     priv ends: Option<u64> = .None,
 }
 
-pub fn Edge.of(move helper: terminal.Helper, now: u64) -> Edge {
+/// It hears which blocks there are before anything lets somebody in.
+pub fn Edge.of(move helper: terminal.Helper, mut host: Host, now: u64) -> Edge {
     let e = Edge { helper, since: now, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
     e.says(.Server)
+    let blocks: ToEdge = .Blocks { host: host.m.host, there: host.m.blocks.keys_cloned() }
+    if blocks.line().len() < LONGEST_WORDS { e.says(blocks) } else { host.notes.push("there are too many blocks for the edge: who was invited to one that is gone keeps that") }
     e
 }
 
@@ -241,7 +244,7 @@ priv fn Loop.drops_edge(mut l: Loop, mut host: Host, why: str, now: u64) needs {
 priv fn Loop.starts_edge(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     if l.outside.argv.is_empty() || !l.outside.is_gone() || l.outside.ends is .Some(_) || now < l.outside.again_at { return }
     match try terminal.Helper.start(l.outside.argv) {
-        .Ok(helper) => l.outside.has(Edge.of(move helper, now)),
+        .Ok(helper) => l.outside.has(Edge.of(move helper, mut host, now)),
         .Err(why) => { host.notes.push("the edge can't be started (${why.errno})"); l.outside.again_at = now + MOST_PAUSE_NS },
     }
 }

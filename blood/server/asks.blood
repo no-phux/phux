@@ -266,7 +266,7 @@ pub fn Host.view_open(mut h: Host, i: u64, ask: client.ViewOpen) fails { edge.No
     let .Some(run) = row.run else { fail h.nothing_of(key) }
     let .Some(flavor) = h.flavor_of(key) else { fail h.nothing_of(key) }
     let Found { output, format } = to_show(flavor, ask)?
-    for block in [key, edge.whole_of(h.m, key)] { if h.lacks(i, output.watch, block, "look at ${output.name} here") is .Some(no) { fail no } }
+    if h.may_watch(i, key, output) is .Some(no) { fail no }
     let (goes, delivery): (Goes, wire.DeliveryKind) = match output.delivery {
         .Known(.Stream) => (.Behind, .Stream),
         .Known(.Snapshot) => (.Shows(0), .Snapshot),

@@ -130,7 +130,7 @@ pub fn Guest.rights(g: Guest, m: state.Model) -> state.Rights {
     // It is held to that one thing, whatever else its record says.
     let within: Vec<Vec<state.Clause>> = if g.shows is .Some(shows) { [[state.Clause { on: shows.at, verbs: [.Inventory, .Observe] }]] } else { [] }
     let r = state.Rights { clauses: .Some(may), within, only_looks: g.looks, is_owners }
-    r.follow(m)
+    let _ = r.follow(m)
     r
 }
 

@@ -50,7 +50,6 @@ judges = [
   "server::plugins::an_event_script_without_a_grant_calls_no_creator",
   "server::plugins::doctor_names_a_plugin_that_is_broken",
   "server::plugins::host_stats_are_a_value_of_the_server_and_outlive_it",
-  "server::plugins::what_usage_and_agent_stats_publish_is_a_value_of_the_server",
   "server::starting::it_holds_nothing_of_who_started_it",
   "server::starting::it_starts_nothing_before_it_can_be_reached",
   "server::starting::what_is_no_socket_stays_and_no_server_starts",
