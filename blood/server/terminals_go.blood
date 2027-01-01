@@ -59,11 +59,12 @@ pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.Run
     let leaves = Leaves.goes_on(s.last_of(n), secret, s.clock.at.n / 1000)
     let one = Shell { n, block, run, generation, size: about.size, folder: .None, leaves, is_over: s.ts.note(n, PLACE) is .None, seat }
     if s.ts.note(n, PLACE) is .Some(text) { if (try wire.part_from<wire.Status>(text.encode())) is .Ok(was) { one.folder = was.directory.clone(); one.title = was.title.clone() } }
-    // Everybody hears of it anew, as the question of a run is in no record.
-    if one.seat.question.open is .Some(ask) { one.seat.tells.push(.Ask(ask.clone())) }
     s.all.push(one)
     let i = s.all.len() - 1
     if s.all[i].is_over { return }
+    // Everybody hears of its question anew, as that is in no record: after what it does, or it would look answered.
+    s.status(i)
+    if s.all[i].seat.question.open is .Some(ask) { s.all[i].seat.tells.push(.Ask(ask.clone())) }
     s.hear_words(i)
     s.status(i)
 }
