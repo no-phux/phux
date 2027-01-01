@@ -1,0 +1,39 @@
+/// What became of each request to stop the agent of a session, so that the same one twice stops it once. The next server
+/// process has it too.
+namespace agents
+
+/// Why something that a person wanted of an agent has no result. `failure` says what is known of it.
+@derive(Eq)
+pub struct WishNo { pub failure: wire.Failure, pub why: str }
+
+@derive(Eq)
+pub struct WasStopped { operation: wire.OperationId, how: Result<bool, WishNo> }
+
+pub fn Log.stopped(l: Log, operation: wire.OperationId) -> Option<Result<bool, WishNo>> { .Some((l.stops.find { s => s.operation == operation })?.how.clone()) }
+
+pub fn Log.stops_with(mut l: Log, operation: wire.OperationId, how: Result<bool, WishNo>) {
+    l.stops.retain { s => s.operation != operation }
+    if l.stops.len() == REMEMBERED { l.stops = l.stops[1..].to_vec() }
+    l.stops.push(WasStopped { operation, how: how.clone() })
+}
+
+/// As the server in Rust writes it.
+pub fn WasStopped.text(s: WasStopped) -> str {
+    let how = match s.how {
+        .Ok(did) => "{\"Ok\":$did}",
+        .Err(no) => "{\"Err\":{\"${match no.failure { .Refused => "refused", .Failed => "failed", _ => "unknown" }}\":{\"why\":${std.json.encode(no.why)}}}}",
+    }
+    "[${wire.as_json(s.operation)},$how]"
+}
+
+/// One that can't be read was made, but nobody knows how it went.
+pub fn stop_from(one: std.json.Value) -> Option<WasStopped> {
+    let .List { items } = one else { return .None }
+    if items.len() != 2 { return .None }
+    let operation = wire.part_from<wire.OperationId>(items[0].encode()) ?? { return .None }
+    if items[1].get_view("Ok") is .Some(.Bool { value }) { return .Some(WasStopped { operation, how: .Ok(value) }) }
+    for known in [("refused", wire.Failure.Refused), ("failed", wire.Failure.Failed)] {
+        if items[1].get_view("Err") is .Some(no) { if no.get_view(known.0) is .Some(more) { return .Some(WasStopped { operation, how: .Err(WishNo { failure: known.1, why: text_in(more, "why") ?? "" }) }) } }
+    }
+    .Some(WasStopped { operation, how: .Err(WishNo { failure: .Unknown, why: "phux was replaced meanwhile" }) })
+}

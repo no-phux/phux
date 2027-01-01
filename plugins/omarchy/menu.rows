@@ -1,0 +1,2 @@
+"install.ai.phux-rune": {"icon":"","label":"Phux","description":"phux sessions and agents in one window","when":"! omarchy-cmd-present phux-rune && [[ ! -x $HOME/.local/bin/phux-rune ]]","action":"omarchy-launch-floating-terminal-with-presentation 'curl -fsSL https://phux.sh/install | sh -s -- --rune'"},
+"learn.phux-keybindings": {"icon":"","label":"Phux","action":"sh -c '{PHUX} omarchy keys | omarchy-menu-select \"Phux keybindings\" -- --width 800'"},

@@ -1,0 +1,9 @@
+/// What phux ships about programs by name. It is data: the server hands it to packages that know no program, and a
+/// person's own files and plugins stand in place of it.
+Package {
+    name: "shipped"
+    version: "0.1.0"
+    deps: [Dep { name: "agents", caps: [] }]
+    caps: []
+    test_caps: [.Fs, .Stdio]
+}

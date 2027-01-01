@@ -1,0 +1,140 @@
+/// What is known of each plugin of the config, and from whom: the config, the store, the server. Nobody's word stands
+/// for another's: what no one saw stays unknown.
+namespace plugin
+
+/// One thing that is known, or with `.Null` as its value, why it is not.
+pub struct Fact { pub value: std.json.Value, pub source: std.json.Value, pub generation: std.json.Value, pub reason: str }
+
+pub struct PartHealth { pub part: Part, pub root: str, pub supported: Fact, pub active: Fact }
+
+pub struct UiHealth { pub id: str, pub root: str, pub contract: str, pub supported: Fact, pub active: Fact }
+
+/// A program that the server starts. `seen` is what the server says of it.
+pub struct RunHealth { pub id: str, pub kind: str, pub supported: Fact, pub active: Fact, pub seen: std.json.Value }
+
+pub struct OneHealth {
+    pub row: Row,
+    pub valid: Fact,
+    pub version: Fact,
+    pub shown_version: Fact,
+    pub package: Fact,
+    pub package_version: Fact,
+    pub platform: Fact,
+    pub parts: Vec<PartHealth> = [],
+    pub ui: Option<UiHealth> = .None,
+    pub runs: Vec<RunHealth> = [],
+    pub why: Vec<str> = [],
+}
+
+pub struct Health { pub at_ms: i64, pub server: Fact, pub frontend: Fact, pub plugins: Vec<OneHealth>, pub errors: Vec<str> }
+
+priv const ZERO: u64 = 0
+priv const NO_CLIENT: str = "frontend observer unavailable; another client's activity is not inferred"
+
+/// `packages` is nothing where the store could not be looked at.
+pub fn health(rows: Vec<Row>, packages: Option<Packages>, server: Seen) -> Health needs { std.sys.Clock } {
+    let at_ms = now_ms()
+    let out = Health {
+        at_ms, server: server_fact(server), plugins: [], errors: server_errors(server, at_ms),
+        frontend: unknown(nobody("frontend"), "no live in-process frontend observer supplied; another client's activity is unknown"),
+    }
+    for r in rows {
+        let p = plugin_health(r, packages, server)
+        p.add_errors(mut out.errors)
+        out.plugins.push(p)
+    }
+    out
+}
+
+priv fn tagged(pairs: [(str, str)]) -> std.json.Value {
+    let o = std.json.object()
+    for (key, value) in pairs { o.push(key, text(value)) }
+    o.finish()
+}
+
+priv fn of_catalog() -> std.json.Value { tagged([("kind", "catalog")]) }
+pub fn nobody(who: str) -> std.json.Value { tagged([("kind", "unavailable"), ("observer", who.clone())]) }
+pub fn flag(on: bool) -> std.json.Value { .Bool { value: on } }
+
+/// From the config, which has no generations here.
+pub fn by_config(value: std.json.Value, reason: str) -> Fact {
+    Fact { value: value.clone(), source: of_catalog(), generation: std.json.Value.from_u64(ZERO), reason: bounded(reason) }
+}
+
+pub fn unknown(source: std.json.Value, reason: str) -> Fact { Fact { value: .Null, source: source.clone(), generation: .Null, reason: bounded(reason) } }
+
+pub fn bounded(reason: str) -> str {
+    let to = std.num.min(reason.len(), 2048)
+    while to > 0 && to < reason.len() && reason.byte(to) & 0xc0 == 0x80 { to -= 1 }
+    reason[..to].clone()
+}
+
+priv fn plugin_health(r: Row, packages: Option<Packages>, server: Seen) -> OneHealth {
+    let is_valid = !(r.standing is .Invalid) && !(r.standing is .Conflict) && r.invalid.is_empty()
+    let (package, package_version) = package_facts(r, packages)
+    let version = if r.manifest is .Some(m) { by_config(text(m.version), "validated manifest version") } else { by_config(.Null, "manifest version unavailable in this catalog") }
+    let out = OneHealth {
+        row: r.clone(), package, package_version, version,
+        valid: by_config(flag(is_valid), if is_valid { "row and declarations validated in the supplied catalog" } else { std.text.join(r.why, "; ") }),
+        shown_version: unknown(nobody("frontend"), "frontend manifest version unknown without an installed catalog observer"),
+        platform: match r.standing {
+            .Unsupported => by_config(flag(false), "manifest excludes this platform"),
+            .Ready => by_config(flag(true), "manifest admitted on this platform; native support is separate"),
+            _ => by_config(.Null, "platform availability not established by a ready manifest"),
+        },
+    }
+    for w in r.why { out.why.push(bounded(w)) }
+    for w in r.invalid { out.why.push(bounded(w)) }
+    out.why.push(NO_CLIENT.clone())
+    let .Some(m) = r.manifest else { return out }
+    for (part, _) in m.parts() {
+        out.parts.push(PartHealth {
+            part: part.clone(), root: m.root.clone(), supported: unknown(nobody("frontend"), "native support unknown without this client's observer"),
+            active: unknown(nobody("frontend"), "native registration unknown; manifest validity is not activation"),
+        })
+    }
+    for gone in r.unavailable {
+        let label = "${if gone.kind == "profile" { "profile" } else { capital(gone.kind) }} ${config.escaped(gone.name)}"
+        let why = "${label} excluded by shared platform/dependency projection"
+        for w in r.why { if w.starts_with(label) { why = w.clone(); break } }
+        out.parts.push(PartHealth {
+            part: gone.clone(), root: m.root.clone(), supported: by_config(text("unsupported"), why),
+            active: unknown(nobody("frontend"), "catalog exclusion does not prove another frontend retired an older registration"),
+        })
+    }
+    if m.ui is .Some(ui) {
+        out.ui = .Some(UiHealth {
+            id: m.id.clone(), root: m.root.clone(), contract: ui.contract.clone(),
+            supported: unknown(nobody("frontend"), "confined script-tier support unknown without a frontend observer"),
+            active: unknown(nobody("frontend"), "script instance registration unknown"),
+        })
+    }
+    out.runs = m.runs_seen(server)
+    out
+}
+
+priv fn package_facts(r: Row, packages: Option<Packages>) -> (Fact, Fact) {
+    let .Some(store) = packages else { return twice("package owner observation unavailable") }
+    let found = [f.clone() for f in store.facts if f.at == r.at]
+    if found.len() != 1 { return twice("package owner supplied no unique observation for this configured path") }
+    let f = found[0].clone()
+    if r.id is .Some(_) && f.id != r.id { return twice("package owner identity, provenance shape or verification reason is invalid for this row") }
+    let (state, root): (std.json.Value, str) = match f.state {
+        .Installed { root, digest } => (tagged([("state", "installed"), ("root", root.clone()), ("revision", digest.clone())]), root.clone()),
+        .Linked { root } => (tagged([("state", "linked"), ("root", root.clone())]), root.clone()),
+        .Missing => (tagged([("state", "missing")]), ""),
+        .Failed => (tagged([("state", "failed")]), ""),
+    }
+    if r.manifest is .Some(m) && !root.is_empty() && m.root != root { return twice("package owner record targets a different code root than this configured declaration") }
+    let source = tagged([("kind", "package"), ("observer", "local-package-store/lock-v2")])
+    let version = if f.version is .Some(v) { Fact { value: text(v), source: source.clone(), generation: .Null, reason: bounded(f.reason) } } else { unknown(source, "package owner did not verify a version") }
+    (Fact { value: state, source, generation: .Null, reason: bounded(f.reason) }, version)
+}
+
+priv fn twice(why: str) -> (Fact, Fact) { (unknown(nobody("package"), why), unknown(nobody("package"), why)) }
+
+priv fn OneHealth.add_errors(p: OneHealth, mut errors: Vec<str>) {
+    if p.valid.value == flag(false) { errors.push(bounded("${p.row.at}: ${std.text.join(p.why, "; ")}")) }
+    let state = word(p.package.value, "state") ?? ""
+    if state == "failed" || state == "missing" && p.row.enabled { errors.push(bounded("package ${p.row.at}: ${p.package.reason}")) }
+}

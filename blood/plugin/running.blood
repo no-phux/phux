@@ -1,0 +1,39 @@
+/// The plugins that the settings name, with their manifests.
+namespace plugin
+
+pub struct Configured {
+    pub at: str,
+    /// As the config writes it.
+    pub said: str = "",
+    pub enabled: bool,
+    pub manifest: Result<Manifest, config.Trouble>,
+}
+
+/// Every entry of `[[plugins]]` and, behind them, phux's own that are on. One that can not be read says why.
+pub fn configured(c: config.Config, path: str, version: str) -> Vec<Configured> needs { std.sys.Fs, std.sys.Env, std.sys.Process } { configured_by(c, path, version, { => }) }
+
+/// The same. `read` is called behind each manifest.
+pub fn configured_by(c: config.Config, path: str, version: str, read: || -> ()) -> Vec<Configured> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let all = c.clone()
+    add_own(mut all, path, version)
+    let out: Vec<Configured> = []
+    for entry in all.plugins {
+        let at = manifest_path(entry, path)
+        out.push(Configured { enabled: entry.enabled, said: entry.manifest.clone(), manifest: try load(at, version), at })
+        read()
+    }
+    out
+}
+
+/// The manifests of those that are on, without the broken ones.
+pub fn running(c: config.Config, path: str, version: str) -> Vec<Manifest> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let out: Vec<Manifest> = []
+    for p in configured(c, path, version) { if p.enabled && p.manifest is .Ok(m) { out.push(m.clone()) } }
+    out
+}
+
+/// What one of them says it listens for, and never happens.
+pub fn Manifest.dead_events(m: Manifest) -> Vec<str> {
+    let names: Vec<str> = [name.clone() for (name, _) in config.HOOK_EVENTS]
+    ["event `${e.id}` listens for `${e.on}`, which is not a hook event${config.suggestion(e.on, names)}; it will never fire" for e in m.events if !names.contains(e.on)]
+}

@@ -1,0 +1,75 @@
+/// The records that whatever runs an agent keeps of what it does: a JSON object in each line, with a `type` of a closed
+/// list and `data`. Their number and time are the server's.
+namespace agents
+
+/// The most of one, with the end of its line.
+pub const LONGEST_RECORD: u64 = 16 * 1024
+priv const KINDS: [str; 10] = ["session_start", "prompt", "tool_start", "tool_end", "notification", "ask", "stop", "session_end", "state", "provider_raw"]
+priv const ENDED: str = "the session already ended; no further records are accepted"
+
+/// One that was checked.
+pub struct LogRecord { kind: str, data: std.json.Value }
+
+priv fn text_in(v: std.json.Value, name: str) -> Option<str> { .Some(std.json.decode<str>(v.get_view(name)?.encode()) ?? { return .None }) }
+
+/// What it says that the agent does. `Unknown`: there is no agent any more.
+pub fn LogRecord.says(r: LogRecord) -> Option<wire.Activity> {
+    match r.kind {
+        "prompt" | "tool_start" => .Some(.Working),
+        "ask" => .Some(.NeedsYou),
+        "notification" => match text_in(r.data, "kind") ?? "" { "permission" | "elicitation" => .Some(.NeedsYou), _ => .None },
+        "stop" => .Some(.Done),
+        "session_end" => .Some(.Unknown),
+        "state" => match text_in(r.data, "state") ?? "" { "working" => .Some(.Working), "blocked" => .Some(.NeedsYou), "done" => .Some(.Done), _ => .None },
+        _ => .None,
+    }
+}
+
+/// What it asks a person. One without words only says that the agent waits.
+@derive(Eq, std.Json)
+pub struct LogAsk { pub id: str, pub question: str, pub suggestions: Vec<str>, pub for_program: bool = true }
+
+pub fn LogRecord.asks(r: LogRecord) -> Option<LogAsk> {
+    if r.says() != Option.Some(.NeedsYou) { return .None }
+    let question = text_in(r.data, "question")?
+    if question.is_empty() { return .None }
+    let suggestions: Vec<str> = []
+    if r.data.get_view("suggestions").cloned() is .Some(.List { items }) { for i in 0..items.len() { if (try std.json.decode<str>(items[i].encode())) is .Ok(one) { suggestions.push(one) } } }
+    .Some(LogAsk { id: text_in(r.data, "id") ?? "", question, suggestions })
+}
+
+pub fn LogRecord.ends(r: LogRecord) -> bool { r.kind == "session_end" }
+
+/// As it is kept.
+pub fn LogRecord.line(r: LogRecord, seq: u64, ts_ms: u64) -> str { "{\"seq\":$seq,\"ts_ms\":$ts_ms,\"type\":\"${r.kind}\",\"data\":${r.data.encode()}}\n" }
+
+pub fn record_of(line: str) -> LogRecord fails { Bad } {
+    let all = std.json.Value.parse(line) ?? { fail bad("each record line must be a JSON object") }
+    if !(all is .Object { .. }) { fail bad("each record line must be a JSON object") }
+    let kind = text_in(all, "type") ?? { fail bad("each record needs a string `type`") }
+    if !KINDS.any({ one => one == kind }) { fail bad("`${kind[..kind.floor_char_boundary(64)]}` is not an AgentEventsJsonlV1 type; the v1 set is ${std.text.join(KINDS.to_vec(), ", ")}") }
+    let data = all.get_view("data").cloned() ?? std.json.Value.Null
+    if data is .Null { data = std.json.Value.parse("{}") ?? { fail bad("it has no data") } }
+    if !(data is .Object { .. }) { fail bad("a record's `data` must be an object") }
+    LogRecord { kind, data }
+}
+
+pub fn too_long(len: u64) -> Bad { bad("a record of $len bytes exceeds the $LONGEST_RECORD-byte codec limit") }
+
+/// All of these, or why none is taken. Nothing comes after the end of a session.
+pub fn records_in(bytes: [u8], is_over: bool) -> Vec<LogRecord> fails { Bad } {
+    let text = std.text.from_utf8(bytes.to_vec()) ?? { fail bad("agent-event records must be UTF-8") }
+    let (out, ended): (Vec<LogRecord>, bool) = ([], is_over)
+    for raw in text.split("\n") {
+        // The last one may lack its end, and blanks are bytes too.
+        if raw.len() + 1 > LONGEST_RECORD { fail too_long(raw.len() + 1) }
+        let line = raw.trim()
+        if line.is_empty() { continue }
+        if ended { fail bad(ENDED) }
+        let one = record_of(line)?
+        ended = one.ends()
+        out.push(one)
+    }
+    if out.is_empty() { fail bad("an append must carry at least one record") }
+    out
+}

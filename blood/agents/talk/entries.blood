@@ -1,0 +1,111 @@
+/// A conversation with an agent as its viewers have it (`talk/1`): all there is at one moment, and then what changes.
+/// What was said is private, so none of it goes into a log.
+namespace agents
+
+/// The output of an agent's session, and how it is written.
+pub const TALK_OUTPUT: str = "conversation"
+pub const TALK: str = "talk/1"
+
+/// So much is in one of them at most. What is older, or the end of a text, is left out.
+pub const MOST_ENTRIES: u64 = 200
+pub const MOST_CUT: u64 = 512 * 1024
+pub const MOST_CHUNK: u64 = 192 * 1024
+pub const MOST_TEXT: u64 = 64 * 1024
+pub const MOST_OUTPUT: u64 = 4 * 1024
+pub const MOST_SUMMARY: u64 = 512
+pub const MOST_NAME: u64 = 256
+/// More is refused, and never cut.
+pub const MOST_TELL: u64 = 64 * 1024
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum TalkRole { User, Assistant, Thinking, Tool, System }
+
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum ToolStatus { Running, Ok, Error }
+
+/// One use of a tool: what it was asked in one line, and the end of what it gave.
+@derive(Eq, std.Json)
+pub struct ToolUse { pub name: str, pub summary: str = "", pub status: ToolStatus, pub output: str = "" }
+
+@derive(Eq, std.Json)
+pub struct Entry {
+    pub id: str,
+    pub role: TalkRole,
+    pub text: str = "",
+    /// Something of it was left out, as it is too long.
+    pub truncated: bool = false,
+    /// Nothing more of it comes.
+    @std.Json(rename: "final") pub is_final: bool,
+    /// The agent did not take it yet.
+    pub queued: bool = false,
+    @std.Json(omit_empty) pub tool: Option<ToolUse> = .None,
+}
+
+/// Whether the agent is reached. One that is away is looked for again, and one that refused is not.
+@derive(Copy, Eq, Show, std.Json)
+@std.Json(rename_all: "snake_case")
+pub enum TalkPhase { Joining, Live, Away, Refused }
+
+@derive(Eq, std.Json)
+pub struct TalkState {
+    pub phase: TalkPhase = .Joining,
+    /// Why it is not reached, for a person.
+    @std.Json(omit_empty) pub why: Option<str> = .None,
+    pub busy: bool = false,
+    @std.Json(omit_empty) pub title: Option<str> = .None,
+    @std.Json(omit_empty) pub agent: Option<str> = .None,
+    @std.Json(omit_empty) pub model: Option<str> = .None,
+}
+
+@derive(Eq, std.Json)
+pub struct TalkCut { pub entries: Vec<Entry> = [], pub older: bool = false, pub state: TalkState = TalkState {} }
+
+/// More text at the end of an entry.
+@derive(Eq, std.Json)
+pub struct AddText { pub id: str, pub text: str }
+
+@derive(Eq)
+pub enum TalkChange { Put(Entry), Add(AddText), Drop(str), Older(bool), State(TalkState) }
+
+pub fn TalkChange.json(c: TalkChange) -> str {
+    match c {
+        .Put(entry) => "{\"put\":${std.json.encode(entry)}}",
+        .Add(add) => "{\"add\":${std.json.encode(add)}}",
+        .Drop(id) => "{\"drop\":${std.json.encode(id)}}",
+        .Older(older) => "{\"older\":$older}",
+        .State(state) => "{\"state\":${std.json.encode(state)}}",
+    }
+}
+
+pub fn chunk_json(changes: Vec<TalkChange>) -> str { "{\"changes\":[${std.text.join([c.json() for c in changes], ",")}]}" }
+
+/// Whether an agent can be talked with here. `can` is which of `tell` and `stop` can be used: all where it is left out,
+/// and an empty list where it is only read.
+@derive(Eq, std.Json)
+pub struct TalkOffer { @std.Json(omit_empty) pub why: Option<str> = .None, pub can: Option<Vec<str>> = .None }
+
+/// An entry stays where it is when it is put again. One that is new comes last, and so does one that waited and does not
+/// any more; but those that wait stay behind all others.
+pub fn place_of(entries: Vec<Entry>, queued: bool) -> u64 {
+    let at = entries.len()
+    while !queued && at > 0 && entries[at - 1].queued { at -= 1 }
+    at
+}
+
+pub fn TalkCut.take(mut c: TalkCut, change: TalkChange) {
+    match change {
+        .Put(entry) => {
+            if c.entries.find_index({ had => had.id == entry.id }) is .Some(at) {
+                if c.entries[at].queued == entry.queued { c.entries[at] = entry.clone(); return }
+                let _ = c.entries.remove(at) ?? { return }
+            }
+            c.entries.insert(place_of(c.entries, entry.queued), entry.clone()) ?? {}
+        },
+        .Add(add) => if c.entries.find_index({ had => had.id == add.id }) is .Some(at) { c.entries[at].text = "${c.entries[at].text}${add.text}" },
+        .Drop(id) => c.entries.retain { had => had.id != id },
+        .Older(older) => c.older = older,
+        .State(state) => c.state = state.clone(),
+    }
+}

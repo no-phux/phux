@@ -1,0 +1,128 @@
+/// The system's `git`, for plugins. It never asks anything, and is ended with all that it started when it takes too long.
+namespace plugin
+
+priv const GIT_PATIENCE: u64 = 180000
+/// Another number of milliseconds, for tests.
+pub const GIT_PATIENCE_VAR: str = "PHUX_PLUGIN_GIT_TIMEOUT_MS"
+/// `file` is for a repository that is on this computer.
+priv const PROTOCOLS: str = "https:ssh:git:file"
+/// How far back an update looks for the commit that is installed.
+pub const LOOK_BACK: str = "100"
+priv const GIT_SAYS: Room = Room { out: 1048576, err: 1048576 }
+
+pub bundle Runs = { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
+
+pub fn is_commit(rev: str) -> bool { rev.len() >= 7 && rev.len() <= 40 && is_hex(rev) }
+pub fn is_whole_commit(rev: str) -> bool { rev.len() == 40 && is_hex(rev) }
+
+/// Gets `url` at a branch, a tag or a commit, and says which commit that is. `.git` stays.
+pub fn clone_at(url: str, rev: Option<str>, to: str) -> str needs { Runs } fails { config.Trouble } {
+    if rev is .Some(commit) && is_commit(commit) { return commit_at(url, commit, to)? }
+    let words: Vec<str> = ["clone", "--depth", "1"]
+    if rev is .Some(branch) { words.append_move(["--branch", branch.clone()]) }
+    words.append_move(["--", url.clone(), to.clone()])
+    let _ = git("", words, "git clone", url)?
+    head(to)?
+}
+
+priv fn commit_at(url: str, rev: str, to: str) -> str needs { Runs } fails { config.Trouble } {
+    std.sys.Fs.make_dir_all(to) catch { e => { fail trouble("could not create ${to}: ${config.io_reason(e)}") } }
+    let _ = git(to, ["init", "--quiet"], "git init", url)?
+    let _ = git(to, ["remote", "add", "origin", "--", url.clone()], "git remote add", url)?
+    let _ = git(to, ["fetch", "--depth", "1", "origin", "--", rev.clone()], "git fetch", url) catch {
+        e => { fail if is_whole_commit(rev) { e } else { trouble("could not fetch short commit ${rev}; pass the full 40-character SHA (${e.message})") } },
+    }
+    let _ = git(to, ["checkout", "--detach", "--quiet", "FETCH_HEAD"], "git checkout", url)?
+    let found = head(to)?
+    if is_whole_commit(rev) && !found.eq_ignore_ascii_case(rev) { fail trouble("fetched ${found} but --rev pinned ${rev}") }
+    if !std.text.ascii_lower_str(found).starts_with(std.text.ascii_lower_str(rev)) { fail trouble("fetched ${found} which does not match --rev ${rev}") }
+    found
+}
+
+priv fn head(repo: str) -> str needs { Runs } fails { config.Trouble } { git(repo, ["rev-parse", "HEAD"], "git rev-parse", "")?.trim().clone() }
+
+/// Whether `new` was made from `old`, and if that is not seen, what git could not fetch to know it.
+pub fn comes_from(repo: str, old: str, new: str, branch: Option<str>) -> (bool, str) needs { Runs } fails { config.Trouble } {
+    if old.eq_ignore_ascii_case(new) { return (true, "") }
+    let words: Vec<str> = ["fetch", "--depth", LOOK_BACK.clone(), "origin"]
+    if branch is .Some(b) { words.push(b.clone()) }
+    let why = not_fetched(repo, words)?
+    if is_before(repo, old, new)? { return (true, why) }
+    // The branch may have been written anew while the commit is still there.
+    let other = not_fetched(repo, ["fetch", "--depth", "1", "origin", "--", old.clone()])?
+    (is_before(repo, old, new)?, if why.is_empty() { other } else { why })
+}
+
+/// Why it failed, or nothing. That it took too long fails all of it.
+priv fn not_fetched(repo: str, words: Vec<str>) -> str needs { Runs } fails { config.Trouble } {
+    match try git(repo, words, "git fetch", "") { .Ok(_) => "", .Err(e) => if e.message.contains("timed out") { fail trouble(e.message) } else { e.message.clone() } }
+}
+
+priv fn is_before(repo: str, old: str, new: str) -> bool needs { Runs } fails { config.Trouble } {
+    let ran = git_run(repo, ["merge-base", "--is-ancestor", old.clone(), new.clone()], "git merge-base", "")?
+    ran.how is .Ended(.Some(0))
+}
+
+priv fn git(dir: str, words: Vec<str>, what: str, url: str) -> str needs { Runs } fails { config.Trouble } {
+    let ran = git_run(dir, words, what, url)?
+    let code = if ran.how is .Ended(.Some(n)) { n } else { 1 }
+    if code != 0 { fail trouble("${what} failed (exit ${code}): ${hidden(ran.err.trim(), url)}") }
+    ran.out.clone()
+}
+
+/// An address with its password goes nowhere but to git.
+priv fn hidden(text: str, url: str) -> str { if url.is_empty() { text.clone() } else { text.replace(url, without_password(url)) } }
+
+priv fn git_run(dir: str, words: Vec<str>, what: str, url: str) -> Ran needs { Runs } fails { config.Trouble } {
+    let all: Vec<str> = ["git"]
+    all.append_cloned(words)
+    let cmd = std.sys.argv_command(all)
+    if !dir.is_empty() { cmd.cwd = dir.clone() }
+    let env = env_with([("GIT_ALLOW_PROTOCOL", PROTOCOLS), ("GIT_TERMINAL_PROMPT", "0"), ("GIT_ASKPASS", "false")])
+    if ssh_command(std.sys.Env.var("GIT_SSH_COMMAND") ?? "", std.sys.Env.var("GIT_SSH") ?? "", { => said_ssh() }) is .Some(ssh) {
+        env = [e.clone() for e in env if !e.starts_with("GIT_SSH_COMMAND=")]
+        env.push("GIT_SSH_COMMAND=${ssh}")
+    }
+    cmd.env = .Some(env)
+    let most = std.text.parse_u64((std.sys.Env.var(GIT_PATIENCE_VAR) ?? "").trim()) ?? 0
+    if most == 0 { most = GIT_PATIENCE }
+    let ran = run_to_end(cmd, most * 1000000, GIT_SAYS) catch { e => { fail trouble("could not spawn ${what}: ${config.io_reason(e)}") } }
+    if ran.how is .TooSlow {
+        let late = "${what} timed out after ${if most < 1000 { "${most}ms" } else { "${most / 1000}s" }}"
+        let last = ran.err.trim()
+        fail trouble(hidden(if last.is_empty() { late } else { "${last}\n${late}" }, url))
+    }
+    ran
+}
+
+/// How git is to start ssh so that it never asks for a password. Nothing where the person has an own way that no option
+/// can be added to.
+pub fn ssh_command(said: str, program: str, configured: () -> str) -> Option<str> needs { Runs } {
+    let own = said.trim().clone()
+    if !own.is_empty() { return .Some(if own.contains("BatchMode") || is_plink(own) { own } else { "${own} -o BatchMode=yes" }) }
+    if !program.trim().is_empty() || !configured().is_empty() { return .None }
+    .Some("ssh -o BatchMode=yes")
+}
+
+/// PuTTY's programs do not have that option.
+priv fn is_plink(command: str) -> bool {
+    let first = command.clone()
+    let quote = command[..1].clone()
+    if quote == "\"" || quote == "'" {
+        first = command[1..].clone()
+        first = first[..first.find(quote) ?? first.len()].clone()
+    } else { first = command.split(" ")[0].clone() }
+    let name = std.text.ascii_lower_str(first.replace("\\", "/"))
+    let parts = name.split("/")
+    let last = parts[parts.len() - 1].clone()
+    let base = last.strip_suffix(".exe") ?? last
+    base == "plink" || base == "tortoiseplink"
+}
+
+/// What git's own settings say.
+priv fn said_ssh() -> str needs { Runs } {
+    let cmd = std.sys.argv_command(["git", "config", "--get", "core.sshCommand"])
+    cmd.env = .Some(env_with([("GIT_TERMINAL_PROMPT", "0")]))
+    let ran = run_to_end(cmd, 10000 * 1000000, GIT_SAYS) ?? { return "" }
+    if ran.how is .Ended(.Some(0)) { ran.out.trim().clone() } else { "" }
+}

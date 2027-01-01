@@ -1,0 +1,35 @@
+namespace plugin
+
+priv const AT: str = "/p/integrations/a.toml"
+
+priv fn wrong(text: str) -> str { if (try integration_in(text, AT)) is .Err(why) { why.text() } else { "" } }
+
+priv fn resuming(command: str) -> str {
+    "id = \"a\"\n[launch]\ncommand = ${command}\n[session_identity]\nmode = \"native-or-phux\"\nnative_env = \"PHUX_A_SESSION_ID\"\nrestore = \"external-cli\"\nresume_args = [\"${SESSION}\"]\n"
+}
+
+test "a template that could run what others wrote is refused" {
+    assert(wrong(resuming("[\"sh\", \"-c\", \"x\"]")).contains("interpreter or evaluator source in 'sh'"))
+    assert(wrong(resuming("[\"/usr/bin/python3\", \"x\"]")).contains("interpreter"))
+    assert(wrong(resuming("[\"sh\", \"${ROOT}/x.sh\"]")).is_empty())
+    assert(wrong(resuming("[\"a\"]").replace("PHUX_A_SESSION_ID", "PATH")).contains("PHUX_*_SESSION_ID"))
+}
+
+test "a template says what is wrong with it" {
+    assert(wrong("display_name = \"a\"").contains("non-empty `id`"))
+    assert(wrong("id = \"a\"\n[launch]\ncommand = []").contains("non-empty argv"))
+    assert(wrong("id = \"a\"\n[acp]\ncommand = [\"a\"]").contains("missing field `provider`"))
+    assert(wrong("id = \"a\"\n[native]\nx = 1").contains("legacy [native]"))
+}
+
+test "the name of a conversation is one word of the command and never an option" {
+    let s = Session { mode: .NativeOrPhux, native_env: "PHUX_A_SESSION_ID", restore: .ExternalCli, resume_args: .Some(["--resume", SESSION]) }
+    let words: Vec<str> = s.with_id(["a"], s.resume_args, "x y; z") ?? []
+    assert(words.len() == 3 && words[2] == "x y; z")
+    assert((try s.with_id(["a"], s.resume_args, "--other")) is .Err(_))
+    assert((try s.with_id(["a"], s.fork_args, "x")) is .Err(_))
+}
+
+test "the templates that phux brings along can be read" {
+    for text in BUILTINS { assert(if (try integration_in(text, "")) is .Ok(i) { i.acp is .Some(_) } else { false }) }
+}

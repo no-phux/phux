@@ -1,0 +1,32 @@
+id = "com.phux.omarchy"
+name = "phux Omarchy"
+version = "0.1.0"
+min_phux_version = "2.0.1"
+description = "Fit phux into an Omarchy desktop"
+platforms = ["linux"]
+# `phux omarchy setup` runs the action `setup`.
+command = "omarchy"
+
+[[actions]]
+id = "setup"
+title = "Put phux in place on this Omarchy desktop"
+contexts = ["workspace"]
+command = ["sh", "scripts/omarchy.sh", "setup"]
+
+[[actions]]
+id = "status"
+title = "Show which parts of the Omarchy integration are in place"
+contexts = ["workspace"]
+command = ["sh", "scripts/omarchy.sh", "status"]
+
+[[actions]]
+id = "remove"
+title = "Undo setup: restore the previous distro and theme selection"
+contexts = ["workspace"]
+command = ["sh", "scripts/omarchy.sh", "remove"]
+
+[[actions]]
+id = "keys"
+title = "Print every key binding as KEYS → what it does, one per line"
+contexts = ["workspace"]
+command = ["sh", "scripts/omarchy.sh", "keys"]
