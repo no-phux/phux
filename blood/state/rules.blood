@@ -1,0 +1,103 @@
+/// Holds what a request left to the rules of the store, of the sessions that it touched.
+namespace state
+
+/// The records of these sessions, and the intake's. Others that they name are not in it.
+pub fn Model.part(m: Model, sessions: std.BTreeSet<wire.SessionKey>) -> Model {
+    let p = empty(m.host, m.intake, m.next_alias)
+    m.sessions.for_each { key, row => if key == m.intake || sessions.contains(key) { p.sessions.insert(key, row.clone()) } }
+    m.tabs.for_each { key, row => if row.session == m.intake || sessions.contains(row.session) { p.tabs.insert(key, row.clone()) } }
+    m.blocks.for_each { key, row => if row.session == m.intake || sessions.contains(row.session) { p.blocks.insert(key, row.clone()) } }
+    m.closes.for_each { key, row =>
+        let inside = match row.target { .Session(k) => p.sessions.contains(k), .Tab(k) => p.tabs.contains(k), .Block(k) => p.blocks.contains(k) }
+        if inside { p.closes.insert(key, row.clone()) }
+    }
+    m.owed.for_each { key, row => if p.blocks.contains(row.block) { p.owed.insert(key, row.clone()) } }
+    m.stops.for_each { key, row => if p.blocks.contains(row.block) { p.stops.insert(key, row.clone()) } }
+    m.externals.for_each { key, row => if p.blocks.contains(row.block) { p.externals.insert(key.clone(), row.clone()) } }
+    p
+}
+
+/// Every session that the request wrote something in, or whose blocks it named.
+pub fn Work.touched_sessions(w: Work) -> std.BTreeSet<wire.SessionKey> {
+    let all = std.BTreeSet.new<wire.SessionKey>()
+    for key in w.was.sessions.keys_cloned() { all.insert(key) }
+    for key in w.was.tabs.keys_cloned() {
+        if w.old_tab(key) is .Some(row) { all.insert(row.session) }
+        if w.m.tabs.get_view(key) is .Some(row) { all.insert(row.session) }
+    }
+    for key in w.was.blocks.keys_cloned() {
+        if w.old_block(key) is .Some(row) { all.insert(row.session) }
+        if w.m.blocks.get_view(key) is .Some(row) { all.insert(row.session) }
+    }
+    for id in w.was.closes.keys_cloned() {
+        if w.m.closes.get_view(id) is .Some(close) { if w.m.session_of(close.target) is .Some(key) { all.insert(key) } }
+    }
+    for id in w.was.externals.keys_cloned() {
+        if w.m.externals.get_view(id) is .Some(row) { if w.m.blocks.get_view(row.block) is .Some(block) { all.insert(block.session) } }
+    }
+    all
+}
+
+/// The touched sessions as they were before.
+pub fn Work.part_before(w: Work) -> Model {
+    w.as_it_was(w.m.part(w.touched_sessions()))
+}
+
+/// The records as they were, or as many as the caller asked for.
+pub fn Work.before(w: Work) -> Model {
+    if !w.given.whole_before { return w.part_before() }
+    let every = std.BTreeSet.new<wire.SessionKey>()
+    for key in w.m.sessions.keys_cloned() { every.insert(key) }
+    w.as_it_was(w.m.part(every))
+}
+
+pub fn Work.as_it_was(w: Work, move p: Model) -> Model {
+    for key in w.was.sessions.keys_cloned() { set_row(mut p.sessions, key, w.was.sessions.get_cloned(key) ?? .None) }
+    for key in w.was.tabs.keys_cloned() { set_row(mut p.tabs, key, w.was.tabs.get_cloned(key) ?? .None) }
+    for key in w.was.blocks.keys_cloned() { set_row(mut p.blocks, key, w.was.blocks.get_cloned(key) ?? .None) }
+    for key in w.was.closes.keys_cloned() { set_row(mut p.closes, key, w.was.closes.get_cloned(key) ?? .None) }
+    for key in w.was.owed.keys_cloned() { set_row(mut p.owed, key, w.was.owed.get_cloned(key) ?? .None) }
+    for key in w.was.stops.keys_cloned() { set_row(mut p.stops, key, w.was.stops.get_cloned(key) ?? .None) }
+    p
+}
+
+priv fn set_row<K: std.Ord + std.Clone, V: std.Clone>(mut all: std.BTreeMap<K, V>, key: K, was: Option<V>) {
+    if was is .Some(row) { all.insert(key.clone(), row.clone()) } else { let _ = all.remove(key) }
+}
+
+/// Fails with the first rule that is broken now. None was before.
+pub fn Work.check_rules(w: Work, ask: Ask) fails { Refusal } {
+    let touched = w.touched_sessions()
+    // Two sessions may have come to one name.
+    for key in touched.to_vec_cloned() {
+        let .Some(row) = w.m.sessions.get_view(key) else { continue }
+        w.m.sessions.for_each { other, one => if one.name == row.name { let _ = touched.insert(other) } }
+    }
+    // Whom a block acts for may be in another session, and lead back.
+    for key in w.was.blocks.keys_cloned() {
+        let at = w.m.blocks.get_cloned(key)
+        let n: u64 = 0
+        while at is .Some(block) {
+            touched.insert(block.session)
+            n += 1
+            let next: Option<wire.Block> = .None
+            if n <= w.m.blocks.len() { if acts_for_block(block) is .Some(who) { if w.m.local(who) is .Some(k) { next = w.m.blocks.get_cloned(k) } } }
+            at = next
+        }
+    }
+    let broken = w.m.part(touched).rows().check()
+    if broken.is_empty() { return }
+    fail w.overtaken(ask, broken[0])
+}
+
+/// Undoing finds that something else changed since, and says that and not which rule it would break.
+pub fn Work.overtaken(w: Work, ask: Ask, broken: store.Broken) -> Refusal {
+    let is_undo = if ask is .Op(.Undo(_)) { true } else { false }
+    if !is_undo { return .Breaks(broken.clone()) }
+    if broken.name is .Session(one) && broken.rule is .NameTaken(other) {
+        let was: Option<str> = if w.old_session(other) is .Some(row) { .Some(row.name.clone()) } else { .None }
+        let now: Option<str> = if w.m.sessions.get_view(other) is .Some(row) { .Some(row.name.clone()) } else { .None }
+        return .NameTaken(if was != now { one } else { other })
+    }
+    .ChangedSince(stored(broken.name))
+}

@@ -1,0 +1,207 @@
+/// The files of a store: private, never behind a link, and on the disk when a function here says so.
+namespace store
+
+/// Of the C library, for what `std` has no name for.
+pub shareable extern service Disk {
+    fn statvfs(path: std.ffi.CStr, @ptr mut out: [u8]) -> i32 = "statvfs";
+}
+
+/// What a store works with. The main program provides it.
+pub bundle Io = { Sqlite, Disk, std.os.Libc, std.sys.Clock, std.sys.Random }
+
+priv const PRIVATE: u32 = 0o600
+
+priv fn io(path: str, why: std.os.Errno) -> Error { .Io { code: why.code, file: path.clone() } }
+
+/// What is at `path`, a link itself and not what it leads to. `.None`: nothing is.
+priv fn look(path: str) -> Option<std.sys.Stat> needs { std.os.Libc } fails { Error } {
+    let stat = (try std.os.lstat_bytes(std.bytes.of_str(path)))
+    match stat {
+        .Ok(found) => .Some(std.sys.stat_meta(found)),
+        .Err(why) => if why.code == std.os.ENOENT { .None } else { fail io(path, why) },
+    }
+}
+
+/// Whether something is there, also something that can't be looked at.
+priv fn is_there(path: str) -> bool needs { std.os.Libc } { (look(path) ?? { return true }) is .Some(_) }
+
+priv fn size_of(path: str) -> u64 needs { std.os.Libc } {
+    if (look(path) ?? .None) is .Some(found) { found.len } else { 0 }
+}
+
+/// Opens a file for reading and writing, and makes it if it is not there: for its owner alone from the first byte.
+priv fn open_private(path: str, more: i32) -> std.os.Fd needs { std.os.Libc } fails { Error } {
+    let how = std.os.O_RDWR | std.os.O_CREAT | std.os.O_CLOEXEC | more
+    match try std.os.open_bytes(std.bytes.of_str(path), how, PRIVATE) {
+        .Ok(fd) => fd,
+        .Err(why) => fail io(path, why),
+    }
+}
+
+/// The bytes from the start, `most` of them. `.None`: no such file.
+priv fn read_start(path: str, most: u64) -> Option<Vec<u8>> needs { std.os.Libc } fails { Error } {
+    let fd = match try std.os.open_bytes(std.bytes.of_str(path), std.os.O_RDONLY | std.os.O_CLOEXEC, 0) {
+        .Ok(fd) => fd,
+        .Err(why) => { if why.code == std.os.ENOENT { return .None }; fail io(path, why) },
+    }
+    let got = try read_all(fd, most)
+    std.os.close_quiet(move fd)
+    match got { .Ok(bytes) => .Some(bytes), .Err(why) => fail io(path, why) }
+}
+
+priv const PIECE: u64 = 1048576
+
+priv fn read_all(fd: std.os.Fd, most: u64) -> Vec<u8> needs { std.os.Libc } fails { std.os.Errno } {
+    let all: Vec<u8> = []
+    while all.len() < most {
+        let piece = Vec.zeroed_u8(std.num.min(PIECE, most - all.len()))
+        let n = fd.pread(mut piece, all.len())?
+        if n == 0 { break }
+        all.push_bytes(piece[0..n])
+    }
+    all
+}
+
+/// Copies a file to a new one, which is on the disk then. Whether there was one to copy.
+priv fn copy_new(from: str, to: str) -> bool needs { std.os.Libc } fails { Error } {
+    let source = match try std.os.open_bytes(std.bytes.of_str(from), std.os.O_RDONLY | std.os.O_CLOEXEC, 0) {
+        .Ok(fd) => fd,
+        .Err(why) => { if why.code == std.os.ENOENT { return false }; fail io(from, why) },
+    }
+    let made = try open_private(to, std.os.O_EXCL)
+    let target = match made {
+        .Ok(fd) => fd,
+        .Err(why) => { std.os.close_quiet(move source); fail why },
+    }
+    let done = try copy_all(source, target)
+    std.os.close_quiet(move source)
+    std.os.close_quiet(move target)
+    if done is .Err(why) { fail io(to, why) }
+    true
+}
+
+priv fn copy_all(from: std.os.Fd, to: std.os.Fd) needs { std.os.Libc } fails { std.os.Errno } {
+    let piece = Vec.zeroed_u8(PIECE)
+    let at: u64 = 0
+    loop {
+        let n = from.pread(mut piece, at)?
+        if n == 0 { break }
+        let put: u64 = 0
+        while put < n { put += to.borrow().pwrite(piece[put..n], at + put)? }
+        at += n
+    }
+    std.os.sync(to)?
+}
+
+/// Waits until a file is on the disk.
+priv fn sync_file(path: str) needs { std.os.Libc } fails { Error } {
+    let fd = std.os.open_bytes(std.bytes.of_str(path), std.os.O_RDONLY | std.os.O_CLOEXEC, 0) catch { why => fail io(path, why) }
+    let done = try std.os.sync(fd)
+    std.os.close_quiet(move fd)
+    if done is .Err(why) { fail io(path, why) }
+}
+
+/// Waits until what was made, renamed or removed in a folder is so on the disk.
+priv fn sync_dir(dir: str) needs { std.os.Libc } fails { Error } { std.os.sync_dir(dir) catch { why => fail io(dir, why) } }
+
+/// Removes a file that may not be there.
+priv fn remove(path: str) needs { std.os.Libc } fails { Error } {
+    std.os.unlink_bytes(std.bytes.of_str(path)) catch { why => if why.code != std.os.ENOENT { fail io(path, why) } }
+}
+
+priv fn rename(from: str, to: str) needs { std.os.Libc } fails { Error } {
+    std.os.rename_bytes(std.bytes.of_str(from), std.bytes.of_str(to)) catch { why => fail io(from, why) }
+}
+
+/// A folder's own part of a path, and the name of the file in it.
+priv fn split(path: str) -> (str, str) {
+    let parts = path.split("/")
+    let name = parts[parts.len() - 1].clone()
+    let dir = path[0..path.len() - name.len()]
+    let dir = if dir.is_empty() { "." } else if dir.len() == 1 { "/" } else { dir[0..dir.len() - 1].clone() }
+    (dir, name)
+}
+
+/// The names in a folder. None when there is no such folder.
+priv fn names_in(dir: str) -> Vec<str> needs { std.os.Libc } fails { Error } {
+    let open = match try std.os.DirFd.open_dir(dir) {
+        .Ok(open) => open,
+        .Err(why) => { if why.code == std.os.ENOENT { return [] }; fail io(dir, why) },
+    }
+    let got = try open.list_dir()
+    std.os.DirFd.close_quiet(move open)
+    match got { .Ok(all) => all.map { one => one.name.clone() }, .Err(why) => fail io(dir, why) }
+}
+
+/// Makes a folder and those above it, for their owner alone, each on the disk in the one above it. One that is there
+/// stays as it is.
+priv fn make_private_dir(dir: str) needs { std.os.Libc } fails { Error } {
+    if (look(dir)?) is .Some(_) { return }
+    let (above, _) = split(dir)
+    if above != dir { make_private_dir(above)? }
+    std.os.mkdir_bytes(std.bytes.of_str(dir), 0o700) catch { why => if why.code != std.os.EEXIST { fail io(dir, why) } }
+    sync_dir(above)?
+}
+
+/// Free bytes for this user where a store is. `.None` when the system does not say.
+priv fn space_left(path: str) -> Option<u64> needs { Disk } {
+    let (dir, _) = split(path)
+    let out: [u8; 256] = [0; 256]
+    let code: i32 = provide { std.mem.Arena } { Disk.statvfs(std.ffi.CStr.from_str(dir) ?? { return .None }, mut out) }
+    if code != 0 { return .None }
+    free_in(out)
+}
+
+priv fn free_in(out: [u8]) -> Option<u64> {
+    // Both start with two longs. Then a Mac counts blocks in 32 bits: all, free, and free for us.
+    let unit = std.bytes.load_u64_le(out, 8)
+    let (all, left) = if std.os.target() is .MacOs { (std.bytes.load_u32_le(out, 16).to_u64(), std.bytes.load_u32_le(out, 24).to_u64()) } else {
+        (std.bytes.load_u64_le(out, 16), std.bytes.load_u64_le(out, 32))
+    }
+    if all == 0 { .None } else { .Some(left.saturating_mul(unit)) }
+}
+
+/// One server for each store.
+pub linear struct Lock { priv fd: std.os.Fd }
+
+pub fn Lock.take(path: str) -> Lock needs { std.os.Libc } fails { Error } { hold(open_private("$path.lock", 0)?, path)? }
+
+/// The lock of the server that this process was until now, which left it open. It was never free, so whatever else
+/// has a copy is in nobody's way.
+pub fn Lock.go_on(path: str, move held: std.os.Fd) -> Lock needs { std.os.Libc } fails { Error } {
+    let own = try held.fstat()
+    let there = look("$path.lock") ?? .None
+    let same = match (own, there) {
+        (.Ok(a), .Some(b)) => { let a = std.sys.stat_meta(a); a.inode == b.inode && a.dev == b.dev },
+        _ => false,
+    }
+    if same {
+        // A helper that kept it open would hold the store after this server is gone.
+        if (try std.sys.close_on_exec(held.borrow().raw_fd())) is .Err(why) { std.os.close_quiet(move held); fail io(path, why) }
+        return hold(move held, path)?
+    }
+    // Whoever comes next would lock the one that is there now.
+    std.os.close_quiet(move held)
+    Lock.take(path)?
+}
+
+/// Nothing changes for a file that has the lock already.
+priv fn hold(move fd: std.os.Fd, path: str) -> Lock needs { std.os.Libc } fails { Error } {
+    if (try std.os.flock(fd, .ExclusiveNonBlocking)) is .Err(why) {
+        std.os.close_quiet(move fd)
+        if why.code == std.os.EAGAIN { fail .InUse(path.clone()) }
+        fail io(path, why)
+    }
+    Lock { fd }
+}
+
+/// Closing the file is not enough. A child that this process is just starting has a copy of it until it runs its own
+/// program, and the lock lasts as long as any copy. Unlocking ends it for all of them.
+pub fn Lock.release(move l: Lock) needs { std.os.Libc } {
+    let Lock { fd } = move l
+    std.os.flock(fd, .Unlock) ?? {}
+    std.os.close_quiet(move fd)
+}
+
+/// The number of the open file that has it.
+pub fn Lock.raw(l: Lock) -> i32 { l.fd.borrow().raw_fd() }

@@ -1,0 +1,132 @@
+/// What a terminal runs when it is started again.
+///
+/// A shell starts again as it was, and is only where a person types. A program goes on where it was if it said how and
+/// the person lists it. Any other command runs again only when the owner agrees.
+namespace terminal
+
+/// How a program is started again, as it said itself, and who it was. It comes from a file that somebody can edit, so
+/// it is looked at again before it is used.
+@derive(Eq, Show, std.Json)
+pub struct ProgramRun {
+    pub argv: Vec<str>,
+    @std.Json(omit_empty)
+    pub cwd: Option<str> = .None,
+    pub pid: u32,
+    /// When it began, so that a later process of this number is not it.
+    pub started: u64,
+    pub uid: u32,
+    pub time: u64,
+    /// Set before it is started, so that one that breaks the server is not tried for ever.
+    pub tried: bool = false,
+    /// The shell of the terminal had started it, and it was in front.
+    pub trusted: bool,
+    @std.Json(omit_empty)
+    pub env: Vec<(str, str)> = [],
+}
+
+/// The older way of a program to say it (OSC 7501): which of its sessions. What is run with that the person lists.
+@derive(Eq, Show, std.Json)
+pub struct Token { pub app: str, pub token: str }
+
+/// What the person's settings say of it.
+pub struct Again {
+    /// Whether what programs say with OSC 7577 counts.
+    pub hears: bool = false,
+    /// The programs that start again by themselves.
+    pub trust: Vec<str> = [],
+    /// The variables that are kept for them. No other is.
+    pub env: Vec<str> = [],
+    /// What is run for an app with a token, where `TOKEN` stands for that.
+    pub programs: Vec<(str, Vec<str>)> = [],
+    /// Chance, which the secrets of this server's terminals are made from.
+    pub seed: str = "",
+}
+
+pub const TOKEN: str = "$${PHUX_RESUME_TOKEN}"
+
+pub enum Next {
+    /// The same, by itself.
+    Same,
+    /// This instead, by itself.
+    This(Launch),
+    /// The same, if the owner agrees.
+    Asks,
+}
+
+pub fn ProgramRun.is_valid(p: ProgramRun) -> bool {
+    p.pid >= 1 && p.time >= 1 && !p.argv.is_empty() && is_program(p.argv[0]) && !p.argv.any({ one => has_control(one) })
+        && (if p.cwd is .Some(dir) { dir.starts_with("/") && !has_control(dir) } else { true })
+        && p.env.all({ one => one.0 != "" && !one.0.contains("=") && !has_control(one.0) && !has_control(one.1) })
+}
+
+priv fn is_word(text: str, most: u64, more: [u8]) -> bool {
+    text != "" && text.len() <= most
+        && std.bytes.of_str(text).view_of().all({ b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || is_one_of(b, more) })
+}
+
+pub fn Token.is_valid(t: Token) -> bool { is_word(t.app, 32, b"_.+-") && is_word(t.token, 256, b"_.+,/=-") && !t.token.starts_with("-") }
+
+/// What is started now for what ran as `launch`, and left `program` and `token`.
+pub fn Settings.next(s: Settings, launch: Launch, program: Option<ProgramRun>, token: Option<Token>) -> Next needs { std.sys.Fs, std.os.Libc } {
+    // An integration gave it its conversation, and only that can take it up.
+    if launch.restore is .Some(_) { return .Asks }
+    // Of a terminal that came from 1.x it is in its launch.
+    if (if program is .Some(_) { program.clone() } else { launch.program_resume.clone() }) is .Some(said) { if s.goes_on(launch, said) is .Some(next) { return .This(next) } }
+    // One of a terminal that was converted is in its launch.
+    if (if token is .Some(_) { token.clone() } else { launch.resume.clone() }) is .Some(said) { if s.with_token(launch, said) is .Some(next) { return .This(next) } }
+    // What was tried stood in the place of the shell.
+    if tried(launch) is .Some(_) { return .This(Launch { argv: [], env: [], ..launch.clone() }) }
+    if launch.argv.is_empty() || (launch.env.is_empty() && s.is_shell(launch.argv)) { return .Same }
+    .Asks
+}
+
+/// The program that said it itself. It is tried once.
+priv fn Settings.goes_on(s: Settings, launch: Launch, p: ProgramRun) -> Option<Launch> needs { std.sys.Fs, std.os.Libc } {
+    let uid = std.os.current_euid()?
+    let was_tried = if launch.program_resume is .Some(had) { had.tried && had.pid == p.pid && had.started == p.started && had.time == p.time } else { false }
+    if !s.again.hears || uid == 0 || p.uid != uid || !p.trusted || was_tried || !p.is_valid() || !s.again.trust.contains(p.argv[0]) { return .None }
+    let folder = p.cwd.clone()?
+    if !is_folder(folder) { return .None }
+    // Only what the settings still name, whatever was stored.
+    let env = p.env.filter { one => s.again.env.contains(one.0) }
+    .Some(Launch { argv: p.argv.clone(), cwd: .Some(folder), env, last_cwd: .None, resume: .None, program_resume: .Some(ProgramRun { tried: true, ..p.clone() }), ..launch.clone() })
+}
+
+priv fn Settings.with_token(s: Settings, launch: Launch, t: Token) -> Option<Launch> {
+    if !t.is_valid() || !launch.env.is_empty() { return .None }
+    for (app, argv) in s.again.programs {
+        if app == t.app { return .Some(Launch { argv: [if word == TOKEN { t.token.clone() } else { word.clone() } for word in argv], resume: .None, ..launch.clone() }) }
+    }
+    .None
+}
+
+/// A link counts as what it leads to.
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) ?? { return false }).kind is .Dir }
+
+/// Whether it is a shell that waits for a person to type. A bare name is the shell of that name.
+priv fn Settings.is_shell(s: Settings, argv: Vec<str>) -> bool needs { std.sys.Fs } {
+    if argv[1..].to_vec().any({ flag => flag != "-l" && flag != "--login" && flag != "-i" }) { return false }
+    let shells = (std.sys.Fs.read_text("/etc/shells") ?? "").split("\n")
+    shells.push(s.shell.clone())
+    shells.any { shell => shell.starts_with("/") && (shell == argv[0] || base_name(shell) == argv[0]) }
+}
+
+/// The program that `launch` starts again, if it does.
+pub fn tried(launch: Launch) -> Option<ProgramRun> {
+    let had = launch.program_resume.clone()?
+    if had.tried && had.argv == launch.argv { .Some(had) } else { .None }
+}
+
+/// One that is tried again runs as a job in the place of the shell, which comes when it is over. One that stops goes
+/// on, as nobody is there yet who could tell it to. The shell of a Mac is old: with `-m` as a flag it has no jobs, and
+/// it gives the terminal away by its stderr. A newer one still has a job that ended.
+priv const JOB: str = r#"set -m; env "$@"; while [ $? -gt 128 ] && kill -0 %% 2>/dev/null; do fg >/dev/null; done; exec "$0""#
+
+/// `shell` is how the shell itself is started.
+pub fn then_shell(shell: Vec<str>, program: Vec<str>) -> Vec<str> {
+    let job = JOB.clone()
+    for flag in shell[1..].to_vec() { job = "$job '${flag.replace("'", "'\\''")}'" }
+    let argv = ["/bin/sh", "-c", job, shell[0].clone()].to_vec()
+    argv.append_cloned(program)
+    argv
+}

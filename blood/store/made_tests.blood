@@ -1,0 +1,99 @@
+/// What the tests of the store begin with.
+namespace store
+
+/// Another folder for each test.
+priv linear struct Folder { dir: std.r#test.TempDir, path: str }
+
+priv fn new_place() -> Folder needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.with_prefix("store")?
+    let path = dir.join("v2.sqlite3") ?? "v2.sqlite3"
+    Folder { dir, path }
+}
+
+priv const INTAKE: wire.SessionKey = wire.SessionKey { hi: 0, lo: 0 }
+priv const NOW: wire.Stamp = wire.Stamp { n: 1000 }
+
+priv fn plain(key: wire.SessionKey, name: str) -> wire.Session {
+    wire.Session { key, name: name.clone(), lifetime: .Persistent, tabs: [], r#view: 1, attrs: wire.Attrs {}, created: NOW, revision: wire.Revision { n: 1 } }
+}
+
+priv fn empty_seed() -> Seed {
+    Seed { rows: Rows { host: wire.HostKey { hi: 7, lo: 7 }, intake: INTAKE, next_alias: wire.Alias { n: 1 }, sessions: [plain(INTAKE, "intake")] } }
+}
+
+/// The commit after `last`, which puts one session there.
+priv fn puts(last: u64, lo: u64, name: str) -> Transition {
+    Transition { journal_seq: last + 1, now: NOW, deltas: [.PutSession(plain(wire.SessionKey { hi: 1, lo }, name))] }
+}
+
+priv fn names_of(rows: Rows) -> Vec<str> { rows.sessions.map { one => one.name.clone() } }
+
+/// SQLite on the file itself, past the store.
+priv fn behind_its_back(path: str, sql: str) needs { Sqlite } fails { Error } {
+    let c = Conn.open(path, .ReadWrite)?
+    c.wait(BUSY_MS)
+    let done = try c.script(sql)
+    c.close()
+    done?
+}
+
+/// Every file in the folder of `path`, and what it holds.
+priv fn files_beside(path: str) -> Vec<(str, Vec<u8>)> needs { std.os.Libc } fails { Error } {
+    let dir = split(path).0
+    let all: Vec<(str, Vec<u8>)> = []
+    for name in names_in(dir)? { if name != "backups" { all.push((name.clone(), read_start("$dir/$name", 99_000_000)? ?? [])) } }
+    all.sort_by { a, b => a.0.cmp(b.0) }
+    all
+}
+
+/// What opening says, and closes again.
+priv struct Seen { rows: Rows, mended: bool, unseen: Vec<SetAside>, journal_seq: u64, backups: Vec<str> }
+
+priv fn look_in(path: str) -> Seen needs { Io } fails { Error } {
+    let Opened { store, rows, mended, unseen, journal_seq, backups, .. } = move Store.open(path, NOW)?
+    store.close()
+    Seen { rows, mended, unseen, journal_seq, backups }
+}
+
+/// Why it does not open, or can't be made.
+priv fn why_not(path: str) -> Option<Error> needs { Io } { match try look_in(path) { .Ok(_) => .None, .Err(why) => .Some(why) } }
+
+priv fn make(path: str) needs { Io } fails { Error } { Store.create(path, empty_seed(), NOW)?.close() }
+
+/// The store at `path`, for a test that changes it.
+priv fn again(path: str) -> Store needs { Io } fails { Error } {
+    let Opened { store, .. } = move Store.open(path, NOW)?
+    store
+}
+
+/// What it was about when it is not so: `assert wrong(..) == ""` shows that.
+priv fn wrong(is_so: bool, what: str) -> str { if is_so { "" } else { what.clone() } }
+
+/// What `testdata` has beside this file. A test can't ask where its own file is, so it is looked for from the folder of
+/// any package, from `blood` and from the root.
+priv fn testdata(name: str) -> Vec<u8> needs { Io } fails { Error } {
+    for up in ["..", "../..", ".", "blood"] { if read_start("$up/store/testdata/$name", 99_000)? is .Some(all) { return all.clone() } }
+    fail .Missing("store/testdata/$name")
+}
+
+/// A store with some of everything: each kind of record, runs that were kept and replaced, options and receipts. The
+/// server in Rust made it (2.0.3). What is in it.
+priv fn busy(path: str) -> Rows needs { Io } fails { Error } {
+    for end in ["", "-wal", "-shm"] { remove("$path$end")? }
+    let packed = testdata("busy.deflate")?
+    let fd = open_private(path, std.os.O_EXCL)?
+    let all = std.compress.deflate.inflate_raw(packed, 204_800) ?? { std.os.close_quiet(move fd); fail damaged("the packed store") }
+    let done = try fd.borrow().pwrite(all, 0)
+    std.os.close_quiet(move fd)
+    if done is .Err(why) { fail io(path, why) }
+    look_in(path)?.rows.clone()
+}
+
+/// SQLite on the file itself, past the store, for one statement with values.
+priv fn behind(path: str, sql: str, values: [Value]) needs { Sqlite } fails { Error } {
+    let c = Conn.open(path, .ReadWrite)?
+    c.wait(BUSY_MS)
+    let done = try c.run(sql, values)
+    c.close()
+    assert wrong(done? > 0, sql) == ""
+}

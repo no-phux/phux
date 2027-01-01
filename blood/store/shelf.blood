@@ -1,0 +1,124 @@
+/// What was set aside because it was damaged or could not be used as it was. Nothing deletes any of it.
+namespace store
+
+/// A row that was taken out of its table, or changed.
+@derive(Eq)
+pub struct SetAside {
+    /// Its number here. Later ones are higher.
+    pub id: i64,
+    /// The table it was in, or `log` or `index` for damage to one of those.
+    pub table: str,
+    pub at: wire.Stamp,
+    /// For a person.
+    pub reason: str,
+    /// The text it held, unchanged. May hold secrets.
+    pub record: Vec<u8>,
+    /// Its other columns as JSON, with bytes in hex. May hold secrets.
+    pub columns: str,
+    /// When a person was told.
+    pub seen: Option<wire.Stamp>,
+}
+
+/// Keeps something as it was found, and why it is not where it was.
+pub fn Db.shelve(db: Db, source: str, record: Value, columns: str, reason: str) needs { Sqlite } fails { Error } {
+    let was = if record is .Null { words("") } else { record.clone() }
+    let id = db.last_shelved()? + 1
+    db.put(t_quarantine(), [.Integer(id), words(source), integer(db.now.n), words(reason), was, words(columns), .Null])?
+}
+
+pub fn Db.last_shelved(db: Db) -> i64 needs { Sqlite } fails { Error } {
+    db.conn.count("SELECT COALESCE(MAX(id), 0) FROM quarantine", [])?
+}
+
+pub fn Db.shelve_raw(db: Db, raw: RawRow, reason: str) needs { Sqlite } fails { Error } {
+    let last = raw.def.columns[raw.def.columns.len() - 1].clone()
+    let has_text = last == "record" || last == "receipt"
+    let columns = std.bytes.Bytes.new()
+    columns.push_byte('{')
+    for cell in raw.cells {
+        if has_text && cell.name == last { continue }
+        if columns.len() > 1 { columns.push_byte(',') }
+        std.json.push_str(mut columns, cell.name)
+        columns.push_byte(':')
+        push_shown(mut columns, cell.value)
+    }
+    columns.push_byte('}')
+    let record: Value = if has_text { raw.get(last) } else { .Null }
+    db.shelve(raw.def.name, record, std.text.from_utf8_lossy(columns), reason)?
+}
+
+/// Bytes as hex.
+priv fn push_shown(mut out: std.bytes.Bytes, value: Value) {
+    match value {
+        .Null => out.push_str("null"),
+        .Integer(n) => out.push_i64(n),
+        .Real(n) => out.push_str(std.json.encode(n)),
+        .Text(text) => std.json.push_str(mut out, text),
+        .Blob(bytes) => out.push_str("{\"hex\":\"${std.enc.hex_str(bytes)}\"}"),
+    }
+}
+
+/// Every row ever set aside, oldest first, or only those that nobody has seen.
+pub fn Db.quarantine(db: Db, unseen: bool) -> Vec<SetAside> needs { Sqlite } fails { Error } {
+    let all: Vec<SetAside> = []
+    for raw in db.each_row(t_quarantine())? {
+        let seen: Option<wire.Stamp> = if number(raw.get("seen")) is .Some(at) { .Some(stamp(at)) } else { .None }
+        if unseen && seen.is_some() { continue }
+        let damage = if raw.is_whole() { "" } else { "; this copy was damaged since" }
+        all.push(SetAside {
+            id: raw.rowid, table: text(raw.get("source")) ?? "", at: stamp(number(raw.get("at")) ?? 0),
+            reason: "${text(raw.get("reason")) ?? ""}$damage", record: as_bytes(raw.get("record")), columns: text(raw.get("columns")) ?? "", seen,
+        })
+    }
+    all.sort_by { a, b => a.id.cmp(b.id) }
+    all
+}
+
+priv fn as_bytes(value: Value) -> Vec<u8> {
+    match value {
+        .Text(text) => std.bytes.of_str(text).clone(),
+        .Blob(bytes) => bytes.clone(),
+        .Integer(n) => std.bytes.of_str("$n").clone(),
+        .Real(n) => std.bytes.of_str("$n").clone(),
+        .Null => [],
+    }
+}
+
+/// The person was told of everything up to number `last`, so later starts do not say it again.
+pub fn Db.mark_seen(db: Db, last: i64) needs { Sqlite } fails { Error } {
+    for raw in db.each_row(t_quarantine())? {
+        if raw.rowid > last || !(raw.get("seen") is .Null) { continue }
+        // A copy that was itself damaged keeps the checksum that says so.
+        if !raw.is_whole() {
+            let _ = db.conn.run("UPDATE quarantine SET seen = ?1 WHERE id = ?2", [integer(db.now.n), .Integer(raw.rowid)])?
+            continue
+        }
+        let cells = raw.cells.clone()
+        for i in 0..cells.len() { if cells[i].name == "seen" { cells[i].value = integer(db.now.n) } }
+        db.rewrite(raw, cells)?
+    }
+}
+
+/// Takes what is said of a block out of everything set aside. A damaged text can't be edited, so all of it goes when it is
+/// about the block or holds its name. Where the block only has its place, in a layout, it holds no name.
+pub fn Db.forget(db: Db, block: wire.BlockKey, name: Option<str>) needs { Sqlite } fails { Error } {
+    let hex = std.enc.hex_str(key_bytes(block.hi, block.lo))
+    let quoted_name = if name is .Some(said) { std.json.encode(said) } else { "" }
+    for raw in db.each_row(t_quarantine())? {
+        let texts = ["record", "columns", "reason"].to_vec().map { column => std.text.from_utf8_lossy(as_bytes(raw.get(column))) }
+        let source = text(raw.get("source")) ?? ""
+        let is_layout = source == "tabs" || source == "sessions"
+        let is_about = !is_layout && texts.any { said => said.contains(block.text()) || said.contains(hex) }
+        if !is_about && (quoted_name.is_empty() || !texts.any({ said => said.contains(quoted_name) })) { continue }
+        let cells = raw.cells.clone()
+        for i in 0..cells.len() {
+            match cells[i].name {
+                "record" => cells[i].value = words(""),
+                "columns" => cells[i].value = words("{}"),
+                "reason" => cells[i].value = words("damaged, and cleared: it was about something no longer shared"),
+                _ => {},
+            }
+        }
+        db.rewrite(raw, cells)?
+    }
+}

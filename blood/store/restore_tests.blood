@@ -1,0 +1,223 @@
+namespace store
+
+/// As if the copy had been made that many days ago.
+priv fn age(copy: str, days: i64) needs { std.os.Libc, std.sys.Clock } fails { std.os.Errno } {
+    let then = std.sys.file_time_to_timespec(.At(std.time.Timestamp { ns: std.time.wall_ns() - days * DAY_NS }))
+    std.os.utimens(copy, std.os.FileTimes { access: then, modified: then }, 0)?
+}
+
+test "one copy a day is made, three stay, and those of a person stay too" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let store = Store.create(path, empty_seed(), NOW)?
+        defer store.close()
+        let by_hand = snapshot(path, "before")?
+        age(by_hand, 30)?
+        assert !is_kept_up(path)
+        let made: Vec<str> = []
+        for _ in 0..4 {
+            for one in made { if is_there(one) { age(one, 1 + (made.len() - (made.find_index({ two => two == one }) ?? 0)).to_i64() )? } }
+            made.push(copy_each_day(path)? ?? { assert false; "" })
+            assert copy_each_day(path)?.is_none() && is_kept_up(path)
+        }
+        assert backups(path) == [made[3].clone(), made[2].clone(), made[1].clone(), by_hand.clone()] && !is_there(made[0])
+        // One from a wrong clock stops nothing and comes last.
+        age(made[3], -300)?
+        assert backups(path)[3] == made[3] && copy_each_day(path)?.is_some()
+        set_copy_aside(path)
+        assert backups(path)[0].contains("/before-")
+    }
+}
+
+test "a backup takes the place of a damaged store, and all of it is kept" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let backup = ""
+        {
+            let store = Store.create(path, empty_seed(), NOW)?
+            defer store.close()
+            store.commit(puts(0, 1, "work"))?
+            backup = snapshot(path, "before")?
+            store.commit(puts(1, 2, "later"))?
+            assert (try restore(path, backup, .ThisHost, NOW)) is .Err(.InUse(_))
+        }
+
+        let whole = restore(path, backup, .ThisHost, NOW)?
+        assert whole.is_certain && whole.kept.len() == 1
+        let one = look_in(path)?
+        assert names_of(one.rows) == ["intake", "work"] && one.rows.next_alias.n == 1001 && !one.mended
+        // And back.
+        let _ = restore(path, whole.kept[0], .ThisHost, NOW)?
+        let two = look_in(path)?
+        assert names_of(two.rows) == ["intake", "work", "later"]
+
+        std.sys.write_text(path, "nothing of a store")?
+        let before = files_beside(path)?
+        for bad in [path.clone(), "$path-restoring", dir.join("none")?] {
+            assert (try restore(path, bad, .ThisHost, NOW)) is .Err(.BadBackup { .. })
+            assert files_beside(path)? == before
+        }
+        let lost = restore(path, backup, .ThisHost, NOW)?
+        assert !lost.is_certain
+        let three = look_in(path)?
+        assert names_of(three.rows) == ["intake", "work"] && three.rows.next_alias.n > 1_000_000
+    }
+}
+
+test "a store of another host is put here only when a person says so" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        make(path)?
+        let other = empty_seed()
+        other.rows.host = wire.HostKey { hi: 9, lo: 9 }
+        let theirs = dir.join("theirs.sqlite3")?
+        Store.create(theirs, other, NOW)?.close()
+        assert (try restore(path, theirs, .ThisHost, NOW)) is .Err(.OtherHost(_))
+        let _ = restore(path, theirs, .Any, NOW)?
+        let now = look_in(path)?
+        assert now.rows.host == other.rows.host
+        assert begin_anew(path, empty_seed(), NOW)?.len() == 1
+        let anew = look_in(path)?
+        assert anew.rows == empty_seed().rows && !anew.mended
+    }
+}
+
+/// Everything of a store but the next number, which goes ahead in a restored one.
+priv fn records_of(rows: Rows) -> Rows {
+    let all = rows.clone()
+    all.next_alias = wire.Alias { n: 0 }
+    all
+}
+
+/// A store, a copy of it from before, and what both hold.
+priv struct MovedOn { backup: str, was: Rows, now: Rows }
+
+priv fn moved_on(path: str) -> MovedOn needs { Io } fails { Error } {
+    let was = busy(path)?
+    let backup = snapshot(path, "before")?
+    let (store, read) = (move Store.open(path, NOW)?).apart()
+    let done = try { for n in 0..5 { store.commit(puts(read.journal_seq + n, 50 + n, "later $n"))? } }
+    store.close()
+    done?
+    MovedOn { backup, was, now: look_in(path)?.rows.clone() }
+}
+
+test "a restore can be undone with what it put aside, which is nobody's to change" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let MovedOn { backup, was, now } = moved_on(path)?
+        let old = (look(path)? ?? { assert false; return }).inode
+        let kept = restore(path, backup, .ThisHost, NOW)?.kept
+        assert records_of(look_in(path)?.rows) == records_of(was)
+        for file in kept {
+            let there = look(file)? ?? { assert false; continue }
+            assert there.inode != old && there.mode & 0o777 == 0o600
+        }
+        let before = kept.map { file => holds(file) ?? [] }
+        assert restore(path, kept[0], .ThisHost, NOW)?.is_certain
+        assert kept.map({ file => holds(file) ?? [] }) == before
+        let undone = look_in(path)?
+        assert !undone.mended && records_of(undone.rows) == records_of(now)
+    }
+}
+
+test "a backup that can't be used changes nothing, and neither does a store in use" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let MovedOn { backup, .. } = moved_on(path)?
+        let (bad, text, left) = (dir.join("bad.sqlite3")?, dir.join("other.sqlite3")?, "$path-restoring")
+        let all = holds(backup)?
+        for i in 4096..all.len() { all[i] = 0x5a }
+        put_file(bad, all)?
+        put_file(text, std.bytes.of_str("not a store at all"))?
+        let before = files_beside(path)?
+        for from in [bad, text, dir.join("nothing.sqlite3")?] {
+            assert (try restore(path, from, .ThisHost, NOW)) is .Err(.BadBackup { .. })
+            assert files_beside(path)? == before
+        }
+        // What a restore that was cut short left would be cleared away before anyone read it.
+        put_file(left, holds(backup)?)?
+        before = files_beside(path)?
+        for from in [left.clone(), dir.join("./v2.sqlite3-restoring")?] {
+            assert (try restore(path, from, .ThisHost, NOW)) is .Err(.BadBackup { .. })
+            assert files_beside(path)? == before
+        }
+        {
+            let running = again(path)?
+            defer running.close()
+            assert (try restore(path, backup, .ThisHost, NOW)) is .Err(.InUse(_))
+        }
+        // Under another name it is one, and what was left over goes.
+        let renamed = dir.join("copy.sqlite3")?
+        rename(left, renamed)?
+        let _ = restore(path, renamed, .ThisHost, NOW)?
+        assert !is_there(left)
+    }
+}
+
+test "a restored store commits beside a reader" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let MovedOn { backup, was, .. } = moved_on(path)?
+        let _ = restore(path, backup, .ThisHost, NOW)?
+        let (store, read) = (move Store.open(path, NOW)?).apart()
+        defer store.close()
+        let reader = Conn.open(path, .ReadOnly)?
+        defer reader.close()
+        reader.script("BEGIN")?
+        assert reader.count("SELECT COUNT(*) FROM blocks", [])? == was.blocks.len().to_i64()
+        store.commit(puts(read.journal_seq, 70, "beside"))?
+    }
+}
+
+/// Gives out numbers and a generation, as a server on that store would, and says what was given before.
+priv fn gives_out(path: str, mut numbers: Vec<u32>, mut generations: Vec<u64>) -> bool needs { Io } fails { Error, wire.Fault } {
+    let who = asked(1, [])?
+    let (store, read) = (move Store.open(path, NOW)?).apart()
+    let next = read.rows.next_alias.n
+    let done = try {
+        store.commit(Transition { journal_seq: read.journal_seq + 1, now: NOW, deltas: [.NextAlias(wire.Alias { n: next + 3 })] })?
+        store.register(who, NOW)?.n
+    }
+    store.close()
+    let generation = done?
+    let is_new = !generations.contains(generation)
+    generations.push(generation)
+    for n in next..next + 3 { is_new = is_new && !numbers.contains(n); numbers.push(n) }
+    is_new
+}
+
+test "undoing a restore again and again repeats no number and no generation" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let MovedOn { backup, .. } = moved_on(path)?
+        let (numbers, generations): (Vec<u32>, Vec<u64>) = ([], [])
+        assert gives_out(path, mut numbers, mut generations)?
+        let from = backup.clone()
+        for step in 0..5u64 {
+            let done = restore(path, from, .ThisHost, NOW)?
+            assert done.is_certain
+            from = if step == 2 { backup.clone() } else { done.kept[0].clone() }
+            assert gives_out(path, mut numbers, mut generations)?
+        }
+        // Nobody can read how far this one came. So the next goes far past it, and whoever asked is told.
+        let was = look_in(path)?.rows.next_alias.n
+        let all = holds(path)?
+        for i in 4096..all.len() { all[i] = 0x5a }
+        put_file(path, all)?
+        assert !restore(path, backup, .ThisHost, NOW)?.is_certain
+        assert look_in(path)?.rows.next_alias.n > was + 900_000 && gives_out(path, mut numbers, mut generations)?
+        // Until the next restore nobody keeps a copy of this one. Lost before that, it would give out the same again.
+        assert restore(path, backup, .ThisHost, NOW)?.is_certain && gives_out(path, mut numbers, mut generations)?
+        remove(path)?
+        assert !restore(path, backup, .ThisHost, NOW)?.is_certain && gives_out(path, mut numbers, mut generations)?
+        assert restore(path, backup, .ThisHost, NOW)?.is_certain && gives_out(path, mut numbers, mut generations)?
+    }
+}

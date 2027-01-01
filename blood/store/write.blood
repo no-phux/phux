@@ -1,0 +1,209 @@
+/// One transition, as the row writes it is.
+namespace store
+
+/// How long a receipt is kept. Memory must forget what the store forgets.
+pub const RECEIPT_HORIZON_MS: u64 = 24 * 60 * 60 * 1000
+/// The most receipts kept, but for those that are young.
+pub const RECEIPT_CAP: u64 = 10_000
+/// A receipt younger than this is never dropped for their number: a request may be sent again for so long.
+pub const YOUNG_MS: u64 = 2 * 60 * 60 * 1000
+/// How long a run that is over and no longer on its block is kept, and how long it is known of a block that it was here.
+priv const PAST_HORIZON_MS: u64 = 30 * 24 * 60 * 60 * 1000
+
+/// The most bytes of a block's options, and of what it saved.
+pub const MAX_OPTIONS_BYTES: u64 = 262_144
+pub const MAX_SAVED_BYTES: u64 = 1_048_576
+
+/// One write that a request needs. Each is one row found by its key.
+pub enum Delta {
+    PutSession(wire.Session),
+    DropSession(wire.SessionKey),
+    PutTab(wire.Tab),
+    DropTab(wire.TabKey),
+    PutBlock(wire.Block),
+    /// Its bytes come beside the request, and must have this digest.
+    PutOptions(wire.BlockKey, wire.Digest),
+    PutSaved(wire.BlockKey, wire.Digest),
+    DropSaved(wire.BlockKey),
+    /// The tombstone says that the key was used.
+    DropBlock(wire.BlockKey),
+    DropTombstone(wire.BlockKey),
+    PutClose(wire.PendingClose),
+    DropClose(wire.OperationId),
+    PutOwed(wire.Owed),
+    DropOwed(wire.HostKey, wire.BlockKey),
+    PutStop(wire.PendingStop),
+    DropStop(wire.BlockKey, wire.RunId),
+    PutReceipt(Receipt),
+    PutExternal(External),
+    DropExternal(wire.CreatorName, wire.ExternalId),
+    PastRun(wire.BlockKey, wire.Run),
+    NextAlias(wire.Alias),
+}
+
+/// The proof hashes of the lines that a run began in and was last held by.
+@derive(Eq)
+pub struct Lines { pub block: wire.BlockKey, pub run: wire.RunId, pub began: [u8; 32], pub last: [u8; 32] }
+
+/// Everything that one request changes, which is all stored or nothing of it.
+pub struct Transition {
+    /// One more than the last commit's.
+    pub journal_seq: u64,
+    pub now: wire.Stamp,
+    pub deltas: Vec<Delta> = [],
+    pub receipt: Option<Receipt> = .None,
+    /// How to start each block, for `PutOptions`.
+    pub options: Vec<(wire.BlockKey, wire.Opaque)> = [],
+    /// What each block saved, for `PutSaved`.
+    pub saved: Vec<(wire.BlockKey, wire.Opaque)> = [],
+    /// Blocks that this request makes private, and the name that each had. It goes out of what was set aside too.
+    pub forget: Vec<(wire.BlockKey, Option<str>)> = [],
+    /// The lines of each run that begins or changes hands. They stay as long as the run is on its block, or has a stop
+    /// pending.
+    pub homes: Vec<Lines> = [],
+}
+
+/// What a block's creator stored for it. Only for that creator.
+@derive(Eq)
+pub struct Payload { pub options: wire.Opaque, pub saved: Option<wire.Opaque> = .None }
+
+/// The bytes of one block, once they are the ones that its request named.
+priv fn named(all: Vec<(wire.BlockKey, wire.Opaque)>, block: wire.BlockKey, digest: wire.Digest, what: str, most: u64) -> wire.Opaque fails { Error } {
+    let .Some(at) = all.find_index { one => one.0 == block } else { fail .Beside { block, what: what.clone(), why: "did not come with the request" } }
+    let given = all[at].1.clone()
+    if given.bytes.len() > most { fail .Beside { block, what: what.clone(), why: "are too large" } }
+    if std.crypto.sha256(given.bytes) != digest.bytes { fail .Beside { block, what: what.clone(), why: "are not the ones the request names" } }
+    given
+}
+
+pub fn Db.put_next_alias(db: Db, next: wire.Alias) needs { Sqlite } fails { Error } { db.put_own("next_alias", four(next.n))? }
+
+priv fn four(n: u32) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_u32_be(n)
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// What a block's creator stored for it, once its checksum vouches for it: a damaged command must never run.
+pub fn Db.payload(db: Db, block: wire.BlockKey) -> Option<Payload> needs { Sqlite } fails { Error } {
+    let .Some(raw) = db.one(t_payloads(), [of_block(block)])? else { return .None }
+    if raw.is_whole() && opaque(raw, "options_format", "options") is .Some(options) {
+        return .Some(Payload { options: options.clone(), saved: opaque(raw, "saved_format", "saved") })
+    }
+    fail damaged("the options of block ${block.text()} are not what was stored")
+}
+
+priv fn opaque(raw: RawRow, format: str, bytes: str) -> Option<wire.Opaque> {
+    if raw.get(format) is .Text(name) && raw.get(bytes) is .Blob(all) { return .Some(wire.Opaque { format: name.clone(), bytes: all.clone() }) }
+    .None
+}
+
+pub fn Db.put_payload(db: Db, block: wire.BlockKey, payload: Payload) needs { Sqlite } fails { Error } {
+    let (format, saved): (Value, Value) = if payload.saved is .Some(saved) { (words(saved.format), .Blob(saved.bytes.clone())) } else { (.Null, .Null) }
+    db.put(t_payloads(), [of_block(block), words(payload.options.format), .Blob(payload.options.bytes.clone()), format, saved])?
+}
+
+/// A block shown from an old layout has no options, so saving for one makes its row with empty ones.
+priv fn Db.payload_or_empty(db: Db, block: wire.BlockKey) -> Payload needs { Sqlite } fails { Error } {
+    db.payload(block)? ?? Payload { options: wire.Opaque { format: "" } }
+}
+
+/// Writes one receipt; how many rows that added.
+pub fn Db.put_receipt(db: Db, receipt: Receipt) -> u64 needs { Sqlite } fails { Error } {
+    let had = db.has(t_receipts(), [of_operation(receipt.operation)])?
+    db.put(t_receipts(), [of_operation(receipt.operation), integer(receipt.at.n), .Text(write_row(receipt)?)])?
+    if had { 0 } else { 1 }
+}
+
+/// Keeps a request's id used without an answer, unless it has one. No receipt reads as `null`.
+pub fn Db.claim(db: Db, operation: wire.OperationId, at: wire.Stamp) needs { Sqlite } fails { Error } {
+    if db.has(t_receipts(), [of_operation(operation)])? { return }
+    db.put(t_receipts(), [of_operation(operation), integer(at.n), words("null")])?
+}
+
+/// Carries out one write; how many receipts it added.
+pub fn Db.apply(db: Db, delta: Delta, beside: Transition) -> u64 needs { Sqlite } fails { Error } {
+    match delta {
+        .PutSession(row) => db.put_row(row)?,
+        .DropSession(key) => {
+            db.drop(t_sessions(), [of_session(key)])?
+            db.drop_data("session", of_session(key))?
+        },
+        .PutTab(row) => db.put_row(row)?,
+        .DropTab(key) => {
+            db.drop(t_tabs(), [of_tab(key)])?
+            db.drop_data("tab", of_tab(key))?
+        },
+        .PutBlock(row) => {
+            db.put_row(row)?
+            db.see_creator(row.made_by.creator.text())?
+        },
+        .PutOptions(block, digest) => {
+            let payload = db.payload_or_empty(block)?
+            payload.options = named(beside.options, block, digest, "options", MAX_OPTIONS_BYTES)?
+            db.put_payload(block, payload)?
+        },
+        .PutSaved(block, digest) => {
+            let payload = db.payload_or_empty(block)?
+            payload.saved = .Some(named(beside.saved, block, digest, "saved state", MAX_SAVED_BYTES)?)
+            db.put_payload(block, payload)?
+        },
+        .DropSaved(block) => if db.payload(block)? is .Some(had) { db.put_payload(block, Payload { options: had.options.clone() })? },
+        .DropBlock(key) => db.drop_block(key)?,
+        .DropTombstone(key) => db.drop(t_tombstones(), [of_block(key)])?,
+        .PutClose(row) => db.put_row(row)?,
+        .DropClose(key) => db.drop(t_closes(), [of_operation(key)])?,
+        .PutOwed(row) => db.put_row(row)?,
+        .DropOwed(host, block) => db.drop(t_owed(), [of_host(host), of_block(block)])?,
+        .PutStop(row) => db.put_row(row)?,
+        .DropStop(block, run) => db.drop(t_stops(), [of_block(block), integer(run.n)])?,
+        .PutReceipt(receipt) => return db.put_receipt(receipt)?,
+        .PutExternal(row) => db.put_row(row)?,
+        .DropExternal(creator, id) => db.drop(t_externals(), [.Text(creator.text()), .Text(id.text())])?,
+        .PastRun(block, run) => db.put(t_runs(), [of_block(block), integer(run.id.n), integer(db.now.n), .Text(write_row(run)?)])?,
+        .NextAlias(next) => db.put_next_alias(next)?,
+    }
+    0
+}
+
+/// The block's row, its bytes, its past runs and plugins' data on it.
+priv fn Db.drop_block(db: Db, key: wire.BlockKey) needs { Sqlite } fails { Error } {
+    db.drop(t_blocks(), [of_block(key)])?
+    db.drop(t_payloads(), [of_block(key)])?
+    let _ = db.conn.run("DELETE FROM runs WHERE block = ?1", [of_block(key)])?
+    db.put(t_tombstones(), [of_block(key), integer(db.now.n)])?
+    db.drop_data("block", of_block(key))?
+}
+
+/// Notes where runs began, and forgets it for those that are gone.
+pub fn Db.put_homes(db: Db, change: Transition) needs { Sqlite } fails { Error } {
+    for home in change.homes {
+        db.put(t_homes(), [of_block(home.block), integer(home.run.n), .Blob(home.began.to_vec()), .Blob(home.last.to_vec())])?
+    }
+    for delta in change.deltas {
+        match delta {
+            .DropStop(block, run) => db.drop(t_homes(), [of_block(block), integer(run.n)])?,
+            .PastRun(block, run) => db.drop(t_homes(), [of_block(block), integer(run.id.n)])?,
+            .DropBlock(block) => {
+                let _ = db.conn.run("DELETE FROM homes WHERE block = ?1 AND run NOT IN (SELECT run FROM stops WHERE block = ?1)", [of_block(block)])?
+            },
+            _ => {},
+        }
+    }
+}
+
+/// Drops receipts past their time, then the oldest beyond the most kept but none that is young, and past runs and
+/// tombstones past theirs. Each walks only the rows that it drops. How many receipts are left of `receipts`.
+pub fn Db.prune(db: Db, receipts: u64) -> u64 needs { Sqlite } fails { Error } {
+    let left = receipts.saturating_sub(db.conn.run("DELETE FROM receipts WHERE at < ?1", [db.before(RECEIPT_HORIZON_MS)])?)
+    let over = left.saturating_sub(RECEIPT_CAP)
+    if over > 0 {
+        // The bound on `at` keeps this on the index: only the oldest and their ties are sorted.
+        left = left.saturating_sub(db.conn.run("DELETE FROM receipts WHERE operation IN (SELECT operation FROM receipts WHERE at <= coalesce((SELECT at FROM receipts WHERE at < ?2 ORDER BY at LIMIT 1 OFFSET ?1 - 1), ?2 - 1) ORDER BY at, operation LIMIT ?1)", [integer(over), db.before(YOUNG_MS)])?)
+    }
+    let _ = db.conn.run("DELETE FROM runs WHERE at < ?1", [db.before(PAST_HORIZON_MS)])?
+    let _ = db.conn.run("DELETE FROM tombstones WHERE removed_at < ?1", [db.before(PAST_HORIZON_MS)])?
+    left
+}
+
+priv fn Db.before(db: Db, horizon: u64) -> Value { integer(db.now.n.saturating_sub(horizon)) }

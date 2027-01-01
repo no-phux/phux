@@ -1,0 +1,53 @@
+/// The few things that the store does with a tab's layout.
+namespace store
+
+/// Every block of a layout, first sides first, the hidden ones of each stack included.
+priv fn blocks_in(node: wire.LayoutNodeStack) -> Vec<wire.BlockKey> {
+    match node {
+        .Leaf(stack) => stack.blocks.clone(),
+        .Split(split) => {
+            let all = blocks_in(split.first)
+            all.append_move(blocks_in(split.second))
+            all
+        },
+    }
+}
+
+/// Levels in the tree, counting the leaf.
+priv fn depth_of(node: wire.LayoutNodeStack) -> u64 {
+    match node {
+        .Leaf(_) => 1,
+        .Split(split) => 1 + std.num.max(depth_of(split.first), depth_of(split.second)),
+    }
+}
+
+/// The layout without `block`, or with only the first spot of it when `seen` is given. A spot left empty goes to its
+/// neighbor across the divider. None when nothing is left.
+priv fn without(node: wire.LayoutNodeStack, block: wire.BlockKey, mut seen: Option<bool>) -> Option<wire.LayoutNodeStack> {
+    match node {
+        .Leaf(stack) => {
+            if !stack.blocks.contains(block) { return .Some(node.clone()) }
+            if seen is .Some(before) { if !before { seen = .Some(true); return .Some(node.clone()) } }
+            .Some(.Leaf(stack_without(stack, block)?))
+        },
+        .Split(split) => {
+            let first = without(split.first, block, mut seen)
+            let second = without(split.second, block, mut seen)
+            if first is .Some(a) && second is .Some(b) {
+                return .Some(.Split(wire.SplitStack { axis: split.axis, share: split.share, first: a.clone(), second: b.clone(), extra: split.extra.clone() }))
+            }
+            if first is .Some(_) { first } else { second }
+        },
+    }
+}
+
+/// A front that goes is replaced by the next block in strip order, or the last.
+priv fn stack_without(stack: wire.Stack, block: wire.BlockKey) -> Option<wire.Stack> {
+    let ahead: u64 = 0
+    for i in 0..stack.front.to_u64() { if stack.blocks[i] != block { ahead += 1 } }
+    let blocks = stack.blocks.clone()
+    blocks.retain { one => one != block }
+    if blocks.is_empty() { return .None }
+    let front = std.num.min(ahead, blocks.len() - 1).to_u16()
+    .Some(wire.Stack { blocks, front, extra: stack.extra.clone() })
+}
