@@ -228,7 +228,7 @@ impl Server {
 
     /// One whose program runs needs whoever holds that. For another, also one
     /// that says itself that its run was lost, its creator is enough.
-    fn can_be_used(&self, block: &Block) -> bool {
+    pub(super) fn can_be_used(&self, block: &Block) -> bool {
         let state = block.run.as_ref().map(|run| run.state);
         let runs = state.is_some_and(RunState::may_be_running);
         if runs && state != Some(RunState::Lost) {

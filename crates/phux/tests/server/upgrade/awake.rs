@@ -1,4 +1,4 @@
-//! Keeping the computer awake goes on over an upgrade.
+//! An upgrade and what keeps the computer awake.
 
 use std::time::Duration;
 

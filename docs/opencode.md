@@ -66,6 +66,7 @@ half-typed message stays where you typed it. One from OpenCode's first screen is
 after `/new`.
 
 - **Answer in either.** A permission or a question is in both, and one answer closes both.
+- **Or from anywhere.** What OpenCode asks also waits in the app's list, whatever you look at: Cmd+J, or Ctrl+Shift+J on Linux.
 - **Stop** ends the turn, with what its subagents do.
 - **The line under the chat names the agent and the model that will run.** If you choose Plan
   in the terminal, also at the first screen, the chat has it from your next message there.

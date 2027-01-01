@@ -255,10 +255,6 @@ fn a_dialog_of_an_agent_is_answered_in_its_pane_alone() {
 /// Nothing that was asked or answered is in the store.
 #[test]
 fn a_question_that_a_restart_ended_is_not_gone_without_a_word() {
-    // phux in Rust does not do it yet.
-    if std::env::var_os("PHUX_TEST_SERVER").is_none() {
-        return;
-    }
     let mut server = Server::new();
     let at = with(&server, "work", &["sh"]);
     let quiet = with(&server, "quiet", &["sh"]);

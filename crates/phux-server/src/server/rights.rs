@@ -128,6 +128,8 @@ struct Scope {
     is_owners: bool,
     /// The sessions of the blocks that were granted by themselves.
     through: BTreeSet<SessionKey>,
+    /// `phux workload grant` can give it more.
+    is_enrolled: bool,
 }
 
 impl Scope {
@@ -283,6 +285,7 @@ impl Rights {
             only_looks,
             is_owners,
             through: BTreeSet::new(),
+            is_enrolled: grant.credential_id.is_some(),
         };
         scope.through = scope.sessions_of_named(model);
         Self::of(scope)
@@ -366,7 +369,7 @@ impl Rights {
 
     /// Refuse who lacks what a creator says something takes.
     pub(super) fn check(&self, need: &Need, on: On<'_>, what: &str) -> Result<(), No> {
-        self.scope.on(on, need.class).check(need.verbs, what)
+        self.scope.check(need, on, what)
     }
 
     /// Whether an answer may be given there. Who has only that one block may type
@@ -381,7 +384,7 @@ impl Rights {
         for clauses in clauses.into_iter().flatten() {
             clauses.retain(names_more);
         }
-        scope.on(on, need.class).check(need.verbs, what)
+        scope.check(need, on, what)
     }
 
     /// Whether it may open what takes this, in any session.
@@ -517,6 +520,7 @@ impl Server {
     }
 }
 
+mod lacking;
 mod somewhere;
 #[cfg(test)]
 pub(super) mod tests;

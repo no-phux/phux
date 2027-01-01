@@ -5,7 +5,19 @@ namespace desk.app
 /// Whether there is a way to look for something in the tile. What nobody can say yet counts as one: the bar waits, and
 /// goes when there is none.
 pub fn may_find(core: bphux.state.Core, tile: desk.base.Tile) -> bool {
+    if !(tile.kind is .Terminal | .Talk) && only_says_why(core, tile.pane.pane) { return false }
     has_text(core, tile) || (core.finds_itself(tile.pane.pane) ?? true)
+}
+
+/// Says why a command stays whose key is pressed in a pane, where nothing else says it.
+pub fn App.say_why_not(mut a: App, needs: desk.base.Needs, on: Option<desk.base.PaneRef>, why: str) {
+    if needs is .Agent { a.say_no_talk(on.clone(), why) } else if needs is .Searched { a.say("Can't find: ${why}") }
+}
+
+/// Nothing of it was ever shown, and the tile says why: it may not be seen here, or its program is gone.
+priv fn only_says_why(core: bphux.state.Core, pane: bphux.state.PaneId) -> bool {
+    if core.content_at(pane) is .Some(k) { return core.contents[k].gone && core.contents[k].version == 0 }
+    if core.client.pane(pane) is .Some(p) { p.replica.is_note() } else { false }
 }
 
 /// All of its text is here, or would be.

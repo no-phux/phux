@@ -71,6 +71,8 @@ if (process.argv[3] === "settle") {
   }
 }
 
+const asks = ["permission.asked", "permission.replied", "form.created", "form.replied", "form.cancelled"];
+
 test("the shipping TUI bundle delivers this pane's mail but refuses an address alone", async () => {
   const entrypoint = join(import.meta.dir, "../tui.js");
   const delivered = await launch({
@@ -78,7 +80,7 @@ test("the shipping TUI bundle delivers this pane's mail but refuses an address a
     PHUX_TERMINAL_ID: "42",
   });
   expect(delivered.slots).toEqual(["app", "sidebar.content"]);
-  expect(delivered.subscriptions).toEqual(["permission.asked"]);
+  expect(delivered.subscriptions).toEqual(asks);
   expect(delivered.remainingSubscriptions).toBe(0);
   expect(delivered.admitted).toEqual([{
     sessionID: "visible", id: "msg_phux_visible_one", text, description: "phux mail",
@@ -142,10 +144,11 @@ test("a phux of another protocol major gets no reports and no mail wait, and the
 test("an ordinary pane retains visible-session lifecycle, permissions, and mail", async () => {
   const result = await launch({ PHUX_TERMINAL_ID: "42" });
   expect(result.slots).toEqual(["app", "sidebar.content"]);
-  expect(result.subscriptions).toEqual(["permission.asked"]);
+  expect(result.subscriptions).toEqual(asks);
   expect(result.remainingSubscriptions).toBe(0);
   expect(result.lifecycle).toEqual([
-    "pane @42", "show visible idle", "show visible working", "ask visible", "offer", "dispose",
+    "pane @42", "show visible idle", "show visible working", "ask visible per_1", "answered visible per_1",
+    "ask visible frm_1", "answered visible frm_1", "answered visible frm_2", "offer", "dispose",
   ]);
   expect(result.admitted).toHaveLength(1);
   expect(result.errors).toEqual([]);
