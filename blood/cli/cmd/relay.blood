@@ -96,6 +96,7 @@ pub fn run(c: Relay, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
 
 /// The token is what was asked for. It is shown once.
 priv fn pair(c: Pair, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if phux.pair.misfit(c.route) is .Some(why) { fail phux.refused("usage_error", "relay pair: invalid route name \"${c.route}\": ${why}", "name the route with a lowercase DNS label such as `home` or `lab-1`", 1) }
     let made = phux.there.edge_says(["relay", "pair", "--route", c.route.clone()])?
     if out.json { out.answer(made); return 0 }
     out.line("Tunnel token for route \"${c.route}\" (a secret, shown once):\n  ${phux.values.text(made, "token") ?? ""}\n")

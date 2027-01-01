@@ -33,8 +33,13 @@ pub struct Policy {
     pub json: phux.Json<std.json.Value>,
 }
 
+/// What `--transport` may name, as the policy does.
+priv const TRANSPORTS: [str; 11] = ["unix", "ws", "quic", "iroh", "overlay", "ssh", "relay", "forward", "push", "probe", "share"]
+
+priv fn is_known(name: str) -> bool { for one in TRANSPORTS { if one == name { return true } }; false }
+
 pub fn run(c: Policy, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    if c.action is .Some(word) && word != "show" { fail phux.refused("cli_error", "expected policy show and a known transport or share", "fix what the message names and retry; `phux doctor` checks the install", 2) }
+    if c.action is .Some(word) && word != "show" || c.transport is .Some(name) && !is_known(name) { fail phux.refused("cli_error", "expected policy show and a known transport or share", if out.json { "fix what the message names and retry; `phux doctor` checks the install" } else { "" }, 2) }
     let words: Vec<str> = ["policy"]
     if c.explain { words.push("--explain") }
     if c.listen { words.push("--listen") }
