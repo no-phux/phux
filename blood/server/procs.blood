@@ -3,7 +3,7 @@
 namespace phuxd
 
 /// Of macOS, which has no /proc.
-pub shareable extern service Bsd {
+pub extern service Bsd {
     @target(os: "macos")
     fn proc_pidinfo(pid: i32, what: i32, about: u64, @ptr mut out: [u8], size: i32) -> i32 = "proc_pidinfo"
     @target(os: "macos")
@@ -114,8 +114,8 @@ priv fn mac_vars(all: [u8]) -> str {
     std.text.from_utf8_lossy(all[at..end])
 }
 
-/// Who is at the other end of a connection to `socket`.
-pub fn peer_of(pid: Option<i32>, socket: str) -> Peer needs { std.sys.Fs, std.sys.Process, Bsd } {
+/// Who is at the other end of a connection to `socket`, where the process `server` is.
+pub fn peer_of(pid: Option<i32>, socket: str, server: i32) -> Peer needs { std.sys.Fs, Bsd } {
     let p = Peer { is_certain: false }
     let .Some(first) = pid else { return p }
     let (at, all, sessions): (i32, Vec<i32>, Vec<i32>) = (first, [], [])
@@ -131,14 +131,20 @@ pub fn peer_of(pid: Option<i32>, socket: str) -> Peer needs { std.sys.Fs, std.sy
         at = one.up
     }
     // What the system itself started for a block, such as an app, never was in one.
-    if sessions.contains(1) { return p }
-    // Nor was what this server runs, such as a hook, which has the variables of the block that it is about.
-    let is_ours = all.contains(std.sys.Process.pid().to_i32())
-    p.has_left = all.any({ one => is_marked(one, "PHUX_CREATOR_SERVER", socket) || !is_ours && is_marked(one, "PHUX_TERMINAL_SERVER", socket) })
+    if !sessions.contains(1) {
+        // What the server runs itself, such as a hook, has the variables of a block and never was in one.
+        let is_ours = all.contains(server)
+        p.has_left = all.any({ one => is_of_a_maker(one, socket) || !is_ours && is_marked(one, socket) })
+    }
     p
 }
 
-priv fn is_marked(pid: i32, name: str, socket: str) -> bool needs { std.sys.Fs, Bsd } { var_of(pid, name) == Option.Some(socket.clone()) }
+priv fn is_marked(pid: i32, socket: str) -> bool needs { std.sys.Fs, Bsd } {
+    var_of(pid, "PHUX_TERMINAL_SERVER") == Option.Some(socket.clone()) && var_of(pid, "PHUX_TERMINAL_ID") is .Some(_)
+}
+
+/// Whether it makes blocks for this server, or was started by one that does.
+priv fn is_of_a_maker(pid: i32, socket: str) -> bool needs { std.sys.Fs, Bsd } { var_of(pid, "PHUX_CREATOR_SERVER") == Option.Some(socket.clone()) }
 
 // ---- When something began, as text ----
 

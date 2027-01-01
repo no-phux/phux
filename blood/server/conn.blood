@@ -189,7 +189,7 @@ priv fn Conn.hear_one(mut c: Conn, mut host: Host, now_ns: u64) fails { wire.Fau
 
 /// The first message, which has to be a `HELLO`.
 priv fn Conn.greet(mut c: Conn, mut host: Host, frame: [u8], now_ns: u64) fails { wire.Fault } {
-    if c.peer.guest is .Some(guest) { if host.may_not_stay(guest) is .Some(_) { part(mut c.tx, .Some("your record gives you nothing here")); return c.leaves(now_ns) } }
+    if c.peer.guest is .Some(guest) { if host.may_not_stay(guest) is .Some(_) { return c.turned_away(now_ns) } }
     if (try wire.ToServer.decode(frame)) is .Ok(.Client(.To(ask))) { c.goes_to = .Some(ask); return }
     let .Some(offered) = wire.offered_version(frame)? else { return c.leaves(now_ns) }
     if offered.major != wire.VERSION.major {
@@ -202,6 +202,8 @@ priv fn Conn.greet(mut c: Conn, mut host: Host, frame: [u8], now_ns: u64) fails 
         .Err(no) => fail no.fault,
     }
 }
+
+pub fn Conn.turned_away(mut c: Conn, now_ns: u64) { part(mut c.tx, .Some("your record gives you nothing here")); c.leaves(now_ns) }
 
 /// The last that a client hears.
 pub fn part(mut out: std.bytes.Bytes, move why: Option<str>) {

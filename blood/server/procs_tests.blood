@@ -8,7 +8,7 @@ test "the system says who a process is, and where it came from" {
         let is = identity_of(me).get()?
         assert is.pid == me && is.boot_id != [0; 16] && Option.Some(is) == identity_of(me)
         // All the way up to the first one.
-        let peer = peer_of(.Some(me), "/no/socket")
+        let peer = peer_of(.Some(me), "/no/socket", 0)
         assert peer.leaders.any({ one => Option.Some(one.clone()) == identity_of(p.session) })
         assert identity_of(2147483646) is .None
     }
@@ -32,40 +32,24 @@ test "a program knows where it is" {
     provide { std.sys.Host, Bsd } { assert(std.sys.Fs.exists(own_program())? && own_program().starts_with("/")) }
 }
 
-/// Whether the process whose number this script says first counts as one that left a block.
-priv fn has_left(script: str, name: str) -> bool needs { terminal.Runs, std.sys.Fs, std.sys.Process, std.sys.Clock, Bsd } fails { Refused } {
-    let (source, writes) = terminal.pipe() catch { _ => fail refused("no pipe") }
-    let env = std.sys.EnvMap.empty().set("PATH", "/usr/bin:/bin") ?? std.sys.EnvMap.empty()
-    let errand = terminal.Errand { argv: ["/bin/sh", "-c", script.clone()], env: (move env).set(name, "/a/socket") ?? std.sys.EnvMap.empty(), is_bound: true }
-    let begun = try terminal.Program.start(errand, .Some(writes.borrow()))
-    std.os.close_quiet(move writes)
-    let p = match move begun { .Ok(p) => p, .Err(_) => { std.os.close_quiet(move source); fail refused("not started") } }
-    p.goes()
+/// Whether a process with these variables has left a block, when this process is the server and when another one is.
+priv fn has_left(vars: Vec<str>) -> (bool, bool) needs { terminal.Tty, std.sys.Fs, std.sys.Process, std.sys.Clock, Bsd } fails { terminal.NotStarted } {
+    let argv: Vec<str> = ["/usr/bin/env", "-u", "PHUX_TERMINAL_ID", "-u", "PHUX_CREATOR_SERVER"]
+    argv.append_move(vars.clone())
+    argv.append_move(["/bin/sh", "-c", "echo >&0; read line"])
+    let h = terminal.Helper.start(argv)?
     let said = std.bytes.Bytes.new()
-    for _ in 0..300 {
-        let _ = try said.read_from_fd_upto(source, 64)
-        // One that starts another and ends gives it to the system first.
-        if p.ended() is .Some(_) || !script.contains("setsid") && said.len() > 0 { break }
-        std.sys.Clock.sleep(std.time.millis(10))
-    }
-    let pid: Option<i32> = try std.num.parse_i32(std.text.from_utf8_lossy(said.view_of()).trim())
-    let peer = peer_of(pid, "/a/socket")
-    p.signal(std.sys.SIGKILL)
-    p.close()
-    std.os.close_quiet(move source)
-    if peer.leaders.is_empty() { fail refused("nothing is known of it") }
-    peer.has_left
+    for _ in 0..5000 { if (said.read_from_fd_upto(h.words, 9) ?? 0) > 0 { break }; std.time.sleep(std.time.millis(1)) }
+    let (ours, another) = (peer_of(.Some(h.pid), "/s", std.sys.Process.pid().to_i32()).has_left, peer_of(.Some(h.pid), "/s", 2147483646).has_left)
+    let pid = (move h).close()
+    while !terminal.is_over(pid) { std.time.sleep(std.time.millis(1)) }
+    (ours, another)
 }
 
-test "what the server runs itself never was in a block, and what left one is known by its variables" {
+test "what the server runs itself never was in a block, whatever its variables say" {
     provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
-        // A hook, and something that it started.
-        assert !has_left("echo $$$$; sleep 5; :", "PHUX_TERMINAL_SERVER")?
-        assert !has_left("sleep 5 & echo $!; wait", "PHUX_TERMINAL_SERVER")?
-        // A daemon from a block, whose shell is gone.
-        assert has_left("setsid sleep 5 >/dev/null 2>&1 & echo $!; sleep 0.1", "PHUX_TERMINAL_SERVER")?
-        // A program that makes blocks is none that somebody sits at, whoever started it.
-        assert has_left("echo $$$$; sleep 5; :", "PHUX_CREATOR_SERVER")?
-        assert !has_left("echo $$$$; sleep 5; :", "PHUX_OTHER")?
+        assert has_left(["PHUX_TERMINAL_SERVER=/s", "PHUX_TERMINAL_ID=3"])? == (false, true)
+        assert has_left(["PHUX_CREATOR_SERVER=/s"])? == (true, true)
+        assert has_left(["PHUX_TERMINAL_SERVER=/s"])? == (false, false) && has_left(["PHUX_TERMINAL_SERVER=/t", "PHUX_TERMINAL_ID=3"])? == (false, false)
     }
 }
