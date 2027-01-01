@@ -60,7 +60,12 @@ fn side_by_side(phux: &Path, server: &Path) -> std::io::Result<PathBuf> {
     if !dir.exists() {
         let new = tempfile::tempdir_in(&parent)?;
         std::fs::hard_link(phux, new.path().join("phux"))?;
-        std::os::unix::fs::symlink(server, new.path().join("phux-test-server"))?;
+        // No symlink: the program goes by the folder that it is in.
+        let beside = new.path().join("target/phux-test-server");
+        std::fs::create_dir(new.path().join("target"))?;
+        if std::fs::hard_link(server, &beside).is_err() {
+            std::fs::copy(server, &beside)?;
+        }
         // Another process may have been first.
         if let Err(why) = std::fs::rename(new.path(), &dir)
             && !dir.exists()

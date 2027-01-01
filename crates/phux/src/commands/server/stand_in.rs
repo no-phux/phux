@@ -10,8 +10,10 @@ use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
-/// Its name there. `tests/common/runner.rs` puts it there.
-const NAME: &str = "phux-test-server";
+/// Where it is there. `tests/common/runner.rs` puts it there. In a folder of
+/// this name it knows that it is a development build too, and keeps its files
+/// where this `phux` looks for them.
+const NAME: &str = "target/phux-test-server";
 
 pub(super) fn beside() -> Option<PathBuf> {
     if !cfg!(debug_assertions) {
@@ -21,12 +23,10 @@ pub(super) fn beside() -> Option<PathBuf> {
     program.is_file().then_some(program)
 }
 
-/// Be that program, with this one's process, arguments and environment. It can
-/// not tell that it is for a development build, so it gets the profile said.
+/// Be that program, with this one's process, arguments and environment.
 pub(super) fn run(program: &Path) -> ExitCode {
     let why = Command::new(program)
         .args(std::env::args_os().skip(1))
-        .env("PHUX_PROFILE", phux_config::instance::profile())
         .exec();
     error!("server: {}: {why}", program.display());
     ExitCode::FAILURE
