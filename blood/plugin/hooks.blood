@@ -1,0 +1,97 @@
+/// What runs when something happens: the `[[hooks]]` of the config and the events of the plugins that are on.
+namespace plugin
+
+/// How long one may take.
+pub const HOOK_PATIENCE: u64 = 30 * 1000000000
+/// Only the end of what it says is kept, in the log of the runs.
+priv const HOOK_SAYS: Room = Room { out: 67108864, err: 67108864 }
+
+/// One of `config.HOOK_EVENTS`, and the facts that come with it.
+pub struct Happened { pub name: str, pub facts: Vec<(str, str)> }
+
+/// A program to run for it. `plugin` is empty for one of the config.
+pub struct HookRun { pub label: str, pub plugin: str, pub root: str, pub command: Vec<str>, pub env: Vec<(str, str)> }
+
+/// What an event runs: the first entry of the config that fits, and every plugin that listens. `socket` is where the
+/// server is, `state` the folder with phux's own files.
+pub fn hooks(c: config.Config, on: Vec<Manifest>, e: Happened, socket: str, state: str) -> Vec<HookRun> {
+    let out: Vec<HookRun> = []
+    let env = e.env(socket)
+    let entries = c.hooks.get(e.name) ?? []
+    for i in 0..entries.len() {
+        if !entries[i].when.all.all({ w => e.fits(w.0, w.1) }) { continue }
+        // It was meant for this entry, also when that has nothing to run.
+        if command_of(entries[i].action) is .Some(command) { out.push(HookRun { label: "hooks.${e.name}[${i}]", plugin: "", root: "", command, env: env.clone() }) }
+        break
+    }
+    for m in on {
+        if !allowed_here(m.platforms) { continue }
+        for l in m.events {
+            if l.on != e.name || !allowed_here(l.platforms) { continue }
+            let own = env.clone()
+            own.append_move([("PHUX_PLUGIN_ID", m.id.clone()), ("PHUX_PLUGIN_EVENT_ID", l.id.clone()), ("PHUX_PLUGIN_ROOT", m.root.clone()), ("PHUX_PLUGIN_STATE", state_of(state, m.id))])
+            out.push(HookRun { label: "plugin.${m.id}.${l.id}", plugin: m.id.clone(), root: m.root.clone(), command: l.command.clone(), env: own })
+        }
+    }
+    out
+}
+
+/// Runs one to its end and writes down how it went. That it fails stops nobody.
+pub fn HookRun.run(h: HookRun, state: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let r = RunRecord { at_unix_ms: (std.sys.Clock.wall().ns / 1000000).to_u64(), kind: "hook", plugin_id: if h.plugin.is_empty() { .None } else { .Some(h.plugin.clone()) }, name: h.label.clone(), command: h.command.clone() }
+    match try h.ran(state) {
+        .Ok(ran) => {
+            r.outcome = .Some(if ran.how is .TooSlow { "timed_out" } else { "completed" })
+            if ran.how is .Ended(.Some(code)) { r.exit_code = .Some(code.to_i32()) }
+            r.duration_ms = ran.ms
+            r.stdout = end_of(ran.out)
+            r.stderr = end_of(ran.err)
+        },
+        .Err(why) => { r.error = .Some(why.message.clone()) },
+    }
+    note_run(state, r) ?? {}
+}
+
+priv fn HookRun.ran(h: HookRun, state: str) -> Ran needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { config.Trouble } {
+    let cmd = std.sys.argv_command(below(h.root, h.command))
+    cmd.env = .Some(env_with(h.env))
+    if !h.plugin.is_empty() {
+        let own = state_of(state, h.plugin)
+        if place.guard.forbidden(own) is .Some(no) { fail trouble(no) }
+        private_folder(own)?
+        cmd.cwd = h.root.clone()
+    }
+    run_to_end(cmd, HOOK_PATIENCE, HOOK_SAYS) catch { e => { fail failed(e) } }
+}
+
+/// `exit-code` is `$PHUX_EXIT_CODE`.
+priv fn Happened.env(e: Happened, socket: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [("PHUX_EVENT", e.name.clone())]
+    for (key, value) in e.facts { out.push((config.fact_name(key), value.clone())) }
+    // The server may have been started in a block of another one.
+    if e.facts.any({ f => f.0 == "terminal-id" }) { out.push(("PHUX_TERMINAL_SERVER", socket.clone())) }
+    out.push(("PHUX_SOCKET", socket.clone()))
+    out
+}
+
+/// One line below `when`: `session = "work"`, `session-startswith = "w"`, or `*` for whatever it is.
+priv fn Happened.fits(e: Happened, key: str, wanted: toml.Value) -> bool {
+    let text = match wanted { .Str(s) => s.clone(), .Int(n) => "${n}", .Bool(b) => "${b}", .Float(n) => "${n}", _ => return false }
+    if text == "*" { return true }
+    if key.ends_with("-startswith") { let base = key[..key.len() - 11].clone(); return e.facts.any({ f => f.0 == base && f.1.starts_with(text) }) }
+    e.facts.any({ f => f.0 == key && f.1 == text })
+}
+
+/// Only `run` does something without a client.
+priv fn command_of(a: config.Action) -> Option<Vec<str>> {
+    if a.name != "run" { return .None }
+    match a.arg("command")? {
+        .Str(line) if !line.trim().is_empty() => .Some(["/bin/sh", "-c", line.clone()]),
+        .Array(items) => {
+            let words: Vec<str> = []
+            for i in items { if i is .Str(w) { words.push(w.clone()) } else { return .None } }
+            if words.is_empty() { .None } else { .Some(words) }
+        },
+        _ => .None,
+    }
+}

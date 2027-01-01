@@ -1,0 +1,176 @@
+claude		4;3;	claude/idle_prompt.txt	working osc-progress-working
+claude		4;0;	claude/idle_prompt.txt	idle osc-progress-idle
+claude		4;3;	claude/blocked_permission.txt	blocked prompt-permission-dialog
+claude	✳ phux		claude/blocked_permission.txt	blocked prompt-permission-dialog
+claude			claude/blocked_permission.txt	blocked prompt-permission-dialog
+claude	✳ phux		claude/idle_prompt.txt	nothing
+claude	⠂ phux		claude/working.txt	working title-busy-spinner
+claude			claude/working.txt	working screen-status-elapsed-backstop
+claude	✳ phux		@claude-transcript-dialog	not-blocked
+claude	✳ phux		@bare-dialog	not-blocked
+claude	✳ phux		@claude-pager	freeze
+codex	tmp		codex/blocked_approval.txt	blocked prompt-command-approval
+codex	tmp		codex/working.txt	working screen-working-footer-backstop
+codex	tmp		codex/idle_prompt.txt	nothing
+codex	tmp		@codex-prose	not-blocked
+opencode	OC | whatever		opencode/working.txt	working footer-interrupt-affordance
+opencode	OC | whatever		opencode/blocked_permission.txt	blocked permission-required-dialog
+opencode	OpenCode		opencode/idle_prompt.txt	nothing
+opencode	OC | esc interrupt		opencode/idle_prompt.txt	nothing
+grok			grok/working.txt	working screen-status-elapsed-backstop
+grok	grok		grok/blocked_trust.txt	blocked folder-trust-dialog
+grok	grok		grok/idle_prompt.txt	nothing
+grok	grok		@grok-quoted-dialog	not-blocked
+grok			grok/v116_working.txt	working screen-status-elapsed-backstop
+grok	grok		grok/v116_idle_prompt.txt	nothing
+grok			grok/blocked_approval.txt	blocked tool-approval-dialog
+grok	Delete probe.txt then reply ok - grok		grok/blocked_approval.txt	blocked tool-approval-dialog
+grok	grok		@grok-quoted-approval	not-blocked
+amp	⠊ Terminal haiku - amp - /tmp/ws		@amp-idle	working title-busy-spinner
+amp			@amp-working	working prompt-box-activity-footer
+amp	Terminal haiku - amp - /tmp/ws		@amp-idle	nothing
+cursor-agent			@cursor-login	nothing
+gemini	✦  Working… (work)		gemini/working.txt	working title-working
+gemini	✦  Working… (work)		gemini/working_22s.txt	working title-working
+gemini	✦  Working… (work)		gemini/working_1m.txt	working title-working
+gemini	✋  Action Required (work)		gemini/blocked_shell_approval.txt	blocked title-action-required
+gemini	◇  Ready (work)		gemini/idle_prompt.txt	nothing
+gemini	◇  Ready (work)		gemini/blocked_trust.txt	blocked folder-trust-dialog
+gemini	◇  Ready (work)		gemini/auth_dialog.txt	nothing
+gemini	Gemini CLI (work)		gemini/working_static_title.txt	working screen-esc-to-cancel
+gemini	Gemini CLI (work)		gemini/blocked_static_title.txt	blocked tool-approval-dialog
+gemini			gemini/working.txt	working screen-esc-to-cancel
+gemini			gemini/working_22s.txt	working screen-esc-to-cancel
+gemini			gemini/working_1m.txt	working screen-esc-to-cancel
+gemini			gemini/blocked_shell_approval.txt	blocked tool-approval-dialog
+gemini			gemini/blocked_trust.txt	blocked folder-trust-dialog
+gemini			gemini/idle_prompt.txt	nothing
+gemini			gemini/auth_dialog.txt	nothing
+gemini	Gemini CLI (work)		@gemini-quoted-dialogs	not-blocked
+goose	🪿 gwork		goose/working.txt	working spinner-interrupt-hint
+goose	🪿 gwork		goose/working_8s.txt	working spinner-interrupt-hint
+goose	🪿 gwork		goose/working_14s.txt	working spinner-interrupt-hint
+goose	🪿 gwork		goose/working_20s.txt	working spinner-interrupt-hint
+goose	🪿 gwork		goose/blocked_tool_approval.txt	blocked tool-approval-prompt
+goose	🪿 gwork		goose/idle_prompt.txt	nothing
+goose	🪿 gwork		goose/idle_interrupted.txt	nothing
+goose	🪿 gwork		goose/streaming_no_spinner.txt	nothing
+goose	🪿 gwork		@goose-dialog-above-idle	not-blocked
+aider			aider/working.txt	working waiting-for-model
+aider			aider/working_8s.txt	working waiting-for-model
+aider			aider/working_13s.txt	working waiting-for-model
+aider			aider/working_18s.txt	working waiting-for-model
+aider			aider/blocked_shell_confirm.txt	blocked confirm-prompt
+aider			aider/idle_prompt.txt	nothing
+aider			aider/idle_after_decline.txt	nothing
+aider			aider/streaming_no_spinner.txt	nothing
+aider			@aider-dialog-above-idle	not-blocked
+pi			pi/idle_prompt.txt	nothing
+pi			pi/working.txt	working bottom-working-status
+pi			pi/blocked_trust.txt	blocked project-trust-dialog
+pi			@pi-dialog-above-idle	not-blocked
+omp			omp/idle_prompt.txt	nothing
+omp			omp/working.txt	working bottom-running-status
+omp			omp/blocked_tool_approval.txt	blocked tool-approval-dialog
+omp			@omp-dialog-above-idle	not-blocked
+omp	π > work		omp/v18_idle_new_session.txt	nothing
+omp	π > Run sleep and echo finished		omp/v18_idle_prompt.txt	nothing
+omp	π > Run sleep and echo finished		omp/v18_idle_interrupted.txt	nothing
+omp	π ⠇ work		omp/v18_working_thinking.txt	working title-working-spinner
+omp	π ⠹ Run sleep then echo finished		omp/v18_working.txt	working title-working-spinner
+omp	π ⠏ Run sleep and echo command		omp/v18_working_queued.txt	working title-working-spinner
+omp	π ! Run sleep and echo finished		omp/v18_blocked_tool_approval.txt	blocked title-attention
+omp	π ! Run sleep and echo finished		omp/v18_blocked_ask.txt	blocked title-attention
+omp	π > Run sleep then echo finished		omp/v18_field_idle_prompt.txt	nothing
+omp	π ⠙ work		omp/v18_field_working_thinking.txt	working title-working-spinner
+omp	π ⠦ Run sleep and echo finished		omp/v18_field_working.txt	working title-working-spinner
+omp	π ! Run sleep then echo finished		omp/v18_field_blocked_tool_approval.txt	blocked title-attention
+omp			omp/v18_idle_new_session.txt	nothing
+omp			omp/v18_idle_prompt.txt	nothing
+omp			omp/v18_idle_interrupted.txt	nothing
+omp			omp/v18_field_idle_prompt.txt	nothing
+omp			omp/v18_working_thinking.txt	working status-spinner-elapsed
+omp			omp/v18_working.txt	working status-spinner-elapsed
+omp			omp/v18_working_queued.txt	working status-spinner-elapsed
+omp			omp/v18_field_working_thinking.txt	working status-spinner-elapsed
+omp	π: Run sleep and echo finished		omp/v18_field_working.txt	working status-spinner-elapsed
+omp			omp/v18_blocked_tool_approval.txt	blocked tool-approval-dialog
+omp			omp/v18_field_blocked_tool_approval.txt	blocked tool-approval-dialog
+omp			omp/v18_blocked_ask.txt	nothing
+omp	π > Run sleep and echo finished		@omp18-dialog-above-idle	not-blocked
+omp			@omp18-dialog-above-idle	not-blocked
+claude	⠂ phux		claude/idle_prompt.txt	working title-busy-spinner
+claude	⠐ phux		claude/idle_prompt.txt	working title-busy-spinner
+claude	◐ phux		claude/idle_prompt.txt	working title-busy-spinner
+claude	◑ phux		claude/idle_prompt.txt	working title-busy-spinner
+codex	⠀ tmp		codex/idle_prompt.txt	working title-busy-spinner
+codex	⠋ tmp		codex/idle_prompt.txt	working title-busy-spinner
+codex	⠏ tmp		codex/idle_prompt.txt	working title-busy-spinner
+codex	⠴ tmp		codex/idle_prompt.txt	working title-busy-spinner
+codex	⠼ tmp		codex/idle_prompt.txt	working title-busy-spinner
+codex	⣿ tmp		codex/idle_prompt.txt	working title-busy-spinner
+omp	π ⠋ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠋		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠙ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠙		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠹ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠹		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠸ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠸		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠼ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠼		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠴ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠴		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠦ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠦		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠧ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠧		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠇ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠇		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠏ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠏		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠁ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠁		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠂ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠂		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠄ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠄		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠠ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠠		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠐ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠐		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠈ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ⠈		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ○ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ○		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ◔ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ◔		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ◑ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ◑		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ◕ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ◕		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ● label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π ●		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π - label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π -		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π \ label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π \		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π | label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π |		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π / label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π /		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π : label		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π :		omp/v18_idle_prompt.txt	working title-working-spinner
+omp	π > label		omp/v18_idle_prompt.txt	nothing
+omp	π >		omp/v18_idle_prompt.txt	nothing
+omp	π: label		omp/v18_idle_prompt.txt	nothing
+omp	π		omp/v18_idle_prompt.txt	nothing
+omp	custom title		omp/v18_idle_prompt.txt	nothing
+omp	π ! label		omp/v18_idle_prompt.txt	blocked title-attention
+omp	π !		omp/v18_idle_prompt.txt	blocked title-attention
+gemini	✦  Working… (work)		gemini/idle_prompt.txt	working title-working
+gemini	✦  Reading the build script (work)		gemini/idle_prompt.txt	working title-working
+gemini	⏲  Working… (work)		gemini/idle_prompt.txt	working title-working
+gemini	◇  Ready (work)		gemini/idle_prompt.txt	nothing
+gemini	Gemini CLI (work)		gemini/idle_prompt.txt	nothing
+gemini	✦ not the two-space separator		gemini/idle_prompt.txt	nothing

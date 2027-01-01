@@ -1,0 +1,130 @@
+/// A `phux-plugin.toml` that was read and checked. Whoever gets one need not look again.
+namespace plugin
+
+pub const FILE: str = "phux-plugin.toml"
+priv const MOST_BYTES: u64 = 1048576
+
+/// The revisions of the Lua API that this phux runs.
+priv const OLDEST_REX_API: u32 = 1
+priv const REX_API: u32 = 1
+
+pub struct Manifest {
+    pub id: str,
+    pub name: str,
+    pub version: str,
+    pub min_phux_version: str,
+    pub description: Option<str>,
+    /// The word that it brings to `phux`.
+    pub command: Option<str>,
+    /// The file, without links in its path, and its folder.
+    pub path: str,
+    pub root: str,
+    pub platforms: Option<Vec<Platform>>,
+    pub build: Vec<Build>,
+    pub agents: Vec<Agent>,
+    pub actions: Vec<Action>,
+    pub events: Vec<Event>,
+    pub panes: Vec<Pane>,
+    pub links: Vec<LinkHandler>,
+    pub profiles: Vec<Profile>,
+    pub widgets: Vec<Widget>,
+    pub sidebar: Vec<Sidebar>,
+    pub themes: Vec<Theme>,
+    /// The `[[startup]]` programs, and one for each Lua script.
+    pub startup: Vec<Startup>,
+    pub creators: Vec<Creator>,
+    pub talks: Vec<Talk>,
+    pub ui: Option<Ui>,
+    pub lua: Option<Lua>,
+    /// What is for a newer phux and was left out, when the file says that it has such parts.
+    pub skipped: Vec<str>,
+}
+
+/// What `path`, the file or its folder, says. `version` is that of this phux.
+pub fn load(path: str, version: str) -> Manifest needs { std.sys.Fs } fails { config.Trouble } {
+    let (at, text) = text_of(path)?
+    read(text, at, version)?
+}
+
+priv fn no_file(e: std.sys.IoError) -> config.Trouble { trouble("plugin manifest io: ${config.io_reason(e)}") }
+
+pub fn trouble(message: str) -> config.Trouble { config.Trouble { path: "", message: message.clone() } }
+
+/// The path as it was given, the one without links, and what is in the file. The package is where that second path
+/// is, so nobody may put another file there in the meantime.
+priv fn text_of(path: str) -> (Place, str) needs { std.sys.Fs } fails { config.Trouble } {
+    let real = std.sys.Fs.resolve(path) catch { e => { fail no_file(e) } }
+    let shown = path.clone()
+    if (place.at_end(real) catch { e => { fail no_file(e) } }).kind is .Dir {
+        shown = std.path.join(path, FILE)
+        real = std.sys.Fs.resolve(std.path.join(real, FILE)) catch { e => { fail no_file(e) } }
+    }
+    let before = std.sys.Fs.lstat(real) catch { e => { fail no_file(e) } }
+    if !(before.kind is .File) { fail trouble("${shown} is not a regular file") }
+    if before.len > MOST_BYTES { fail trouble("plugin manifest exceeds ${MOST_BYTES} byte limit") }
+    let text = std.sys.Fs.read_text(real) catch {
+        std.sys.IoError { kind, path: at } => { fail no_file(std.sys.IoError { kind, path: at }) },
+        std.Malformed { .. } => { fail trouble("plugin manifest io: stream did not contain valid UTF-8") },
+    }
+    let changed = trouble("${shown} changed source while loading; retry")
+    let after = std.sys.Fs.lstat(real) catch { _ => { fail changed } }
+    if (std.sys.Fs.resolve(real) ?? "") != real || after.file_id() != before.file_id() { fail changed }
+    (Place { shown, real }, text)
+}
+
+/// Where a manifest is: as messages call it, and without links.
+pub struct Place { pub shown: str, pub real: str }
+
+/// What `text` says, which stands at `at`.
+pub fn read(text: str, at: Place, version: str) -> Manifest needs { std.sys.Fs } fails { config.Trouble } {
+    let value = config.parse(text, at.shown)?
+    let skipped: Vec<str> = []
+    if value.get("manifest") is .Some(.Int(form)) && form > 1 { value = without_newer(value, mut skipped) }
+    let shape = config.Setting.shape<Package>()
+    if config.first_misfit(value, shape, []) is .Some(wrong) {
+        let key = config.path_text(wrong.path)
+        let is_named = wrong.message.starts_with("unknown field") || wrong.message.starts_with("missing field")
+        fail config.Trouble { path: at.shown.clone(), message: if key.is_empty() || is_named { wrong.message.clone() } else { "${key}: ${wrong.message}" } }
+    }
+    let p = config.Setting.read<Package>(value)
+    let id = identity(p.id, true, "plugin id")?
+    let min = needed(p.min_phux_version, "plugin min_phux_version")?
+    let (name, own) = (needed(p.name, "plugin name")?, needed(p.version, "plugin version")?)
+    fits_phux(id, min, version)?
+    if p.rex_api is .Some(api) { fits_rex(id, api)? }
+    let command: Option<str> = if p.command is .Some(word) { .Some(command_word(word)?) } else { .None }
+    let root = std.path.parent(at.real) ?? "/"
+    let m = Manifest {
+        id, name, version: own, min_phux_version: min, description: trimmed(p.description), command, path: at.real.clone(), root,
+        platforms: p.platforms.clone(), build: p.build.clone(), agents: p.agents.clone(), actions: p.actions.clone(), events: p.events.clone(),
+        panes: p.panes.clone(), links: p.links.clone(), profiles: if p.profiles.is_empty() { p.workspaces.clone() } else { p.profiles.clone() },
+        widgets: p.widgets.clone(), sidebar: p.sidebar.clone(), themes: p.themes.clone(), startup: p.startup.clone(),
+        creators: p.creators.clone(), talks: p.talks.clone(), ui: p.ui.clone(), lua: p.lua.clone(), skipped,
+    }
+    m.check_runs()?
+    m.check_profiles()?
+    m.check_looks()?
+    m.check_kept()?
+    m
+}
+
+/// `1`, `1.2` or `1.2.3` as three numbers.
+pub fn version_of(text: str) -> Option<(u64, u64, u64)> {
+    let parts: Vec<u64> = []
+    for part in text.trim().split(".") {
+        if parts.len() == 3 || part.is_empty() || part.skip_bytes(0, { b => b >= '0' && b <= '9' }) != part.len() { return .None }
+        parts.push(std.text.parse_u64(part) ?? { return .None })
+    }
+    .Some((parts[0], if parts.len() > 1 { parts[1] } else { 0 }, if parts.len() > 2 { parts[2] } else { 0 }))
+}
+
+priv fn fits_phux(id: str, min: str, version: str) fails { config.Trouble } {
+    let .Some(wants) = version_of(min) else { fail trouble("plugin ${id} declares malformed min_phux_version ${config.quoted(min)} (expected a dotted numeric version like 0.1.0)") }
+    let have = version_of(version) ?? { fail trouble("current phux version ${config.quoted(version)} is not a dotted numeric version") }
+    if wants > have { fail trouble("plugin ${id} requires phux >= ${min}, but this is phux ${version}") }
+}
+
+priv fn fits_rex(id: str, api: u32) fails { config.Trouble } {
+    if api > REX_API { fail trouble("plugin ${id} needs Lua API revision ${api} (rex_api), but this phux runs revision ${REX_API}; upgrade phux") }
+    if api < OLDEST_REX_API { fail trouble("plugin ${id} was written for Lua API revision ${api} (rex_api), but this phux runs revisions ${OLDEST_REX_API} to ${REX_API}; update the plugin") }
+}

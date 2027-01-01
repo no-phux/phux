@@ -1,0 +1,145 @@
+/// What is asked of a share and what it answers, as crates/phux-share/src/words.rs has it. It is JSON, and where a file
+/// goes with it one line of JSON, a line feed, and the bytes as they are.
+namespace share
+
+pub const JSON: str = "application/json"
+pub const WITH_BYTES: str = "phux.share.bytes/1"
+/// The most bytes of one file that is read or written.
+pub const MOST_BYTES: u64 = 8 * 1024 * 1024
+/// The most names of one folder that are listed.
+pub const MOST_NAMES: u64 = 5000
+/// The longest that somebody waits for a change.
+pub const LONGEST_WAIT_SECS: u32 = 60
+
+/// How a share is opened.
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct Options {
+    /// The whole path of the folder.
+    pub folder: str,
+    /// The one file in it that is shared.
+    pub only: Option<str> = .None,
+    /// Names that are not shared, wherever they are in it.
+    pub leave_out: Option<Vec<str>> = .None,
+}
+
+pub fn options_of(format: str, bytes: [u8]) -> Options fails { No } {
+    if format != JSON { fail no("its options are $JSON") }
+    std.json.decode_bytes<Options>(bytes) catch { _ => fail no("its options can't be read") }
+}
+
+/// What must be true of a file for it to be changed: nothing, that there is none, or that it is this version.
+@derive(Eq)
+pub enum Base { Any, Absent, Is(str) }
+
+priv fn base_of(said: std.json.Value) -> Base fails { No } {
+    match said {
+        .Null => .Any,
+        .Str { value } => match value { "any" => .Any, "absent" => .Absent, _ => fail no("no base $value") },
+        _ => {
+            if (said.get("is") ?? std.json.Value.Null) is .Str { value } { return .Is(value.clone()) }
+            fail no("its base can't be read")
+        },
+    }
+}
+
+@derive(std.Json)
+pub struct ToPath { pub path: str = "" }
+@derive(std.Json)
+priv struct ToWrite { pub path: str, pub base: std.json.Value = .Null }
+@derive(std.Json)
+priv struct ToEdit { pub path: str, pub old: str, pub new: str, pub base: std.json.Value = .Null }
+@derive(std.Json)
+priv struct ToMove { pub from: str, pub to: str, pub base: std.json.Value = .Null }
+
+/// A change that somebody asks for.
+pub enum Ask {
+    Write { path: str, base: Base, bytes: Vec<u8> },
+    Edit { path: str, old: str, new: str, base: Base },
+    Move { from: str, to: str, base: Base },
+    Remove { path: str, base: Base },
+    Restore(str),
+}
+
+/// What was said with a method, in the format that it came in.
+pub struct Said { pub format: str, pub bytes: Vec<u8> }
+
+pub fn json_said(text: str) -> Said { Said { format: JSON, bytes: std.bytes.of_str(text) } }
+
+pub fn args_of<T: std.Json>(args: Said) -> T fails { No } {
+    if args.format != JSON { fail no("its arguments are $JSON") }
+    std.json.decode_bytes<T>(args.bytes) ?? { fail no("its arguments can't be read") }
+}
+
+pub fn ask_of(method: str, args: Said) -> Ask fails { No } {
+    match method {
+        "share.write" => to_write(args)?,
+        "share.edit" => { let a = args_of<ToEdit>(args)?; .Edit { path: a.path, old: a.old, new: a.new, base: base_of(a.base)? } },
+        "share.move" => { let a = args_of<ToMove>(args)?; .Move { from: a.from, to: a.to, base: base_of(a.base)? } },
+        "share.remove" => { let a = args_of<ToWrite>(args)?; .Remove { path: a.path, base: base_of(a.base)? } },
+        "share.restore" => .Restore(args_of<ToPath>(args)?.path),
+        _ => fail no("no method $method"),
+    }
+}
+
+priv fn to_write(args: Said) -> Ask fails { No } {
+    if args.format != WITH_BYTES { fail no("its arguments are $WITH_BYTES") }
+    let all = args.bytes
+    let end = std.bytes.find(all, 0, all.len(), std.bytes.of_str("\n"))
+    if end == all.len() { fail no("there is no line before the bytes") }
+    let a = std.json.decode_bytes<ToWrite>(all[..end]) ?? { fail no("its arguments can't be read") }
+    .Write { path: a.path, base: base_of(a.base)?, bytes: all[end + 1..].to_vec() }
+}
+
+/// The files that it is about.
+pub fn Ask.paths(a: Ask) -> (str, str) {
+    match a {
+        .Write { path, .. } | .Edit { path, .. } | .Remove { path, .. } => (path.clone(), path.clone()),
+        .Restore(path) => (path.clone(), path.clone()),
+        .Move { from, to, .. } => (from.clone(), to.clone()),
+    }
+}
+
+/// How many bytes it writes.
+pub fn Ask.weight(a: Ask) -> u64 { match a { .Write { bytes, .. } => bytes.len(), .Edit { new, .. } => new.len(), _ => 0 } }
+
+/// A file as it is: the SHA-256 of its bytes, and how many there are.
+@derive(std.Json, Eq)
+pub struct Version { pub version: str, pub size: u64 }
+
+pub fn version_of(bytes: [u8]) -> Version { Version { version: std.enc.hex_str(std.crypto.sha256(bytes)), size: bytes.len() } }
+
+/// What became of a change: the file as it is now, or nothing was done as the file is not what was said of it.
+@derive(Eq)
+pub enum Done { Done(Option<Version>), Changed(Option<Version>) }
+
+@derive(std.Json)
+priv struct WasDone { pub done: Option<Version> }
+@derive(std.Json)
+priv struct WasChanged { pub changed: Option<Version> }
+
+pub fn Done.text(d: Done) -> str { match d { .Done(now) => std.json.encode(WasDone { done: now.clone() }), .Changed(now) => std.json.encode(WasChanged { changed: now.clone() }) } }
+
+@derive(std.Json)
+pub struct Entry { pub name: str, pub kind: str, pub size: u64 }
+@derive(std.Json)
+pub struct Listing { pub entries: Vec<Entry>, pub more: bool }
+
+@derive(std.Json)
+pub struct Grep { pub path: str = "", pub pattern: str = "", pub fixed: bool = false, pub context: u32 = 0 }
+@derive(std.Json)
+pub struct Hit { pub path: str, pub line: u64, pub text: str }
+@derive(std.Json)
+pub struct Hits { pub hits: Vec<Hit> = [], pub more: bool = false }
+
+/// What somebody knows of the changes, and how long they wait for the next one.
+@derive(std.Json, Copy)
+pub struct Since { pub after: u64 = 0, pub wait_secs: u32 = 0 }
+
+pub fn since_of(args: Said) -> Since fails { No } { args_of<Since>(args)? }
+
+/// One change. Each number is higher than the one before, also after a restart.
+@derive(std.Json)
+pub struct Change { pub number: u64, pub path: str, pub what: str, pub now: Option<Version>, pub by: Option<str>, pub at: u64 }
+@derive(std.Json)
+pub struct News { pub changes: Vec<Change>, pub next: u64, pub missed: bool }

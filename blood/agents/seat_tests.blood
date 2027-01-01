@@ -1,0 +1,167 @@
+/// One terminal with a made-up agent in it.
+namespace agents
+
+priv const SEC: u64 = 1_000_000_000
+priv fn at(s: u64) -> Now { Now { at: wire.Stamp { n: 1_000_000 + s * 1000 }, ns: s * SEC } }
+priv fn op(n: u64) -> wire.OperationId { wire.OperationId { hi: 1, lo: n } }
+priv fn call(method: str, args: str, n: u64 = 0) -> Call {
+    let format = match method { "ask" => "terminal.ask/1", "notify" => "terminal.notify/1", "report" => "terminal.report/1", "conversation" => "terminal.conversation/1", _ => "terminal.answer/1" }
+    Call { method: method.clone(), args: wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(args) }, operation: if n > 0 { .Some(op(n)) } else { .None } }
+}
+priv const THERE: Front = Front { pgid: 7, started: 1, reads_keys: true }
+priv fn answers(mut s: Seat, c: Call, front: Option<Front> = .None) -> str {
+    match try s.call(c, front, at(9)) { .Ok(o) => std.text.from_utf8_lossy(o.bytes), .Err(no) => "no: ${no.why}" }
+}
+priv fn book() -> Book {
+    let b = Book.new()
+    b.add(Manifest.read("kind = \"t\"\nname = \"tee\"\nbinaries = [\"t\"]") ?? { assert false; none() })
+    b
+}
+/// With its agent in front for a while.
+priv fn seated() -> Seat {
+    let s = Seat.new(Pace {}, at(0))
+    s.hears(book(), s.finder.look(book(), .Some(.Some(Group { pgid: 7, started: .Some(1), argv: ["t"] })), .None, SEC))
+    s
+}
+priv fn hook(mut s: Seat, activity: str, by_server: bool = false, more: str = "") -> str {
+    match try s.reports(book(), Call { by_server, ..call("report", "{\"activity\":\"$activity\"$more}") }, at(5)) { .Ok(_) => "ok", .Err(no) => no.why }
+}
+priv fn word(id: str, rest: str) -> (str, std.bytes.Bytes) { (id.clone(), std.bytes.Bytes.from_vec(std.bytes.of_str("\x1b]7501;$rest\x1b\\"))) }
+
+priv fn detail(s: Seat) -> str { if s.status(book()).detail is .Some(d) { d.text() } else { "" } }
+priv fn is_open_for(s: Seat, answerable: bool) -> bool { if s.question.open is .Some(ask) { ask.answerable == answerable } else { false } }
+
+test "a question is asked once for an operation, and its answer is read by who asked" {
+    let s = Seat.new(Pace {}, at(0))
+    let asked = answers(mut s, call("ask", "{\"id\":\"q\",\"question\":\"Go?\"}", 1))
+    assert asked.contains("\"revision\":") && answers(mut s, call("ask", "{\"id\":\"other\",\"question\":\"No?\"}", 1)) == asked
+    let .Some(open) = s.question.open.clone() else { assert false; return }
+    assert open.title == "Go?" && answers(mut s, call("answer", "{\"id\":\"q\"}")) == "{\"state\":\"open\"}"
+    assert s.question.answer(open.id, open.revision, .Known(.Text("yes")), .None) == .Says(.Taken, .None)
+    std.test.assert_eq("the answer", answers(mut s, call("answer", "{\"id\":\"q\"}")), "{\"state\":\"answered\",\"answer\":\"yes\"}")
+    assert answers(mut s, call("answer", "{\"id\":\"nobody\"}")) == "no: no such question is known here"
+    assert answers(mut s, call("ask", "{\"id\":\"r\",\"question\":\"Go?\"}")) == "no: it does more than read"
+}
+
+test "only for an agent that is there a question is of its own dialog" {
+    let s = Seat.new(Pace {}, at(0))
+    let ask = "{\"id\":\"q\",\"question\":\"Go?\",\"for_program\":true}"
+    assert call("ask", ask).wants_front() && !call("unask", ask).wants_front()
+    assert answers(mut s, call("ask", ask, 1)).starts_with("no: no agent")
+    let t = seated()
+    assert answers(mut t, call("ask", ask, 1), .Some(THERE)).contains("revision") && is_open_for(t, false)
+    assert hook(mut t, "working") == "ok" && t.question.open is .None
+}
+
+test "a link is shown as it opens, and nothing else is opened" {
+    for (raw, why) in [
+        ("javascript:alert(1)", "only http and https links can be opened"), ("http://me:secret@host/", "the link holds a user name or password"), ("host/path", "not an absolute link"),
+        ("https://host/a\nb", "the link holds a control character"),
+    ] { std.test.assert_eq(raw, match try link_of(raw) { .Ok(_) => "opens", .Err(no) => no.why }, why) }
+    assert (link_of("https://example.com/a?b=c")?).text() == "https://example.com/a?b=c"
+    let s = Seat.new(Pace {}, at(0))
+    assert answers(mut s, call("ask", "{\"id\":\"q\",\"question\":\"Open?\",\"link\":\"https://example.com/\",\"suggestions\":[\"yes\"]}", 1)).starts_with("no: a question about a link")
+}
+
+test "a note has a title and is plain" {
+    let s = Seat.new(Pace {}, at(0))
+    assert answers(mut s, call("notify", "{\"title\":\"\",\"body\":\"a\\u001bb\"}", 1)) == ""
+    assert s.tells.len() == 1
+    if s.tells[0] is .Note(text) { std.test.assert_eq("the note", text, "{\"title\":\"a b\"}") } else { assert false }
+    assert answers(mut s, call("notify", "{\"title\":\" \"}", 2)) == "no: the note needs a title"
+}
+
+test "a hook says three things, and only the server speaks of a session" {
+    let s = seated()
+    assert hook(mut s, "idle") == "a hook says working, needs_you or done"
+    assert hook(mut s, "working", false, ",\"session\":true") == "only the server says that it has a session"
+    assert hook(mut s, "needs_you") == "ok" && s.waits() && s.status(book()).activity == .Known(.NeedsYou)
+    assert hook(mut s, "working", true, ",\"session\":true") == "ok" && !s.waits()
+    let nobody = Seat.new(Pace {}, at(0))
+    assert (try nobody.reports(Book.new(), call("report", "{\"activity\":\"done\"}"), at(1))).is_err()
+}
+
+test "an agent that was given more to do and says the same again is counted" {
+    let s = seated()
+    assert hook(mut s, "done") == "ok" && !(detail(s).contains("said_again"))
+    s.was_sent_to()
+    assert hook(mut s, "done") == "ok" && detail(s).contains("\"said_again\":1")
+    std.test.assert_eq("its name", detail(s), "{\"agent\":\"tee\",\"agent_kind\":\"t\",\"said_again\":1}")
+}
+
+test "what a program says itself counts more, until its shell is back" {
+    let s = seated()
+    s.speaks([word("", "state=working:app=mine:progress=40:msg=aGk=")], .Some((7, .Some(1))))
+    let now = s.status(book())
+    assert now.activity == .Known(.Working) && now.note == Option.Some("hi") && now.progress == Option.Some(wire.Progress { done: 40, total: .Some(100) }) && detail(s).contains("\"agent\":\"mine\"")
+    assert s.reader(book(), .Some("t"), .Some(THERE)) == Option.Some("mine")
+    assert s.reader(book(), .Some("t"), .Some(Front { started: 2, ..THERE })) == Option.Some("tee")
+    assert s.reader(book(), .Some("t"), .Some(Front { started: 2, reads_keys: false, ..THERE })) is .None
+    s.is_there(Occupant { foreground: "zsh", is_pane_shell: true })
+    assert s.status(book()).activity == .Known(.Unknown)
+}
+
+test "the kind of what names itself is the word for one that was seen" {
+    for (app, kind) in [("mine", "mine"), ("t", "t"), ("T", "t")] {
+        let s = seated()
+        s.speaks([word("", "state=working:app=$app")], .None)
+        std.test.assert_eq(app, detail(s).contains("\"agent\":\"$app\",\"agent_kind\":\"$kind\""), true)
+    }
+}
+
+test "a session takes back what was said of another conversation, also where no agent is known" {
+    let s = Seat.new(Pace {}, at(0))
+    s.speaks([word("s0", "state=done:app=mine")], .None)
+    s.tells = []
+    assert s.status(book()).activity == .Known(.Done) && hook(mut s, "working", true, ",\"session\":true") == "ok"
+    assert s.status(book()).activity == .Known(.Unknown) && s.tells.any({ one => one is .Status })
+}
+
+test "the worst of what it says comes first, and work behind who waits last" {
+    let all = words_of([word("", "state=idle:app=a"), word("b", "state=working"), word("b/c", "state=blocked")])
+    assert all[0].id == "b/c" && all[0].app == Option.Some("a") && all[1].id == "" && all[2].id == "b"
+    assert word_of("", std.bytes.of_str("\x1b]7501;state=new\x1b\\")) is .None
+}
+
+test "a title asks, and another title takes the question back" {
+    let s = seated()
+    assert !s.is_titled("vim") && s.is_titled("phux-ask[1]:Go on?s=yes|no") && !s.is_titled("phux-ask[2]:Go on?s=yes|no")
+    s.title_asks(.Some(THERE), at(2))
+    assert is_open_for(s, true)
+    assert s.is_titled("vim")
+    s.title_asks(.Some(THERE), at(3))
+    assert s.question.open is .None && Marker.of("phux-ask") is .None
+}
+
+test "a conversation has two names" {
+    assert (conversation_of(call("conversation", "{\"provider\":\"claude\",\"native_id\":\"x\"}"))?).native_id == "x"
+    assert (try conversation_of(call("conversation", "{\"provider\":\"\",\"native_id\":\"x\"}"))).is_err()
+}
+
+test "an icon stays with the terminal until it is taken back" {
+    let s = Seat.new(Pace {}, at(0))
+    s.wears("X")
+    s.is_there(Occupant { foreground: "sleep" })
+    for none in ["a b", "a\u{202e}b", "a\nb", "x".repeat(33)] { s.wears(none) }
+    assert detail(s).contains("\"icon\":\"X\"") && detail(s).contains("sleep")
+    s.wears("")
+    assert !detail(s).contains("icon")
+}
+
+test "a command ends once, and not with the code that the prompt after it has" {
+    let s = Seat.new(Pace {}, at(0))
+    s.runs(.Some("make"))
+    let _ = s.ran(.Some(3))
+    let over = s.ran(.Some(0))
+    assert detail(s).contains("\"exit\":3") && over.over == 2
+    s.runs(.Some("make"))
+    let _ = s.ran(.Some(0))
+    assert detail(s).contains("\"exit\":0")
+    // A bare Return changes nothing, and a command whose line nobody marked has a code too.
+    s.runs(.Some(""))
+    let _ = s.ran(.Some(4))
+    assert detail(s).contains("\"exit\":0") && detail(s).contains("make")
+    s.runs(.None)
+    let _ = s.ran(.Some(5))
+    assert detail(s).contains("\"exit\":5") && !detail(s).contains("make")
+}
