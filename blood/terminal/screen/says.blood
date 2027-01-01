@@ -15,8 +15,9 @@ pub enum Said {
     /// A shell shows its prompt, and then reads what is typed (OSC 133).
     Prompt,
     Reads,
-    /// A command started, with its line if the shell gave it, and one is over.
-    Runs { line: str },
+    /// A command started, with its line if the shell gave it or marked what was typed, and one is over. An empty line is
+    /// a bare Return.
+    Runs { line: Option<str> },
     Ran { code: Option<i32> },
     /// The program's own word for how it is changed.
     Status,
@@ -95,8 +96,8 @@ priv fn Screen.prompt(mut s: Screen, rest: [u8]) {
         'A' | 'N' | 'P' => { s.forgets_work(); s.said.push(.Prompt) },
         'B' | 'I' => { s.reads_here(); s.said.push(.Reads) },
         'C' => {
-            let line = line_of(options)
-            if line == "" { line = s.typed_line() }
+            let given = line_of(options)
+            let line = if given == "" { s.typed_line() } else { Option.Some(given) }
             s.typed_from = .None
             s.said.push(.Runs { line })
         },

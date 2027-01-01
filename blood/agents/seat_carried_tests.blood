@@ -78,7 +78,7 @@ test "what became of an answer is known, and nobody can tell it of one that wait
 
 test "a command that runs on ends at the next server, and one that is over does not again" {
     let s = Seat.new(Pace {}, when(0))
-    s.runs("make")
+    s.runs(.Some("make"))
     s.wears("X")
     let t = next(s)
     let _ = t.ran(.Some(3))

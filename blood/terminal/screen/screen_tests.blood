@@ -18,7 +18,7 @@ test "what a program says is told in order" {
     std.test.assert_eq("notes", said_by("\x1b]9;made it\x07\x1b]777;notify;build;failed\x1b\\"), [Said.Note { title: "", body: "made it" }, .Note { title: "build", body: "failed" }])
     std.test.assert_eq("progress", said_by("\x1b]9;4;1;42\x07\x1b]9;4;3;\x07\x1b]9;4;0;\x1b\\"), [Said.Progress { state: 1, percent: .Some(42) }, .Progress { state: 3, percent: .None }, .Progress { state: 0, percent: .None }])
     std.test.assert_eq("commands", said_by("\x1b]133;A\x07$$ \x1b]133;B\x07ls\r\n\x1b]133;C;cmdline_url=ls%20-l\x07out\r\n\x1b]133;D;3\x07\x1b]133;D\x07"),
-        [Said.Prompt, .Reads, .Runs { line: "ls -l" }, .Ran { code: .Some(3) }, .Ran { code: .None }])
+        [Said.Prompt, .Reads, .Runs { line: .Some("ls -l") }, .Ran { code: .Some(3) }, .Ran { code: .None }])
     std.test.assert_eq("folder", said_by("\x1b]7;file://host/tmp\x07"), [Said.Folder])
     std.test.assert_eq("reset", said_by("\x1b[!p\x1bc"), [Said.Progress { state: 0, percent: .None }, .Reset])
 }
@@ -132,7 +132,7 @@ priv fn lines_of(wrote: str) -> Vec<str> {
     let s = small_screen(30, 6)
     let all: Vec<str> = []
     s.write(std.bytes.of_str(wrote).view_of())
-    for one in s.said { if one is .Runs { line } { all.push(line.clone()) } }
+    for one in s.said { if one is .Runs { line } { all.push(line.clone() ?? "?") } }
     all
 }
 
@@ -141,7 +141,7 @@ test "a command is read as it was typed" {
     std.test.assert_eq("", lines_of("${PROMPT}make  tést\x1b[25Gright\x1b[13G${RAN}1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n${PROMPT}${RAN}${PROMPT}"), ["make  tést", ""])
     std.test.assert_eq("longer than a row", lines_of("${PROMPT}echo one two three four five six${RAN}"), ["echo one two three four five six"])
     std.test.assert_eq("typed ahead", lines_of("${PROMPT}make one${RAN}${PROMPT}\r${PROMPT}make two${RAN}1\r\n${PROMPT}make three${RAN}"), ["make one", "make two", "make three"])
-    std.test.assert_eq("no prompt", lines_of("make$RAN"), [""])
+    std.test.assert_eq("no prompt", lines_of("make$RAN"), ["?"])
 }
 
 test "a line that was entered is no longer at the prompt" {

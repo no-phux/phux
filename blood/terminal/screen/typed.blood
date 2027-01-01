@@ -19,9 +19,9 @@ priv fn Screen.first_typed(s: Screen) -> Option<u64> {
     if from >= gone { .Some(from - gone) } else { .None }
 }
 
-/// What the shell marked as typed since its last prompt, on one line. Empty if that is nothing, or is gone.
-pub fn Screen.typed_line(mut s: Screen) -> str {
-    let first = s.first_typed() ?? { return "" }
+/// What the shell marked as typed since its last prompt, on one line. None if it marked nothing, or that is gone.
+pub fn Screen.typed_line(mut s: Screen) -> Option<str> {
+    let first = s.first_typed()?
     let (end, text) = (std.num.min(s.past() + s.size.rows.to_u64(), first + ROWS), "")
     engine.open_rows(mut s.term, false, first - std.num.min(first, 1), first)
     for row in first..end {
@@ -33,7 +33,7 @@ pub fn Screen.typed_line(mut s: Screen) -> str {
     engine.close_rows(mut s.term)
     let (line, left) = ("", CHARS)
     for c in std.text.chars(text.trim()) { if left == 0 { break }; std.text.push_char(mut line, c); left -= 1 }
-    line
+    .Some(line)
 }
 
 /// The marked cells of a row, up to the first that nothing was written to: what is behind that is a prompt at the

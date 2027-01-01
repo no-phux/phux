@@ -125,11 +125,12 @@ pub fn Seat.wears(mut s: Seat, icon: str) {
     s.tells.push(.Status)
 }
 
-/// The shell runs this, or what it ran is over.
-pub fn Seat.runs(mut s: Seat, command: str) {
+/// The shell runs this, or what it ran is over. A command that it does not name is one too, a bare Return is none.
+pub fn Seat.runs(mut s: Seat, command: Option<str>) {
+    if command == Option.Some("") { return }
     let o = s.d.occupant.clone() ?? Occupant {}
     s.has_command = true
-    s.d.occupant = .Some(Occupant { command: as_line(command), exit: .None, ..o })
+    s.d.occupant = .Some(Occupant { command: as_line(command ?? ""), exit: .None, ..o })
     s.tells.push(.Status)
 }
 
@@ -137,7 +138,7 @@ pub fn Seat.ran(mut s: Seat, code: Option<i32>) -> Commands {
     let had = s.d.commands ?? Commands {}
     let now = Commands { over: had.over + 1, exit_code: code }
     s.d.commands = .Some(now)
-    if std.mem.replace(mut s.has_command, false) { if s.d.occupant is .Some(o) { if o.command is .Some(_) { s.d.occupant = .Some(Occupant { exit: code, ..o.clone() }) } } }
+    if std.mem.replace(mut s.has_command, false) { s.d.occupant = .Some(Occupant { exit: code, ..s.d.occupant.clone() ?? Occupant {} }) }
     s.tells.push(.Status)
     now
 }
