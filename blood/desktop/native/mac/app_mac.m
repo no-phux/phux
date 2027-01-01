@@ -168,6 +168,12 @@ static void app_pass_key(void) {
     if ([item.representedObject isKindOfClass:[NSString class]]) native_push_event('m', @[ item.representedObject ]);
 }
 
+/* The system would show the version in Info.plist, which says nothing of the build. */
+- (void)showAbout:(NSMenuItem *)item {
+    [NSApp orderFrontStandardAboutPanelWithOptions:@{
+        NSAboutPanelOptionApplicationVersion: item.representedObject, NSAboutPanelOptionVersion: @"" }];
+}
+
 /* A command that was picked while another app may be in front. */
 - (void)outsideCommand:(NSMenuItem *)item {
     native_come_forward();
@@ -264,10 +270,13 @@ static NSMenuItem *app_submenu_item(NSString *title) {
     return item;
 }
 
-static NSMenuItem *app_about_item(void) {
+static NSMenuItem *app_about_item(NSString *build) {
     NSString *name = NSRunningApplication.currentApplication.localizedName ?: NSProcessInfo.processInfo.processName;
-    return [[NSMenuItem alloc] initWithTitle:[@"About " stringByAppendingString:name]
-                                      action:@selector(orderFrontStandardAboutPanel:) keyEquivalent:@""];
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:[@"About " stringByAppendingString:name]
+                                                  action:@selector(showAbout:) keyEquivalent:@""];
+    item.target = g_app;
+    item.representedObject = build;
+    return item;
 }
 
 /* The item of one line, or nil when the line is malformed. */
@@ -276,7 +285,7 @@ static NSMenuItem *app_menu_item(NSArray<NSString *> *f) {
     if ([kind isEqualToString:@"command"]) return f.count == 6 ? app_command_item(f) : nil;
     if ([kind isEqualToString:@"menu"]) return f.count == 3 ? app_submenu_item(f[2]) : nil;
     if ([kind isEqualToString:@"separator"]) return [NSMenuItem separatorItem];
-    if ([kind isEqualToString:@"about"]) return app_about_item();
+    if ([kind isEqualToString:@"about"]) return f.count == 3 ? app_about_item(f[2]) : nil;
     if ([kind isEqualToString:@"services"]) return app_submenu_item(@"Services");
     return nil;
 }

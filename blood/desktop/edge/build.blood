@@ -1,0 +1,16 @@
+/// Which build of phux this app is.
+namespace desk.edge
+
+/// As `phux --version` says it: `1.2.3`, or `1.2.3+blood.0123456`. Packaging writes the build beside the program.
+pub fn build() -> str needs { native.AppSys, std.sys.Fs } {
+    let own = native.program()
+    let folder = own[..own.rfind("/") ?? 0]
+    build_of(std.sys.Fs.read_text("${folder}/${if ui.terminal.HostPlatform.current() is .MacOs { "../Resources/" } else { "" }}phux-build") ?? "")
+}
+
+/// `said` is CHANNEL.COMMIT. A release has the version alone, and so has a program that nobody packed.
+priv fn build_of(said: str) -> str {
+    let words = said.trim().split(".")
+    if words.len() != 2 || words[1].len() != 40 { return desk.base.VERSION.clone() }
+    "${desk.base.VERSION}+${words[0]}.${words[1][..7]}"
+}

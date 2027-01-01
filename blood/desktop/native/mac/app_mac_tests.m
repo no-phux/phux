@@ -44,7 +44,7 @@ static void check_menus(void) {
     NSApp.mainMenu = bar;
     NSApp.windowsMenu = add_menu(bar, @"Window", @"Zoom");
     const char *menus =
-        "0\x1fmenu\x1f\n1\x1f" "about\n1\x1fseparator\n1\x1fservices\n"
+        "0\x1fmenu\x1f\n1\x1f" "about\x1f" "1.2.3+blood.0123456\n1\x1fseparator\n1\x1fservices\n"
         "0\x1fmenu\x1fShell\n1\x1f" "command\x1fNew Tab\x1ftab.new\x1ft\x1f" "cr\n"
         "1\x1f" "command\x1fZoom\x1fpane.zoom\x1f" "enter\x1f" "csdx\n"
         "1\x1f" "command\x1fLast\x1ftab.last\x1f\x1f\n"
@@ -55,6 +55,7 @@ static void check_menus(void) {
         CHECK([titles(own) hasSuffix:@",-,Services,-,Quit"] && [titles(own) hasPrefix:@"About "]);
         CHECK([titles(view) isEqualToString:@"Sidebar,-,Full"]);
     }
+    CHECK([own.itemArray[0].representedObject isEqualToString:@"1.2.3+blood.0123456"] && own.itemArray[0].target != nil);
     CHECK([NSApp.servicesMenu.title isEqualToString:@"Services"]);
     NSMenu *shell = bar.itemArray[2].submenu;
     CHECK([titles(shell) isEqualToString:@"New Tab,Zoom,Last"]);

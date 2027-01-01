@@ -13,7 +13,7 @@ priv fn option(args: [str], name: str) -> Option<str> {
 pub fn main() -> u8 needs { Io } {
     let args = std.os.args()
     if desk.edge.asked_by_ssh(args) is .Some(status) { return status }
-    if args.contains("--version") { std.sys.Stdio.write_out("phux-blood ${desk.base.VERSION}\n") ?? {}; return 0 }
+    if args.contains("--version") { provide { native.AppSys } { std.sys.Stdio.write_out("phux-blood ${desk.edge.build()}\n") ?? {} }; return 0 }
     provide { native.AppSys } { if desk.edge.asked_for_links(args) is .Some(status) { return status } }
     let mac = ui.terminal.HostPlatform.current() is .MacOs
     let scripted = option(args, "--script") is .Some(_)
@@ -63,11 +63,12 @@ pub fn main() -> u8 needs { Io } {
     provide { ui.WindowHost, native.AppSys, native.AppHost.Live, pty.PtySys } {
         let a = desk.app.App.new(mac)
         startup_settings(mut a, scripted)
+        a.updates.runs = desk.edge.build()
         // The system gives what the app was started with to the first window.
         let hosted = !scripted && started()
         let system: i32 = if hosted { native.AppHost.wake_fd() ?? -1 } else { -1 }
         // On Linux the processor draws, and at twice the scale that is most of what a script waits for.
-        if crashes { mind_crashes(args, again, reports, desk.edge.door_of(state, served)) }
+        if crashes { mind_crashes(a, args, again, reports, desk.edge.door_of(state, served)) }
         let r = if scripted { ui.app.Runner.open_headless<u32, desk.app.Event>(if mac { .Retina2x } else { .Scale1x }) } else { ui.app.Runner.open<u32, desk.app.Event>() }
         // What is asked below waits from now on.
         a.now = std.sys.Clock.now()

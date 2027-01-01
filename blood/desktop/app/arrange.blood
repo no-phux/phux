@@ -6,6 +6,7 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     a.windows[w].facts.detached = a.windows[w].detached is .Some(_)
     a.windows[w].facts.hand = a.hand
     a.windows[w].facts.glass = a.manner.glass
+    a.windows[w].facts.build = a.updates.runs.clone()
     let at = a.windows[w].facts.at
     let filled = a.windows[w].facts.filled || a.windows[w].facts.compact()
     let away = a.windows[w].covers_panes()
