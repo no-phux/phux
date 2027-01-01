@@ -168,7 +168,7 @@ priv fn let_go(move child: std.sys.IoChild) needs { std.sys.Process } {
 }
 
 priv fn written(log: str) -> u64 needs { std.sys.Fs } {
-    match try std.sys.Fs.stat(log) { .Ok(s) => s.len, .Err(_) => 0 }
+    match try phux.place.at_end(log) { .Ok(s) => s.len, .Err(_) => 0 }
 }
 
 priv const IDLE: str = "PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE"

@@ -19,8 +19,8 @@ pub fn find(dir: str, host: str) -> Option<wire.Repository> needs { Io } {
 @derive(Copy)
 priv enum Elsewhere { Not }
 
-priv fn is_dir(path: str) -> bool needs { Io } { match try std.sys.Fs.stat(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
-priv fn is_file(path: str) -> bool needs { Io } { match try std.sys.Fs.stat(path) { .Ok(s) => s.kind is .File, .Err(_) => false } }
+priv fn is_dir(path: str) -> bool needs { Io } { match try phux.place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
+priv fn is_file(path: str) -> bool needs { Io } { match try phux.place.at_end(path) { .Ok(s) => s.kind is .File, .Err(_) => false } }
 
 /// The checkout that `dir` is the top of, and its git folder. `.None` when it is one that can not be followed.
 priv fn git_dir(dir: str) -> Option<(str, str)> needs { Io } fails { Elsewhere } {
