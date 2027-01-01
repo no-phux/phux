@@ -29,8 +29,8 @@ use confirm::await_approval;
 pub use confirm::{CONFIRM_WAIT, Claim, claims, decide_claim, pairing_code, require_confirmation};
 use guests::GuestPart;
 pub use guests::{
-    Guest, GuestState, Invite, May, Newcomer, end_guest, end_guests, guest_came_with, guests,
-    guests_path, invite, starter_of,
+    Guest, GuestState, Invite, May, Newcomer, end_former_guests, end_guest, end_guests,
+    guest_came_with, guests, guests_path, invite, starter_of,
 };
 pub(crate) use guests::{names_a_guest, taken_back};
 pub(crate) use tabs::tab_of;
