@@ -218,12 +218,13 @@ fn a_crash_right_after_another_conversation_takes_that_one_up() -> Tested {
     let mut home = Home::new("")?;
     let agent = home.home.path().join("plugin/agent.sh");
     let agent = agent.to_str().ok_or("no text")?;
-    let block = {
+    let (work, block) = {
         let mut client = Client::new(&home.socket());
         let work = session(&mut client, "work");
         let mut opening = command(&["/bin/sh", agent]);
         opening.block.on_end = OnEnd::Keep;
-        made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))))
+        let tab = Request::open_tab(work, None, &OpenTab::of(opening));
+        (work, made(&client.done(&tab)))
     };
     home.ran(&["agent"]);
     for id in ["one", "two", "three"] {
@@ -231,7 +232,13 @@ fn a_crash_right_after_another_conversation_takes_that_one_up() -> Tested {
     }
     home.again(libc::SIGKILL)?;
     home.ran(&["agent", "agent --resume three"]);
-    // The server dies right after it has taken it up, too.
+    // The server dies once it has written down that it runs. Before that nobody
+    // would know whether it does, and a person is asked.
+    let mut client = Client::new(&home.socket());
+    client.watch(work);
+    client.until("its start is on record", |client| {
+        state(client, block) == Some(RunState::Running)
+    });
     home.again(libc::SIGKILL)?;
     let all = ["agent", "agent --resume three", "agent --resume three"];
     home.ran(&all);
