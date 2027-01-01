@@ -12,10 +12,12 @@
 )]
 #![deny(rustdoc::private_intra_doc_links)]
 
+pub mod asked;
 pub mod atomic;
 pub mod audit;
 pub mod auth;
 pub mod connector;
+pub mod descriptors;
 pub mod hub;
 pub mod owner_dir;
 pub mod place;
