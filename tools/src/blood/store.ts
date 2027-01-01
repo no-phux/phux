@@ -1,10 +1,11 @@
 // Runs the compiler on the server's store (`blood/store`). Its C is SQLite's own release, which `.config/sqlite.json`
 // pins: the one that the Rust server is built with.
 import { mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { ROOT } from "../lib/repo.ts";
 import { compilerPath } from "./desk.ts";
 import { sources } from "./sources.ts";
+import { stopped } from "./stopped.ts";
 
 const STORE = join(ROOT, "blood/store");
 /** The store from the command line. */
@@ -18,7 +19,8 @@ function compile(args: readonly string[], cwd = STORE): number {
 }
 
 /** Answers the status of the compiler, or of the Rust store's tests against this one. */
-export function store(args: readonly string[]): number {
+export async function store(args: readonly string[]): Promise<number> {
+  if (args[0] === "stop") return stopped(resolve(args[1] ?? join(ROOT, "target/blood/phux")));
   sources();
   if (args[0] !== "prove") return compile(args);
   const program = join(ROOT, "target/blood/store");
