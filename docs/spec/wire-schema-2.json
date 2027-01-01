@@ -527,7 +527,7 @@
           "type": "text"
         },
         {
-          "doc": "`typed_stream` of the connection that this one takes the place of. The server takes nothing more that still comes on that one.",
+          "doc": "`typed_stream` of the connection that this one replaces.",
           "id": 16,
           "name": "typed_resume",
           "required": false,
