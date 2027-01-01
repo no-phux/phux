@@ -14,7 +14,7 @@ const CI_WORKFLOW = ".github/workflows/ci.yml";
  * builds none of this.
  */
 const BLOOD_VIEW = [
-  "blood/{client,desktop,phone}/**",
+  "blood/{client,desktop,phone,words}/**",
   "tools/src/blood/{phone,phone-link,desk,desk-patches,desk-store,lock}.ts",
   "tools/src/dev/{blood-notice,blood-stores,shell}.ts",
   "tools/src/lib/download.ts",
