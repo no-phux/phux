@@ -10,6 +10,7 @@ import { git, show } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
 import { isTable, str, type Table } from "../lib/value.ts";
 import { Classifier } from "./classify.ts";
+import { isInBloodView } from "./rune-macos.ts";
 
 const SEMVER = /^[0-9]+\.[0-9]+\.[0-9]+$/;
 const ROOT_MANIFEST = "Cargo.toml";
@@ -113,7 +114,7 @@ export function runeContentHash(
   const blobs = listTreeBlobs(rev, cwd);
   if (blobs === undefined || blobs.length === 0) return undefined;
   const runeBlobs = blobs
-    .filter((entry) => classifier.affectsSurface(entry.path, "rune"))
+    .filter(({ path }) => classifier.affectsSurface(path, "rune") || isInBloodView(path))
     .toSorted((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
   if (runeBlobs.length === 0) return undefined;
 
