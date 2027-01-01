@@ -307,6 +307,8 @@ priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u
     if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     for c in l.conns {
         if c.gone || (if c.door is .Some(_) { c.has_line(now) } else { c.has_more() }) { return .Some(0) }
+        // The socket took all of it at once, and says nothing when it is ready for the rest.
+        if c.words is .Phux && c.waits() == 0 && !(c.stage is .Leaves { .. }) { if c.client is .Some(id) { if host.has_for(id) { return .Some(0) } } }
         if c.rests_until() is .Some(t) { if t > now { at = .Some(std.num.min(at ?? t, t)) } }
         if c.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     }

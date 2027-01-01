@@ -156,3 +156,17 @@ test "nor when it goes between two messages that came in at the door" {
         assert c.gone
     }
 }
+
+test "who has read all it was sent is asked for more as long as there is more" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        let id = h.join(client.Hello.new("one"), Peer {})
+        let (to, rounds) = (std.bytes.Bytes.new(), 0u64)
+        h.take_out(id, mut to, 0)
+        assert !h.has_for(id)
+        for n in 0..40u32 { h.say(id, server.Output { stream: wire.StreamId { n: 1 }, cut: 1, seq: n.to_u64(), bytes: std.Vec.filled(10_000, 0u8) }) }
+        // Each time the socket took everything.
+        while h.has_for(id) { to.clear(); h.take_out(id, mut to, 0); rounds += 1 }
+        assert rounds > 1 && h.clients[h.at(id) ?? 9].out.is_empty()
+    }
+}
