@@ -316,3 +316,29 @@ WantedBy=default.target
         "a second reconcile must be a no-op"
     );
 }
+
+/// Without it, one helper program that is killed for lack of memory ends the
+/// whole service. Units from before have no such line.
+#[test]
+fn a_unit_from_before_goes_on_when_a_helper_runs_out_of_memory() {
+    let before = "\
+[Unit]
+StartLimitIntervalSec=180s
+StartLimitBurst=5
+
+[Service]
+ExecStart=/usr/local/bin/phux server --hub
+Restart=on-failure
+RestartSec=30s
+
+[Install]
+WantedBy=default.target
+";
+    let body = patched(reconcile_unit(Manager::Systemd, before));
+    let wanted = before.replace("RestartSec=30s\n", "RestartSec=30s\nOOMPolicy=continue\n");
+    assert_eq!(body, wanted);
+    assert_eq!(reconcile_unit(Manager::Systemd, &body), Reconcile::Current);
+    // What a person wrote there stays.
+    let own = body.replace("OOMPolicy=continue", "OOMPolicy=kill");
+    assert_eq!(reconcile_unit(Manager::Systemd, &own), Reconcile::Current);
+}

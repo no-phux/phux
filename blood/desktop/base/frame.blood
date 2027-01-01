@@ -29,6 +29,7 @@ pub struct Frame {
     pub offer: Option<str> = .None,
     /// What is typed goes to every pane of it.
     pub in_step: bool = false,
+    pub link_status: str = "",
 }
 
 /// What a program may do only once the person says so.

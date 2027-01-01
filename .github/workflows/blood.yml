@@ -104,7 +104,7 @@ jobs:
         if: steps.push.outputs.busy != 'true' && vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/main' || inputs.package)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun tools/main.ts desk-plan "$GITHUB_SHA"
+        run: bun tools/main.ts desk-plan blood "$GITHUB_SHA"
       # With BLOOD_BUILT off, or when this fails, a landing builds its own.
       - id: built
         continue-on-error: true

@@ -1,4 +1,4 @@
-// Installs a packed archive of the `blood` channel into a HOME of its own and lives on its 2.0 server:
+// Installs a packed archive of any channel into a HOME of its own and lives on its 2.0 server:
 // `phux` starts it, it takes what is typed, a second build takes over from it, and it comes back when it is killed.
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -16,11 +16,18 @@ const SOCKET = "phux2.sock";
 /** No commit is called so. */
 const SECOND = "2".repeat(40);
 
+/** The channel and commit of an archive. A numbered release has no commit in it, and its second build is of next. */
+export function buildOf(archive: string): { channel: string; commit: string } {
+  const [, channel = "next", commit = ""] =
+    /phux-(next|blood)\.([0-9a-f]{40})-/.exec(archive) ?? [];
+  return { channel, commit };
+}
+
 /** Puts another build in the place of the installed one, as `phux update` does: this one by another name. */
-function second(home: Home, commit: string): void {
+function second(home: Home, channel: string, commit: string): void {
   const program = readFileSync(home.phux);
   if (!program.includes(commit)) throw new Failure(`phux does not know that it is ${commit}`);
-  name(program, "blood", SECOND, []);
+  name(program, channel, SECOND, []);
   replace(home.phux, program);
 }
 
@@ -67,7 +74,7 @@ export async function packedServerCheck(
   archive: string,
   say: (line: string) => void,
 ): Promise<void> {
-  const commit = /phux-blood\.([0-9a-f]{40})-/.exec(archive)?.[1] ?? "";
+  const { channel, commit } = buildOf(archive);
   const home = new Home(mkdtempSync(join(tmpdir(), "b2.")), SOCKET);
   const phux = (...args: string[]) => run([home.phux, ...args], home.env);
   const shows = (target: string, text: string) =>
@@ -98,10 +105,10 @@ export async function packedServerCheck(
     await shows("work", "pid ");
     const before = await phux("snapshot", "work");
     say("ok  2.0: phux new");
-    second(home, commit);
+    second(home, channel, commit);
     await phux("upgrade", "--json");
     const serves = String(table(JSON.parse(await phux("status", "--json")))["server_version"]);
-    if (!serves.includes(`+blood.${SECOND.slice(0, 7)}`))
+    if (!serves.includes(`+${channel}.${SECOND.slice(0, 7)}`))
       throw new Failure(`${serves} serves, not the second build`);
     await phux("send-keys", "work", "after", "Enter");
     await shows("work", "after\nafter");

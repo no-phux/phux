@@ -32,7 +32,7 @@ name: release
 
 on:
   workflow_run:
-    workflows: [ci, blood, rune-macos]
+    workflows: [ci, blood, rune-macos, release-build]
     types: [completed]
     branches: [main]
   # Backstop for a missed event, and the stuck-release check.
@@ -106,7 +106,7 @@ jobs:
       || (github.event.workflow_run.event == 'push'
       && github.event.workflow_run.head_branch == 'main'
       && github.event.workflow_run.head_repository.full_name == github.repository
-      && (github.event.workflow_run.name == 'ci' || github.event.workflow_run.name == 'blood' || github.event.workflow_run.name == 'rune-macos')))
+      && (github.event.workflow_run.name == 'ci' || github.event.workflow_run.name == 'blood' || github.event.workflow_run.name == 'rune-macos' || github.event.workflow_run.name == 'release-build')))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -114,6 +114,8 @@ jobs:
       contents: write # lists and deletes drafts
     outputs:
       phux_tag: ${{ steps.plan.outputs.phux_tag }}
+      # The run of release-build.yml that has the files of that tag already.
+      built: ${{ steps.plan.outputs.built }}
       integration_tags: ${{ steps.plan.outputs.integration_tags }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -134,7 +136,7 @@ jobs:
   cli-build:
     name: build ${{ needs.plan.outputs.phux_tag }}
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.phux_tag != '' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.phux_tag != '' && needs.plan.outputs.built == '' }}
     uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ needs.plan.outputs.phux_tag }}
@@ -150,7 +152,7 @@ jobs:
   desk-build:
     name: desktop app ${{ needs.plan.outputs.phux_tag }}
     needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.phux_tag != '' && vars.BLOOD_DESKTOP == 'on' }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.phux_tag != '' && needs.plan.outputs.built == '' && vars.BLOOD_DESKTOP == 'on' }}
     uses: ./.github/workflows/desk-build.yml
     with:
       ref: ${{ needs.plan.outputs.phux_tag }}
@@ -177,6 +179,7 @@ jobs:
         with:
           ref: ${{ needs.plan.outputs.phux_tag }}
           persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - name: CycloneDX SBOM for phux
         env:
           TAG: ${{ needs.plan.outputs.phux_tag }}
@@ -185,7 +188,7 @@ jobs:
           cargo install cargo-cyclonedx --version 0.5.10 --locked
           cargo cyclonedx --format json --spec-version 1.5 --target all --override-filename sbom -q
           mkdir -p "$RUNNER_TEMP/sbom"
-          cp crates/phux/sbom.json "$RUNNER_TEMP/sbom/phux-${TAG}.cdx.json"
+          bun tools/main.ts release-sbom crates/phux/sbom.json "$TAG" "$RUNNER_TEMP/sbom/phux-$TAG.cdx.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cli-sbom
@@ -197,11 +200,12 @@ jobs:
     name: publish ${{ needs.plan.outputs.phux_tag }}
     needs: [plan, cli-build, sbom, desk-build, desk-install]
     if: >-
-      ${{ !cancelled() && needs.cli-build.result == 'success' && needs.sbom.result == 'success'
-      && (needs.desk-install.result == 'success' || needs.desk-build.result == 'skipped') }}
+      ${{ !cancelled() && needs.sbom.result == 'success' && (needs.plan.outputs.built != ''
+      || (needs.cli-build.result == 'success' && (needs.desk-install.result == 'success' || needs.desk-build.result == 'skipped'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read # takes the files of release-build.yml
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -218,11 +222,19 @@ jobs:
           pattern: desk-*
           path: dist
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.plan.outputs.built != ''
+        with:
+          pattern: "{cli,desk}-*"
+          path: dist
+          merge-multiple: true
+          run-id: ${{ needs.plan.outputs.built }}
+          github-token: ${{ github.token }}
       # release-rehearsal.yml does the same with keys of its own.
       - name: Package, sign and see that all is there
         env:
           TAG: ${{ needs.plan.outputs.phux_tag }}
-          DESKTOP: ${{ needs.desk-build.result == 'success' && 'whole' || 'no-desktop' }}
+          DESKTOP: ${{ (needs.plan.outputs.built != '' || needs.desk-build.result == 'success') && 'whole' || 'no-desktop' }}
           PHUX_PACKAGES_GPG_KEY: ${{ secrets.PHUX_PACKAGES_GPG_KEY }}
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
         run: bash packaging/stage-release.sh "$TAG" dist "$DESKTOP"
@@ -235,7 +247,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          gh release upload "$TAG" dist/phux-*.tar.gz dist/phux-*.tar.gz.sha256 dist/phux-*.tar.gz.sha256.minisig dist/phux-*.dmg* \
+          "$GITHUB_WORKSPACE/.github/again.sh" gh release upload "$TAG" dist/phux-*.tar.gz dist/phux-*.tar.gz.sha256 dist/phux-*.tar.gz.sha256.minisig dist/phux-*.dmg* \
             dist/phux*.deb dist/phux*.rpm dist/phux*.deb.sha256* dist/phux*.rpm.sha256* \
             dist/*.cdx.json dist/phux-tokens.css* --clobber
           gh release edit "$TAG" --draft=false --latest

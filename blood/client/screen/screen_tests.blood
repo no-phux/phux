@@ -143,6 +143,25 @@ test "the mouse finds what is drawn" {
     assert s.hit(c, 3, 11) == .Button { action: "new-tab" }
 }
 
+priv fn marked(s: Screen, c: bphux.state.Client) -> Vec<u64> { [x for x in 0..c.cols if s.hit(c, x, 0) == Hit.Button { action: "next-attention" }] }
+
+test "the mark of what waits is pressed where it is seen" {
+    let s = Screen.new([], Outer {})
+    let c = two_panes(80, 12)
+    assert marked(s, c).is_empty()
+    c.waiting.push((bphux.state.PaneId.local(9), "two"))
+    assert s.frame(c, NOON).row_text(0).ends_with(" ●1 ")
+    assert marked(s, c) == [76, 77, 78, 79]
+    // A pending key lies over it, and so does a notice.
+    c.pending = "x"
+    assert marked(s, c).is_empty()
+    c.pending = ""
+    c.notices.push(bphux.state.Notice { level: .Info, text: "copied", until_ns: 0 })
+    assert marked(s, c).is_empty()
+    c.notices.clear()
+    assert marked(s, c).len() == 4
+}
+
 test "an ended pane says how it ended" {
     let s = Screen.new([], Outer {})
     let c = two_panes(80, 12)

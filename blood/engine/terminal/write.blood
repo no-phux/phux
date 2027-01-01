@@ -119,7 +119,13 @@ priv fn advance_graphics(mut term: Term, data: [u8], from: u64) -> (u64, Step) n
         feed(mut term, data[from..esc])
         return (esc, .Plain)
     }
-    if esc + 1 == n { hold(mut term, data[esc..n]); return (n, .Plain) }
+    if esc + 1 == n {
+        // The escape alone ends the string, as in libghostty, and begins what comes next.
+        let waits = finish_graphics(mut term)
+        catch_up(mut term, [0x1Bu8, 0x5Cu8])
+        hold(mut term, data[esc..n])
+        return (n, if waits { .Decode } else { .Plain })
+    }
     if data[esc + 1] != '\\' { feed(mut term, data[esc..esc + 2]); return (esc + 2, .Plain) }
     let waits = finish_graphics(mut term)
     catch_up(mut term, data[esc..esc + 2])

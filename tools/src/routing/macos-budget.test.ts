@@ -36,15 +36,24 @@ const MACOS_BUDGET = [
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
   "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
-  // Skipped but for the blood channel, in both callers.
+  // Skipped for a numbered release.
   "next.yml cli → build-cli.yml mac-upgrade on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  // Only when something in the desktop app has changed since the last one.
+  "next.yml desk → desk-build.yml mac on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  "next.yml desk-proof → desk-proof.yml mac on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  "next.yml desk-proof → desk-proof.yml mac on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   // By hand, one at a time.
   "phone-proof.yml app on macos-26 | workflow_dispatch",
   "phone-proof.yml library on macos-26 | workflow_dispatch",
-  "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
-  "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
-  "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
-  "release.yml desk-install → release-install.yml install aarch64-apple-darwin on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  "release.yml desk-install → release-install.yml install aarch64-apple-darwin on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  // For a release commit alone, and then release.yml's four above do not run.
+  "release-build.yml cli-build → build-cli.yml mac on xcode-27 | push branches main",
+  "release-build.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | push branches main",
+  "release-build.yml desk-build → desk-build.yml mac on macos-26 | push branches main",
+  "release-build.yml install → release-install.yml install aarch64-apple-darwin on macos-26 | push branches main",
   // Only when the way of a release itself has changed.
   "release-rehearsal.yml cli-build → build-cli.yml mac on xcode-27 | push branches main, workflow_dispatch",
   "release-rehearsal.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | push branches main, workflow_dispatch",

@@ -238,3 +238,17 @@ test "a session that does not exist yet is called new" {
     typed(mut s, f, SESSION, "wrk")
     assert makes_session(s, f)
 }
+
+test "New Session without a pane in view goes to the computer looked at last, or to the first that is there" {
+    for (near, want) in [(Option<str>.None, "beta"), (.Some("gamma"), "gamma"), (.Some("alpha"), "beta")] {
+        let s = State { near: near.clone() }
+        let f = at_home()
+        f.frames = []
+        f.focus = .None
+        f.computers = [desk.base.Computer { name: "alpha", up: false }, desk.base.Computer { name: "beta", up: true }, desk.base.Computer { name: "gamma", up: true }]
+        let _ = run(mut s, mut f, "new-session")
+        typed(mut s, f, SESSION, "other")
+        let out = say(mut s, f, .Enter)
+        assert out.asks.any({ a => a is .Make { computer, session, .. } && computer == want && session == "other" })
+    }
+}

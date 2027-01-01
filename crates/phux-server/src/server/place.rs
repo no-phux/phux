@@ -9,6 +9,7 @@ use tokio::net::UnixListener;
 
 use super::{Error, came};
 use crate::org_store::escape_socket;
+use crate::org_store::v2::has_room;
 use crate::owner_dir;
 use crate::runtime::connections::socket::{
     SocketLock, handle_existing_socket, prepare_socket_dir, secure_socket_file,
@@ -28,6 +29,20 @@ pub(super) const STORE: &str = "v2.sqlite3";
 /// The way to the socket can't be followed.
 pub fn dir_of(socket: &Path) -> io::Result<PathBuf> {
     dir_in(&instance::state_dir(), socket)
+}
+
+/// Whether a program that takes the place of the server on `socket` could open
+/// its store. Where there is none to be seen, nothing is said against it.
+///
+/// # Errors
+///
+/// Why it could not, for a person.
+pub fn store_has_room(socket: &Path) -> Result<(), String> {
+    let store = dir_of(socket).map(|dir| dir.join(STORE));
+    let there = store.ok().filter(|store| store.exists());
+    there.map_or(Ok(()), |store| {
+        has_room(&store).map_err(|why| why.to_string())
+    })
 }
 
 /// Whether `dir` is that of the server on the usual socket.

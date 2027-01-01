@@ -100,6 +100,62 @@ fn the_first_agent_that_fails_stops_it() -> Tested {
     Ok(())
 }
 
+/// Nobody could tell why it did not run. Only the last one of a task is kept,
+/// and none of a task that is done.
+#[test]
+fn an_agent_that_ends_says_how_and_stays_until_the_next() -> Tested {
+    let (server, board) = begin(&["a", "b"])?;
+    // Not the copy of a shell, which macOS kills.
+    let template = server.home.path().join("plugin/integrations/fake.toml");
+    let agent = "id = \"fake\"\ndisplay_name = \"Fake\"\n\n[launch]\n\
+                 command = [\"/bin/sh\", \"-c\", \"echo no key; exit 3\"]\n";
+    fs::write(template, agent)?;
+    let ended = |number: usize| {
+        until("it says how it ended", || {
+            let task = task(&server, number);
+            let line = task["line"].as_str()?;
+            let is_said = task["state"] == "stopped" && line.starts_with("ended with code 3");
+            is_said.then(|| task["block"]["at"].as_str().map(str::to_owned))?
+        })
+    };
+    let is_there = |at: &str| phux(&server, &["snapshot", at]).code == Some(0);
+
+    phux(&server, &["mission", "auto", "1"]).ok();
+    let first = ended(1);
+    board.shows(&server, "task 1 ended and is not done");
+    board.shows(&server, "ended with code 3");
+    let said = phux(&server, &["snapshot", &first]).out;
+    assert!(said.contains("no key"), "{said}");
+
+    phux(&server, &["mission", "start", "1", "fake"]).ok();
+    let second = ended(1);
+    assert_ne!(first, second);
+    assert!(!is_there(&first), "one is kept for each start");
+    assert!(is_there(&second));
+
+    done(&server, "1");
+    phux(&server, &["mission", "start", "2", "fake"]).ok();
+    assert!(is_there(&ended(2)));
+    assert!(!is_there(&second), "what is done keeps none");
+    Ok(())
+}
+
+/// Its owner kept it, and the mission did not open it.
+#[test]
+fn a_block_that_took_the_task_is_left_alone() -> Tested {
+    let (server, _) = begin(&["a"])?;
+    let spawn = ["spawn", "--json", "--retain", "--session", "work", "--"];
+    let own = phux(&server, &[&spawn[..], &["sh", "-c", "exit 3"]].concat()).json();
+    let own = format!("@{}", own["terminal_id"]);
+    phux(&server, &["mission", "take", "1", "--block", &own]).ok();
+    until("it ended", || {
+        (task(&server, 1)["state"] == "stopped").then_some(())
+    });
+    phux(&server, &["mission", "start", "1", "fake"]).ok();
+    assert_eq!(phux(&server, &["snapshot", &own]).code, Some(0));
+    Ok(())
+}
+
 #[test]
 fn it_goes_on_after_an_upgrade_and_not_after_a_restart() -> Tested {
     let (mut server, board) = begin(&["a", "b", "c"])?;

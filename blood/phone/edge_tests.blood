@@ -88,3 +88,16 @@ test "a picked file that cannot be read says that, and not that a phone runs no 
         assert came.len() == 1 && came[0] is .Heard { news: .Ran { status: .Some(1), err, .. }, .. } && err == "This phone could not read it."
     } }
 }
+
+test "a line knows as it opens whether another way there would be one of its own" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let e = Edge {}
+        let a = desk.app.App.new(true)
+        a.hosts_said(.Ran { what: "hosts", status: .Some(0), out: "{\"hosts\":[{\"name\":\"box\",\"endpoint\":\"quic://box:7\"},{\"name\":\"old\",\"endpoint\":\"ssh://old\"}]}", err: "" })
+        a.effects.clear()
+        for name in ["box", "old"] { let _ = a.dial(name, .Last) }
+        let _ = e.turn(mut a)
+        let own = [(l.computer.clone(), l.server.two_ways) for l in a.lines]
+        assert own == [("box", true), ("old", false)]
+    } }
+}

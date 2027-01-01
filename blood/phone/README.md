@@ -25,6 +25,14 @@ split, hold the title to see each pane's position, or tap More → Switch Pane.
 The previous terminal stays cached without receiving input or drawing
 behind the list.
 
+On a slow connection the focused pane’s second header line shows **Checking
+link…** while the app checks a connection after resume, or **Sending keys…**
+while it waits for the computer to acknowledge input. These appear after
+400 ms when the header has room. On a computer that answers probes, 12 seconds
+of complete silence with input outstanding triggers a reconnect. Incoming
+traffic gives the connection more time. The app never resends unconfirmed
+keystrokes: check the pane before repeating a command.
+
 On iOS and native Android, swipe right from the left edge to open Sessions, then swipe left
 on the list to return. A right swipe backs out of a menu one level at a
 time. Swipe across the focused terminal to step through folded panes or

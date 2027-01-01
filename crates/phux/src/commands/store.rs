@@ -85,6 +85,7 @@ pub(crate) fn report_with_recovery(
     } else {
         error!("{}", err);
         if let Some(recovery) = recovery
+            && err.write_outcome_unknown()
             && let Some(id) = &recovery.operation_id
         {
             hint!("work-store operation id: {id}; keep it for reconciliation");
@@ -120,6 +121,12 @@ const fn classify(err: &phux_work::Error) -> (&'static str, u8, &'static str) {
             codes::MISSION_STORE,
             1,
             "the write may have committed; reconcile state before retrying. For keyed writes, keep the original operation id and identical arguments; never blindly use a fresh id. Check keeper.log beside the work store",
+        ),
+        phux_work::Error::NotAsked(_) => (
+            codes::MISSION_STORE,
+            1,
+            "see that the hub runs, and with `phux workload list` there that it still knows this \
+             computer. An older phux 2.0 on the hub refuses mail and claims until it is updated",
         ),
         phux_work::Error::NoClaim { .. } => (
             codes::CLAIM_NOT_FOUND,

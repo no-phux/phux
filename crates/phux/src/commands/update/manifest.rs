@@ -18,10 +18,13 @@ const PUBLISHING: SignedDuration = SignedDuration::from_mins(10);
 /// long as the channel may be in the middle of a publish. After that nothing is installed. One that
 /// is older and still does not fit is for [`trust_manifest`] to judge.
 pub(super) fn trusted(env: &UpdateEnv<'_>, channel: Channel) -> Result<String, UpdateError> {
-    let mut body = env.releases.manifest(channel)?;
-    let mut signature = env.releases.manifest_signature(channel);
     let mut attempt = 0;
-    let mut failed = None;
+    // Between the old file and the new one there may be none.
+    let (mut body, mut signature, mut failed) = match env.releases.manifest(channel) {
+        Ok(body) => (body, env.releases.manifest_signature(channel), None),
+        Err(away @ UpdateError::Publishing(_)) => (String::new(), Ok(String::new()), Some(away)),
+        Err(why) => return Err(why),
+    };
     while !fits(env, &body, &signature) {
         // The first reading anew comes at once and is not worth a word.
         if attempt > 0 {
@@ -41,7 +44,7 @@ pub(super) fn trusted(env: &UpdateEnv<'_>, channel: Channel) -> Result<String, U
         let (fresh, minisig) = match read {
             Ok(read) => read,
             Err(why) => {
-                failed = Some(why);
+                failed.get_or_insert(why);
                 continue;
             }
         };

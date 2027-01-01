@@ -126,3 +126,26 @@ fn snapshot_round_trips_terminal_modes() {
         }
     }
 }
+
+/// Whichever way the replica starts, the text in view and above it takes the cells it has here.
+#[test]
+fn snapshot_says_whether_characters_join() -> Result<(), Box<dyn std::error::Error>> {
+    const TEXT: &str = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}|\r\n1\u{fe0f}\u{20e3}|\r\n";
+    let grid = |t: &GhosttyTerminal<'_>| SnapshotSynthesizer::new()?.screen_state(t, 100);
+    for (here, there) in [(true, false), (false, true)] {
+        let mut pane = fresh(12, 2);
+        pane.set_mode(Mode::GRAPHEME_CLUSTER, here)?;
+        pane.vt_write(TEXT.repeat(3).as_bytes());
+        let snap =
+            SnapshotSynthesizer::new()?.synthesize_with_scrollback(&pane, Some(SCROLLBACK_ALL))?;
+        let mut mirror = fresh(12, 2);
+        mirror.set_mode(Mode::GRAPHEME_CLUSTER, there)?;
+        mirror.vt_write(&snap.scrollback);
+        mirror.vt_write(&snap.bytes);
+        assert_eq!(mirror.mode(Mode::GRAPHEME_CLUSTER)?, here);
+        let (pane, mirror) = (grid(&pane)?, grid(&mirror)?);
+        assert_eq!(mirror.scrollback, pane.scrollback, "joins: {here}");
+        assert_eq!(mirror.lines, pane.lines, "joins: {here}");
+    }
+    Ok(())
+}
