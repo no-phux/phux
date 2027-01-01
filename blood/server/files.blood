@@ -1,5 +1,5 @@
-/// What can take long and the loop does not wait for, on a thread of its own: reading files for clients, and starting
-/// programs.
+/// What can take long and the loop does not wait for, on a thread of its own: reading files for clients and the
+/// settings, and trying a program.
 namespace phuxd
 
 /// The most of a file in one answer.
@@ -12,12 +12,10 @@ pub struct Piece { path: str, offset: u64, max: u32 }
 pub enum Chore {
     /// For the call with this number.
     Read(u32, Piece),
-    /// One of phux's own programs, by what it does, for the server at this socket.
     /// Whether this program can be run, and go on with what is in that file, if one is named.
     Try { program: str, left: str },
     /// Reads the settings again.
     Reread(Rules),
-    Start { phux: str, does: str, socket: str },
 }
 
 /// What became of one.
@@ -44,7 +42,6 @@ pub fn Files.keep(f: Files) needs { std.sys.Fs, std.os.Libc, std.sys.Process } {
             .Read(number, piece) => { let _ = f.read.send(.Piece(number, try piece_of(piece))) },
             .Try { program, left } => { let _ = f.read.send(.Tried(tried(program, left))) },
             .Reread(rules) => { let _ = f.read.send(.Settings(try rules.again())) },
-            .Start { phux, does, socket } => start_program(phux, does, socket),
         }
         f.waker.wake()
     }
@@ -94,15 +91,6 @@ priv fn digest_of(fd: std.os.Fd) -> [u8; 32] needs { std.sys.Fs } fails { edge.N
         hash.update(block.view_of())
         at += n
     }
-}
-
-/// Leaves it running by itself. That it does not come is found out by waiting for it.
-priv const START: str = "PHUX_SOCKET=\"$$1\" PHUX_CREATOR_SERVER=\"$$1\" \"$$2\" creator \"$$3\" </dev/null >/dev/null 2>&1 &"
-
-priv fn start_program(phux: str, does: str, socket: str) needs { std.sys.Process } {
-    let c = std.sys.command("/bin/sh")
-    c.args = ["-c", START.clone(), "sh", socket.clone(), phux.clone(), does.clone()]
-    let _ = std.sys.Process.run(c) ?? { return }
 }
 
 /// It has `--version`, and says there whether it can go on with what it reads.

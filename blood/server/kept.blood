@@ -211,6 +211,7 @@ pub fn Host.say_applied(mut h: Host, client: u32, request_id: u32, done: state.D
 
 pub fn Host.tell(mut h: Host, commit: edge.Commit) {
     let followed = h.live.follow(commit)
+    if h.ears.is_wanted { h.ears.hear_all(commit.events(h.live, followed, edge.Viewer.owner())) }
     for i in 0..h.clients.len() {
         if h.clients[i].listens() { h.clients[i].tell(commit.events(h.live, followed, h.clients[i].viewer)) }
     }

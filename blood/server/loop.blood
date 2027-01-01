@@ -34,7 +34,7 @@ priv const DOOR_AGAIN_NS: u64 = 100000000
 /// The door stays shut until somebody opens it.
 pub const NEVER: u64 = 0xffff_ffff_ffff_ffff
 
-bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Env, terminal.Runs, store.Io, std.tasks.Tasks, Bsd }
+bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Env, terminal.Runs, store.Io, std.tasks.Tasks, Bsd, plugin.Carried }
 
 priv linear struct Loop {
     poll: std.sys.Poller,
@@ -52,6 +52,8 @@ priv linear struct Loop {
     upgrade: Option<Upgrade>,
     /// The open lock of the store.
     lock: i32,
+    /// Nothing runs beside the server any more that the next one starts again.
+    rests: bool = false,
     /// Where it is found, as the programs in its blocks hear it.
     socket: str,
 }
@@ -77,8 +79,14 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         .Ok(w) => w,
         .Err(why) => { kept.close(); std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
     }
+    let beside = match try Aside.new(waker) {
+        .Ok(b) => b,
+        .Err(why) => { waker.release(); kept.close(); std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
+    }
     let worker = store.Worker.new(move kept, waker)
     let files = Files.new(waker)
+    let around = host.around(settings)
+    host.starts.tells.push(.Follow(host.rules.now.clone()))
     let socket = settings.socket.clone()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings)
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, upgrade: .None, lock, socket }
@@ -88,22 +96,26 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         let keeps = fork { worker.keep() }
         let copies = fork { worker.make_copies() }
         let reads = fork { files.keep() }
+        let keeps_beside = fork { provide { std.sys.Env.Snapshot } { beside.keep(around) } }
         worker.give(0, .CopyEachDay, host.at)
-        end = try l.rounds(mut host, worker, files, signals, alone_ns)
+        end = try l.rounds(mut host, worker, files, beside, signals, alone_ns)
         worker.finish()
         files.finish()
+        beside.tell(.Stop)
         keeps.join()
         copies.join()
         reads.join()
+        keeps_beside.join()
     }
     l.close()
     worker.release()
     files.release()
+    beside.release()
     waker.release()
     end?
 }
 
-priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Files, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
+priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Files, beside: Aside, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
     let read = std.sys.Interest.of(.Readable)
     // Nobody is let in before what goes on is there again.
     l.shut_until = .Some(if host.has_work() { NEVER } else { 0 })
@@ -117,8 +129,9 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
-        if std.mem.take(mut host.rereads) { files.give(.Reread(host.rules.clone())) }
-        for does in std.mem.take(mut host.starts.asked) { files.give(.Start { phux: host.phux.clone(), does: does.clone(), socket: l.socket.clone() }) }
+        if std.mem.take(mut host.rereads) { host.starts.tells.push(.Asked); files.give(.Reread(host.rules.clone())) }
+        for one in move std.mem.take(mut host.ears.heard) { beside.tell(.Heard(move one)) }
+        for one in move std.mem.take(mut host.starts.tells) { beside.tell(move one) }
         l.upgrades(mut host, files, now)
         l.settle(mut host, now)?
         let end = l.end_at(alone_ns)
@@ -136,9 +149,20 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
                 .Settings(read) => { host.took_rules(read); l.shells.follows(host.rules); host.shell = l.shells.shell() },
             }
         }
+        while beside.take() is .Some(one) { l.hears_beside(mut host, one) }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } }
         for e in ready { l.take(e, mut host, signals, now)? }
         for i in 0..l.conns.len() { l.conns[i].hear(mut host, now) }
+    }
+}
+
+/// What became of the programs beside the server.
+priv fn Loop.hears_beside(mut l: Loop, mut host: Host, one: Say) {
+    match one {
+        .Offers(all, is_heard) => { host.ears = (move host.ears).wanted(is_heard, host.m, host.live); host.took_offers(all) },
+        .Ended(name, why) => host.program_ended(name, why),
+        .Rests(all) => { l.rests = true; host.goes_along = all.clone() },
+        .Note(text) => host.notes.push(text.clone()),
     }
 }
 
@@ -200,6 +224,7 @@ priv fn Loop.part_all(mut l: Loop, mut host: Host, now: u64) needs { Io } fails 
     l.shut_until = .None
     host.parts()
     host.stops_programs()
+    host.starts.tells.push(.Stop)
     l.say_all(mut host, now)
     // Programs stay until what ends with the server has ended.
     for i in 0..l.conns.len() { if l.conns[i].door is .None { l.conns[i].leaves(now) } }

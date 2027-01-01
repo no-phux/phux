@@ -44,11 +44,13 @@ pub fn Host.took_rules(mut h: Host, read: Result<Reread, Refused>) {
     let calls = std.mem.take(mut h.reloads)
     match read {
         .Err(no) => {
+            h.starts.tells.push(.Unread(no.why.clone()))
             if calls.is_empty() { h.notes.push("the settings stay as they were: ${no.why}") }
             for number in calls { h.answered(number, .Err(failed_as(.Refused, no.why))) }
         },
         .Ok(new) => {
             h.rules.now = new.config.clone()
+            h.starts.tells.push(.Follow(new.config.clone()))
             let said = std.json.encode(Reloaded { changed: new.said.changed.clone(), waiting: new.said.waiting.clone() })
             for number in calls { h.answered(number, .Ok(json_of(said))) }
             h.say_changed(.Host, RELOADED, .Some(h.at.n))
@@ -112,4 +114,9 @@ priv fn runs_instead(asked: edge.Asked, argv: Vec<str>) -> Option<edge.Asked> {
     let block = wire.NewBlock { made_by, options_digest: wire.Digest { bytes: std.crypto.sha256(bytes) }, ..block }
     let tab = wire.NewTab { layout: .Leaf(wire.NewStack { blocks: [block], ..stack.clone() }), ..op.tabs[0].clone() }
     .Some(edge.Asked { op: .SessionEnsure(wire.OpSessionEnsure { tabs: [tab], ..op.clone() }), options: [wire.Opaque { format: terminal.OPTIONS, bytes }] })
+}
+
+/// What whoever starts programs beside this server has to know of it.
+pub fn Host.around(h: Host, s: terminal.Settings) -> Around needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    Around { server: h.server, socket: s.socket.clone(), store: place.store(s.socket), profile: place.state_dir(), config: h.rules.path.clone(), phux: h.phux.clone(), env: without_ours(s.env) }
 }
