@@ -9,10 +9,8 @@ import type {
   CreateResult,
   CursorState,
   InsertPaneResult,
-  KnownResource,
   LaunchResult,
   MovePaneResult,
-  ResourceExit,
   ResourceWaitFields,
   RunResult,
   ScreenState,
@@ -26,9 +24,9 @@ import type {
 } from "../src/schemas.js";
 import type * as Wire from "./wire.generated.js";
 
-// The parsers are hand-written projections of the Rust CLI documents. Each
+// The parsers are hand-written projections of the CLI documents. Each
 // check holds one projection to the generated type of its tool: every field it
-// reads exists there with a type the Rust side can produce. `Nested` fields
+// reads exists there with a type that phux can produce. `Nested` fields
 // are projected objects, checked by their own pair. A failing check names the
 // drifted fields; regenerate with `bun tools/main.ts runtime-wire-gen`.
 type Drifted<Hand, Doc, Nested extends keyof Hand = never> = {
@@ -38,11 +36,23 @@ type Drifted<Hand, Doc, Nested extends keyof Hand = never> = {
 }[keyof Hand];
 type Projects<Hand, Doc, Nested extends keyof Hand = never> =
   [Drifted<Hand, Doc, Nested>] extends [never] ? true : Drifted<Hand, Doc, Nested>;
-/** A closed set the parser enforces must also cover every value Rust emits. */
-type Covers<Hand, Doc> = [Doc] extends [Hand] ? true : Exclude<Doc, Hand>;
+/** A closed set the parser enforces must also cover every value phux emits. What it has nothing to say of is null. */
+type Covers<Hand, Doc> = [Exclude<Doc, undefined>] extends [Hand] ? true : Exclude<Doc, Hand | undefined>;
 type Holds<T extends true> = T;
-type Resource = Wire.Ls["resources"][number];
+type Session = Wire.Ls["sessions"][number];
+type Block = Wire.Ls["blocks"][number];
+/** What `parseBlock` reads to make a resource row of a block. */
+interface BlockRead {
+  readonly id: string;
+  readonly at: string | null;
+  readonly name: string | null;
+  readonly creator: string | null;
+  readonly flavor: string | null;
+  readonly state: string;
+}
 type Cell = NonNullable<Wire.Snapshot["cells"]>[number];
+type Color = NonNullable<Cell["style"]["fg"]>;
+type Shown = Extract<NonNullable<Block["place"]>, { with?: unknown }>;
 type Launched = Extract<Wire.Launch, { terminal_id: unknown }>;
 
 export type Conformance = [
@@ -51,11 +61,13 @@ export type Conformance = [
   Holds<Projects<CellStyle, Cell["style"]>>,
   Holds<Projects<CursorState, NonNullable<Wire.Snapshot["cursor"]>>>,
   Holds<Covers<NonNullable<CellInfo["semantic"]>, NonNullable<Cell["semantic"]>>>,
-  Holds<Covers<CellColor["kind"], Cell["style"]["fg"]["kind"]>>,
-  Holds<Projects<SessionList, Wire.Ls, "sessions" | "resources">>,
-  Holds<Projects<SessionSummary, Wire.Ls["sessions"][number]>>,
-  Holds<Projects<KnownResource, Resource>>,
-  Holds<Projects<ResourceExit, NonNullable<Resource["exit"]>>>,
+  Holds<Covers<CellColor["kind"], Color["kind"]>>,
+  // The other fields of the list and a session without a key are those of 1.x.
+  Holds<Projects<Pick<SessionList, "schema_version" | "sessions">, Wire.Ls, "sessions">>,
+  Holds<Projects<Omit<SessionSummary, "key">, Session>>,
+  Holds<Covers<SessionSummary["key"], Session["key"]>>,
+  Holds<Projects<BlockRead, Block>>,
+  Holds<Projects<{ readonly with: string | null }, Shown>>,
   Holds<Projects<AgentEmitResult, Wire.AgentEmit>>,
   Holds<Covers<AgentEmitResult["seq"], Wire.AgentEmit["seq"]>>,
   Holds<Covers<AgentEmitResult["ts_ms"], Wire.AgentEmit["ts_ms"]>>,
@@ -69,7 +81,7 @@ export type Conformance = [
   Holds<Projects<MovePaneResult, Wire.MovePane>>,
   Holds<Projects<SwapPaneResult, Wire.SwapPane>>,
   Holds<Projects<AskedEvent, Wire.Ask>>,
-  Holds<Projects<ResourceWaitFields, Wire.ResourceWait>>,
+  Holds<Projects<Omit<ResourceWaitFields, "cursor" | "evidence_lost">, Wire.ResourceWait>>,
   Holds<Covers<ResourceWaitFields["outcome"], Wire.ResourceWait["outcome"]>>,
   Holds<Projects<TreeDocument, Wire.TreeSnapshot>>,
   Holds<Projects<SurfaceFacts, Wire.SurfaceSnapshot>>,
