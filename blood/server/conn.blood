@@ -99,6 +99,9 @@ pub fn Conn.is_late(mut c: Conn, now_ns: u64) -> bool {
     false
 }
 
+/// It waits until the doors open, and its time to say hello begins then.
+pub fn Conn.waits_outside(mut c: Conn, now_ns: u64) { if c.stage is .Greets { .. } { c.stage = .Greets { until_ns: now_ns + HELLO_NS } } }
+
 /// When it is given up if nothing happens until then.
 pub fn Conn.until(c: Conn) -> Option<u64> {
     match c.stage { .Greets { until_ns } | .Leaves { until_ns } => .Some(until_ns), .In => .None }

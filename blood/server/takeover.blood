@@ -158,6 +158,15 @@ pub fn open_left(before: Before, fd: i32, lock: Option<i32>) -> Vec<i32> needs {
     open
 }
 
+/// Whether another of what was left has the number of this run too, so it was closed and is something else now. Whoever
+/// closes one of them would take it from the other.
+pub fn is_another(before: Before, fd: i32, run: GoesOn) -> bool {
+    if run.fd is .None { return false }
+    let same = before.runs.filter { one => one.fd == run.fd }
+    let others: Vec<Option<i32>> = [.Some(fd), .Some(before.listener), before.lock, back_open(before.memory)]
+    same.len() > 1 || others.any({ one => one == run.fd })
+}
+
 priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Option<i32>) needs { Io, std.sys.Random } fails { Refused } {
     let before = read_before(left_in(fd)?)?
     let named = absolute(named_in(asked))
@@ -172,7 +181,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
     let _ = told.send(if back is .Some(one) { .Back(one) } else { .Went })
     let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
     stops_at("read", named)?
-    for one in before.runs { one.builds()?; let _ = told.send(.Went) }
+    for one in before.runs { if is_another(before, fd, one) { fail refused("what ran in ${one.block.text()} was not left open") }; one.builds()?; let _ = told.send(.Went) }
     stops_at("built", named)?
     let path = store_at(named)?
     let name = own_name()?

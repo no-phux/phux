@@ -215,6 +215,23 @@ client-key = "/k.pem"
         assert_eq!((env.ws_addr, env.quic_addr), (None, None));
     }
 
+    /// The server gives the address of its unit as an option, and the
+    /// environment of then is still there beside it.
+    #[test]
+    fn remote_locked_refuses_the_address_of_a_unit() {
+        let policy = policy("allow-remote = false\n");
+        let unit = [None, Some("0.0.0.0:8788".parse().unwrap())];
+        let mut config = paired_config();
+        let (listeners, _) = apply(&policy, &mut config, unit, None);
+        assert_eq!(listeners, [None, None]);
+        let mut env = ServerEnv {
+            quic_addr: Some("127.0.0.1:2".parse().unwrap()),
+            ..ServerEnv::default()
+        };
+        apply_env(&policy, &mut env);
+        assert_eq!(env.quic_addr, None);
+    }
+
     #[test]
     fn relay_locked_drops_only_the_relay() {
         let mut config = paired_config();

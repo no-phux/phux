@@ -176,7 +176,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
     } else if asked.first is .Some(first) { host.begins_with(first, host.shell) }
     let end = try serve(mut host, move kept, move settings, Sessions.new(log_bytes), move doors, signals, asked.alone_ns, move runs, edge, move runs_edge, files)
     address.leave()
-    if end is .Err(_) { fail Refused { why: "the system can not wait for connections" } }
+    if end is .Err(why) { fail Refused { why: "the system can not wait for connections: $why" } }
 }
 
 /// The edge at `at`, and what it is asked for. Without one this server is for this computer alone.

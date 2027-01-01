@@ -26,7 +26,7 @@ priv fn done_from(one: std.json.Value) -> Option<Done> {
 }
 
 /// Under that name, one level down.
-priv fn word_in(no: std.json.Value, name: str) -> Option<str> {
+pub fn word_in(no: std.json.Value, name: str) -> Option<str> {
     let .Object { values, .. } = no else { return .None }
     for i in 0..values.len() { if values[i].get_view(name).cloned() is .Some(text) { return .Some(std.json.decode<str>(text.encode()) ?? { return .None }) } }
     .None
