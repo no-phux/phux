@@ -54,10 +54,15 @@ while [ "$#" -gt 0 ]; do
 done
 
 [ "$app_wanted" -eq 0 ] || [ -z "$pin" ] || die "pins do not combine with --app"
+# next was called blood while phux 2.0 was made. A build of that name can still be pinned.
+if [ "$channel" = blood ] && [ -z "$pin" ]; then
+  printf 'the blood channel is called next now; this installs from next\n' >&2
+  channel=next
+fi
 case "$channel" in
   latest) channel=stable ;;
   stable | next | blood | lts) ;;
-  *) die "--channel must be stable, latest, next, blood, or lts" ;;
+  *) die "--channel must be stable, latest, next, or lts" ;;
 esac
 if [ -n "$pin" ]; then
   if tracks_commits; then
