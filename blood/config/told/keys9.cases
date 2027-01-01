@@ -1,0 +1,130 @@
+### rune.* bad 2
+## config.toml
+rune.activity = 5
+rune.answer-hold-ms = "7"
+rune.bold-is-bright = 1
+rune.chief = true
+rune.confirm-close = 1
+rune.copy-on-select = 1
+rune.cursor-blink = [1]
+rune.cursor-rounded = 1
+rune.cursor-smooth = 1
+rune.cursor-style = 3
+rune.display-p3 = 1
+rune.extended-palette = 1
+rune.folded-tabs-shown = 1
+rune.font-family = [1]
+rune.font-features = [1]
+rune.font-weight = "7"
+rune.glass = "7"
+rune.ground = 3
+rune.ground-image = true
+rune.interface-size = "7"
+rune.key-defaults = 1
+rune.keys = 5
+rune.markdown-viewer = [1979-05-27, 5.5]
+rune.menu-bar-icon = 1
+rune.motion = 3
+rune.new-window-screen = 3
+rune.notifications = 1
+rune.notifications-corner = 3
+rune.option-as-meta = [1]
+rune.padding-color = 3
+rune.quick-terminal = true
+rune.quick-terminal-edge = 3
+rune.quick-terminal-private = 1
+rune.recent-first = 1
+rune.secure-input = 1
+rune.sidebar-hover-peek = 1
+rune.smooth-scroll = 1
+rune.ssh-agent = true
+rune.system-accent = 1
+rune.tab-bar = 3
+rune.tab-previews = 1
+rune.theme = true
+rune.title-bar = 3
+rune.trackpad-gestures = 1
+rune.wheel-arrows = 1
+rune.which-key-delay-ms = "7"
+### rune.* bad 3
+## config.toml
+rune.activity = { nonsense = 1 }
+rune.answer-hold-ms = 1.0
+rune.chief = ["a"]
+rune.font-weight = 1.0
+rune.glass = 1.0
+rune.ground-image = ["a"]
+rune.interface-size = 1.0
+rune.keys = { nonsense = 1 }
+rune.markdown-viewer = { a = 1 }
+rune.quick-terminal = ["a"]
+rune.ssh-agent = ["a"]
+rune.theme = ["a"]
+rune.which-key-delay-ms = 1.0
+### rune.* bad 4
+## config.toml
+rune.answer-hold-ms = 4294967296
+rune.font-weight = 4294967296
+rune.glass = 4294967296
+rune.interface-size = 4294967296
+rune.which-key-delay-ms = 4294967296
+### mistyped rune
+## config.toml
+rune.activityx = 1
+### satellites good
+## config.toml
+satellites = [{ endpoint = "word é", name = "word é" }, { endpoint = "word é", name = "word é" }]
+### satellites bad 1
+## config.toml
+satellites = "x"
+### satellites bad 2
+## config.toml
+satellites = [5]
+### satellites bad 3
+## config.toml
+satellites = { a = 1 }
+### satellites[].cert-fingerprint good
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", cert-fingerprint = "word é" }]
+### satellites[].cert-fingerprint bad 1
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", cert-fingerprint = 5 }]
+### satellites[].cert-fingerprint bad 2
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", cert-fingerprint = true }]
+### satellites[].cert-fingerprint bad 3
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", cert-fingerprint = ["a"] }]
+### satellites[].client-cert good
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", client-cert = "word é" }]
+### satellites[].client-cert bad 1
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", client-cert = 5 }]
+### satellites[].client-cert bad 2
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", client-cert = true }]
+### satellites[].client-cert bad 3
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", client-cert = ["a"] }]
+### satellites[].client-key good
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", client-key = "word é" }]
+### satellites[].client-key bad 1
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", client-key = 5 }]
+### satellites[].client-key bad 2
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", client-key = true }]
+### satellites[].client-key bad 3
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", client-key = ["a"] }]
+### satellites[].enabled good
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", enabled = false }]
+### satellites[].enabled bad 1
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", enabled = "yes" }]
+### satellites[].enabled bad 2
+## config.toml
+satellites = [{ name = "word é", endpoint = "word é", enabled = 1 }]

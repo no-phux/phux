@@ -1,0 +1,91 @@
+### remote[].theme bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", theme = ["a"] }]
+### remote[].tls-server-name good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", tls-server-name = "word é" }]
+### remote[].tls-server-name bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", tls-server-name = 5 }]
+### remote[].tls-server-name bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", tls-server-name = true }]
+### remote[].tls-server-name bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", tls-server-name = ["a"] }]
+### remote[].token-file good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", token-file = "word é" }]
+### remote[].token-file bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", token-file = 5 }]
+### remote[].token-file bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", token-file = true }]
+### remote[].token-file bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", token-file = ["a"] }]
+### restore good
+## config.toml
+restore = { on-start = false, program = [{ app = "word é", command = ["word é", "word é"] }, { app = "word é", command = ["word é", "word é"] }] }
+### restore bad 1
+## config.toml
+restore = "x"
+### restore bad 2
+## config.toml
+restore = 5
+### restore bad 3
+## config.toml
+restore = { nonsense = 1 }
+### restore.* good
+## config.toml
+restore.on-start = false
+restore.program = [{ app = "word é", command = ["word é", "word é"] }, { app = "word é", command = ["word é", "word é"] }]
+restore.program-env = ["word é", "word é"]
+restore.program-resume = true
+restore.scrollback = 7
+restore.scrollback-exclude = ["word é", "word é"]
+restore.trust = [{ command = "word é" }, { command = "word é" }]
+### restore.* bad 1
+## config.toml
+restore.on-start = "yes"
+restore.program = "x"
+restore.program-env = "x"
+restore.program-resume = "yes"
+restore.scrollback = -1
+restore.scrollback-exclude = "x"
+restore.trust = "x"
+### restore.* bad 2
+## config.toml
+restore.on-start = 1
+restore.program = [5]
+restore.program-env = [1979-05-27, 5.5]
+restore.program-resume = 1
+restore.scrollback = "7"
+restore.scrollback-exclude = [1979-05-27, 5.5]
+restore.trust = [5]
+### restore.* bad 3
+## config.toml
+restore.program = { a = 1 }
+restore.program-env = { a = 1 }
+restore.scrollback = 1.0
+restore.scrollback-exclude = { a = 1 }
+restore.trust = { a = 1 }
+### restore.* bad 4
+## config.toml
+restore.scrollback = 4294967296
+### mistyped restore
+## config.toml
+restore.on-startx = 1
+### rune good
+## config.toml
+rune = { activity = { bell = { badge = false, bounce = false }, blocked = { badge = false, bounce = false } }, answer-hold-ms = 7 }
+### rune bad 1
+## config.toml
+rune = "x"
+### rune bad 2
+## config.toml
+rune = 5
+### rune bad 3
+## config.toml
+rune = { nonsense = 1 }

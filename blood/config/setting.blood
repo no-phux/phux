@@ -1,0 +1,156 @@
+/// The types that Blood has, as settings, and what the derived ones are made with.
+namespace config
+
+
+impl Setting for bool {
+    fn shape() -> Shape { .Switch }
+    fn start() -> bool { false }
+    fn read(value: toml.Value) -> bool { value is .Bool(true) }
+    fn write(value: bool) -> std.json.Value { .Bool { value } }
+}
+
+impl Setting for str {
+    fn shape() -> Shape { .Text }
+    fn start() -> str { "" }
+    fn read(value: toml.Value) -> str { internal.said(value) }
+    fn write(value: str) -> std.json.Value { internal.text(value) }
+}
+
+impl Setting for u8 {
+    fn shape() -> Shape { .Whole { name: "u8", high: 255 } }
+    fn start() -> u8 { 0 }
+    fn read(value: toml.Value) -> u8 { whole(value, 255).to_u8() }
+    fn write(value: u8) -> std.json.Value { std.json.Value.from_u64(value.to_u64()) }
+}
+
+impl Setting for u16 {
+    fn shape() -> Shape { .Whole { name: "u16", high: 65535 } }
+    fn start() -> u16 { 0 }
+    fn read(value: toml.Value) -> u16 { whole(value, 65535).to_u16() }
+    fn write(value: u16) -> std.json.Value { std.json.Value.from_u64(value.to_u64()) }
+}
+
+impl Setting for u32 {
+    fn shape() -> Shape { .Whole { name: "u32", high: 4294967295 } }
+    fn start() -> u32 { 0 }
+    fn read(value: toml.Value) -> u32 { whole(value, 4294967295).to_u32() }
+    fn write(value: u32) -> std.json.Value { std.json.Value.from_u64(value.to_u64()) }
+}
+
+impl Setting for u64 {
+    fn shape() -> Shape { .Whole { name: "u64", high: std.u64.MAX } }
+    fn start() -> u64 { 0 }
+    fn read(value: toml.Value) -> u64 { whole(value, std.u64.MAX) }
+    fn write(value: u64) -> std.json.Value { std.json.Value.from_u64(value) }
+}
+
+impl Setting for f64 {
+    fn shape() -> Shape { .Number }
+    fn start() -> f64 { 0.0 }
+    fn read(value: toml.Value) -> f64 { match value { .Float(v) => v, .Int(v) => v.to_f64(), _ => 0.0 } }
+    fn write(value: f64) -> std.json.Value { std.json.Value.from_f64(value) }
+}
+
+impl<T: Setting> Setting for Option<T> {
+    fn shape() -> Shape { .Maybe { of: [Setting.shape<T>()] } }
+    fn start() -> Option<T> { .None }
+    fn read(value: toml.Value) -> Option<T> { .Some(Setting.read<T>(value)) }
+    fn write(value: Option<T>) -> std.json.Value { match value { .Some(held) => Setting.write(held), .None => .Null } }
+}
+
+impl<T: Setting> Setting for Vec<T> {
+    fn shape() -> Shape { .Many { of: [Setting.shape<T>()] } }
+    fn start() -> Vec<T> { [] }
+    fn read(value: toml.Value) -> Vec<T> { if value is .Array(items) { [Setting.read<T>(item) for item in items] } else { [] } }
+    fn write(value: Vec<T>) -> std.json.Value {
+        let items: buf<std.json.Value> = std.buf.new()
+        for one in value { std.buf.push(mut items, Setting.write(one)) }
+        .List { items }
+    }
+}
+
+/// A table whose keys a person names.
+pub struct Named<T> { pub all: Vec<(str, T)> = [] }
+
+pub fn Named.get<T: std.Clone>(n: Named<T>, name: str) -> Option<T> {
+    for (key, value) in n.all { if key == name { return .Some(value.clone()) } }
+    .None
+}
+
+impl<T: Setting> Setting for Named<T> {
+    fn shape() -> Shape { .Named { of: [Setting.shape<T>()] } }
+    fn start() -> Named<T> { Named { all: [] } }
+    fn read(value: toml.Value) -> Named<T> {
+        if value is .Table(entries) { Named { all: [(e.key.clone(), Setting.read<T>(e.value)) for e in entries] } } else { Named { all: [] } }
+    }
+    fn write(value: Named<T>) -> std.json.Value { internal.record([(key.clone(), Setting.write(held)) for (key, held) in value.all]) }
+}
+
+/// What nothing of phux reads: it is of a plugin, or of an action.
+impl Setting for toml.Value {
+    fn shape() -> Shape { .Anything }
+    fn start() -> toml.Value { .Table([]) }
+    fn read(value: toml.Value) -> toml.Value { value.clone() }
+    fn write(value: toml.Value) -> std.json.Value { std.json.Value.parse(toml.encode_json(value, false)) ?? .Null }
+}
+
+priv fn whole(value: toml.Value, high: u64) -> u64 {
+    if value is .Int(v) && v >= 0 && v.to_u64() <= high { v.to_u64() } else { 0 }
+}
+
+/// A date is its text too.
+pub fn config.internal.said(value: toml.Value) -> str { match value { .Str(v) => v.clone(), .DateTime { raw, .. } => raw.clone(), _ => "" } }
+
+pub fn config.internal.text(value: str) -> std.json.Value { .Str { value: value.clone() } }
+
+pub fn config.internal.pair(key: str, value: std.json.Value) -> (str, std.json.Value) { (key.clone(), value.clone()) }
+
+pub fn config.internal.record(pairs: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let keys: buf<str> = std.buf.new()
+    let values: buf<std.json.Value> = std.buf.new()
+    for (key, value) in pairs {
+        std.buf.push(mut keys, key.clone())
+        std.buf.push(mut values, value.clone())
+    }
+    .Object { keys, values }
+}
+
+/// The same for a type, where what has no name of its own is a record that goes into this one.
+pub fn config.internal.spread(pairs: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let out: Vec<(str, std.json.Value)> = []
+    for (key, value) in pairs {
+        if key.is_empty() && value is .Object { keys, values } {
+            for i in 0..keys.len() { out.push((keys[i].clone(), values[i].clone())) }
+        } else { out.push((key.clone(), value.clone())) }
+    }
+    config.internal.record(out)
+}
+
+pub fn config.internal.word(word: str, doc: str) -> Word { Word { word: word.clone(), doc: doc.clone() } }
+
+pub fn config.internal.choice(name: str, doc: str, words: Vec<Word>) -> Shape { .Word { name: name.clone(), doc: doc.clone(), words: words.clone() } }
+
+pub fn config.internal.table(name: str, doc: str, keys: Vec<Key>, others: Vec<Shape>) -> Shape {
+    .Table { table: Table { name: name.clone(), doc: doc.clone(), keys: keys.clone(), others: [if o is .Named { of } { of[0].clone() } else { o.clone() } for o in others] } }
+}
+
+/// `said` is the summary, the detail, when it counts, the kind, what holds without a value, and `start` for what
+/// the server reads once.
+pub fn config.internal.key<T: Setting>(name: str, doc: str, needed: bool, start: T, said: Vec<str>, low: u64, high: u64) -> Key {
+    let applies: Applies = match said[2] { "LiveReload" => .LiveReload, "NextAttach" => .NextAttach, _ => .NextSpawn }
+    let help = Help { summary: said[0].clone(), detail: said[1].clone(), applies, kind: said[3].clone() }
+    Key {
+        name: name.clone(), doc: doc.clone(), shape: Setting.shape<T>(), needed,
+        default: if needed { .Null } else { Setting.write(start) },
+        unset: said[4].clone(), low: low.to_i64(), high: high.to_i64(), at_start: !said[5].is_empty(),
+        help: if said[0].is_empty() { .None } else { .Some(help) },
+    }
+}
+
+pub fn config.internal.take<T: Setting>(mut slot: T, value: toml.Value, key: str) {
+    if value.get(key) is .Some(held) { slot = Setting.read<T>(held) }
+}
+
+pub fn config.internal.take_rest<T: Setting>(mut slot: T, value: toml.Value, names: Vec<str>) {
+    if value is .Table(entries) { slot = Setting.read<T>(.Table([e.clone() for e in entries if !names.contains(e.key)])) }
+}

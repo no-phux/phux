@@ -1,0 +1,47 @@
+/// `phuxd`: phux's server, in the place of `phux server`.
+namespace phuxd
+
+priv extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
+
+priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
+
+pub fn main() -> u8 needs { Io, std.sys.Env, std.sys.Random } {
+    let given = std.os.args()
+    let asked = match try Asked.of(given) {
+        .Ok(a) => a,
+        .Err(no) => { say_line("error", no.why); return 2 },
+    }
+    // A service that 1.x installed still says it, and has to start.
+    if asked.autosave && std.sys.Env.var("PHUX_SERVICE_MANAGED").is_none() {
+        say_line("error", "phux 2.0 has no `--autosave`: it keeps its sessions itself")
+        std.sys.Stdio.eprintln("  hint: start it without `--autosave`")
+        return 2
+    }
+    if asked.daemonize { provide { phuxd.Session } { let _ = phuxd.Session.setsid() } }
+    for what in asked.without { say_line("info", "server: ${what} is not in this server yet, and it goes on without") }
+    if (try run(asked)) is .Err(no) { say_line("error", "server failed: ${no.why}"); return 1 }
+    0
+}
+
+priv fn run(asked: Asked) needs { Io, std.sys.Env, std.sys.Random } fails { Refused } {
+    let named = if asked.socket.is_empty() { usual_socket() } else { asked.socket.clone() }
+    let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { fail Refused { why: "can not listen for signals" } }
+    say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
+    let end = try at(named, signals, asked.alone_ns)
+    std.sys.Signals.close(move signals) ?? {}
+    move end?
+    say_line("info", "server: shutting down cleanly")
+}
+
+priv fn at(named: str, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io, std.sys.Env, std.sys.Random } fails { Refused } {
+    let address = Address.claim(named)?
+    let end = try in_place(address, signals, alone_ns)
+    address.leave()
+    move end?
+}
+
+priv fn in_place(address: Address, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io, std.sys.Env, std.sys.Random } fails { Refused } {
+    let host = Host.new() ?? { fail Refused { why: "the system gives no random bytes" } }
+    let door = address.listen()?
+    serve(mut host, move door, signals, alone_ns) ?? { fail Refused { why: "the system can not wait for connections" } }
+}

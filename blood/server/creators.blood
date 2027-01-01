@@ -1,0 +1,43 @@
+/// What can make blocks. The server knows a block only by what its creator declares: a terminal is the
+/// first kind, and nothing outside its own file may ask whether a block is one.
+namespace phuxd
+
+/// Why a creator can not make a block now.
+@derive(Eq, Show)
+pub struct Away { pub why: str }
+
+/// A block that is to run: its key, and the number of this run of it, from 1.
+pub struct Run { pub block: std.bytes.Bytes, pub nth: u64 }
+
+/// A creator never waits in here: these are steps of the main loop, which also watches its descriptors
+/// (`Whose.Maker`). Only work that blocks is for a task, which wakes the loop when it is done.
+pub trait Creator {
+    /// Its name, such as `phux.terminal`.
+    fn name(c: Self) -> str
+    /// Why it is not there now, if it is not.
+    fn away(c: Self) -> Option<Away>
+    /// Starts a run with the options that came with the block, in the creator's own format.
+    fn start(mut c: Self, run: Run, options: [u8]) fails { Away }
+    /// Ends it. That it has ended is said later, by the run.
+    fn stop(mut c: Self, run: Run)
+}
+
+/// Terminals. They come with their own programs and screens; until then the server says that they are away.
+@derive(Copy)
+pub struct Terminals {}
+
+impl Creator for Terminals {
+    fn name(_c: Self) -> str { "phux.terminal" }
+    fn away(_c: Self) -> Option<Away> { .Some(Away { why: "this server can not run terminals yet" }) }
+    fn start(mut _c: Self, _run: Run, _options: [u8]) fails { Away } { fail Away { why: "this server can not run terminals yet" } }
+    fn stop(mut _c: Self, _run: Run) {}
+}
+
+/// Every creator that there is. Another one is another case here.
+@derive(Copy)
+pub enum Maker { Terminals(Terminals) }
+
+pub fn Maker.name(m: Maker) -> str { match m { .Terminals(c) => c.name() } }
+pub fn Maker.away(m: Maker) -> Option<Away> { match m { .Terminals(c) => c.away() } }
+
+pub fn makers() -> Vec<Maker> { [.Terminals(Terminals {})] }

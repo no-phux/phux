@@ -35,6 +35,7 @@ import { sizeCheck } from "./size.ts";
 import { packedCheck } from "./packed.ts";
 import { allCheck, upgradesCheck } from "./upgrades.ts";
 import { check } from "./run.ts";
+import { judge } from "./judge.ts";
 import { wire } from "./wire.ts";
 
 export const commands: Record<string, Command> = {
@@ -73,7 +74,7 @@ export const commands: Record<string, Command> = {
     summary: "Lint phux's own Blood; any finding fails, advice too",
     usage: "[--written] [FILE...]",
     help:
-      "Without FILE all of blood/{client,desktop,dev,engine,model,wire}. Findings from before this gate\n" +
+      "Without FILE all of blood/{client,config,desktop,dev,engine,model,wire}. Findings from before this gate\n" +
       "stand in blood/lint-known.json, which it lowers and never raises. --written is for the hook of an\n" +
       "agent: one FILE, or the hook's JSON on stdin. It is silent unless there are findings, exit 2.",
     async run(args) {
@@ -350,6 +351,23 @@ export const commands: Record<string, Command> = {
       const phux = resolve(required(values.phux, "--phux"));
       const blood = resolve(required(values.blood, "--blood"));
       return check({ phux, blood }, positionals, Number(values.jobs));
+    },
+  },
+  "server-judge": {
+    summary: "Run phux's end-to-end tests against another server program",
+    usage: "--server PROGRAM [--listed | FILTER]",
+    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml has to pass. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { server: { type: "string" }, listed: { type: "boolean", default: false } },
+      });
+      const [filter, more] = positionals;
+      if (more !== undefined || (values.listed && filter !== undefined))
+        throw new UsageError("name either --listed or one FILTER");
+      const server = resolve(required(values.server, "--server"));
+      return judge(server, values.listed ? "listed" : (filter ?? "all()"));
     },
   },
 };

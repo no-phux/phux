@@ -1,0 +1,36 @@
+### uplink[].link bad 2
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", link = 3 }]
+### uplink[].mail-only good
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", mail-only = false }]
+### uplink[].mail-only bad 1
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", mail-only = "yes" }]
+### uplink[].mail-only bad 2
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", mail-only = 1 }]
+### uplink[].name good
+## config.toml
+uplink = [{ hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", name = "word é" }]
+### uplink[].name bad 1
+## config.toml
+uplink = [{ hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", name = 5 }]
+### uplink[].name bad 2
+## config.toml
+uplink = [{ hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", name = true }]
+### uplink[].name bad 3
+## config.toml
+uplink = [{ hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", name = ["a"] }]
+### uplink[].server-name good
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", server-name = "word é" }]
+### uplink[].server-name bad 1
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", server-name = 5 }]
+### uplink[].server-name bad 2
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", server-name = true }]
+### uplink[].server-name bad 3
+## config.toml
+uplink = [{ name = "word é", hub = "word é", ca-fingerprint = "word é", client-cert = "word é", client-key = "word é", server-name = ["a"] }]
