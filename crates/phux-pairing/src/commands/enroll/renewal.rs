@@ -34,6 +34,18 @@ fn path_of(dir: &Path, name: &str) -> PathBuf {
     dir.join(format!("{name}.renewal"))
 }
 
+fn ids_in(text: &str) -> Option<(String, String)> {
+    let (old, new) = text.trim_end().split_once('\n')?;
+    let are_ids = is_canonical_credential_id(old) && is_canonical_credential_id(new);
+    are_ids.then(|| (old.to_owned(), new.to_owned()))
+}
+
+/// The id of the key for `name` that waits, if one does.
+pub(super) fn waiting_key(dir: &Path, name: &str) -> Option<String> {
+    let text = fs::read_to_string(path_of(dir, name)).ok()?;
+    ids_in(&text).map(|(_, new)| new)
+}
+
 /// Whether the renewal of `name` broke off, so that another one finishes it.
 pub(crate) fn is_unfinished(dir: &Path, name: &str) -> bool {
     fs::metadata(path_of(dir, name)).is_ok_and(|file| file.len() > 0)
@@ -115,9 +127,7 @@ impl Waiting {
         let mut text = String::new();
         self.file.rewind().ok()?;
         self.file.read_to_string(&mut text).ok()?;
-        let (old, new) = text.trim_end().split_once('\n')?;
-        let are_ids = is_canonical_credential_id(old) && is_canonical_credential_id(new);
-        are_ids.then(|| (old.to_owned(), new.to_owned()))
+        ids_in(&text)
     }
 
     /// From here on `new` waits for the place of `old`.
@@ -152,36 +162,6 @@ pub(crate) fn files_of(dir: &Path, name: &str, id: &str) -> ClientIdentityFiles 
         credential_id: Some(id.to_owned()),
         fresh: true,
     }
-}
-
-/// Whether the entry `name` names `certificate`.
-pub(crate) fn names(name: &str, certificate: &Path) -> Result<bool, String> {
-    let config = phux_config::loader::load().map_err(|why| why.to_string())?;
-    let entry = config.remote.iter().find(|entry| entry.name == name);
-    Ok(entry.and_then(|entry| entry.client_cert.as_deref()) == Some(certificate))
-}
-
-/// Refuse what would take the certificate `old` from an entry that needs it:
-/// `name` has to name `fresh`, and no linked computer `old`.
-pub(crate) fn is_replaced(name: &str, old: Option<&Path>, fresh: &Path) -> Result<(), String> {
-    if !names(name, fresh)? {
-        return Err(format!(
-            "the entry {name} does not name the new certificate"
-        ));
-    }
-    let Some(old) = old else { return Ok(()) };
-    let real = |path: &Path| path.canonicalize().ok();
-    let is_old =
-        |named: &Path| named == old || real(named).is_some_and(|named| Some(named) == real(old));
-    let config = phux_config::loader::load().map_err(|why| why.to_string())?;
-    let mut linked = config.satellites.into_iter();
-    let user = linked.find(|linked| linked.client_cert.as_deref().is_some_and(is_old));
-    user.map_or(Ok(()), |linked| {
-        Err(format!(
-            "the linked computer {} still names the old certificate",
-            linked.name
-        ))
-    })
 }
 
 /// The pair with the certificate `path`, if an enrollment wrote it for `name`.

@@ -171,6 +171,76 @@ fn no_key_goes_that_an_entry_names() -> Tested {
     both.ends()
 }
 
+/// Entries besides the one of a computer, which name files as they like.
+fn also(of: &Computer, entry: &str) -> Tested<impl FnOnce() -> Tested> {
+    let path = of.home.path().join(".config/phux/config.toml");
+    let before = fs::read_to_string(&path)?;
+    fs::write(&path, format!("{before}\n{entry}"))?;
+    Ok(move || Ok(fs::write(path, before)?))
+}
+
+/// Whoever names it, and by which file.
+#[test]
+fn a_key_that_any_entry_names_stays() -> Tested {
+    let both = Enrolled::new()?;
+    let old = both.enrolls()?;
+    records(&both.near, &old)?;
+    both.loses("token-file")?;
+    let new = both.enrolls()?;
+    let (old_cert, old_key) = (text(&old["client_cert"])?, text(&old["client_key"])?);
+    let (new_cert, new_key) = (text(&new["client_cert"])?, text(&new["client_key"])?);
+    let home = both.near.home.path();
+    let linked = |file: &str, name: &str| -> Tested<String> {
+        let link = home.join(name);
+        std::os::unix::fs::symlink(file, &link)?;
+        Ok(link.display().to_string())
+    };
+    let copied = home.join("copy.pem").display().to_string();
+    fs::copy(new_cert, &copied)?;
+    let (link, old_link) = (linked(new_cert, "new.pem")?, linked(old_cert, "old.pem")?);
+    let refuses = |entry: &str, words: &[&str]| -> Tested {
+        let undo = also(&both.near, entry)?;
+        let fresh = ["settle", "--ssh", "me@127.0.0.1", "--fresh", new_cert];
+        let (said, code) = asks(&both.near, &[&fresh[..], words, &["--", "box"]].concat())?;
+        assert_eq!(code, Some(1), "{entry} {words:?}: {said}");
+        let why = text(&said["error"]["message"])?;
+        assert!(why.contains("names a key that would go"), "{why}");
+        for file in [old_cert, old_key, new_cert, new_key] {
+            assert!(Path::new(file).exists(), "{file}");
+        }
+        assert_eq!(both.known("active")?.len(), 2);
+        undo()
+    };
+    let remote = |cert: &str, key: &str| {
+        format!(
+            "[[remote]]\nname = \"two\"\nendpoint = \"quic://127.0.0.1:1\"\n\
+             client-cert = \"{cert}\"\nclient-key = \"{key}\"\n"
+        )
+    };
+    let satellite =
+        |cert: &str, key: &str| remote(cert, key).replace("[[remote]]", "[[satellites]]");
+    for entry in [&remote as &dyn Fn(&str, &str) -> String, &satellite] {
+        for cert in [new_cert, &link, &copied] {
+            refuses(&entry(cert, new_key), &["--dropped"])?;
+        }
+    }
+    records(&both.near, &new)?;
+    for held in [
+        &["--held", old_cert, "--held-key", old_key][..],
+        &["--held-key", old_key],
+        // Of another pair than the certificate.
+        &["--held", new_cert, "--held-key", old_key],
+    ] {
+        let words = [held, &["--recorded"]].concat();
+        refuses(&remote(old_cert, old_key), &words)?;
+        refuses(&satellite(&old_link, old_key), &words)?;
+    }
+    // Nobody names it now.
+    let settled = both.settles(&new, Some(old_cert), "--recorded")?;
+    assert_eq!(settled.0["previous_revoked"], true, "{settled:?}");
+    both.ends()
+}
+
 #[test]
 fn a_new_key_is_the_same_until_it_is_settled() -> Tested {
     let both = Enrolled::new()?;
@@ -223,6 +293,16 @@ fn a_link_on_descriptor_3_makes_all_but_the_entry() -> Tested {
     records(&both.near, &made)?;
     assert!(Path::new(text(&made["token_file"])?).exists());
     assert!(Path::new(text(&made["client_key"])?).exists());
+
+    // Nobody knows a way to take the key back there.
+    let fresh = text(&made["client_cert"])?;
+    let drops = ["settle", "--fresh", fresh, "--dropped", "--", "box"];
+    assert_eq!(asks(&both.near, &drops)?.1, Some(1), "its entry names it");
+    fs::remove_file(both.near.home.path().join(".config/phux/config.toml"))?;
+    let (dropped, code) = asks(&both.near, &drops)?;
+    assert_eq!(code, Some(0), "{dropped}");
+    assert!(text(&dropped["warnings"][0])?.contains("still valid"));
+    assert!(!Path::new(fresh).exists());
 
     // It was used, and one that is no link is not even tried.
     assert_eq!(

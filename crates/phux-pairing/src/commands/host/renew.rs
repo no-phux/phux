@@ -109,14 +109,15 @@ pub(crate) fn settle_renewed(name: &str) -> Result<enroll::Settlement, CliError>
         enroll::files_of(&dir, name, &old),
         enroll::files_of(&dir, name, &new),
     );
-    enroll::is_replaced(name, Some(&old_files.certificate), &fresh.certificate)
-        .map_err(registry_failure)?;
     let held = HeldIdentity {
         certificate: Some(old_files.certificate),
         private_key: Some(old_files.private_key),
     };
-    waiting.is_over();
     let workload = held.replacement(&dir, name, false);
+    enroll::is_recorded(name, &fresh)
+        .and_then(|()| enroll::Going::replaced(&held, &fresh, &workload).is_free())
+        .map_err(registry_failure)?;
+    waiting.is_over();
     Ok(enroll::forget_replaced(old, &held, &fresh, &workload))
 }
 
