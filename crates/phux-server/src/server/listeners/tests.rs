@@ -374,6 +374,39 @@ async fn a_web_socket_is_let_in_like_quic() -> Tested {
     .await
 }
 
+/// It reads one frame in each message, and no more.
+#[tokio::test(start_paused = true)]
+async fn an_app_of_1x_on_a_web_socket_is_told_to_update() -> Tested {
+    local(async {
+        let site = Site::new().await?;
+        let (way, _) = site.pair("old", &["*@global"])?;
+        let way = WsDial {
+            url: format!("wss://{}", site.web),
+            token: Some(hex::encode(TOKEN)),
+            trust: CertTrust::SkipVerify,
+            tls_server_name: None,
+            identity: way.identity,
+        };
+        let mut far = ws::dial(&way).await?;
+        let mut hello = BytesMut::new();
+        let old = Hello {
+            major: 1,
+            ..Hello::new("old")
+        };
+        FromClient::from(old).encode(&mut hello)?;
+        far.send(Message::Binary(hello.freeze())).await?;
+        let heard = tokio::time::timeout(SOON, far.next()).await?;
+        let heard = heard.ok_or("it hung up")??.into_data();
+        let (FrameKind::Error { message, .. }, rest) = FrameKind::decode(&heard)? else {
+            return Err("not an error".into());
+        };
+        assert!(message.contains("update phux"), "{message}");
+        assert!(rest.is_empty(), "{rest:?}");
+        Ok(())
+    })
+    .await
+}
+
 /// As after a restart, before the network of the computer is there.
 #[tokio::test(start_paused = true)]
 async fn an_address_that_comes_late_is_listened_at() -> Tested {

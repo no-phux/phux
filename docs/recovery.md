@@ -128,6 +128,9 @@ lead to phux 1.x until it is gone.
 To go back to phux 1.x, run `phux update --channel stable --version v0.194.0`: your 1.x sessions are as you
 left them, and what you make in 2.0 stays in 2.0. Programs run on in the old
 server while it runs; after that you get new shells in the same folders.
+If your other devices are to reach 1.x after the old server has ended, run
+`phux server stop` before you go back. It ends what runs in 2.0. Else the 2.0
+server goes on and keeps the ports.
 `phux update` brings you to 2.0 again. `phux update --rollback` undoes only
 the last update, so after a second one it leads to another 2.0.
 

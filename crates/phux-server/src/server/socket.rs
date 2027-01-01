@@ -10,7 +10,7 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::{FromClient, Hello, To};
 use phux_protocol::v2::server::{Detached, HelloOk};
 use phux_protocol::wire::frame::{DetachReason, MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN};
-use phux_protocol::wire::framing::split_frame_bounded;
+use phux_protocol::wire::framing::{split_frame, split_frame_bounded};
 use tokio::io::AsyncReadExt as _;
 use tokio::net::unix::OwnedReadHalf;
 use tokio::net::{UnixListener, UnixStream};
@@ -282,17 +282,18 @@ fn over(reason: Option<DetachReason>, message: &str) -> BytesMut {
     last
 }
 
-/// Write the last that a connection hears, which may be nothing.
+/// Write the last that a connection hears, which may be nothing. Each frame goes
+/// alone: a 1.x app on a WebSocket reads one in a message and no more.
 pub(super) async fn say_last<R: FrameReader, W: FrameWriter>(
     mut to: W,
     reader: &mut R,
-    last: BytesMut,
+    mut last: BytesMut,
 ) {
     let say = async {
-        if !last.is_empty() {
-            to.write_frame(&last).await?;
-            to.flush().await?;
+        while let Ok(Some(frame)) = split_frame(&mut last) {
+            to.write_frame(&frame).await?;
         }
+        to.flush().await?;
         to.close().await
     };
     if matches!(tokio::time::timeout(LAST_WITHIN, say).await, Ok(Ok(()))) {
