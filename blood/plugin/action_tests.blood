@@ -47,7 +47,7 @@ test "a log keeps the last hundred, and the end of what was said" {
         for i in 0..300 { note_run(dir.path(), RunRecord { at_unix_ms: i, kind: "hook", name: "h", stdout: "a".repeat(4096) })? }
         let told = runs(dir.path())?
         assert told.len() == 100 && told[99].at_unix_ms == 299
-        assert std.sys.Fs.stat(std.path.join(dir.path(), RUNS))?.len < 1048576
+        assert std.sys.Fs.lstat(std.path.join(dir.path(), RUNS))?.len < 1048576
     }
     assert end_of("${"a".repeat(5000)}é") == "[... 906 bytes truncated]\n${"a".repeat(4094)}é"
 }

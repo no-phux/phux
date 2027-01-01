@@ -95,7 +95,7 @@ priv fn is_own(what: What, dir: str) needs { Program, std.sys.Fs, std.os.Libc } 
 
 /// A link to one is none.
 priv fn is_kind(path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
-    let seen = std.sys.Fs.stat(path) ?? { return false }
+    let seen = std.sys.Fs.lstat(path) ?? { return false }
     seen.kind == kind
 }
 
@@ -156,7 +156,7 @@ pub fn kept_in(what: What, all: str) -> str needs { Writes } fails { No } {
 
 /// What tells of a change to the file. Nobody can set the last of it.
 priv fn seen(path: str) -> Option<str> needs { std.sys.Fs } {
-    let at = std.sys.Fs.stat(path) ?? { return .None }
+    let at = std.sys.Fs.lstat(path) ?? { return .None }
     if at.kind is .File { .Some("${at.dev} ${at.inode} ${at.len} ${at.mode} ${at.changed.ns}") } else { .None }
 }
 
@@ -167,7 +167,7 @@ pub fn clears(all: str, own: str) needs { std.sys.Fs, std.sys.Clock } {
 }
 
 priv fn clears_old(path: str) needs { std.sys.Fs, std.sys.Clock } {
-    let at = std.sys.Fs.stat(path) ?? { return }
+    let at = std.sys.Fs.lstat(path) ?? { return }
     if std.sys.Clock.wall().ns - at.modified.ns <= DAY_NS { return }
     if at.kind is .Dir { std.sys.Fs.remove_tree(path) ?? {} } else if at.kind is .File { std.sys.Fs.remove(path) ?? {} }
 }

@@ -26,7 +26,7 @@ priv const SAME: [(str, str, str); 21] = [
     ("choose-session", "session-picker", "opens phux's session picker"),
 ]
 
-priv fn action(name: str, args: Vec<toml.Entry>) -> toml.Value {
+pub fn action(name: str, args: Vec<toml.Entry>) -> toml.Value {
     if args.is_empty() { return .Str(name.clone()) }
     let out: Vec<toml.Entry> = [toml.Entry { key: "action", value: .Str(name.clone()) }]
     out.append_cloned(args)
@@ -155,6 +155,12 @@ pub fn preferences(options: Vec<(str, str)>, window: Vec<(str, str)>, mut out: P
     let root: Vec<toml.Entry> = [toml.Entry { key: "defaults", value: .Table(defaults) }]
     if !status.is_empty() { root.push(toml.Entry { key: "status", value: .Table(status) }) }
     root
+}
+
+/// The table and the key of phux for an option, and the value if phux has one that is the same.
+pub fn setting(name: str, said: str) -> Option<(str, str, Option<toml.Value>)> {
+    for (theirs, table, key) in OPTIONS { if theirs == name { return .Some((table.clone(), key.clone(), preference(name, said))) } }
+    .None
 }
 
 priv fn preference(name: str, said: str) -> Option<toml.Value> {

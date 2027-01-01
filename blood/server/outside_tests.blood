@@ -369,7 +369,7 @@ test "an edge that hung up ends what it started, and is killed only when that ta
             o.sees_it_end(1)
             assert !o.is_gone()
             o.waits_for_the_end(if ends { 1 } else { 2 })
-            assert o.is_gone() && (try std.sys.Fs.stat(mark)).is_ok() == ends
+            assert o.is_gone() && (try std.sys.Fs.lstat(mark)).is_ok() == ends
         }
     }
 }

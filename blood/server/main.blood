@@ -194,7 +194,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
 /// It is started whenever it is there, also when nothing was asked for: only it reads the settings, the environment and
 /// the records, where a listener, a linked computer, an [[uplink]], a key or a guest can be.
 priv fn edge_words(at: str, socket: str, asked: Asked, phux: str) -> Vec<str> needs { inside.Program, std.sys.Env, std.sys.Process, std.sys.Fs } fails { Refused } {
-    if inside.edge_hash() is .None && (try std.sys.Fs.stat(at)).is_err() {
+    if inside.edge_hash() is .None && (try place.at_end(at)).is_err() {
         if asked.outside.is_empty() { return [] }
         fail Refused { why: "nobody can connect from outside (${asked.outside[0]}): there is no $at" }
     }
@@ -207,7 +207,7 @@ priv fn edge_words(at: str, socket: str, asked: Asked, phux: str) -> Vec<str> ne
 
 /// Who signs and writes the log of what happens, and where: beside the store. It is the same program as the edge.
 priv fn log_writer(at: str, folder: str) -> Vec<str> needs { inside.Program, std.sys.Fs } {
-    if inside.edge_hash() is .None && (try std.sys.Fs.stat(at)).is_err() { return [] }
+    if inside.edge_hash() is .None && (try place.at_end(at)).is_err() { return [] }
     [at.clone(), "--log", "$folder/audit"]
 }
 

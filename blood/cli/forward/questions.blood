@@ -1,0 +1,144 @@
+/// What `phux-edge may-forward` is asked for a connection: whether the policy of this computer lets it be, and where a
+/// name leads. Each question is a process, so a name that nobody answers for holds up nothing else.
+namespace phux.forward
+
+/// So many are asked at once, as each is a process, and the next wait for their turn. All that want to know the same wait
+/// for one.
+pub const AT_A_TIME: u64 = 8
+pub const MOST_IN_LINE: u64 = 256
+/// How soon they are looked at again: in the first second, and later.
+priv const SOON: u64 = 5 * phux.MS
+priv const LATER: u64 = 50 * phux.MS
+priv const MOST_ANSWER: u64 = 64 * 1024
+
+priv linear struct Question { about: Vec<str>, child: std.sys.IoChild, out: std.bytes.Bytes, since: u64 }
+
+pub linear struct Questions { edge: Vec<str>, priv all: Vec<Question>, line: Vec<Vec<str>> }
+
+/// What to ask the edge, and the addresses to try or why there are none.
+pub struct Answer { pub about: Vec<str>, pub at: Result<Vec<std.sys.SocketAddr>, str> }
+
+@derive(std.Json)
+priv struct Allowed { at: Vec<str> }
+
+priv const ASKS: str = "may-forward"
+
+/// About who connected to a port here.
+pub fn about_from(ip: str) -> Vec<str> { [ASKS, "--from", ip.clone()] }
+
+/// About a Unix socket here, which has no address.
+pub fn about_unix() -> Vec<str> { [ASKS] }
+
+/// About what a port there is to reach here. Without a policy only a name is asked about, and none of this computer.
+pub fn about_to(t: There, is_ruled: bool) -> Vec<str> {
+    let to = t.spec
+    if t.is_unix { return if is_ruled { about_unix() } else { [] } }
+    if !is_ruled && known(to.host, to.port) is .Some(_) { return [] }
+    [ASKS, "--", to.host.clone(), "${to.port}"]
+}
+
+/// `edge` is how the program is started, and empty where there is none.
+pub fn Questions.of(edge: Vec<str>) -> Questions { Questions { edge: edge.clone(), all: Vec.new_linear<Question>(), line: [] } }
+
+/// Its answer comes from `look`.
+pub fn Questions.ask(mut q: Questions, about: Vec<str>) needs { std.sys.Process, std.sys.Clock } fails { Wrong } {
+    for one in q.all { if one.about == about { return } }
+    if q.line.any({ one => one == about }) { return }
+    if q.edge.is_empty() { fail Wrong { why: NO_EDGE } }
+    if q.all.len() < AT_A_TIME { return q.starts(about)? }
+    if q.line.len() >= MOST_IN_LINE { fail Wrong { why: "too many wait to be looked up" } }
+    q.line.push(about.clone())
+}
+
+priv fn Questions.starts(mut q: Questions, about: Vec<str>) needs { std.sys.Process, std.sys.Clock } fails { Wrong } {
+    let how = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
+    let child = std.sys.spawn_io(command(q.edge, about), how) catch { e => fail Wrong { why: "phux-edge does not start: ${phux.line.in_words(e)}" } }
+    q.all.push_linear(Question { about: about.clone(), child: move child, out: std.bytes.Bytes.new(), since: std.sys.Clock.now() })
+}
+
+priv const NO_EDGE: str = "phux-edge, which reads the policy of this computer and looks up names, is not beside phux"
+
+priv fn command(edge: Vec<str>, about: Vec<str>) -> std.sys.Command {
+    let argv = edge.clone()
+    argv.append_cloned(about)
+    std.sys.argv_command(argv)
+}
+
+/// Each that was answered since, or that took too long. Those whose turn it is then begin.
+pub fn Questions.look(mut q: Questions, now: u64) -> Vec<Answer> needs { std.sys.Process, std.sys.Clock } {
+    let out: Vec<Answer> = []
+    let keep = Vec.new_linear<Question>()
+    while (try q.all.pop_linear()) is .Ok(one) {
+        let is_late = now >= one.since + DIALS_NS
+        if !one.hear() && !is_late { keep.push_linear(move one); continue }
+        let Question { about, child, out: said, .. } = move one
+        // It said all that it has to say, or never will.
+        child.abort()
+        let at: Result<Vec<std.sys.SocketAddr>, str> = if is_late { .Err("no answer within ${DIALS_NS / phux.SECOND} s") } else {
+            match try answer_in(std.text.from_utf8_lossy(said)) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.message.clone()) }
+        }
+        out.push(Answer { about, at })
+    }
+    keep.drain_with { move x => q.all.push_linear(move x) }
+    let next = std.num.min(AT_A_TIME - q.all.len(), q.line.len())
+    for about in q.line[..next].to_vec() { if (try q.starts(about)) is .Err(no) { out.push(Answer { about: about.clone(), at: .Err(no.why) }) } }
+    q.line = q.line[next..].to_vec()
+    out
+}
+
+/// Whether that was all.
+priv fn Question.hear(mut x: Question) -> bool {
+    loop {
+        match try x.child.read_stdout_within(mut x.out, 0) {
+            .Ok(0) => return true,
+            .Ok(_) => if x.out.len() > MOST_ANSWER { return true },
+            .Err(e) => return !(e.kind is .TimedOut),
+        }
+    }
+}
+
+/// Drops those in line that nobody waits for any more.
+pub fn Questions.keeps(mut q: Questions, asked: Vec<Vec<str>>) { q.line.retain({ one => asked.contains(one) }) }
+
+pub fn Questions.until(q: Questions, now: u64) -> Option<u64> {
+    // Those before may all have failed to begin.
+    if !q.line.is_empty() && q.all.len() < AT_A_TIME { return .Some(now) }
+    let out: Option<u64> = .None
+    for x in q.all { let next = now + (if now < x.since + phux.SECOND { SOON } else { LATER }); out = .Some(std.num.min(out ?? next, next)) }
+    out
+}
+
+/// Nobody waits for them any more.
+pub fn Questions.drops(mut q: Questions) needs { std.sys.Process } {
+    q.line = []
+    while (try q.all.pop_linear()) is .Ok(one) { let Question { child, .. } = move one; child.abort() }
+}
+
+pub fn Questions.close(move q: Questions) needs { std.sys.Process } {
+    q.drops()
+    let Questions { all, .. } = move q
+    all.drain_with { move x => { let Question { child, .. } = move x; child.abort() } }
+}
+
+/// Anything but an answer is a no.
+pub fn answer_in(said: str) -> Vec<std.sys.SocketAddr> fails { phux.Refusal } {
+    let all = phux.values.of(said.trim())
+    if (try all.get("error")) is .Ok(no) { fail phux.pair.refusal(no, if phux.values.text(no, "code") == .Some("permission_denied") { 2 } else { 1 }) }
+    let allowed = std.json.decode<Allowed>(said.trim()) ?? { fail unread() }
+    [std.sys.SocketAddr.parse(one) ?? { fail unread() } for one in allowed.at]
+}
+
+priv fn unread() -> phux.Refusal { phux.refused("permission_denied", "phux-edge does not say what the policy of this computer allows", "`phux doctor` checks the install", 2) }
+
+/// Whether this run may be at all, where there is a policy. `edge` is as for `Questions.of`.
+pub fn may_begin(edge: Vec<str>, is_agent: bool) needs { std.sys.Process } fails { phux.Refusal } {
+    if edge.is_empty() { fail phux.refused("permission_denied", NO_EDGE, "install phux again", 2) }
+    let cmd = command(edge, if is_agent { [ASKS, "--agent"] } else { [ASKS] })
+    cmd.stdout = .Capture
+    cmd.timeout_ns = DIALS_NS
+    let done = std.sys.Process.run_status(cmd) catch { _ => fail unread() }
+    match try answer_in(done.stdout) {
+        .Ok(_) => {},
+        .Err(no) => fail if no.code == "permission_denied" { no } else { wrong("cannot listen: ${no.message}") },
+    }
+}

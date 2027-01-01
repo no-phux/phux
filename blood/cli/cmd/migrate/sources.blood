@@ -1,0 +1,235 @@
+/// What `phux migrate` reads: the settings of other programs, with every line of them decided. Either it is the very line
+/// that phux gets, or why nothing is written, or the agent is to translate it. It only reads files.
+namespace phux.migrate
+
+/// In the order in which they are told.
+@derive(Copy, Eq, Show)
+pub enum Program { Tmux, Zellij, Ghostty, Herdr, Rex }
+
+priv const PROGRAMS: [(Program, str, str); 5] = [
+    (.Tmux, "tmux", "tmux"), (.Zellij, "zellij", "zellij"), (.Ghostty, "ghostty", "Ghostty"), (.Herdr, "herdr", "herdr"), (.Rex, "rex", "Rex"),
+]
+
+pub fn Program.id(p: Program) -> str {
+    for (one, id, _) in PROGRAMS { if one == p { return id.clone() } }
+    ""
+}
+
+/// As it writes its name itself.
+pub fn Program.called(p: Program) -> str {
+    for (one, _, called) in PROGRAMS { if one == p { return called.clone() } }
+    ""
+}
+
+impl cli.Value for Program {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [id.clone() for (_, id, _) in PROGRAMS] }
+    fn read(move texts: Vec<str>) -> Program fails { cli.ValueError } {
+        let text = texts[texts.len() - 1].clone()
+        for (p, id, _) in PROGRAMS { if id == text { return p } }
+        fail phux.unfit(text, "")
+    }
+}
+
+/// What kind of line it is, for the counts.
+@derive(Copy, Eq, Show)
+pub enum Class {
+    Binding, Unbinding, Setting,
+    /// It loads another file, or only holds the lines around it together.
+    Other,
+}
+
+/// The table of phux that a line goes to, in the order of the conflicts.
+@derive(Copy, Eq, Show)
+pub enum Table { Keys, Prefix, Global, Defaults, Status }
+
+pub fn Table.header(t: Table) -> str {
+    match t { .Keys => "[keybindings]", .Prefix => "[keybindings.prefix-table]", .Global => "[keybindings.global]", .Defaults => "[defaults]", .Status => "[status]" }
+}
+
+priv fn Table.rank(t: Table) -> u64 { match t { .Keys => 0, .Prefix => 1, .Global => 2, .Defaults => 3, .Status => 4 } }
+pub fn Table.binds(t: Table) -> bool { t is .Prefix | .Global }
+
+pub struct Written {
+    pub table: Table,
+    pub key: str,
+    pub value: toml.Value,
+    /// How it differs from the line it came from.
+    pub note: Option<str> = .None,
+    /// What phux ships there.
+    pub replaces: Option<str> = .None,
+}
+
+pub enum Verdict {
+    Write(Written),
+    /// phux ships that already.
+    Same(Table, str),
+    /// Nothing is written and something is lost: a person has to know.
+    Skip(str),
+    /// Nothing is written and nothing is lost.
+    Covered(str),
+    Raw,
+}
+
+pub struct Row { pub file: str, pub line: u64, pub text: str, pub class: Class, pub verdict: Verdict }
+
+/// What becomes of one line. What is in `include` is read right after it.
+pub struct Decided { pub class: Class, pub verdict: Verdict, pub include: Option<str> = .None }
+
+pub fn skip(class: Class, why: str) -> Option<Decided> { .Some(Decided { class, verdict: .Skip(why.clone()) }) }
+pub fn covered(class: Class, why: str) -> Option<Decided> { .Some(Decided { class, verdict: .Covered(why.clone()) }) }
+pub fn raw(class: Class) -> Option<Decided> { .Some(Decided { class, verdict: .Raw }) }
+
+/// What one program has: every file that it loads, and every line decided.
+pub struct Source {
+    pub program: Program,
+    pub files: Vec<str> = [],
+    pub rows: Vec<Row> = [],
+    /// What the agent has to know of all of it.
+    pub note: Option<str> = .None,
+    /// The prefix that it used, if it has one.
+    pub prefix: Option<str> = .None,
+}
+
+/// The bindings, the unbindings and the settings.
+pub fn Source.found(s: Source) -> (u64, u64, u64) {
+    let all = (0, 0, 0)
+    for row in s.rows { match row.class { .Binding => all.0 += 1, .Unbinding => all.1 += 1, .Setting => all.2 += 1, .Other => {} } }
+    all
+}
+
+/// What a person chose.
+pub struct Choice {
+    /// `.None` keeps the one of phux.
+    pub prefix: Option<str> = .None,
+    /// As close to tmux as phux can, and not what phux ships wherever that does the same.
+    pub advanced: bool = false,
+}
+
+/// What is needed to decide a line.
+pub struct Setting { pub home: str, pub shipped: config.Loaded, pub theme: Option<str>, pub choice: Choice }
+
+/// The prefix of phux in the end.
+pub fn Setting.prefix(s: Setting) -> str { (s.choice.prefix ?? s.shipped.config.keybindings.prefix).clone() }
+
+pub fn Setting.tilde(s: Setting, path: str) -> str { if (try path.strip_prefix("${s.home}/")) is .Ok(rest) { "~/${rest}" } else { path.clone() } }
+
+/// What `name` in `file` means.
+pub fn Setting.at(s: Setting, name: str, file: str) -> str {
+    if (try name.strip_prefix("~/")) is .Ok(rest) { return std.path.join(s.home, rest) }
+    if name.starts_with("/") { return name.clone() }
+    std.path.join(place.folder(file), name)
+}
+
+/// A file may load others, and so many are read.
+priv const MOST_FILES: u64 = 32
+
+/// Reads a program's files, each once, and what a file loads right after the line that loads it.
+pub struct Reader {
+    pub of: Setting,
+    pub source: Source,
+    /// The options of tmux up to here.
+    pub options: Vec<(str, str)> = [],
+    /// How deep in the keys of zellij, or whether in those of herdr.
+    pub depth: u64 = 0,
+}
+
+pub fn Reader.read(mut r: Reader, path: str) needs { std.sys.Fs } {
+    if r.source.files.contains(path) || r.source.files.len() >= MOST_FILES { return }
+    let text = std.sys.Fs.read_text(path) ?? { return }
+    r.source.files.push(path.clone())
+    let n: u64 = 0
+    for line in std.text.lines(text) {
+        n += 1
+        let text = line.trim().clone()
+        let .Some(d) = r.decides(path, text) else { continue }
+        r.source.rows.push(Row { file: path.clone(), line: n, text, class: d.class, verdict: d.verdict })
+        if d.include is .Some(more) { r.read(more) }
+    }
+}
+
+/// `.None` for one with nothing in it.
+priv fn Reader.decides(mut r: Reader, file: str, line: str) -> Option<Decided> needs { std.sys.Fs } {
+    match r.source.program {
+        .Tmux => r.tmux_line(file, line),
+        .Ghostty => r.of.ghostty_line(file, line),
+        .Zellij => r.zellij_line(line),
+        .Herdr => r.herdr_line(line),
+        .Rex => rex_line(line),
+    }
+}
+
+/// All that is found, or only what `only` names.
+pub fn found(of: Setting, config_home: str, only: Vec<Program>) -> Vec<Source> needs { std.sys.Fs } {
+    let out: Vec<Source> = []
+    for (program, _, _) in PROGRAMS {
+        if !only.is_empty() && !only.contains(program) { continue }
+        let files = files_of(program, of.home, config_home)
+        if files.is_empty() { continue }
+        let r = Reader { of: of.clone(), source: Source { program } }
+        for f in files { r.read(f) }
+        if program is .Tmux { r.notes_the_prefix() }
+        r.source.last_line_wins(of)
+        if program is .Tmux && !of.choice.advanced { r.source.keeps_shipped_keys(of) }
+        out.push(r.source.clone())
+    }
+    out
+}
+
+/// Ghostty loads each of these that is there, and the others the first one.
+priv fn files_of(program: Program, home: str, config_home: str) -> Vec<str> needs { std.sys.Fs } {
+    let all: Vec<str> = match program {
+        .Tmux => ["${home}/.tmux.conf", "${config_home}/tmux/tmux.conf", "${home}/.config/tmux/tmux.conf"],
+        .Zellij => ["${config_home}/zellij/config.kdl"],
+        .Ghostty => {
+            let own = "${home}/Library/Application Support/com.mitchellh.ghostty"
+            ["${config_home}/ghostty/config", "${config_home}/ghostty/config.ghostty", "${own}/config", "${own}/config.ghostty"]
+        },
+        .Herdr => ["${config_home}/herdr/config.toml"],
+        .Rex => ["${config_home}/rex/init.lua"],
+    }
+    let there = [f.clone() for f in all if config.is_file(f)]
+    if !(program is .Ghostty) { there.truncate(1) }
+    there
+}
+
+/// What a line that is written, or is already so, has a say on: a setting by its name, and a binding by its keys.
+pub struct Claim { pub table: Table, pub name: str = "", pub keys: Vec<config.Chord> = [] }
+
+pub fn Claim.is(a: Claim, b: Claim) -> bool { a.table == b.table && a.name == b.name && a.keys == b.keys }
+
+pub fn Claim.is_before(a: Claim, b: Claim) -> bool {
+    if a.table != b.table { return a.table.rank() < b.table.rank() }
+    if a.name != b.name { return a.name < b.name }
+    for i in 0..std.num.min(a.keys.len(), b.keys.len()) {
+        let (x, y) = (a.keys[i], b.keys[i])
+        if x != y { return if x.code == y.code { x.mods < y.mods } else { x.code < y.code } }
+    }
+    a.keys.len() < b.keys.len()
+}
+
+pub fn Row.claims(r: Row) -> Option<Claim> {
+    let (table, key) = match r.verdict { .Write(w) => (w.table, w.key.clone()), .Same(table, key) => (table, key.clone()), _ => return .None }
+    if !table.binds() { return .Some(Claim { table, name: key }) }
+    let keys = config.parse_chords(key) ?? { return .None }
+    .Some(Claim { table, keys })
+}
+
+/// Of two lines on one key in a program the one that it loads last counts.
+priv fn Source.last_line_wins(mut s: Source, of: Setting) {
+    let claims = [row.claims() for row in s.rows]
+    for i in 0..claims.len() {
+        let .Some(own) = claims[i].clone() else { continue }
+        let last = i
+        for j in i + 1..claims.len() { if claims[j] is .Some(other) { if other.is(own) { last = j } } }
+        if last == i { continue }
+        let by = s.rows[last].clone()
+        s.rows[i].verdict = .Covered("${of.tilde(by.file)}:${by.line} binds this key again later, and that line wins")
+    }
+}
+
+/// The theme of a program. It never comes along: one that was chosen for phux stays, and else a person picks one.
+pub fn Setting.theme_line(s: Setting, program: str, value: str) -> Option<Decided> {
+    let .Some(own) = s.theme else { return skip(.Setting, "the theme is not migrated; pick one with `phux theme list` and `phux theme set`") }
+    covered(.Setting, "kept your phux theme `${own}`; ${program}'s `${value}` is not applied")
+}

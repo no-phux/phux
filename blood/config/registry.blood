@@ -1,12 +1,13 @@
-/// The computers in the file of settings: `[[remote]]`, which a person here attaches to, and `[[satellites]]`, which the
-/// server here dials, and `[[connector]]`, the relays that it waits at. Each change holds the lock of the file, as the Rust programs do with the same one.
+/// The computers in the file of settings: `[[remote]]`, which a person here attaches to, `[[satellites]]`, which the
+/// server here dials, `[[uplink]]`, the hubs that it dials so that they reach this one, and `[[connector]]`, the relays
+/// that it waits at. Each change holds the lock of the file, as the Rust programs do with the same one.
 /// crates/phux-config/src/toml_registry.rs is the reference.
 namespace config.registry
 
 @derive(Copy, Eq, Show)
-pub enum Role { Remote, Satellite, Connector }
+pub enum Role { Remote, Satellite, Uplink, Connector }
 
-pub fn Role.key(r: Role) -> str { match r { .Remote => "remote", .Satellite => "satellites", .Connector => "connector" } }
+pub fn Role.key(r: Role) -> str { match r { .Remote => "remote", .Satellite => "satellites", .Uplink => "uplink", .Connector => "connector" } }
 /// The field that says which one it is.
 priv fn Role.called(r: Role) -> str { if r is .Connector { "relay" } else { "name" } }
 
@@ -47,9 +48,57 @@ pub fn put_in(text: str, role: Role, name: str, fields: Vec<(str, Option<toml.Va
     let whole: Vec<(str, Option<toml.Value>)> = [(role.called(), .Some(.Str(name.clone())))]
     whole.append_cloned(fields)
     if entries(text, role)?.find_index({ e => says(e, role.called(), name) }) is .Some(at) { return with_fields(text, role, at, whole)? }
+    added(text, role, present(whole))?
+}
+
+/// Where a key with which another computer is dialed lies, and its certificate.
+pub struct Pair { pub cert: str, pub key: str }
+
+/// `put` of one that a person attaches to, which shows `pair` from now on. The linked computers of these names, which showed
+/// the one before, show it in the same step: whoever reads the file never sees half of it.
+pub fn put_with(path: str, name: str, fields: Vec<(str, Option<toml.Value>)>, pair: Pair, linked: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    edit(path, { text => try { shown_by(put_in(text, .Remote, name, fields)?, linked, pair)? } })?
+}
+
+/// Only its key is another one.
+pub fn renew(path: str, of: Entry, pair: Pair, linked: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    edit(path, { text => try renewed(text, of, pair, linked) })?
+}
+
+pub fn renewed(text: str, of: Entry, pair: Pair, linked: Vec<str>) -> str fails { config.Trouble } {
+    shown_by(changed(text, of, shows(pair))?, linked, pair)?
+}
+
+priv fn shows(pair: Pair) -> Vec<(str, Option<toml.Value>)> { [("client-cert", .Some(.Str(pair.cert.clone()))), ("client-key", .Some(.Str(pair.key.clone())))] }
+
+pub fn shown_by(text: str, linked: Vec<str>, pair: Pair) -> str fails { config.Trouble } {
+    let out = text.clone()
+    for name in linked {
+        if entries(out, .Satellite)?.find_index({ e => says(e, "name", name) }) is .Some(at) { out = with_fields(out, .Satellite, at, shows(pair))? }
+    }
+    out
+}
+
+/// What a hub calls this computer, where it is, and who vouches for it.
+pub struct Hub { pub name: str, pub at: str, pub by: str }
+
+/// Writes the hub that this computer joined, in place of the same hub under the same name.
+pub fn join(path: str, h: Hub, fields: Vec<(str, Option<toml.Value>)>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
+    edit(path, { text => try joined(text, h, fields) })?
+}
+
+pub fn joined(text: str, h: Hub, fields: Vec<(str, Option<toml.Value>)>) -> str fails { config.Trouble } {
+    let whole: Vec<(str, Option<toml.Value>)> = [("name", .Some(.Str(h.name.clone()))), ("hub", .Some(.Str(h.at.clone()))), ("ca-fingerprint", .Some(.Str(h.by.clone())))]
+    whole.append_cloned(fields)
+    let same = entries(text, .Uplink)?.find_index({ e => says(e, "name", h.name) && (says(e, "hub", h.at) || says(e, "ca-fingerprint", h.by)) })
+    if same is .Some(at) { return with_fields(text, .Uplink, at, whole)? }
+    added(text, .Uplink, present(whole))?
+}
+
+priv fn present(fields: Vec<(str, Option<toml.Value>)>) -> Vec<toml.Entry> {
     let some: Vec<toml.Entry> = []
-    for (key, value) in whole { if value is .Some(v) { some.push(toml.Entry { key: key.clone(), value: v.clone() }) } }
-    added(text, role, some)?
+    for (key, value) in fields { if value is .Some(v) { some.push(toml.Entry { key: key.clone(), value: v.clone() }) } }
+    some
 }
 
 /// The colour of this computer itself. Without one its table goes, if nothing else is in it.

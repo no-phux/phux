@@ -25,7 +25,7 @@ pub fn installed() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
 pub fn compiled_in(dir: str) -> Option<str> needs { std.sys.Fs } {
     for part in ["x", "78"] {
         let path = "${std.path.join(std.path.join(dir, part), NAME)}"
-        if (try std.sys.Fs.stat(path)) is .Ok(s) && s.kind is .File { return .Some(path) }
+        if (try place.at_end(path)) is .Ok(s) && s.kind is .File { return .Some(path) }
     }
     .None
 }

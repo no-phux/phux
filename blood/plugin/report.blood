@@ -45,7 +45,7 @@ priv fn wrong_server(report: std.json.Value, live: Live) -> Option<str> needs { 
     let pid = number(report, "server_pid") ?? 0
     if pid <= 0 || live.pid != .Some(pid.to_i32()) || !is_named(report, live.server) { return .Some("activation report does not match the connected local server incarnation") }
     if word(report, "socket") != .Some(live.socket.clone()) { return .Some("activation report belongs to another socket") }
-    let id = match try std.sys.Fs.stat(live.socket) { .Ok(s) => s.file_id(), .Err(e) => return .Some(config.io_reason(e)) } ?? { return .Some("local socket observation unsupported") }
+    let id = match try place.at_end(live.socket) { .Ok(s) => s.file_id(), .Err(e) => return .Some(config.io_reason(e)) } ?? { return .Some("local socket observation unsupported") }
     if number(report, "socket_device") != .Some(id.dev.to_i64()) || number(report, "socket_inode") != .Some(id.low.to_i64()) { return .Some("activation observation socket was replaced") }
     let age = now_ms() - (number(report, "observed_unix_ms") ?? 0)
     if age < -1000 || age > FRESH { return .Some("activation observation heartbeat expired or clock changed") }
