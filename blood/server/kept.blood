@@ -75,6 +75,21 @@ pub fn Kept.numbered(k: Kept) -> u64 { k.numbered }
 
 pub fn Host.take_jobs(mut h: Host) -> Vec<Job> { std.mem.take(mut h.kept.jobs) }
 
+/// How often it is looked whether a copy of the store is due.
+priv const COPY_EVERY_NS: u64 = 3_600_000_000_000
+
+/// Nobody waits for this one, and neither does the end of the server.
+pub fn Host.copies(mut h: Host) { h.kept.jobs.push(Job { number: 0, job: .CopyEachDay, at: h.at }) }
+
+/// A store that is new has nothing to lose yet, and its first copy would stand for the whole day.
+pub fn Host.begins_copies(mut h: Host) { h.timer(if h.kept.journal == 0 { COPY_EVERY_NS } else { 0 }, .Copy) }
+
+/// What became of a copy. One that failed is no reason to stop.
+pub fn Host.copied(mut h: Host, answer: store.Answer) {
+    if answer is .Failed(why) { h.notes.push("the store has no copy of today: ${why.text()}") }
+    h.timer(COPY_EVERY_NS, .Copy)
+}
+
 pub fn Host.give(mut h: Host, move job: store.Job) -> u64 {
     h.kept.numbered += 1
     h.kept.owed += 1
