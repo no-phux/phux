@@ -1,0 +1,30 @@
+namespace phuxd
+
+/// What a server does at its start with a block that was over. The answer is whether that begins again, and its title.
+priv fn begins_after(outcome: wire.Outcome, begins: bool, took_over: bool, needs_owner: bool = false) -> (bool, Option<str>) fails { wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: outcome.clone(), why: .None }, Beside {})?
+    b.settle()
+    b.h.starts_again = begins
+    b.h.took_over = took_over
+    b.h.looks_at_what_is_over()
+    b.h.looks_at_what_is_over()
+    b.settle()
+    for told in b.h.makers[0].told.clone() {
+        if told is .Review(r) { b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["/bin/vi"] }, needs_owner }) }
+    }
+    b.settle()
+    (b.is_running(block), if b.h.live.blocks.get_cloned(block) is .Some(now) { if now.status is .Some(said) { said.title.clone() } else { .None } } else { .None })
+}
+
+test "only what ended with a server goes on at the next start, and the rest says what it was" {
+    let vi = Option.Some("vi")
+    assert begins_after(.Unobserved, true, false)?.0
+    // Nothing is to begin, or this is the same process after an upgrade, or only a person may.
+    assert begins_after(.Unobserved, false, false)? == (false, vi.clone())
+    assert begins_after(.Unobserved, true, true)? == (false, vi.clone())
+    assert begins_after(.Unobserved, true, false, true)? == (false, vi.clone())
+    // It had ended on its own.
+    assert begins_after(.Exited(wire.OutcomeExited { code: 0 }), true, false)? == (false, vi.clone())
+}

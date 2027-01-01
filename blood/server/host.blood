@@ -108,6 +108,8 @@ pub struct Host {
     pub approvals: Approvals = Approvals {},
     /// Whether what ran begins again after a restart (`[restore] on-start`).
     pub starts_again: bool = true,
+    /// Whether this took over from a server in this process, so that what ran goes on.
+    pub took_over: bool = false,
     /// Which agents this computer has.
     pub installed: Installed = Installed {},
     /// What blocks were told of the agents in them.

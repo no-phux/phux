@@ -14,7 +14,7 @@ pub const CONTRACT: u16 = 1
 priv const PIECE: u64 = 65536
 
 /// What a step of the terminals takes.
-pub bundle Shelled = { terminal.Runs, std.sys.Fs, Bsd }
+pub bundle Shelled = { terminal.Runs, std.sys.Fs, std.sys.Env, std.sys.Process, Bsd }
 
 // ---- What they declare ----
 

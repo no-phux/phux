@@ -153,6 +153,20 @@ pub fn Host.begins_what_came(mut h: Host) needs { std.sys.Fs, Bsd } {
     if h.starts_again { for one in waits { h.later(.Again(one.0)) } }
 }
 
+/// What was over before anyone came in says what it would run. What ended with a server goes on, also if that was not the
+/// last one: nothing was to begin by itself then, or that one ended before it did. What ended on its own, or was to
+/// stop, stays as it is, and after an upgrade so does all of it.
+pub fn Host.looks_at_what_is_over(mut h: Host) {
+    let begins = h.starts_again && !h.took_over
+    let came = [one.0 for one in h.waiting()]
+    for key in h.m.blocks_where({ block => !state.may_be_running(block) }) {
+        let .Some(row) = h.m.blocks.get_cloned(key) else { continue }
+        let .Some(run) = row.run else { if !begins || !came.contains(key) { h.later(.NamesAgain(key)) }; continue }
+        let is_so = run.outcome == Option.Some(wire.Open.Known(wire.Outcome.Unobserved)) && run.stop is .None && row.facts.can_run_again
+        h.later(if begins && is_so { .AgainIfOver(key, run.id) } else { .NamesAgain(key) })
+    }
+}
+
 /// Leaves all that came along to a person, but for a mere shell.
 pub fn Host.left_to_person(h: Host, block: wire.BlockKey, said: creator.Reviewed) -> creator.Reviewed {
     let waits = h.waiting()
@@ -167,8 +181,9 @@ pub fn Host.old_programs_until(h: Host) -> Option<u64> { if h.came is .Some(came
 
 /// Says it once a program in the old server has ended.
 pub fn Host.looks_at_old_programs(mut h: Host) needs { std.sys.Fs, Bsd } {
+    // Once there is none left, there is nothing more to look at.
+    if h.came is .Some(came) { if came.looks > h.now || (came.looks > 0 && came.there.is_empty()) { return } }
     let came = h.came.clone() ?? { return }
-    if came.looks > h.now { return }
     let there = [one.0 for one in h.waiting() if (if one.1.proc is .Some(p) { is_there(p) } else { false })]
     let ended = came.there.clone().filter({ key => !there.contains(key) })
     came.there = there

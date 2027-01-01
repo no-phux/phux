@@ -57,7 +57,7 @@ priv fn Host.goes_on_ending(mut h: Host, one: Unheld) -> Option<Unheld> needs { 
     if !is_there(one.proc) {
         // A creator that held it all the same says how it ended itself.
         if is_going { h.later(.Own(.RunEnded { block: one.block, run: one.run, outcome: .Unobserved, why: .None })) }
-        if is_going && one.does == .Ends && h.starts_again { h.later(.Again(one.block)) }
+        if is_going && one.does == .Ends && h.starts_again { h.later(.AgainIfOver(one.block, one.run)) }
         return .None
     }
     match one.does {
@@ -116,5 +116,5 @@ priv fn Host.resumes_own(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
 
 priv fn Host.ended_before(mut h: Host, block: wire.BlockKey, run: wire.RunId) {
     h.later(.Own(.RunEnded { block, run, outcome: .Unobserved, why: .None }))
-    if h.starts_again { h.later(.Again(block)) }
+    if h.starts_again { h.later(.AgainIfOver(block, run)) }
 }

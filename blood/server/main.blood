@@ -175,6 +175,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
         runs = move left
         host.knows_programs(memory)
         host.was = memory
+        host.took_over = true
     } else if asked.first is .Some(first) { host.begins_with(first, host.shell) }
     let end = try serve(mut host, move kept, move settings, Sessions.new(log_bytes), move doors, signals, asked.alone_ns, move runs, edge, move runs_edge, files)
     address.leave()
