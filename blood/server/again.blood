@@ -77,6 +77,8 @@ pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey, begins: bool = 
 
 /// What the server left to a person was read after all. It is asked about a second time, and then it stays as it is.
 pub fn Host.asks_once_more(mut h: Host, number: u32) {
+    // Its creator has yet to answer: then it is asked once that has.
+    if h.calls.late.find_index({ one => one.0 == number }) is .Some(i) { h.calls.late[i].1 = true; return }
     let at = h.calls.left.find_index({ one => one.0 == number }) ?? { return }
     let (_, block, revision) = h.calls.left.remove(at) ?? { return }
     if !h.is_untouched(block, revision) { return }
@@ -89,8 +91,9 @@ priv fn Host.is_untouched(h: Host, block: wire.BlockKey, revision: wire.Revision
 
 /// What began meanwhile, or is gone, is not asked about again.
 pub fn Host.forgets_late(mut h: Host) {
-    if h.calls.left.is_empty() { return }
-    let all = std.mem.take(mut h.calls.left)
+    if h.calls.left.is_empty() && h.calls.late.is_empty() { return }
+    let (all, late) = (std.mem.take(mut h.calls.left), std.mem.take(mut h.calls.late))
+    h.calls.late = [one for one in late if h.calls.all.any({ call => call.number == one.0 })]
     h.calls.left = [one for one in all if h.is_untouched(one.1, one.2)]
 }
 
@@ -131,8 +134,7 @@ pub fn Host.not_reviewed(mut h: Host, review: Review, no: edge.No) {
 
 /// Its creator says what would run.
 pub fn Host.reviewed(mut h: Host, said: creator.Reviewed) {
-    let late = h.calls.late.find_index({ one => one == said.request_id })
-    if late is .Some(i) { let _ = h.calls.late.remove(i) ?? 0 }
+    let late: Option<(u32, bool)> = if h.calls.late.find_index({ one => one.0 == said.request_id }) is .Some(i) { try h.calls.late.remove(i) } else { .None }
     let .Some(at) = (h.calls.all.find_index { c => c.number == said.request_id && c.what is .Review(_) }) else { return }
     // What the server itself begins is asked about once more when it starts.
     let of_server = if h.calls.all[at].what is .Review(one) { one.is_of_server() } else { false }
@@ -146,6 +148,7 @@ pub fn Host.reviewed(mut h: Host, said: creator.Reviewed) {
         if h.holds_start(review, said, no) { return }
         h.not_reviewed(review, no)
     }
+    if late is .Some((number, true)) { h.asks_once_more(number) }
 }
 
 /// What it would run is known now, so the owner can be asked about it. Nothing else runs on their yes.

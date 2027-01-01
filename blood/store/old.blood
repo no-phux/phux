@@ -13,7 +13,20 @@ pub struct OldStore {
 }
 
 /// Why nothing of it can be used, for a person.
-pub struct Unread { pub why: str }
+pub struct Unread { pub why: str, pub kind: UnreadKind = .Damaged }
+
+@derive(Copy, Eq, Show)
+pub enum UnreadKind {
+    Damaged,
+    /// A later 1.x wrote it.
+    TooNew,
+    /// No room for a copy.
+    Full,
+    /// It was written to each time.
+    Changes,
+    /// The system refused something.
+    System,
+}
 
 priv const OLD_SCHEMA: i64 = 1
 /// How the names begin of the folders with a copy.
@@ -29,15 +42,41 @@ priv const COPIED_AT_ONCE: u64 = 256 * 1024 * 1024
 
 /// Reads the 1.x store at `path` through a copy in `temp`. `.None`: there is none, or no server ever wrote to it.
 pub fn read_old_store(path: str, temp: str) -> Option<OldStore> needs { Io } fails { Unread } {
-    let .Some(file) = seen_through(path) else { return .None }
-    if file.kind != .File { return .None }
+    if !is_a_file(path) { return .None }
     if std.os.current_euid() is .Some(me) { clear_old_copies(temp, me, std.time.wall_ns()) }
     let dir = "$temp/$OLD_COPY${random_name() catch { why => fail unread(why) }}"
     std.os.mkdir_bytes(std.bytes.of_str(dir), 0o700) catch { why => fail unread(io(dir, why)) }
-    let got = try read_through(path, dir)
+    let got = try copied_to(path, dir)
+    let read: Result<Option<OldStore>, Unread> = match got { .Ok(made) => try read_copy(made.0), .Err(why) => .Err(why.clone()) }
     remove_copy(dir)
-    got?
+    read?
 }
+
+/// The same through a copy in the private folder `dir`, which whoever made it removes, and whether a server has the store
+/// open.
+pub fn read_old_store_in(path: str, dir: str) -> (Option<OldStore>, bool) needs { Io } fails { Unread } {
+    if !is_a_file(path) { return (.None, false) }
+    let (at, in_use) = copied_to(path, dir)?
+    (read_copy(at)?, in_use)
+}
+
+/// What each of these counts in the store at `path`, through such a copy. `.None`: there is no store.
+pub fn counts_in(path: str, dir: str, asks: [str]) -> Option<Vec<i64>> needs { Io } fails { Unread } {
+    if !is_a_file(path) { return .None }
+    let (at, _) = copied_to(path, dir)?
+    let c = Conn.open(at, .ReadWrite) catch { why => fail unread(why) }
+    let all: Result<Vec<i64>, Error> = try { [c.count(ask, [])? for ask in asks] }
+    c.close()
+    match move all { .Ok(n) => .Some(n), .Err(why) => fail unread(why) }
+}
+
+/// Whether it is a store that a server works with, and no copy of one: what was done last may be in another file.
+pub fn is_no_copy(path: str) -> bool needs { std.os.Libc } {
+    let Option.Some(start) = (read_start(path, 20) ?? { return false }) else { return false }
+    start.len() == 20 && (start[18] == 2 || start[19] == 2)
+}
+
+priv fn is_a_file(path: str) -> bool needs { std.os.Libc } { if seen_through(path) is .Some(file) { file.kind == .File } else { false } }
 
 /// Whether no server has made the store at `path` yet, as far as anyone can tell.
 pub fn is_yet_to_be_made(path: str) -> bool needs { Io } {
@@ -47,7 +86,9 @@ pub fn is_yet_to_be_made(path: str) -> bool needs { Io } {
     match there { .Ok(.Nothing) | .Ok(.Unfinished) => true, .Ok(.Store(c)) => { c.close(); false }, .Err(_) => false }
 }
 
-priv fn unread(why: Error) -> Unread { Unread { why: match why { .Damaged { why, .. } => "the 1.x store is damaged: $why", .Full(at) => "there is no room for a copy of the 1.x store in $at", .Sqlite(fault) => "the 1.x store: ${fault.text}", other => other.text() } } }
+priv fn unread(why: Error) -> Unread { Unread { kind: why.as_unread(), why: match why { .Damaged { why, .. } => "the 1.x store is damaged: $why", .Full(at) => "there is no room for a copy of the 1.x store in $at", .Sqlite(fault) => "the 1.x store: ${fault.text}", other => other.text() } } }
+
+priv fn Error.as_unread(why: Error) -> UnreadKind { match why { .Full(_) => .Full, .Copy(_) => .Changes, .Io { .. } => .System, _ => .Damaged } }
 
 priv fn remove_copy(dir: str) needs { std.os.Libc } {
     for name in names_in(dir) ?? [] { remove("$dir/$name") ?? {} }
@@ -66,16 +107,17 @@ priv fn clear_old_copies(temp: str, me: u32, now: i64) needs { std.os.Libc } {
     }
 }
 
-priv fn read_through(path: str, dir: str) -> Option<OldStore> needs { Io } fails { Unread } {
+/// Where a copy is now, and whether a server has the store open.
+priv fn copied_to(path: str, dir: str) -> (str, bool) needs { Io } fails { Unread } {
     let last: Error = .Copy("it kept changing while it was copied")
     for i in 0..OLD_TRIES {
         if i > 0 { std.sys.Clock.sleep(std.time.nanos(OLD_PAUSE_NS)) }
         let lock = lock_of_old(path)
         let in_use = lock is .Taken
-        let made = try { if in_use { copy_from_server(path, dir)? } else { copy_at_rest(path, dir, "$dir/at-rest-$i")? } }
+        let made = try { if in_use { copy_from_server(path, dir)? } else { copy_at_rest(path, dir)? } }
         match move lock { .Ours(fd) => std.os.close_quiet(move fd), .Taken | .Nobody => {} }
         match made {
-            .Ok(at) => return read_copy(at)?,
+            .Ok(at) => return (at.clone(), in_use),
             // Waiting makes no room, and nobody writes to one that is not in use.
             .Err(.Full(at)) => fail unread(.Full(at.clone())),
             .Err(.Damaged { why, .. }) if !in_use => fail unread(damaged(why)),
@@ -104,8 +146,27 @@ priv fn lock_of_old(path: str) -> OldLock needs { std.os.Libc } {
     }
 }
 
+priv const OPEN_URI: i32 = 0x40
+
+/// Opens the store of a running server without a write, also to the memory that SQLite shares between programs.
+/// https://www.sqlite.org/uri.html#urireadonlyshm
+priv fn open_untouched(path: str) -> Conn needs { Sqlite } fails { Error } {
+    let at = "file:"
+    for b in std.bytes.of_str(path) { if is_word(b) || b == '/' || b == '.' { at.push_char(std.text.Char(b.to_u32())) } else { at.push("%${std.enc.hex_str([b])}") } }
+    at.push("?mode=ro&readonly_shm=1")
+    let raw: u64 = 0
+    let code: i32 = provide { std.mem.Arena } {
+        let name = std.ffi.CStr.from_str(at) ?? { fail .Copy("the path holds a zero byte") }
+        Sqlite.open(name, mut raw, OPEN_READONLY | OPEN_NOMUTEX | OPEN_URI, 0)
+    }
+    let c = Conn { db: Handle { raw } }
+    if code == 0 { return c }
+    c.close()
+    fail .Sqlite(Fault { code, text: "it can't be opened" })
+}
+
 priv fn copy_from_server(path: str, dir: str) -> str needs { Io } fails { Error } {
-    let c = Conn.open(path, .ReadOnly)?
+    let c = open_untouched(path)?
     c.wait(BUSY_MS)
     let made = try copy_of(c, dir, "old", { ns => std.sys.Clock.sleep(std.time.nanos(ns)); true })
     c.close()
@@ -113,7 +174,10 @@ priv fn copy_from_server(path: str, dir: str) -> str needs { Io } fails { Error 
 }
 
 /// The files as they are, if none of them changes meanwhile.
-priv fn copy_at_rest(path: str, dir: str, to: str) -> str needs { Io } fails { Error } {
+priv fn copy_at_rest(path: str, dir: str) -> str needs { Io } fails { Error } {
+    let to = "$dir/store.sqlite3"
+    // Of an earlier try.
+    for part in PARTS { remove("$to$part") ?? {} }
     let size = size_of_store(path)
     if space_left(to) is .Some(left) { if left < size * 2 + HEADROOM { fail .Full(dir.clone()) } }
     let before = stamps(path)
@@ -140,7 +204,7 @@ priv fn read_copy(at: str) -> Option<OldStore> needs { Sqlite } fails { Unread }
 
 priv fn read_tables(c: Conn) -> Option<OldStore> needs { Sqlite } fails { Unread } {
     let schema = c.count("PRAGMA user_version", []) catch { why => fail unread(why) }
-    if schema != OLD_SCHEMA { fail Unread { why: "the file has schema $schema, and only a 1.x store of schema $OLD_SCHEMA can be read" } }
+    if schema != OLD_SCHEMA { fail Unread { kind: .TooNew, why: "the file has schema $schema, and only a 1.x store of schema $OLD_SCHEMA can be read" } }
     let read: Result<Option<OldStore>, Error> = try {
         match (host_key(old_meta(c, "authority")?), session_key(old_meta(c, "inbox_session")?)) {
             (.Some(host), .Some(intake)) => .Some(OldStore { host, intake, sessions: records(c, "sessions")?, resources: records(c, "resources")?, arrangements: records(c, "arrangements")? }),

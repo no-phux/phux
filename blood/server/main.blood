@@ -9,6 +9,7 @@ priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.
 pub fn command(given: Vec<str>, label: str) -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
     if given.contains("--version") { return says_version(label) }
     if given.len() > 0 { if given[0] == "restore" { return restores(given.slice(1, given.len())) } }
+    if given.len() > 0 { if given[0] == ASKS_OLD { return says_of_old(given.slice(1, given.len())) } }
     let asked = match try Asked.of(given) {
         .Ok(a) => a,
         .Err(no) => { say_line("error", no.why); return 2 },

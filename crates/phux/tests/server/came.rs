@@ -4,6 +4,8 @@
 //! in an empty home, was linked to a second computer, and had what the test
 //! below finds. Its home is `@HOME@` there.
 
+mod tried;
+
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::fs;
@@ -19,6 +21,8 @@ use crate::goes_on::review;
 use crate::life::state;
 use crate::line::Computer;
 use crate::server::{built, until};
+
+mod compared;
 
 type Tested = Result<(), Box<dyn Error>>;
 

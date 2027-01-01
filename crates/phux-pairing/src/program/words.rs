@@ -66,6 +66,24 @@ impl Words {
         at.map(|at| self.left.remove(at)).is_some()
     }
 
+    /// What the next word asks, and what is behind it.
+    pub(super) fn next(mut self) -> Result<(String, Self), String> {
+        if self.left.is_empty() {
+            return Err(format!("`{}` needs to be told what to do", self.form));
+        }
+        let verb = self.left.remove(0);
+        self.form = format!("{} {verb}", self.form);
+        Ok((verb, self))
+    }
+
+    /// The one word that is left, if there is one.
+    pub(super) fn at_most_one(self, what: &str) -> Result<Option<String>, String> {
+        if self.left.iter().all(|word| word == "--") {
+            return Ok(None);
+        }
+        self.one(what).map(Some)
+    }
+
     /// The one word that is left, which names `what`.
     pub(super) fn one(self, what: &str) -> Result<String, String> {
         let [word] = self.names(what)?;

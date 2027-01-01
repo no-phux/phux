@@ -16,21 +16,54 @@ use std::sync::OnceLock;
 pub fn phux_bin() -> &'static str {
     static PHUX: OnceLock<String> = OnceLock::new();
     PHUX.get_or_init(|| {
-        let phux = [
-            "PHUX_TEST_BIN",
-            "CARGO_BIN_EXE_phux",
-            "NEXTEST_BIN_EXE_phux",
-        ]
-        .into_iter()
-        .find_map(|key| std::env::var(key).ok())
-        .expect("run under `cargo test` or `cargo nextest`, which export the phux binary path");
-        judged(phux.as_ref()).map_or(phux, |judged| {
-            judged
-                .into_os_string()
-                .into_string()
-                .expect("a UTF-8 target folder")
-        })
+        let phux = std::env::var_os("PHUX_TEST_BIN").map_or_else(cargos, PathBuf::from);
+        let phux = judged(&phux).unwrap_or(phux);
+        phux.into_os_string()
+            .into_string()
+            .expect("a UTF-8 target folder")
     })
+}
+
+/// The Rust `phux` that cargo built. With `$PHUX_TEST_NO_RUST` the test runner
+/// (`dev/test-env-runner.sh`) took it out of cargo's variables.
+fn cargos() -> PathBuf {
+    let phux = [
+        "PHUX_TEST_RUST",
+        "CARGO_BIN_EXE_phux",
+        "NEXTEST_BIN_EXE_phux",
+    ];
+    let phux = phux.into_iter().find_map(std::env::var_os);
+    let phux = phux.expect("run under `cargo test` or `cargo nextest`, which name the program");
+    phux.into()
+}
+
+/// The Rust `phux` for a test that is about it: what runs before an update.
+pub fn rust_phux() -> PathBuf {
+    note("the Rust phux, on purpose");
+    cargos()
+}
+
+/// Write down for the judge, in `$PHUX_TEST_ASKED`, what this test has of Rust.
+pub fn note(what: &str) {
+    use std::io::Write as _;
+    let Some(asked) = std::env::var_os("PHUX_TEST_ASKED") else {
+        return;
+    };
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(asked);
+    let line = format!("{what}\t{}\n", this_test());
+    let written = file.and_then(|mut file| file.write_all(line.as_bytes()));
+    written.expect("write down what the test has");
+}
+
+/// `binary::module::test`, as nextest names it: each has a process of its own.
+fn this_test() -> String {
+    let said = |key: &str| std::env::var(key).unwrap_or_default();
+    let binary = said("NEXTEST_BINARY_ID");
+    let binary = binary.strip_prefix("phux::").unwrap_or(&binary);
+    format!("{binary}::{}", said("NEXTEST_TEST_NAME"))
 }
 
 /// The program that a server started by the `phux` under test runs as, which an
@@ -55,6 +88,9 @@ struct Others {
     store_wait: Option<String>,
     /// `$PHUX_TEST_EDGE` names the program by which it reaches other computers.
     edge: Option<PathBuf>,
+    /// `$PHUX_TEST_NO_RUST`: the program is all of `phux`, as people will have it,
+    /// and the Rust one is nowhere.
+    alone: bool,
 }
 
 /// The `phux` to run in place of `phux` when another program is judged
@@ -71,31 +107,36 @@ pub fn judged(phux: &Path) -> Option<PathBuf> {
             cli: named("PHUX_TEST_CLI"),
             store_wait: std::env::var("PHUX_TEST_STORE_WAIT_MS").ok(),
             edge: named("PHUX_TEST_EDGE"),
+            alone: std::env::var_os("PHUX_TEST_NO_RUST").is_some(),
         };
         if others.server.is_none() && others.cli.is_none() {
             return None;
         }
+        note("phux");
         Some(side_by_side(phux, &others).expect("put phux beside what is judged"))
     });
     judged.clone()
 }
 
 /// The `phux-edge` under test: the one that is judged, else the one that cargo
-/// built beside this `phux` (`cargo build -p phux-pairing`).
-pub fn edge_bin(phux: &Path) -> PathBuf {
+/// built beside `phux` (`cargo build -p phux-pairing`).
+pub fn edge_bin() -> PathBuf {
     let beside = |of: PathBuf| of.with_file_name("phux-edge");
     let named = |key: &str| std::env::var_os(key).map(PathBuf::from);
     named("PHUX_TEST_EDGE")
         .or_else(|| named("PHUX_TEST_SERVER").map(beside))
-        .unwrap_or_else(|| beside(phux.to_path_buf()))
+        .unwrap_or_else(|| beside(cargos()))
 }
 
-/// A folder with what is judged, for all the processes of a run.
+/// A folder with what is judged. Each test has its own, which says who asked.
 fn side_by_side(phux: &Path, others: &Others) -> std::io::Result<PathBuf> {
     let parent = phux.with_file_name("judged");
     std::fs::create_dir_all(&parent)?;
     let mut set = std::hash::DefaultHasher::new();
-    others.store_wait.hash(&mut set);
+    (&others.store_wait, others.alone, this_test()).hash(&mut set);
+    for key in ["PHUX_TEST_ASKED", "PHUX_TEST_CLI_LACKS"] {
+        std::env::var_os(key).hash(&mut set);
+    }
     let others_of = [&others.server, &others.cli, &others.edge];
     let others_of = others_of.into_iter().filter_map(Option::as_deref);
     for file in std::iter::once(phux).chain(others_of) {
@@ -107,7 +148,12 @@ fn side_by_side(phux: &Path, others: &Others) -> std::io::Result<PathBuf> {
     let dir = pair.join("target");
     if !dir.exists() {
         let new = tempfile::tempdir_in(&parent)?;
-        fill(&new.path().join("target"), &dir, phux, others)?;
+        let made = new.path().join("target");
+        if others.alone {
+            fill_alone(&made, others)?;
+        } else {
+            fill(&made, &dir, phux, others)?;
+        }
         // Another process may have been first.
         if let Err(why) = std::fs::rename(new.path(), &pair)
             && !dir.exists()
@@ -116,6 +162,20 @@ fn side_by_side(phux: &Path, others: &Others) -> std::io::Result<PathBuf> {
         }
     }
     Ok(dir.join("phux"))
+}
+
+/// Writes that folder at `new` with the one program that is judged.
+fn fill_alone(new: &Path, others: &Others) -> std::io::Result<()> {
+    std::fs::create_dir(new)?;
+    let phux = others.cli.as_ref().or(others.server.as_ref());
+    put(phux.expect("one is judged"), &new.join("phux"))?;
+    if let Some(edge) = &others.edge {
+        put(edge, &new.join("phux-edge"))?;
+    }
+    if let Some(wait) = &others.store_wait {
+        std::fs::write(new.join("phux-test-store-wait-ms"), wait)?;
+    }
+    Ok(())
 }
 
 /// Writes that folder at `new`. It will be at `dir`.
@@ -128,6 +188,7 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
     };
     std::fs::create_dir_all(&own)?;
     std::fs::hard_link(phux, own.join("phux"))?;
+    let asked = std::env::var_os("PHUX_TEST_ASKED").map(PathBuf::from);
     if let Some(server) = &others.server {
         // It has a folder of its own, below `target` as it knows by that that it
         // is a development build, and keeps its files where this `phux` looks.
@@ -145,7 +206,6 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
         // And there for the `phux` of what it starts itself.
         let rust = at.join("phux");
         let blood = others.cli.as_ref().map(|_| dir.join("cli/phux"));
-        let asked = std::env::var_os("PHUX_TEST_ASKED").map(PathBuf::from);
         let chosen = chooser(blood.as_deref().unwrap_or(&rust), &rust, asked.as_deref());
         script(&folder.join("phux"), &chosen)?;
         // Where a development build looks (`src/commands/server/stand_in.rs`).
@@ -159,23 +219,45 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
     if let Some(cli) = &others.cli {
         let (rust, blood) = (dir.join("rust/phux"), dir.join("cli/phux"));
         std::fs::create_dir(new.join("cli"))?;
-        std::fs::copy(cli, new.join("cli/phux"))?;
+        put(cli, &new.join("cli/phux"))?;
         if let Some(edge) = &others.edge {
-            std::fs::copy(edge, new.join("cli/phux-edge"))?;
+            put(edge, &new.join("cli/phux-edge"))?;
+            // Where a test looks that runs it itself.
+            put(edge, &new.join("phux-edge"))?;
         }
         // It starts what it finds beside itself as the server.
         script(
             &new.join("cli/phuxd"),
             &format!("exec '{}' \"$@\"\n", rust.display()),
         )?;
-        script(&new.join("phux"), &chooser(&blood, &rust, None))?;
+        script(&new.join("phux"), &chooser(&blood, &rust, asked.as_deref()))?;
     }
     Ok(())
 }
 
-/// The same program at another place.
+/// The same program at another place. Every test has it there: one from another
+/// disk is copied once, and linked from then on.
 fn put(program: &Path, at: &Path) -> std::io::Result<()> {
-    std::fs::hard_link(program, at).or_else(|_| std::fs::copy(program, at).map(drop))
+    if std::fs::hard_link(program, at).is_ok() {
+        return Ok(());
+    }
+    let is = program.metadata()?;
+    let mut one = std::hash::DefaultHasher::new();
+    (program, is.len(), is.modified()?).hash(&mut one);
+    let all = at.ancestors().find(|dir| dir.ends_with("judged"));
+    let all = all.expect("it is in the folder of what is judged");
+    let copy = all.join(format!("copy-{:x}", one.finish()));
+    if !copy.exists() {
+        let new = tempfile::NamedTempFile::new_in(all)?;
+        std::fs::copy(program, new.path())?;
+        // One that took the place of another's could not be linked for a moment.
+        if let Err(why) = new.persist_noclobber(&copy)
+            && !copy.exists()
+        {
+            return Err(why.error);
+        }
+    }
+    std::fs::hard_link(copy, at)
 }
 
 /// `phux` of the two: the other command line, and the Rust one only for what
@@ -184,7 +266,11 @@ fn put(program: &Path, at: &Path) -> std::io::Result<()> {
 /// answers is written down in `asked`.
 fn chooser(blood: &Path, rust: &Path, asked: Option<&Path>) -> String {
     let notes = asked.map_or_else(String::new, |asked| {
-        format!("echo \"$one\" >>'{}'; ", asked.display())
+        format!(
+            "printf '%s\\t%s\\n' \"$one\" '{}' >>'{}'; ",
+            this_test(),
+            asked.display()
+        )
     });
     let lacks = std::env::var("PHUX_TEST_CLI_LACKS").unwrap_or_default();
     format!(

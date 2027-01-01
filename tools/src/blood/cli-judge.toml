@@ -1,10 +1,10 @@
 # The end-to-end tests of crates/phux/tests with the command line in blood/cli
 # wherever they run `phux`, and the Rust server. `just cli-judge` runs them all.
 
-# What the command line in Blood lacks and the Rust one does for now. This list
-# and the next one only shrink. `phux` alone is `attach`.
+# What the command line in Blood lacks, or still refuses in part, and the Rust one
+# does for now. This list and the next one only shrink, and a test compares it
+# with blood/cli/verb/later.blood. `phux` alone is `attach`.
 rust = [
-  "bootstrap",
   "chat invite",
   "chat join",
   "claim",
@@ -13,24 +13,16 @@ rust = [
   "host minimal",
   "host renew",
   "host ticket",
-  "host upgrade",
-  "host-pipe",
   "machine add",
   "machine join",
   "machine minimal",
   "machine renew",
   "machine ticket",
-  "machine upgrade",
   "mail",
   "migrate",
   "mission",
   "policy",
-  "preview-upgrade",
   "relay",
-  "resume-then-shell",
-  "server restore",
-  "stdio-bridge",
-  "target-pipe",
   "web",
   "workload",
 ]
@@ -50,13 +42,7 @@ rust = [
 "mcp::coord::mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_restart" = "plugins: mail, claims and missions"
 "mcp::discovery::schema_matches_the_catalog_golden" = "until the catalog is written by this phux: it lacks mail and claims, which go to plugins, and says what it answers, where the catalog has the phux_ls of 1.x"
 "mcp::parity::every_tool_names_its_verb_or_is_automation_only" = "plugins: mail, claims and missions"
-"server::came::a_store_that_can_not_be_read_keeps_nobody_from_starting" = "old store: what a 1.x server had"
-"server::came::what_still_runs_in_the_old_server_waits" = "old store: what a 1.x server had"
-"server::came::what_the_1x_of_blood_had_comes_along" = "old store: what a 1.x server had"
-"server::came::what_the_stable_1x_had_comes_along" = "old store: what a 1.x server had"
-"server::came::what_was_made_in_the_old_server_since_is_named" = "old store: what a 1.x server had"
 "server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
-"server::line::old::a_1x_server_is_left_alone_and_named" = "old store: what a 1.x server had"
 "server::mcp::a_tool_gives_what_its_verb_does" = "plugins: mail, claims and missions"
 "server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
 "server::mission::a_kill_names_the_open_tasks" = "plugins: mail, claims and missions"
