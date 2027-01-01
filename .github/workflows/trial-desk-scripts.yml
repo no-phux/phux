@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        try: [early, rest]
+        try: [pair, all]
     runs-on: macos-26
     timeout-minutes: 15
     env:
@@ -46,26 +46,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/proof"
           log="$RUNNER_TEMP/proof/said" sys="$RUNNER_TEMP/proof/system"
           : >"$log"
-          said() { gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context="$TRY" -f description="$(printf '%s' "$*" | cut -c1-139)" >/dev/null || true; }
-          export -f said
-          if [ "$TRY" = early ]; then
-            list=(blood/desktop/scripts/{undo-tab,typing-closing,early-commands,early-commands,early-commands}.desk)
-          else
+          perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' .github/watch-mac.sh </dev/null >/dev/null 2>&1 &
+          if [ "$TRY" = pair ]; then
             list=()
-            for one in blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk; do
-              case "$one" in */early-commands.desk) ;; *) list+=("$one") ;; esac
-            done
+            for _ in 1 2 3 4 5 6 7 8; do list+=(blood/desktop/scripts/{ended,drop-far,early-commands}.desk); done
+          else
+            list=(blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk)
           fi
-          # One after the other, each named before it starts.
-          (
-            code=0
-            for one in "${list[@]}"; do
-              said "starts $(basename "$one") $(memory_pressure -Q | grep -o '[0-9]*%') $(ps -A | wc -l) programs"
-              bun tools/main.ts desk run --jobs 1 --out "$RUNNER_TEMP/proof/scripts" "$one" || code=1
-            done
-            said "all over, $code"
-            exit "$code"
-          ) >"$log" 2>&1 &
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" "${list[@]}" >"$log" 2>&1 &
           pid=$!
           # A Mac that stands still keeps no log, so what it did last is said outside of it.
           for turn in $(seq 48); do

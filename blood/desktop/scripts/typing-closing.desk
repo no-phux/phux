@@ -5,7 +5,7 @@ size 1000 640
 wait $
 type old=old
 key enter
-sh phux status --json | sed -n 's/^ *"pid": *\([0-9]*\).*/\1/p' > "$HOME/pid"; printf '#!/bin/sh\nread -r p < "$HOME/pid"; kill -STOP $p; (sleep 0.7; kill -CONT $p) >/dev/null 2>&1 &\n' > "$HOME/hold"; chmod 755 "$HOME/hold"
+sh phux status --json | sed -n 's/^ *"pid": *\([0-9]*\).*/\1/p' > "$HOME/pid"; printf '#!/bin/sh\nread -r p < "$HOME/pid"; ps -o pid=,pgid=,ppid=,comm= -p "$p" | sed "s|^|p=$p |" >> /tmp/holds; echo "p=$p end" >> /tmp/holds; kill -STOP $p; (sleep 0.7; kill -CONT $p) >/dev/null 2>&1 &\n' > "$HOME/hold"; chmod 755 "$HOME/hold"
 wait ended 0
 repeat 4
 # One beside it.
