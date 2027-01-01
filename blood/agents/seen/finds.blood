@@ -270,8 +270,9 @@ priv fn Finder.publish(mut f: Finder, does: Does, now: u64) -> News {
     .Does(report)
 }
 
-/// Somebody typed in it. True if that ends what a hook said.
-pub fn Finder.is_answered(mut f: Finder) -> bool { let was = f.held != .No; f.held = .No; was }
+/// Somebody typed in it, or answered. True if that ends what a hook said. What counts then is the screen, which may have
+/// been read already and need not change any more.
+pub fn Finder.is_answered(mut f: Finder) -> bool { let was = f.held != .No; f.held = .No; if was { f.now = .None }; was }
 
 /// Somebody may have answered it, such as with a click.
 pub fn Finder.may_be_answered(mut f: Finder) { if f.held is .Blocked { .. } { f.held = .UntilNews } }
