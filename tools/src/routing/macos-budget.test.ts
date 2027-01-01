@@ -27,6 +27,8 @@ const MACOS_BUDGET = [
   // Instead of the two above, for a change of the app alone.
   "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
   "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
+  // A few minutes, and only when the server in Blood has changed.
+  "blood.yml rest → blood-rest.yml server-mac on macos-26 | push branches main, workflow_dispatch",
   // Only when Blood's newest commit has passed and is another than the pinned one.
   "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches main, workflow_dispatch",
   "claude-talk-release.yml build macos-arm64 on macos-26 | push tags claude-talk-v*",

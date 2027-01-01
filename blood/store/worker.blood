@@ -69,6 +69,8 @@ pub struct Worker {
     priv jobs: std.sync.Channel<Given>,
     priv copies: std.sync.Channel<Given>,
     priv done: std.sync.Channel<(u64, Answer)>,
+    /// Nothing comes through it. It is closed when the server ends, and no copy is waited for any more.
+    priv ends: std.sync.Channel<bool>,
     /// The store on its way to its thread.
     priv store: std.sync.Channel<Store>,
     priv path: str,
@@ -81,7 +83,7 @@ pub fn Worker.new(move store: Store, waker: std.sys.Waker) -> Worker needs { Sql
     let hand: std.sync.Channel<Store> = std.sync.Channel.new(1)
     // There is room for one.
     match hand.send(move store) { .Ok(_) => {}, .Err(back) => close_back(move back) }
-    Worker { jobs: std.sync.Channel.unbounded(), copies: std.sync.Channel.unbounded(), done: std.sync.Channel.unbounded(), store: hand, path, waker: waker.share() }
+    Worker { jobs: std.sync.Channel.unbounded(), copies: std.sync.Channel.unbounded(), done: std.sync.Channel.unbounded(), ends: std.sync.Channel.unbounded(), store: hand, path, waker: waker.share() }
 }
 
 priv fn close_back(move back: std.sync.SendError<Store>) needs { Sqlite, std.os.Libc } {
@@ -113,29 +115,34 @@ pub fn Worker.keep(w: Worker) needs { Io } {
 pub fn Worker.make_copies(w: Worker) needs { Io } {
     loop {
         let given = w.copies.recv() ?? { return }
-        let copied = if given.job is .Snapshot(label) { try one_copy(w.path, label) } else { try copy_each_day(w.path) }
+        let copied = if given.job is .Snapshot(label) { try one_copy(w, label) } else { try each_day(w.path, { ns => w.passes(ns) }) }
         w.say(given.number, match copied { .Ok(at) => .Copied(at), .Err(why) => .Failed(why) })
     }
 }
 
-priv fn one_copy(path: str, label: str) -> Option<str> needs { Io } fails { Error } { .Some(snapshot(path, label)?) }
+priv fn one_copy(w: Worker, label: str) -> Option<str> needs { Io } fails { Error } { .Some(copy_while(w.path, label, { ns => w.passes(ns) })?) }
+
+/// Waits this long, or until the server ends. Then false.
+pub fn Worker.passes(w: Worker, ns: u64) -> bool { !(w.ends.recv_timeout(ns) is .Err(.Closed)) }
 
 priv fn Worker.say(w: Worker, number: u64, move answer: Answer) {
     let _ = w.done.send((number, move answer))
     w.waker.wake()
 }
 
-/// No more jobs. What was given is still done; join both threads, take the last answers, and then `release`.
+/// No more jobs. What was given is still done, but for a copy that would have to be tried again; join both threads, take the last answers, and then `release`.
 pub fn Worker.finish(w: Worker) {
     w.jobs.close()
     w.copies.close()
+    w.ends.close()
 }
 
 pub fn Worker.release(move w: Worker) needs { Sqlite, std.os.Libc } {
-    let Worker { jobs, copies, done, store, waker, path: _ } = move w
+    let Worker { jobs, copies, done, ends, store, waker, path: _ } = move w
     jobs.release()
     copies.release()
     done.release()
+    ends.release()
     std.sync.Channel.close_drain(move store, { move one => one.close() })
     waker.release()
 }

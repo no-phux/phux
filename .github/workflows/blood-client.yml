@@ -21,10 +21,11 @@ jobs:
         with:
           github-token: ${{ github.token }}
       - run: |
+          # First: it fetches SQLite, which the server is built with.
+          bun tools/main.ts blood-store test .
           for part in engine terminal client model wire server dev; do
             (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
           done
-          bun tools/main.ts blood-store test .
           cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"
       - name: The client in a browser, and its page
         run: |

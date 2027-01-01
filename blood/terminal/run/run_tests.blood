@@ -144,8 +144,9 @@ test "a line that the system would cut is refused, and one for another program i
         defer { (move b).close() }
         let n = b.sh("stty -echo; echo up; cat > /dev/null")?
         b.sees("up\r\n")?
+        let most: u64 = if std.os.target() is .MacOs { 1024 } else { 4096 }
         b.type(n, "x".repeat(9000), 1)
-        assert(b.verdict(n, 1)? == Verdict.Refused { why: "the program reads lines of at most 4096 bytes" })
+        assert(b.verdict(n, 1)? == Verdict.Refused { why: "the program reads lines of at most $most bytes" })
         b.type(n, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n".repeat(250), 2)
         assert(b.verdict(n, 2)? == .Taken)
         let now = std.sys.Clock.now()
@@ -169,9 +170,11 @@ test "programs are answered, and what they say is told with a limit" {
         b.sees("8   ;   2   4   ;   8   0   t")?
         b.ts.give_clipboard(n, b"hi", .Some(1), std.sys.Clock.now())
         assert(b.verdict(n, 1)? == .Taken)
+        let before = std.sys.Clock.now()
         let _ = b.ends(n)?
         let rings = b.news.filter { one => one.what == What.Bell }
-        assert(rings.len() >= 1 && rings.len() <= 4)
+        // One a second, the first at once and the last at the end.
+        assert(rings.len() >= 1 && rings.len() <= 3 + (std.sys.Clock.now() - before) / S)
         assert((b.ts.about(n) ?? { fail std.NotFound {} }).title == "mine")
     }
 }

@@ -114,11 +114,7 @@ pub fn started_as() -> str needs { std.sys.Process } {
 }
 
 /// Where the program is that is installed now. A name that was typed without a folder says nothing.
-pub fn installed(named: str) -> str needs { std.sys.Fs } {
-    if named.starts_with("/") { return named.clone() }
-    let at = std.sys.Fs.resolve("/proc/self/exe") ?? ""
-    if at.ends_with(" (deleted)") { at[..at.len() - 10].clone() } else { at }
-}
+pub fn installed(named: str) -> str needs { std.sys.Fs, Bsd } { if named.starts_with("/") { named.clone() } else { own_program() } }
 
 priv fn seen(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
     let at = std.sys.Fs.resolve(path) ?? { return .None }

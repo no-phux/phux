@@ -127,3 +127,32 @@ test "a message that is cut off or too long ends the connection" {
         }
     }
 }
+
+test "a program that is gone ends its connection, and no signal ends the server" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        // `heard` closed the other end, so the answer to `HELLO` is for nobody.
+        let c = heard(mut host, hello("one", 2)?.view_of())?
+        defer { c.close() }
+        assert c.waits() > 0
+        c.write()
+        assert c.gone
+    }
+}
+
+test "nor when it goes between two messages that came in at the door" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let door = std.os.unix_listen_with_mode(std.path.join(dir.path(), "s"), 1, 0o600)?
+        let theirs = try std.os.unix_connect_nonblocking(std.path.join(dir.path(), "s"))
+        let came = try std.os.accept_nonblocking(door)
+        std.os.close_quiet(move door)
+        if move theirs is .Ok(fd) { std.os.close_quiet(move fd) }
+        let c = Conn.new(1, move came?, Peer {}, NOW)
+        defer { c.close() }
+        c.tx.push_bytes(b"to nobody")
+        c.write()
+        assert c.gone
+    }
+}

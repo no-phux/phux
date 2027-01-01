@@ -36,12 +36,14 @@ pub fn backups(path: str) -> Vec<str> needs { std.os.Libc, std.sys.Clock } { all
 
 /// Copies the store at `path`, unless that was done within a day, and takes the oldest of these copies away. Whoever holds
 /// the store may go on writing. Only for the server that holds it, and once at a time. Where the copy is.
-pub fn copy_each_day(path: str) -> Option<str> needs { Io } fails { Error } {
+pub fn copy_each_day(path: str) -> Option<str> needs { Io } fails { Error } { each_day(path, { ns => std.sys.Clock.sleep(std.time.nanos(ns)); true })? }
+
+priv fn each_day(path: str, waits: u64 -> bool) -> Option<str> needs { Io } fails { Error } {
     let before = all_copies(path)
     before.retain { one => is_daily(one) }
     if before.any({ one => is_within(one, DAY_NS) }) { return .None }
     clear_partials(copies_dir(path))
-    let made = snapshot(path, "day")?
+    let made = copy_while(path, "day", waits)?
     for i in KEPT - 1..std.num.max(KEPT - 1, before.len()) { remove(before[i].path) ?? {} }
     .Some(made)
 }

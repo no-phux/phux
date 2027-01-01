@@ -128,7 +128,7 @@ test("tests without phux's programs, or a part of the rest, do not stand for all
   const rest = (tried: string, needed = all.rest): string =>
     without({ ...all, rest: needed }, [proof({ rest: green }, "workspace", "", { rest: tried })])
       .rest;
-  expect(rest("integrations native")).toBe("");
+  expect(rest("integrations native server-mac")).toBe("");
   expect(rest("native")).toBe(all.rest);
   expect(rest("integrations native", "native")).toBe("");
 });
