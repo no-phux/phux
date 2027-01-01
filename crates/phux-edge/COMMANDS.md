@@ -23,7 +23,12 @@ line on stdout is the answer:
 | `start COMPUTER` | None. Its server is started over ssh, as it is set up there. |
 
 **On the records**, with one line of JSON as the answer, or `{"error":{"code":…,"message":…,"hint":…}}` and an exit code
-that is not 0: `revoke-satellite -- NAME` says `{"revoked":N}`, how many keys that computer had here.
+that is not 0:
+
+| Words | The answer |
+| --- | --- |
+| `revoke-satellite -- NAME` | `{"revoked":N}`, how many keys that computer had here. |
+| `share-link --socket PATH --block KEY --secs N [--host HOST] -- NAME`, or `--session KEY` | `{"link":"…","credential_id":"…","expires_at":"…","says":[["warn","…"],["info","…"]]}`: a link that shows this one thing, and what a person reads beside it. `--socket` is the server's own, and NAME is only for the words of `says`. Whoever has the link may look, so it is for who asked alone, and never in a log. |
 
 **On other computers**, with the same kind of answer:
 
@@ -38,3 +43,25 @@ not known ends it with 2, and nothing was done.
 
 **`phux-edge pair`** is for all that gives somebody a way in or takes one back, one line after the other:
 [pair.md](pair.md).
+
+**The key of a computer.** These write the files of keys and tokens (0600) and who vouches for a server
+(`known-authorities`), and never `config.toml`: who asks writes the entry from the answer. An answer has paths, and never
+a key or a token; only `ticket` has a code in it, which is what was asked for. NAME is behind `--`. What happens is on
+stderr, and nothing with `--quiet`. A link or a code comes on descriptor 3.
+
+| Words | The answer |
+| --- | --- |
+| `enroll --ssh DESTINATION [--role satellite] [--remote-phux PATH] [--endpoint HOST:PORT] [--quic-port PORT] [--no-service] [--install] [--accept-new-host-key] [--hardware-key] [--quiet] -- NAME` | All that goes into the entry: `name`, `endpoint`, `direct`, `token_file`, `cert_fingerprint`, `client_cert`, `client_key`, `ssh`, `remote_phux`; and `certificate` (`status`, `error`, `credential_id`, `expires_at` in seconds since 1970), `ca_fingerprint`, `supervision`, `tried`, `quic_port`, `warnings`. A satellite has no key and no `certificate`. |
+| `enroll-link [--hardware-key] [--quiet] -- NAME` | The same of a link, with `tls_server_name` for a route through a relay. Without `ssh`, `supervision`, `tried` and `quic_port`. Its exit code is 2 for what is no link. |
+| `settle --ssh DESTINATION [--remote-phux PATH] --fresh CERT [--held CERT] [--held-key KEY] (--recorded or --dropped) [--quiet] -- NAME` | After `enroll` with the status `enrolled`: `{"previous_credential_id":…,"previous_revoked":…,"warnings":[]}`. `--recorded` takes back the key before it, `--dropped` the new one. |
+| `renew [--remote-phux PATH] [--hardware-key] [--quiet] -- NAME` | `client_cert`, `client_key`, `is_hardware_key`, `certificate`, `previous_credential_id`, `warnings`. The new key has the place of the old one there already. Until it is settled, to ask again gives the same one. |
+| `settle --renewed -- NAME` | As `settle`. It removes the files of the old key. |
+| `ticket [--hub HOST:PORT] [--expires-in SECONDS] [--mail-only] -- NAME` | `name`, `ticket_id`, `expires_at`, `hub`, `ca_fingerprint`, `join_code`, `link`, `enabled`. If the entry can't be written, `revoke` of `phux-edge pair` takes back the ticket by its id. |
+| `join [--mail-only]` | `name`, `hub`, `server_name`, `ca_fingerprint`, `client_cert`, `client_key`, `credential_id`, `link`. |
+
+No key goes that an entry names. With `--recorded` and `--renewed` the entry has to name the new one, and no linked
+computer (`[[satellites]]`) the old one; with `--dropped` the entry must not name the new one. Else it is refused with 1,
+and nothing was taken back. So whoever asks writes the entry first, and the same pair into each linked computer that had
+the old one. A file that no enrollment wrote is never removed.
+
+**Mail and claims** for another computer are in [mail.md](mail.md).

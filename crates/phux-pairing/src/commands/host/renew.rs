@@ -62,30 +62,62 @@ struct Renewed {
 }
 
 fn renewed(name: &str, remote_phux: &str, hardware_key: bool) -> Result<Renewed, (CliError, u8)> {
-    find_host(name, Some(HostRole::Remote), "renew")?;
-    super::add::hardware_key_ready(hardware_key).map_err(|err| (err, 1))?;
-    let remotes_dir = phux_config::instance::state_dir().join("remotes");
-    let mut waiting = Waiting::begin(&remotes_dir, name).map_err(|error| {
-        let why = format!("the renewal of {name} can't be noted: {error}");
-        (registry_failure(why), 1)
-    })?;
-    // Read only now: whoever renewed it just before has changed the entry.
-    let plan = RenewPlan::for_entry(name)?;
-    // `--remote-phux` left at its default defers to the one the entry
-    // recorded at enrollment.
-    let remote_phux = if remote_phux == "phux" {
-        plan.entry.remote_phux()
-    } else {
-        remote_phux
+    let (plan, mut waiting) = RenewPlan::begin(name, hardware_key)?;
+    let fresh = plan.new_key(remote_phux, hardware_key, &mut waiting);
+    let finished = fresh.and_then(|fresh| plan.finish(fresh, &waiting));
+    finished.map_err(|err| (err, 1))
+}
+
+/// Where the keys for other computers are.
+fn remotes_dir() -> PathBuf {
+    phux_config::instance::state_dir().join("remotes")
+}
+
+/// A key that has the place of `previous` there, and that the entry does not name
+/// yet.
+pub(crate) struct NewKey {
+    pub(crate) fresh: ClientIdentityFiles,
+    pub(crate) previous: String,
+}
+
+/// `phux host renew` up to the entry. It stays noted, so to ask again before
+/// [`settle_renewed`] gives the same key.
+pub(crate) fn new_key(
+    name: &str,
+    remote_phux: &str,
+    hardware_key: bool,
+) -> Result<NewKey, (CliError, u8)> {
+    let (plan, mut waiting) = RenewPlan::begin(name, hardware_key)?;
+    let fresh = plan.new_key(remote_phux, hardware_key, &mut waiting);
+    let fresh = fresh.map_err(|err| (err, 1))?;
+    Ok(NewKey {
+        fresh,
+        previous: plan.previous,
+    })
+}
+
+/// The entry names the key that waited: forget the one before it. Without one
+/// that waits there is nothing to do.
+pub(crate) fn settle_renewed(name: &str) -> Result<enroll::Settlement, CliError> {
+    let dir = remotes_dir();
+    let mut waiting = Waiting::begin(&dir, name)
+        .map_err(|why| registry_failure(format!("the renewal of {name} can't be read: {why}")))?;
+    let Some((old, new)) = waiting.ids() else {
+        return Ok(enroll::Settlement::default());
     };
-    let far = FarHost {
-        ssh_host: &plan.entry.ssh_destination(),
-        remote_phux,
+    let (old_files, fresh) = (
+        enroll::files_of(&dir, name, &old),
+        enroll::files_of(&dir, name, &new),
+    );
+    enroll::is_replaced(name, Some(&old_files.certificate), &fresh.certificate)
+        .map_err(registry_failure)?;
+    let held = HeldIdentity {
+        certificate: Some(old_files.certificate),
+        private_key: Some(old_files.private_key),
     };
-    // An entry already on a hardware key stays on one.
-    let workload = plan.held.replacement(&remotes_dir, name, hardware_key);
-    plan.renew(&far, &workload, &mut waiting)
-        .map_err(|err| (err, 1))
+    waiting.is_over();
+    let workload = held.replacement(&dir, name, false);
+    Ok(enroll::forget_replaced(old, &held, &fresh, &workload))
 }
 
 /// What `host renew` checked before touching the far host: the entry, the
@@ -104,6 +136,42 @@ struct RenewPlan {
 }
 
 impl RenewPlan {
+    /// The entry as it is once nobody else renews it.
+    fn begin(name: &str, hardware_key: bool) -> Result<(Self, Waiting), (CliError, u8)> {
+        find_host(name, Some(HostRole::Remote), "renew")?;
+        super::add::hardware_key_ready(hardware_key).map_err(|err| (err, 1))?;
+        let waiting = Waiting::begin(&remotes_dir(), name).map_err(|error| {
+            let why = format!("the renewal of {name} can't be noted: {error}");
+            (registry_failure(why), 1)
+        })?;
+        // Read only now: whoever renewed it just before has changed the entry.
+        Ok((Self::for_entry(name)?, waiting))
+    }
+
+    /// The key that waits, or a new one, once it has the old one's place there.
+    fn new_key(
+        &self,
+        remote_phux: &str,
+        hardware_key: bool,
+        waiting: &mut Waiting,
+    ) -> Result<ClientIdentityFiles, CliError> {
+        // `--remote-phux` left at its default defers to the one the entry
+        // recorded at enrollment.
+        let remote_phux = if remote_phux == "phux" {
+            self.entry.remote_phux()
+        } else {
+            remote_phux
+        };
+        let far = FarHost {
+            ssh_host: &self.entry.ssh_destination(),
+            remote_phux,
+        };
+        let dir = remotes_dir();
+        // An entry already on a hardware key stays on one.
+        let workload = self.held.replacement(&dir, &self.entry.name, hardware_key);
+        self.takes_place(&far, &workload, waiting)
+    }
+
     fn for_entry(name: &str) -> Result<Self, (CliError, u8)> {
         let entry = remote::find(name).ok_or_else(|| {
             (
@@ -148,17 +216,17 @@ impl RenewPlan {
 
     /// Finish the key that waits, or get a new one signed and let it take the
     /// old one's place. The entry changes last.
-    fn renew(
+    fn takes_place(
         &self,
         far: &FarHost<'_>,
         workload: &WorkloadEnrollment<'_>,
         waiting: &mut Waiting,
-    ) -> Result<Renewed, CliError> {
+    ) -> Result<ClientIdentityFiles, CliError> {
         let before = waiting.ids().filter(|(old, _)| *old == self.previous);
         let before = before.map(|(_, new)| enroll::files_of(workload.dir, workload.name, &new));
         if let Some(fresh) = before.as_ref().filter(|fresh| fresh.certificate.exists()) {
             match enroll::take_place(far, &self.previous, &self.cert, fresh) {
-                Ok(()) => return self.finish(fresh.clone(), workload, waiting),
+                Ok(()) => return Ok(fresh.clone()),
                 Err(NotPlaced::Unknown(why)) => return Err(self.unfinished(&why)),
                 // It is too late for that one. If the old key can still be
                 // renewed, that one never had its place.
@@ -177,7 +245,7 @@ impl RenewPlan {
             before.discard_if_fresh();
         }
         match enroll::take_place(far, &self.previous, &self.cert, &fresh) {
-            Ok(()) => self.finish(fresh, workload, waiting),
+            Ok(()) => Ok(fresh),
             Err(NotPlaced::Unknown(why)) => Err(self.unfinished(&why)),
             Err(NotPlaced::Refused(why)) => {
                 fresh.discard_if_fresh();
@@ -188,12 +256,7 @@ impl RenewPlan {
     }
 
     /// The new key has its place: name it in the entry, and forget the old one.
-    fn finish(
-        &self,
-        fresh: ClientIdentityFiles,
-        workload: &WorkloadEnrollment<'_>,
-        waiting: &Waiting,
-    ) -> Result<Renewed, CliError> {
+    fn finish(&self, fresh: ClientIdentityFiles, waiting: &Waiting) -> Result<Renewed, CliError> {
         // Whoever changed it by hand meanwhile has the last word.
         let entry = remote::find(&self.entry.name);
         if entry.is_none_or(|entry| entry.client_cert != self.entry.client_cert) {
@@ -205,8 +268,10 @@ impl RenewPlan {
         remote::add_or_update(&new).map_err(|why| self.unfinished(&why))?;
         waiting.is_over();
         give_hub(Some(&self.cert), &fresh);
+        let dir = remotes_dir();
+        let workload = self.held.replacement(&dir, &self.entry.name, false);
         let settlement =
-            enroll::forget_replaced(self.previous.clone(), &self.held, &fresh, workload);
+            enroll::forget_replaced(self.previous.clone(), &self.held, &fresh, &workload);
         Ok(Renewed {
             new,
             fresh,

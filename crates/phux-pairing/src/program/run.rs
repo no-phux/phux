@@ -12,12 +12,8 @@ use crate::commands::enroll;
 use crate::commands::json_err::codes;
 use crate::exit_codes::EXIT_FAILURE;
 
-/// As much is given to the command. It is written before anything of the command
-/// is read, so it has to fit in a pipe.
+/// As much is given to the command.
 const GIVEN: u64 = 64 * 1024;
-
-/// As much is kept of each output.
-const KEPT: usize = 1024 * 1024;
 
 pub(super) fn run(mut words: Words, _: Secrets) -> Result<ExitCode, String> {
     let destination = words.needs("--ssh")?;
@@ -40,14 +36,10 @@ pub(super) fn run(mut words: Words, _: Secrets) -> Result<ExitCode, String> {
             Ok(done) => answers(&json!({
                 "code": done.status.code(),
                 "signal": done.status.signal(),
-                "stdout": kept(&done.stdout),
-                "stderr": kept(&done.stderr),
+                "stdout": done.stdout,
+                "stderr": done.stderr,
             })),
             Err(why) => fails(codes::TRANSPORT, &why, "", EXIT_FAILURE),
         },
     )
-}
-
-fn kept(output: &str) -> &str {
-    &output[..output.floor_char_boundary(KEPT)]
 }
