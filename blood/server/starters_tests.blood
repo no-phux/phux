@@ -139,9 +139,10 @@ test "with a key each run begins as the block was made" {
     let block = b.ended()?
     b.h.who.now = .Some(.Some(Everybody {}))
     assert b.h.starts_with(block, left).saved is .Some(_)
-    // So it is for a key, a link that was not used yet, and while nobody can say whether there is one.
-    for all in [Option.Some(Everybody { paired: [key_to(block)?] }), .Some(Everybody { starts: [("tkt-1", block)] }), .None] {
+    // So it is for a key, a link that starts it, for somebody in both lists, and while nobody can say whether there is one.
+    for all in [Option.Some(Everybody { paired: [key_to(block)?] }), .Some(Everybody { starts: [("tkt-1", block)] }), .Some(Everybody { paired: [key_to(block)?], starts: [(key_to(block)?.id, block)] }), .None] {
         b.h.who.now = .Some(all.clone())
+        assert (b.h.keys_to(block) ?? ["unknown"]).len() == 1
         let made = b.h.starts_with(block, left)
         assert made.options == launch_options(launch) && made.saved is .None
     }

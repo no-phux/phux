@@ -3,7 +3,7 @@
 /// say, only the owner does such things.
 namespace phuxd
 
-/// Everybody with a record that counts, and the links that will start a block and were not used yet.
+/// Everybody with a record that counts, and the links that start a block, used or not. Somebody can be in both.
 pub struct Everybody { pub paired: Vec<Guest> = [], pub starts: Vec<(str, wire.BlockKey)> = [] }
 
 /// What goes on once the edge has said it.
@@ -18,6 +18,8 @@ pub struct Who {
     /// For the decision that is made right now. None: it did not ask. A none in it: that can't be read.
     pub now: Option<Option<Everybody>> = .None,
     priv waits: Vec<(u32, Decides)> = [],
+    /// Why it could not be read the last time.
+    pub why: str = "",
 }
 
 /// So long the edge has, also to come.
