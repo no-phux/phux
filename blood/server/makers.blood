@@ -56,6 +56,33 @@ pub fn Host.tell_maker(mut h: Host, name: wire.CreatorName, generation: wire.Cre
     true
 }
 
+/// The run that it is about, of what would be lost on a creator that was not told yet to start it.
+priv fn run_of(what: wire.ToCreator) -> Option<(wire.BlockKey, wire.RunId)> {
+    match what {
+        .Stop(m) => .Some((m.block, m.run)),
+        .BlockInput(m) => .Some((m.block, m.run)),
+        .BlockResize(m) => .Some((m.block, m.run)),
+        .OutputWatched(m) => .Some((m.block, m.run)),
+        .View(m) => .Some((m.block, m.run)),
+        .MethodRead(m) => .Some((m.block?, m.run?)),
+        .MethodCall(m) => .Some((m.block?, m.run?)),
+        .ClosedHere(m) => .Some((m.block, m.run)),
+        _ => .None,
+    }
+}
+
+/// What the creator at `i` is told now. How to start a run is read from the disk first, and until then what is about
+/// that run stays here.
+pub fn Host.mail_for(mut h: Host, i: u64) -> Vec<wire.ToCreator> {
+    let (now, stays): (Vec<wire.ToCreator>, Vec<wire.ToCreator>) = ([], [])
+    for what in move std.mem.take(mut h.makers[i].told) {
+        let waits = if run_of(what) is .Some((block, run)) { h.is_starting(block, run) } else { false }
+        if waits { stays.push(move what) } else { now.push(move what) }
+    }
+    h.makers[i].told = stays
+    now
+}
+
 /// A creator registered. Its blocks can be used from now on.
 pub fn Host.is_up(mut h: Host, move maker: Maker) {
     let name = maker.name.clone()
@@ -121,7 +148,8 @@ pub fn Host.start_with(mut h: Host, key: wire.BlockKey, run: wire.RunId, move an
         generation: now.generation, block: key, run, flavor: base_of(block.made_by), options: payload.options.clone(), saved: payload.saved.clone(),
         size: h.sizes.wanted(key), contributed: contributed(block.made_by),
     }
-    let _ = h.tell_maker(block.made_by.creator, now.generation, .Start(start))
+    // Before what waited for it.
+    if h.maker_at(block.made_by.creator, now.generation) is .Some(i) { h.makers[i].told.insert(0, .Start(start)) ?? {} }
 }
 
 /// A creator says something. What changes the records waits for its turn, and what comes after that for the same block
