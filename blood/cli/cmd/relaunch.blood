@@ -89,7 +89,8 @@ priv fn agreed(mut l: phux.link.Link, c: Relaunch, b: wire.BlockView, mut out: p
 priv fn agree(l: phux.link.Link, c: Relaunch, key: wire.BlockKey, read: phux.link.Reviewed, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
     if !read.may_agree && read.why_not is .Some(why) { fail unread("only a person has ${c.target} run again, and ${why}", "") }
     if !read.may_agree && l.asker() is .Unconfirmed {
-        fail unread("only a person has it run again, and phux can't tell which program asks", "run phux's server where it sees your processes: not in another container")
+        let hint = if std.os.target() is .MacOs { "ask from a terminal outside of phux" } else { "run phux's server where it sees your processes: not in another container" }
+        fail unread("only a person has it run again, and phux can't tell which program asks", hint)
     }
     if !read.may_agree {
         fail unread("only a person has ${c.target} run again, and not a program that was started in a block", "press Enter in it, or relaunch it from a terminal outside of phux")
