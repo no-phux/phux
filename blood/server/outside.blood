@@ -26,6 +26,7 @@ pub linear struct Edge {
     priv came: u64 = 0,
     priv went: u64 = 0,
     priv carried: u64 = 0,
+    priv handed: Handed,
     priv ended: bool = false,
     /// Whether it watches the records although nobody is here.
     priv watches: bool = false,
@@ -47,7 +48,7 @@ pub linear struct Outside {
 
 /// It hears which blocks there are before anything lets somebody in.
 pub fn Edge.of(move helper: terminal.Helper, mut host: Host, now: u64) -> Edge {
-    let e = Edge { helper, since: now, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
+    let e = Edge { helper, since: now, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new(), handed: Handed.new() }
     e.says(.Server)
     host.edge.comes = true
     // It ends for good who was invited to anything else, and the store of before has them again at the next start.
@@ -74,7 +75,8 @@ pub fn Outside.tell(mut o: Outside, what: ToEdge) needs { terminal.Tty } {
 pub fn Outside.has(mut o: Outside, move e: Edge) needs { terminal.Tty } { if move std.mem.replace(mut o.edge, .Some(move e)) is .Some(old) { terminal.kill_helper((move old).close()) } }
 
 pub fn Edge.close(move e: Edge) -> i32 needs { std.os.Libc } {
-    let Edge { helper, .. } = move e
+    let Edge { helper, handed, .. } = move e
+    (move handed).close()
     (move helper).close()
 }
 
@@ -126,6 +128,7 @@ priv fn Edge.next(mut e: Edge) -> Option<Vec<u8>> fails { Misread } {
 priv fn Edge.hand(mut e: Edge, number: u64) -> std.os.Fd needs { terminal.Tty } fails { Misread } {
     let (fd, came) = terminal.receive_hand(e.helper.hands) catch { _ => fail Misread { why: "the descriptor $number did not come" } }
     e.came += 1
+    e.says(.Took(came))
     if came != e.came || number != e.came { std.os.close_quiet(move fd); fail Misread { why: "a descriptor has the number $came, its line $number, and ${e.came} was next" } }
     fd
 }
@@ -165,12 +168,15 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
                 match conns[i].client { .Some(client) => if host.at(client) is .Some(at) { host.cuts(at, why) }, .None => conns[i].gone = true }
             },
             .Paired(all) => { host.paired = all.clone(); host.judges_who_left() },
+            .Took(number) => e.handed.took(number),
             .Reached { computer, host: there } => host.reached(computer, there),
             .Listeners(all) => host.edge.listeners = all.clone(),
             .Answers { ask, what } => host.edge_answers(ask, what)?,
             .Saw(what) => host.log.add(host.at.n, .None, false, what),
         }
     }
+    // After all that it said.
+    e.handed.ages(now)
     if e.ended && e.line_end() is .None { fail Misread { why: "it ended" } }
     if !e.greeted && now >= e.since + SAYS_NS { fail Misread { why: "it did not say which build it is" } }
     if e.greeted { e.asks_for(mut host) }
@@ -186,11 +192,13 @@ priv fn Edge.asks_for(mut e: Edge, mut host: Host) {
 }
 
 /// Hands a whole connection over. What it fails with is for the client.
-priv fn Edge.carry(mut e: Edge, host: Host, c: Conn, to: client.To) needs { terminal.Tty } fails { Misread } {
+priv fn Edge.carry(mut e: Edge, host: Host, c: Conn, to: client.To, now: u64) needs { terminal.Tty } fails { Misread } {
     let within: Option<Vec<str>> = if c.peer.guest is .Some(guest) { .Some(guest.within(to.computer)?) } else { .None }
     let line = carry_words(e.carried + 1, e.went + 1, c.outside, to, within, c.rx.view_of()) ?? { fail Misread { why: "too much was sent before '${to.computer}' was reached" } }
-    terminal.send_hand(e.helper.hands, c.fd, e.went + 1) catch { _ => fail Misread { why: "no other computer can be reached now" } }
+    if e.handed.is_full() { fail Misread { why: "too many wait to reach another computer" } }
+    let copy = terminal.send_hand(e.helper.hands, c.fd, e.went + 1) catch { _ => fail Misread { why: "no other computer can be reached now" } }
     e.went += 1
+    e.handed.keeps(e.went, move copy, now)
     e.carried += 1
     e.tx.push_str(line)
     e.tx.push_byte('\n')
@@ -204,7 +212,7 @@ pub fn Outside.carries(mut o: Outside, host: Host, mut conns: Vec<Conn>, now: u6
         if conns[i].gone || conns[i].stage is .Leaves { .. } { continue }
         if conns[i].peer.guest is .Some(guest) { if host.may_not_stay(guest) is .Some(_) { conns[i].turned_away(now); continue } }
         let went: Result<(), Misread> = .Err(Misread { why: "no other computer can be reached from this server now" })
-        if move std.mem.take(mut o.edge) is .Some(e) { went = try e.carry(host, conns[i], to); o.has(move e) }
+        if move std.mem.take(mut o.edge) is .Some(e) { went = try e.carry(host, conns[i], to, now); o.has(move e) }
         match went {
             .Ok(_) => conns[i].gone = true,
             .Err(no) => {
@@ -307,5 +315,7 @@ pub fn Outside.until(o: Outside, now: u64) -> Option<u64> {
     if o.dying is .Some(_) { return .Some(now + LOOKS_NS) }
     let .Some(e) = o.edge else { return if o.argv.is_empty() || o.ends is .Some(_) { .None } else { .Some(o.again_at) } }
     if e.line_end() is .Some(_) || e.ended { return .Some(now) }
-    if e.greeted { o.ends } else { .Some(std.num.min(e.since + SAYS_NS, o.ends ?? NEVER)) }
+    let first = std.num.min(o.ends ?? NEVER, e.handed.until() ?? NEVER)
+    if !e.greeted { first = std.num.min(first, e.since + SAYS_NS) }
+    if first == NEVER { .None } else { .Some(first) }
 }

@@ -233,6 +233,8 @@ async fn a_program_here_goes_there_as_the_owner() -> Tested {
         let to =
             |to: &str| json!({ "guest": null, "to": to, "request": 1, "within": null, "had": "" });
         server.carries(1, here, to("box")).await?;
+        // Until then the server keeps its own.
+        assert_eq!(server.hears("took").await?, json!({ "took": 1 }));
         near.0.write_all(&hello()?).await?;
         assert!(matches!(near.hears().await?, Some(ToClient::Done(_))));
         assert!(matches!(near.hears().await?, Some(ToClient::HelloOk(_))));

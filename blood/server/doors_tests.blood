@@ -59,7 +59,7 @@ priv fn come(words: std.os.Fd, hands: std.os.Fd, number: u64) -> std.os.Fd needs
     let said = hello("phone", 2)?
     let (mine, its) = std.os.unix_pair_nonblocking()?
     let sent = try {
-        terminal.send_hand(hands, its, number)?
+        std.os.close_quiet(terminal.send_hand(hands, its, number)?)
         let _ = std.os.send(mine, said.view_of())?
         let _ = std.os.send(words, std.bytes.of_str("${comes(number, number, who())}\n"))?
     }

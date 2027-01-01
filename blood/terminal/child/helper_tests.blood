@@ -8,7 +8,7 @@ test "a descriptor comes with its number, and anything else is refused" {
         defer { std.os.close_quiet(move one); std.os.close_quiet(move other) }
         assert refused(there) == std.os.EAGAIN
         for n in [1u64, 0x1234_5678_9abc_def0] {
-            send_hand(here, one, n)?
+            std.os.close_quiet(send_hand(here, one, n)?)
             let (fd, number) = receive_hand(there)?
             defer std.os.close_quiet(move fd)
             assert number == n
