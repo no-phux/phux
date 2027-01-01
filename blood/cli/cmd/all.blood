@@ -59,3 +59,6 @@ pub fn commands() -> Node {
     Root.declare(mut spec)
     tree<All>(spec)
 }
+
+/// Tools that are a command under another name. Each is a struct beside that command, whose `name` is the command's.
+pub fn more_tools() -> Vec<Spec> { [declared<phux.kill.AppClose>()] }

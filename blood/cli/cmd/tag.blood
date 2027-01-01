@@ -7,16 +7,18 @@ namespace phux.tag
 /// carrying that tag — e.g. `phux kill #build`, `phux send-keys #web C-c`. A command that reads one pane (`snapshot`,
 /// `wait`) refuses a tag on several.
 @derive(phux.Family)
-@phux.Family(name: "tag", heading: "Tabs and panes", order: 41,
+@phux.Family(name: "tag", heading: "Tabs and panes", order: 41, tool: "writes",
+    says: "List, add, or remove pane tags through the canonical phux tag command.",
+    schema: r#"{"properties":{"action":{"description":"`ls` lists each pane's tags; `add` and `rm` edit them."}}}"#,
     examples: "phux tag add @7 build\nphux tag ls work\nphux tag rm @7 build")
 pub enum Tag { Ls(Ls), Add(Add), Rm(Rm) }
 
 /// List the tags on each pane a selector resolves to
 @derive(phux.Verb)
-@phux.Verb(name: "ls", also: "list", tool: "reads")
+@phux.Verb(name: "ls", also: "list")
 pub struct Ls {
     /// Target selector (session, `session:tab`, `@id`, `.`, `#tag`).
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target")
     pub target: str,
     @phux.Verb(with: true)
     pub json: phux.Json<Tagged>,
@@ -24,13 +26,13 @@ pub struct Ls {
 
 /// Add one or more tags to each pane a selector resolves to
 @derive(phux.Verb)
-@phux.Verb(name: "add", tool: "writes")
+@phux.Verb(name: "add")
 pub struct Add {
     /// Target selector.
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target")
     pub target: str,
     /// Tags to add (the leading `#` is optional).
-    @phux.Verb(required: true)
+    @phux.Verb(required: true, tool: "tags", says: "Tags to add or remove; required for `add` and `rm`, refused for `ls`.")
     pub tags: Vec<str>,
     @phux.Verb(with: true)
     pub json: phux.Json<Tagged>,
@@ -38,13 +40,13 @@ pub struct Add {
 
 /// Remove one or more tags from each pane a selector resolves to
 @derive(phux.Verb)
-@phux.Verb(name: "rm", also: "remove", tool: "writes")
+@phux.Verb(name: "rm", also: "remove")
 pub struct Rm {
     /// Target selector.
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target")
     pub target: str,
     /// Tags to remove (the leading `#` is optional).
-    @phux.Verb(required: true)
+    @phux.Verb(required: true, tool: "tags", says: "Tags to add or remove; required for `add` and `rm`, refused for `ls`.")
     pub tags: Vec<str>,
     @phux.Verb(with: true)
     pub json: phux.Json<Tagged>,
