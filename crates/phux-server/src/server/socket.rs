@@ -29,6 +29,7 @@ use super::peer::own_peer;
 use super::rights::{On, Rights};
 use super::same;
 use super::shown::Drawn;
+use super::typed_on::Typing;
 use super::way::{self, Ways};
 use super::within;
 use crate::auth::ConnectionIdentity;
@@ -371,7 +372,7 @@ async fn listen<R: FrameReader>(
                 return Some(bye(Some("you said hello before".to_owned())));
             }
             Ok(wire::ToServer::Client(message)) => {
-                if !host.with(|server, now| server.hear(id, message, now)) {
+                if !host.with(|server, now| server.hear_client(id, message, now)) {
                     return Some(bye(None));
                 }
             }
@@ -443,6 +444,11 @@ impl super::host::Server {
             Some(words) => (rights.within(words), within::caller(), within::KIND),
             None => (rights, caller, grant.kind()),
         };
+        let by = &caller.actor.principal;
+        let typing = Typing::begins(by.clone());
+        let typed_resumed = hello
+            .typed_resume
+            .and_then(|token| self.types_on(token, by));
         let told = rights.somewhere(&self.known);
         out.say(HelloOk {
             major: wire::VERSION.major,
@@ -451,8 +457,8 @@ impl super::host::Server {
             server: wire::InstanceId::from_bytes(*self.id.as_bytes()),
             max_chunk_bytes: chunk,
             compression: None,
-            typed_stream: None,
-            typed_resumed: None,
+            typed_stream: Some(typing.token()),
+            typed_resumed,
             host: wire::HostKey::from_bytes(*self.known.host().as_bytes()),
             client: id,
             you,
@@ -489,6 +495,7 @@ impl super::host::Server {
             shown: Drawn::default(),
             streams: 0,
             out,
+            typing,
             gone: CancellationToken::new(),
         };
         // Who can't say yes to a link does not count as someone to ask.
@@ -532,6 +539,7 @@ impl super::host::Server {
         };
         record_connection(&one, false);
         one.gone.cancel();
+        self.gone.keep(one.typing);
         self.end_leases_of(id);
         self.keys.withdraw(id);
         self.count_clients();
