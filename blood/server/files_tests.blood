@@ -87,6 +87,40 @@ priv fn Files.hears(f: Files) -> Option<Fetched> needs { std.sys.Clock } {
     }
 }
 
+test "what hangs holds up nothing of another kind, and no second start" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let at = dir.path().clone()
+        std.sys.write_text("$at/hangs", "#!/bin/sh\necho $$$$ >$at/$${2:-tries}.new; mv $at/$${2:-tries}.new $at/$${2:-tries}; exec sleep 60\n")?
+        set_mode("$at/hangs", 0o755)?
+        let files = Files.new()
+        let (starts, tries, reads, ends) = (false, false, false, false)
+        scope {
+            // Nobody reads files, as when each thread for that hangs.
+            files.give(.Read(1, Piece { path: "/etc/hosts", offset: 0, max: 10 }))
+            let (trying, starting) = (fork { files.tries_servers() }, fork { files.starts_programs() })
+            files.give(.Try { program: "/bin/true", left: "" })
+            tries = files.hears() is .Some(.Tried(.Ok(_)))
+            files.give(.Try { program: "$at/hangs", left: "" })
+            for does in ["one", "two"] { files.give(.Start { phux: "$at/hangs", does: does.clone(), socket: at.clone() }) }
+            let all = [said_pid("$at/$name") for name in ["tries", "one", "two"]]
+            starts = all.all { pid => pid > 1 }
+            let reading = fork { files.reads_files() }
+            reads = files.hears() is .Some(.Piece(1, .Ok(_)))
+            files.finish()
+            ends = files.calms(5_000_000_000) && ends_soon(all[0])
+            // These go on by themselves, and only this test ends them.
+            for pid in all[1..] { terminal.kill_helper(pid) }
+            trying.join()
+            starting.join()
+            reading.join()
+        }
+        files.release()
+        assert tries && starts && reads && ends
+    }
+}
+
 test "before another program takes its place nothing of what waits begins, and after that failed it does" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys } {
         let dir = short_dir()?

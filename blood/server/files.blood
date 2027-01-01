@@ -1,5 +1,6 @@
 /// What can take long and the loop does not wait for, on threads of their own: reading files for clients, starting
-/// programs, and looking at the computer.
+/// programs, trying the next server, and looking at the computer. Each has its own way, so that a folder on a computer
+/// that is gone holds up nothing else.
 namespace phuxd
 
 /// The most of a file in one answer.
@@ -8,7 +9,7 @@ priv const BLOCK: u64 = 256 * 1024
 
 pub struct Piece { path: str, offset: u64, max: u32 }
 
-/// The way to that thread and back. The number is that of the call that waits for it.
+/// What is done there.
 pub enum Chore {
     /// For the call with this number.
     Read(u32, Piece),
@@ -33,7 +34,9 @@ pub enum For {
 }
 
 pub struct Files {
-    priv asked: std.sync.Channel<Chore>,
+    priv reads: std.sync.Channel<Chore>,
+    priv tries: std.sync.Channel<Chore>,
+    priv starts: std.sync.Channel<Chore>,
     priv looks: std.sync.Channel<(For, machine.Look)>,
     /// What is done one after the other.
     priv turns: std.sync.Channel<(For, machine.Look)>,
@@ -51,7 +54,7 @@ pub struct Files {
 
 pub fn Files.new() -> Files {
     Files {
-        asked: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
+        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), starts: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
         wakes: std.sync.Mutex.new([]), writing: std.sync.Atomic.new(0), busy: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(false),
     }
 }
@@ -68,16 +71,27 @@ pub fn Files.did(f: Files, of: std.sync.Atomic<u64>) {
     f.wakes.with { all => for one in all { one.wake() } }
 }
 
-pub fn Files.give(f: Files, move chore: Chore) { let _ = f.busy.fetch_add(1, .AcqRel); if f.asked.send(move chore).is_err() { f.did(f.busy) } }
+pub fn Files.give(f: Files, move chore: Chore) {
+    let _ = f.busy.fetch_add(1, .AcqRel)
+    let sent = match chore { .Read(_, _) => f.reads.send(move chore), .Try { .. } => f.tries.send(move chore), .Start { .. } => f.starts.send(move chore) }
+    if sent.is_err() { f.did(f.busy) }
+}
 
 pub fn Files.take(f: Files) -> Option<Fetched> { if f.read.try_recv() is .Ok(one) { .Some(one) } else { .None } }
 
 pub bundle Chores = { std.sys.Fs, std.os.Libc, std.sys.Process, machine.Helpers }
 
-/// The thread. Fork it.
-pub fn Files.keep(f: Files) needs { Chores } {
+/// So many files are read at once, as in Rust. More wait until one is done.
+pub const READERS: u64 = 8
+
+/// One of these threads, and those of which there is one each. Fork them.
+pub fn Files.reads_files(f: Files) needs { Chores } { f.does(f.reads) }
+pub fn Files.tries_servers(f: Files) needs { Chores } { f.does(f.tries) }
+pub fn Files.starts_programs(f: Files) needs { Chores } { f.does(f.starts) }
+
+priv fn Files.does(f: Files, from: std.sync.Channel<Chore>) needs { Chores } {
     loop {
-        let chore = f.asked.recv() ?? { return }
+        let chore = from.recv() ?? { return }
         let rests = f.rests.load(.Acquire)
         match chore {
             .Read(number, piece) => { let _ = f.read.send(.Piece(number, if rests { .Err(failed_as(.Failed, RESTS)) } else { try piece_of(piece) })) },
@@ -122,10 +136,14 @@ pub fn Files.rest(f: Files, rests: bool) needs { machine.Helpers } { f.rests.sto
 /// Nothing more is begun, and what waits is not done any more: nobody will hear of it.
 pub fn Files.finish(f: Files) needs { machine.Helpers } {
     f.rest(true)
-    f.asked.close()
+    f.reads.close()
+    f.tries.close()
+    f.starts.close()
     f.looks.close()
     f.turns.close()
-    while f.asked.try_recv() is .Ok(_) { f.did(f.busy) }
+    while f.reads.try_recv() is .Ok(_) { f.did(f.busy) }
+    while f.tries.try_recv() is .Ok(_) { f.did(f.busy) }
+    while f.starts.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.looks.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.turns.try_recv() is .Ok(_) { f.did(f.writing) }
 }
@@ -164,8 +182,10 @@ pub fn end_helpers() needs { Ending } {
 }
 
 pub fn Files.release(move f: Files) needs { std.os.Libc } {
-    let Files { asked, looks, turns, known, read, wakes, writing: _, busy: _, rests: _ } = move f
-    asked.release()
+    let Files { reads, tries, starts, looks, turns, known, read, wakes, writing: _, busy: _, rests: _ } = move f
+    reads.release()
+    tries.release()
+    starts.release()
     looks.release()
     turns.release()
     known.release()
