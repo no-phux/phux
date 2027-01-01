@@ -1,9 +1,15 @@
 /// What a server in Rust leaves when `phux upgrade` has another program take its place: the files that the published 2.0.2,
-/// 2.0.3 and 2.0.4 wrote on Linux. In each are a shell, a program that wrote 200 lines, one with the whole screen and a picture
-/// in it, one that wrote a line without an end, a shared folder and a chat. Nobody can make these any more.
+/// 2.0.3 and 2.0.4 wrote on Linux, and 2.0.4 on a Mac. In each are a shell, a program that wrote 200 lines, one with the
+/// whole screen, one that wrote a line without an end, a shared folder and a chat. Nobody can make these any more.
 namespace phuxd
 
-priv const PUBLISHED: [str; 3] = ["2.0.2", "2.0.3", "2.0.4"]
+/// With the line before the 200, and what is on the whole screen: on Linux a picture is there too.
+priv const PUBLISHED: [(str, str, str); 4] = [
+    ("2.0.2", "red 中 e\u{301}", "full screenturned"),
+    ("2.0.3", "red 中 e\u{301}", "full screenturned"),
+    ("2.0.4", "red 中 e\u{301}", "full screenturned"),
+    ("2.0.4-macos", "red\n1\n", "full screen"),
+]
 
 priv fn screen_with(before: Before, words: str) -> Option<str> {
     for one in before.runs {
@@ -17,15 +23,15 @@ priv fn screen_with(before: Before, words: str) -> Option<str> {
 
 test "what each published server in Rust leaves is taken up whole" {
     provide { std.sys.SystemFs } {
-        for version in PUBLISHED {
+        for (version, first, whole) in PUBLISHED {
             let before = can_go_on(frozen_file("upgrade-$version")) catch { no => { std.test.assert_eq("$version: ${no.why}", true, false); return } }
             let makers = [one.creator.clone() for one in before.runs]
             makers.sort()
             std.test.assert_eq("$version: ${std.text.join(makers, " ")}", makers == ["phux.chat", SHARES, terminal.NAME, terminal.NAME, terminal.NAME, terminal.NAME], true)
             assert before.runs.all({ one => one.start is .Some(_) && one.options() is .Some(_) && (one.creator == terminal.NAME) == (one.fd is .Some(_)) })
             let lines = screen_with(before, "red") ?? ""
-            assert lines.contains("red 中 e\u{301}") && [n for n in 1..201 if lines.contains("\n$n\n")].len() == 199
-            assert screen_with(before, "full screen") is .Some(text) && text.contains("full screenturned")
+            assert lines.contains(first) && [n for n in 1..201 if lines.contains("\n$n\n")].len() == 199
+            assert screen_with(before, whole) is .Some(_)
             assert screen_with(before, "no line end") is .Some(_)
             assert before.memory.get_view("typing") is .Some(_)
         }
