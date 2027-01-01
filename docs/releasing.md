@@ -145,8 +145,9 @@ changed.
 `.rpm` files, and attaches them. `packages.yml` then rebuilds the apt (flat)
 and dnf repositories from the three newest releases with packages
 ([`build-package-repo.sh`](../packaging/build-package-repo.sh)), signs them,
-and replaces the `repodata` release's assets. It also pushes the AUR `phux-bin`
-PKGBUILD when `AUR_SSH_PRIVATE_KEY` is set. Users add the repositories through
+and replaces the `repodata` release's assets. There is no AUR package
+yet: the job for `phux-bin` writes its PKGBUILD, and publishes it only once
+`AUR_SSH_PRIVATE_KEY` is set. Users add the repositories through
 the [install script](./install-options.md#linux-package-repositories).
 
 ```sh
