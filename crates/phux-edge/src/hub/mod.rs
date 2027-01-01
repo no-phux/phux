@@ -7,7 +7,10 @@
 //! which adopts the connection (`hub::adopt`, ADR-0182).
 
 pub mod adopt;
+pub mod computers;
 pub mod link;
+pub mod links;
+pub mod way;
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

@@ -20,10 +20,9 @@ use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep, sleep_until, timeout, timeout_at};
 
-use super::host::Host;
-use super::way::Ways;
-use crate::hub::HubEntry;
-use crate::hub::link::{BACKOFF_BASE, BACKOFF_CAP, Backoff, RawReader, RawWriter};
+use super::HubEntry;
+use super::link::{BACKOFF_BASE, BACKOFF_CAP, Backoff, RawReader, RawWriter};
+use super::way::{Reached, Ways};
 
 /// How long a list waits for a computer that is not known to be away.
 const WITHIN: Duration = Duration::from_secs(3);
@@ -33,7 +32,7 @@ const STAYS: Duration = Duration::from_mins(10);
 
 /// The connections, by the name of the computer.
 #[derive(Debug, Default)]
-pub(super) struct Computers(RefCell<BTreeMap<SatelliteHost, One>>);
+pub struct Computers(RefCell<BTreeMap<SatelliteHost, One>>);
 
 #[derive(Debug)]
 struct One {
@@ -54,8 +53,12 @@ impl Drop for One {
 
 impl Computers {
     /// All that are linked now, each with what is there.
-    pub(super) async fn list(&self, host: &Host, ways: &Rc<Ways>) -> Result<Vec<Computer>, String> {
-        let asked = self.ask(host, ways)?;
+    ///
+    /// # Errors
+    ///
+    /// The config can't be read.
+    pub async fn list(&self, reached: &Reached, ways: &Rc<Ways>) -> Result<Vec<Computer>, String> {
+        let asked = self.ask(reached, ways)?;
         let within = Instant::now() + WITHIN;
         let mut list = Vec::with_capacity(asked.len());
         for (name, answer) in asked {
@@ -73,7 +76,7 @@ impl Computers {
 
     fn ask(
         &self,
-        host: &Host,
+        reached: &Reached,
         ways: &Rc<Ways>,
     ) -> Result<Vec<(String, oneshot::Receiver<Seen>)>, String> {
         self.follow(ways)?;
@@ -82,7 +85,7 @@ impl Computers {
         let asked = linked.iter().map(|(name, entry)| {
             let one = open.entry(name.clone()).or_insert_with(|| {
                 let (asks, asked) = mpsc::unbounded_channel();
-                let stays = stay(host.clone(), ways.clone(), name.to_string(), asked);
+                let stays = stay(reached.clone(), ways.clone(), name.to_string(), asked);
                 One {
                     entry: entry.clone(),
                     asks,
@@ -98,7 +101,11 @@ impl Computers {
     }
 
     /// End those that the config names no more, or reaches in another way.
-    pub(super) fn follow(&self, ways: &Ways) -> Result<(), String> {
+    ///
+    /// # Errors
+    ///
+    /// The config can't be read.
+    pub fn follow(&self, ways: &Ways) -> Result<(), String> {
         let linked = ways.linked()?;
         let mut open = self.0.borrow_mut();
         open.retain(|name, one| !one.asks.is_closed() && linked.get(name) == Some(&one.entry));
@@ -106,13 +113,18 @@ impl Computers {
     }
 
     /// End them all.
-    pub(super) fn part(&self) {
+    pub fn part(&self) {
         self.0.borrow_mut().clear();
     }
 }
 
 /// Be connected to `name`, and say what is there, until nobody asks for long.
-async fn stay(host: Host, ways: Rc<Ways>, name: String, mut asks: mpsc::UnboundedReceiver<Ask>) {
+async fn stay(
+    reached: Reached,
+    ways: Rc<Ways>,
+    name: String,
+    mut asks: mpsc::UnboundedReceiver<Ask>,
+) {
     let mut backoff = Backoff::new(BACKOFF_BASE, BACKOFF_CAP);
     let mut asked = Instant::now();
     // Why it is away, once that is known.
@@ -120,7 +132,7 @@ async fn stay(host: Host, ways: Rc<Ways>, name: String, mut asks: mpsc::Unbounde
     // Who asked while that was not known. The next try answers it.
     let mut waits: Option<Ask> = None;
     while asked.elapsed() < STAYS {
-        let mut opened = std::pin::pin!(There::open(&host, &ways, &name));
+        let mut opened = std::pin::pin!(There::open(&reached, &ways, &name));
         let opened = loop {
             tokio::select! {
                 opened = &mut opened => break opened,
@@ -171,7 +183,7 @@ struct There {
 }
 
 impl There {
-    async fn open(host: &Host, ways: &Ways, name: &str) -> Result<Self, String> {
+    async fn open(reached: &Reached, ways: &Ways, name: &str) -> Result<Self, String> {
         let way = ways.dial(name).await?;
         let hello = Hello {
             only_looks: Some(true),
@@ -185,7 +197,7 @@ impl There {
         };
         match first {
             ToClient::HelloOk(hello) => {
-                host.with(|server, _| server.reached(name, hello.host));
+                reached(name, hello.host);
                 Ok(Self { from, to, asked: 0 })
             }
             ToClient::Failed(no) if no.code == ErrorCode::VersionIncompatible => {
