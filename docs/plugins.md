@@ -252,9 +252,9 @@ binding passes JSON input.
 
 ### A word for `phux`
 
-With `command = "board"` at the top of the manifest, `phux board show` runs
-the action `show` of a plugin that is on. `phux --help` lists such words, and
-`phux board --help` lists the actions. Words typed behind the action follow its
+With `command = "omarchy"` at the top of the manifest, `phux omarchy setup` runs
+the action `setup` of a plugin that is on. `phux --help` lists such words, and
+`phux omarchy --help` lists the actions. Words typed behind the action follow its
 `command`, one argument each, and no shell reads them.
 
 The script takes the place of `phux`: the terminal, the output and the exit code
