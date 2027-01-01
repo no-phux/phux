@@ -24,6 +24,7 @@ phux-perf.workspace = true
 phux-plugin.workspace = true
 phux-agent-rules.workspace = true
 phux-dial = { workspace = true, features = ["provision", "iroh"] }
+phux-client-runtime = { workspace = true, features = ["iroh"] }
 base64.workspace = true
 jiff.workspace = true
 serde.workspace = true
