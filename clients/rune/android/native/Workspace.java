@@ -154,12 +154,18 @@ final class Workspace extends ContextWrapper {
     private void watch(int[] fds) {
         watching.entrySet().removeIf(entry -> {
             if (fds != null) for (int fd : fds) if (entry.getKey() == fd) return false;
-            Looper.myQueue().removeOnFileDescriptorEventListener(entry.getValue().getFileDescriptor());
-            discard(entry.getValue());
+            unwatch(entry.getValue());
             return true;
         });
         if (fds == null || closed) return;
         for (int fd : fds) if (!watching.containsKey(fd)) listen(fd);
+    }
+
+    // Closed while the Looper still has it, a duplicate stays in its epoll set.
+    // The next one gets the same number, is refused there, and wakes nobody.
+    private static void unwatch(ParcelFileDescriptor socket) {
+        Looper.myQueue().removeOnFileDescriptorEventListener(socket.getFileDescriptor());
+        discard(socket);
     }
 
     private void listen(int fd) {
@@ -168,7 +174,7 @@ final class Workspace extends ContextWrapper {
             watching.put(fd, socket);
             Looper.myQueue().addOnFileDescriptorEventListener(socket.getFileDescriptor(),
                     MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT, (file, events) -> {
-                        discard(watching.remove(fd));
+                        unwatch(watching.remove(fd));
                         view.post(surface::requestFrame);
                         return 0;
                     });
