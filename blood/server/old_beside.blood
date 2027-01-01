@@ -1,0 +1,72 @@
+/// What the 1.x server beside this one has, for the command line. It asks this program for that, and waits only so long: the
+/// folder may be on a computer that never answers.
+namespace phuxd
+
+/// The word that asks for it. The socket of the 2.0 server follows, and `NEWER` for what only 1.x has.
+pub const ASKS_OLD: str = "old-server"
+pub const NEWER: str = "--newer"
+
+/// What 1.x keeps: what an agent says of itself is no pane of its own.
+@derive(Copy, std.Json, Eq, Show)
+pub struct OldKept { pub panes: u64, pub sessions: u64 }
+
+/// A tab that only 1.x has: the name of its session, and the folder of its first terminal.
+@derive(std.Json, Eq, Show)
+pub struct Newer { pub session: str, pub folder: Option<str> = .None }
+
+/// The tabs that never came to this server, made after it began or not taken over then, and the sessions that it has.
+@derive(std.Json, Eq, Show)
+pub struct OnlyThere { pub newer: Vec<Newer> = [], pub has: Vec<str> = [] }
+
+/// Nothing is said when it can't be read.
+priv fn says_of_old(given: [str]) -> u8 needs { Io } {
+    if given.is_empty() { return 2 }
+    let said = if given.len() > 1 && given[1] == NEWER { std.json.encode(only_there(given[0]) ?? { return 1 }) } else { std.json.encode(kept_there(given[0]) ?? { return 1 }) }
+    std.sys.Stdio.write_out("$said\n") ?? { return 1 }
+    0
+}
+
+priv fn old_store_path() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.state_dir()}/org/v1.sqlite3" }
+
+/// In the store of the 1.x server beside the one on `socket`.
+priv fn kept_there(socket: str) -> OldKept needs { Io } fails { Refused } {
+    let read = store.read_old_store(place.old_store("${place.folder(socket)}/${place.LINE_ONE}"), std.sys.temp_dir()) catch { why => fail refused(why.why) }
+    kept_in(read_resources((read ?? { fail refused("phux 1.x has no store here") }).resources)?)
+}
+
+pub fn kept_in(all: Vec<OldResource>) -> OldKept {
+    let own = [r.clone() for r in all if !(r.kind is .Agent)]
+    let sessions = [r.session for r in own]
+    sessions.sort()
+    OldKept { panes: own.len(), sessions: [i for i in 0..sessions.len() if i == 0 || sessions[i] != sessions[i - 1]].len() }
+}
+
+priv fn only_there(socket: str) -> OnlyThere needs { Io } fails { Refused } {
+    let dir = place.store(socket)
+    // Only the server on the usual socket takes over what 1.x had.
+    if !place.same(dir, place.store(place.own_socket())) { return OnlyThere {} }
+    let temp = std.sys.temp_dir()
+    let old = read_arrived(OldPlace { store: old_store_path(), temp: temp.clone(), standing: standing() })? ?? { return OnlyThere {} }
+    let known = [one.0 for one in (came_to(dir) ?? Came {}).panes]
+    OnlyThere { newer: old.newer(known), has: store.session_names("$dir/$STORE", temp) ?? [] }
+}
+
+/// Its tabs that hold none of the `known` terminals, by the name of their session.
+pub fn Arrived.newer(a: Arrived, known: Vec<wire.BlockKey>) -> Vec<Newer> {
+    let out: Vec<Newer> = []
+    for s in a.seed.rows.sessions {
+        for key in s.tabs {
+            let at = a.seed.rows.tabs.find_index({ t => t.key == key }) ?? { continue }
+            let blocks = state.blocks_of(a.seed.rows.tabs[at].layout)
+            if !blocks.any({ b => known.contains(b) }) { out.push(Newer { session: s.name.clone(), folder: a.folder_of(blocks[0]) }) }
+        }
+    }
+    out.sort_by({ x, y => if x.session < y.session { .Less } else if x.session == y.session { .Equal } else { .Greater } })
+    out
+}
+
+priv fn Arrived.folder_of(a: Arrived, block: wire.BlockKey) -> Option<str> {
+    let at = a.seed.payloads.find_index({ one => one.0 == block })?
+    let launch = terminal.read_options(a.seed.payloads[at].1.options.bytes) ?? { return .None }
+    if launch.last_cwd is .Some(_) { launch.last_cwd.clone() } else { launch.cwd.clone() }
+}

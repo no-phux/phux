@@ -1,0 +1,64 @@
+/// Signals and clipboards go to a program once. Who asks again, as it did not hear the answer, hears what became of the
+/// first one.
+namespace phuxd
+
+/// What became of one: why it was refused, if it was. `asked` is made of what was asked for. A server in Rust leaves none.
+pub struct Once { at: u64, operation: wire.OperationId, asked: str = "", no: Option<str> }
+
+/// Most that one terminal remembers, and for how long. So long a client may ask again.
+priv const MOST_ONCE: u64 = 4096
+priv const REMEMBERS_MS: u64 = 24 * 60 * 60 * 1000
+
+pub fn Shells.once(mut s: Shells, i: u64, call: agents.Call, now: u64) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
+    let operation = call.operation ?? { fail no_because("it does more than read") }
+    let at = s.clock.at.n
+    s.all[i].sent.retain { one => at.saturating_sub(one.at) <= REMEMBERS_MS }
+    let no: Option<str> = .None
+    let asked = asked_for(call)
+    if (s.all[i].sent.find { one => one.operation == operation }) is .Some(was) {
+        if was.asked != "" && was.asked != asked { fail no_because("this request id was already used for something else") }
+        no = was.no.clone()
+    } else {
+        let done = try { if call.method == "clipboard" { s.clipboard(i, call.args, now)? } else { s.signal(i, call.method, call.args, now)? } }
+        if done is .Err(why) { no = .Some(why.why.clone()) }
+        if s.all[i].sent.len() >= MOST_ONCE { let _ = s.all[i].sent.remove(0) ?? { return wire.Opaque { format: "", bytes: [] } } }
+        s.all[i].sent.push(Once { at, operation, asked, no: no.clone() })
+    }
+    if no is .Some(why) { fail no_because(why) }
+    wire.Opaque { format: "terminal.sent/1", bytes: [] }
+}
+
+/// No other request has the same.
+priv fn asked_for(call: agents.Call) -> str {
+    let all = std.bytes.Bytes.new()
+    for part in [call.method.clone(), call.args.format.clone()] { all.push_str(part); all.push_byte(0) }
+    all.push_bytes(call.args.bytes)
+    std.enc.base64_str(std.crypto.sha256(all.view_of()), .Standard)
+}
+
+/// As every server leaves it for the next one.
+pub fn once_json(all: [Once]) -> str {
+    let out: Vec<str> = []
+    for one in all {
+        let became = if one.no is .Some(why) { "{\"Err\":{\"refused\":{\"why\":${std.json.encode(why)}}}}" } else { "{\"Ok\":null}" }
+        out.push("{\"at\":${one.at},\"operation\":${wire.as_json(one.operation)},\"asked\":${std.json.encode(one.asked)},\"result\":$became}")
+    }
+    "[${std.text.join(out, ",")}]"
+}
+
+/// Of what was left. One that can't be read is not known here.
+pub fn once_from(left: std.json.Value) -> Vec<Once> {
+    let out: Vec<Once> = []
+    let .List { items } = left else { return out }
+    for i in items.len().saturating_sub(MOST_ONCE)..items.len() { if one_from(items[i]) is .Some(one) { out.push(one) } }
+    out
+}
+
+priv fn one_from(one: std.json.Value) -> Option<Once> {
+    let (at, name, result) = (one.get_view("at").cloned()?, one.get_view("operation").cloned()?, one.get_view("result").cloned()?)
+    let operation = wire.part_from<wire.OperationId>(name.encode()) ?? { return .None }
+    let no: Option<str> = .None
+    if result.get_view("Err").cloned() is .Some(why) { no = .Some(agents.word_in(why, "why") ?? "it was refused") }
+    let asked = if one.get_view("asked") is .Some(text) { std.json.decode<str>(text.encode()) ?? "" } else { "" }
+    .Some(Once { at: std.num.parse_u64(at.encode()) ?? { return .None }, operation, asked, no })
+}

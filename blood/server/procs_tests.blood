@@ -1,0 +1,269 @@
+namespace phuxd
+
+test "the system says who a process is, and where it came from" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let me = std.sys.Process.pid().to_i32()
+        let p = proc_of(me).get()?
+        assert p.up > 0 && p.group > 0 && p.session > 0 && p.started > 0
+        let is = identity_of(me).get()?
+        assert is.pid == me && is.boot_id != [0; 16] && Option.Some(is) == identity_of(me)
+        // All the way up to the first one.
+        let peer = peer_of(.Some(me), "/no/socket", 0)
+        // A Mac does not say when the program of another user began, and nobody is taken for a stranger for that.
+        if std.os.target() is .MacOs { assert peer.is_certain } else { assert peer.leaders.any({ one => Option.Some(one.clone()) == identity_of(p.session) }) }
+        assert identity_of(2147483646) is .None
+    }
+}
+
+test "the program and the arguments of a process are read, and none if they are cut short" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let (program, words) = started_with(std.sys.Process.pid().to_i32()).get()?
+        assert program == own_program() && !words.is_empty()
+        assert started_with(2147483646) is .None
+    }
+    let all = b"\x04\0\0\0/Applications/a b/phux\0\0\0\0phux\0server\0\0--daemonize\0A=1\0\0"
+    let (program, words) = mac_started(all).get()?
+    assert program == "/Applications/a b/phux" && words == ["phux", "server", "", "--daemonize"]
+    for cut in 0..all.len() - 6 { assert mac_started(all[..cut]) is .None }
+}
+
+test "the variables that a process was started with are read" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let me = std.sys.Process.pid().to_i32()
+        assert var_of(me, "PATH") == std.sys.Env.var("PATH")
+        assert var_of(me, "NO_SUCH_VARIABLE") is .None
+    }
+}
+
+test "the variables come after the arguments, also empty ones, and end at an empty string" {
+    let all = b"\x03\0\0\0/bin/sh\0\0\0\0sh\0\0-c\0A=1\0B=2\0\0stack=no\0"
+    std.test.assert_eq("variables", mac_vars(all), "A=1\0B=2\0")
+    assert mac_args(all) == ["sh", "", "-c"]
+    assert has_vars(mac_vars(all)) && !has_vars(mac_vars(b"\x01\0\0\0/bin/sh\0\0sh\0")) && !has_vars(mac_vars(b"\x01\0\0\0/bin/sh\0\0sh\0stack=no\0\0"))
+    for cut in 0..all.len() { let _ = mac_vars(all[..cut]); let _ = mac_args(all[..cut]) }
+}
+
+test "a program knows where it is" {
+    provide { std.sys.Host, Bsd } { assert(std.sys.Fs.exists(own_program())? && own_program().starts_with("/")) }
+}
+
+priv fn wait_for_end(pid: i32) needs { terminal.Tty, std.sys.Clock } { while !terminal.is_over(pid) { std.time.sleep(std.time.millis(1)) } }
+
+/// A program in a session of its own, when this process is the server and when another one is.
+priv fn peers(argv: Vec<str>) -> (Peer, Peer) needs { terminal.Tty, std.sys.Fs, std.sys.Process, std.sys.Clock, Bsd } fails { terminal.NotStarted } {
+    let h = terminal.Helper.start(argv)?
+    let said = std.bytes.Bytes.new()
+    for _ in 0..5000 { if (said.read_from_fd_upto(h.words, 9) ?? 0) > 0 { break }; std.time.sleep(std.time.millis(1)) }
+    let (ours, another) = (peer_of(.Some(h.pid), "/s", std.sys.Process.pid().to_i32()), peer_of(.Some(h.pid), "/s", 2147483646))
+    wait_for_end((move h).close())
+    (ours, another)
+}
+
+/// Whether a process with these variables has left a block, when this process is the server and when another one is.
+priv fn has_left(vars: Vec<str>) -> (bool, bool) needs { terminal.Tty, std.sys.Fs, std.sys.Process, std.sys.Clock, Bsd } fails { terminal.NotStarted } {
+    let argv: Vec<str> = ["/usr/bin/env", "-u", "PHUX_TERMINAL_ID", "-u", "PHUX_CREATOR_SERVER"]
+    argv.append_move(vars.clone())
+    argv.append_move(["/bin/sh", "-c", "echo >&0; read line"])
+    let (ours, another) = peers(argv)?
+    (ours.has_left, another.has_left)
+}
+
+test "what the server runs itself never was in a block, whatever its variables say" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        assert has_left(["PHUX_TERMINAL_SERVER=/s", "PHUX_TERMINAL_ID=3"])? == (false, true)
+        assert has_left(["PHUX_CREATOR_SERVER=/s"])? == (true, true)
+        assert has_left(["PHUX_TERMINAL_SERVER=/s"])? == (false, false) && has_left(["PHUX_TERMINAL_SERVER=/t", "PHUX_TERMINAL_ID=3"])? == (false, false)
+    }
+}
+
+test "who comes before the records say that its block runs is known to come" {
+    let b = new_bench()?
+    let block = b.opens(b.session("work")?)?
+    let one = wire.ProcIdentity { pid: 70, pgid: 70, start_raw: 5, boot_id: [9; 16] }
+    let later = wire.ProcIdentity { start_raw: 6, ..one.clone() }
+    assert !b.h.is_about_to_know([one.clone()])
+    // Behind another change it waits, and then it is on its way to the disk itself.
+    b.h.change_or_note(state.Caller.server(), .Op(.SessionCreate(wire.OpSessionCreate { name: "other", lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [] })), Beside {})
+    b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), proc: .Some(one.clone()) }))
+    for _ in 0..2 {
+        assert b.h.led_by([one.clone()]) is .None && b.h.is_about_to_know([one.clone()]) && !b.h.is_about_to_know([later.clone()])
+        b.store_says(true)
+    }
+    assert b.h.led_by([one.clone()]) == Option.Some(b.here(block)) && !b.h.is_about_to_know([one])
+}
+
+test "a program below one of another user is the owner's, unless that may be the program of a block" {
+    let b = new_bench()?
+    let block = b.opens(b.session("work")?)?
+    let one = wire.ProcIdentity { pid: 70, pgid: 70, start_raw: 5, boot_id: [9; 16] }
+    b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), proc: .Some(one.clone()) }))
+    b.settle()
+    for (other, is_owner) in [(71i32, true), (70i32, false)] {
+        let it = b.joins("it", Peer { unread: [72, other] })
+        let .Some(i) = b.h.at(it) else { assert false; return }
+        assert b.h.clients[i].caller.block is .None && b.h.clients[i].is_the_owner() == is_owner
+    }
+    let inside = b.joins("inside", Peer { leaders: [one], unread: [71] })
+    let .Some(i) = b.h.at(inside) else { assert false; return }
+    assert b.h.clients[i].caller.evidence == .SameSession
+}
+
+/// Whether one below programs of another user with these numbers is the owner.
+priv fn Bench.lets_in_below(mut b: Bench, unread: Vec<i32>) -> bool {
+    let it = b.joins("it", Peer { unread: unread.clone() })
+    if b.h.at(it) is .Some(i) { b.h.clients[i].is_the_owner() } else { false }
+}
+
+test "a terminal of an earlier server whose program nobody knows can be above a program of another user" {
+    let b = new_bench()?
+    let block = b.block(b.session("work")?)?
+    // Of its own it knows which they are.
+    assert b.lets_in_below([72])
+    b.h.server = wire.InstanceId { hi: 6, lo: 6 }
+    assert !b.lets_in_below([72]) && b.lets_in_below([])
+    // Nor is one that it took over from before an upgrade, also until that is on record.
+    b.h.came_along = [(block, b.run_of(block))]
+    assert b.lets_in_below([72])
+    b.h.came_along = []
+    // They are told which it is, and can close it themselves.
+    let person = b.joins("person", Peer { unread: [72] })
+    let .Some(i) = b.h.at(person) else { assert false; return }
+    let at = "@${(b.h.m.blocks.get_cloned(block).get()?).alias.n}"
+    assert (b.h.clients[i].doubt() ?? "").contains("inside of $at: close it with `phux kill $at`, or")
+    // `phux kill` takes one.
+    assert is_hidden_by(["@1", "@2"]).contains("with `phux kill @1`, `phux kill @2`, or")
+    b.changes(person, closes(.Block(block)))
+    assert b.reason(person)? == "" && !b.h.m.blocks.contains(block) && b.lets_in_below([72])
+}
+
+test "only a Mac lets a program be looked past that can not be told from a later one" {
+    let there = Option.Some(Proc { up: 40, group: 72, session: 72, started: 0 })
+    for (is_mac, server, goes_on, unread, is_of_a_run) in [(true, 9i32, true, 1u64, false), (true, 40i32, true, 1u64, true), (false, 9i32, false, 0u64, false)] {
+        let p = Peer {}
+        assert p.is_below(72, .None, there, server, is_mac) == goes_on
+        assert p.unread.len() == unread && p.is_of_a_run == is_of_a_run && p.leaders.is_empty()
+    }
+    let p = Peer {}
+    assert p.is_below(72, .None, .None, 9, false) && p.is_below(1, .None, there, 9, true) && p.unread.is_empty()
+}
+
+test "a program that outlives its block is not the owner, and what the server runs itself is not taken for one" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        let b = new_bench()?
+        let block = b.opens(b.session("work")?)?
+        let me = std.sys.Process.pid().to_i32()
+        let (peer, other) = peers(["/bin/sh", "-c", "echo >&0; read line"])?
+        b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), proc: .Some(peer.leaders[0].clone()) }))
+        b.settle()
+        let inside = b.joins("inside", peer)
+        b.ends(block)?
+        let outlives = b.joins("outlives", peer)
+        let (.Some(i), .Some(o)) = (b.h.at(inside), b.h.at(outlives)) else { assert false; return }
+        assert b.h.clients[i].caller.evidence == .SameSession && !b.h.clients[i].has_left
+        assert b.h.clients[o].caller.block is .None && b.h.clients[o].caller.evidence == .Unconfirmed
+        assert b.h.clients[o].has_left && !b.h.clients[o].is_the_owner() && !b.h.is_placed(peer)
+        // A creator's program is in no block for certain, and is not the owner either.
+        let (maker, _) = peers(["/usr/bin/env", "PHUX_CREATOR_SERVER=/s", "/bin/sh", "-c", "echo >&0; read line"])?
+        assert maker.has_left && !maker.is_of_a_run && b.h.is_placed(maker)
+        // As a hook is started.
+        let hook = std.sys.spawn_io(std.sys.argv_command(["/bin/sleep", "60"]), std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true })?
+        let its = peer_of(.Some(hook.pid().to_i32()), "/s", me)
+        hook.abort()
+        assert !its.is_of_a_run && !peer_of(.Some(me), "/s", me).is_of_a_run && !other.is_of_a_run
+    }
+}
+
+priv fn of(session: i32, started: u64) -> Proc { Proc { up: 1, group: session, session, started } }
+
+test "a program has a place while the system, a server of its own or the first process of its session is there" {
+    // The first of them all, by its number and its session, and the first process of that session.
+    for (what, pid, first, leader, is_lost) in [
+        ("Terminal", 50i32, of(1, 5), Option.Some(of(1, 0)), false),
+        ("the terminal of an editor", 51i32, of(1, 5), Option.Some(of(1, 0)), false),
+        ("tmux", 52i32, of(52, 5), Option.Some(of(52, 5)), false),
+        ("ssh", 53i32, of(53, 0), Option.Some(of(53, 0)), false),
+        ("a job in the background of a shell in Terminal", 54i32, of(70, 5), Option.Some(of(70, 0)), false),
+        ("one whose terminal is gone", 55i32, of(70, 5), Option<Proc>.None, true),
+        ("and a later process has its number", 56i32, of(70, 5), Option.Some(of(1, 9)), true),
+        ("or begins a session with it", 57i32, of(70, 5), Option.Some(of(70, 9)), true),
+    ] { std.test.assert_eq(what, lost_its_parents(pid, first, leader), is_lost) }
+}
+
+test "a program of which nothing says where it was started has no place" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-procs")?
+        defer at.close() ?? {}
+        let file = "${at.path()}/pid"
+        let h = terminal.Helper.start(["/usr/bin/env", "-u", "PHUX_TERMINAL_ID", "-u", "PHUX_CREATOR_SERVER", "/bin/sh", "-c", "sleep 5 </dev/null >/dev/null 2>&1 & echo $$! >$file"])?
+        wait_for_end((move h).close())
+        let pid = std.num.parse_i32(std.sys.Fs.read_text(file)?.trim())?
+        // Elsewhere another process can take the place of its parents.
+        let is_alone = parent_of(pid) == Option.Some(1i32)
+        assert is_alone || !(std.os.target() is .MacOs)
+        assert peer_of(.Some(pid), "/s", 2147483646, true).is_certain == !is_alone
+        assert peer_of(.Some(std.sys.Process.pid().to_i32()), "/s", std.sys.Process.pid().to_i32(), true).is_certain
+    }
+}
+
+test "the system says where a program is and what it started" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-procs")?
+        defer at.close() ?? {}
+        let whole = std.sys.Fs.resolve(at.path())?
+        let c = std.sys.Command { args: ["30"], cwd: whole.clone(), ..std.sys.command("sleep") }
+        let child = std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, detached: false, reset_sigpipe: true })?
+        let (me, pid) = (std.sys.Process.pid().to_i32(), child.pid().to_i32())
+        let (own, folder, started, below) = (folder_in_use(me), folder_in_use(pid), children_of(me), children_of(pid))
+        std.sys.IoChild.abort(move child)
+        assert folder == .Some(whole)
+        assert own == .Some(std.sys.Fs.resolve(".")?) && folder_in_use(2147483646) is .None
+        // Linux says of a process only what its first thread started.
+        assert !(std.os.target() is .MacOs) || started.contains(pid)
+        assert below.is_empty()
+    }
+}
+
+/// Whether it is seen as ended in time.
+priv fn is_seen_to_end(proc: wire.ProcIdentity) -> bool needs { std.sys.Clock, std.sys.Fs, Bsd } {
+    let until = std.sys.Clock.now() + 5_000_000_000
+    while is_there(proc) { if std.sys.Clock.now() > until { return false }; std.sys.Clock.sleep(std.time.millis(5)) }
+    true
+}
+
+test "a program that ended is not there, also while nobody waited for it" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        // It ends once it has nothing more to read.
+        let child = std.sys.spawn_io(std.sys.command("cat"), std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: true, detached: false, reset_sigpipe: true })?
+        let proc = identity_of(child.pid().to_i32())
+        let began = if proc is .Some(one) { is_there(one) } else { false }
+        child.close_stdin()
+        let ended = if proc is .Some(one) { is_seen_to_end(one) } else { false }
+        let folder = folder_in_use(child.pid().to_i32())
+        std.sys.IoChild.abort(move child)
+        assert began && ended && folder is .None
+    }
+}
+
+/// What it starts, once it did.
+priv fn first_below(pid: i32) -> Option<i32> needs { std.sys.Clock, std.sys.Fs, Bsd } {
+    let until = std.sys.Clock.now() + 5_000_000_000
+    while std.sys.Clock.now() < until {
+        let below = children_of(pid)
+        if !below.is_empty() { return .Some(below[0]) }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    .None
+}
+
+test "a child that is not its program yet is nobody" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        // The shell makes a copy of itself, which has the same words.
+        let c = std.sys.Command { args: ["-c", "(sleep 3; :) & wait"], ..std.sys.command("sh") }
+        let child = std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, detached: false, reset_sigpipe: true })?
+        let pid = child.pid().to_i32()
+        let copy = first_below(pid)
+        let (none, one) = (group_in_front(copy ?? 0, copy ?? 0), group_in_front(pid, pid))
+        std.sys.IoChild.abort(move child)
+        assert copy is .Some(_) && none is .None && one is .Some(_)
+    }
+}

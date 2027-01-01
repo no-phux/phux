@@ -1,0 +1,149 @@
+/// The socket of a server, in a folder that nobody else can change. Where it is, blood/config/place says.
+namespace phuxd
+
+/// How long a server that ends may still hold the lock.
+priv const LOCK_NS: u64 = 3000000000
+priv const LOCK_AGAIN_NS: u64 = 50000000
+/// A live server with many waiting at its door refuses as a dead one does, so one refusal says nothing.
+priv const PROBES: u64 = 4
+priv const PROBE_AGAIN_NS: u64 = 100000000
+priv const BACKLOG: i32 = 1024
+
+/// The socket of this server, and the lock that says so while it runs.
+pub linear struct Address {
+    pub path: str,
+    priv lock: std.os.Fd,
+}
+
+priv fn refused(why: str) -> Refused { Refused { why: why.clone() } }
+
+/// Whether `dir` is where the installed phux of this person has its server.
+priv fn is_installed(dir: str) -> bool needs { std.sys.Env } {
+    let user = std.sys.Env.var("USER") ?? ""
+    dir == "/run/user/${std.os.current_euid() ?? 0}/phux" || !user.is_empty() && (dir == "/tmp/phux-${user}" || dir == "/private/tmp/phux-${user}")
+}
+
+/// The folder of the socket, made if it is not there. Nobody else may be able to put another socket in it.
+priv fn private_folder(dir: str) -> str needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+    let said = "could not prepare the socket folder ${dir}"
+    let was = std.sys.Fs.exists(dir) ?? false
+    if !was {
+        for i in 1..dir.len() + 1 {
+            if i == dir.len() || dir.byte(i) == '/' { std.sys.Fs.create_dir_mode(dir[..i].clone(), 0o700) ?? {} }
+        }
+    }
+    let real = std.sys.Fs.resolve(dir) ?? { fail refused("${said}: it is not there") }
+    let is = std.os.lstat(real) ?? { fail refused("${said}: it is not there") }
+    let meta = std.sys.stat_meta(is)
+    let mode = meta.mode
+    let ours = std.os.current_euid() == Option.Some(std.sys.stat_uid(is))
+    if !(meta.kind is .Dir) { fail refused("${said}: it is no folder") }
+    if !was && (!ours || mode & 0o777 != 0o700) { fail refused("${said}: somebody changed it meanwhile") }
+    if (!ours || mode & 0o022 != 0) && mode & 0o1000 == 0 {
+        fail refused("${said}: socket parent is writable by other users and not sticky; point --socket at a directory you own, or at a sticky temp dir")
+    }
+    real
+}
+
+/// How far this is from fitting in the address of a socket. It is made in a folder beside the path first.
+priv fn bytes_over(dir: str, path: str) -> u64 {
+    std.num.max(path.len(), dir.len() + "/.bs01234567/s".len()).saturating_sub(std.os.UNIX_PATH_MAX)
+}
+
+/// The whole path of a socket that is named from this folder.
+pub fn absolute(named: str) -> str needs { std.sys.Fs } { if named.starts_with("/") { named.clone() } else { std.path.join(std.sys.Fs.resolve(".") ?? "", named) } }
+
+/// For who has the socket already, whoever holds the lock. None of this can fail: programs would end.
+pub fn Address.anyhow(named: str) -> Option<Address> needs { std.sys.Fs, std.sys.Clock } {
+    let path = absolute(named)
+    if move (try lock(path)) is .Ok(fd) { return .Some(Address { path, lock: move fd }) }
+    let held = std.sys.Fs.open("/dev/null", .Read) ?? { return .None }
+    .Some(Address { path, lock: move held })
+}
+
+/// Another process has the socket, or will have it.
+pub fn Address.lets_go(move a: Address) needs { std.sys.Fs } {
+    let Address { path: _, lock } = move a
+    std.sys.Fs.close_quiet(move lock)
+}
+
+/// Takes `named` for this server, unless another has it.
+pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } fails { Refused } {
+    let path = absolute(named)
+    let cut = path.rfind("/") ?? 0
+    let dir = if cut == 0 { "/" } else { path[..cut].clone() }
+    if place.leaf(path) == place.LINE_ONE { fail refused("a socket called `${place.LINE_ONE}` is one of phux 1.x, and so ${path} is") }
+    if is_installed(std.sys.Fs.resolve(dir) ?? dir.clone()) { fail refused("refusing to use the production phux socket ${path} from a development build") }
+    let over = bytes_over(dir, path)
+    if over > 0 { fail refused("${path} is ${over} bytes too long for a socket on this system: name a shorter path with `--socket` or PHUX_SOCKET") }
+    // Before anything is made beside it.
+    if place.not_a_socket(path) is .Some(what) {
+        fail refused("${what}; phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET")
+    }
+    let _ = private_folder(dir)?
+    // Once it is there: somebody else may have made it, before or just now.
+    if shared_folder(path) is .Some(why) { fail refused(why) }
+    Address { lock: lock(path)?, path }
+}
+
+/// Commands look at this lock to tell a busy server from a dead one, so its name is the one they know.
+priv fn lock(path: str) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    let fd = std.sys.Fs.open("${path}.lock", .ReadWriteCreateNoFollow) catch { why => fail refused("${path}.lock can not be opened: $why") }
+    let held: Option<str> = try { take(fd, path)?; .None } catch { Refused { why, .. } => .Some(why) }
+    if held is .Some(why) {
+        std.sys.Fs.close_quiet(move fd)
+        fail refused(why)
+    }
+    fd
+}
+
+priv fn take(fd: std.os.Fd, path: str) needs { std.sys.Fs, std.sys.Clock } fails { Refused } {
+    std.sys.set_file_mode(fd, 0o600) ?? {}
+    let until = std.sys.Clock.now() + LOCK_NS
+    loop {
+        match try std.sys.Fs.lock(fd, .ExclusiveNonBlocking) {
+            .Ok(_) => return,
+            .Err(e) => if !(e.kind is .WouldBlock) { fail refused("${path}.lock can not be locked") },
+        }
+        if std.sys.Clock.now() >= until { fail refused("a phux server has ${path} already") }
+        std.sys.Clock.sleep(std.time.nanos(LOCK_AGAIN_NS))
+    }
+}
+
+/// Listens there. What a dead server left is taken away. What answers is not, and neither is what is no
+/// socket. `std.os` puts the socket there with its mode, in one step, and never over another.
+pub fn Address.listen(a: Address) -> std.os.Fd needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { Refused } {
+    clear(a.path)?
+    let got = try std.os.unix_listen_with_mode(a.path, BACKLOG, 0o600)
+    let .Ok(listener) = move got else { fail refused("can not listen at ${a.path}") }
+    if (try std.os.set_nonblocking(listener)).is_err() {
+        std.os.close_quiet(move listener)
+        fail refused("can not listen at ${a.path}")
+    }
+    listener
+}
+
+priv fn clear(path: str) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails { Refused } {
+    for i in 0..PROBES {
+        if i > 0 { std.sys.Clock.sleep(std.time.nanos(PROBE_AGAIN_NS)) }
+        match try std.os.unix_connect_nonblocking(path) {
+            .Ok(fd) => { std.os.close_quiet(move fd); fail refused("another server is already running at ${path}") },
+            .Err(e) => if e.code == std.os.ENOENT { break } else if e.code != std.os.ECONNREFUSED { fail refused("something answers at ${path}") },
+        }
+    }
+    unlink(path)?
+}
+
+priv fn unlink(path: str) needs { std.sys.Fs } fails { Refused } {
+    if place.not_a_socket(path) is .Some(what) { fail refused("${what}; phux leaves it as it is") }
+    if (try std.sys.Fs.lstat(path)).is_err() { return }
+    if (try std.sys.Fs.remove(path)).is_err() { fail refused("the old socket at ${path} can not be removed") }
+}
+
+/// Nobody finds the server any more, and the next one may start.
+pub fn Address.leave(move a: Address) needs { std.sys.Fs } {
+    unlink(a.path) ?? {}
+    unlink(a.aloud()) ?? {}
+    let Address { path: _, lock } = move a
+    std.sys.Fs.close_quiet(move lock)
+}

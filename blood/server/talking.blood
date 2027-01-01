@@ -1,0 +1,165 @@
+/// What a session of an agent knows of the conversation with it: how it looks now, what is asked, and the line to the
+/// program that reads it while there is one. As in Rust, `server/agents/talking.rs`.
+namespace phuxd
+
+/// The agent that runs somewhere, and the program that reads its conversations. Another process is another agent, also
+/// one with the same number.
+@derive(Eq)
+pub struct TalkPlace { by: Talker, pid: i32, began: u64, cwd: str, env: Vec<(str, str)> }
+
+pub enum TalkFound {
+    There(TalkPlace),
+    /// Another program has the terminal, or nobody can say which.
+    Away,
+    /// Nothing reads the conversations of this agent.
+    NoWay,
+}
+
+priv const NOT_IN_FRONT: str = "the agent is not in front in its terminal"
+priv const NO_WAY: str = "phux can only show this agent in its terminal"
+priv const LINE_LOST: str = "the connection to the agent ended"
+
+priv struct TalkLine { number: u64, place: TalkPlace }
+
+priv enum WishWhat {
+    Tell(str),
+    Stop,
+    /// The answer to a question: which, and the reply as JSON.
+    Answer { ask: wire.AskId, revision: u64, reply: str },
+}
+
+/// What somebody wants of the agent. It has a number once the program was told.
+priv struct Wish {
+    request_id: u32 = 0,
+    operation: wire.OperationId,
+    what: WishWhat,
+    /// The block that the agent has to run in.
+    pane: Option<wire.BlockKey> = .None,
+    number: Option<u64> = .None,
+    /// Nobody waits for it any more then.
+    until: u64,
+}
+
+/// A question of the agent, as phux asks it.
+priv struct OpenAsk { ask: wire.Ask, is_answered: bool = false }
+
+pub struct Talking {
+    /// The block that the agent runs in, while this is its newest session.
+    host: Option<wire.BlockKey> = .None,
+    is_watched: bool = false,
+    line: Option<TalkLine> = .None,
+    /// The last line was to a program that only reads.
+    was_read: bool = false,
+    /// The agent was not in front the last time.
+    is_unsure: bool = false,
+    /// It is to be looked for now, and again at that time.
+    is_due: bool = false,
+    seeks_at: Option<u64> = .None,
+    /// When somebody last looked at it or wanted something of it.
+    used: u64 = 0,
+    /// As viewers have it, and the number of the last thing that they were sent.
+    picture: agents.TalkCut = agents.TalkCut {},
+    seq: u64 = 0,
+    asks: Vec<OpenAsk> = [],
+    asked: u64 = 0,
+    /// Requests for a picture that wait until it was looked for the agent.
+    views: Vec<u32> = [],
+    wishes: Vec<Wish> = [],
+}
+
+pub fn Sessions.cut_of(s: Sessions, i: u64, request_id: Option<u32>, why: Option<wire.CutWhy>) -> creator.Cut {
+    let bytes = std.bytes.of_str(std.json.encode(s.all[i].talking.picture))
+    creator.Cut { request_id, generation: s.all[i].generation, block: s.all[i].block, run: s.all[i].run, output: agents.TALK_OUTPUT, format: agents.TALK, after: s.all[i].talking.seq, why, bytes }
+}
+
+/// All of it is this now.
+pub fn Sessions.starts_over(mut s: Sessions, i: u64, cut: agents.TalkCut) {
+    if s.all[i].talking.picture == cut { return }
+    s.all[i].talking.picture = cut.clone()
+    if s.all[i].talking.is_watched { s.says.push(.Cut(s.cut_of(i, .None, .Some(.Restarted)))) }
+}
+
+pub fn Sessions.changes_talk(mut s: Sessions, i: u64, changes: Vec<agents.TalkChange>) {
+    // To those who come later it is in their picture.
+    if s.all[i].talking.is_watched {
+        s.all[i].talking.seq += 1
+        let (generation, block, run, seq) = (s.all[i].generation, s.all[i].block, s.all[i].run, s.all[i].talking.seq)
+        s.says.push(.StreamOutput(creator.StreamOutput { generation, block, run, output: agents.TALK_OUTPUT, seq, bytes: std.bytes.of_str(agents.chunk_json(changes)) }))
+    }
+    for one in changes { s.all[i].talking.picture.take(one) }
+}
+
+/// Hangs up. What is asked can't be answered any more, and nobody knows what became of what was wanted.
+pub fn Sessions.hangs_up(mut s: Sessions, i: u64) {
+    if std.mem.take(mut s.all[i].talking.line) is .Some(line) { s.tells.push(.TalkEnds(line.number)) }
+    let (sent, others): (Vec<Wish>, Vec<Wish>) = ([], [])
+    for one in std.mem.take(mut s.all[i].talking.wishes) { if one.number is .Some(_) { sent.push(one.clone()) } else { others.push(one.clone()) } }
+    s.all[i].talking.wishes = others
+    for one in sent { s.wish_is_over(i, one, .Err(agents.WishNo { failure: .Unknown, why: LINE_LOST })) }
+    s.asks_are(i, [])
+}
+
+/// Hangs up and forgets what was said.
+pub fn Sessions.ends_talk(mut s: Sessions, i: u64) {
+    s.hangs_up(i)
+    s.all[i].talking.was_read = false
+    s.starts_over(i, agents.TalkCut {})
+}
+
+/// Hangs up, and says why to those who look.
+pub fn Sessions.is_away(mut s: Sessions, i: u64, phase: agents.TalkPhase, why: str) {
+    s.hangs_up(i)
+    if !s.all[i].talking.is_watched { return s.starts_over(i, agents.TalkCut {}) }
+    if phase == .Away { s.all[i].talking.seeks_at = .Some(s.clock + SEEKS_NS) }
+    let state = agents.TalkState { phase, why: .Some(why.clone()), busy: false, ..s.all[i].talking.picture.state.clone() }
+    if s.all[i].talking.picture.state != state { s.changes_talk(i, [agents.TalkChange.State(state)]) }
+}
+
+/// The program with this number is over, though nobody here ended it.
+pub fn Sessions.line_is_lost(mut s: Sessions, i: u64) {
+    if s.all[i].talking.picture.state.phase == .Refused { s.hangs_up(i) } else { s.is_away(i, .Away, LINE_LOST) }
+}
+
+// ---- What the agent asks ----
+
+/// One question of the program, as phux asks it: only a person may answer. None for one that nobody can read: it is
+/// still asked in the terminal.
+priv fn ask_from(one: std.json.Value, revision: u64, can_answer: bool) -> Option<wire.Ask> {
+    let id = wire.AskId.new(word(one, "id")?) ?? { return .None }
+    let form = wire.part_from<wire.Open<wire.AskForm>>(one.get_view("form").cloned()?.encode()) ?? { return .None }
+    // What opens on the person's own machine is asked for by the terminal alone.
+    if form is .Known(.OpenLink) { return .None }
+    let says_yes = (one.get_view("answerable").cloned() ?? std.json.Value.Null).as_bool() == Option.Some(true)
+    let ask = wire.Ask { id, revision, title: word(one, "title")?, body: word(one, "body"), form, answerable: can_answer && says_yes, answer_by: .Known(.Person), exact: true }
+    let _ = wire.to_json(ask) ?? { return .None }
+    .Some(ask)
+}
+
+/// These are asked now, and no other.
+pub fn Sessions.asks_are(mut s: Sessions, i: u64, now: Vec<wire.Ask>) {
+    let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    for had in std.mem.take(mut s.all[i].talking.asks) {
+        if now.any({ one => one.id == had.ask.id }) { s.all[i].talking.asks.push(had.clone()); continue }
+        if !had.is_answered { s.says.push(.Unasked(creator.Unasked { generation, block, run, ask: had.ask.id.clone() })) }
+    }
+    for one in now {
+        let at = s.all[i].talking.asks.find_index { had => had.ask.id == one.id }
+        if at is .Some(n) { if (wire.Ask { revision: one.revision, ..s.all[i].talking.asks[n].ask.clone() }) == one { continue } }
+        // One that was settled is asked again only under a higher number, and also the next server process has those.
+        s.all[i].talking.asked += 1
+        let ask = wire.Ask { revision: s.all[i].talking.asked, ..one.clone() }
+        if at is .Some(n) { s.all[i].talking.asks[n] = OpenAsk { ask: ask.clone() } } else { s.all[i].talking.asks.push(OpenAsk { ask: ask.clone() }) }
+        s.says.push(.Asked(creator.Asked { generation, block, run, ask }))
+    }
+}
+
+/// More questions than anybody would read are not asked here.
+priv const MOST_QUESTIONS: u64 = 16
+
+pub fn Sessions.hears_asks(mut s: Sessions, i: u64, all: std.json.Value, now: wire.Stamp) {
+    s.all[i].talking.asked = std.num.max(s.all[i].talking.asked, now.n)
+    let can = if s.all[i].talking.line is .Some(line) { line.place.by.can.contains("answer") } else { false }
+    let asks: Vec<wire.Ask> = []
+    if all is .List { items } { for n in 0..std.num.min(items.len(), MOST_QUESTIONS) { if ask_from(items[n], 1, can) is .Some(ask) { if !asks.any({ one => one.id == ask.id }) { asks.push(ask) } } } }
+    s.asks_are(i, asks)
+}

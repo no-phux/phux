@@ -1,0 +1,48 @@
+/// What everybody sees while a change is on its way to the disk, and when it does not get there.
+namespace phuxd
+
+/// Asks for the block to go into that session, which the store has not got yet.
+priv fn Site.sends(mut s: Site, session: wire.SessionKey) needs { std.test.Asserts } {
+    s.h.change_or_note(state.Caller.server(), .Op(.Place(wire.OpPlace { block: s.block, at: .Detached(wire.PlaceAtDetached { session, why: .Hidden }) })), Beside {})
+    assert s.h.is_busy()
+}
+
+/// The disk is full.
+priv fn Site.loses(mut s: Site) { s.h.stored(s.h.kept.numbered(), .Failed(.Full("no room"))) }
+
+priv fn Site.sees(s: Site, client: u32, session: wire.SessionKey) -> bool { s.h.clients[s.h.at(client) ?? 99].viewer.sees_session(session) }
+
+test "nobody hears of a change that the store may still refuse" {
+    provide { std.sys.Host } {
+        let s = site()?
+        s.puts(s.ours)
+        let guest = s.guest(["observe@session:${s.theirs.text()}"])
+        s.h.ask(guest, .Subscribe(client.Subscribe { request_id: 3, to: wire.Subscription { host: true, every_session: true, sessions: [], blocks: [] } }))
+        let (owner, _) = (s.owner, s.hears(guest))
+        let stream = s.opens(owner)
+        s.sends(s.theirs)
+        s.h.ask(owner, .Resize(client.Resize { stream, size: wire.Size { unit: .Known(.Cells), width: 70, height: 20 } }))
+        assert s.hears(guest).is_empty()
+        s.loses()
+        assert (s.h.m.blocks.get_view(s.block) ?? { fail Misread { why: "it is gone" } }).session == s.ours && s.hears(guest).is_empty()
+        // And what was said meanwhile stands.
+        s.puts(s.theirs)
+        assert s.hears(guest).any({ one => one is .EventSent(_) })
+        let size = (s.h.live.blocks.get_cloned(s.block) ?? { fail Misread { why: "nothing is known of it" } }).size ?? { fail Misread { why: "no size" } }
+        assert size.size.width == 70
+    }
+}
+
+test "who comes in meanwhile may see what is kept and no more" {
+    provide { std.sys.Host } {
+        for is_kept in [true, false] {
+            let s = site()?
+            s.puts(s.ours)
+            s.sends(s.theirs)
+            let guest = s.guest(["observe@resource:${s.block.text()}"])
+            assert s.sees(guest, s.ours) && !s.sees(guest, s.theirs)
+            if is_kept { s.h.stored(s.h.kept.numbered(), .Done) } else { s.loses() }
+            assert s.sees(guest, s.ours) == !is_kept && s.sees(guest, s.theirs) == is_kept
+        }
+    }
+}

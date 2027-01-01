@@ -1,0 +1,99 @@
+namespace phuxd
+
+priv fn rules_of(text: str) -> Rules needs { std.sys.Fs } fails { config.Trouble } {
+    let now = config.load_text(text, "config.toml", config.Limits {})?.config
+    Rules { boot: now.clone(), now }
+}
+
+test "a session that nobody named is called like its folder, or as the settings say" {
+    provide { std.sys.Host } {
+        let plain = rules_of("")?
+        assert plain.name_for("/home/me/phux", 1) == "phux"
+        assert plain.name_for("/", 1) == "default"
+        assert plain.always() is .None
+        assert rules_of("[defaults]\nattach-session = \"work\"")?.name_for("/home/me/phux", 1) == "work"
+    }
+}
+
+test "what a login gets from the system is no command" {
+    let all = system_env("# a comment\nexport A=\"one two\"\nB='x'\nC=$(reboot)\n1D=no\nE F=no\nG=\"\nH")
+    assert all == [("A", "one two"), ("B", "x"), ("C", "$(reboot)"), ("G", "\"")]
+}
+
+test "a browser stands in only where nothing reaches a screen" {
+    let none = std.sys.EnvMap.empty()
+    assert has_no_screen(none) == !(std.os.target() is .MacOs)
+    assert !has_no_screen((move none).set("DISPLAY", ":0")?)
+}
+
+pub fn heads(all: Vec<Tell>) -> Vec<str> {
+    [match t { .Follow(c) => "follow ${c.defaults.attach_session ?? "-"}", .Unread(_) => "unread", .Asked => "asked", .Start(name) => "start ${name.text()}", .End(name) => "end ${name.text()}", _ => "else" } for t in all]
+}
+
+test "after an upgrade with a broken file the settings of before count until it is mended" {
+    provide { std.sys.Host } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let path = "${dir.path()}/config.toml"
+        std.sys.write_text(path, "[defaults]\nattach-session = \"work\"\n")?
+        let had = Rules.first(path, .None)?
+        assert had.unread is .None && heads(had.first_tells()) == ["follow work"]
+        std.sys.write_text(path, "nonsense = ")?
+        assert (try Rules.first(path, .None)).is_err()
+        let h = bare_host()?
+        h.rules = had.clone()
+        let now = Rules.first(path, .Some(std.json.Value.parse(h.memory([]))?))?
+        assert now.always() == Option.Some("work") && now.unread is .Some(_) && heads(now.first_tells()) == ["follow work", "unread"]
+        // So they do after one more.
+        h.rules = now.clone()
+        assert Rules.first(path, .Some(std.json.Value.parse(h.memory([]))?))?.always() == Option.Some("work")
+        // The server in Rust leaves none: then nobody is told that there are no plugins.
+        let none = Rules.first(path, .Some(.Null))?
+        assert none.is_unknown && heads(none.first_tells()) == ["unread"]
+        h.rules = none
+        assert Rules.first(path, .Some(std.json.Value.parse(h.memory([]))?))?.is_unknown
+        h.took_rules(.Ok(had.now.clone()))
+        assert !h.rules.is_unknown && h.rules.unread is .None
+    }
+}
+
+test "who asks while the settings are read hears of the next reading" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        h.reloads = [1]
+        h.rereads = true
+        assert h.rereads_now() is .Some(_) && h.read_for == Option.Some([1])
+        h.reloads.push(2)
+        h.rereads = true
+        assert h.rereads_now() is .None
+        h.took_rules(.Err(refused("broken")))
+        assert h.reloads == [2] && h.rereads_now() is .Some(_) && h.read_for == Option.Some([2]) && h.rereads_now() is .None
+    }
+}
+
+/// FROM-1X.md has the same list.
+test "while nobody knows what the settings say, they allow nobody else anything" {
+    provide { std.sys.Host } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let path = "${dir.path()}/config.toml"
+        std.sys.write_text(path, "[forward]\ntcp = fal")?
+        let (h, _) = host_with_block()?
+        let i = greets(mut h, who("may", "[\"observe@global\",\"?signal@global\"]"))
+        let ask: wire.FromClient = .DetachClients(client.DetachClients { request_id: 1 })
+        let usual = refused_as(mut h, i, ask)
+        assert usual.0 == "" && h.approvals.all.len() == 1
+        h.rules = Rules.first(path, .Some(.Null))?
+        let now = h.rules.now.clone()
+        assert !now.forward.tcp && now.forward.allow.is_empty() && !now.forward.agent
+        assert !now.restore.on_start && !now.restore.program_resume && now.restore.program.is_empty() && now.restore.trust.is_empty()
+        assert now.defaults.approval_max_pending == 0 && now.defaults.approval_max_pending_total == 0
+        // The owner can't be asked, and whoever wanted it hears why.
+        let (reason, why) = refused_as(mut h, i, ask)
+        assert h.approvals.all.len() == 1 && reason == "needs_approval" && why.contains("the settings can't be read") && why.contains("config.toml")
+        std.sys.write_text(path, "[restore]\non-start = false\n")?
+        h.took_rules(try read_rules(path))
+        assert h.rules.why_not() is .None && h.rules.now.forward.tcp && !h.rules.now.restore.on_start && h.rules.now.defaults.approval_max_pending == 64
+        assert refused_as(mut h, i, ask) == usual && h.approvals.all.len() == 2
+    }
+}

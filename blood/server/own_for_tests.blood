@@ -1,0 +1,15 @@
+/// What the phux of these tests is itself beside its server.
+namespace phuxd
+
+/// Who had the documents once.
+priv const ONCE: str = "sh.phux.page"
+
+pub fn own_of_tests() -> Vec<Offer> {
+    let all: Vec<Offer> = [one.clone() for made in [offer_of_tests("sh.phux.document", "document"), offer_of_tests("phux.chat", "chat"), offer_of_tests("sh.phux.window", "window")] if made is .Some(one)]
+    let flavor = wire.FlavorName.new("document") ?? { return [] }
+    all[0].opens = [wire.Opens { flavor: flavor.clone(), formats: ["text/markdown"] }]
+    all[0].was = .Some(wire.FlavorRef { creator: wire.CreatorName.new(ONCE) ?? { return [] }, flavor })
+    all
+}
+
+priv fn offer_of_tests(name: str, does: str) -> Option<Offer> { .Some(Offer { name: wire.CreatorName.new(name) ?? { return .None }, argv: ["phux", "creator", does.clone()] }) }

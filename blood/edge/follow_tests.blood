@@ -1,0 +1,154 @@
+/// Whatever happens in whatever order: a client that read a session once and took every event has what one that reads
+/// it now gets, whoever it is.
+namespace edge
+
+@derive(Copy)
+priv struct Dice { n: u64 }
+pub fn Dice.below(mut d: Dice, most: u64) -> u64 { d.n = d.n.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407); (d.n >> 33) % most }
+pub fn Dice.one<T: std.Clone>(mut d: Dice, of: Vec<T>, other: T) -> T { if of.is_empty() { other.clone() } else { of[d.below(of.len())].clone() } }
+
+priv fn shell(reach: wire.Reach, name: str) -> wire.NewBlock fails { wire.Fault } {
+    wire.NewBlock {
+        made_by: wire.FlavorRef { creator: wire.CreatorName.new("phux.terminal")?, flavor: wire.FlavorName.new("shell")? }, name: .Some(name.clone()),
+        options_digest: wire.Digest { bytes: std.crypto.sha256(std.bytes.of_str("{}")) }, on_end: .Remove, reach, start: .Yes, borrow: false,
+    }
+}
+
+priv fn facts() -> wire.Facts { wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: true, can_run_again: true, controllable: true, ends_with: .Server, holds_server: true } }
+
+pub fn Dice.op(mut d: Dice, m: state.Model, n: u64) -> wire.Op fails { wire.Fault } {
+    let (block, other) = (d.one(m.blocks.keys_cloned(), hidden()), d.one(m.blocks.keys_cloned(), hidden()))
+    let (session, tab) = (d.one(m.sessions.keys_cloned(), m.intake), d.one(m.tabs.keys_cloned(), wire.TabKey {}))
+    let reach: wire.Reach = if d.below(3) == 0 { .OwnerOnly } else { .Granted }
+    let at: wire.PlaceAt = match d.below(4) {
+        0 => .NewTab(wire.PlaceAtNewTab { session }),
+        1 => .Stack(wire.PlaceAtStack { with: other }),
+        2 => .Detached(wire.PlaceAtDetached { session, why: .ShownWith(wire.WhyShownWith { block: other }) }),
+        _ => .Beside(wire.PlaceAtBeside { block: other, side: .Right }),
+    }
+    match d.below(16) {
+        0 => .SessionCreate(wire.OpSessionCreate { name: "s$n", lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [] }),
+        1 | 2 | 3 | 4 => .Open(wire.OpOpen { block: shell(reach, "b$n")?, at }),
+        5 | 6 => .Place(wire.OpPlace { block, at }),
+        7 | 8 => .SetReach(wire.OpSetReach { block, reach }),
+        9 => .Close(wire.OpClose { target: .Block(block), undo_for_ms: if d.below(2) == 0 { 0 } else { 1_000_000 }, only_if_empty: false, force: false }),
+        10 => .Close(wire.OpClose { target: .Tab(tab), undo_for_ms: 1_000_000, only_if_empty: false, force: false }),
+        11 => .UndoClose(wire.OpUndoClose {}),
+        12 => .TabMove(wire.OpTabMove { tab, to: session, index: 0 }),
+        13 => .BlockRename(wire.OpBlockRename { block, name: .Some("n$n") }),
+        14 => .Undo(wire.OpUndo { original: d.one(m.receipts.keys_cloned(), wire.OperationId {}) }),
+        _ => .Swap(wire.OpSwap { a: block, b: other }),
+    }
+}
+
+/// What a client makes of an event. False if it has to read the session again.
+priv fn take(mut view: wire.SessionView, e: server.EventSent) -> bool {
+    if e.r#view is .Some(n) { view.r#view = n; view.session.r#view = n }
+    if e.live is .Some(n) { view.live = n }
+    let .Known(change) = e.event.change else { return false }
+    match change {
+        .Missed | .SessionGone => return false,
+        .Session(row) => { view.session = row.clone() },
+        .Tab(row) => { view.tabs.retain { t => t.key != row.key }; view.tabs.push(row.clone()) },
+        .TabGone(t) => view.tabs.retain { one => one.key != t.tab },
+        .Block(row) => {
+            if view.blocks.find_index({ b => b.block.key == row.key }) is .Some(at) { view.blocks[at].block = row.clone() } else { view.blocks.push(wire.BlockView { block: row.clone(), asks: [] }) }
+        },
+        .BlockGone(b) => {
+            view.blocks.retain { one => one.block.key != b.block }
+            if b.left is .Some(left) {
+                if view.left.find_index({ one => one.block == left.block && one.at == left.at }) is .Some(at) { view.left[at] = left.clone() } else { view.left.push(left.clone()) }
+                if view.left.len() > MAX_LEFT { view.left = view.left[1..].to_vec() }
+            }
+        },
+        .Closing(close) => { view.closes.retain { one => one.close != close.close }; view.closes.push(close.clone()) },
+        .ClosingOver(c) => view.closes.retain { one => one.close != c.close },
+        .Status(s) => for i in 0..view.blocks.len() { if view.blocks[i].block.key == s.block { view.blocks[i].status = .Some(s.status.clone()) } },
+        .Unseen(s) => for i in 0..view.blocks.len() { if view.blocks[i].block.key == s.block { view.blocks[i].unseen = s.unseen.clone() } },
+        .Finished(s) => for i in 0..view.blocks.len() { if view.blocks[i].block.key == s.block { view.blocks[i].finished = .Some(s.at) } },
+        _ => {},
+    }
+    true
+}
+
+/// In one order, for what a list says in any.
+priv fn sorted(view: wire.SessionView) -> wire.SessionView {
+    let out = view.clone()
+    out.tabs = []
+    for key in view.session.tabs { for t in view.tabs { if t.key == key { out.tabs.push(t.clone()) } } }
+    let keys = std.BTreeMap.new<wire.BlockKey, wire.BlockView>()
+    for b in view.blocks { keys.insert(b.block.key, b.clone()) }
+    out.blocks = []
+    keys.for_each { _k, b => out.blocks.push(b.clone()) }
+    let closes = std.BTreeMap.new<wire.OperationId, wire.PendingClose>()
+    for c in view.closes { closes.insert(c.close, c.clone()) }
+    out.closes = []
+    closes.for_each { _k, c => out.closes.push(c.clone()) }
+    out
+}
+
+priv struct Client { v: Viewer, views: std.BTreeMap<wire.SessionKey, wire.SessionView> }
+
+/// Gives a client its events, and says whether it then has what it would read now.
+pub fn Client.hears(mut c: Client, events: Vec<server.EventSent>, m: state.Model, live: Live, instance: wire.InstanceId) -> bool {
+    for e in events {
+        let .Some(key) = e.session else { continue }
+        if c.views.remove(key) is .Some(view) { if take(mut view, e) { c.views.insert(key, view) } }
+    }
+    for key in m.sessions.keys_cloned() {
+        let fresh = live.session_view(m, instance, key, c.v)
+        if c.views.get_cloned(key) is .Some(had) {
+            let .Some(now) = fresh else { return false }
+            if sorted(had) != sorted(now) { return false }
+        } else if fresh is .Some(now) { c.views.insert(key, now.clone()) }
+    }
+    c.views.keys_cloned().all { key => m.sessions.contains(key) }
+}
+
+priv fn restricted(clauses: Vec<state.Clause>, m: state.Model) -> Viewer {
+    let rights = state.Rights { clauses: .Some(clauses.clone()) }
+    rights.follow(m)
+    Viewer { rights, is_person: false }
+}
+
+test "a view and its events are what a fresh view is, for the owner and for strangers" {
+    let instance = wire.InstanceId { hi: 5, lo: 5 }
+    let (terminal, one) = (wire.CreatorName.new("phux.terminal")?, wire.CreatorGeneration { n: 1 })
+    let (dones, events): (u64, u64) = (0, 0)
+    for seed in 0..25 {
+        let m = state.Model.new(wire.HostKey { hi: 9, lo: 9 }, wire.SessionKey { hi: 1, lo: 1 }, wire.Stamp { n: 1 })
+        let (live, d) = (Live.new(), Dice { n: seed })
+        let everything = restricted([state.Clause { on: .Everything, verbs: [.Inventory, .Observe] }], m)
+        let intake = restricted([state.Clause { on: .Session(m.intake), verbs: [.Inventory, .Observe] }], m)
+        let clients = [Client { v: Viewer.owner(), views: std.BTreeMap.new() }, Client { v: everything, views: std.BTreeMap.new() }, Client { v: intake, views: std.BTreeMap.new() }]
+        for i in 0..clients.len() { assert clients[i].hears([], m, live, instance) }
+        for step in 0..60 {
+            let now = wire.Stamp { n: 1_000 + step * 20 }
+            let op = d.op(m, step)?
+            let ask: state.Ask = .Op(op)
+            let caller = state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }
+            let creators = std.BTreeMap.new<wire.CreatorName, Vec<wire.CreatorGeneration>>()
+            creators.insert(terminal.clone(), [one])
+            // Somebody whose block it is may have opened it.
+            let who = caller.attribution()
+            if m.blocks.keys_cloned().len() > 0 { who.party = .Known(.Block(wire.BlockRef { host: m.host, block: d.one(m.blocks.keys_cloned(), hidden()) })) }
+            let filled: Vec<state.Filled> = [state.Filled { facts: facts(), started_by: who.clone() } for _ in ask.new_blocks()]
+            let given = state.Given { server: instance, now, creators, filled, rights: state.Rights.owner(), seed: std.crypto.sha256(std.bytes.of_str("$seed $step")), whole_before: true }
+            if (try m.apply(wire.OperationId { hi: 1, lo: step }, ask, given, caller)) is .Ok(done) {
+                dones += 1
+                let commit = Commit { done, ask, at: now, after: m }
+                let followed = live.follow(commit)
+                for i in 0..clients.len() {
+                    let sent = commit.events(live, followed, clients[i].v)
+                    events += sent.len()
+                    assert clients[i].hears(sent, m, live, instance)
+                }
+            }
+            let block = d.one(m.blocks.keys_cloned(), hidden())
+            let activity: wire.Activity = if d.below(2) == 0 { .Working } else { .Done }
+            let news = live.status(m, block, wire.Status { activity: .Known(activity) }, now)
+            for i in 0..clients.len() { assert clients[i].hears(news.events(m, live, clients[i].v, .None), m, live, instance) }
+        }
+    }
+    assert dones > 500 && events > 3_000
+}

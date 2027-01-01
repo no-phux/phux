@@ -1,0 +1,42 @@
+/// What a server does at its start with what the one before left it.
+namespace phuxd
+
+/// What the server before left, which this process was until now. The file stays open, and is as it was.
+pub fn left_in(fd: i32) -> Vec<u8> needs { std.os.Libc } fails { Refused } {
+    if fd <= 2 { fail refused("--resume takes the number of an open file") }
+    let all: Vec<u8> = []
+    let piece = Vec.zeroed_u8(1 << 20)
+    loop {
+        let n = std.os.Libc.pread(fd, mut piece, all.len().to_i64()) ?? { fail refused("what the server before left can't be read") }
+        if n <= 0 { return all }
+        all.push_bytes(piece[..n.to_u64()])
+    }
+}
+
+/// The runs that go on have a creator again. Gives those that do.
+pub fn Loop.take_up(mut l: Loop, move runs: Vec<GoesOn>, mut host: Host) -> Vec<(wire.BlockKey, wire.RunId)> needs { Shelled } {
+    let there: Vec<(wire.BlockKey, wire.RunId)> = []
+    for one in move runs {
+        if one.start is .Some(how) { host.begun.insert(one.block, (one.run, how.clone())) }
+        let Option.Some(maker) = (host.makers.find { m => !m.has_door && m.name.text() == one.creator }) else { continue }
+        let generation = maker.generation ?? { continue }
+        if maker.id == LOGS {
+            match try l.sessions.goes_on(one.block, one.run, generation, one.carried) { .Ok(_) => there.push((one.block, one.run)), .Err(no) => host.notes.push("the session of an agent does not go on: ${no.why}") }
+            continue
+        }
+        if maker.id == FOLDERS {
+            match try l.shares.goes_on(one, generation) { .Ok(_) => there.push((one.block, one.run)), .Err(no) => host.notes.push("a shared folder does not go on: ${no.why}") }
+            continue
+        }
+        let GoesOn { block, run, carried, fd, engine, .. } = move one
+        let taken = match fd {
+            .Some(raw) => try l.shells.ts.take_up(carried, std.os.from_raw(raw), move engine),
+            .None => try l.shells.ts.take_left(carried),
+        }
+        match taken {
+            .Ok(n) => { l.shells.goes_on(n, block, run, generation); there.push((block, run)) },
+            .Err(no) => host.notes.push("a terminal does not go on: ${no.why}"),
+        }
+    }
+    there
+}

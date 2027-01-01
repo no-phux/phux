@@ -1,0 +1,59 @@
+namespace phuxd
+
+test "only the folder in /tmp with this person's name is looked at" {
+    for (path, is_ours) in [
+        ("/tmp/phux-ann/phux2.sock", true), ("/private/tmp/phux-ann-dev/phux2.sock", true), ("/tmp/phux-ann/other", true),
+        ("//tmp/./phux-ann//phux2.sock", true), ("/tmp/phux-anna/phux2.sock", false), ("/tmp/phux2.sock", false),
+        ("/run/user/7/phux-ann/phux2.sock", false), ("/tmp/phux-ann/deeper/phux2.sock", false), ("tmp/phux-ann/phux2.sock", false),
+    ] { assert fallback_of(path, "phux-ann").is_some() == is_ours }
+    assert fallback_of("//tmp/./phux-ann//phux2.sock", "phux-ann") == .Some("/tmp/phux-ann")
+}
+
+test "the folder has to be this person's and closed to others" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.r#test.TempDir.with_prefix("phux-shared")?
+        let done = try looks_at_folder(root.path())
+        root.close()?
+        done?
+    }
+}
+
+priv fn looks_at_folder(root: str) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let (dir, link) = ("${root}/phux-ann", "${root}/link")
+    let uid = std.os.current_euid() ?? 0
+    assert said_of(dir, uid) == ""
+    std.sys.Fs.create_dir_mode(dir, 0o755)?
+    assert said_of(dir, uid) == ""
+    assert said_of(dir, uid + 1) == "refusing to use ${dir}: it belongs to another user"
+    set_mode(dir, 0o775)?
+    assert said_of(dir, uid) == "refusing to use ${dir}: it can be written by other users"
+    set_mode(dir, 0o700)?
+    std.sys.Fs.symlink(dir, link)?
+    assert said_of(link, uid) == "refusing to use ${link}: it is not a directory"
+}
+
+priv fn said_of(dir: str, uid: u32) -> str needs { std.os.Libc } { wrong_with(dir, uid) ?? "" }
+
+priv fn set_mode(dir: str, mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(dir, .Read)?
+    let done = try std.sys.set_file_mode(fd, mode)
+    std.sys.Fs.close_quiet(move fd)
+    done?
+}
+
+test "a server makes no socket in a folder of /tmp that others made, however it was named" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = "/tmp/phux-${place.user()}-t${std.sys.Process.pid()}"
+        let (own, path) = (short_dir()?, "${dir}/phux2.sock")
+        defer { own.close_quiet() }
+        // It is made here, and then it is there already.
+        assert why_not(path) == "" && why_not(path) == ""
+        set_mode(dir, 0o1777)?
+        let open = why_not(path)
+        std.sys.Fs.remove_tree(dir)?
+        std.sys.Fs.symlink(own.path(), dir)?
+        let link = why_not(path)
+        std.sys.Fs.remove(dir)?
+        assert open.contains("it can be written by other users") && link.contains("it is not a directory")
+    }
+}
