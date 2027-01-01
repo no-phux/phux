@@ -32,6 +32,35 @@ priv fn cut_app(on_phone: bool) -> App needs { desk.line.Io } fails { std.os.Err
 
 priv fn on_pane(a: App, id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: a.lines[0].id, pane: pane_no(id) } }
 
+test "what is done to the panes before the next server has answered keeps what was typed" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        for on_phone in [false, true] { for what in ["click", "zoom", "divider", "other"] {
+            let a = cut_app(on_phone)?
+            tap(mut a, "a")
+            let theirs = meets(mut a)?
+            let _ = a.settle()
+            match what {
+                "click" => a.focus(0, on_pane(a, 1)),
+                "zoom" => a.lines[0].core.act(.ToggleZoom),
+                "divider" => a.lines[0].core.act(.SetRatio { path: [], ratio: 0.3 }),
+                _ => a.focus(0, on_pane(a, 2)),
+            }
+            let _ = a.settle()
+            assert a.lines[0].server.is_open() && !a.lines[0].is_up()
+            tap(mut a, "b")
+            let _ = a.settle()
+            assert left(mut a, 0) == "" && a.early.len() == 2
+            greets(mut a)
+            let _ = a.settle()
+            tap(mut a, "c")
+            std.test.assert_eq("${what}", left(mut a, 0), if what == "other" { "1:a 2:b 2:c " } else { "1:a 1:b 1:c " })
+            assert a.early.is_empty() && a.lines[0].note().is_empty()
+            a.lines[0].server.close()
+            std.os.close_quiet(move theirs)
+        } }
+    } }
+}
+
 test "what is done to the panes during a dial keeps what was typed, before it and after it" {
     provide { std.os.Libc } { provide { std.sys.Host } {
         for on_phone in [false, true] { for what in ["", "click", "zoom", "divider", "other", "marked"] {

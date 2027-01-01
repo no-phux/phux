@@ -26,3 +26,11 @@ test "a conversation is asked once, however often it is gone through" {
     k.again()
     assert (try two(mut b, mut k)) is .Err(.Late)
 }
+
+test "a browser that answered is not in doubt any more" {
+    let b = Browser.new()
+    b.say("Page.stopScreencast", "{}")
+    b.is_doubted = true
+    let _ = b.hears(std.bytes.of_str("{\"id\":1,\"result\":{}}\0"))
+    assert b.silent is .None && !b.is_doubted
+}

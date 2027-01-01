@@ -222,6 +222,37 @@ pub fn init() -> Result<Option<WorkerGuard>, Box<dyn std::error::Error + Send + 
 pub fn init_with_level(
     level: Option<tracing::level_filters::LevelFilter>,
 ) -> Result<Option<WorkerGuard>, Box<dyn std::error::Error + Send + Sync>> {
+    install(level, named_log())
+}
+
+/// As [`init`], for a process that has to end with another one: a pipe that
+/// nobody reads is no log, as it would wait for a reader for ever.
+///
+/// # Errors
+///
+/// A subscriber is already installed, or the log file cannot be opened.
+pub fn init_at_once() -> Result<Option<WorkerGuard>, Box<dyn std::error::Error + Send + Sync>> {
+    install(None, named_log().filter(|path| !waits_for_a_reader(path)))
+}
+
+fn named_log() -> Option<PathBuf> {
+    let path = std::env::var_os(ENV_LOG_PATH).filter(|path| !path.is_empty());
+    path.map(PathBuf::from)
+}
+
+/// Whether to open it for writing would wait.
+fn waits_for_a_reader(path: &Path) -> bool {
+    use std::os::unix::fs::{FileTypeExt as _, OpenOptionsExt as _};
+    let is_pipe = std::fs::metadata(path).is_ok_and(|is| is.file_type().is_fifo());
+    let mut tries = std::fs::OpenOptions::new();
+    tries.write(true).custom_flags(nix::libc::O_NONBLOCK);
+    is_pipe && tries.open(path).is_err()
+}
+
+fn install(
+    level: Option<tracing::level_filters::LevelFilter>,
+    log: Option<PathBuf>,
+) -> Result<Option<WorkerGuard>, Box<dyn std::error::Error + Send + Sync>> {
     let format = LogFormat::from_env();
 
     // Always-on stderr layer, ANSI only for an operator. An
@@ -230,13 +261,12 @@ pub fn init_with_level(
     let stderr_layer = fmt_layer(format, std::io::stderr as fn() -> std::io::Stderr, ansi);
 
     // Optional file tee, without ANSI codes.
-    let (file_layer, guard) = match std::env::var_os(ENV_LOG_PATH) {
-        Some(path) if !path.is_empty() => {
-            let path = PathBuf::from(path);
+    let (file_layer, guard) = match log {
+        Some(path) => {
             let (writer, guard) = file_writer(&path)?;
             (Some(fmt_layer(format, writer, false)), Some(guard))
         }
-        _ => (None, None),
+        None => (None, None),
     };
 
     tracing_subscriber::registry()
@@ -256,6 +286,21 @@ mod tests {
     use super::rotation::LOG_ROTATE_THRESHOLD_BYTES;
     use super::*;
     use crate::test_support::with_env;
+
+    #[test]
+    fn only_a_pipe_that_nobody_reads_is_waited_for() -> Result<(), Box<dyn std::error::Error>> {
+        use rustix::fs::{Mode, OFlags};
+        let dir = tempfile::tempdir()?;
+        let (pipe, file) = (dir.path().join("pipe"), dir.path().join("file"));
+        nix::unistd::mkfifo(&pipe, nix::sys::stat::Mode::S_IRWXU)?;
+        assert!(!waits_for_a_reader(&file));
+        std::fs::write(&file, "")?;
+        assert!(!waits_for_a_reader(&file));
+        assert!(waits_for_a_reader(&pipe));
+        let _reads = rustix::fs::open(&pipe, OFlags::RDONLY | OFlags::NONBLOCK, Mode::empty())?;
+        assert!(!waits_for_a_reader(&pipe));
+        Ok(())
+    }
 
     pub(super) fn mode(path: &Path) -> u32 {
         use std::os::unix::fs::PermissionsExt as _;

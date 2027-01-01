@@ -36,11 +36,6 @@ minisign -G -W -f -p "$work/key.pub" -s "$work/key" >/dev/null
 serve_stable "$version" "$work/key"
 installer_with_key "$work/key.pub" "$work/install.sh"
 
-if [ "${UNSIGNED:-false}" = true ]; then
-  grep -v -- '--check-notarization' "$work/install.sh" >"$work/unsigned.sh"
-  mv "$work/unsigned.sh" "$work/install.sh"
-fi
-
 # Nothing of a phux that is here already.
 for name in $(env | sed -nE 's/^((PHUX|XDG)_[A-Z0-9_]*)=.*/\1/p'); do unset "$name"; done
 export HOME="$work/home"
@@ -54,9 +49,7 @@ if [ "${UNSIGNED:-false}" = true ] && [ "$(uname -s)" = Darwin ]; then
   grep -qF "Apple has not notarized this Phux Blood as ours; nothing was installed" "$work/refused" || fail "refused for another reason: $(cat "$work/refused")"
   [ ! -e "$work/apps/$app" ] && [ ! -e "$work/bin/phux" ] || fail "something was installed all the same"
   echo "ok    the app without Apple's notarization is refused"
-  grep -v -- '--check-notarization' "$work/install.sh" >"$work/unsigned.sh"
-  [ "$(diff "$work/install.sh" "$work/unsigned.sh" | grep -c '^<')" -eq 1 ] || fail "the installer asks for Apple's certificate in another way"
-  mv "$work/unsigned.sh" "$work/install.sh"
+  without_certificate "$work/install.sh"
 fi
 installs "$work/install.sh"
 

@@ -1,22 +1,8 @@
 // The commands for what phux carries: its edge, and the page of `phux web`.
 import { required, UsageError, type Command } from "../lib/command.ts";
 import { isCarried, put, take } from "./carried.ts";
-import { check, fits, plan, take as takeEdge } from "./edge-build.ts";
 
 export const edges: Record<string, Command> = {
-  "blood-edge": {
-    summary:
-      "Find the phux-edge that a build of phux carries, or say which are to be compiled (CI).",
-    usage: "plan all|linux|macos | take TARGET FILE | check PROGRAM | fits PROGRAM",
-    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count, or does not fit. fits says alone whether PROGRAM, stripped, has room in phux, before phux is built, and warns from nine tenths of the room on.",
-    run([action, what, file]) {
-      if (action === "plan") return plan(required(what, "HOSTS"));
-      if (action === "take") return takeEdge(required(what, "TARGET"), required(file, "FILE"));
-      if (action === "check") return check(required(what, "PROGRAM"));
-      if (action === "fits") return fits(required(what, "PROGRAM"));
-      throw new UsageError("plan, take, check or fits");
-    },
-  },
   "blood-carried": {
     summary: "Take the edge or the page of phux web out of a built phux, or put one in",
     usage: "take|put edge|page PHUX FILE",
