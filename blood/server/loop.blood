@@ -72,6 +72,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         host.looks_at_old_programs()
         l.carry(mut host, worker, files, now)?
         l.inhibitor.follows(mut host)
+        if files.rules_hang(now) is .Some(why) { host.notes.push(why) }
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
         for one in std.mem.take(mut host.lookups.asked) { files.look(.Host(one.0), one.1.clone()) }
@@ -103,7 +104,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
                 if l.logs.is_gone() { return }
             }
         }
-        let _ = std.sys.Poll.wait(mut l.poll, mut ready, l.wait(host, now, end))?
+        let _ = std.sys.Poll.wait(mut l.poll, mut ready, l.wait(host, now, if files.rules_late_at() is .Some(t) { .Some(std.num.min(end ?? t, t)) } else { end }))?
         now = std.sys.Clock.now()
         host.now = now
         host.at = wall()

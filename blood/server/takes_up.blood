@@ -19,6 +19,22 @@ priv struct Talks {
 /// Who asked waits longer. Then a person has to say that it runs, as if it could not go on.
 priv const TALKS_NS: u64 = 3_000_000_000
 
+priv const WARNED: u64 = 0xffff_ffff_ffff_ffff
+
+/// When it is time to say that the settings, or the files of a plugin, are not read.
+pub fn Files.rules_late_at(f: Files) -> Option<u64> {
+    let since = f.rules_since.load(.Acquire)
+    if since == 0 || since == WARNED { .None } else { .Some(since + TALKS_NS) }
+}
+
+/// That, once each time. Until it goes on, agents wait for a person, and the settings stay as they are.
+pub fn Files.rules_hang(f: Files, now: u64) -> Option<str> {
+    let since = f.rules_since.load(.Acquire)
+    if since == 0 || since == WARNED || now < since + TALKS_NS { return .None }
+    if !f.rules_since.compare_exchange(since, WARNED, .AcqRel, .Acquire).1 { return .None }
+    .Some("the settings, or the files of a plugin, take longer than ${TALKS_NS / 1_000_000_000} s to read: does their folder answer?")
+}
+
 pub fn goes_on_with(one: Talked) -> TakenUp needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let with = talk_again(one.launch, one.saved, one.hears)
     TakenUp { is_agent: with is .Some(_) || starts_agent(one.launch.argv), with }
