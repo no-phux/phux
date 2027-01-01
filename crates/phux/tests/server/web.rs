@@ -4,6 +4,7 @@ use std::error::Error;
 use std::io::{Read as _, Write as _};
 use std::net::TcpStream;
 use std::path::Path;
+use std::sync::mpsc::channel;
 
 use phux_core::SessionKey;
 use phux_core::block::BlockKey;
@@ -13,9 +14,12 @@ use portable_pty::{Child, CommandBuilder, MasterPty, PtySize};
 use crate::browsers::opens;
 use crate::cli::{phux, with};
 use crate::client::{Client, same};
-use crate::server::{Server, built, until};
+use crate::server::{SOON, Server, built, until};
 
 type Tested = Result<(), Box<dyn Error>>;
+
+/// What the shell says once there is no door.
+const ENDED: &str = "the door has ended";
 
 /// A shell on a terminal of its own, with a door in the background.
 struct Terminal {
@@ -33,15 +37,12 @@ impl Terminal {
     fn with(server: &Server, page: &Path, door: &str) -> Result<Self, Box<dyn Error>> {
         // Each job is a group of its own, so the end of the terminal is told to
         // the shell alone.
-        let line = format!("set -m; {door} & read -r _");
+        let line = format!("set -m; {{ {door}; echo '{ENDED}'; }} & read -r _");
         let mut command = CommandBuilder::new("/bin/sh");
         command.args(["-c", &line]);
         command.env_clear();
         command.env("PHUX", built("phux"));
-        command.env(
-            "EDGE",
-            Path::new(&built("phux")).with_file_name("phux-edge"),
-        );
+        command.env("EDGE", crate::runner::edge_bin());
         command.env("PATH", "/usr/bin:/bin:/run/current-system/sw/bin");
         command.env("HOME", server.home.path());
         command.env("TERM", "xterm-256color");
@@ -56,19 +57,28 @@ impl Terminal {
         let shell = pair.slave.spawn_command(command)?;
         drop(pair.slave);
         let mut reader = pair.master.try_clone_reader()?;
-        let mut shown = Vec::new();
-        let mut byte = [0];
-        let host = loop {
-            if reader.read(&mut byte)? == 0 {
-                return Err(String::from_utf8_lossy(&shown).into());
+        let (tells, told) = channel();
+        // It reads no further than the address: the terminal is not closed while
+        // it reads.
+        std::thread::spawn(move || {
+            let mut shown = String::new();
+            let mut byte = [0];
+            while matches!(reader.read(&mut byte), Ok(1)) {
+                shown.push(char::from(byte[0]));
+                let address = shown.split_once("http://");
+                if let Some((host, _)) = address.and_then(|(_, rest)| rest.split_once('/')) {
+                    drop(tells.send(Ok(host.to_owned())));
+                    return;
+                }
+                if shown.contains(ENDED) {
+                    drop(tells.send(Err(shown)));
+                    return;
+                }
             }
-            shown.extend(byte);
-            let text = String::from_utf8_lossy(&shown);
-            let address = text.split_once("http://");
-            if let Some((host, _)) = address.and_then(|(_, rest)| rest.split_once('/')) {
-                break host.to_owned();
-            }
-        };
+        });
+        let host = told
+            .recv_timeout(SOON)
+            .map_err(|_| "no door was opened")??;
         TcpStream::connect(&host)?;
         Ok(Self {
             shell,
