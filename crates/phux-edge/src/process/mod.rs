@@ -8,6 +8,8 @@ mod guest;
 pub mod hands;
 mod hear;
 mod left;
+mod log;
+pub mod log_words;
 mod out;
 mod seen;
 mod start;
@@ -16,6 +18,7 @@ pub mod words;
 
 pub use edge::{Around, Edge, Ended, serve};
 pub use hear::Deaf;
+pub use log::keep;
 pub use seen::Seen;
 pub use start::main;
 

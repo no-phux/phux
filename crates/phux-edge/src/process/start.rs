@@ -13,7 +13,7 @@ use rustix::net::{AddressFamily, SocketType};
 use tokio::net::UnixStream;
 use tokio::signal::unix::{SignalKind, signal};
 
-use super::{Around, Ended, Seen, serve};
+use super::{Around, Ended, Seen, keep, serve};
 use crate::hub::SatelliteSource;
 use crate::runtime::ServerEnv;
 use crate::runtime::listeners::listening::Listening;
@@ -79,14 +79,23 @@ fn address(name: &str, value: OsString) -> Result<SocketAddr, String> {
 
 /// Be the edge of the server that started this process, with what it was given
 /// behind the program's name.
+///
+/// With `--log DIR` it keeps the audit log there instead, and is on no network.
 pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
-    let started = Asked::of(words).and_then(|asked| {
+    let mut words = words.into_iter().peekable();
+    let keeps_log = words.next_if(|word| word == "--log").is_some();
+    let started = if keeps_log {
+        log_dir(words).map(Work::Log)
+    } else {
+        Asked::of(words).map(Work::Edge)
+    };
+    let started = started.and_then(|work| {
         let sockets = sockets().map_err(|why| {
             format!("phuxd starts this program; by itself it can do nothing: {why}")
         })?;
-        Ok((asked, sockets))
+        Ok((work, sockets))
     });
-    let (asked, sockets) = match started {
+    let (work, sockets) = match started {
         Ok(started) => started,
         Err(why) => {
             complain(&format!("phux-edge: {why}"));
@@ -97,6 +106,10 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
     let _log = crate::telemetry::init()
         .inspect_err(|why| complain(&format!("phux-edge has no log: {why}")));
     crate::telemetry::install_server_panic_hook();
+    let asked = match work {
+        Work::Edge(asked) => asked,
+        Work::Log(dir) => return keeps_the_log(&dir, sockets.0),
+    };
     let _raised = crate::descriptors::raise_descriptor_limit();
     match run(asked, sockets) {
         Ok(Ended::Told(why)) => {
@@ -117,6 +130,46 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// What this process is for.
+enum Work {
+    Edge(Asked),
+    Log(PathBuf),
+}
+
+fn log_dir(mut words: impl Iterator<Item = OsString>) -> Result<PathBuf, String> {
+    match (words.next(), words.next()) {
+        (Some(dir), None) if !dir.is_empty() => Ok(dir.into()),
+        _ => Err("`--log` needs a folder, and nothing else".to_owned()),
+    }
+}
+
+fn keeps_the_log(dir: &Path, words: OwnedFd) -> ExitCode {
+    let kept = runtime().and_then(|runtime| {
+        tokio::task::LocalSet::new().block_on(&runtime, async {
+            // It ends with its server, and has to hear the last of it.
+            outlives(&[
+                SignalKind::interrupt(),
+                SignalKind::hangup(),
+                SignalKind::terminate(),
+            ])?;
+            keep(stream(words)?, dir, BUILD).await
+        })
+    });
+    match kept {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            tracing::error!(%why, "the audit log can't be written");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn runtime() -> io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
 }
 
 /// To whoever started this, as there is no log.
@@ -170,10 +223,7 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
     )?;
     let seen = Seen::begins();
     let listening = Listening::of(listen, asked.resumes).map_err(|why| why.to_string())?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|why| why.to_string())?;
+    let runtime = runtime().map_err(|why| why.to_string())?;
     let socket = asked.socket;
     let around = around(&socket, asked.phux)?;
     let comes_first = Box::new(move || -> IsBehind {
@@ -182,7 +232,7 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
     });
     tokio::task::LocalSet::new()
         .block_on(&runtime, async {
-            outlives_ctrl_c()?;
+            outlives(&[SignalKind::interrupt(), SignalKind::hangup()])?;
             let sockets = (stream(words)?, stream(hands)?);
             Ok(serve(sockets, BUILD, listening, &seen, comes_first, around).await)
         })
@@ -210,9 +260,9 @@ fn stream(fd: OwnedFd) -> io::Result<UnixStream> {
 
 /// A terminal sends that to the server too, which then says when to end. What
 /// this process starts gets it as always.
-fn outlives_ctrl_c() -> io::Result<()> {
-    for kind in [SignalKind::interrupt(), SignalKind::hangup()] {
-        let mut comes = signal(kind)?;
+fn outlives(kinds: &[SignalKind]) -> io::Result<()> {
+    for kind in kinds {
+        let mut comes = signal(*kind)?;
         tokio::task::spawn_local(async move { while comes.recv().await.is_some() {} });
     }
     Ok(())

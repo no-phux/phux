@@ -30,7 +30,8 @@ exception. Where a line hands over a connection, and that connection's number (`
 read, anything else wrong with it refuses that connection alone: its descriptor is taken and closed, and the others go on.
 
 [`words/`](words) has examples for both directions, good and bad, and what becomes of each: `taken`, `refused` (that
-connection) or `ends` (the edge). The tests of both sides read them. A new word goes in there first.
+connection) or `ends` (the edge). The log has its own two, where a line that is `refused` is only left out. The tests of
+both sides read them. A new word goes in there first.
 
 `phuxd` starts it as `phux-edge --socket PATH [--listen ADDR] [--quic ADDR] [--connect RELAY] [--phux PROGRAM]
 [--resume]`. `PATH` is its own socket, from which the edge knows whether phux 1.x has the ports. `PROGRAM` is `phux`,
@@ -145,14 +146,40 @@ do now. The command line passes them on.
 ## The log
 
 The [audit log](../../docs/security.md#audit-log) is a chain that one writer signs, and holds its folder locked while it
-runs. That is `phuxd`, and only it has the key. The edge says what it saw, `{"audit": {"kind": …, "actor": …, "action":
-…, "target": …, "outcome": …, "detail": {…}}}`: who was refused, where it listens, which records came and went. `phuxd`
-puts its own time to it, and says that it is the edge's word.
+runs. That writer is a process of its own, `phux-edge --log DIR`. `phuxd` starts it, it opens no network, and it hears
+nobody else. `DIR` is the folder that has `audit.jsonl`. So the key is not in the process that strangers talk to. This is
+no wall against somebody who already runs programs as the same user: they can read the key's file.
+
+It has one socket, as descriptor 0, with a JSON object in each line, 128 KiB at most.
+
+| `phuxd` says | Then |
+| --- | --- |
+| `{"reads": "summary"}` | First of all, and when the setting changes: how the owner's reads are kept. |
+| `{"record": {"n": 12, "at": MS, "client": "laptop", "folds": true, "entry": {…}}}` | It is signed and written. `n` rises with each line, also over an upgrade. `at` is when it was seen. Where `folds` is true and it is a read of the owner's, it is only counted, with the others of that `client`, and a summary is written for each minute. |
+| `{"missing": {"n": 13, "count": 40, "from": MS, "to": MS}}` | `phuxd` had no room for so many. The log says so, as a summary with the action `missing`. |
+| `{"ends": true}` | It writes what is only counted, lets go of the folder, and ends. It does the same when `phuxd` is gone. |
+
+| It says | That means |
+| --- | --- |
+| `{"log": BUILD}` | Its first line. |
+| `{"wrote": 12}` | Nothing up to that number is needed again: it is written, or was no good. What is only counted is not written yet, so this can be a minute behind. |
+| `{"failed": "…"}` | It can't write, and ends. `phuxd` starts the next one after a pause that grows, and says again what was not written. |
+
+- Nothing that happens waits for the log, and a server without one goes on. `phuxd` keeps lines until they are written, as
+  many as it has room for, and `phux doctor` says when there are gaps.
+- A line that can't be read is left out. How many that were is in a summary with the action `unread`, within a minute.
+- When the log dies between writing and saying so, a line can be there twice. A record has no place for `n`, and its
+  format does not change for this.
+- Two processes see things, so times can go back a little from one record to the next. The chain goes by the number.
+
+The edge says to `phuxd` what it saw, `{"audit": {"kind": …, "actor": …, "action": …, "target": …, "outcome": …,
+"detail": {…}}}`: who was refused, where it listens, which records came and went. `phuxd` puts its own time to it, and
+passes it on with its own.
 
 - Anybody can be refused as often as they like. The same refusal, by address and reason, is told once; then it is only
   counted for a minute, and told once more with `"times"`. After 64 different ones in that minute the rest are counted
   as one, with no address. So no stranger can fill the words or the log. This is new: today each is a record.
-- What was on its way when the edge dies is lost. `phuxd` then writes a record that the edge ended, so the gap shows.
+- What was on its way when the edge dies is lost. `phuxd` then has a record written that the edge ended, so the gap shows.
 - Commands that pair or take back write the records and nothing in the log, as today. A server that runs sees the
   change when it reads them next, within 250 ms while a device is here and else when one comes, and logs that. What was
   changed while none ran is where the next one starts from, and is not in the log.

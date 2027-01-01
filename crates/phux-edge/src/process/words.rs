@@ -101,7 +101,9 @@ impl Who {
 
 /// An `Option` that has to be written out. Without this, serde takes one that is
 /// missing for `None`.
-fn said<'de, D: Deserializer<'de>, T: Deserialize<'de>>(field: D) -> Result<Option<T>, D::Error> {
+pub(super) fn said<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
+    field: D,
+) -> Result<Option<T>, D::Error> {
     Option::deserialize(field)
 }
 

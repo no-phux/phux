@@ -128,6 +128,29 @@ fn of_another_build_it_is_of_no_use() -> Tested {
 }
 
 #[test]
+fn with_a_folder_it_keeps_the_log_there() -> Tested {
+    let home = tempfile::tempdir()?;
+    let mut alone = program(&home);
+    let output = alone.arg("--log").stdin(Stdio::null()).output()?;
+    // It has other words before that one here.
+    assert_eq!(output.status.code(), Some(2));
+
+    let dir = home.path().join("audit");
+    let mut log = Command::new(edge_bin());
+    log.env_clear().env("HOME", home.path());
+    let mut log = Edge::start(log.arg("--log").arg(&dir))?;
+    assert_eq!(log.hears()?, json!({ "log": env!("CARGO_PKG_VERSION") }));
+    let missing = json!({ "n": 1, "count": 2, "from": 0, "to": 1 });
+    log.says(&json!({ "missing": missing }))?;
+    assert_eq!(log.hears()?, json!({ "wrote": 1 }));
+    log.says(&json!({ "ends": true }))?;
+    assert!(log.ends()?.status.success());
+    let written = std::fs::read_to_string(dir.join("audit.jsonl"))?;
+    assert_eq!(written.lines().count(), 1, "{written}");
+    Ok(())
+}
+
+#[test]
 fn by_itself_it_says_what_it_is_for() -> Tested {
     let home = tempfile::tempdir()?;
     let output = program(&home).stdin(Stdio::null()).output()?;
