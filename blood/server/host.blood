@@ -261,6 +261,12 @@ pub fn Host.take_out(mut h: Host, client: u32, mut to: std.bytes.Bytes, on_way: 
     if h.clients[i].out.has_room() && h.views.waits_for(client) { h.caught_up(client) }
 }
 
+/// Whether more goes to a client that has read all it was sent. `take_out` has to be asked, as nothing else may happen.
+pub fn Host.has_for(h: Host, client: u32) -> bool {
+    let .Some(i) = h.at(client) else { return false }
+    !h.clients[i].out.is_empty() || h.clients[i].out.on_way > 0 && h.views.waits_for(client)
+}
+
 /// Whether it can not stay: it reads nothing, or somebody asked it to go and it heard of that.
 pub fn Host.is_over(h: Host, client: u32) -> bool {
     let .Some(i) = h.at(client) else { return true }

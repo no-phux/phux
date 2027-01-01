@@ -55,10 +55,6 @@ pub struct Around {
 
 /// So long what ends with the server has for it, when it ends and when another one waits to take over.
 priv const PAUSES_NS: u64 = 1_000_000_000
-/// How often the logs are looked at.
-priv const ROTATES_NS: u64 = 500_000_000
-/// At the least, while one fills its log between two looks.
-priv const ROTATES_SOON_NS: u64 = 20_000_000
 
 @derive(Copy, Eq)
 priv enum Mode { Goes, Pauses, Rests, Stops }
@@ -85,7 +81,7 @@ pub linear struct Keeper {
     settles: Option<u64> = .Some(0),
     reports_at: u64 = 0,
     rotates_at: u64 = 0,
-    rotates_every: u64 = ROTATES_SOON_NS,
+    rotates_every: u64 = 0,
     says: Vec<Say> = [],
 }
 

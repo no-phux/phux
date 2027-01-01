@@ -52,7 +52,10 @@ pub fn Capabilities.resolved(c: Capabilities) -> Capabilities needs { std.sys.Fs
 }
 
 pub fn Grant.resolved(g: Grant) -> Grant needs { std.sys.Fs, std.sys.Env } {
-    match g { .All => .All, .Only(paths) => .Only([real(path) for path in paths]) }
+    let .Only(paths) = g else { return .All }
+    let all: Vec<str> = []
+    for path in paths { if real(config.expand_home(path)) is .Some(at) { all.push(at) } }
+    .Only(all)
 }
 
 pub fn Capabilities.may_run(c: Capabilities, program: str) fails { Denied } {
@@ -62,8 +65,8 @@ pub fn Capabilities.may_run(c: Capabilities, program: str) fails { Denied } {
     } }
 }
 
-pub fn Capabilities.may_read(c: Capabilities, path: str) needs { std.sys.Fs, std.sys.Env } fails { Denied } { may_reach(c.read, path, "read")? }
-pub fn Capabilities.may_write(c: Capabilities, path: str) needs { std.sys.Fs, std.sys.Env } fails { Denied } { may_reach(c.write, path, "write")? }
+pub fn Capabilities.may_read(c: Capabilities, path: str) needs { std.sys.Fs } fails { Denied } { may_reach(c.read, path, "read")? }
+pub fn Capabilities.may_write(c: Capabilities, path: str) needs { std.sys.Fs } fails { Denied } { may_reach(c.write, path, "write")? }
 
 pub fn Capabilities.may_connect(c: Capabilities, what: str) fails { Denied } {
     if !c.network { fail Denied { what: "network", why: "$what needs network = true" } }
@@ -116,24 +119,40 @@ priv fn Capabilities.may_launch(c: Capabilities, name: str, options: std.json.Va
 
 priv fn reaches_anything(what: str) -> Denied { Denied { what: "exec", why: "$what may do whatever its creator can, so it needs every capability" } }
 
-priv fn may_reach(grant: Grant, path: str, how: str) needs { std.sys.Fs, std.sys.Env } fails { Denied } {
+priv fn may_reach(grant: Grant, path: str, how: str) needs { std.sys.Fs } fails { Denied } {
+    // C reads a path up to a NUL, so what it opens would be another file than the one that is looked at here.
+    if std.bytes.of_str(path).contains(0) { fail Denied { what: "fs.$how", why: "a path can't hold a NUL byte" } }
     let .Only(all) = grant else { return }
-    let at = real(path)
+    let at = real(path) ?? { fail Denied { what: "fs.$how", why: "${config.escaped(path)} goes through too many links" } }
     if all.any({ root => at == root || root == "/" || at.starts_with("$root/") }) { return }
     fail Denied { what: "fs.$how", why: "$at is outside what this Lua may $how; grant it with $how = [${config.escaped(at)}]" }
 }
 
-/// The path without links, as far as it is there. So a link in a folder that was granted does not lead out of it.
-priv fn real(path: str) -> str needs { std.sys.Fs, std.sys.Env } {
-    let whole = config.expand_home(path)
-    if !whole.starts_with("/") { whole = std.path.join(std.sys.Fs.resolve(".") ?? "/", whole) }
-    let (at, rest) = (std.path.normalize(whole), "")
-    loop {
-        if (try std.sys.Fs.resolve(at)) is .Ok(found) { return if rest.is_empty() { found } else { std.path.join(found, rest) } }
-        let above = std.path.parent(at) ?? { return std.path.normalize(whole) }
-        if above == at || above.is_empty() { return std.path.normalize(whole) }
-        let name = std.path.file_name(at) ?? { return std.path.normalize(whole) }
-        rest = if rest.is_empty() { name } else { std.path.join(name, rest) }
-        at = above
+/// The path without links, walked as the system does it: `..` after a link leaves the folder that the link leads to, and a
+/// link to what is not there yet counts as well. So none in a folder that was granted leads out of it. `.None` when the
+/// links go on for too long.
+priv fn real(path: str) -> Option<str> needs { std.sys.Fs } {
+    let whole = if path.starts_with("/") { path.clone() } else { std.path.join(std.sys.Fs.resolve(".") ?? "/", path) }
+    let (at, links) = ("/", 0u64)
+    let left: Vec<str> = []
+    goes_first(mut left, whole)
+    while (try left.pop()) is .Ok(name) {
+        if name.is_empty() || name == "." { continue }
+        if name == ".." { at = std.path.parent(at) ?? "/"; continue }
+        let next = std.path.join(at, name)
+        let .Ok(to) = try std.sys.Fs.read_link(next) else { at = next; continue }
+        links += 1
+        if links > MOST_LINKS { return .None }
+        if to.starts_with("/") { at = "/" }
+        goes_first(mut left, to)
     }
+    .Some(at)
 }
+
+/// The next name of a path is the last of `left`.
+priv fn goes_first(mut left: Vec<str>, path: str) {
+    let names = path.split("/")
+    while (try names.pop()) is .Ok(name) { left.push(name) }
+}
+
+priv const MOST_LINKS: u64 = 40

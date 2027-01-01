@@ -72,6 +72,8 @@ just blood-tui-check                          # the terminal client, by every pr
 
 - `client/input/layers.blood` reads settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
   forgets the line of a value.
+- `cli/verb/` parses on its own and takes only single values from `cli`: people know the errors of the Rust parser by
+  their words, and a command in `cli` keeps its options to itself, so no completion or tool can be made from it.
 
 ## Measure it
 

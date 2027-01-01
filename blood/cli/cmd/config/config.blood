@@ -28,7 +28,7 @@ pub enum Cfg {
     Unset(Unset),
 }
 
-pub fn run(c: Cfg, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried } fails { phux.Refusal } {
+pub fn run(c: Cfg, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried, lua.Library } fails { phux.Refusal } {
     match c {
         .Agents(one) => agents(one, mut out)?,
         .Check(one) => check(one, mut out)?,
