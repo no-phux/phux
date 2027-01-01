@@ -60,6 +60,9 @@ rust = ["mission"]
 # Nobody takes a name from here because its test is gone or has another name: CI fails then, as it does when one of
 # these passes or any other test is red.
 [switch]
+"server::ask_wait::a_question_about_an_idle_shell_lasts_as_long_as_its_command" = "what #4407 changed in Rust, until Blood has it too"
+"server::ask_wait::a_question_that_a_restart_ended_is_not_gone_without_a_word" = "what #4407 changed in Rust, until Blood has it too"
+"server::known::a_hook_hears_nothing_of_an_upgrade_but_what_changed" = "what #4407 changed in Rust, until Blood has it too"
 "server::mission::a_block_of_any_creator_does_a_task" = "missions"
 "server::mission::a_block_speaks_of_its_own_task" = "missions"
 "server::mission::a_proof_names_the_commit" = "missions"
@@ -89,3 +92,5 @@ rust = ["mission"]
 "server::mission_board::an_agent_is_started_from_the_board" = "missions"
 "server::mission_board::what_a_block_elsewhere_says_is_not_on_the_board" = "missions"
 "server::mission_board::who_has_only_the_board_does_not_change_the_session" = "missions"
+"server::withheld::a_service_that_fails_says_why_and_one_that_was_stopped_does_not" = "what #4407 changed in Rust, until Blood has it too"
+"server::withheld::a_shell_begins_at_home_when_its_folder_is_withheld_and_a_command_does_not" = "what #4407 changed in Rust, until Blood has it too"
