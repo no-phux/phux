@@ -1,0 +1,42 @@
+/// The branch of a folder.
+namespace machine
+
+priv fn writes(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(path[..path.rfind("/") ?? 0])?
+    std.sys.Fs.write(path, std.bytes.of_str(text))?
+}
+
+test "a branch, another ref or a commit is what the folder is on, also from beneath" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let at = dir.path().clone()
+        assert branch_of(at) is .None
+        for (head, name) in [("ref: refs/heads/main\n", "main"), ("ref: refs/heads/wave2/side\n", "wave2/side"), ("ref: refs/tags/v1\n", "v1"), ("6eaca20deadbeef00112233445566778899aabb\n", "6eaca20d"), ("not a ref and not a hash\n", ""), ("", ""), ("abc", ""), ("ref: refs/heads/", "")] {
+            writes("$at/.git/HEAD", head)?
+            std.test.assert_eq("the branch", branch_of(at) ?? "", name)
+        }
+        writes("$at/.git/HEAD", "ref: refs/heads/${std.text.repeat("ü", 200)}\n")?
+        std.sys.Fs.make_dir_all("$at/src/deep")?
+        assert (branch_of("$at/src/deep") ?? "").len() == LONGEST_BRANCH
+    }
+}
+
+test "a file says where the checkout is, and what is no such file says nothing" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let at = dir.path().clone()
+        writes("$at/main/.git/worktrees/wt/HEAD", "ref: refs/heads/wt-branch\n")?
+        writes("$at/wt/.git", "gitdir: $at/main/.git/worktrees/wt\n")?
+        assert branch_of("$at/wt") == Option.Some("wt-branch")
+        writes("$at/wt/state/HEAD", "ref: refs/heads/rel\n")?
+        writes("$at/wt/.git", "gitdir: state\n")?
+        assert branch_of("$at/wt") == Option.Some("rel")
+        for text in ["", "gitdir:", "elsewhere", "gitdir: ${std.text.repeat("x", 5000)}"] { writes("$at/wt/.git", text)?; assert branch_of("$at/wt") is .None }
+        // Nobody writes into a pipe, and nobody waits for it.
+        std.sys.Fs.remove("$at/wt/.git")?
+        says_ok("mkfifo", ["$at/wt/.git"])
+        assert std.sys.Fs.exists("$at/wt/.git")? && branch_of("$at/wt") is .None
+    }
+}

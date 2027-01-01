@@ -1,0 +1,535 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// `CREATOR_REGISTER`
+/// Says what it can make. A creator's first message. A refusal is an `ERROR` whose reason is `declaration` (it must be changed), `name` (it is not who this connection was made for), `proof` (nothing it had is on record: end what is left, and register without one) or another word.
+/// Answered by `CREATOR_READY`.
+@derive(Eq)
+pub struct creator.Register {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// What it can make and do.
+    pub declaration: Written<Declaration>,
+    /// The proof an earlier registration of its own was given. It then goes on from that one: it takes over at once, also from a connection the server still believes in, and is offered every run of all the registrations before it. Without one it starts anew beside whoever is there.
+    pub proof: Option<Secret> = .None,
+}
+
+impl Message for creator.Register {
+    fn name() -> str { "CREATOR_REGISTER" }
+    fn byte() -> u8 { 0x42 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.Register {
+            request_id: f.must(1, "request_id")?,
+            declaration: f.must(7, "declaration")?,
+            proof: f.may(8, "proof")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 7, m.declaration)?
+        put_if(mut out, 8, m.proof)?
+    }
+}
+
+/// `RUN_RESUMED`
+/// It still has a run. The run moves to its new generation if the answer says so. It may say this again for a run it already took back, to add the process. A `BLOCK_LOST` after it means that it could not take it back after all. For a run it knows is over it says this too, and then the end again: the server may have stopped before it wrote that down.
+/// Answered by `RUN_ANSWERED`.
+@derive(Eq)
+pub struct creator.RunResumed {
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The block.
+    pub block: BlockKey,
+    /// Its run.
+    pub run: RunId,
+    /// The run's process, when there is one.
+    pub proc: Option<ProcIdentity> = .None,
+}
+
+impl Message for creator.RunResumed {
+    fn name() -> str { "RUN_RESUMED" }
+    fn byte() -> u8 { 0x43 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.RunResumed {
+            generation: f.must(4, "generation")?,
+            block: f.must(5, "block")?,
+            run: f.must(6, "run")?,
+            proc: f.may(7, "proc")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.run)?
+        put_if(mut out, 7, m.proc)?
+    }
+}
+
+/// `LIST_DONE`
+/// It has named everything it still has. A run of its own line that it left out is lost. One it was only offered, because nobody holds it, stays as it was.
+@derive(Copy, Eq)
+pub struct creator.ListDone {
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+}
+
+impl Message for creator.ListDone {
+    fn name() -> str { "LIST_DONE" }
+    fn byte() -> u8 { 0x44 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.ListDone {
+            generation: f.must(4, "generation")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.generation)?
+    }
+}
+
+/// `BLOCK_STARTED`
+/// A block it was asked to start runs.
+@derive(Eq)
+pub struct creator.Started {
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The block.
+    pub block: BlockKey,
+    /// Its run.
+    pub run: RunId,
+    /// The run's process, when there is one.
+    pub proc: Option<ProcIdentity> = .None,
+}
+
+impl Message for creator.Started {
+    fn name() -> str { "BLOCK_STARTED" }
+    fn byte() -> u8 { 0x45 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.Started {
+            generation: f.must(4, "generation")?,
+            block: f.must(5, "block")?,
+            run: f.must(6, "run")?,
+            proc: f.may(7, "proc")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.run)?
+        put_if(mut out, 7, m.proc)?
+    }
+}
+
+/// `BLOCK_FAILED`
+/// A block it was asked to start never did.
+@derive(Eq)
+pub struct creator.StartFailed {
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The block.
+    pub block: BlockKey,
+    /// Its run.
+    pub run: RunId,
+    /// How far it got, in the creator's words.
+    pub stage: str,
+    /// The OS error, when there is one.
+    pub errno: Option<i32> = .None,
+    /// What to tell a person.
+    pub message: str,
+}
+
+impl Message for creator.StartFailed {
+    fn name() -> str { "BLOCK_FAILED" }
+    fn byte() -> u8 { 0x46 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.StartFailed {
+            generation: f.must(4, "generation")?,
+            block: f.must(5, "block")?,
+            run: f.must(6, "run")?,
+            stage: f.must(7, "stage")?,
+            errno: f.may(8, "errno")?,
+            message: f.must(9, "message")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.run)?
+        put_field(mut out, 7, m.stage)?
+        put_if(mut out, 8, m.errno)?
+        put_field(mut out, 9, m.message)?
+    }
+}
+
+/// `BLOCK_ANNOUNCE`
+/// Something that already exists is a block.
+/// Answered by `BLOCK_ANNOUNCED`.
+@derive(Eq)
+pub struct creator.AnnounceBlock {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// What it is.
+    pub what: Announce,
+}
+
+impl Message for creator.AnnounceBlock {
+    fn name() -> str { "BLOCK_ANNOUNCE" }
+    fn byte() -> u8 { 0x47 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.AnnounceBlock {
+            request_id: f.must(1, "request_id")?,
+            generation: f.must(4, "generation")?,
+            what: f.must(7, "what")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 7, m.what)?
+    }
+}
+
+/// `BLOCK_WITHDRAW`
+/// An announced block is no longer there.
+@derive(Eq)
+pub struct creator.Withdraw {
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The block.
+    pub block: BlockKey,
+    /// Its run.
+    pub run: RunId,
+    /// Why.
+    pub why: Open<Withdrawn>,
+}
+
+impl Message for creator.Withdraw {
+    fn name() -> str { "BLOCK_WITHDRAW" }
+    fn byte() -> u8 { 0x48 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.Withdraw {
+            generation: f.must(4, "generation")?,
+            block: f.must(5, "block")?,
+            run: f.must(6, "run")?,
+            why: f.must(7, "why")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.run)?
+        put_field(mut out, 7, m.why)?
+    }
+}
+
+/// `INPUT_TAKEN`
+/// What became of input that carried an operation id.
+@derive(Eq)
+pub struct creator.InputTaken {
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The block.
+    pub block: BlockKey,
+    /// Its run.
+    pub run: RunId,
+    /// The input.
+    pub operation: OperationId,
+    /// What.
+    pub verdict: InputVerdict,
+    /// Why, when it was refused.
+    pub why: Option<str> = .None,
+}
+
+impl Message for creator.InputTaken {
+    fn name() -> str { "INPUT_TAKEN" }
+    fn byte() -> u8 { 0x49 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.InputTaken {
+            generation: f.must(4, "generation")?,
+            block: f.must(5, "block")?,
+            run: f.must(6, "run")?,
+            operation: f.must(7, "operation")?,
+            verdict: f.must(8, "verdict")?,
+            why: f.may(9, "why")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.run)?
+        put_field(mut out, 7, m.operation)?
+        put_field(mut out, 8, m.verdict)?
+        put_if(mut out, 9, m.why)?
+    }
+}
+
+/// `BLOCK_RESULT`
+/// What a method returned.
+@derive(Eq)
+pub struct creator.MethodResult {
+    /// The server's request.
+    pub request_id: u32,
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The result.
+    pub result: Opaque,
+}
+
+impl Message for creator.MethodResult {
+    fn name() -> str { "BLOCK_RESULT" }
+    fn byte() -> u8 { 0x4a }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.MethodResult {
+            request_id: f.must(1, "request_id")?,
+            generation: f.must(4, "generation")?,
+            result: f.must(7, "result")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 7, m.result)?
+    }
+}
+
+/// `BLOCK_CUT`
+/// A picture of a stream: for one new view, or a new one for all.
+@derive(Eq)
+pub struct creator.Cut {
+    /// The `BLOCK_VIEW` it answers. Absent: every view starts over from it.
+    pub request_id: Option<u32> = .None,
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The block.
+    pub block: BlockKey,
+    /// Its run.
+    pub run: RunId,
+    /// The output's declared name.
+    pub output: str,
+    /// The format it is in.
+    pub format: str,
+    /// The output it includes: a view goes on after this.
+    pub after: u64,
+    /// The size a view must take on before it draws this.
+    pub size: Option<Size> = .None,
+    /// Why every view starts over.
+    pub why: Option<CutWhy> = .None,
+    /// The bytes, or some of them.
+    pub bytes: Vec<u8>,
+    /// Whether more of it follows.
+    pub more: Option<bool> = .None,
+    /// Whether it leaves out older output that the creator still has.
+    pub leaves_out: Option<bool> = .None,
+}
+
+impl Message for creator.Cut {
+    fn name() -> str { "BLOCK_CUT" }
+    fn byte() -> u8 { 0x4b }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.Cut {
+            request_id: f.may(1, "request_id")?,
+            generation: f.must(4, "generation")?,
+            block: f.must(5, "block")?,
+            run: f.must(6, "run")?,
+            output: f.must(7, "output")?,
+            format: f.must(8, "format")?,
+            after: f.must(9, "after")?,
+            size: f.may(10, "size")?,
+            why: f.may(11, "why")?,
+            bytes: f.must(12, "bytes")?,
+            more: f.may(13, "more")?,
+            leaves_out: f.may(14, "leaves_out")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_if(mut out, 1, m.request_id)?
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.run)?
+        put_field(mut out, 7, m.output)?
+        put_field(mut out, 8, m.format)?
+        put_field(mut out, 9, m.after)?
+        put_if(mut out, 10, m.size)?
+        put_if(mut out, 11, m.why)?
+        put_field(mut out, 12, m.bytes)?
+        put_if(mut out, 13, m.more)?
+        put_if(mut out, 14, m.leaves_out)?
+    }
+}
+
+/// `BLOCK_OUTPUT`
+/// Output of a stream.
+@derive(Eq)
+pub struct creator.StreamOutput {
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The block.
+    pub block: BlockKey,
+    /// Its run.
+    pub run: RunId,
+    /// The output's declared name.
+    pub output: str,
+    /// Its number, one more than the last.
+    pub seq: u64,
+    /// The bytes.
+    pub bytes: Vec<u8>,
+}
+
+impl Message for creator.StreamOutput {
+    fn name() -> str { "BLOCK_OUTPUT" }
+    fn byte() -> u8 { 0x4c }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.StreamOutput {
+            generation: f.must(4, "generation")?,
+            block: f.must(5, "block")?,
+            run: f.must(6, "run")?,
+            output: f.must(7, "output")?,
+            seq: f.must(8, "seq")?,
+            bytes: f.must(9, "bytes")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.run)?
+        put_field(mut out, 7, m.output)?
+        put_field(mut out, 8, m.seq)?
+        put_field(mut out, 9, m.bytes)?
+    }
+}
+
+/// `BLOCK_LOG`
+/// One record of a log.
+@derive(Eq)
+pub struct creator.LogOutput {
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The block.
+    pub block: BlockKey,
+    /// Its run.
+    pub run: RunId,
+    /// The output's declared name.
+    pub output: str,
+    /// The creator's own number for it, one more than the last within the run, from 1. One the server has already is ignored, and one that is skipped is shown as a gap.
+    pub source_seq: Option<u64> = .None,
+    /// When. Absent, or later than the server's own clock: now.
+    pub at: Option<Stamp> = .None,
+    /// What kind of record, in the creator's words.
+    pub kind: str,
+    /// Whether something was kept back.
+    pub withheld: Option<bool> = .None,
+    /// Who wrote it, when that is not the block itself. Leave it out of what an agent streams.
+    pub by: Option<CreatorClaim> = .None,
+    /// The record.
+    pub body: Vec<u8>,
+}
+
+impl Message for creator.LogOutput {
+    fn name() -> str { "BLOCK_LOG" }
+    fn byte() -> u8 { 0x4d }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.LogOutput {
+            generation: f.must(4, "generation")?,
+            block: f.must(5, "block")?,
+            run: f.must(6, "run")?,
+            output: f.must(7, "output")?,
+            source_seq: f.may(8, "source_seq")?,
+            at: f.may(9, "at")?,
+            kind: f.must(10, "kind")?,
+            withheld: f.may(11, "withheld")?,
+            by: f.may(12, "by")?,
+            body: f.must(13, "body")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.run)?
+        put_field(mut out, 7, m.output)?
+        put_if(mut out, 8, m.source_seq)?
+        put_if(mut out, 9, m.at)?
+        put_field(mut out, 10, m.kind)?
+        put_if(mut out, 11, m.withheld)?
+        put_if(mut out, 12, m.by)?
+        put_field(mut out, 13, m.body)?
+    }
+}
+
+/// `BLOCK_SNAPSHOT`
+/// The newest value of a snapshot.
+@derive(Eq)
+pub struct creator.SnapshotOutput {
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The block.
+    pub block: BlockKey,
+    /// Its run.
+    pub run: RunId,
+    /// The output's declared name.
+    pub output: str,
+    /// The format it is in.
+    pub format: str,
+    /// How large it is.
+    pub size: Option<Size> = .None,
+    /// The value: at most 4 MiB.
+    pub body: Vec<u8>,
+}
+
+impl Message for creator.SnapshotOutput {
+    fn name() -> str { "BLOCK_SNAPSHOT" }
+    fn byte() -> u8 { 0x4e }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.SnapshotOutput {
+            generation: f.must(4, "generation")?,
+            block: f.must(5, "block")?,
+            run: f.must(6, "run")?,
+            output: f.must(7, "output")?,
+            format: f.must(9, "format")?,
+            size: f.may(10, "size")?,
+            body: f.must(11, "body")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.run)?
+        put_field(mut out, 7, m.output)?
+        put_field(mut out, 9, m.format)?
+        put_if(mut out, 10, m.size)?
+        put_field(mut out, 11, m.body)?
+    }
+}
+
+/// `BLOCK_STATUS`
+/// What a block says about itself.
+@derive(Eq)
+pub struct creator.StatusChanged {
+    /// The creator's generation.
+    pub generation: CreatorGeneration,
+    /// The block.
+    pub block: BlockKey,
+    /// Its run.
+    pub run: RunId,
+    /// Its whole status.
+    pub status: Status,
+}
+
+impl Message for creator.StatusChanged {
+    fn name() -> str { "BLOCK_STATUS" }
+    fn byte() -> u8 { 0x4f }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        creator.StatusChanged {
+            generation: f.must(4, "generation")?,
+            block: f.must(5, "block")?,
+            run: f.must(6, "run")?,
+            status: f.must(7, "status")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 4, m.generation)?
+        put_field(mut out, 5, m.block)?
+        put_field(mut out, 6, m.run)?
+        put_field(mut out, 7, m.status)?
+    }
+}

@@ -1,0 +1,111 @@
+/// What can be asked about this computer. Each takes its time, so it is found out beside the loop of a server, and only
+/// so many at once.
+namespace machine
+
+pub enum Look {
+    Folder(str),
+    /// Where, what for, and whether also beneath it.
+    Paths(str, str, bool),
+    /// What Git says of the checkout that a folder is in.
+    Checkout(str, Wanted),
+    /// How that checkout is now, or the file with this path, to be compared with what it was.
+    Stamp(str, Option<str>),
+    /// What works here.
+    Checklist(Phux),
+    /// What macOS allows the program with this path, and did when the server began.
+    Permissions(Phux, str, Option<str>),
+    /// The same for the server itself, when it begins.
+    Allowed(Phux),
+    /// A piece of a file from somebody.
+    Put(str, Put),
+    /// What this process, or one beneath it, listens on.
+    Ports(i32),
+    /// Which branch the folder is on.
+    Branch(str),
+}
+
+/// Why one is answered that was not found out.
+@derive(Eq, Copy)
+pub enum Unfound { Busy, Late }
+
+/// How many of its kind are looked at together, and how long somebody waits for one. Who hangs in a folder that is
+/// gone keeps its place.
+@derive(Copy)
+pub struct Rules { pub kind: u8, pub at_once: u64, pub within_ms: u64 }
+
+pub fn Look.rules(l: Look) -> Rules {
+    match l {
+        .Folder(_) => Rules { kind: 0, at_once: 8, within_ms: 5_000 },
+        .Paths(_, _, _) => Rules { kind: 1, at_once: 8, within_ms: 5_000 },
+        .Checkout(_, _) => Rules { kind: 2, at_once: 8, within_ms: 90_000 },
+        .Stamp(_, _) => Rules { kind: 3, at_once: 2, within_ms: 25_000 },
+        .Checklist(_) => Rules { kind: 4, at_once: 4, within_ms: 31_000 },
+        .Permissions(_, _, _) => Rules { kind: 5, at_once: 1, within_ms: 3_000 },
+        .Allowed(_) => Rules { kind: 6, at_once: 1, within_ms: 3_000 },
+        .Put(_, _) => Rules { kind: PUT, at_once: 16, within_ms: 99_000 },
+        .Ports(_) => Rules { kind: 8, at_once: 4, within_ms: 9_000 },
+        .Branch(_) => Rules { kind: 9, at_once: 4, within_ms: 0 },
+    }
+}
+
+priv const PUT: u8 = 7
+
+/// Whether only one of these is done at a time, after the one before it.
+pub fn Look.is_in_turn(l: Look) -> bool { l.rules().kind == PUT }
+
+/// The file or folder that it looks at first. It may hang there.
+pub fn Look.place(l: Look) -> str {
+    match l {
+        .Folder(at) | .Checkout(at, _) | .Stamp(at, _) | .Branch(at) => at.clone(),
+        .Paths(root, _, _) => root.clone(),
+        .Put(_, _) => "the folder for uploads",
+        .Checklist(phux) | .Permissions(phux, _, _) | .Allowed(phux) => phux.program.clone(),
+        .Ports(_) => "/proc",
+    }
+}
+
+/// What looking takes.
+pub bundle Sight = { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, Helpers, Libproc }
+
+/// Why something could not be said at all, for a person.
+@derive(Eq)
+pub struct Unsaid { pub why: str }
+
+pub fn unsaid(why: str) -> Unsaid { Unsaid { why: why.clone() } }
+
+/// Finds it out. What could not be said at all is an error, and everything else an answer.
+pub fn Look.find(l: Look, around: Around, known: Known) -> Said needs { Sight } fails { Unsaid } {
+    match l {
+        .Folder(path) => said_folder(try folder_at(path, around.home)),
+        .Paths(root, query, deep) => said_paths(try paths_at(root, query, deep, around.home, known)),
+        .Checkout(folder, wanted) => said_answer(answer_of(folder, wanted, around)),
+        .Stamp(folder, path) => said_stamp(stamp_of(folder, path, around)),
+        .Checklist(phux) => in_json(phux.checklist(around) catch { no => fail unsaid(no.message) }),
+        .Permissions(phux, program, at_start) => in_json(permissions(program, phux.allowed(around), at_start)),
+        .Allowed(phux) => in_json(phux.allowed(around)),
+        .Put(whose, piece) => said_landed(try { around.uploads()?.take(whose, piece)? }),
+        .Ports(pid) => said_ports(ports_of(pid) ?? { fail unsaid(NO_PORTS) }),
+        .Branch(folder) => said_branch(branch_of(folder)),
+    }
+}
+
+pub fn Look.unfound(l: Look, why: Unfound) -> Said fails { Unsaid } {
+    match l {
+        .Folder(path) => said_folder(.Err(other(path, if why == .Busy { "too many directory listings in flight" } else { "listing timed out" }))),
+        .Paths(root, _, _) => said_paths(.Err(other(root, if why == .Busy { "too many path searches in flight; retry" } else { "path query timed out" }))),
+        .Checkout(_, _) => said_answer(.Refused(if why == .Busy { trouble("busy", "too many checkout operations are running; retry") } else { trouble("timeout", "the checkout operation did not finish in time") })),
+        .Stamp(_, _) => said_answer(.Refused(trouble("timeout", "the folder does not answer"))),
+        .Checklist(_) => fail unsaid(if why == .Busy { "this host is checked already; retry" } else { "checking this host took too long" }),
+        .Put(_, _) => if why == .Busy { said_landed(.Err(trouble(FULL, "file upload worker budget exhausted; retry this chunk"))) } else { fail unsaid("writing it took too long") },
+        .Ports(_) => fail unsaid(if why == .Busy { "too many look for ports now; retry" } else { NO_PORTS }),
+        .Branch(_) => said_branch(.None),
+        .Permissions(_, _, _) | .Allowed(_) => fail unsaid(if why == .Busy { "an earlier privacy check is still running; retry later" } else { "the privacy check did not answer in time" }),
+    }
+}
+
+pub fn said_stamp(stamp: str) -> Said { in_json(Answer.Stamp(stamp.clone()).json()) }
+
+priv const NO_PORTS: str = "the system does not say what its programs listen on"
+
+priv const ON_BRANCH: str = "branch"
+priv fn said_branch(name: Option<str>) -> Said { Said { format: ON_BRANCH, bytes: std.bytes.of_str(name ?? "").clone() } }

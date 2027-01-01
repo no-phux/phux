@@ -1,0 +1,153 @@
+/// A frame is `length: u32 || type byte || fields`, and a field is `id: varint || 4 || length: varint ||
+/// value`. All numbers are big-endian.
+namespace wire
+
+/// The most that a frame's length may say.
+pub const MAX_FRAME_LEN: u64 = 16_777_216
+/// The same until the server has answered `HELLO`.
+pub const MAX_PRE_HELLO_FRAME_LEN: u64 = 16_384
+/// The bytes before the type byte.
+pub const LENGTH_PREFIX_LEN: u64 = 4
+
+/// How long the first frame in `buf` is, its length included. `.None` while it has not arrived whole. A
+/// length over `max` fails as soon as it is there, so nobody waits for, or makes room for, such a frame.
+pub fn frame_len(buf: [u8], max: u64) -> Option<u64> fails { Fault } {
+    if buf.len() < LENGTH_PREFIX_LEN { return .None }
+    let length = std.bytes.load_u32_be(buf, 0).to_u64()
+    if length == 0 || length > std.num.min(max, MAX_FRAME_LEN) {
+        fail .Damaged { what: "a frame", why: "its length is $length" }
+    }
+    if buf.len() - LENGTH_PREFIX_LEN < length { .None } else { .Some(LENGTH_PREFIX_LEN + length) }
+}
+
+/// The type byte and the fields of exactly one whole frame.
+priv fn open_frame(frame: [u8]) -> (u8, [u8]) from { frame } fails { Fault } {
+    let whole = frame_len(frame, MAX_FRAME_LEN)?
+    if whole != .Some(frame.len()) { fail .Damaged { what: "a frame", why: "it is not exactly one" } }
+    (frame[LENGTH_PREFIX_LEN], frame[LENGTH_PREFIX_LEN + 1..frame.len()])
+}
+
+/// One more than the highest id of a field. The generator refuses a schema with a higher one.
+priv const IDS: u64 = 32
+
+/// Where the fields of one message are. Those with an id that no message has are passed over.
+pub struct Fields {
+    priv message: str,
+    priv body: [u8],
+    priv from: [u64; 32] = [0; 32],
+    priv to: [u64; 32] = [0; 32],
+    priv there: [bool; 32] = [false; 32],
+    priv twice: [bool; 32] = [false; 32],
+}
+
+priv fn read_varint(body: [u8], mut at: u64) -> u64 fails { std.Malformed } {
+    let value: u64 = 0
+    for i in 0..10u64 {
+        if at >= body.len() { fail std.Malformed { at } }
+        let byte = body[at].to_u64()
+        at += 1
+        if i == 9 && byte > 1 { fail std.Malformed { at } }
+        value = value | ((byte & 0x7F) << (7 * i))
+        if byte < 0x80 { return value }
+    }
+    fail std.Malformed { at }
+}
+
+/// The id of the field at `at`, and where its value is. Leaves `at` behind it.
+priv fn next_field(body: [u8], mut at: u64) -> (u64, u64, u64) fails { std.Malformed } {
+    let id = read_varint(body, mut at)?
+    if id > std.u32.MAX.to_u64() || at >= body.len() { fail std.Malformed { at } }
+    // The kind of value. Everybody writes 4, and like the Rust decoder this one takes any: the length says all.
+    at += 1
+    let length = read_varint(body, mut at)?
+    if length > body.len() - at { fail std.Malformed { at } }
+    let from = at
+    at += length
+    (id, from, at)
+}
+
+priv fn fields_of(body: [u8], message: str) -> Fields from { body } fails { Fault } {
+    let all = Fields { message: message.clone(), body }
+    let at: u64 = 0
+    while at < body.len() {
+        let (id, from, to) = next_field(body, mut at) ?? { fail .Short(message.clone()) }
+        if id < IDS {
+            all.twice[id] = all.there[id]
+            all.there[id] = true
+            all.from[id] = from
+            all.to[id] = to
+        }
+    }
+    all
+}
+
+/// A field that the sender may leave out.
+pub fn Fields.may<T: Value>(f: Fields, id: u64, name: str) -> Option<T> fails { Fault } {
+    if !f.there[id] { return .None }
+    let what = "${f.message}.$name"
+    if f.twice[id] { fail .Damaged { what, why: "it is there twice" } }
+    .Some(T.take(f.body[f.from[id]..f.to[id]], what)?)
+}
+
+pub fn Fields.must<T: Value>(f: Fields, id: u64, name: str) -> T fails { Fault } {
+    let .Some(value) = f.may<T>(id, name)? else { fail .Missing { message: f.message.clone(), field: name.clone() } }
+    value
+}
+
+priv fn push_varint(mut out: std.bytes.Bytes, value: u64) {
+    let rest = value
+    while rest >= 0x80 {
+        out.push_byte((rest & 0x7F).to_u8() | 0x80)
+        rest = rest >> 7
+    }
+    out.push_byte(rest.to_u8())
+}
+
+/// One field around what `value` puts there. Most are short, so there is room for a length of one byte, and
+/// a longer value moves up.
+priv fn put_field<T: Value>(mut out: std.bytes.Bytes, id: u64, value: T) fails { Fault } {
+    push_varint(mut out, id)
+    out.push_byte(4)
+    let start = out.len()
+    out.push_byte(0)
+    value.put(mut out)?
+    let length = out.len() - start - 1
+    let more: u64 = 0
+    while length >> (7 * (more + 1)) > 0 { more += 1 }
+    if more > 0 {
+        out.resize(out.len() + more, 0)
+        out.copy_within(start + 1 + more, start + 1, length)
+    }
+    for i in 0..more { out.set(start + i, ((length >> (7 * i)) & 0x7F).to_u8() | 0x80) }
+    out.set(start + more, (length >> (7 * more)).to_u8())
+}
+
+priv fn put_if<T: Value>(mut out: std.bytes.Bytes, id: u64, value: Option<T>) fails { Fault } {
+    if value is .Some(v) { put_field(mut out, id, v)? }
+}
+
+/// Appends `message` to `out` as one frame. On a fault `out` is as it was.
+pub fn encode<M: Message>(message: M, mut out: std.bytes.Bytes) fails { Fault } {
+    let start = out.len()
+    out.push_u32_be(0)
+    out.push_byte(M.byte())
+    let done = false
+    defer { if !done { out.truncate(start) } }
+    message.put_fields(mut out)?
+    let length = out.len() - start - LENGTH_PREFIX_LEN
+    if length > MAX_FRAME_LEN { fail .Long(M.name()) }
+    out.put_u32_be(start, length.to_u32())
+    done = true
+}
+
+/// One message: what the schema says of it, and its fields.
+pub trait Message {
+    /// As in the schema: `VIEW_OPEN`.
+    fn name() -> str;
+    fn byte() -> u8;
+    fn from_fields(f: Fields) -> Self fails { Fault };
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault };
+}
+
+/// The message `M`, of its fields.
+priv fn message<M: Message>(body: [u8]) -> M fails { Fault } { M.from_fields(fields_of(body, M.name())?)? }

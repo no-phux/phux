@@ -1,0 +1,62 @@
+/// Why bytes were not a protocol 2 message, and what to do about it.
+namespace wire
+
+/// No fault repeats what was sent: it may be something that a person typed.
+@derive(Eq, Show)
+pub enum Fault {
+    /// The bytes end inside it.
+    Short(str),
+    /// It is longer than the protocol allows.
+    Long(str),
+    /// A required field is absent.
+    Missing { message: str, field: str },
+    /// A known thing has a value that it can never have.
+    Damaged { what: str, why: str },
+    /// Something this build does not know: newer, not broken.
+    Unknown { what: str, value: str },
+}
+
+/// Whether a newer peer could have meant it.
+pub fn Fault.is_unknown(f: Fault) -> bool { f is .Unknown { .. } }
+
+/// Whether the connection can't go on after it. What is new and what is only over a limit costs the one
+/// message it is in, since the frame around it was sound. Anything else is damage.
+pub fn Fault.ends_connection(f: Fault) -> bool { !(f is .Unknown { .. } | .Long(_)) }
+
+pub fn Fault.text(f: Fault) -> str {
+    match f {
+        .Short(what) => "$what ends too early",
+        .Long(what) => "$what is too long",
+        .Missing { message, field } => "$message has no $field",
+        .Damaged { what, why } => "$what is damaged: $why",
+        .Unknown { what, value } => "this build does not know $what $value",
+    }
+}
+
+/// A message that could not be read, and the request to answer about it.
+@derive(Eq, Show)
+pub struct Unreadable {
+    /// The request it carried. It is read even when the message is unknown, so whoever waits gets an answer.
+    pub request_id: Option<u32> = .None,
+    /// Its type byte, when that much could be read.
+    pub byte: Option<u8> = .None,
+    pub fault: Fault,
+}
+
+pub fn Unreadable.ends_connection(u: Unreadable) -> bool { u.fault.ends_connection() }
+
+/// What a server says about it when the connection goes on. `.None` when it does not, and when nobody
+/// waits: a message over a limit that was no request is only skipped, and written to the log.
+pub fn Unreadable.answer(u: Unreadable) -> Option<wire.ToClient> {
+    if u.ends_connection() { return .None }
+    let .Some(request) = u.request_id else {
+        let .Some(byte) = u.byte else { return .None }
+        return if u.fault.is_unknown() { .Some(.NotKnown(.{ byte })) } else { .None }
+    }
+    .Some(.Failed(.{
+        request_id: .Some(request),
+        code: if u.fault is .Long(_) { ErrorCode.InvalidCommand } else { ErrorCode.Unsupported },
+        message: u.fault.text(),
+        outcome: .Some(.Refused),
+    }))
+}

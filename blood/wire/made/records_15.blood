@@ -1,0 +1,77 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// Why an announced block is no longer there.
+@derive(Eq)
+pub enum Withdrawn {
+    /// It ended.
+    Ended(WithdrawnEnded),
+    /// It was put away.
+    Archived,
+    /// It goes on, but is no longer shared here.
+    NotShared,
+}
+
+impl Part for Withdrawn {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Withdrawn")?
+        match t.tag {
+            "ended" => .Ended(t.inside(mut r)?),
+            "archived" => { t.alone()?; .Archived },
+            "not_shared" => { t.alone()?; .NotShared },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Ended(v) => choice(mut out, "ended", v),
+            .Archived => std.json.push_str(mut out, "archived"),
+            .NotShared => std.json.push_str(mut out, "not_shared"),
+        }
+    }
+}
+
+impl Choice for Withdrawn {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "ended" | "archived" | "not_shared" => true,
+            _ => false,
+        }
+    }
+}
+
+impl Record for Withdrawn {
+    fn name() -> str { "Withdrawn" }
+    fn max_bytes() -> u64 { 16384 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Withdrawn {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Withdrawn, Withdrawn>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Withdrawn, Withdrawn>(x, mut out)? }
+}
+
+/// What is in `Withdrawn.Ended`.
+@derive(Eq)
+pub struct WithdrawnEnded {
+    /// How.
+    pub outcome: Open<Outcome>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for WithdrawnEnded {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "WithdrawnEnded")?
+        WithdrawnEnded {
+            outcome: o.must("outcome", mut r)?,
+            extra: o.odd(["outcome"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "outcome", x.outcome)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
