@@ -58,11 +58,13 @@ pub(super) fn judged(
         ),
         Err(_) => Refusal::new(
             codes::TIMEOUT,
-            format!(
-                "the server at {} did not answer within {} s",
-                socket.display(),
-                within.as_secs_f64()
-            ),
+            {
+                let server = far::asked_at(socket).map_or_else(
+                    || format!("the server at {}", socket.display()),
+                    |asked| format!("the computer '{asked}'"),
+                );
+                format!("{server} did not answer within {} s", within.as_secs_f64())
+            },
             look(socket),
             EXIT_UNREACHABLE,
         ),
@@ -93,5 +95,17 @@ mod tests {
         let said = refusal.err.message;
         assert!(said.contains("doesn't take this computer's key"), "{said}");
         assert!(said.contains("'box'"), "{said}");
+    }
+
+    /// The socket of the way there is phux's own, and gone with the command.
+    #[tokio::test]
+    async fn a_computer_that_is_silent_is_named() {
+        let socket = Path::new("/nowhere/silent.sock");
+        far::way_of_test(socket, "box");
+        let late = tokio::time::timeout(Duration::ZERO, std::future::pending::<()>()).await;
+        let met = Err(late.unwrap_err());
+        let refusal = judged(socket, Duration::from_secs(10), met).unwrap_err();
+        let said = refusal.err.message;
+        assert_eq!(said, "the computer 'box' did not answer within 10 s");
     }
 }

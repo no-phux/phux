@@ -10,7 +10,7 @@ priv const BUILDS: str = "builds"
 priv fn builds_of(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.store(socket)}/$BUILDS" }
 
 /// The program of this process, whatever is in its place by now. On a Mac nobody can tell that.
-priv fn own_file() -> str needs { std.sys.Fs, Bsd } { if std.os.target() is .MacOs { own_program() } else { "/proc/self/exe" } }
+pub fn own_file() -> str needs { std.sys.Fs, Bsd } { if std.os.target() is .MacOs { own_program() } else { "/proc/self/exe" } }
 
 /// The folder for this build in `all`.
 priv fn own_build(all: str) -> str needs { std.sys.Fs, std.os.Libc, Bsd } {

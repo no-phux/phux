@@ -23,7 +23,7 @@ use crate::find::Finder;
 use crate::keys::{self, Pointer};
 use crate::methods;
 use crate::review::review;
-use crate::tools::{Event, Tools};
+use crate::tools::{Event, Silence, Tools};
 
 mod begin;
 mod film;
@@ -85,11 +85,6 @@ enum Film {
 const STARTS_WITHIN: Duration = Duration::from_secs(20);
 /// One that has nothing left to show has this long to end.
 const ENDS_WITHIN: Duration = Duration::from_secs(2);
-/// A browser that says nothing for so long is asked whether it is still there.
-/// That it answers by itself, whatever its page does.
-const SILENT: Duration = Duration::from_secs(10);
-/// Then it has this long, also on a computer that is very busy.
-const ANSWERS_WITHIN: Duration = Duration::from_secs(20);
 /// What the page calls when it gets another title: the browser says nothing then.
 const TITLE: &str = "phuxTitle";
 /// Where a page runs.
@@ -126,8 +121,6 @@ struct Page {
     /// The address that another run of it begins at.
     saved: String,
     is_broken: bool,
-    /// The browser was asked whether it is there.
-    is_doubted: bool,
     /// When the browser is ended, whatever it does.
     ends: Option<Instant>,
 }
@@ -152,7 +145,7 @@ async fn lives(start: Start, place: Place, voice: Voice, mut told: mpsc::Unbound
     let mut is_asked = false;
     let tools = page.tools.clone();
     loop {
-        let (due, silent) = (page.due(), page.silent());
+        let (due, silent) = (page.due(), tools.silent_until());
         tokio::select! {
             () = tools.is_asked() => {}
             event = events.recv() => match event {
@@ -239,26 +232,18 @@ impl Page {
         self.ends = Some(Instant::now() + time);
     }
 
-    /// When a browser that owes a word has had its time.
-    fn silent(&mut self) -> Option<Instant> {
-        let since = self.tools.silent();
-        self.is_doubted &= since.is_some();
-        let more = if self.is_doubted {
-            ANSWERS_WITHIN
-        } else {
-            Duration::ZERO
-        };
-        since.map(|since| since + SILENT + more)
-    }
-
     /// Ask a silent browser whether it is there, and then give it up.
     fn doubts(&mut self) {
-        if std::mem::replace(&mut self.is_doubted, true) {
-            tracing::warn!("a browser does not answer, so it is ended");
-            self.is_broken = true;
-            self.ends = Some(Instant::now());
-        } else {
-            self.tools.say("Browser.getVersion", &json!({}));
+        match self.tools.silence(Instant::now()) {
+            Silence::Fine => {}
+            Silence::Doubted => {
+                self.tools.say("Browser.getVersion", &json!({}));
+            }
+            Silence::Over => {
+                tracing::warn!("a browser does not answer, so it is ended");
+                self.is_broken = true;
+                self.ends = Some(Instant::now());
+            }
         }
     }
 

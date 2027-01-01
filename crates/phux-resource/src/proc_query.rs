@@ -458,7 +458,7 @@ pub use exe::{process_executable, running_programs, runs_replaced_executable};
 
 mod tree;
 
-pub use tree::{Ancestry, ancestry, background_descendant, group_members, lineage};
+pub use tree::{Ancestry, ancestry, background_descendant, children, group_members, lineage};
 
 mod ports;
 

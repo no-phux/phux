@@ -51,6 +51,25 @@ test "a close waits and can be undone, and lands whole when its time is over" {
     assert landed.effects.len() == 1 && landed.receipt is .None
 }
 
+test "closing what keeps a session that ends when it is empty ends it at once" {
+    for by_tab in [false, true] {
+        let b = bench()
+        let made = b.does(create("work")?)?
+        let session = made.reply.session ?? { assert false; return }
+        let first = made.reply.blocks[0].block
+        let second = b.does(open(by_side(first))?)?.reply.blocks[0].block
+        let _ = b.does(.Op(.SessionSetLifetime(wire.OpSessionSetLifetime { session, lifetime: .Ephemeral })))?
+        let waits = b.does(close(.Block(first), 500))?
+        assert waits.reply.closing is .Some(_)
+        b.now = 1_500
+        b.n += 1
+        let _ = b.asks(b.n, .CloseExpired(waits.operation), Caller.server())?
+        let .Some(tab) = b.m.tab_of(second) else { assert false; return }
+        let last = b.does(close(if by_tab { .Tab(tab) } else { .Block(second) }, 500))?
+        assert last.reply.closing is .None && !b.m.sessions.contains(session)
+    }
+}
+
 test "a run starts, ends, and takes its block along; one that should stay stays" {
     let b = bench()
     let made = b.does(create("work")?)?

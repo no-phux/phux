@@ -26,7 +26,7 @@ pub layer OneList: Helpers {
 }
 
 /// What a program said. `is_cut` if that was more than there is room for.
-pub struct Ran { pub ok: bool, pub code: Option<u8>, pub out: Vec<u8>, pub err: str, pub is_cut: bool }
+pub struct Ran { pub ok: bool, pub code: Option<u8>, pub out: Vec<u8>, pub err: str, pub is_cut: bool, pub signal: Option<i32> = .None }
 
 /// Runs a program to its end. It reads `says`. What it started ends with it when it says more than `most` or takes too long.
 pub fn run_helper(c: std.sys.Command, most: u64, says: str = "") -> Ran needs { std.sys.Process, Helpers } fails { std.sys.IoError } {
@@ -49,7 +49,8 @@ pub fn run_helper(c: std.sys.Command, most: u64, says: str = "") -> Ran needs { 
     }
     let ran = std.sys.IoChild.close(move child)?
     let code: Option<u8> = if ran.status is .Code { code } { .Some(code) } else { .None }
-    Ran { ok: code == Option.Some(0), code, out: std.bytes.Bytes.into_vec(move out), err: ran.stderr, is_cut: false }
+    let signal: Option<i32> = if ran.status is .Signal { number } { .Some(number.to_i32()) } else { .None }
+    Ran { ok: code == Option.Some(0), code, out: std.bytes.Bytes.into_vec(move out), err: ran.stderr, is_cut: false, signal }
 }
 
 priv fn no_more(c: std.sys.Command) -> std.sys.IoError { std.sys.io_of(std.os.EINTR, c.program) }

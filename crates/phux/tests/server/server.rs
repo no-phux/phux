@@ -148,13 +148,24 @@ impl Server {
         Self { home, child }
     }
 
+    /// The same, started as by launchd, which says nothing of a temporary folder.
+    pub fn without_temp(home: TempDir, program: &Path) -> Self {
+        let mut command = program_at(program.as_os_str(), home.path());
+        command.env_remove("TMPDIR");
+        let child = Self::started(home.path(), command);
+        Self { home, child }
+    }
+
     fn start(home: &Path, by: Option<&Path>) -> Child {
-        let socket = home.join(AT).join(SOCKET);
-        drop(std::fs::remove_file(&socket));
         let built = built("phux");
         let by = by.map_or(built.as_os_str(), Path::as_os_str);
+        Self::started(home, program_at(by, home))
+    }
+
+    fn started(home: &Path, mut command: Command) -> Child {
+        let socket = home.join(AT).join(SOCKET);
+        drop(std::fs::remove_file(&socket));
         std::fs::create_dir_all(home.join("tmp")).unwrap();
-        let mut command = program_at(by, home);
         let child = command.stderr(Stdio::inherit()).spawn().unwrap();
         // The file is there a moment before anyone listens.
         until("a socket", || UnixStream::connect(&socket).ok());

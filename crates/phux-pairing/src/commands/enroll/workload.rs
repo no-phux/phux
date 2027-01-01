@@ -130,10 +130,7 @@ pub(crate) fn enroll_client_certificate(
         if added.status.code() == Some(SSH_FAILED) {
             far.retire(&request.credential_id(), Retired::Unrecorded, on_event);
         }
-        return Err(format!(
-            "`phux workload add-key` failed there: {}",
-            added.failure_detail()
-        ));
+        return Err(failed_there("add-key", &added.failure_detail()));
     }
     accept_and_store(&request, &added.stdout, "add-key", workload).inspect_err(|_| {
         // The far host may hold a credential for a key that is gone now.
@@ -141,6 +138,25 @@ pub(crate) fn enroll_client_certificate(
         // reply named.
         far.retire(&request.credential_id(), Retired::Unrecorded, on_event);
     })
+}
+
+/// How an older phux refuses a request whose key it can't read. These are the
+/// words of versions that are out, so they stay whatever this one says.
+const UNREADABLE_THERE: &str =
+    "the certificate signing request is malformed or its signature does not verify";
+
+/// `phux workload VERB` failed on the far host, which gave `why`. The request
+/// is one that this phux made, so a host that can't read it is an older one.
+pub(super) fn failed_there(verb: &str, why: &str) -> String {
+    let advice = if why.contains(UNREADABLE_THERE) {
+        "; phux there is too old to read this computer's new key: update it there first"
+    } else {
+        ""
+    };
+    format!(
+        "`phux workload {verb}` failed there: {}{advice}",
+        why.trim_end()
+    )
 }
 
 /// The local half of an enrollment or a renewal: check the reply of `phux

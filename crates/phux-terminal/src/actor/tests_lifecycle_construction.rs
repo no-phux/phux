@@ -134,3 +134,37 @@ async fn upgrade_handle_with_pty_exposes_fd_and_pid() {
     })
     .await;
 }
+
+/// A family, a keycap, a heart and a flag are one character each, as in Ghostty.
+#[test]
+fn characters_of_several_code_points_take_the_cells_of_one()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut actor = TerminalActor::build_with_token_and_colors(
+        80,
+        24,
+        None,
+        test_scrollback(100),
+        CancellationToken::new(),
+        None,
+    )?
+    .actor;
+    let (_pty_output, mut pty_input) = actor.install_test_pty_channels();
+    // A reset goes back to what a new pane has.
+    for reset in ["", "\x1b[?2027l\x1bc"] {
+        for text in [
+            "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}",
+            "1\u{fe0f}\u{20e3}",
+            "\u{2764}\u{fe0f}",
+            "\u{1f1f3}\u{1f1f1}",
+        ] {
+            let mut canonical = actor.terminal.borrow_mut();
+            canonical.vt_write(format!("{reset}\x1b[2J\x1b[H{text}\x1b[?2027$p").as_bytes());
+            let terminal = canonical.try_terminal().ok_or("a capture is in flight")?;
+            assert_eq!(terminal.cursor_x()?, 2, "{text}");
+            let screen = crate::grid::SnapshotSynthesizer::new()?.screen_state(terminal, 0)?;
+            assert_eq!(screen.lines[0], text);
+            assert_eq!(pty_input.try_recv()?.bytes.as_ref(), b"\x1b[?2027;1$y");
+        }
+    }
+    Ok(())
+}
