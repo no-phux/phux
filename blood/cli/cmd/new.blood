@@ -89,8 +89,12 @@ pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     match try l.change_as(own, op, options) {
         .Ok(applied) => { out.answer(l.opened(applied)?); 0 },
         .Err(no) => {
-            if no.cause == "name_taken" { fail phux.refused("session_exists", "session '${name}' already exists", "attach it with `phux attach ${name}`, or pick another name", 1) }
+            if no.cause == "name_taken" { fail taken(name) }
             fail no
         },
     }
+}
+
+pub fn taken(name: str) -> phux.Refusal {
+    phux.refused("session_exists", "session '${name}' already exists", "attach it with `phux attach ${name}`, or pick another name", 1)
 }

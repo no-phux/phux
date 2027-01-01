@@ -335,6 +335,12 @@ pub fn Link.call_sure(mut l: Link, block: wire.BlockRef, method: str, args: wire
     match try l.calls(operation()?, .Block(block), method, args, sure) { .Ok(answer) => answer, .Err(why) => fail refusal(why) }
 }
 
+/// The same. A server that is replaced just then is asked again, and it is done only once.
+pub fn Link.call_once(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    let id = operation()?
+    l.twice({ l => try l.calls(id, .Block(block), method, args, false) })?
+}
+
 /// Lets the server itself do something. It is asked in JSON.
 pub fn Link.call_host(mut l: Link, method: str, args: str) -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
     match try l.calls(operation()?, .Host, method, wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(args) }, false) {
