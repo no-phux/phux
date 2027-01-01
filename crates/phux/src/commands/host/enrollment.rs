@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use super::super::doctor::other_host;
+use super::super::around::around;
 use super::super::enroll::{
     self, CertificateStatus, ClientIdentityFiles, EnrollEvent, EnrollRequest, FarHost,
     HeldIdentity, Settlement,
@@ -13,12 +13,11 @@ use super::super::json_err::{CliError, codes};
 use super::super::quote::shell_quote;
 use super::super::remote::{self, RemoteEntry};
 use super::super::satellite as satellite_registry;
-use super::super::service;
 
 use super::HostRole;
-use super::fixes::agent_lines;
 use super::add::{add_failure_error, registry_failure, reject_entry};
-use super::hub::{add_hub_reload, give_hub, reload_local_hub, report_local_hub};
+use super::fixes::agent_lines;
+use super::hub::{LocalHub, add_hub_reload, give_hub, reload_local_hub, report_local_hub};
 use super::list::{HostRow, row_json};
 
 /// Token, pin, and client identity already held for `name`, when
@@ -91,8 +90,8 @@ pub(crate) fn enroll_remote_over_ssh(
 /// `--role satellite` has to leave this machine able to dial the new peer.
 /// `--role remote` is the opposite trust direction and must not touch the
 /// local unit.
-pub(super) fn local_hub_for(role: HostRole) -> Option<service::LocalHub> {
-    (role == HostRole::Satellite).then(service::ensure_local_hub)
+pub(super) fn local_hub_for(role: HostRole) -> Option<LocalHub> {
+    (role == HostRole::Satellite).then(|| around().is_hub())
 }
 
 /// Register what the ssh middle produced, then settle the workload client
@@ -298,7 +297,7 @@ pub(super) fn report_registered(
     how: &str,
     notes: &[String],
     json: bool,
-    hub: Option<&service::LocalHub>,
+    hub: Option<&LocalHub>,
     enrollment: &EnrollmentReport,
 ) -> ExitCode {
     let reload = (row.role == HostRole::Satellite).then(reload_local_hub);
@@ -334,7 +333,7 @@ fn report_remote(row: &HostRow) {
     let name = &row.name;
     // An ssh:// entry carries only an interactive attach.
     let is_ssh = row.endpoint.starts_with("ssh://");
-    let works = (!is_ssh).then(|| other_host::checklist_for_add(name));
+    let works = (!is_ssh).then(|| around().works_on(name));
     // Who was invited to one block may not ask what works there.
     let may_ask = !matches!(&works, Some(Err(no)) if no.err.code == codes::PERMISSION_DENIED);
     let rows = next_commands(row, may_ask);
