@@ -44,7 +44,7 @@ pub fn went_back(socket: str) -> bool needs { phux.Io } {
     let .Some(pid) = server_pid(socket) else { return false }
     let programs: Vec<str> = []
     if program_of(pid) is .Some(started) { programs.push(started) }
-    if running(pid) is .Some(image) {
+    if (try std.sys.Fs.read_link("/proc/${pid}/exe")) is .Ok(image) {
         if image.ends_with(" (deleted)") { return true }
         programs.push(image)
     }
@@ -65,9 +65,7 @@ pub fn is_put_aside(program: str, app: Option<str>) -> bool needs { std.sys.Fs }
     let current = std.sys.Fs.read_link("${root}/Versions/Current") ?? { return false }
     for base in [root.clone(), phux.update.real(root)] {
         let rest = program.strip_prefix("${base}/Versions/") ?? { continue }
-        let version = rest.split("/")[0]
-        // Its server is started by the name `Current`, and is the one that it leads to.
-        return version != "Current" && version != current
+        return rest.split("/")[0] != current
     }
     false
 }
