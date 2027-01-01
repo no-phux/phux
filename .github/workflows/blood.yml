@@ -36,8 +36,8 @@ permissions:
   actions: read
 
 concurrency:
-  # Each push to main is tested and built at once, and only `publish` waits. The clock's runs wait too.
-  group: blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
+  # Main's pushes take turns as in ci.yml, and the runs by hand among themselves.
+  group: "blood-${{ github.ref }}-${{ github.event_name == 'push' && (startsWith(github.event.head_commit.message, 'chore: release ') && github.sha || 'main') || '' }}"
   # On main a run may be publishing.
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
@@ -70,7 +70,6 @@ jobs:
       desk: ${{ steps.desk.outputs.desk }}
       busy: ${{ steps.push.outputs.busy }}
       quick: ${{ steps.lanes.outputs.quick }}
-      turn: ${{ steps.lanes.outputs.turn }}
       kept: ${{ steps.lanes.outputs.kept }}
       sums: ${{ steps.lanes.outputs.sums }}
     steps:
@@ -350,8 +349,8 @@ jobs:
     if: needs.plan.outputs.release == 'true'
     # Side branches share two of the Macs (docs/ci.md).
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('cli-{0}', needs.plan.outputs.turn) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
-      queue: ${{ github.ref == 'refs/heads/main' && 'single' || 'max' }}
+      group: ${{ github.ref == 'refs/heads/main' && format('cli-{0}', github.run_id) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
+      queue: max
     uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ github.sha }}
@@ -399,7 +398,6 @@ jobs:
     if: needs.plan.outputs.desk == 'true'
     uses: ./.github/workflows/desk-build.yml
     with:
-      turn: &turn ${{ needs.plan.outputs.turn }}
       ref: ${{ github.sha }}
       channel: blood
       built: ${{ needs.plan.outputs.built != '' }}
@@ -411,7 +409,6 @@ jobs:
     if: ${{ !failure() && !cancelled() && needs.desk.result == 'success' && needs.plan.outputs.quick != 'true' }}
     uses: ./.github/workflows/desk-proof.yml
     with:
-      turn: *turn
       ref: ${{ github.sha }}
       phux: ${{ needs.plan.outputs.release == 'true' }}
       signed: ${{ github.ref == 'refs/heads/main' }}
@@ -422,7 +419,6 @@ jobs:
     if: needs.plan.outputs.quick == 'true'
     uses: ./.github/workflows/desk-proof.yml
     with:
-      turn: *turn
       ref: ${{ github.sha }}
       phux: false
       signed: ${{ github.ref == 'refs/heads/main' }}
