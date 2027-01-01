@@ -11,32 +11,46 @@ use crate::server::{Server, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
-/// The state and the program of each process that `parent` started.
-fn children(parent: u32) -> Vec<(String, String)> {
+/// A process: its number, its state and its program.
+struct Child {
+    pid: u32,
+    state: String,
+    args: String,
+}
+
+/// Each process that `parent` started.
+fn children(parent: u32) -> Vec<Child> {
     let said = Command::new("ps")
-        .args(["-axo", "ppid=,stat=,args="])
+        .args(["-axo", "ppid=,pid=,stat=,args="])
         .output();
     let said = said.map_or_default(|said| said.stdout);
     let said = String::from_utf8_lossy(&said);
     let rows = said.lines().filter_map(|row| {
         let mut words = row.split_whitespace();
         let is_its = words.next()?.parse() == Ok(parent);
+        let pid = words.next()?.parse().ok()?;
         let state = words.next()?.to_owned();
-        is_its.then(|| (state, words.collect::<Vec<_>>().join(" ")))
+        let args = words.collect::<Vec<_>>().join(" ");
+        is_its.then_some(Child { pid, state, args })
     });
     rows.collect()
 }
 
+/// Whether the server runs it, or its edge does, where that is a process of its own.
 fn has(server: &Server, program: &str) -> bool {
+    let is_it = |child: &Child| child.args.contains(program);
     let all = children(server.pid());
-    all.iter().any(|(_, args)| args.contains(program))
+    all.iter().any(is_it)
+        || all
+            .iter()
+            .any(|child| children(child.pid).iter().any(is_it))
 }
 
 /// Nothing that ended is left, looked at after all that ends with an upgrade did.
 fn none_is_left(server: &Server) {
     until("all that ended is gone", || {
         let mut all = children(server.pid()).into_iter();
-        (!all.any(|(state, _)| state.starts_with('Z'))).then_some(())
+        (!all.any(|child| child.state.starts_with('Z'))).then_some(())
     });
 }
 
