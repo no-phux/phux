@@ -40,12 +40,21 @@ impl LinkTo {
         }
     }
 
-    const fn grant(self) -> ScopeGrant {
-        let selector = match self {
+    /// It, as a scope names it: `session:KEY` or `resource:KEY`.
+    #[must_use]
+    pub fn scope(self) -> String {
+        self.selector().to_string()
+    }
+
+    const fn selector(self) -> Selector {
+        match self {
             Self::Session(key) => Selector::Session(key),
             Self::Block(key) => Selector::Resource(key),
-        };
-        ScopeGrant::new(SHARE_LINK_VERBS, selector)
+        }
+    }
+
+    const fn grant(self) -> ScopeGrant {
+        ScopeGrant::new(SHARE_LINK_VERBS, self.selector())
     }
 }
 

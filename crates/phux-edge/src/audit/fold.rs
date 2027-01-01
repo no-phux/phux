@@ -31,6 +31,9 @@ struct SummaryBucket {
 pub(super) struct ReadFolder {
     window_minute: Option<i64>,
     buckets: BTreeMap<SummaryKey, SummaryBucket>,
+    /// How often they were drained, and how often something was put there.
+    drained: u64,
+    recorded: u64,
 }
 
 impl ReadFolder {
@@ -53,9 +56,15 @@ impl ReadFolder {
         Vec::new()
     }
 
+    /// How often all was drained, and how often something was recorded.
+    pub(super) const fn times(&self) -> (u64, u64) {
+        (self.drained, self.recorded)
+    }
+
     /// Drain every pending bucket in deterministic key order.
     pub(super) fn drain_all(&mut self) -> Vec<Entry> {
         self.window_minute = None;
+        self.drained += 1;
         std::mem::take(&mut self.buckets)
             .into_iter()
             .map(|(key, bucket)| summary_entry(key, &bucket))
@@ -79,6 +88,7 @@ impl ReadFolder {
         if !self.buckets.contains_key(&key) && self.buckets.len() >= MAX_SUMMARY_BUCKETS {
             flushed.extend(self.drain_all());
         }
+        self.recorded += 1;
         let ts = format_ts(now);
         self.window_minute = Some(minute_bucket(now));
         self.buckets
@@ -96,7 +106,7 @@ impl ReadFolder {
     }
 }
 
-pub(super) fn format_ts(ts: jiff::Timestamp) -> String {
+pub(crate) fn format_ts(ts: jiff::Timestamp) -> String {
     format!("{ts:.3}")
 }
 
