@@ -68,13 +68,15 @@ priv fn sent(socket: str, quiet: bool, long: u64) -> Ack needs { phux.Io } fails
         if answer.no_way_back is .Some(why) && !quiet { let out = phux.Out.of([]); out.say(.Info, why) }
         if answer.began { return followed(socket, before, log)? }
         let names = std.text.join(["${e.name} (${e.why})" for e in answer.ends], ", ")
-        if quiet || !agreed("end ${names} and upgrade") { return .Refused("it would end ${names}") }
+        if quiet || !agreed("end ${names} and upgrade") { return .Refused("it would end ${names}; `phux upgrade` asks for a yes where somebody can type it") }
         may_end = [e.block.clone() for e in answer.ends]
     }
 }
 
 priv fn agreed(what: str) -> bool needs { phux.Io } {
     let out = phux.Out.of([])
+    // It has no `--yes`, which that would tell of.
+    if !out.asks { return false }
     let said = try out.confirm(false, what)
     said is .Ok(_)
 }
@@ -153,7 +155,7 @@ priv fn followed(socket: str, before: wire.InstanceId, log: Log) -> Ack needs { 
     let said = slow()
     loop {
         match try phux.met.tried(socket, "", LONG) {
-            .Ok(l) if l.hello.server != before => return if went_back(socket) { .WentBack(told(match why_not(mut l) { .Why(why) => why, .Nothing => log.why() })) } else { .Upgrading },
+            .Ok(l) if l.hello.server != before => return if went_back(socket) { .WentBack(told(match why_not(mut l) { .Why(.Some(why)) => .Some(why), _ => log.why() })) } else { .Upgrading },
             .Ok(l) => return .Unexpected("upgrade: the new program did not start, and the server goes on as it was${if why_not(mut l) is .Why(.Some(why)) { ": ${why}" } else { "; its log says why" }}"),
             .Err(.Unreached { kind, .. }) if phux.line.is_nobody(kind) => return .Unexpected("upgrade: the server stopped during the upgrade; ${log_of(socket)}"),
             .Err(why) => if !why.is_lost() && !(why is .Silent(_)) { fail why },
