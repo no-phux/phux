@@ -1,0 +1,75 @@
+/// Keys as a Mac counts them: by their place on an American keyboard.
+namespace window
+
+/// The keys that type something, from that number on. A space is no key.
+priv const TYPES_THERE: [(u32, str); 3] = [(0, "asdfhgzxcv bqweryt123465=97-80]ou[ip"), (37, "lj'k;\\,/nm."), (50, "`")]
+priv const SPACE_THERE: u32 = 49
+priv const NAMED_THERE: str = "Enter 36|Tab 48|Backspace 51|Escape 53|NumpadEnter 76|F5 96|F6 97|F7 98|F3 99|F8 100|F9 101|F11 103|F10 109|F12 111|Home 115|PageUp 116|Delete 117|F4 118|End 119|F2 120|PageDown 121|F1 122|ArrowLeft 123|ArrowRight 124|ArrowDown 125|ArrowUp 126|Space 49|CapsLock 57"
+
+/// A key goes down or comes up, with these held. What it types is `text`, and with none what the person's keyboard has there.
+@derive(Eq, Show)
+pub struct MacKey { code: u16, is_down: bool, held: u16 = 0, text: str = "" }
+
+/// What is held, as macOS counts it.
+pub fn flags(mods: u16) -> u64 {
+    let held = 0u64
+    for (of, bit) in [(tile.SHIFT, 0x20000u64), (tile.CTRL, 0x40000), (tile.ALT, 0x80000), (tile.SUPER, 0x100000)] { if mods & of != 0 { held += bit } }
+    held
+}
+
+priv fn there_types(c: u32) -> Option<u32> {
+    if c == ' ' { return .Some(SPACE_THERE) }
+    for (first, chars) in TYPES_THERE { if numbers(chars).find_index({ one => one == c }) is .Some(at) { return .Some(first + at.to_u32()) } }
+    .None
+}
+
+priv fn there_named(name: str) -> Option<u32> {
+    for one in NAMED_THERE.split("|") { let .Ok(cut) = try one.find(" ") else { continue }; if one[..cut] == name { return .Some((std.num.parse_u64(one[cut + 1..]) ?? 0).to_u32()) } }
+    .None
+}
+
+priv fn there(code: u32, is_down: bool, held: u16, text: str) -> Act { .Types(MacKey { code: std.num.min(code, 65535).to_u16(), is_down, held, text: text.clone() }) }
+
+/// Types `text`, whatever else is held.
+pub fn types_there(text: str) -> Vec<Act> {
+    let acts: Vec<Act> = []
+    for n in numbers(text) {
+        let (code, typed): (u32, str) = if n == '\n' || n == '\r' { (36u32, "") } else if n == '\t' { (48, "") } else if n < 32 || (n >= 127 && n < 160) { continue } else { (0, one_char(n)) }
+        for is_down in [true, false] { acts.push(there(code, is_down, 0, typed)) }
+    }
+    acts
+}
+
+priv fn one_char(c: u32) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_scalar(c)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// A key that went down, stayed there or came up.
+pub fn Keyboard.did_there(mut k: Keyboard, event: engine.KeyEvent) -> Vec<Act> {
+    let acts: Vec<Act> = []
+    if k.held.find_index({ one => one.0 == event.key }) is .Some(at) { acts.push(there(k.held[at].1, false, event.mods, "")); let _ = k.held.remove(at) ?? (0, 0u32) }
+    if event.action == engine.RELEASE { return acts }
+    let is_command = event.mods & ~event.consumed & (tile.CTRL | tile.SUPER) != 0
+    let name = tile.code(event.key)
+    let named = there_named(name)
+    let text = if is_command || named is .Some(_) { "" } else { std.text.from_utf8_lossy(event.text.view_of()) }
+    // What it is without modifiers, so that Cmd+A is that of their layout.
+    let plain: Option<u32> = if named is .Some(_) || event.unshifted == 0 { .None } else { there_types(event.unshifted) }
+    let by_place: Option<u32> = if tile.typed(event.key) is .Some(typed) { there_types(numbers(typed)[0]) } else { .None }
+    // Whatever types something needs no place.
+    let code = plain ?? named ?? by_place ?? if text.is_empty() { return acts } else { 0 }
+    k.held.push((event.key, code))
+    acts.push(there(code, true, event.mods, text))
+    acts
+}
+
+/// Cmd and V, down and up.
+pub fn pastes_there() -> Vec<Act> { [there(9, is_down, tile.SUPER, "") for is_down in [true, false]] }
+
+pub fn Keyboard.rests_there(mut k: Keyboard) -> Vec<Act> {
+    let acts: Vec<Act> = [there(code, false, 0, "") for (_, code) in std.mem.take(mut k.held)]
+    acts.push(.Holds(0))
+    acts
+}

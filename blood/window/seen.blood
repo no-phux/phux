@@ -1,0 +1,100 @@
+/// What is seen and used in a tile: a screen that speaks Wayland, or what a Mac shows.
+namespace window
+
+pub linear struct Seen {
+    /// One of the two.
+    wayland: Vec<Screen>,
+    mac: Vec<There>,
+}
+
+/// On a Mac its film and its hands have a thread each, and this is the way to them.
+pub linear struct There {
+    target: Target,
+    wishes: std.sync.Sink<Wish>,
+    does: std.sync.Sink<Does>,
+    taken: Vec<Taken> = [],
+    /// A shot of the film is on its way, and one that somebody asked for.
+    films: bool = false,
+    looks: bool = false,
+}
+
+pub fn of_wayland(move screen: Screen) -> Seen { let all: Vec<Screen> = []; all.push(move screen); Seen { wayland: move all, mac: [] } }
+
+pub fn of_mac(target: Target, held: i64, a: Around) -> Seen {
+    let one = There { target, wishes: a.eyes.wishes.sink(), does: a.hands.does.sink() }
+    let _ = one.wishes.send(.Shows(target, held))
+    let _ = one.does.send(.Begins(target))
+    let all: Vec<There> = []
+    all.push(move one)
+    Seen { wayland: [], mac: move all }
+}
+
+pub fn Seen.is_mac(s: Seen) -> bool { !s.mac.is_empty() }
+
+pub fn There.reaches(t: There, what: Does) { let _ = t.does.send(what.clone()) }
+
+pub fn Seen.fd(s: Seen) -> i32 { if s.is_mac() { -1 } else { s.wayland[0].fd() } }
+pub fn Seen.waits(s: Seen) -> i16 { if s.is_mac() { 0 } else { s.wayland[0].waits() } }
+pub fn Seen.sendings(s: Seen) -> Vec<i32> { if s.is_mac() { [] } else { s.wayland[0].sendings() } }
+pub fn Seen.flush(mut s: Seen) needs { Io } fails { Gone } { if !s.is_mac() { s.wayland[0].flush()? } }
+pub fn Seen.hears(mut s: Seen) needs { Io } fails { Gone } { if !s.is_mac() { s.wayland[0].hears()? } }
+pub fn Seen.sends_on(mut s: Seen) needs { Io } { if !s.is_mac() { s.wayland[0].sends_on() } }
+
+/// The shots that nobody took yet.
+pub fn Seen.taken(mut s: Seen) -> Vec<Taken> { if s.is_mac() { std.mem.take(mut s.mac[0].taken) } else { std.mem.take(mut s.wayland[0].taken) } }
+
+/// A Mac's film says this.
+pub fn Seen.came(mut s: Seen, one: Taken) needs { Mac } {
+    if !s.is_mac() { return }
+    let is_wanted = if one.why == .Film { s.mac[0].films } else { s.mac[0].looks }
+    if one.why == .Film { s.mac[0].films = false } else { s.mac[0].looks = false }
+    if is_wanted { s.mac[0].taken.push(one) } else if one.shot is .Some((_, pixels)) { pixels.drops() }
+}
+
+pub fn Seen.shoot(mut s: Seen, why: Why, changed: bool) {
+    if !s.is_mac() { s.wayland[0].shoot(why, changed); return }
+    if why == .Film { if s.mac[0].films { return }; s.mac[0].films = true } else { if s.mac[0].looks { return }; s.mac[0].looks = true }
+    let _ = s.mac[0].wishes.send(.Shoot(why, changed))
+}
+
+pub fn Seen.cut(mut s: Seen) needs { Io } {
+    if !s.is_mac() { s.wayland[0].cut(); return }
+    if !s.mac[0].films { return }
+    s.mac[0].films = false
+    let _ = s.mac[0].wishes.send(.Cut)
+}
+
+pub fn Seen.points(mut s: Seen, x: u32, y: u32, width: u32, height: u32) needs { Io } {
+    if !s.is_mac() { s.wayland[0].points(x, y, width, height); return }
+    s.mac[0].reaches(.Points(along(x, width), along(y, height)))
+}
+
+priv fn along(at: u32, of: u32) -> f64 { std.num.min(at, std.num.max(of, 1) - 1).to_f64() / std.num.max(of, 1).to_f64() }
+
+pub fn Seen.button(mut s: Seen, which: u32, is_down: bool) needs { Io } { if s.is_mac() { s.mac[0].reaches(.Button(which, is_down)) } else { s.wayland[0].button(which, is_down) } }
+
+pub fn Seen.wheel(mut s: Seen, dx: f64, dy: f64) needs { Io } { if s.is_mac() { s.mac[0].reaches(.Turns(dx, dy)) } else { s.wayland[0].wheel(dx, dy) } }
+
+pub fn Seen.notch(mut s: Seen, axis: Axis, is_back: bool) needs { Io } {
+    if !s.is_mac() { s.wayland[0].notch(axis, is_back); return }
+    let far = if is_back { -40.0 } else { 40.0 }
+    s.mac[0].reaches(if axis == .Level { .Turns(far, 0.0) } else { .Turns(0.0, far) })
+}
+
+pub fn Seen.acts(mut s: Seen, acts: [Act]) needs { Io } fails { Gone } { if s.is_mac() { s.mac[0].reaches(.Acts(acts.to_vec())) } else { s.wayland[0].acts(acts)? } }
+
+pub fn Seen.copies(mut s: Seen, text: str) needs { Mac } { if std.os.target() is .MacOs { Mac.copies(std.bytes.of_str(text)) } else { s.wayland[0].copies(text) } }
+
+/// Why there is no picture of it.
+pub fn Seen.nothing(s: Seen) -> str needs { Mac } { if s.is_mac() { nothing_there() } else { "That screen shows nothing now. It may be asleep." } }
+
+pub fn Seen.close(move s: Seen) needs { Io } {
+    let Seen { wayland, mac } = move s
+    for one in move wayland { (move one).close() }
+    for one in move mac {
+        let There { taken, wishes, does, .. } = move one
+        wishes.release()
+        does.release()
+        for shot in taken { if shot.shot is .Some((_, pixels)) { pixels.drops() } }
+    }
+}

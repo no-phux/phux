@@ -1,6 +1,11 @@
 /// What the program that holds all blocks and the one that holds the screen of a single one say to each other, over the
-/// pipes of the second. Both are the same file, so this never has to know an older one.
+/// pipes of the second. Both are the same file, except on a Mac after an update: there the first goes on as it was, and the file
+/// at its place is a new one.
 namespace window
+
+/// What both of them speak. It is one more whenever something here or in the file `start` changes: one that speaks another
+/// starts nothing.
+pub const SPEAKS: u32 = 1
 
 /// What the holder of a screen is told: a letter, and what belongs to it.
 pub const INPUT: u8 = 'i'

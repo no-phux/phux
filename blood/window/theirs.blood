@@ -22,5 +22,5 @@ priv fn joins_theirs(home: str, told: Told) -> Holder needs { Io } fails { Gone 
     let of = tile.word(options, "of")
     let path = compositor(std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "", std.sys.Env.var_non_empty("WAYLAND_DISPLAY")) ?? { fail gone("nobody has a screen here: there is no Wayland compositor") }
     let screen = Screen.join(path, home, of, Keyboard.new().keymap())?
-    Holder { v: View { screen, size: told.size, is_theirs: true, title: of ?? "Screen" } }
+    Holder { v: View { screen: of_wayland(move screen), size: told.size, is_theirs: true, title: of ?? "Screen" } }
 }

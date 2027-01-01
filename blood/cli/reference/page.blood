@@ -1,0 +1,89 @@
+/// The pages of docs/reference that phux writes of itself: what it can do is listed once, where it does it.
+namespace phux.reference
+
+pub struct Page {
+    /// Its name in docs/reference.
+    pub file: str,
+    pub title: str,
+    /// What the list of pages says of it.
+    pub summary: str,
+    /// One sentence below the title.
+    pub lede: str,
+    pub body: str,
+}
+
+priv const MADE: str = """
+<!--
+GENERATED FILE - do not edit. A unit test byte-compares this page
+against `phux gen-reference-docs` output and fails on any drift, so
+hand edits do not survive. Regenerate with `just docs-gen`.
+-->
+"""
+
+pub fn Page.text(p: Page) -> str { "# ${p.title}\n\n${p.lede}\n\n${MADE.trim_end()}\n\n${p.body.trim_end()}\n" }
+
+/// What `phux gen-reference-docs` writes: a path from docs/reference, and the text.
+pub fn files() -> Vec<(str, str)> {
+    let out = [(p.file.clone(), p.text()) for p in short_pages()]
+    out.push(("cli.md", page(phux.commands())))
+    out.push(("../spec/config.schema.json", config.json_schema()))
+    out.push(("../spec/plugin.schema.json", plugin.json_schema()))
+    out.push((CATALOG, catalog()))
+    out
+}
+
+/// One tool on each line. The packages in integrations/runtime take their types from it.
+priv const CATALOG: str = "../../crates/phux-mcp/tests/golden/catalog.json"
+
+priv fn catalog() -> str {
+    let tools = phux.values.items_of(phux.mcp.list(phux.tool.all(phux.commands()), true))
+    std.text.join(["${by_name(t).encode()}\n" for t in tools], "")
+}
+
+/// With the names in order.
+priv fn by_name(v: std.json.Value) -> std.json.Value {
+    match v {
+        .List { items } => phux.values.list([by_name(items[i]) for i in 0..items.len()]),
+        .Object { keys, values } => {
+            let all = [(keys[i].clone(), by_name(values[i])) for i in 0..keys.len()]
+            all.sort_by_key({ f => f.0.clone() })
+            phux.values.record(all)
+        },
+        _ => v.clone(),
+    }
+}
+
+/// All but that of the command line. The list of them comes first.
+pub fn short_pages() -> Vec<Page> {
+    let all: Vec<Page> = [settings(), keys(), actions(), widgets(), hooks(), exit_codes(), environment(), kinds(), parity()]
+    all.insert(0, list_of(all)) ?? {}
+    all
+}
+
+priv const BY_HAND: str = "| [File locations](files.md) | The symbolic path rule for every file phux reads or writes: socket, config, logs, TLS material, tokens, bug reports, and the ideas spool. |\n"
+
+priv fn list_of(all: Vec<Page>) -> Page {
+    let body = "| Page | Contents |\n|---|---|\n| [Command line](cli.md) | Every non-hidden `phux` invocation path with its flags, defaults, and help text. |\n"
+    for p in all {
+        if p.file == "kinds.md" { body.push(BY_HAND) }
+        body.push("| [${p.title}](${p.file}) | ${p.summary} |\n")
+    }
+    body.push("\nWorking on phux? Run `just docs-gen` after changing a command, setting, or anything else listed here; a unit test fails until the pages match the binary.\n")
+    Page {
+        file: "README.md", title: "All reference pages", summary: "",
+        lede: "Every page here is generated from the code it describes (the `phux` binary), so it matches what the rest of the docs describe.", body,
+    }
+}
+
+priv fn settings() -> Page {
+    let (_, body) = phux.help.cut(config.reference_page(), "-->\n\n")
+    Page {
+        file: "config.md", title: "Config settings", summary: "Every `config.toml` section, the scalar defaults, and the annotated default config.",
+        lede: "Every `config.toml` section and setting, with the shipped defaults.", body,
+    }
+}
+
+/// In a cell of a table.
+priv fn cell(text: str) -> str { text.replace("|", "\\|") }
+priv fn code(text: str) -> str { "`${text}`" }
+priv fn yes_no(is: bool) -> str { if is { "yes" } else { "no" } }

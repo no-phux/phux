@@ -87,53 +87,18 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-      # Only on this branch: what is not understood yet.
-      - name: What this Mac says
-        run: |
-          sw_vers; id; echo "TMPDIR $TMPDIR"; csrutil status || true
-          ls -ldO "/Library/Managed Preferences" && ls -la "/Library/Managed Preferences" || true
-          echo "--- above this step"; ps -axo pid,ppid,pgid,sess,uid,tty,command | grep -i runner | grep -v grep | cut -c1-160 | head
-          cat >v.c <<'C'
-          #include <stdio.h>
-          #include <stdlib.h>
-          #include <string.h>
-          #include <sys/types.h>
-          #include <sys/sysctl.h>
-          #include <libproc.h>
-          #include <unistd.h>
-          int main(int n, char **a) { int pid = atoi(a[1]); int mib[3] = {CTL_KERN, KERN_PROCARGS2, pid}; static char b[1 << 20]; size_t s = sizeof b;
-            int r = sysctl(mib, 3, b, &s, 0, 0); printf("sysctl %d size %zu marked %d\n", r, s, r == 0 && memmem(b, s, "PHUX_X=1", 8) != 0);
-            struct proc_bsdinfo i; int k = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &i, sizeof i); struct proc_bsdshortinfo q; int l = proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &q, sizeof q);
-            printf("bsdinfo %d shortinfo %d ppid %u pgid %u\n", k, l, l > 0 ? q.pbsi_ppid : 0, l > 0 ? q.pbsi_pgid : 0); printf("session %d\n", getsid(pid)); return 0; }
-          C
-          cc -o v v.c
-          echo 'int sleep(int); int main() { sleep(3); return 0; }' >w.c; cc -w -o w w.c
-          PHUX_X=1 /bin/sh -c 'sleep 3; :' & sleep 0.5; echo "/bin/sh"; ./v $!
-          PHUX_X=1 /bin/sleep 3 & sleep 0.5; echo "/bin/sleep"; ./v $!
-          PHUX_X=1 ./w & sleep 0.5; echo "a program of our own"; ./v $!
-          /usr/bin/env PHUX_X=1 /bin/zsh -c 'sleep 3; :' & sleep 0.5; echo "/bin/zsh"; ./v $!
-          cp /bin/sh own-sh; codesign --force --sign - own-sh
-          PHUX_X=1 ./own-sh -c 'sleep 3; :' & sleep 0.5; echo "a shell signed anew"; ./v $!
-          ./v $$; ./v 1
-          echo "--- what launchd started"; for pid in $(ps -axo pid=,ppid=,uid= | awk -v me="$(id -u)" '$2 == 1 && $3 == me { print $1 }' | head -5); do ps -o command= -p "$pid" | cut -c1-90; ./v "$pid"; done
-          echo "--- a program that stops itself, and the shell after it"
-          cat >job.sh <<'J'
-          env "$@"; while kill -0 %% 2>/dev/null; do fg >/dev/null 2>&1; done; echo "over"; jobs
-          J
-          perl -e 'alarm 12; exec @ARGV' script -q /dev/null /bin/sh -xmc "$(cat job.sh)" sh sh -c 'echo first; kill -STOP $$; echo second; exit 7' </dev/null || echo "ended with $?"
-          for fd in 0 1 2 3 4 5 6 7 8 9; do [ -e /dev/fd/$fd ] && printf '%s ' "$fd"; done; echo; /bin/sh -c 'echo $(ls /dev/fd)'
-      # Only on this branch: the edge for it is made here, and what cargo made is kept.
+      # A release carries the edge, which reads what an administrator of the Mac forbids.
       - name: Install Rust
         run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          shared-key: mac-try-edge
-          cache-on-failure: true
-      # As a release has it, or it does not fit into its place in phux.
+          shared-key: port-mac-edge
+          cache-on-failure: "true"
+      # Else it is larger than its place in phux.
       - name: Compile the edge
         env:
           CARGO_PROFILE_DEV_OPT_LEVEL: s
-          CARGO_PROFILE_DEV_DEBUG: none
+          CARGO_PROFILE_DEV_DEBUG: "0"
         run: cargo build --locked -p phux-pairing --bin phux-edge
       - name: Build it
         run: |
@@ -143,9 +108,14 @@ jobs:
           (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$own/phux")
           strip -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
           codesign --force --sign - "$RUNNER_TEMP/phux-edge"
-          ls -l "$RUNNER_TEMP/phux-edge"
           bun tools/main.ts blood-carried put edge "$own/phux" "$RUNNER_TEMP/phux-edge"
           codesign --force --sign - "$own/phux"
+      # It is thrown away after this, so the step may allow phux Server.app what a person would.
+      - name: Its windows and its screen
+        if: ${{ !cancelled() }}
+        env:
+          PHUX_PROFILE: mac-windows
+        run: sh blood/window/on_a_mac.sh --throwaway "$RUNNER_TEMP/own/phux"
       # No phux in Rust is on this Mac: with one, a step could go well through its server.
       - name: Alone, with no other phux to be found
         if: ${{ !cancelled() }}

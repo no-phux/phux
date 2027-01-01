@@ -366,6 +366,9 @@ impl Upgrade<'_> {
     ) -> Result<Ready, Not> {
         let (runs, file) = self.carry(how, may_end).await?;
         let takes_lock = self.try_out(&program, &file, PROBE_TIMEOUT).await?;
+        // Last, because what it says of itself says more.
+        #[cfg(target_os = "linux")]
+        program.starts_by_itself().map_err(failed)?;
         let mut open = FdFlagsGuard::new();
         let carried = runs.values().flat_map(|handed| handed.carried.values());
         let fds = carried.flat_map(|run| run.carried.fds.iter().map(AsRawFd::as_raw_fd));

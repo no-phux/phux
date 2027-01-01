@@ -5,7 +5,7 @@ priv const PNG: str = "iVBORw0KGgoAAAANSUhEUgAAAAUAAAADCAIAAADUVFKvAAAAEElEQVR4n
 test "a picture says how large it is" {
     let b = std.enc.base64_decode_vec(std.bytes.of_str(PNG), .Standard)?
     let i = size(b)
-    assert i.format() == .Some("png") && i.width() == .Some(5) && i.height() == .Some(3)
+    assert i.format() == .Some(.Png) && i.width() == .Some(5) && i.height() == .Some(3)
     assert size(b[..23]) == Image {}
     // A frame of 5 by 3 after a part that is skipped.
     let jpeg: [u8] = [0xff, 0xd8, 0xff, 0xe0, 0, 4, 1, 2, 0xff, 0xff, 0xc2, 0, 11, 8, 0, 3, 0, 5, 1]

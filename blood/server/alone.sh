@@ -55,7 +55,11 @@ shown() {
     return 1
 }
 page() { phux show --session one http://127.0.0.1:9/; }
-window() { phux spawn --json --app /bin/sh -- -c 'sleep 60'; }
+# Linux needs sway for it, which is no part of phux: then it says so.
+window() {
+    said=$(phux spawn --json --app /bin/sh -- -c 'sleep 60' 2>&1) && return
+    case $said in *"needs sway"*) ;; *) echo "$said"; return 1 ;; esac
+}
 
 env -i PATH="$here/nothing" HOME="$here/home" SHELL=/bin/sh TERM=xterm-256color PHUX_PROFILE=alone \
     XDG_RUNTIME_DIR="$here/run" TMPDIR="$here" ${CHROME:+CHROME="$CHROME"} "$here/bin/phux" server 2>"$here/log" &
@@ -66,6 +70,6 @@ if grep "nobody knows yet" "$here/log"; then echo "NOT: the edge is asked"; fail
 tile terminal "" terminal
 tile document "" document
 tile page "" page
-tile window port/creators window
+tile window "" window
 if [ "$failed" != 0 ]; then echo "--- the log"; tail -n 20 "$here/log"; exit 1; fi
 if [ -n "$waits" ]; then echo "the rest went well; still to come:$waits"; else echo "all went well"; fi

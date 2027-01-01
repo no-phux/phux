@@ -91,6 +91,9 @@ pub fn View.clicks(mut v: View, x: f64, y: f64) needs { Io } fails { Gone } {
     v.screen.button(0, false)
 }
 
+/// Clicks where the tree says that something is. On a Mac that is a place on the desktop.
+pub fn View.clicks_on(mut v: View, x: f64, y: f64) needs { Io } fails { Gone } { if v.screen.is_mac() { v.screen.mac[0].reaches(.Clicks(x, y)) } else { v.clicks(x, y)? } }
+
 priv fn View.drags(mut v: View, x1: f64, y1: f64, x2: f64, y2: f64) needs { Io } fails { Gone } {
     v.at(x1, y1)
     v.screen.button(0, true)
@@ -143,8 +146,9 @@ priv fn gives(how: Result<(), Gone>) fails { Not } { if how is .Err(no) { fail .
 
 /// Says what is marked there, or was copied last, once its program said it.
 priv fn View.reads_copied(mut v: View, call: u64) needs { Io } fails { Not } {
+    if v.screen.is_mac() { v.answers(ANSWER, call, std.bytes.of_str("{\"text\":${q(copied_there())}}")); return }
     if v.copying.len() >= 4 { fail .Failed("others wait for what is copied there") }
-    let from = v.screen.copied() catch { no => fail .Failed(no.why) }
+    let from = v.screen.wayland[0].copied() catch { no => fail .Failed(no.why) }
     let .Some(fd) = move from else { fail .Failed("nothing is marked or copied there") }
     std.os.set_nonblocking(fd) ?? {}
     v.copying.push(Copying { call, from: std.os.into_raw(move fd), by: std.sys.Clock.now() + SAYS_WITHIN })

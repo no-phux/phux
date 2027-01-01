@@ -195,6 +195,9 @@ jobs:
       - run: |
           # shellcheck disable=SC2016
           nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" sh blood/server/alone.sh "$RUNNER_TEMP/programs/phux"'
+      # What is behind a program's own screen ends with it, however it ends.
+      - if: ${{ !cancelled() }}
+        run: bun tools/main.ts blood-screens "$RUNNER_TEMP/programs/phux"
       # Plugins bring words to phux, `phux omarchy` among them.
       - if: ${{ !cancelled() }}
         run: bun tools/main.ts blood-words "$RUNNER_TEMP/programs/phux"

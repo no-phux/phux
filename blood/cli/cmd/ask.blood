@@ -49,11 +49,15 @@ pub struct Ask {
     pub question: Option<str>,
 }
 
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum Event { Asked }
+
 @derive(std.Json, std.JsonSchema)
 pub struct Said {
     pub schema_version: u32 = 1,
     @std.Json(omit_empty: true)
-    pub event: Option<str> = .None,
+    pub event: Option<Event> = .None,
     pub terminal: str,
     pub id: str,
     @std.Json(omit_empty: true)
@@ -86,7 +90,7 @@ pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
         .None => phux.link.AskRef { id: (c.result ?? "").clone() },
     }
     said.id = ask.id.clone()
-    if c.question is .Some(question) { said.event = .Some("asked"); said.question = .Some(question.clone()); said.suggestions = .Some(c.suggestions.clone()) }
+    if c.question is .Some(question) { said.event = .Some(.Asked); said.question = .Some(question.clone()); said.suggestions = .Some(c.suggestions.clone()) }
     if !c.wait && c.question is .Some(_) {
         if out.json { out.line(document(said)); return 0 }
         out.line("reported ask ${ask.id} to ${of.at.there()}")
