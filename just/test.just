@@ -119,10 +119,10 @@ test-archive: worktree-claim
     fi
 
 
-# Every other ignored test, so that a new one is run too. The one about a
-# film needs ffmpeg, those of `talks::claude` need Claude Code itself, and some
-# need the terminal client (`blood-tui-check`).
-# Without a browser, or without a test, this fails.
+# Every other ignored test, so that a new one is run too. Those of
+# `talks::claude` need Claude Code itself (blood-judge.yml), and some need the
+# terminal client (`blood-tui-check`). Without a browser, ffmpeg or a test,
+# this fails.
 [group('test')]
 [doc('Web pages in the browser that CHROME names.')]
 page-tests: worktree-claim && (worktree-verify "page-tests")
@@ -141,7 +141,7 @@ page-tests: worktree-claim && (worktree-verify "page-tests")
       source=(--archive-file "$PHUX_TEST_ARCHIVE" --workspace-remap "{{justfile_directory()}}")
     fi
     {{AUTO_SPAWN_BACKSTOP}} cargo nextest run "${source[@]}" --run-ignored ignored-only \
-      --test-threads=1 --no-fail-fast -E "binary(=server) - test(/^(page::film|soak|talks::claude)::/) - ($attaching_filter)"
+      --test-threads=1 --no-fail-fast -E "binary(=server) - test(/^(soak|talks::claude)::/) - ($attaching_filter)"
 
 
 # Fast e2e + perf gates (every PR), without the tests that need a terminal

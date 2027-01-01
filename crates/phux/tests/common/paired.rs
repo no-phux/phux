@@ -14,6 +14,7 @@ use std::net::{SocketAddr, TcpListener, UdpSocket};
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Output;
+use std::sync::Mutex;
 
 /// Append `[policy] mode = "paired"` to the `config.toml` at `config_toml`,
 /// creating it. Appended, so top-level keys already there stay top-level.
@@ -130,18 +131,25 @@ pub fn enroll(
     }
 }
 
+static TAKEN: Mutex<Vec<TcpListener>> = Mutex::new(Vec::new());
+
 /// A port for QUIC and one for the web. The two after them are free as well: a 2.0
 /// server listens there while a 1.x one has these. A system gives none of them to
-/// whoever asks for any port, and tests beside each other look in different places.
+/// whoever asks for any port. Whoever gets them has them until the test ends: each
+/// four have another port that says so, and that one stays taken.
 pub fn doors() -> Option<(SocketAddr, SocketAddr)> {
     let first = 20_000 + u16::try_from(std::process::id() % 600).ok()? * 20;
     let is_free = |port| {
         let at = ("127.0.0.1", port);
         UdpSocket::bind(at).is_ok() && TcpListener::bind(at).is_ok()
     };
+    let takes = |quic: u16| {
+        let taken = TcpListener::bind(("127.0.0.1", 17_000 + (quic - 20_000) / 4));
+        taken.map(|port| TAKEN.lock().unwrap().push(port)).is_ok()
+    };
     let quic = (first..32_000)
         .step_by(4)
-        .find(|quic| (*quic..quic + 4).all(is_free))?;
+        .find(|quic| takes(*quic) && (*quic..quic + 4).all(is_free))?;
     let at = |port| SocketAddr::from(([127, 0, 0, 1], port));
     Some((at(quic), at(quic + 1)))
 }

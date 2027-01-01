@@ -1,21 +1,13 @@
 // Pairs a device that may only look with the server of a build as it ships, and asks it for what only
 // the owner may do. The tests of phux run builds with `testing` on, so they do not see what a shipped one
-// decides about who a caller is.
-import {
-  appendFileSync,
-  chmodSync,
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+// decides about who a caller is. Devices that may type have their access taken away while they are connected.
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
-import { Home, run, until } from "./packed.ts";
+import { Attach, Home, run, serves, until } from "./packed.ts";
 
 /** What the device asks for on the way `way`, none of which it may do. */
 const DEEDS: Record<string, (way: string) => string[]> = {
@@ -23,6 +15,11 @@ const DEEDS: Record<string, (way: string) => string[]> = {
   "end a pane": (way) => ["kill", "--yes", "--json", `${way}/@1`],
   "open a session": (way) => ["new", "--json", "--remote", way, "-s", "taken"],
 };
+
+const POLICY = '[policy]\nmode = "paired"\n';
+const WAYS = ["near", "web"];
+/** How often a device loses its access on each way: what it types may be faster than the server only now and then. */
+const ROUNDS = 3;
 
 /** A port on which nobody listens. */
 async function port(): Promise<number> {
@@ -53,19 +50,67 @@ async function refused(home: Home, what: string, args: readonly string[]): Promi
   }
 }
 
-/** Lets a key of its own in, to look and no more. What a dial of `near` needs to show it. */
-async function enrolled(home: Home): Promise<string[]> {
-  const [key, request, certificate] = ["key", "request", "certificate"].map((name) =>
-    join(home.folder, name),
+interface Device {
+  /** What `phux workload revoke` calls it. */
+  readonly id: string;
+  /** What a dial needs to show its key. */
+  readonly shows: string[];
+}
+
+/** Lets a key of its own in, for `scope`. */
+async function enrolled(home: Home, name: string, scope: string): Promise<Device> {
+  const [key, request, certificate] = ["key", "request", "certificate"].map((part) =>
+    join(home.folder, `${name}-${part}`),
   ) as [string, string, string];
   const openssl = (...args: string[]) => run(["openssl", ...args], home.env);
   await openssl("ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", key);
   chmodSync(key, 0o600);
-  await openssl("req", "-new", "-key", key, "-subj", "/CN=device", "-out", request);
+  await openssl("req", "-new", "-key", key, "-subj", `/CN=${name}`, "-out", request);
   await run([home.phux, "workload", "authority", "--init"], home.env);
   const lets = [home.phux, "workload", "add-key", "--file", request, "--cert-out", certificate];
-  await run([...lets, "--scope", "inventory,observe@global"], home.env);
-  return [`client-cert = "${certificate}"`, `client-key = "${key}"`];
+  const said = await run([...lets, "--scope", scope], home.env);
+  const id = /sha256:[0-9a-f]{64}/.exec(said)?.[0];
+  if (id === undefined) throw new Failure(`no id of the key that was let in: ${said}`);
+  return { id, shows: [`client-cert = "${certificate}"`, `client-key = "${key}"`] };
+}
+
+/**
+ * Takes the access of a device away while it is connected through `way`. What it types once the command has returned
+ * must not arrive, also where its connection is still open for a moment.
+ */
+async function revoked(home: Home, way: string, device: Device, round: string): Promise<void> {
+  const phux = (...args: string[]) => run([home.phux, ...args], home.env);
+  const arrives = (text: string) =>
+    until(
+      async () => (await phux("snapshot", "@1")).includes(text),
+      () => `${text} in the pane`,
+    );
+  const one = new Attach(home, ["attach", way], {}, home.phux);
+  try {
+    await one.shown();
+    one.type(`before-${round}\r`);
+    await arrives(`before-${round}`);
+    await phux("workload", "revoke", device.id);
+    one.type(`late-${round}\r`);
+    // The same, sent a little later.
+    await Bun.sleep(50);
+    one.type(`late-${round}\r`);
+    await Bun.sleep(1000);
+    // All that came before this is in the pane by now.
+    await phux("send-keys", "@1", `after-${round}`, "Enter");
+    await arrives(`after-${round}`);
+    const pane = await phux("snapshot", "@1");
+    if (pane.includes("late-")) {
+      throw new Failure(`typed after its access was taken away, and it arrived (${way}):\n${pane}`);
+    }
+  } finally {
+    await one.close();
+  }
+  const again = await phux("ls", "--remote", way).then(
+    () => true,
+    () => false,
+  );
+  if (again) throw new Failure(`a device whose access was taken away is let in again (${way})`);
 }
 
 export async function deviceCheck(program: string, say: (line: string) => void): Promise<void> {
@@ -80,20 +125,13 @@ export async function deviceCheck(program: string, say: (line: string) => void):
 async function looks(home: Home, program: string, say: (line: string) => void): Promise<void> {
   for (const name of ["run", "bin"]) mkdirSync(join(home.folder, name), { mode: 0o700 });
   copyFileSync(program, home.phux);
-  home.configure('[policy]\nmode = "paired"\n');
+  home.configure(POLICY);
   const phux = (...args: string[]) => run([home.phux, ...args], home.env);
-  const shows = await enrolled(home);
+  const looker = await enrolled(home, "looker", "inventory,observe@global");
   const [quic, web] = [`127.0.0.1:${await port()}`, `127.0.0.1:${await port()}`];
-  const server = Bun.spawn(
-    [home.phux, "server", "--session", "ours", "--quic", quic, "--listen", web],
-    {
-      // As on an address that others reach: here a token would not be asked for.
-      env: { ...home.env, PHUX_WS_SECURE: "1" },
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: "ignore",
-    },
-  );
+  const args = ["--session", "ours", "--quic", quic, "--listen", web];
+  // As on an address that others reach: here a token would not be asked for.
+  const { server, said } = serves(home, args, { ...home.env, PHUX_WS_SECURE: "1" });
   try {
     let pair: Record<string, unknown> = {};
     await until(
@@ -102,20 +140,27 @@ async function looks(home: Home, program: string, say: (line: string) => void): 
         if (said !== undefined) pair = table(JSON.parse(said));
         return said !== undefined;
       },
-      () => "a server to pair with",
+      () => `a server to pair with: ${said()}`,
     );
     const token = join(home.folder, "token");
     writeFileSync(token, String(pair["token"]), { mode: 0o600 });
-    for (const [name, endpoint] of [
-      ["near", `quic://${quic}`],
-      ["web", `wss://${web}`],
-    ]) {
-      const lines = ["[[remote]]", `name = "${name}"`, `endpoint = "${endpoint}"`, ...shows];
-      lines.push(`token-file = "${token}"`);
-      lines.push(`cert-fingerprint = "${String(pair["cert_fingerprint"])}"`);
-      appendFileSync(join(home.folder, ".config/phux/config.toml"), `${lines.join("\n")}\n`);
-    }
-    for (const way of ["near", "web"]) {
+    const ends = [`quic://${quic}`, `wss://${web}`];
+    /** From now on `near` and `web` dial as this device. */
+    const dialsAs = (device: Device) => {
+      const remotes = WAYS.map((way, at) =>
+        [
+          "[[remote]]",
+          `name = "${way}"`,
+          `endpoint = "${ends[at] ?? ""}"`,
+          ...device.shows,
+          `token-file = "${token}"`,
+          `cert-fingerprint = "${String(pair["cert_fingerprint"])}"`,
+        ].join("\n"),
+      );
+      home.configure(`${POLICY}${remotes.join("\n")}\n`);
+    };
+    dialsAs(looker);
+    for (const way of WAYS) {
       if (!(await phux("ls", "--remote", way)).includes("ours")) {
         throw new Failure(`the device does not see the session through ${way}`);
       }
@@ -129,6 +174,17 @@ async function looks(home: Home, program: string, say: (line: string) => void): 
     const seen = `${await phux("snapshot", "@1")}${await phux("ls")}`;
     if (/from-afar|taken/.test(seen)) throw new Failure(`the device did more than look:\n${seen}`);
     say("ok  2.0: a device that may only look does no more, over QUIC and WebSocket");
+    for (const way of WAYS) {
+      for (let round = 1; round <= ROUNDS; round += 1) {
+        const name = `${way}-${String(round)}`;
+        const device = await enrolled(home, name, "*@global");
+        dialsAs(device);
+        await revoked(home, way, device, name);
+      }
+    }
+    say(
+      "ok  2.0: nothing arrives from a device once its access is taken away, over QUIC and WebSocket",
+    );
   } finally {
     await phux("server", "stop", "--yes").catch(() => "");
     server.kill("SIGKILL");

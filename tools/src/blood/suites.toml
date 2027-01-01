@@ -48,3 +48,4 @@ judges = [
 "lifecycle_e2e::remote_target_e2e" = "attaches to another machine"
 "lifecycle_e2e::workload_e2e" = "`phux workload`, not an attach"
 "server::line" = "the computer that first_use and cut attach on"
+"server::box_there::released" = "the client of phux 1.x, which brings its own"
