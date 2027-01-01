@@ -74,22 +74,34 @@ helper() { ps -axo pid=,args= | awk -v app="$app" 'index($0, app) && /--holds/ {
 helper_runs() { [ -n "$(helper)" ]; }
 counted() { sudo -n launchctl procinfo "$1" 2>/dev/null | grep -i responsible; }
 
+# Says yes (2) or no (0) for phux Server.app alone: what is counted as another program stays without. Only on a machine that is
+# thrown away.
+gives() {
+    for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
+        sudo -n sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$service','sh.phux.server',0,$1,4,1,'UNUSED',0,strftime('%s','now'))"
+        said $? "this machine says $1 to $service for sh.phux.server"
+    done
+}
+# Else macOS asks, nobody answers, and its dialog stays in front of TextEdit.
+[ "$throwaway" != 1 ] || gives 0
 at=$("$phux" spawn --app TextEdit 2>"$here/refused")
 if ! "$phux" server permissions >"$here/allowed" 2>&1; then cat "$here/allowed"; fi
 cat "$here/allowed"
 if [ "$throwaway" = 1 ]; then
     check "without a permission the tile says which" has "Screen & System Audio Recording" cat "$here/refused" "$here/log"
-    # Only on a machine that is thrown away. Nobody is there to switch it on, and it is given to phux Server.app alone: what is
-    # counted as another program stays without.
-    for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
-        sudo -n sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$service','sh.phux.server',0,2,4,1,'UNUSED',0,strftime('%s','now'))"
-        said $? "this machine gives $service to sh.phux.server"
-    done
+    gives 2
 fi
 
 echo "what is in this file" >"$here/notes.txt"
-at=$("$phux" spawn --app TextEdit -- "$here/notes.txt")
-said $? "TextEdit is a tile ($at)"
+# phux in Rust keeps a refusal until its program for windows ends, so it may ask more than once: TRIES says how often.
+opened=1 tried=0
+while [ "$opened" != 0 ] && [ "$tried" -lt "${TRIES:-1}" ]; do
+    [ "$tried" = 0 ] || sleep 10
+    tried=$((tried + 1))
+    at=$("$phux" spawn --app TextEdit -- "$here/notes.txt")
+    opened=$?
+done
+said "$opened" "TextEdit is a tile ($at), at try $tried"
 one=$(helper)
 [ -n "$one" ] && echo "its helper is $one" && counted "$one"
 counted "$one" >"$here/counted"
