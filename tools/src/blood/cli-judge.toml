@@ -21,7 +21,6 @@ rust = [
   "omarchy",
   "pair",
   "policy",
-  "preview-upgrade",
   "relay",
   "share",
   "stdio-bridge",

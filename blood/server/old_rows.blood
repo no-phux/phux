@@ -19,6 +19,20 @@ pub struct Along {
     pub others: u64 = 0,
 }
 
+priv const FAR_PANES: (str, str) = ("pane on another computer", "panes on other computers")
+priv const NO_PANES: (str, str) = ("document or page", "documents or pages")
+/// What never comes along, whatever a store holds: 1.x writes the tags nowhere, and nobody here would understand the rest.
+pub const STAYS_THERE: str = "the tags of panes, the history of changes, and which requests were carried out"
+
+/// How many of something, in words.
+pub fn count_in_words(n: u64, name: (str, str)) -> str { "$n ${if n == 1 { name.0 } else { name.1 }}" }
+
+/// What did not come along, if there was anything.
+pub fn Along.left(a: Along) -> Option<str> {
+    let parts = [count_in_words(n, name) for (n, name) in [(a.elsewhere, FAR_PANES), (a.others, NO_PANES)] if n > 0]
+    if parts.is_empty() { .None } else { .Some(std.text.join(parts, " and ")) }
+}
+
 /// A terminal that came along, as the 1.x server had it.
 pub struct OldPane {
     /// Nothing says that there was more than a shell in it.

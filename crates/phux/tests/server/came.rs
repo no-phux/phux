@@ -20,6 +20,8 @@ use crate::life::state;
 use crate::line::Computer;
 use crate::server::{built, until};
 
+mod compared;
+
 type Tested = Result<(), Box<dyn Error>>;
 
 const STABLE: [&str; 2] = [

@@ -143,9 +143,4 @@ priv fn alone(c: phuxd.Came) -> str {
 }
 
 /// What did not come, after what did.
-priv fn left(a: phuxd.Along) -> str {
-    let parts: Vec<str> = []
-    if a.elsewhere > 0 { parts.push(many(a.elsewhere, "pane on another computer", "panes on other computers")) }
-    if a.others > 0 { parts.push(many(a.others, "document or page", "documents or pages")) }
-    if parts.is_empty() { "" } else { ", but not ${std.text.join(parts, " and ")}" }
-}
+priv fn left(a: phuxd.Along) -> str { if a.left() is .Some(what) { ", but not ${what}" } else { "" } }
