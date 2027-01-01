@@ -11,7 +11,7 @@ import { voice } from "./voice.ts";
 import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
-import { isCarried, put, take } from "./carried.ts";
+import { edges } from "./edge-commands.ts";
 import { takeCompiler } from "./same-rust.ts";
 import { ready } from "./ready-commands.ts";
 import { check as checkArchive } from "./test-archive.ts";
@@ -220,15 +220,6 @@ export const commands: Record<string, Command> = {
       return takeCompiler(required(name, "NAME"), required(file, "FILE"), trial === "--trial");
     },
   },
-  "blood-carried": {
-    summary: "Take the edge or the page of phux web out of a built phux, or put one in",
-    usage: "take|put edge|page PHUX FILE",
-    run([verb, what = "", phux, file]) {
-      if (verb !== "take" && verb !== "put") throw new UsageError("take or put");
-      if (!isCarried(what)) throw new UsageError("edge or page");
-      return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
-    },
-  },
   "blood-words": {
     summary: "Type the words that plugins bring to phux, `phux omarchy` among them",
     usage: "PHUX",
@@ -373,4 +364,5 @@ export const commands: Record<string, Command> = {
   },
   ...judges,
   ...ready,
+  ...edges,
 };

@@ -26,12 +26,7 @@
 //! releasing requires that exact fence and the holder. Taking again never
 //! adopts an existing lease, even from the same pane.
 
-use rusqlite::{Transaction, params};
-use serde::Serialize;
-
 use crate::error::Error;
-use crate::id::OperationId;
-use crate::store::timestamp;
 
 mod claims;
 mod document;
@@ -52,60 +47,6 @@ pub use requests::{
     ClaimListRequest, ClaimReleaseRequest, ClaimRenewRequest, ClaimTakeRequest, MailAckRequest,
     MailReadRequest, MailSendRequest,
 };
-
-/// Tables this module owns. Additive: they do not change `user_version`, so
-/// a binary that predates them still opens the store and ignores them.
-pub(crate) const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS mail (
-    id BLOB NOT NULL PRIMARY KEY CHECK (length(id) = 16),
-    thread TEXT NOT NULL,
-    sender TEXT NOT NULL,
-    sender_key TEXT NOT NULL,
-    body TEXT NOT NULL,
-    created_at TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS mail_thread ON mail (thread);
-CREATE TABLE IF NOT EXISTS mail_delivery (
-    mail_id BLOB NOT NULL REFERENCES mail(id),
-    recipient TEXT NOT NULL,
-    recipient_key TEXT NOT NULL,
-    read_at TEXT,
-    acked_at TEXT,
-    PRIMARY KEY (mail_id, recipient_key)
-);
-CREATE INDEX IF NOT EXISTS mail_delivery_recipient ON mail_delivery (recipient_key, read_at);
-CREATE TABLE IF NOT EXISTS mail_injected (
-    mail_id BLOB NOT NULL,
-    recipient_key TEXT NOT NULL,
-    injected_at TEXT NOT NULL,
-    PRIMARY KEY (mail_id, recipient_key),
-    FOREIGN KEY (mail_id, recipient_key) REFERENCES mail_delivery (mail_id, recipient_key)
-);
-CREATE TABLE IF NOT EXISTS mail_lease (
-    mail_id BLOB NOT NULL,
-    recipient_key TEXT NOT NULL,
-    receipt BLOB NOT NULL CHECK (length(receipt) = 16),
-    expires_at INTEGER NOT NULL,
-    PRIMARY KEY (mail_id, recipient_key),
-    FOREIGN KEY (mail_id, recipient_key) REFERENCES mail_delivery (mail_id, recipient_key)
-);
-CREATE INDEX IF NOT EXISTS mail_lease_receipt ON mail_lease (recipient_key, receipt);
-CREATE TABLE IF NOT EXISTS claim (
-    path TEXT NOT NULL,
-    holder TEXT NOT NULL,
-    holder_key TEXT NOT NULL,
-    exclusive INTEGER NOT NULL CHECK (exclusive IN (0, 1)),
-    fence INTEGER NOT NULL CHECK (fence >= 1),
-    note TEXT NOT NULL,
-    expires_at INTEGER NOT NULL,
-    created_at TEXT NOT NULL,
-    PRIMARY KEY (path, holder_key)
-);
-CREATE TABLE IF NOT EXISTS claim_fence (
-    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1),
-    next INTEGER NOT NULL CHECK (next >= 1)
-);
-";
 
 /// Longest address, in bytes.
 const MAX_ADDRESS_BYTES: usize = 128;
@@ -241,31 +182,8 @@ fn local_key(text: &str) -> Result<String, &'static str> {
     }
 }
 
-const fn name_char(ch: char) -> bool {
+pub(crate) const fn name_char(ch: char) -> bool {
     ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-')
-}
-
-/// Claim lifecycle changes are conditioned on their acquisition fence, not
-/// replayed by a client operation id. Each committed audit event gets its own id.
-fn append_event(
-    tx: &Transaction<'_>,
-    actor: &str,
-    kind: &str,
-    body: &impl Serialize,
-) -> Result<(), Error> {
-    let operation = OperationId::generate()?;
-    tx.execute(
-        "INSERT INTO event (ts, actor, objective_id, operation_id, kind, json)
-         VALUES (?1, ?2, NULL, ?3, ?4, ?5)",
-        params![
-            timestamp(),
-            actor,
-            operation.as_slice(),
-            kind,
-            serde_json::to_string(body)?
-        ],
-    )?;
-    Ok(())
 }
 
 #[cfg(test)]

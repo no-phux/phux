@@ -53,6 +53,7 @@ mod data;
 mod devices;
 mod dialogs;
 mod door;
+mod edge_again;
 mod enrolled;
 mod far_tiles;
 mod files;

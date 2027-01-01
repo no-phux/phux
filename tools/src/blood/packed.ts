@@ -363,30 +363,39 @@ async function cases(home: Home, say: (line: string) => void): Promise<number> {
   return failed;
 }
 
+/** A server of `home`, and what it said, for when nobody can reach it. */
+export function serves(home: Home, args: readonly string[], env: Env) {
+  const log = join(home.folder, "server.said");
+  const server = Bun.spawn([home.phux, "server", ...args], {
+    env,
+    cwd: home.folder,
+    stdin: "ignore",
+    stdout: "ignore",
+    stderr: Bun.file(log),
+  });
+  const said = () => {
+    const end = server.exitCode ?? server.signalCode;
+    const state = end === null ? "it runs" : `it ended with ${String(end)}`;
+    return `${state}, and said: ${existsSync(log) ? readFileSync(log, "utf8") : ""}`;
+  };
+  return { server, said };
+}
+
 /** Fails unless ARCHIVE attaches with its own client, and says why when it cannot. */
 export async function packedCheck(archive: string, say: (line: string) => void): Promise<void> {
   // Short: a socket's path has a limit of about a hundred bytes.
   const home = new Home(mkdtempSync(join(tmpdir(), "bp.")));
   let server: Bun.Subprocess | undefined;
-  const log = join(home.folder, "server.err");
   try {
     await home.install(resolve(archive));
     home.configure();
-    server = Bun.spawn([home.phux, "server", "--exit-after-idle", "120s"], {
-      env: home.env,
-      cwd: home.folder,
-      stdin: "ignore",
-      stdout: "ignore",
-      stderr: Bun.file(log),
-    });
+    const started = serves(home, ["--exit-after-idle", "120s"], home.env);
+    server = started.server;
     await until(
       () => existsSync(join(home.folder, "run/s")) || server?.exitCode !== null,
-      () => `the server:\n${readFileSync(log, "utf8")}`,
+      () => `the server: ${started.said()}`,
     );
-    if (server.exitCode !== null)
-      throw new Failure(
-        `the server ended with ${String(server.exitCode)}:\n${readFileSync(log, "utf8")}`,
-      );
+    if (server.exitCode !== null) throw new Failure(`the server: ${started.said()}`);
     await run([home.phux, "new", "--json", "-s", SESSION, "--", "/bin/sh"], home.env);
     const failed = await cases(home, say);
     if (failed > 0) throw new Failure(`${String(failed)} cases failed`);
