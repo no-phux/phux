@@ -11,6 +11,8 @@ import { cacheDirectory, compilerPath } from "./desk.ts";
 
 const STORE = join(ROOT, "blood/store");
 const VENDOR = join(STORE, "vendor");
+/** The store from the command line. */
+const TOOL = join(STORE, "tool");
 const PIN = ".config/sqlite.json";
 
 export interface SqlitePin {
@@ -53,9 +55,9 @@ function fetchSqlite({ url, sha256: digest }: SqlitePin, name: string, kept: str
   }
 }
 
-function compile(args: readonly string[]): number {
+function compile(args: readonly string[], cwd = STORE): number {
   const run = Bun.spawnSync([compilerPath(), ...args], {
-    cwd: STORE,
+    cwd,
     stdio: ["inherit", "inherit", "inherit"],
   });
   return run.exitCode ?? 1;
@@ -67,7 +69,7 @@ export function store(args: readonly string[]): number {
   if (args[0] !== "prove") return compile(args);
   const program = join(ROOT, "target/blood/store");
   mkdirSync(join(ROOT, "target/blood"), { recursive: true });
-  const built = compile(["build", "store.main", "--release", "-o", program]);
+  const built = compile(["build", "stored.main", "--release", "-o", program], TOOL);
   if (built !== 0) return built;
   const only = ["--run-ignored", "only", "-E", "test(blood::)"];
   const tests = ["cargo", "nextest", "run", "-p", "phux-server", "--test", "store2", ...only];

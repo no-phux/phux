@@ -1,12 +1,12 @@
 /// The rules that a host's records keep, and how one that is broken is named. They are the core's.
 namespace store
 
-priv struct Broken { name: Name, rule: Rule }
+pub struct Broken { pub name: Name, pub rule: Rule }
 
 pub fn Broken.text(b: Broken) -> str { "${b.name.text()}: ${b.rule.text()}" }
 
 @derive(Copy)
-priv enum Rule {
+pub enum Rule {
     StoredTwice,
     RevisionZero,
     BadName,

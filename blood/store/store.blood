@@ -39,6 +39,15 @@ pub linear struct Opened {
     pub journal_seq: u64,
 }
 
+/// What was read from a store.
+pub struct Read { pub rows: Rows, pub claimed: Vec<Claimed>, pub mended: bool, pub unseen: Vec<SetAside>, pub backups: Vec<str>, pub journal_seq: u64 }
+
+/// The store by itself, and what was read from it.
+pub fn Opened.apart(move o: Opened) -> (Store, Read) {
+    let Opened { store, rows, claimed, mended, unseen, backups, journal_seq } = move o
+    (store, Read { rows, claimed, mended, unseen, backups, journal_seq })
+}
+
 /// What a new store starts with.
 pub struct Seed {
     pub rows: Rows,

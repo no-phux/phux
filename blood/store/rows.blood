@@ -4,7 +4,7 @@ namespace store
 
 /// Names one stored record.
 @derive(Eq, Ord)
-priv enum Name {
+pub enum Name {
     Host,
     Session(wire.SessionKey),
     Tab(wire.TabKey),

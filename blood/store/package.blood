@@ -2,7 +2,6 @@
 Package {
     name: "store"
     version: "0.1.0"
-    entry: "store.main"
     deps: [Dep { name: "wire", source: .Path { path: "../wire" }, caps: [] }]
     ffi: Ffi {
         symbols: ["sqlite3_*", "memcpy", "statvfs"]

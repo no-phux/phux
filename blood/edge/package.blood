@@ -3,5 +3,5 @@ Package {
     name: "edge"
     version: "0.1.0"
     caps: []
-    deps: [Dep { name: "wire", caps: [] }, Dep { name: "store", caps: [] }, Dep { name: "state", caps: [] }, Dep { name: "words", caps: [] }]
+    deps: [Dep { name: "wire", caps: [] }, Dep { name: "store", caps: [], allow_ffi: true }, Dep { name: "state", caps: [], allow_ffi: true }, Dep { name: "words", caps: [] }]
 }
