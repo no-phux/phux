@@ -15,10 +15,10 @@ pub fn level_asked(args: [str]) -> Option<str> {
     .None
 }
 
-/// How much is told: as `--log-level` says, then as RUST_LOG does. What that says of a module is for phux-edge.
+/// How much is told: as `--log-level` says, then as RUST_LOG does. What that says of the edge is for phux-edge.
 pub fn told_by(asked: Option<str>, filter: Option<str>) -> words.Told {
     if asked is .Some(level) { if words.told_of(level) is .Some(told) { return told } }
-    if filter is .Some(all) { if words.level_in(all) is .Some(told) { return told } }
+    if filter is .Some(all) { if words.level_in(all, FROM) is .Some(told) { return told } }
     .Info
 }
 
