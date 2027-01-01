@@ -10,6 +10,7 @@ import { killedCheck } from "./killed.ts";
 import { deviceCheck } from "./packed-device.ts";
 import { webCheck } from "./packed-web.ts";
 import { Attach, Home, run, until } from "./packed.ts";
+import { sidesCheck } from "./sides.ts";
 
 /** The server is a 2.0 one because its socket is called so (crates/phux-config-core). */
 const SOCKET = "phux2.sock";
@@ -111,6 +112,7 @@ export async function packedServerCheck(
     say("ok  2.0: a second build takes over, and the program goes on");
     await deviceCheck(home.phux, say);
     await killedCheck(home.phux, 3, say);
+    await sidesCheck(home.phux, say);
   } finally {
     await phux("server", "stop", "--yes").catch(() => "");
     rmSync(home.folder, { recursive: true, force: true });

@@ -203,9 +203,12 @@ jobs:
         if: ${{ !inputs.built }}
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           chmod +x target/release/phux
           bun tools/main.ts blood-edge take "$TARGET" "$RUNNER_TEMP/phux-edge"
+          # It installs phux of the same channel on other computers.
+          [[ $CHANNEL == stable ]] || bun tools/main.ts build-name "$RUNNER_TEMP/phux-edge" "$CHANNEL" HEAD
           bun tools/main.ts blood-carried put edge target/release/phux "$RUNNER_TEMP/phux-edge"
           bun tools/main.ts blood-carried put page target/release/phux target/page/phux.page
       # A numbered release goes by its version alone. A server of a release goes on only as another one.
@@ -231,6 +234,15 @@ jobs:
       - &pack
         name: Package
         run: bash packaging/pack-release.sh --id "$ID" --target "$TARGET" --bin-dir target/release --out-dir . --smoke
+
+      - &asked
+        name: Ask the edge in the archive which build it is
+        run: |
+          tar -xzOf "phux-$ID-$TARGET.tar.gz" "phux-$ID-$TARGET/phux" > "$RUNNER_TEMP/packed"
+          bun tools/main.ts blood-carried take edge "$RUNNER_TEMP/packed" "$RUNNER_TEMP/packed-edge"
+          chmod +x "$RUNNER_TEMP/packed"
+          said="$("$RUNNER_TEMP/packed" --version)"
+          test "$("$RUNNER_TEMP/packed-edge" --version)" = "phux-edge ${said#phux }"
 
       - &size
         name: Compare the size with the build that is out
@@ -383,6 +395,7 @@ jobs:
           cmp "$RUNNER_TEMP/phux-edge" "$RUNNER_TEMP/carried-edge"
           codesign --verify --strict "$RUNNER_TEMP/carried-edge"
       - *pack
+      - *asked
       - *size
       - *attach
       - *upgrades
