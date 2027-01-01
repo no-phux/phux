@@ -1,0 +1,16 @@
+name: try-queue
+on:
+  push:
+    branches: [try/queue-word-2]
+permissions: {}
+jobs:
+  a:
+    strategy:
+      matrix:
+        n: [1, 2]
+    concurrency:
+      group: ${{ (github.sha < '8') == (matrix.n == 1) && 'try-one' || 'try-two' }}
+      queue: max
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "${{ github.sha }} ${{ github.sha < '8' }} ${{ '9a' < '8' }} ${{ '7f' < '8' }} ${{ 'a' < '8' }} ${{ (github.sha < '8') == (matrix.n == 1) && 'try-one' || 'try-two' }}"
