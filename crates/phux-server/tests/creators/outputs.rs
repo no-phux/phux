@@ -164,6 +164,10 @@ impl Around for Rest {
         Some(access)
     }
 
+    fn begins_as_made(&self, _: BlockKey) -> bool {
+        false
+    }
+
     fn starts_with(&self, _: BlockKey, stored: Payload) -> Payload {
         stored
     }
