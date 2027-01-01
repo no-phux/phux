@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       run:
-        description: The run that has the archives, as cli-TARGET. It is to be of this commit.
+        description: The run that has the archives, as cli-TARGET. The tests are those of this commit.
         required: true
         type: string
       mac:
@@ -45,13 +45,13 @@ jobs:
           persist-credentials: false
       - &bun
         uses: ./.github/actions/setup-bun
-      # A run of another commit would be judged by tests that are not its own. What is in phux is taken out of it, so that
-      # an archive without its edge or its page fails here. Away from target/, where a phux takes itself for a developer's.
+      # A red test may only be newer than the archive, so a run of another commit is named. An archive without its edge or
+      # its page fails here. Away from target/, where a phux takes itself for a developer's.
       - &program
         name: Take the program out of its archive
         run: |
           built="$(gh run view "$RUN" -R "$GITHUB_REPOSITORY" --json headSha --jq .headSha)"
-          if [ "$built" != "$GITHUB_SHA" ]; then echo "::error::run $RUN is of $built, and this is $GITHUB_SHA"; exit 1; fi
+          if [ "$built" != "$GITHUB_SHA" ]; then echo "::warning::run $RUN is of $built, and the tests are of $GITHUB_SHA"; fi
           mkdir "$RUNNER_TEMP/archive" "$RUNNER_TEMP/programs" "$RUNNER_TEMP/count"
           gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n "cli-$TARGET" -D "$RUNNER_TEMP/archive"
           cd "$RUNNER_TEMP/archive"
@@ -91,6 +91,11 @@ jobs:
       - &count
         if: ${{ !cancelled() }}
         run: bun tools/main.ts switch-count "$RUNNER_TEMP/count"
+      - name: The single file, with no other phux to be found
+        if: ${{ !cancelled() }}
+        run: |
+          # shellcheck disable=SC2016
+          nix develop .#browser -c bash -c 'CHROME="$(command -v chromium)" sh blood/server/alone.sh "$RUNNER_TEMP/programs/phux"'
 
   # It compiles the tests itself: no other job has them for a Mac.
   mac:
@@ -116,3 +121,8 @@ jobs:
           export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
           nix develop -c just switch-judge --count "$RUNNER_TEMP/count/1.json"
       - *count
+      - name: The single file, with no other phux to be found
+        if: ${{ !cancelled() }}
+        run: |
+          export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+          sh blood/server/alone.sh "$RUNNER_TEMP/programs/phux"

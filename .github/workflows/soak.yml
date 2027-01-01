@@ -40,7 +40,7 @@ on:
         type: number
         default: 60
       run:
-        description: For switch, the run that has the release archives of this commit.
+        description: For switch, the run that has the release archives.
         type: string
         default: ""
       mac:
