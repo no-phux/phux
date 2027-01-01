@@ -17,9 +17,11 @@ use std::thread::JoinHandle;
 
 use phux_client::attach::{Dial, NoServer};
 use phux_client::selector::{self, Selector};
-use phux_client_runtime::{Target, Transport, session::Session};
+use phux_client_runtime::session::Session;
 use phux_config::socket::default_socket_path;
-use phux_dial::TlsClientIdentity;
+pub(super) use phux_edge::pipe::all_linked;
+pub(crate) use phux_edge::pipe::linked;
+use phux_edge::pipe::target;
 use tokio::sync::oneshot;
 
 use super::bridge::Bridge;
@@ -32,7 +34,6 @@ mod by_remote;
 mod ends;
 mod failed;
 mod here;
-mod linked;
 mod named;
 mod old;
 mod targets;
@@ -40,13 +41,11 @@ mod ways;
 
 use ends::{Carried, Coming};
 pub(crate) use ends::{Ends, leave};
+pub(super) use failed::tried;
 pub(crate) use failed::{failed, not_let_in, why_alone};
 pub(crate) use failed::{given_up, last_try};
 use failed::{lost, refused};
-pub(super) use failed::{none_runs, tried};
 use here::is_number;
-pub(super) use linked::all_linked;
-pub(crate) use linked::linked;
 pub(crate) use named::{address, as_written, from_here, on_there};
 pub(crate) use old::is_old;
 pub(crate) use ways::has_started;
@@ -194,22 +193,6 @@ async fn dial(
     let bridge = Bridge::open(&dial, at.beside_old(), first);
     let bridge = bridge.map_err(|why| failed(computer, &why.into()))?;
     Ok((bridge, signals))
-}
-
-/// Where `computer` is reached: through the server here, or as it was added.
-pub(crate) fn target(computer: &str) -> Result<Target, String> {
-    if let Some(linked) = linked(computer) {
-        return Ok(linked);
-    }
-    let mut target = Target::resolve(computer, None)?;
-    // One without a certificate of its own is shown that of the environment.
-    if matches!(target.transport, Transport::Quic(_) | Transport::Ws(_))
-        && target.client_identity == TlsClientIdentity::None
-    {
-        target.client_identity =
-            phux_dial::tls::client_identity_from_env().map_err(|why| why.to_string())?;
-    }
-    Ok(target)
 }
 
 /// A target or link that reads as `COMPUTER/` and a pane, tab or session.

@@ -3,10 +3,10 @@
 
 use std::error::Error;
 
+use phux_client_runtime::connection::Final;
 use phux_client_runtime::session::Session;
 use phux_protocol::wire::frame::FrameKind;
 
-use super::super::lost::Lost;
 use super::*;
 
 /// The peer closes its TCP connection in the middle of a session, with no TLS
@@ -56,8 +56,8 @@ async fn refused(dial: &Dial) -> Result<Option<String>, Box<dyn Error>> {
     let Err(failure) = Session::dial(dial).await else {
         return Err("it let the client in".into());
     };
-    match Lost::of(dial, failure.into()) {
-        Some(Lost::Refused(why)) => Ok(Some(why.to_string())),
+    match dial.is_final(&failure) {
+        Some(Final::Refused) => Ok(Some(failure.to_string())),
         None => Ok(None),
         Some(other) => Err(format!("{other:?}").into()),
     }

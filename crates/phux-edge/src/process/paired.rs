@@ -29,6 +29,7 @@ fn read(registry: &Path) -> Result<Everybody, String> {
     let of = |why: WorkloadError| why.to_string();
     let paired = everybody(&WorkloadRegistry::load(registry).map_err(of)?)
         .ok_or("what somebody who is paired may do can't be said")?;
+    // In this order: whoever uses a link in between is then still among these.
     let starts = tickets::starters(registry).map_err(of)?;
     let starts = starts.into_iter().map(|guest| Starts {
         id: guest.id,

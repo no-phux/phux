@@ -49,6 +49,8 @@ phux-client.workspace = true
 phux-client-core = { workspace = true, features = ["native-engine"] }
 # The way to a server: dialing, sign-in, pairing, forwards.
 phux-client-runtime = { workspace = true, features = ["iroh"] }
+# `phux host-pipe`, and where another computer is reached.
+phux-edge.workspace = true
 # In-process performance telemetry: `phux perf` renders a `PerfReport`.
 phux-perf.workspace = true
 phux-config.workspace = true
