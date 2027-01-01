@@ -60,6 +60,8 @@ const MACOS_BUDGET = [
   "release-rehearsal.yml install → release-install.yml install aarch64-apple-darwin on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
+  // By hand, before phux in Blood takes the place of the Rust one.
+  "soak.yml switch → switch.yml mac (aarch64-apple-darwin) on macos-26 | schedule 17 6 * * *, workflow_dispatch",
 ];
 
 test("macOS jobs stay on the budget", () => {

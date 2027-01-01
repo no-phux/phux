@@ -276,10 +276,11 @@ pub fn Host.led_by(h: Host, leaders: Vec<wire.ProcIdentity>) -> Option<wire.Bloc
     .None
 }
 
-/// Whether the program of a block that runs has one of these numbers.
+/// Whether the program of a block that runs may have one of these numbers. Of a terminal that this server started the
+/// system says so itself (`is_of_a_run`). One from before whose program is not on record can't be ruled out.
 priv fn Host.may_be_led_by(h: Host, unread: Vec<i32>) -> bool {
     if unread.is_empty() { return false }
-    let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { unread.contains(p.pid) } else { false }) } else { false } }
+    let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { unread.contains(p.pid) } else { b.made_by.creator.text() == terminal.NAME && run.server != h.server }) } else { false } }
     !all.is_empty()
 }
 

@@ -1,8 +1,10 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
-import { EVERY, judge, judgeCli, judgeSwitch, parseShard, type Shard } from "./judge.ts";
+import { EVERY, judge, judgeCli, parseShard, type Shard } from "./judge.ts";
 import { policyCheck } from "./policy.ts";
+import { countSwitch } from "./switch-count.ts";
+import { judgeSwitch } from "./switch-judge.ts";
 
 const shardOf = (text: string | undefined): Shard | undefined =>
   text === undefined ? undefined : parseShard(text);
@@ -65,17 +67,42 @@ export const judges: Record<string, Command> = {
   },
   "switch-judge": {
     summary: "Run phux's end-to-end tests with one program as all of phux, and no Rust",
-    usage: "--phux PROGRAM [--shard M/N] [FILTER]",
-    help: "The program is the command line and the server, as people get it, with the edge beside it. No Rust phux is beside it, in PATH or in a variable of cargo's; the tests about the phux that ran before an update have it as PHUX_TEST_RUST. Prints how many pass, what these still have of Rust, and the red ones by the command that they ask for: for that they run once more with what `rust` in tools/src/blood/cli-judge.toml names done by Rust. Every test has to pass but those that lack something on this computer.",
+    usage: "--phux PROGRAM [--shard M/N] [--count FILE] [FILTER]",
+    help: "The program is the command line and the server, as people get it, with the edge beside it. No Rust phux is beside it, in PATH or in a variable of cargo's; the tests about the phux that ran before an update have it as PHUX_TEST_RUST. Prints how many pass, what these still have of Rust, and the red ones by the command that they ask for: for that they run once more with what `rust` in tools/src/blood/cli-judge.toml names done by Rust. Every test has to pass but those that lack something on this computer. With --count a red one is no error: what it came to goes to FILE, for `switch-count`.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
         allowPositionals: true,
-        options: { phux: { type: "string" }, shard: { type: "string" } },
+        options: {
+          phux: { type: "string" },
+          shard: { type: "string" },
+          count: { type: "string" },
+        },
       });
       const [filter = EVERY, more] = positionals;
       if (more !== undefined) throw new UsageError("name one FILTER");
-      return judgeSwitch(resolve(required(values.phux, "--phux")), filter, shardOf(values.shard));
+      return judgeSwitch(resolve(required(values.phux, "--phux")), filter, {
+        shard: shardOf(values.shard),
+        count: values.count,
+      });
+    },
+  },
+  "switch-count": {
+    summary: "Add the counts of switch-judge, and hold them against earlier commits",
+    usage: "FOLDER [--earlier]",
+    help: "FOLDER has what the parts of one run wrote with `switch-judge --count`. Prints the whole, also into the summary of a run of GitHub's, and leaves it there as switch-count.json. With --earlier it takes the counts that GitHub kept of the runs of earlier commits, and a test that was green in one of them and is red now is an error; without, every red test that asks for more than missions is one. So is a part that gave no count.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { earlier: { type: "boolean", default: false } },
+      });
+      const [folder, more] = positionals;
+      if (folder === undefined || more !== undefined) throw new UsageError("name one FOLDER");
+      const repo = values.earlier
+        ? (process.env["GITHUB_REPOSITORY"] ?? "no-phux/phux")
+        : undefined;
+      return countSwitch(resolve(folder), repo);
     },
   },
 };
