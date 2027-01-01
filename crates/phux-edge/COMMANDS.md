@@ -63,3 +63,5 @@ No key goes that an entry names. With `--recorded` and `--renewed` the entry has
 computer (`[[satellites]]`) the old one; with `--dropped` the entry must not name the new one. Else it is refused with 1,
 and nothing was taken back. So whoever asks writes the entry first, and the same pair into each linked computer that had
 the old one. A file that no enrollment wrote is never removed.
+
+**Mail and claims** for another computer are in [mail.md](mail.md).

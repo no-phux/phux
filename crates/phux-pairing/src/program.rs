@@ -7,6 +7,7 @@
 mod by_address;
 mod enroll;
 mod join;
+mod mail;
 mod pair;
 mod probe;
 mod renew;
@@ -61,6 +62,8 @@ fn form(words: Words) -> Option<(Form, Words)> {
         ("run", "--ssh") => run::run,
         ("settle", _) => settle::run,
         ("ticket", _) => ticket::run,
+        ("mail-to-hub", _) => mail::to_hub,
+        ("joined", _) => mail::joined,
         ("start", _) => sign_in::starts,
         ("looks-again", "--ssh") => sign_in::looks_again,
         ("revoke-satellite", _) => revoke_satellite::run,
