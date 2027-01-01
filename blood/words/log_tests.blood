@@ -1,0 +1,19 @@
+namespace words
+
+test "a filter says how much is wanted of phux" {
+    assert level_in("phux=error,debug") == Option.Some(Told.Fault)
+    assert level_in(" WARN ") == Option.Some(Told.Warning)
+    assert level_in("off") == Option.Some(Told.Nothing)
+    for none in ["", "quictun=debug", "phux_edge::audit=trace", "nonsense"] { assert level_in(none) is .None }
+}
+
+test "a line of the log is as those of phux-edge, text or JSON" {
+    let (at, pid) = (std.time.Timestamp { ns: 1_000_012_000 }, [Said { name: "pid", text: "7", is_number: true }, Said { name: "version", text: "2.0.3" }])
+    assert log_line(.Info, "phux", "a \"b\"", pid, at, false) == "1970-01-01T00:00:01.000012Z  INFO phux: a \"b\" pid=7 version=2.0.3\n"
+    assert log_line(.Warning, "phux", "a \"b\"", pid, at, true) == "{\"timestamp\":\"1970-01-01T00:00:01.000012Z\",\"level\":\"WARN\",\"fields\":{\"message\":\"a \\\"b\\\"\",\"pid\":7,\"version\":\"2.0.3\"},\"target\":\"phux\"}\n"
+}
+
+test "what is told can't begin a line or move the cursor" {
+    let at = std.time.Timestamp { ns: 0 }
+    assert log_line(.Fault, "phux", "ä\n\u{1b}[2Jx", [], at, false) == "1970-01-01T00:00:00.000000Z ERROR phux: ä  [2Jx\n"
+}

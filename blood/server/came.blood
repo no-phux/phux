@@ -60,8 +60,8 @@ pub fn came_from(text: str) -> Option<Came> {
 /// What came to the server that keeps its store in `dir`, if there was anything.
 pub fn came_to(dir: str) -> Option<Came> needs { std.sys.Fs } { came_from(std.sys.Fs.read_text("$dir/$CAME") ?? { return .None }) }
 
-pub fn Came.write(c: Came, path: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } {
-    plugin.write_whole("${place.folder(path)}/$CAME", c.text()) catch { why => say_line("warning", "server: what came along can't be written down: ${why.text()}") }
+pub fn Came.write(c: Came, path: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Clock } {
+    plugin.write_whole("${place.folder(path)}/$CAME", c.text()) catch { why => tells(.Warning, "what came along can't be written down: ${why.text()}") }
 }
 
 /// What the store at `path` begins with, if it is that of the usual socket, is yet to be made, and the 1.x server has
@@ -77,14 +77,14 @@ pub fn brings(path: str, files: Files) -> Option<store.Seed> needs { Io } {
 }
 
 /// Also what did not.
-priv fn says_what_came(a: Along) needs { std.sys.Stdio } {
+priv fn says_what_came(a: Along) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, std.sys.Clock } {
     let left = if a.left() is .Some(what) { "$what, " } else { "" }
-    std.sys.Stdio.eprintln("phux: info: server: ${a.sessions} sessions, ${a.tabs} tabs and ${a.panes} panes came along from the 1.x server. These stay there: $left$STAYS_THERE")
+    tells(.Info, "${a.sessions} sessions, ${a.tabs} tabs and ${a.panes} panes came along from the 1.x server. These stay there: $left$STAYS_THERE")
 }
 
 /// Writes down why, and says it.
-pub fn nothing_came(path: str, why: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc } {
-    say_line("warning", "server: nothing comes along from the 1.x server: $why")
+pub fn nothing_came(path: str, why: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Clock } {
+    tells(.Warning, "nothing comes along from the 1.x server: $why")
     Came { why: .Some(why.clone()) }.write(path)
 }
 

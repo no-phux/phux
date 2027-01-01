@@ -39,7 +39,7 @@ const ENSURE_TIMEOUT_RENDERED: &str = "within 1s";
 const HANG_GUARD: Duration = Duration::from_secs(15);
 
 /// What a server says in its log when it is there.
-const STARTED: &str = "phux: info: server: phux 2.0";
+const STARTED: &str = "phux server started";
 
 impl Fixture {
     fn new() -> Self {
@@ -298,7 +298,7 @@ fn what_another_server_wrote_of_its_start_is_not_taken_for_this_one() {
     let history = state.join("server-starts.log");
     let theirs = "1 1 0.0.1\n";
     std::fs::write(&history, theirs).expect("history of a 1.x server");
-    assert_success(&fixture.ensure());
+    assert_success(&fixture.ensure_told("info"));
     let first = fixture.status();
     let written = std::fs::read_to_string(&history).expect("history");
     assert_eq!(written, theirs);

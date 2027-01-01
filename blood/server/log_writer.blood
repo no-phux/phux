@@ -158,7 +158,7 @@ priv fn Loop.starts_writer(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     if l.logs.argv.is_empty() || l.logs.writer is .Some(_) || l.logs.dying is .Some(_) || now < l.logs.again_at { return }
     let why = match try puts_edge(l.logs.argv[0]) {
         .Err(no) => no.why.clone(),
-        .Ok(_) => match try terminal.start_writer(place.in_profile(l.logs.argv)) {
+        .Ok(_) => match try terminal.start_writer(with_level(place.in_profile(l.logs.argv))) {
             .Ok(started) => { let (pid, words) = move started; return l.logs.has(Writer.of(pid, move words, now)) },
             .Err(why) => "it can't be started (${why.errno})",
         },

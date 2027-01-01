@@ -2,5 +2,5 @@
 /// `blood/.work/desk`: the packages of phux, and Blood's from the pinned commit. Those are members
 /// because a fetched package may hold no assembly, which `ui` needs on Linux, and must be of a release.
 Workspace {
-    members: ["client", "web", "phone", "desktop", "desktop/native", "pkg/**"]
+    members: ["client", "words", "web", "phone", "desktop", "desktop/native", "pkg/**"]
 }

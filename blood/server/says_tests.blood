@@ -1,0 +1,12 @@
+namespace phuxd
+
+test "the option says how much is told, then RUST_LOG" {
+    assert level_asked(["phux", "server", "--log-level", "debug"]) == Option.Some("debug")
+    assert level_asked(["phux", "server", "--log-level=off"]) == Option.Some("off")
+    assert level_asked(["phux", "server", "--log-level"]) is .None && level_asked(["phux", "server"]) is .None
+    assert told_by(.Some("error"), .Some("debug")) == words.Told.Fault
+    assert told_by(.None, .Some("warn")) == words.Told.Warning
+    assert told_by(.None, .Some("off")) == words.Told.Nothing
+    assert told_by(.None, .Some("phux_edge::audit=trace")) == words.Told.Info
+    assert told_by(.None, .None) == words.Told.Info
+}
