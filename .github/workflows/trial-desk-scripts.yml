@@ -1,0 +1,77 @@
+# A trial on a side branch: only the scripts of the app on a Mac, with the packages of an earlier run.
+name: trial-desk-scripts
+on:
+  push:
+    branches: [trial/desk-scripts]
+permissions:
+  actions: read
+  contents: read
+  statuses: write
+jobs:
+  scripts:
+    name: scripts ${{ matrix.try }}
+    strategy:
+      fail-fast: false
+      matrix:
+        try: [1, 2]
+    runs-on: macos-26
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+      FROM: "53119235015"
+      REF: ccd653a7b1313c0903feecef8190d8d471b32a3d
+      TARGET: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: brew install --quiet minisign
+      - uses: ./.github/actions/setup-bun
+      - name: Unpack the app and phux
+        env:
+          UNSIGNED: "1"
+        run: |
+          set -euo pipefail
+          gh run download "$FROM" -R "$GITHUB_REPOSITORY" --name "desk-$TARGET" --dir "$RUNNER_TEMP/dist"
+          gh run download "$FROM" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET" --dir "$RUNNER_TEMP/cli"
+          bash packaging/blood-desktop/proof-phux.sh "$RUNNER_TEMP/cli/phux-blood.$REF-$TARGET.tar.gz" "$RUNNER_TEMP/kit"
+          mkdir "$RUNNER_TEMP/app"
+          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
+      - name: Run the scripts of the app
+        env:
+          TRY: ${{ matrix.try }}
+        run: |
+          set -uo pipefail
+          export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
+          mkdir -p "$RUNNER_TEMP/proof"
+          log="$RUNNER_TEMP/proof/said" sys="$RUNNER_TEMP/proof/system"
+          : >"$log"
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk >"$log" 2>&1 &
+          pid=$!
+          # A Mac that stands still keeps no log, so what it did last is said outside of it.
+          for turn in $(seq 48); do
+            kill -0 "$pid" 2>/dev/null || break
+            { date -u +%T; uptime; memory_pressure -Q; ps -Ao pid,ppid,etime,%cpu,rss,comm -r | head -15; } >>"$sys" 2>&1
+            now="$(ps -Ao args | grep -o '[a-z0-9_-]*\.desk' | sort -u | tr '\n' ' ')"
+            load="$(sysctl -n vm.loadavg)"
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context="scripts $TRY" \
+              -f description="$(printf '%s' "$turn $load $(tail -n 1 "$log" | cut -c1-60) | $now" | cut -c1-139)" >/dev/null || true
+            sleep 12
+          done
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "still running after 10 minutes"
+            ps -Ao pid,ppid,etime,stat,args | tail -n +2 | grep -v ' /System\| /usr/libexec' | tail -60
+            for one in $(pgrep -P "$pid") $(pgrep -f 'phux-blood'); do sample "$one" 2 -file "$RUNNER_TEMP/proof/sample-$one" || true; done
+            kill "$pid"
+            cat "$log"; exit 1
+          fi
+          wait "$pid"; code=$?
+          cat "$log"
+          exit "$code"
+      - uses: ./.github/actions/keep-evidence
+        if: always()
+        with:
+          name: trial-scripts-${{ matrix.try }}
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
+          retention-days: 3
