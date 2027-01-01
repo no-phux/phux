@@ -40,7 +40,7 @@ use crate::policy::seats::{SEATS, Seats};
 use crate::policy::{PolicyEngine, Revocation, WatchedConnection, let_in};
 use crate::runtime::listeners::listening::Listening;
 use crate::runtime::listeners::one_attach::{self, NoDoor};
-use crate::runtime::listeners::{Home, IsBehind, ListenerReport};
+use crate::runtime::listeners::{ComesFirst, Home, ListenerReport};
 use crate::runtime::revocation::Watcher;
 use crate::runtime::{ServerEnv, ServerError};
 use crate::transport::last::{LAST_WITHIN, over, say_last};
@@ -101,7 +101,7 @@ pub struct Edge(pub(super) Rc<Inner>, CancellationToken);
 pub(super) struct Inner {
     pub(super) listening: Listening,
     pub(super) policy: Arc<dyn PolicyEngine>,
-    comes_first: Box<dyn Fn() -> IsBehind>,
+    comes_first: Box<dyn Fn() -> ComesFirst>,
     seats: Rc<Seats>,
     pub(super) guests: RefCell<BTreeMap<u64, Guest>>,
     last: Cell<u64>,
@@ -159,7 +159,7 @@ pub async fn serve(
     build: &str,
     (policy, listening): (Arc<dyn PolicyEngine>, Listening),
     seen: &Seen,
-    comes_first: Box<dyn Fn() -> IsBehind>,
+    comes_first: Box<dyn Fn() -> ComesFirst>,
     around: Around,
 ) -> Ended {
     let (from, to) = words.into_split();
@@ -475,7 +475,7 @@ impl Home for Edge {
             .with_satellites(self.0.ways.inbound())
     }
 
-    fn comes_first(&self) -> IsBehind {
+    fn comes_first(&self) -> ComesFirst {
         (self.0.comes_first)()
     }
 

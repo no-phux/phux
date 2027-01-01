@@ -14,7 +14,7 @@ use tracing::{info, warn};
 
 use super::Home;
 use super::remote::{build_quic_listener_for, build_ws_listener};
-use super::retry::{IsBehind, Retried, is_transient, probe_bind, retry_until_bindable};
+use super::retry::{ComesFirst, First, Retried, is_transient, probe_bind, retry_until_bindable};
 
 /// How far it is from the configured port. Next to it is often the port of the
 /// other transport.
@@ -89,6 +89,6 @@ async fn until_free(
         Err(error) => error,
     };
     waits(&error);
-    let nobody_first: IsBehind = Box::new(|| false);
+    let nobody_first: ComesFirst = Box::new(|| First::Gone);
     retry_until_bindable(error.kind(), nobody_first, probe, &waits, home.stops()).await
 }

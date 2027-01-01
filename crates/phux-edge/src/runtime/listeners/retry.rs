@@ -15,14 +15,27 @@ const MAX_DELAY: Duration = Duration::from_secs(30);
 /// A port that was held while a 1.x server ran is its own until it was free for
 /// this long. Its service tries five times to start it, 30 s apart.
 const STAYS_FREE: Duration = Duration::from_mins(3);
+/// The same once it was stopped, as no service starts it then. Meanwhile
+/// nobody who knows only that port gets in.
+const STAYS_FREE_STOPPED: Duration = Duration::from_secs(30);
 /// What a port waits for that long.
-const KEPT: &str = "it is free, and kept for three minutes in case phux 1.x comes back";
+const KEPT: &str = "it is free, and kept for a while in case phux 1.x comes back";
 /// How often that is looked at. A restart is not missed by this.
 const LOOKS: Duration = Duration::from_secs(5);
 
-/// Whether a server of phux 1.x lives that comes first. A port that is held is
-/// waited for without an end.
-pub type IsBehind = Box<dyn Fn() -> bool>;
+/// What is there of a server of phux 1.x, which comes first at a port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum First {
+    /// It runs. A port that it holds is waited for without an end.
+    Runs,
+    /// It broke down, and may be started again.
+    Broke,
+    /// It was stopped, or there never was one.
+    Gone,
+}
+
+/// Looks for it.
+pub type ComesFirst = Box<dyn Fn() -> First>;
 
 /// Whether a bind error may clear without operator action.
 pub(super) fn is_transient(err: &io::Error) -> bool {
@@ -66,28 +79,37 @@ pub(super) enum Retried {
 /// is free and not taken yet is such a change too.
 pub(super) async fn retry_until_bindable(
     first: ErrorKind,
-    comes_first: IsBehind,
+    comes_first: ComesFirst,
     mut probe: impl FnMut() -> io::Result<()>,
     mut on_change: impl FnMut(&io::Error),
     token: &CancellationToken,
 ) -> Retried {
     let mut last = first;
     let mut backoff = backoff();
-    let mut is_behind = comes_first();
+    let mut is_behind = comes_first() == First::Runs;
     let mut was_held = first == ErrorKind::AddrInUse;
     let mut free_since: Option<Instant> = None;
     loop {
-        let delay = free_since.map_or_else(|| backoff.next_delay(), |_| LOOKS);
+        let delay = if is_behind {
+            LOOKS
+        } else {
+            backoff.next_delay()
+        };
         tokio::select! {
             () = token.cancelled() => return Retried::Cancelled,
             () = tokio::time::sleep(delay) => {}
         }
         // It is away for a moment while it is restarted.
-        is_behind |= comes_first();
+        let first = comes_first();
+        is_behind |= first == First::Runs;
+        let stays = match first {
+            First::Gone => STAYS_FREE_STOPPED,
+            First::Runs | First::Broke => STAYS_FREE,
+        };
         let err = match probe() {
             Ok(()) if !(is_behind && was_held) => return Retried::Bindable,
             Ok(()) => match free_since {
-                Some(since) if since.elapsed() >= STAYS_FREE => return Retried::Bindable,
+                Some(since) if since.elapsed() >= stays => return Retried::Bindable,
                 Some(_) => continue,
                 None => {
                     free_since = Some(Instant::now());
@@ -108,19 +130,20 @@ pub(super) async fn retry_until_bindable(
     }
 }
 
-/// Wait until no 1.x server lives that comes first, and none came back for
-/// [`STAYS_FREE`]. Whether it is so; if not, the server stops. For a way that
-/// has no port of its own: both servers would be found under one name.
+/// Wait until no 1.x server lives that comes first, and none came back for as
+/// long as a port of it has to stay free. Whether it is so; if not, the server
+/// stops. For a way that has no port of its own: both servers would be found
+/// under one name.
 pub(super) async fn until_alone(
-    comes_first: impl Fn() -> IsBehind,
+    comes_first: impl Fn() -> ComesFirst,
     token: &CancellationToken,
 ) -> bool {
     let old = comes_first();
-    if !old() {
+    if old() != First::Runs {
         return true;
     }
     let probe = || {
-        if old() {
+        if old() == First::Runs {
             Err(ErrorKind::AddrInUse.into())
         } else {
             Ok(())
@@ -134,8 +157,19 @@ pub(super) async fn until_alone(
 mod tests {
     use super::*;
 
-    fn nobody() -> IsBehind {
-        Box::new(|| false)
+    fn nobody() -> ComesFirst {
+        Box::new(|| First::Gone)
+    }
+
+    /// One that breaks down whenever it is not there.
+    fn breaks(is_there: impl Fn() -> bool + 'static) -> ComesFirst {
+        Box::new(move || {
+            if is_there() {
+                First::Runs
+            } else {
+                First::Broke
+            }
+        })
     }
 
     fn err(kind: ErrorKind) -> io::Error {
@@ -219,7 +253,7 @@ mod tests {
         let mut said = vec![ErrorKind::AddrInUse];
         let outcome = retry_until_bindable(
             ErrorKind::AddrInUse,
-            Box::new(is_there),
+            breaks(is_there),
             || {
                 if is_there() {
                     Err(err(ErrorKind::AddrInUse))
@@ -237,6 +271,30 @@ mod tests {
         // Whether it is in use or only kept is said whenever that changes.
         assert!(said.len() > 2 && said.is_sorted_by(|one, next| one != next));
         assert_eq!(said.last(), Some(&ErrorKind::Other));
+    }
+
+    /// Whoever dials it reaches nobody until then.
+    #[tokio::test(start_paused = true)]
+    async fn the_port_of_a_1x_server_that_was_stopped_is_taken_soon() {
+        let start = Instant::now();
+        let is_there = move || start.elapsed() < Duration::from_hours(1);
+        let outcome = retry_until_bindable(
+            ErrorKind::AddrInUse,
+            Box::new(move || if is_there() { First::Runs } else { First::Gone }),
+            || {
+                if is_there() {
+                    Err(err(ErrorKind::AddrInUse))
+                } else {
+                    Ok(())
+                }
+            },
+            |_| {},
+            &CancellationToken::new(),
+        )
+        .await;
+        assert!(matches!(outcome, Retried::Bindable));
+        let waited = start.elapsed().as_secs();
+        assert!((3630..=3640).contains(&waited), "after {waited} s");
     }
 
     #[tokio::test(start_paused = true)]
@@ -264,9 +322,7 @@ mod tests {
     async fn a_way_without_a_port_waits_until_1x_is_gone() {
         let start = Instant::now();
         let token = CancellationToken::new();
-        let lives = |until: u64| {
-            move || -> IsBehind { Box::new(move || start.elapsed().as_secs() < until) }
-        };
+        let lives = |until: u64| move || breaks(move || start.elapsed().as_secs() < until);
         assert!(until_alone(lives(0), &token).await);
         assert_eq!(start.elapsed(), Duration::ZERO);
         assert!(until_alone(lives(1000), &token).await);

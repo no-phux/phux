@@ -78,12 +78,14 @@ mod tests {
     use std::os::unix::net::UnixListener;
 
     use super::*;
+    use crate::runtime::looked_for;
+    use phux_edge::runtime::listeners::First;
 
     #[test]
     fn one_that_is_frozen_is_seen_without_waiting_for_it() -> std::io::Result<()> {
         let dir = tempfile::tempdir()?;
         let new = dir.path().join("phux2.sock");
-        assert!(!one_is_beside(&new));
+        assert_eq!(looked_for(&new), First::Gone);
         let old = UnixListener::bind(dir.path().join(LINE_ONE_SOCKET))?;
         rustix::net::listen(&old, 1)?;
         // Nobody takes these in. One that waits would never end on Linux, and
@@ -91,7 +93,7 @@ mod tests {
         let seen: Vec<bool> = (0..8).map(|_| one_is_beside(&new)).collect();
         assert!(seen[0], "{seen:?}");
         drop(old);
-        assert!(!one_is_beside(&new));
+        assert_eq!(looked_for(&new), First::Broke);
         Ok(())
     }
 

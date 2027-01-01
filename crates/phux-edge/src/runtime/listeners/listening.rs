@@ -7,7 +7,7 @@ use phux_config::instance::is_default_profile;
 use phux_config::{ConnectorConfigEntry, PolicyCfg};
 use phux_protocol::wire::RemoteListenerTransport::{Quic, Wss};
 
-use super::retry::until_alone;
+use super::retry::{First, until_alone};
 use super::{ConfiguredListeners, Home, drive_accept_loops, serve_auto_overlay_listeners};
 use crate::auth::ReloadingTokenStore;
 use crate::connector::{ConnectorSpec, plan_connectors};
@@ -162,7 +162,7 @@ impl Ways {
         if self.connectors.is_empty() && self.iroh.is_none() {
             return;
         }
-        if home.comes_first()() {
+        if home.comes_first()() == First::Runs {
             tracing::info!("phux 1.x has the relays and iroh; waiting until it is gone");
         }
         if !until_alone(|| home.comes_first(), home.stops()).await {

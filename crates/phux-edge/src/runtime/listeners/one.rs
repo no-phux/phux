@@ -6,6 +6,21 @@ use phux_config::socket::LINE_ONE_SOCKET;
 use rustix::io::Errno;
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketType};
 
+use super::First;
+
+/// What is there of one beside the server on `socket`. One that is stopped
+/// takes its socket away, and one that breaks down leaves it.
+#[must_use]
+pub fn looked_for(socket: &Path) -> First {
+    if one_is_beside(socket) {
+        First::Runs
+    } else if socket.with_file_name(LINE_ONE_SOCKET).exists() {
+        First::Broke
+    } else {
+        First::Gone
+    }
+}
+
 /// Whether one runs beside the server on `socket`. This waits for nothing, also
 /// where the old one is frozen and has more callers than it can hold.
 #[must_use]
