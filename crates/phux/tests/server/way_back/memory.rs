@@ -34,10 +34,7 @@ fn it_is_what_the_released_one_knows() -> Tested {
     let memory: Value = serde_json::from_slice(&file[at.ok_or("no memory")?..])?;
     let has: BTreeSet<_> = memory.as_object().ok_or("no object")?.keys().collect();
 
-    let pin = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../.config/released-phux.json"
-    );
+    let pin = std::env::var("CARGO_MANIFEST_DIR")? + "/../../.config/released-phux.json";
     let pin: Value = serde_json::from_slice(&std::fs::read(pin)?)?;
     let knows = pin["memory"].as_array().ok_or("no list")?.iter();
     let knows = knows.filter_map(Value::as_str).chain(FOR_BLOOD);

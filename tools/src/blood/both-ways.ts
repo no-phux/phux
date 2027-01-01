@@ -37,7 +37,11 @@ export function bothWays(server: string): BothWays {
   put("edge", other, edge);
   for (const phux of [one, other]) markRelease(phux);
   return {
-    env: { PHUX_TEST_ONE: one, PHUX_TEST_OTHER: other, PHUX_TEST_RELEASED: oldPhux(readPin(RELEASED_PIN)) },
+    env: {
+      PHUX_TEST_ONE: one,
+      PHUX_TEST_OTHER: other,
+      PHUX_TEST_RELEASED: oldPhux(readPin(RELEASED_PIN)),
+    },
     forget: () => {
       rmSync(folder, { recursive: true, force: true });
     },
