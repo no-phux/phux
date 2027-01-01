@@ -130,7 +130,11 @@ pub fn Tool.line(t: Tool, args: std.json.Value) -> Vec<str> fails { phux.Refusal
     out.push("--json")
     if phux.values.text(args, "socket") is .Some(path) { out.push("--socket=${path}") }
     let known = [x.clone() for x in part.takes if !x.said.tool.is_empty()]
-    for x in known { if x.is_option() { out.append_cloned(option(x, args)) } }
+    for x in known {
+        // With `url` the browser opens that page, so `browser` adds nothing.
+        let has_more = !x.has_value() && known.any({ y => y.long == x.long && y.has_value() && phux.values.has(args, y.said.tool) })
+        if x.is_option() && !has_more { out.append_cloned(option(x, args)) }
+    }
     let waits = known.any({ x => x.said.dashed })
     let plain: Vec<str> = []
     let dashed: Vec<str> = []

@@ -27,6 +27,9 @@ pub struct Protocol { pub major: u16, pub minor: u16, pub patch: u16 }
 pub fn Protocol.text(p: Protocol) -> str { "${p.major}.${p.minor}.${p.patch}" }
 
 pub fn ours() -> Protocol { Protocol { major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch } }
+
+/// The one that installers compare, which is that of 1.x.
+pub fn installers() -> Protocol { Protocol { major: 1, minor: 0, patch: 0 } }
 pub fn theirs(l: phux.link.Link) -> Protocol {
     let v = l.hello()
     Protocol { major: v.major, minor: v.minor, patch: v.patch }

@@ -15,7 +15,7 @@ pub enum Slot { Add(Add), Out(Leave), Next(Next), Prev(Prev) }
 ///
 /// PANE leaves wherever it was: its own split collapses, or it leaves another slot.
 @derive(phux.Verb)
-@phux.Verb(name: "add", tool: "writes")
+@phux.Verb(name: "add")
 pub struct Add {
     /// The pane to stack.
     pub pane: str,
@@ -28,7 +28,7 @@ pub struct Add {
 
 /// Give PANE a slot of its own, split beside the one it left
 @derive(phux.Verb)
-@phux.Verb(name: "out", tool: "writes")
+@phux.Verb(name: "out")
 pub struct Leave {
     /// The pane to take out.
     pub pane: str,
@@ -44,7 +44,7 @@ pub struct Leave {
 
 /// Make the slot's next pane its default
 @derive(phux.Verb)
-@phux.Verb(name: "next", tool: "writes")
+@phux.Verb(name: "next")
 pub struct Next {
     /// Any pane of the slot; `.` for the focused pane.
     @phux.Verb(default: ".")
@@ -55,7 +55,7 @@ pub struct Next {
 
 /// Make the slot's previous pane its default
 @derive(phux.Verb)
-@phux.Verb(name: "prev", tool: "writes")
+@phux.Verb(name: "prev")
 pub struct Prev {
     /// Any pane of the slot; `.` for the focused pane.
     @phux.Verb(default: ".")

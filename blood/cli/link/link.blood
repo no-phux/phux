@@ -130,7 +130,7 @@ pub fn Link.again(mut l: Link) needs { phux.Io } fails { phux.Refusal } {
 }
 
 /// Reads, and once more if the connection broke.
-priv fn Link.twice<T>(mut l: Link, read: |mut Link| -> Result<T, phux.line.Trouble> from {}) -> T from {} needs { phux.Io } fails { phux.Refusal } {
+pub fn Link.twice<T>(mut l: Link, read: |mut Link| -> Result<T, phux.line.Trouble> from {}) -> T from {} needs { phux.Io } fails { phux.Refusal } {
     match read(mut l) {
         .Ok(t) => return t,
         .Err(why) => if !why.is_lost() || l.socket.is_empty() { fail refusal(why) },
@@ -329,12 +329,22 @@ pub fn Link.call(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaq
 
 /// The same. `sure` says that whoever asks has agreed to something dangerous.
 pub fn Link.call_sure(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    match try l.calls(operation()?, .Block(block), method, args, sure) { .Ok(answer) => answer, .Err(why) => fail refusal(why) }
+}
+
+/// Lets the server itself do something. It is asked in JSON.
+pub fn Link.call_host(mut l: Link, method: str, args: str) -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
+    match try l.calls(operation()?, .Host, method, wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(args) }, false) {
+        .Ok(answer) => .Ok(std.text.from_utf8(answer.bytes) ?? { fail refusal(.Nonsense("it is not text")) }),
+        .Err(.Refused(no)) => .Err(no),
+        .Err(why) => fail refusal(why),
+    }
+}
+
+priv fn Link.calls(mut l: Link, operation: wire.OperationId, move to: wire.Target, method: str, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
-    let operation = operation()?
-    try {
-        l.line.send(client.BlockCall { request_id: id, to: .Block(block), method: method.clone(), args: args.clone(), operation, confirm: if sure { .Some(true) } else { .None } })?
-        loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }
-    } catch { why => fail refusal(why) }
+    l.line.send(client.BlockCall { request_id: id, to, method: method.clone(), args: args.clone(), operation, confirm: if sure { .Some(true) } else { .None } })?
+    loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }
 }
 
 /// Somebody has looked at these blocks.

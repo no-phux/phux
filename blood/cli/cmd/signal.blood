@@ -7,20 +7,23 @@ namespace phux.signal
 /// the pane instead. `freeze` (SIGSTOP) pauses the process and `resume` (SIGCONT) lets it run again.
 @derive(phux.Verb)
 @phux.Verb(name: "signal", heading: "Agents", order: 63, tool: "ends",
+    says: "Send a process-group signal to exactly one target. terminate/kill/interrupt require confirm=true.",
     examples: "phux signal build freeze\nphux signal --yes . interrupt")
 pub struct Send {
     /// Target selector (resolves to one pane).
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target")
     pub target: str,
     /// Which signal to deliver.
+    @phux.Verb(tool: "signal")
     pub signal: Signal,
     /// Make the signal safe to retry: a repeat with the same key (32 hex digits) answers the first signal's result and
     /// delivers nothing. Needs a server new enough to keep the key.
-    @phux.Verb(flag: "--idempotency-key", value: "HEX32")
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", tool: "idempotency_key", schema: r#"{"minLength":32,"maxLength":32,"pattern":"^[0-9a-fA-F]{32}$"}"#,
+        says: "Make the signal safe to retry: a repeat with the same key answers the first signal's result and delivers nothing. Refused with `unsupported_server` when the server does not advertise `keyed_signal`.")
     pub idempotency_key: Option<str>,
     /// Deliver `interrupt`, `terminate`, or `kill` without asking. Without it those three ask on a terminal and refuse
     /// with exit 2 when stdin is not one.
-    @phux.Verb(flag: "--yes")
+    @phux.Verb(flag: "--yes", tool: "confirm", says: "Required true for interrupt, terminate, and kill.")
     pub yes: bool,
     @phux.Verb(with: true)
     pub json: phux.Json<Delivered>,

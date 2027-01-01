@@ -17,29 +17,37 @@ namespace phux.paste
 /// no typed line is left unsubmitted. If that does not happen within `--timeout`, nothing is pasted and it exits 124.
 @derive(phux.Verb)
 @phux.Verb(name: "paste", also: "send", heading: "Tabs and panes", order: 33, tool: "acts",
+    says: "Paste text into a pane as one paste event. The server adds bracketed-paste markers when the pane has DEC mode 2004 on, so multiline text lands intact (no per-character auto-indent). A paste inserts without submitting unless `submit` is set.",
+    schema: r#"{"additionalProperties":null,"properties":{"socket":{"minLength":null,"maxLength":null,"description":null}}}"#,
     examples: "phux paste demo 'SELECT count(*) FROM users;'\ngit diff | phux paste review\nphux paste --when-quiet 2 @7 'run the tests'\nphux send --submit @7 'run the tests'\ncat prompt.md | phux send --submit --when-quiet 2 @7")
 pub struct Paste {
     /// Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused). `=` is unsupported by headless
     /// commands.
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target", schema: r#"{"minLength":null,"maxLength":null}"#)
     pub target: str,
     /// Text to paste. Omit to read the payload from stdin.
+    @phux.Verb(tool: "text", schema: r#"{"required":true,"minLength":null,"maxLength":null}"#,
+        says: "The payload to paste, verbatim (newlines included).")
     pub text: Option<str>,
     /// Mark the payload untrusted: the pane's untrusted-paste policy (reject by default) may drop an unsafe payload,
     /// such as anything multiline. Without this flag the paste is forwarded verbatim.
-    @phux.Verb(flag: "--untrusted")
+    @phux.Verb(flag: "--untrusted", tool: "untrusted",
+        says: "Mark the payload untrusted: the pane's untrusted-paste policy (reject by default) may silently drop an unsafe payload. Default false — the caller vouches for content it composed.")
     pub untrusted: bool,
     /// Press Enter after the text, in the same single input, so nothing can type between them. Drops one trailing
     /// newline from the text.
-    @phux.Verb(flag: "--submit")
+    @phux.Verb(flag: "--submit", tool: "submit",
+        says: "Press Enter after the text in the same single input, so no other client's keystrokes can land between them; one trailing newline is dropped. A pane that cannot take both as one input refuses it and nothing is sent. Default false.")
     pub submit: bool,
     /// Hold the paste until nobody has typed into the pane for this long and no typed line is pending. A bare number is
     /// seconds.
-    @phux.Verb(flag: "--when-quiet", value: "DURATION")
+    @phux.Verb(flag: "--when-quiet", value: "DURATION", tool: "when_quiet", schema: r#"{"type":"number","exclusiveMinimum":0,"maximum":3600}"#,
+        says: "Hold the input until nobody has typed into the pane for this many seconds and no typed line is pending, then send it whole. Use it when a person may be typing in the pane.")
     pub when_quiet: Option<phux.Seconds>,
     /// With `--when-quiet`, give up after this long, paste nothing, and exit 124. A bare number is seconds. Defaults to
     /// 60s.
-    @phux.Verb(flag: "--timeout", value: "DURATION", needs: "--when-quiet")
+    @phux.Verb(flag: "--timeout", value: "DURATION", needs: "--when-quiet", tool: "timeout", schema: r#"{"type":"number","exclusiveMinimum":0,"maximum":3600}"#,
+        says: "With `when_quiet`, give up after this many seconds and send nothing: a `timed_out` error. Default 60.")
     pub timeout: Option<phux.Seconds>,
     @phux.Verb(with: true)
     pub json: phux.Json<Pasted>,

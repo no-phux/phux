@@ -76,7 +76,7 @@ pub fn Link.put(mut l: Link, o: Opening, named: Option<wire.OperationId>, at: Re
 }
 
 /// Takes away again what was made for nothing. What went wrong first is what counts.
-pub fn Link.take_back(mut l: Link, block: wire.BlockKey) needs { phux.Io } { let _ = try l.change(Thing.Block(block).close(), []) }
+pub fn Link.take_back(mut l: Link, block: wire.BlockKey) needs { phux.Io } { let _ = l.change(Thing.Block(block).close(), []) ?? { return } }
 
 /// The session for a block that is put beside nothing: the one that was named, else that of the block this was typed
 /// in, else the one a person was shown last, who looks there next.

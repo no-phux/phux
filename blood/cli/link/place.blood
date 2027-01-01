@@ -2,7 +2,7 @@
 /// crates/phux-config-core/src/instance.rs is the reference for the names.
 namespace phux.place
 
-priv const LINE_TWO: str = "phux2.sock"
+pub const LINE_TWO: str = "phux2.sock"
 pub const LINE_ONE: str = "phux.sock"
 
 /// `PHUX_PROFILE`, or `dev` for a program that cargo has just built, so that it never meets the phux in use.
@@ -137,4 +137,10 @@ pub fn host() -> str needs { std.sys.Env } {
     let whole = std.sys.Env.hostname() ?? ""
     let short = "${whole.split(".")[0]}"
     if short.is_empty() { "local" } else { short }
+}
+
+/// A file that can be run, also through a link.
+pub fn is_program(path: str) -> bool needs { std.sys.Fs } {
+    let met: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
+    met is .Some(s) && s.kind is .File && s.mode & 0o111 != 0
 }

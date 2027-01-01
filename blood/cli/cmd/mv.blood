@@ -6,18 +6,23 @@ namespace phux.mv
 /// When DEST names a session, SOURCE joins it as a pane and keeps its process, scrollback, and id; it is not placed in
 /// the destination's layout. Otherwise DEST is a pane and SOURCE is inserted beside it, crossing sessions when needed.
 @derive(phux.Verb)
-@phux.Verb(name: "mv", heading: "Tabs and panes", order: 38, tool: "writes",
+@phux.Verb(name: "mv", heading: "Tabs and panes", order: 38, tool: "writes", tool_name: "phux_move_pane",
+    says: "Move one exact local pane beside another, including across sessions.",
     examples: "phux mv @7 review\nphux mv --split vertical @7 @9")
 pub struct Mv {
     /// Pane to move.
+    @phux.Verb(tool: "source")
     pub source: str,
     /// Destination session, or the pane to place SOURCE beside.
+    @phux.Verb(tool: "target")
     pub dest: str,
     /// Split axis beside a destination pane: `horizontal` stacks the panes, `vertical` places them side-by-side.
-    @phux.Verb(flag: "--split", default: "horizontal")
+    @phux.Verb(flag: "--split", default: "horizontal", tool: "direction", schema: r#"{"enum":["horizontal","vertical"]}"#,
+        says: "The divider: `horizontal` stacks the panes, `vertical` places them side by side, as `phux_spawn`'s `split`.")
     pub split: phux.layout.Split,
     /// Fraction assigned to a destination pane; must be strictly between 0 and 1.
-    @phux.Verb(flag: "--ratio", default: "0.5")
+    @phux.Verb(flag: "--ratio", default: "0.5", tool: "ratio", schema: r#"{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}"#,
+        says: "Fraction of the split `target` keeps, strictly between 0 and 1. Default 0.5.")
     pub ratio: phux.layout.Ratio,
     @phux.Verb(with: true)
     pub json: phux.Json<phux.layout.Placed>,

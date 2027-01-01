@@ -7,14 +7,15 @@ namespace phux.rm
 /// panes. A pane that still runs, or a session that still has panes, is refused: stop it with `phux kill` first.
 @derive(phux.Verb)
 @phux.Verb(name: "rm", heading: "Sessions", order: 14, tool: "ends",
+    says: "Remove a pane whose process has ended, or delete a session with no panes. A pane that still runs, or a session that still has panes, is refused: stop it with phux_kill first. Requires confirm=true.",
     examples: "phux rm @7\nphux rm --yes work",
     after: "See also: `phux kill` stops a pane or session that still runs.")
 pub struct Rm {
     /// The pane or session to remove.
-    @phux.Verb(complete: "targets")
+    @phux.Verb(complete: "targets", tool: "target")
     pub target: str,
     /// Remove without asking. Without it, `phux rm` asks on a terminal and refuses with exit 2 when stdin is not one.
-    @phux.Verb(flag: "--yes")
+    @phux.Verb(flag: "--yes", tool: "confirm", schema: r#"{"required":true,"const":true}"#, says: "Required explicit confirmation.")
     pub yes: bool,
     @phux.Verb(with: true)
     pub json: phux.Json<Removed>,

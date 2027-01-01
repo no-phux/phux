@@ -93,7 +93,7 @@ pub fn begin(target: Option<str>, all: bool, until: Vec<str>, timeout: Option<ph
 }
 
 /// A word for what never comes is refused, with those that do.
-priv fn check(mut l: phux.link.Link, until: Vec<str>, of: Option<phux.link.Found>) needs { phux.Io } fails { phux.Refusal } {
+pub fn check(mut l: phux.link.Link, until: Vec<str>, of: Option<phux.link.Found>) needs { phux.Io } fails { phux.Refusal } {
     let words = [w.clone() for w in OF_BLOCK]
     if of is .None { for w in OF_SESSION { words.push(w.clone()) } }
     if until.all({ w => words.contains(w) }) { return }

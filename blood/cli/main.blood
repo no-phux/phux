@@ -38,6 +38,10 @@ pub fn main() -> u8 needs { Io } {
 priv fn started(typed: Vec<str>, mut out: Out) -> u8 needs { Io } {
     let root = commands()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
+    if phux.capabilities.wanted(typed) {
+        if typed.len() == 2 { return phux.capabilities.run(root, mut out) }
+        return out.refuse(misused("--capabilities --json is a standalone endpoint and cannot be combined with other arguments", "run `phux --help` for usage"))
+    }
     if phux.help.asked(root, typed, mut out) is .Some(code) { return code }
     let (words, wants_help) = phux.help.turned(typed)
     let line = read(root, words, wants_help)
@@ -53,6 +57,7 @@ priv fn run(root: Node, move line: Line, words: Vec<str>, mut out: Out) -> u8 ne
     }
     may(asked, root, line)?
     out.socket = asked.socket ?? ""
+    if asked.skill is .Some(scope) { out.write(phux.skill.text(scope)); return 0 }
     let .Some(leaf) = root.at(line.path).leaf else { fail not_here("attaching a terminal") }
     let turn = Turn { before: leaf }
     let last = line.given[line.given.len() - 1].clone()
@@ -66,7 +71,6 @@ priv fn run(root: Node, move line: Line, words: Vec<str>, mut out: Out) -> u8 ne
 /// What fits by itself and not with the rest.
 priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
     let usage = "run `phux --help` for usage"
-    let here = root.at(line.path)
     if asked.color is .Some(when) && when != "auto" && when != "always" && when != "never" {
         fail misused("--color takes auto, always, or never, not ${quoted(when)}", "pass `--color auto`, `--color always`, or `--color never`")
     }
@@ -80,8 +84,8 @@ priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
         if asked.socket is .Some(_) { fail misused("--socket dials a local UDS and cannot combine with --remote; drop one", usage) }
         let _ = phux.there.read(slot.words[slot.words.len() - 1], "--remote")?
     }
-    if asked.socket is .Some(_) && here.spec.said.alone {
-        fail misused("`phux ${here.name()}` never dials a server, so --socket has no effect here; drop it", usage)
+    if asked.socket is .Some(_) && root.alone(line.path) is .Some(words) {
+        fail misused("`${words}` never dials a server, so --socket has no effect here; drop it", usage)
     }
 }
 

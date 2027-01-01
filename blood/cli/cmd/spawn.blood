@@ -8,34 +8,39 @@ namespace phux.spawn
 /// or the most recently active session. The new pane's id prints to stdout. `--satellite NAME` on a hub routes the
 /// spawn to that linked machine and prefixes the id with its host. Does not auto-start a server.
 @derive(phux.Verb)
-@phux.Verb(name: "spawn", heading: "Tabs and panes", order: 30, tool: "acts",
+@phux.Verb(name: "spawn", heading: "Tabs and panes", order: 30, tool: "writes",
+    says: "Spawn a pane without attaching; target/split/ratio atomically creates it beside a split leaf in the shared arrangement.",
     examples: "phux spawn -- htop\nphux spawn --session work -- htop\nphux spawn --target @7 --split vertical -- npm run dev\nphux spawn --json -c /tmp")
 pub struct Spawn {
     /// Route the spawn to a machine linked to this hub (a name from `phux host ls --role satellite`).
-    @phux.Verb(flag: "--satellite", value: "NAME")
+    @phux.Verb(flag: "--satellite", value: "NAME", tool: "satellite")
     pub satellite: Option<str>,
     /// Existing local pane beside which to place the new pane.
-    @phux.Verb(flag: "--target", value: "TARGET", complete: "targets", conflicts: "--satellite")
+    @phux.Verb(flag: "--target", value: "TARGET", complete: "targets", conflicts: "--satellite", tool: "target")
     pub target: Option<str>,
     /// Open a new tab in this existing local session.
     @phux.Verb(flag: "--session", value: "NAME", conflicts: "--target, --satellite")
     pub session: Option<str>,
     /// Placement axis: `horizontal` stacks the panes, `vertical` places them side-by-side (requires `--target`).
-    @phux.Verb(flag: "--split", default: "horizontal", needs: "--target")
+    @phux.Verb(flag: "--split", default: "horizontal", needs: "--target", tool: "split", schema: r#"{"enum":["horizontal","vertical"]}"#,
+        says: "Where the new pane goes beside `target`: `horizontal` (default) stacks it below, `vertical` places it to the right.")
     pub split: phux.layout.Split,
     /// Fraction of the split retained by TARGET (requires `--target`).
-    @phux.Verb(flag: "--ratio", default: "0.5", needs: "--target")
+    @phux.Verb(flag: "--ratio", default: "0.5", needs: "--target", tool: "ratio", schema: r#"{"type":"number","exclusiveMinimum":0,"exclusiveMaximum":1}"#,
+        says: "Fraction of the split `target` keeps, strictly between 0 and 1. Default 0.5.")
     pub ratio: phux.layout.Ratio,
     /// Working directory for the new pane.
-    @phux.Verb(flag: "-c, --cwd")
+    @phux.Verb(flag: "-c, --cwd", tool: "cwd")
     pub cwd: Option<str>,
     /// Keep the pane inspectable after its process exits, for this long (a bare number is seconds; bare `--retain`: the
     /// server's default), through `phux resource show` and `wait`. Placed: also in its layout.
-    @phux.Verb(flag: "--retain", value: "DURATION", bare: "0")
+    @phux.Verb(flag: "--retain", value: "DURATION", bare: "0", tool: "retain_secs", schema: r#"{"type":"integer","minimum":0,"maximum":86400}"#,
+        says: "Keep the pane inspectable this many seconds after its process exits (0: the server's default). A placed pane also stays in its layout, exited, with its last screen.")
     pub retain: Option<Keep>,
     /// Make the spawn safe to retry: a repeat with the same key (32 hex digits) and the same request answers the first
     /// pane instead of spawning another.
-    @phux.Verb(flag: "--idempotency-key", value: "HEX32")
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", tool: "idempotency_key", schema: r#"{"minLength":32,"maxLength":32,"pattern":"^[0-9a-fA-F]{32}$"}"#,
+        says: "Deduplicate an identical spawn: with the same key it makes no second pane, and answers with the first.")
     pub idempotency_key: Option<str>,
     /// The pane the new one is a child of, folded under it in lists; `none` for no parent. Default: the pane this runs
     /// in.
@@ -58,13 +63,39 @@ pub struct Spawn {
     pub headless: bool,
     /// Put a screen of its own beside the new terminal (Linux): desktop apps that are started in it open there, not on
     /// your screen.
-    @phux.Verb(flag: "--display", conflicts: "--app")
+    @phux.Verb(flag: "--display", conflicts: "--app", tool: "display",
+        says: "Linux: put a screen of its own beside the new terminal. Desktop apps that are started in the terminal open there, not on the person's screen.")
     pub display: bool,
     @phux.Verb(with: true)
     pub json: phux.Json<phux.link.Opened>,
     /// Command (and arguments) to run instead of the default shell. Must follow `--`: `phux spawn -- htop`.
-    @phux.Verb(greedy: true)
+    @phux.Verb(greedy: true, tool: "command", says: "Command (and arguments) to run instead of the default shell.")
     pub command: Vec<str>,
+}
+
+/// The tool that opens an app. It is `phux spawn --app`.
+@derive(phux.Verb)
+@phux.Verb(name: "spawn", tool: "acts", tool_name: "phux_app_open",
+    says: "Open a desktop app as a tile, or a web page. On Linux the app gets a screen of its own that nobody sits at, and sees neither the person's screen nor their clipboard; it is not a sandbox. On a Mac it is on the person's screen too, and phux Server needs their permission: Screen Recording to show it, Accessibility to use it. `name` is a command on Linux, an app's name on a Mac, or with `url` the browser (`chrome`, `chromium`, or a path). Returns the tile as `resource_id`: read it with phux_tree_snapshot or phux_surface_snapshot, use it with phux_document_click, phux_document_type and phux_document_key, and close it with phux_app_close. If it does not start, the error says why.")
+pub struct AppOpen {
+    /// A command on Linux, a program on a Mac, or with `browser` the browser (`chrome`, `chromium`, or a path).
+    @phux.Verb(flag: "--app", tool: "name", schema: r#"{"required":true}"#, says: "A command on Linux, a program on a Mac, or with `browser` the browser (`chrome`, `chromium`, or a path).")
+    pub app: Option<str>,
+    /// Open a web page in the browser `name`, with a fresh profile; implied by `url`.
+    @phux.Verb(flag: "--browser", tool: "browser", says: "Open a web page in the browser `name`, with a fresh profile; implied by `url`.")
+    pub browser: bool,
+    /// The page the browser opens. Default about:blank.
+    @phux.Verb(flag: "--browser", tool: "url", says: "The page the browser opens. Default about:blank.")
+    pub url: Option<str>,
+    /// Keep it off the person's screen. On Linux it always is.
+    @phux.Verb(flag: "--headless", tool: "headless")
+    pub headless: bool,
+    /// Run it on this satellite (a name from `phux host ls --role satellite`).
+    @phux.Verb(flag: "--satellite", tool: "satellite")
+    pub satellite: Option<str>,
+    /// The tile that it opens beside.
+    @phux.Verb(flag: "--target", tool: "target")
+    pub target: Option<str>,
 }
 
 /// How long it is kept. A 2.0 server keeps it until somebody takes it away.

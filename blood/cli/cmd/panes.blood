@@ -18,8 +18,12 @@ pub enum Panes {
     Spawn(phux.spawn.Spawn),
     Paste(phux.paste.Paste),
     Resize(phux.resize.Resize),
+    OpenUrl(phux.open_url.OpenUrl),
+    @Family(with: true) Clipboard(phux.clipboard.Clipboard),
+    Show(phux.show.Show),
     Search(phux.search.Search),
     Watch(phux.watch.Watch),
+    On(phux.on.On),
 }
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -39,7 +43,11 @@ pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
         .Spawn(one) => phux.spawn.run(one, mut out)?,
         .Paste(one) => phux.paste.run(one, mut out)?,
         .Resize(one) => phux.resize.run(one, mut out)?,
+        .OpenUrl(one) => phux.open_url.run(one, mut out)?,
+        .Clipboard(one) => phux.clipboard.run(one, mut out)?,
+        .Show(one) => phux.show.run(one, mut out)?,
         .Search(one) => phux.search.run(one, mut out)?,
         .Watch(one) => phux.watch.run(one, mut out)?,
+        .On(one) => phux.on.run(one, mut out)?,
     }
 }
