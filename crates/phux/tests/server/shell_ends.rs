@@ -1,9 +1,13 @@
 //! `phux run` with a command that ends the shell it runs in.
 
+use std::process::{Output, Stdio};
+use std::time::{Duration, Instant};
+
 use serde_json::Value;
 
+use crate::box_there::Any;
 use crate::cli::{phux, with};
-use crate::server::Server;
+use crate::server::{Server, until};
 
 /// The shell's exit code is the command's, also when its block is gone by then.
 #[test]
@@ -90,4 +94,64 @@ fn what_has_ended_says_so_and_how_to_go_on() {
             }
         }
     }
+}
+
+/// An upgrade there keeps what runs. After a restart another shell is in the pane, and what was
+/// waited for never comes.
+#[test]
+fn a_restart_of_a_linked_computer_ends_the_waits_for_what_ran_there()
+-> Result<(), Box<dyn std::error::Error>> {
+    // phux in Rust does not do it yet.
+    if std::env::var_os("PHUX_TEST_SERVER").is_none() {
+        return Ok(());
+    }
+    let near = Any::start(2);
+    let mut far = Any::start(2);
+    near.links(&far);
+    far.does(&["new", "--json", "-s", "work"]);
+    let begins = |args: &[&str]| {
+        let mut command = near.command(args);
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        command.spawn()
+    };
+    let home = far.home().to_owned();
+    let line = |name: &str| {
+        let wait = format!("touch {name}; while [ ! -f go ]; do sleep 0.1; done");
+        format!("(cd '{}'; {wait}; rm go)", home.display())
+    };
+    let run = |name: &str| begins(&["run", "--json", "--timeout", "90", "box/@1", &line(name)]);
+    let is_there = |name: &str| until(name, || home.join(name).exists().then_some(()));
+
+    let mut ends = begins(&["resource", "wait", "--json", "--timeout", "90", "box/@1"])?;
+    let kept = run("kept")?;
+    is_there("kept");
+    far.does(&["upgrade"]);
+    std::fs::write(home.join("go"), "")?;
+    let kept = kept.wait_with_output()?;
+    assert!(kept.status.success(), "{kept:?}");
+    assert!(ends.try_wait()?.is_none(), "the shell still runs");
+
+    let lost = run("lost")?;
+    is_there("lost");
+    let began = Instant::now();
+    let Any::Two(server) = &mut far else {
+        return Err("a 2.0 server".into());
+    };
+    server.restart();
+    let said = |ended: &Output| [&ended.stdout[..], &ended.stderr].concat();
+    let lost = lost.wait_with_output()?;
+    let ends = ends.wait_with_output()?;
+    assert!(
+        began.elapsed() < Duration::from_secs(60),
+        "{lost:?} {ends:?}"
+    );
+    assert_eq!(lost.status.code(), Some(1), "{lost:?}");
+    let why = String::from_utf8(said(&lost))?;
+    assert!(why.contains("outcome_unknown"), "{why}");
+    assert!(why.contains("'box/@1' was replaced while"), "{why}");
+    assert!(ends.status.success(), "{ends:?}");
+    let ends: Value = serde_json::from_slice(&ends.stdout)?;
+    assert_eq!(ends["outcome"], "exited", "{ends}");
+    assert_eq!(ends["exit"]["status"], Value::Null, "{ends}");
+    Ok(())
 }
