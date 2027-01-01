@@ -10,3 +10,15 @@ test "the option says how much is told, then RUST_LOG" {
     assert told_by(.None, .Some("phux_edge::audit=trace")) == words.Told.Info
     assert told_by(.None, .None) == words.Told.Info
 }
+
+test "only a file has its mode changed, and no device" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { (move dir).close() ?? {} }
+        for (path, is) in [("/dev/null", false), ("${dir.path()}/log", true)] {
+            let fd = std.sys.Fs.open(path, .Append)?
+            defer std.os.close_quiet(move fd)
+            std.test.assert_eq(path, is_a_file(fd), is)
+        }
+    }
+}
