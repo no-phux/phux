@@ -2,6 +2,7 @@
 //! Rust one, and the one that is judged (`just cli-judge`), which is else the same.
 #![cfg(unix)]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "test assertions")]
+#![allow(clippy::print_stdout, reason = "how often they took turns")]
 #[path = "common/ambient.rs"]
 mod common;
 #[path = "common/runner.rs"]
@@ -123,10 +124,10 @@ impl Turns {
         let Some(got) = self.says(program, who, &wait) else {
             return;
         };
-        let mut taken = self.taken.lock().unwrap();
         for letter in got["mail"].as_array().unwrap() {
             let id = letter["id"].as_str().unwrap().to_owned();
-            assert!(taken.insert(id), "taken twice: {letter}");
+            let is_first = self.taken.lock().unwrap().insert(id);
+            assert!(is_first, "taken twice: {letter}");
         }
     }
 
