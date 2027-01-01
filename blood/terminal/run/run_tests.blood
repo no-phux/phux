@@ -161,6 +161,26 @@ test "a flood in one terminal holds up no other" {
     }
 }
 
+test "of several that write without end all go on while somebody types, and only what answers that is an echo" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        // A few bytes at a time, as a program does that is slower than who reads it.
+        let floods = [b.sh("while :; do echo one; done")?, b.sh("while :; do echo two; done")?, b.sh("yes three")?]
+        let shell = b.sh("stty -echo; echo ready; while read a; do echo got $$a; done")?
+        b.sees("ready\r\n")?
+        for i in 0..20 {
+            assert(!b.ts.is_echo(b.output_of(shell)))
+            b.ts.input(shell, Input { format: "terminal.bytes/1", body: owned(std.bytes.of_str("$i\r").view_of()), by_person: true }, std.sys.Clock.now())
+            assert(b.ts.is_echo(b.output_of(shell)))
+            for n in floods { assert(!b.ts.is_echo(b.output_of(n)) && b.ts.is_output(b.output_of(n))) }
+            b.sees("got $i\r\n")?
+            // Each of them goes on, and not only until the first answer.
+            for word in ["one\r\n", "two\r\n", "three\r\n"] { b.out.clear(); b.sees(word)? }
+        }
+    }
+}
+
 test "what nobody reads waits up to a limit" {
     provide { std.sys.Host, std.os.Libc, Sys } {
         let b = Bench.new()?
