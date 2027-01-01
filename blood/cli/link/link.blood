@@ -28,6 +28,8 @@ pub struct Link {
 }
 
 pub fn Link.hello(l: Link) -> server.HelloOk { l.line.hello.clone() }
+/// Ends the connection, for who gives the work to another program.
+pub fn Link.hang_up(l: Link) needs { std.os.Libc } { l.line.close() }
 pub fn Link.pid(l: Link) -> Option<i32> { l.line.pid }
 pub fn Link.has(l: Link, feature: str) -> bool { if l.line.hello.features is .Some(all) { all.contains(feature) } else { false } }
 

@@ -139,9 +139,8 @@ pub struct Removed {
     pub removed: bool = true,
 }
 
-pub fn run(c: Worktree, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    match c { .List(one) => list(one, mut out)?, .New(one) => new(one, mut out)?, .Open(one) => open(one, mut out)?, .Remove(one) => remove(one, mut out)? }
-    0
+pub fn run(c: Worktree, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    match c { .List(one) => { list(one, mut out)?; 0 }, .New(one) => new(one, mut out)?, .Open(one) => open(one, mut out)?, .Remove(one) => { remove(one, mut out)?; 0 } }
 }
 
 pub fn no(why: str, remedy: str) -> phux.Refusal { phux.refused("workspace", why, remedy, 1) }

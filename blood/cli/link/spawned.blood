@@ -9,20 +9,30 @@ priv fn copy_aside() -> i32 { if std.os.target() is .MacOs { 67 } else { 1030 } 
 /// a program with its own pipe or the input of this one, so the end is that for a moment. Nobody reads it meanwhile.
 pub fn with_socket(argv: Vec<str>) -> i32 needs { phux.Io } fails { std.sys.IoError } {
     let (near, far) = std.sys.Unix.pair()?
-    let own: Option<i32> = match try std.os.Libc.fcntl(0, copy_aside(), 3) { .Ok(n) => .Some(n), .Err(_) => .None }
-    become_input(far.borrow().raw_fd())
-    std.sys.close_quiet(move far)
+    let own = lend(0, move far)
     let begun = try started(argv)
-    if own is .Some(n) { become_input(n); std.sys.close_quiet(std.os.from_raw(n)) } else { std.sys.close_quiet(std.os.from_raw(0)) }
+    give_back(0, own)
     if begun is .Err(e) { std.sys.close_quiet(move near); fail e }
     std.os.into_raw(move near)
 }
 
-/// 0 is the first free number once it is closed.
-priv fn become_input(fd: i32) needs { phux.Io } {
-    if fd == 0 { return }
-    std.sys.close_quiet(std.os.from_raw(0))
-    let _ = std.os.Libc.fcntl(fd, COPY, 0) ?? 0
+/// Has the next program that is started with this one's descriptor `n` get `far` as that. What it was is for `give_back`.
+pub fn lend(n: i32, move far: std.os.Fd) -> Option<i32> needs { phux.Io } {
+    let own: Option<i32> = match try std.os.Libc.fcntl(n, copy_aside(), 3) { .Ok(kept) => .Some(kept), .Err(_) => .None }
+    become(n, far.borrow().raw_fd())
+    std.sys.close_quiet(move far)
+    own
+}
+
+pub fn give_back(n: i32, own: Option<i32>) needs { phux.Io } {
+    if own is .Some(kept) { become(n, kept); std.sys.close_quiet(std.os.from_raw(kept)) } else { std.sys.close_quiet(std.os.from_raw(n)) }
+}
+
+/// `n` is the first free number from there once it is closed.
+priv fn become(n: i32, fd: i32) needs { phux.Io } {
+    if fd == n { return }
+    std.sys.close_quiet(std.os.from_raw(n))
+    let _ = std.os.Libc.fcntl(fd, COPY, n) ?? 0
 }
 
 priv fn started(argv: Vec<str>) needs { phux.Io } fails { std.sys.IoError } {

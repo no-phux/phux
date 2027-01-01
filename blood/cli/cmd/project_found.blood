@@ -90,7 +90,7 @@ pub fn text_at(path: str) -> Option<str> needs { phux.Io } fails { phux.repo.Unf
 }
 
 /// A recipe that can be run.
-pub struct Read { pub sha256: str, pub tabs: Vec<Tab> }
+pub struct Read { pub sha256: str, pub text: str, pub tabs: Vec<Tab> }
 
 /// Everything is checked before anybody is asked to trust it. `.None` when there is no recipe.
 pub fn Found.read(p: Found) -> Option<Read> needs { phux.Io } fails { phux.repo.Unfit } {
@@ -100,7 +100,7 @@ pub fn Found.read(p: Found) -> Option<Read> needs { phux.Io } fails { phux.repo.
     }
     let recipe = recipe_in(text) catch { e => fail no("${p.recipe}: ${e.why}") }
     let tabs = tabs_in(recipe, p.root) catch { e => fail no("${p.recipe}: ${e.why}") }
-    .Some(Read { sha256: digest(text), tabs })
+    .Some(Read { sha256: digest(text), text: text.clone(), tabs })
 }
 
 pub fn digest(text: str) -> str { std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(text))) }

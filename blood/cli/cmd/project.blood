@@ -159,14 +159,14 @@ pub struct State {
 @derive(std.Json, std.JsonSchema)
 pub struct Linked { pub schema_version: u32 = 1, pub session: str, pub session_id: str, pub project: Option<str> }
 
-pub fn run(c: Project, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+pub fn run(c: Project, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
     match c {
         .Init(one) => { out.collect(); out.told("project init", try init(one.target, mut out))? },
         .Trust(one) => { out.collect(); out.told("project trust", try trust(one.target, mut out))? },
         .Untrust(one) => { out.collect(); out.told("project untrust", try untrust(one.target, mut out))? },
         .Status(one) => status(one.target, mut out)?,
         .List(_) => { list(mut out)?; 0 },
-        .Open(one) => { open(one, mut out)?; 0 },
+        .Open(one) => open(one, mut out)?,
         .Link(one) => { link(one.session, one.remote, .Some(one.name.trim().clone()), mut out)?; 0 },
         .Unlink(one) => { link(one.session, one.remote, .None, mut out)?; 0 },
     }

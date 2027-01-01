@@ -97,6 +97,9 @@ priv fn fresh(socket: i32, pid: Option<i32>, patience: u64) -> Line {
     Line { socket, came: std.bytes.Bytes.new(), hello: nobody, pid, patience }
 }
 
+/// The other side then knows that nobody is here. Nothing is asked after that.
+pub fn Line.close(l: Line) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(l.socket)) }
+
 /// A line of text. Whoever sends it has limits of its own.
 priv fn Line.words(mut l: Line) -> str needs { Io } fails { Trouble } {
     loop {

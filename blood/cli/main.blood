@@ -10,6 +10,9 @@ pub bundle Io = {
     std.sys.Random, std.sys.Tty, std.sys.FsSys, std.sys.Signals, std.os.Libc, std.os.UnameSys
 }
 
+/// For what shows a session: it puts the terminal back when the client can't.
+pub bundle Shows = { Io, bphux.net.ModeSym }
+
 /// How `phux mcp` runs a command: the words are a line of JSON on stdin, for everybody can read the arguments of a process.
 pub const ON_STDIN: str = "words-on-stdin"
 /// The most bytes that the line may have.
@@ -34,10 +37,14 @@ priv fn typed() -> phux.old.Words needs { Io } {
 }
 
 pub fn main() -> u8 needs { Io } {
-    provide { phux.old.Stdin, plugin.Carried } { answered() }
+    let words = std.os.args()
+    if words.len() > 0 && words[0] == phux.tui.CLIENT {
+        return provide { std.os.ExitCleanup, std.sys.ProcSys, bphux.net.ResizeSym, bphux.net.ParentSym, bphux.net.ModeSym } { bphux.attach_command(words[1..]) }
+    }
+    provide { phux.old.Stdin, plugin.Carried, bphux.net.ModeSym } { answered() }
 }
 
-priv fn answered() -> u8 needs { Io, phux.old.Stdin, plugin.Carried } {
+priv fn answered() -> u8 needs { Shows, phux.old.Stdin, plugin.Carried } {
     // A reader that goes away, such as `head`, ends the output and is no failure.
     std.sys.Process.ignore_sigpipe()
     let words = typed()
@@ -46,7 +53,7 @@ priv fn answered() -> u8 needs { Io, phux.old.Stdin, plugin.Carried } {
     out.end(code)
 }
 
-priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Io, phux.old.Stdin, plugin.Carried } {
+priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried } {
     let root = commands()
     let typed = w.all.clone()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
@@ -67,17 +74,17 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Io, phux.old.Stdi
     match try run(root, line, words, w, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
 }
 
-priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Io, phux.old.Stdin, plugin.Carried } fails { Refusal } {
+priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried } fails { Refusal } {
     let given = line.given[0].clone()
     let asked = match try Root.take(mut given) {
         .Ok(a) => a,
         .Err(why) => return stopped(root, line, why, words, mut out),
     }
     may(asked, root, line)?
-    out.socket = asked.socket ?? ""
+    out.socket = (asked.socket ?? "").clone()
     if asked.skill is .Some(scope) { out.write(phux.skill.text(scope)); return 0 }
     if of_old(w, root, .Some(line.clone()), mut out) is .Some(code) { return code }
-    let .Some(leaf) = root.at(line.path).leaf else { fail not_here("attaching a terminal") }
+    let .Some(leaf) = root.at(line.path).leaf else { return phux.attach.alone(asked, mut out)? }
     let turn = Turn { before: leaf }
     let last = line.given[line.given.len() - 1].clone()
     let command = match try All.take(mut turn, mut last) {
@@ -115,7 +122,12 @@ priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
     }
     if asked.skill is .Some(_) && !line.path.is_empty() { fail misused("--skill is a standalone endpoint and cannot be combined with a command", usage) }
     if asked.capabilities { fail misused("--capabilities requires --json", "run `phux --capabilities --json`") }
-    if line.path.is_empty() { return }
+    if line.path.is_empty() {
+        let .Some(to) = asked.remote else { return }
+        if asked.socket is .Some(_) { fail misused("--socket dials a local UDS and cannot combine with --remote; drop one", usage) }
+        let _ = phux.there.read(to, "--remote")?
+        return
+    }
     if asked.rec is .Some(_) { fail misused("a root `--rec` belongs to the naked `phux` attach alone; use `phux attach --rec PATH` to record an attach, or `phux rec TARGET -o PATH` for headless capture", usage) }
     if asked.remote is .Some(_) { fail misused("a root `--remote` belongs to the naked `phux` attach alone; place it after the verb instead (`phux ls --remote HOST`; `ls`, `new`, `kill`, `rename`, and `detach` take it), or use `phux attach --remote HOST` to name a session, a `--code`, or `--no-enroll`", usage) }
     for slot in line.given[line.given.len() - 1].slots {

@@ -135,6 +135,11 @@ priv fn is_here(mut out: phux.Out, text: str, remedy: str) -> bool needs { phux.
 
 priv fn names(mut out: phux.Out, text: str) -> bool needs { phux.Io } fails { phux.Refusal } {
     let l = match try phux.link.here(mut out, false) { .Ok(l) => l, .Err(no) => if no.code == "no_server" { return false } else { fail no } }
+    has_name(mut l, text)?
+}
+
+/// Whether the server at the end of `l` has a session, a tab or a block called `text`.
+pub fn has_name(mut l: phux.link.Link, text: str) -> bool needs { phux.Io } fails { phux.Refusal } {
     if l.session_called(text)? is .Some(_) { return true }
     let words = phux.words.read(text) ?? { return false }
     match try l.resolve(words.text()) {

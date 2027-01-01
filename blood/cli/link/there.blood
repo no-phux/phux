@@ -177,29 +177,32 @@ pub fn read(typed: str, label: str) -> Place fails { phux.Refusal } {
     let raw = typed.trim()
     if raw.is_empty() { fail no("${label} needs a target, e.g. ${label} me@mini") }
     if raw.contains("://") {
-        fail no("${label} takes [USER@]HOST[:PORT], not a URI (got ${phux.quoted(raw)}); register a full endpoint with `phux host add NAME ${raw}`")
+        fail no("${label} takes [USER@]HOST[:PORT], not a URI (got ${named(raw)}); register a full endpoint with `phux host add NAME ${raw}`")
     }
     let from = if raw.contains("@") { (raw.rfind("@") ?? 0) + 1 } else { 0 }
-    if from == 1 { fail no("${label} target ${phux.quoted(raw)} has an empty user") }
+    if from == 1 { fail no("${label} target ${named(raw)} has an empty user") }
     let user = if from == 0 { "" } else { raw[..from - 1].clone() }
     let (host, port) = host_and_port(raw[from..].clone(), label)?
-    if host.is_empty() { fail no("${label} target ${phux.quoted(raw)} has an empty host") }
+    if host.is_empty() { fail no("${label} target ${named(raw)} has an empty host") }
     let first = host.byte(0)
     if host.contains("/") || first == '@' || first == '#' || first == '.' || first == '=' {
-        fail no("${label} host ${phux.quoted(host)} must not contain '/' or start with a selector sigil (@ # . =)")
+        fail no("${label} host ${named(host)} must not contain '/' or start with a selector sigil (@ # . =)")
     }
     Place { user, host, port }
 }
+
+/// As it was typed, between double quotes.
+priv fn named(typed: str) -> str { "\"${phux.plain(typed).replace("\\", "\\\\").replace("\"", "\\\"")}\"" }
 
 priv fn no(message: str) -> phux.Refusal { phux.misused(message, "run `phux --help` for usage") }
 
 priv fn host_and_port(rest: str, label: str) -> (str, Option<u16>) from {} fails { phux.Refusal } {
     if rest.starts_with("[") {
-        let end = rest.find("]") ?? { fail no("${label} target ${phux.quoted(rest)} has an unclosed '['") }
+        let end = rest.find("]") ?? { fail no("${label} target ${named(rest)} has an unclosed '['") }
         let host = rest[1..end].clone()
         let tail = rest[end + 1..].clone()
         if tail.is_empty() { return (host, .None) }
-        if !tail.starts_with(":") { fail no("${label} target ${phux.quoted(rest)} has trailing text after ']'") }
+        if !tail.starts_with(":") { fail no("${label} target ${named(rest)} has trailing text after ']'") }
         return (host, .Some(port_of(tail[1..], label)?))
     }
     let parts = rest.split(":")
@@ -209,6 +212,6 @@ priv fn host_and_port(rest: str, label: str) -> (str, Option<u16>) from {} fails
 
 priv fn port_of(text: str, label: str) -> u16 fails { phux.Refusal } {
     let n = if phux.is_digits(text) { std.text.parse_u64(text) ?? 0 } else { 0 }
-    if n == 0 || n > 65535 { fail no("${label} port ${phux.quoted(text)} must be 1..=65535") }
+    if n == 0 || n > 65535 { fail no("${label} port ${named(text)} must be 1..=65535") }
     n.to_u16()
 }
