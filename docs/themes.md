@@ -38,8 +38,9 @@ name = "nord"                                                     # installed or
 `phux theme set NAME` or `--file PATH` writes one key, removes the other,
 and signals a reload. Pointing `file` at Omarchy's current theme follows its
 switcher ([`phux omarchy setup`](./distros.md#omarchy) wires the repaint
-hook). With nothing selected, the chrome uses the house look (`phux`, or
-`phux-light` in light mode).
+hook). `theme off` removes both keys, `theme off --file` only `file`. With
+nothing selected, the chrome uses the house look (`phux`, or `phux-light` in
+light mode).
 
 Edits to the selected `colors.toml` apply live: the terminal client notices
 a save within about a second and repaints; an unparsable save is ignored and
