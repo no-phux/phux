@@ -329,6 +329,7 @@ priv fn Terminal.gone(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tt
     let told: Vec<(u64, Verdict)> = []
     t.queue.drop_all(mut told)
     t.tell_typed(move told, mut news)
+    t.screen.forgets_work()
     t.says.tell(t.n, now, true, mut news)
     let how = t.child.outcome ?? Outcome.Unobserved
     let by = match how { .Exited(n) => n - 128, .Signaled(n) => n, .Unobserved => 0 }

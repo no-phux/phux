@@ -202,10 +202,12 @@ pub struct About {
     pub size: Size,
     /// What its programs say that they do, in their own words (OSC 7501).
     pub statuses: Vec<(str, std.bytes.Bytes)>,
+    /// How far along it is (OSC 9;4), such as `4;1;50`.
+    pub progress: str,
 }
 
 priv fn Screen.about(s: Screen) -> About {
-    About { title: s.title(), folder: owned(s.folder()), size: s.size, statuses: s.statuses.clone() }
+    About { title: s.title(), folder: owned(s.folder()), size: s.size, statuses: s.statuses.clone(), progress: s.progress.clone() }
 }
 
 pub fn Terminals.about(ts: Terminals, n: u64) -> Option<About> {
@@ -218,6 +220,17 @@ pub fn Terminals.about(ts: Terminals, n: u64) -> Option<About> {
 pub fn Terminals.processes(ts: Terminals, n: u64) -> Option<(i32, Option<i32>)> needs { Tty } {
     let .Some(i) = ts.find(n) else { return .None }
     .Some((ts.all[i].t.child.pid, ts.all[i].t.child.leader()))
+}
+
+/// How its programs read what is typed.
+@derive(Copy, Eq)
+pub struct Reads { pub lines: bool, pub password: bool }
+
+pub fn Terminals.reads(ts: Terminals, n: u64) -> Option<Reads> needs { Tty } {
+    let t = ts.all[ts.find(n)?].t
+    let how = t.child.reads()?
+    // dash reads lines at its prompt, too.
+    Option.Some(Reads { lines: how.lines && !t.screen.is_typed_at(), ..how })
 }
 
 // ---- To the next process ----

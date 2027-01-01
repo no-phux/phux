@@ -42,7 +42,11 @@ pub fn Screen.osc(mut s: Screen, body: [u8]) {
 
 /// A notification, except for ConEmu's numbered commands.
 priv fn Screen.osc9(mut s: Screen, rest: [u8]) {
-    if std.bytes.starts_with(rest, b"4;") { if progress_of(rest[2..]) is .Some(p) { s.said.push(p); return } }
+    if std.bytes.starts_with(rest, b"4;") { if progress_of(rest[2..]) is .Some(p) {
+        if p is .Progress { state, percent } { s.progress = "4;$state;${if percent is .Some(n) { "$n" } else { "" }}" }
+        s.said.push(p)
+        return
+    } }
     if std.bytes.starts_with(rest, b"9;") { s.said.push(.Folder); return }
     s.said.push(.Note { title: "", body: text_of(rest) })
 }
@@ -68,13 +72,27 @@ priv fn Screen.prompt(mut s: Screen, rest: [u8]) {
     if rest.is_empty() || (rest.len() > 1 && rest[1] != ';') { return }
     let options = if rest.len() > 2 { rest[2..] } else { rest[0..0] }
     match rest[0] {
-        'A' | 'N' | 'P' => s.said.push(.Prompt),
-        'B' | 'I' => s.said.push(.Reads),
-        'C' => s.said.push(.Runs { line: line_of(options) }),
+        'A' | 'N' | 'P' => { s.forgets_work(); s.said.push(.Prompt) },
+        'B' | 'I' => { s.reads_here(); s.said.push(.Reads) },
+        'C' => {
+            let line = line_of(options)
+            if line == "" { line = s.typed_line() }
+            s.typed_from = .None
+            s.said.push(.Runs { line })
+        },
         'D' => s.said.push(.Ran { code: engine.signed(options[0..std.bytes.find_byte(options, 0, options.len(), ';')]) }),
         _ => {},
     }
 }
+
+/// At a prompt, and after its end, nothing works or waits any more, whatever it said last.
+pub fn Screen.forgets_work(mut s: Screen) {
+    let was = s.statuses.len()
+    s.statuses = s.statuses.filter { one => !(has_state(one.1, "working") || has_state(one.1, "blocked")) }
+    if s.statuses.len() != was { s.said.push(.Status) }
+}
+
+priv fn has_state(said: std.bytes.Bytes, state: str) -> bool { std.bytes.starts_with(said.view_of(), std.bytes.of_str("\x1b]7501;state=$state")) }
 
 priv fn line_of(options: [u8]) -> str {
     if engine.option_of(options, "cmdline_url") is .Some((from, to)) { return text_of(engine.percent_decoded(options[from..to]).view_of()) }

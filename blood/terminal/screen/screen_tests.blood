@@ -115,3 +115,40 @@ test "a cut sequence goes on" {
         std.test.assert_eq("title at $at", again.title(), "title")
     }
 }
+
+// ---- The command that was typed ----
+
+priv const PROMPT: str = "\x1b]133;D;0\x07\x1b]133;A\x07$$ \x1b]133;B\x07"
+priv const RAN: str = "\r\n\x1b]133;C\x07"
+
+priv fn lines_of(wrote: str) -> Vec<str> {
+    let s = small_screen(30, 6)
+    let all: Vec<str> = []
+    s.write(std.bytes.of_str(wrote).view_of())
+    for one in s.said { if one is .Runs { line } { all.push(line.clone()) } }
+    all
+}
+
+test "a command is read as it was typed" {
+    // A prompt at the right edge is not typed, and a bare Return is no command.
+    std.test.assert_eq("", lines_of("${PROMPT}make  tést\x1b[25Gright\x1b[13G${RAN}1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n${PROMPT}${RAN}${PROMPT}"), ["make  tést", ""])
+    std.test.assert_eq("longer than a row", lines_of("${PROMPT}echo one two three four five six${RAN}"), ["echo one two three four five six"])
+    std.test.assert_eq("typed ahead", lines_of("${PROMPT}make one${RAN}${PROMPT}\r${PROMPT}make two${RAN}1\r\n${PROMPT}make three${RAN}"), ["make one", "make two", "make three"])
+    std.test.assert_eq("no prompt", lines_of("make$RAN"), [""])
+}
+
+test "a line that was entered is no longer at the prompt" {
+    let s = small_screen(30, 6)
+    for (wrote, is_typed) in [(PROMPT, true), ("read x and so on, longer than one row is", true), ("\r\n", false)] {
+        s.write(std.bytes.of_str(wrote).view_of())
+        std.test.assert_eq(wrote, s.is_typed_at(), is_typed)
+    }
+}
+
+test "at a prompt nobody works any more, and what is done stays so" {
+    let s = small_screen(80, 24)
+    s.write(b"\x1b]7501;state=working\x07\x1b]7501;state=blocked:id=a\x07\x1b]7501;state=done:id=b\x07\x1b]9;4;1;50\x07")
+    assert(s.statuses.len() == 3 && s.progress == "4;1;50")
+    s.write(b"\x1b]133;A\x07")
+    std.test.assert_eq("", s.statuses.map { one => one.0.clone() }, ["b"])
+}

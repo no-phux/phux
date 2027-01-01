@@ -167,6 +167,12 @@ pub fn Child.leader(c: Child) -> Option<i32> needs { Tty } {
     match try Sys.leader(c.fd.borrow().raw_fd()) { .Ok(g) if g > 0 => .Some(g), _ => .None }
 }
 
+/// Whether whole lines are read, and whether what is typed then is not shown.
+pub fn Child.reads(c: Child) -> Option<Reads> needs { Tty } {
+    let how = Sys.reads(c.fd.borrow().raw_fd()) ?? { return .None }
+    .Some(Reads { lines: how & 1 != 0, password: how & 1 != 0 && how & 4 != 0 })
+}
+
 /// Sends a signal to a process group.
 pub fn signal_group(group: i32, signal: i32) needs { Tty } fails { std.os.Errno } {
     if group <= 1 { fail std.os.Errno { code: std.os.ESRCH } }

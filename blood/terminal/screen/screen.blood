@@ -23,6 +23,10 @@ pub struct Screen {
     pub said: Vec<Said>,
     /// The program's own word for how it is (OSC 7501), by its id, as it came.
     pub statuses: Vec<(str, std.bytes.Bytes)>,
+    /// How far it says it is (OSC 9;4), as it wrote that.
+    pub progress: str = "",
+    /// Where the shell began to read a command.
+    typed_from: Option<u64> = .None,
 }
 
 priv fn Size.report(s: Size) -> engine.SizeReport {
@@ -132,7 +136,7 @@ priv fn Screen.perform(mut s: Screen, data: [u8], move step: engine.Step) {
         .Title => if s.term.title_report { s.answers.push_str("\x1b]l${s.term.vt.title()}\x1b\\") },
         .Scheme => if s.is_light() is .Some(light) { s.answers.push_str(scheme(light)) },
         .Reply(text) => s.answers.push_str(text),
-        .Reset => { s.statuses = []; s.said.push(.Progress { state: 0, percent: .None }); s.said.push(.Reset) },
+        .Reset => { s.statuses = []; s.progress = "4;0;"; s.said.push(.Progress { state: 0, percent: .None }); s.said.push(.Reset) },
         _ => {},
     }
 }
