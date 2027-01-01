@@ -216,6 +216,7 @@ jobs:
         continue-on-error: true
         env:
           PHUX_PROFILE: mac-rust
+          TRIES: "10"
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir "$RUNNER_TEMP/rust"
