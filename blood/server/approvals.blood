@@ -20,7 +20,7 @@ priv const MOST_LISTEN: u64 = 32
 pub struct Reading { pub review: Review, pub said: creator.Reviewed }
 
 @derive(std.Json)
-priv struct Requester { client: u32, client_name: str }
+priv struct Requester { client: u32, credential_id: Option<str> = .None, client_name: str }
 
 /// It as the owner is shown it.
 @derive(std.Json)
@@ -93,7 +93,7 @@ pub fn Host.hold(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading
     }
     let id = h.fresh_operation()
     let shown = Approval {
-        id: id_text(id), requester: Requester { client, client_name: h.clients[i].name.clone() }, method: if ask is .BlockCall(m) { m.method.clone() } else { ask.name() },
+        id: id_text(id), requester: Requester { client, credential_id: h.clients[i].doer().actor.credential, client_name: h.clients[i].name.clone() }, method: if ask is .BlockCall(m) { m.method.clone() } else { ask.name() },
         subjects: subjects(would.reach), says: would.says.clone(), sent: would.sent.clone(), requested_at_ms: h.at.n, expires_at_ms: h.at.n + h.approvals.patience.waits_ms,
     }
     h.logs_held(h.clients[i].doer(), shown)

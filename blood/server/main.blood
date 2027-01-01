@@ -138,10 +138,10 @@ priv fn edge_beside(program: str, socket: str, asked: Asked, phux: str) -> Vec<s
 }
 
 /// Who signs and writes the log of what happens, and where: beside the store. It is the same program as the edge.
-priv fn log_writer(program: str, kept_at: str) -> Vec<str> needs { std.sys.Fs } {
+priv fn log_writer(program: str, folder: str) -> Vec<str> needs { std.sys.Fs } {
     let at = edge_at(program)
     if (try std.sys.Fs.stat(at)).is_err() { return [] }
-    [at, "--log", "${kept_at[..kept_at.rfind("/") ?? 0]}/audit"]
+    [at, "--log", "$folder/audit"]
 }
 
 /// A server in Rust starts the next one from a copy of the program, which is of no use once that runs.
