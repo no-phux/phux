@@ -3,6 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
+use crate::commands::link_error::set_asked;
+
 /// The socket of a way that an attach opened, for the commands that its client
 /// runs: they are processes of their own.
 pub(crate) const WAY_ENV: &str = "PHUX_WAY";
@@ -22,6 +24,9 @@ static WAYS: Mutex<Vec<Way>> = Mutex::new(Vec::new());
 
 impl Way {
     pub(super) fn keep(self) {
+        if self.takes == Takes::Targets {
+            set_asked(&self.computer);
+        }
         WAYS.lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push(self);

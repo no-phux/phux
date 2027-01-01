@@ -103,6 +103,7 @@ fn a_change_it_knows_in_part_is_not_done() {
     client.raw(&later);
     let failed = refusal(&mut client, 1000);
     assert_eq!(failed.code, ErrorCode::Unsupported);
+    assert!(failed.is_from_older(), "{failed:?}");
     let names = client.host_view().sessions;
     let mut names = names.iter().map(|line| line.session.name.as_str());
     assert!(names.any(|name| name == "work"));
