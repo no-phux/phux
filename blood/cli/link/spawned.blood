@@ -24,9 +24,13 @@ pub fn leads(cmd: std.sys.Command, move socket: std.os.Fd) -> i32 needs { phux.I
     begun?
 }
 
+/// Descriptor `n` under a number that `with_socket` leaves alone. Who waits for its input while it starts something has to
+/// wait for this one.
+pub fn aside(n: i32) -> Option<i32> needs { phux.Io } { match try std.os.Libc.fcntl(n, copy_aside(), 3) { .Ok(kept) => .Some(kept), .Err(_) => .None } }
+
 /// Has the next program that is started with this one's descriptor `n` get `far` as that. What it was is for `give_back`.
 pub fn lend(n: i32, move far: std.os.Fd) -> Option<i32> needs { phux.Io } {
-    let own: Option<i32> = match try std.os.Libc.fcntl(n, copy_aside(), 3) { .Ok(kept) => .Some(kept), .Err(_) => .None }
+    let own = aside(n)
     become(n, far.borrow().raw_fd())
     std.sys.close_quiet(move far)
     own

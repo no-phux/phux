@@ -29,6 +29,7 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         // The reason of an upgrade that failed after everybody was parted, as text, or `null`.
         spec_of("host.upgrade_failed", .Read, all_verbs()),
         spec_of("host.returns", .Write, all_verbs()),
+        spec_of("host.audit", .Read, all_verbs()),
         // For the owner alone, whatever somebody else was given.
         spec_of("host.approvals", .Read, nothing()),
         spec_of("host.approve", .Write, nothing()),
@@ -43,6 +44,18 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         // Each block says by itself who may read it.
         spec_of("host.search", .Read, nothing()),
         spec_of("host.permissions", .Read, all_verbs()),
+        spec_of("host.ssh_next", .Read, needs(.Input)),
+        spec_of("host.ssh_reply", .Write, needs(.Input)),
+        spec_of("host.forward.list", .Read, needs(.Inventory)),
+        spec_of("host.forward.next", .Read, needs(.Input)),
+        spec_of("host.forward.announce", .Write, needs(.Input)),
+        spec_of("host.forward.close", .Write, needs(.Input)),
+        spec_of("host.forward.listen", .Write, needs(.Input)),
+        spec_of("host.forward.open", .Write, needs(.Input)),
+        spec_of("host.forward.stop", .Write, needs(.Input)),
+        // Whoever is at the other end may take as long as it likes.
+        wire.MethodSpec { timeout_ms: 0xffff_ffff, ..spec_of(FORWARD_READ, .Read, needs(.Input)) },
+        wire.MethodSpec { timeout_ms: 0xffff_ffff, ..spec_of("host.forward.write", .Write, needs(.Input)) },
         // Who asks for the clipboard has to have the right to type into the block that it is about, and who answers was asked.
         spec_of("host.clipboard_copy", .Write, nothing()),
         spec_of("host.clipboard_paste", .Write, nothing()),
@@ -51,8 +64,9 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
     ]
 }
 
-/// Whether it waits for what may never come. A server that ends owes no answer to it.
-pub fn waits_for_news(method: str) -> bool { method == "host.clipboard_next" }
+/// Whether it waits for what may never come. A server that ends owes no answer to it, nor to what is about a
+/// connection that ends with it.
+pub fn waits_for_news(method: str) -> bool { ["host.clipboard_next", "host.ssh_next"].any({ one => one == method }) || method.starts_with(FORWARDS) }
 
 @derive(std.Json)
 priv struct ReviewAsked { block: str }
@@ -62,6 +76,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         // It never keeps the computer awake.
         "host.awake" => h.how_awake(i, ask),
         "host.keep_awake" => h.keep_awake(i, ask)?,
+        "host.audit" => h.say_json(i, ask, "{\"failures\":${h.log.failures()}}"),
         "host.listeners" => h.asks_edge(i, ask, .Listeners)?,
         "host.computers" => h.asks_edge(i, ask, .Computers)?,
         "host.reload" => h.reload(i, ask)?,
@@ -71,7 +86,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },
         "host.review" => {
             let asked = asked_in<ReviewAsked>(ask)?
-            h.read_start(i, ask.request_id, wire.BlockKey.from_text(asked.block) ?? { fail misasked("that is no block") })?
+            h.read_start(i, ask, wire.BlockKey.from_text(asked.block) ?? { fail misasked("that is no block") })?
         },
         "host.approvals" => h.list_approvals(i, ask)?,
         "host.approve" => h.decides(i, ask)?,
@@ -93,7 +108,8 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         "host.search" => h.search(i, ask)?,
         "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.allowed.clone()))?,
         "host.clipboard_copy" | "host.clipboard_paste" | "host.clipboard_next" | "host.clipboard_reply" => h.clipboard(i, ask)?,
-        _ => fail not_yet(ask.method),
+        "host.ssh_next" | "host.ssh_reply" => h.lend(i, ask)?,
+        _ => if ask.method.starts_with(FORWARDS) { h.forward(i, ask)? } else { fail not_yet(ask.method) },
     }
 }
 
@@ -130,7 +146,9 @@ pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Mis
     let (call, ask) = h.edge.asked.remove(n) ?? { return }
     if !ask.is_met_by(said) { h.edge.asked.push((call, ask)); fail Misread { why: "it answered something else than it was asked" } }
     if said is .Everybody { all, tailnet_owner } {
-        if all is .Err(why) { h.notes.push("it can't be read who is paired, so only the owner does what depends on that: $why") }
+        if all is .Err(why) { if why != h.who.why { h.notes.push("it can't be read who is paired, so only the owner does what depends on that: $why") } }
+        h.who.why = if all is .Err(why) { why.clone() } else { "" }
+        if all is .Ok(_) { h.tries_what_is_left() }
         return h.everybody_is(call, WhoIsPaired { all: if all is .Ok(is) { .Some(is.clone()) } else { .None }, tailnet_owner: .Some(tailnet_owner) })
     }
     let text: Result<str, str> = match said {
@@ -146,7 +164,7 @@ pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Mis
 
 /// There is no edge, or it went before it answered.
 pub fn Host.edge_is_silent(mut h: Host, number: u32, ask: EdgeAsk) {
-    if ask is .Everybody { return h.everybody_is(number, WhoIsPaired {}) }
+    if ask is .Everybody { if h.asks_again(number) { return }; return h.everybody_is(number, WhoIsPaired {}) }
     h.answered(number, match ask {
         .Listeners => .Ok(json_of(h.listeners_text())),
         .Everybody => return,

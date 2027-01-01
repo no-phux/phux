@@ -1,0 +1,18 @@
+/// What 1.x had, in the place of a store that is there already.
+namespace store
+
+/// Puts `seed` in the place of whatever is at `path`, as `restore` does with a backup. It is made as a store of its own in
+/// `temp` first, so that it goes on past every number that the one it replaces gave out. Where the files of that are now.
+pub fn bring_old(path: str, seed: Seed, temp: str, now: wire.Stamp) -> Vec<str> needs { Io } fails { Error } {
+    let dir = "$temp/$OLD_COPY${random_name()?}"
+    std.os.mkdir_bytes(std.bytes.of_str(dir), 0o700) catch { why => fail io(dir, why) }
+    let done = try {
+        let made = "$dir/${split(path).1}"
+        create(made, seed, now)?
+        restore(path, made, .Any, now)?
+    }
+    remove_copy(dir)
+    done?.kept
+}
+
+priv fn create(path: str, seed: Seed, now: wire.Stamp) needs { Io } fails { Error } { Store.create(path, seed, now)?.close() }

@@ -131,7 +131,7 @@ priv fn Edge.hand(mut e: Edge, number: u64) -> std.os.Fd needs { terminal.Tty } 
 }
 
 /// Hears what it said. What it says of who comes ends up in `conns`; a connection that is refused is closed.
-pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u64, is_shut: bool, now: u64) needs { terminal.Tty } fails { Misread } {
+pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u64, is_shut: bool, now: u64) needs { std.sys.Fs, terminal.Tty } fails { Misread } {
     e.read()
     for _ in 0..AT_ONCE {
         let .Some(line) = e.next()? else { break }
@@ -140,7 +140,7 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
             if !(word is .Edge(build) && build == VERSION) { fail Misread { why: "it is not of this build" } }
             e.greeted = true
             host.edge.is_there = true
-            host.who.is_mute = false
+            host.edge_greets()
             continue
         }
         match word {
@@ -165,12 +165,10 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
                 match conns[i].client { .Some(client) => if host.at(client) is .Some(at) { host.cuts(at, why) }, .None => conns[i].gone = true }
             },
             .Paired(all) => { host.paired = all.clone(); host.judges_who_left() },
-            // Which hosts are reached is news that this server does not tell yet.
-            .Reached { .. } => {},
+            .Reached { computer, host: there } => host.reached(computer, there),
             .Listeners(all) => host.edge.listeners = all.clone(),
             .Answers { ask, what } => host.edge_answers(ask, what)?,
-            // There is no signed log yet. Here it is at least to be read.
-            .Saw(what) => host.notes.push("at ${host.at.n} the edge says: $what"),
+            .Saw(what) => host.log.add(host.at.n, .None, false, what),
         }
     }
     if e.ended && e.line_end() is .None { fail Misread { why: "it ended" } }
@@ -230,7 +228,8 @@ pub fn Edge.write(mut e: Edge) needs { std.os.Libc } {
 /// Everybody who came through it goes, and its process ends. Another one comes after a while.
 priv fn Loop.drops_edge(mut l: Loop, mut host: Host, why: str, now: u64) needs { Io } {
     let .Some(e) = move std.mem.take(mut l.outside.edge) else { return }
-    if l.outside.ends is .None { host.notes.push("nobody can connect from outside: the edge is stopped, as $why") }
+    // What it saw last may be lost, so the log says that it ended.
+    if l.outside.ends is .None { host.logs(LogEntry { kind: "command", action: "EDGE_ENDED", detail: "{\"why\":${std.json.encode(why)}}" }); host.notes.push("nobody can connect from outside: the edge is stopped, as $why") }
     // One that hung up still ends what it started. The others have nothing more to do.
     let (since, kill_at) = (e.since, if e.ended { now + EDGE_ENDS_NS } else { now })
     std.sys.Poll.deregister_fd(mut l.poll, e.helper.words.borrow()) ?? {}

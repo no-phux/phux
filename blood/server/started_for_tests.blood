@@ -97,3 +97,28 @@ test "no program is started for what a key keeps from others, or for who has no 
     assert b.again(looks, block) is .None && b.reason(looks)? == "not_allowed"
     assert b.started().is_empty() && b.waiting().is_empty()
 }
+
+priv fn Bench.reads_start(mut b: Bench, client: u32, block: wire.BlockKey) {
+    let (_, request_id) = b.next()
+    b.asks(client, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.review", args: wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str("{\"block\":\"${block.text()}\"}") } }))
+}
+
+test "a program comes to say what would run" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let owner = b.owner()
+    b.maker_leaves()
+    b.reads_start(owner, block)
+    assert b.started() == ["start phux.terminal"] && b.reason(owner)? == ""
+    b.maker_comes()
+    assert b.asked_to_read() is .Some(_)
+}
+
+test "no program comes for who may not read what would run" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let looks = b.guest([everywhere([.Inventory, .Observe], [])])
+    b.maker_leaves()
+    b.reads_start(looks, block)
+    assert b.reason(looks)? == "not_allowed" && b.started().is_empty()
+}

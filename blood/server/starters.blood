@@ -12,18 +12,24 @@ priv fn Client.is_outside(c: Client) -> bool { c.caller.block is .None && c.doub
 /// Whether the owner said yes before, to whoever has this key. While nobody can say who is paired, no key counts.
 pub fn Host.has_the_key(h: Host, c: Client, block: wire.BlockKey) -> bool { h.everybody() is .Some(_) && c.viewer.rights.is_key_to(block) && c.is_outside() }
 
-/// The keys that start this block, as `phux pair ls` calls them. None while that can't be read.
-priv fn Host.keys_to(h: Host, block: wire.BlockKey) -> Option<Vec<str>> {
+/// The keys that start this block, each once, as `phux pair ls` calls them. None while that can't be read.
+pub fn Host.keys_to(h: Host, block: wire.BlockKey) -> Option<Vec<str>> {
     let all = h.everybody()?
     let keys: Vec<str> = [one.id.clone() for one in all.paired if one.rights(h.m).is_key_to(block)]
-    for one in all.starts { if one.1 == block { keys.push(one.0.clone()) } }
-    for one in h.clients { if one.viewer.rights.is_key_to(block) { keys.push(if one.guest is .Some(g) { g.id.clone() } else { "one" }) } }
+    for one in all.starts { if one.1 == block && !keys.contains(one.0) { keys.push(one.0.clone()) } }
+    for one in h.clients {
+        let id = if one.guest is .Some(g) { g.id.clone() } else { "one" }
+        if one.viewer.rights.is_key_to(block) && !keys.contains(id) { keys.push(id) }
+    }
     .Some(keys)
 }
 
 /// Whether each run of this block begins as the block was made, whatever the run before it left. So it does too while
 /// nobody can say whether a key starts it.
 pub fn Host.begins_as_made(h: Host, block: wire.BlockKey) -> bool { if h.keys_to(block) is .Some(keys) { !keys.is_empty() } else { true } }
+
+/// Whether nothing is in it that an earlier run left.
+pub fn is_as_made(p: store.Payload) -> bool { p.saved is .None && as_made(p.options) == p.options }
 
 /// What its next run begins with.
 pub fn Host.starts_with(h: Host, block: wire.BlockKey, stored: store.Payload) -> store.Payload {

@@ -73,6 +73,9 @@ priv fn verdict_from(said: std.json.Value) -> Said {
     Said { verdict: .Refused, why }
 }
 
+/// Whether somebody still waits to hear what became of one.
+pub fn Answers.is_waited_for(a: Answers) -> bool { a.all.any({ g => !g.waiting.is_empty() }) }
+
 /// What became of each. Nobody can tell that of one which its creator did not judge yet.
 pub fn Answers.texts(a: Answers) -> Vec<str> {
     [for_next(g) for g in a.all]

@@ -17,7 +17,7 @@ pub type Tested<T = ()> = Result<T, Box<dyn Error>>;
 pub struct Host {
     pub here: Computer,
     pub server: Child,
-    quic: String,
+    pub quic: String,
     pub web: String,
 }
 

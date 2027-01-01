@@ -17,6 +17,11 @@ type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 /// It, with a home of its own and nothing of this user's.
 fn program(home: &tempfile::TempDir) -> Command {
+    program_for(home, &[])
+}
+
+/// The same with these words in front.
+fn program_for(home: &tempfile::TempDir, first: &[&str]) -> Command {
     let mut program = Command::new(edge_bin());
     program
         .env_clear()
@@ -25,6 +30,7 @@ fn program(home: &tempfile::TempDir) -> Command {
         .env("XDG_STATE_HOME", home.path().join("state"))
         .env("XDG_RUNTIME_DIR", home.path())
         .env("PHUX_NO_AUTO_LISTEN", "1")
+        .args(first)
         .arg("--socket")
         .arg(home.path().join("phux2.sock"));
     program
@@ -120,6 +126,41 @@ fn it_listens_and_ends_when_it_is_told() -> Tested {
     let output = edge.ends()?;
     let log = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{}: {log}", output.status);
+    Ok(())
+}
+
+/// Asked before there is a server, and with no socket to one.
+#[test]
+fn it_says_beforehand_why_it_would_not_start() -> Tested {
+    let home = tempfile::tempdir()?;
+    let check = |args: &[&str], (name, value)| {
+        let mut program = program_for(&home, &["--check"]);
+        program.args(args).env(name, value);
+        program.stdin(Stdio::null()).output()
+    };
+    let nothing = ("LANG", "C");
+    assert!(check(&[], nothing)?.status.success());
+    let refused = [
+        (&["--quic", "127.0.0.1:0"][..], nothing, "[policy] mode"),
+        (
+            &[],
+            ("PHUX_WORKLOAD_MTLS", "1"),
+            "PHUX_WORKLOAD_MTLS is retired",
+        ),
+        (
+            &[],
+            ("PHUX_WORKLOAD_KEYS", "/no/keys"),
+            "PHUX_WORKLOAD_KEYS",
+        ),
+    ];
+    for (args, set, why) in refused {
+        let said = check(args, set)?;
+        assert_eq!(said.status.code(), Some(1), "{said:?}");
+        assert!(
+            String::from_utf8_lossy(&said.stderr).contains(why),
+            "{said:?}"
+        );
+    }
     Ok(())
 }
 
@@ -265,7 +306,6 @@ fn pipe_with(home: &tempfile::TempDir, more: &str, words: &[&str]) -> Tested<Edg
     let ssh = home.path().join("ssh");
     // Whatever comes goes back, as if a server were there.
     let script = "#!/bin/sh
-: >\"$HOME/ssh-ran\"
 case \"$*\" in
 *'-O check'*) ;;
 *BatchMode=yes*) echo silent ;;

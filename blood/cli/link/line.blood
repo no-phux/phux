@@ -41,9 +41,10 @@ pub fn Trouble.text(t: Trouble) -> str {
 
 pub fn seconds(ns: u64) -> str { if ns % phux.SECOND == 0 { "${ns / phux.SECOND}" } else { "${ns.to_f64() / phux.SECOND.to_f64()}" } }
 
-pub bundle Io = { std.sys.Net, std.sys.Unix, std.sys.Clock, std.os.Libc }
+pub bundle Io = { std.sys.Net, std.sys.Unix, std.sys.Fs, std.sys.Clock, std.os.Libc }
 
-/// The socket is kept as a number, and lives as long as the process: a command is over in a moment.
+/// The socket is kept as a number, and lives as long as the process: a command is over in a moment. Who goes on for long
+/// calls `close`.
 pub struct Line {
     priv socket: i32,
     priv came: std.bytes.Bytes,
@@ -53,6 +54,8 @@ pub struct Line {
     priv is_way: bool = false,
     pub hello: server.HelloOk,
     pub pid: Option<i32> = .None,
+    /// What others see that is connected.
+    priv name: str,
     /// How long the server may say nothing when something was asked; 0 for as long as it likes.
     pub patience: u64 = 0,
     /// No answer is waited for past this, on the clock of `std.sys.Clock.now`, and nothing is sent; 0 for no end.
@@ -65,15 +68,15 @@ pub struct Line {
 pub fn to(socket: str, through: str, patience: u64, name: str = "phux") -> Line needs { Io } fails { Trouble } {
     let fd = try { std.sys.Unix.connect(socket)? } catch { e => fail .Unreached { kind: e.kind, why: in_words(e) } }
     let pid: Option<i32> = match try std.sys.Unix.peer(fd) { .Ok(p) => p.pid(), .Err(_) => .None }
-    let l = fresh(std.os.into_raw(move fd), pid, patience)
+    let l = fresh(std.os.into_raw(move fd), pid, patience, name)
     if !through.is_empty() { l.on_to(through)? }
-    l.greet(name)?
+    l.greet()?
     l
 }
 
 /// A way to another computer, once the edge says that it got there. Nobody is greeted yet.
-pub fn way(socket: i32, patience: u64) -> Line needs { Io } fails { Trouble } {
-    let l = fresh(socket, .None, patience)
+pub fn way(socket: i32, patience: u64, name: str = "phux") -> Line needs { Io } fails { Trouble } {
+    let l = fresh(socket, .None, patience, name)
     let said = l.words()?
     if !said.is_empty() { fail .Away(said) }
     l.is_way = true
@@ -104,14 +107,11 @@ pub fn Line.enter(mut l: Line) needs { Io } fails { Trouble } {
     l.is_way = false
 }
 
-priv fn fresh(socket: i32, pid: Option<i32>, patience: u64) -> Line {
+priv fn fresh(socket: i32, pid: Option<i32>, patience: u64, name: str) -> Line {
     let host = wire.HostKey { hi: 0, lo: 0 }
     let nobody = server.HelloOk { major: 0, minor: 0, patch: 0, server: wire.InstanceId { hi: 0, lo: 0 }, max_chunk_bytes: 0, host, client: 0, program: "" }
-    Line { socket, came: std.bytes.Bytes.new(), hello: nobody, pid, patience }
+    Line { socket, came: std.bytes.Bytes.new(), hello: nobody, pid, name: name.clone(), patience }
 }
-
-/// The other side then knows that nobody is here. Nothing is asked after that.
-pub fn Line.close(l: Line) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(l.socket)) }
 
 /// A line of text. Whoever sends it has limits of its own.
 priv fn Line.words(mut l: Line) -> str needs { Io } fails { Trouble } {
@@ -130,9 +130,8 @@ priv fn Line.words(mut l: Line) -> str needs { Io } fails { Trouble } {
 
 priv const LONGEST_WORDS: u64 = 65536
 
-/// Others see that `name` is connected.
-priv fn Line.greet(mut l: Line, name: str = "phux") needs { Io } fails { Trouble } {
-    if (try l.send(client.Hello.new(name))) is .Err(why) {
+priv fn Line.greet(mut l: Line) needs { Io } fails { Trouble } {
+    if (try l.send(client.Hello.new(l.name))) is .Err(why) {
         // What the edge said before it ended is still to be read.
         if l.is_way { let _ = l.soon()? }
         fail why
@@ -190,6 +189,12 @@ pub fn Line.send<M: wire.Message>(mut l: Line, m: M) needs { Io } fails { Troubl
     let sent = try std.sys.Net.send(fd, out)
     let _ = std.os.into_raw(move fd)
     if sent is .Err(e) { fail .Broke(in_words(e)) }
+}
+
+/// The other side then knows that nobody is here, and a way to another computer ends. Nothing may be asked of it after this.
+pub fn Line.close(mut l: Line) needs { Io } {
+    if l.socket >= 0 { std.sys.close_quiet(std.os.from_raw(l.socket)) }
+    l.socket = -1
 }
 
 /// Sends as `until` allows: the other side may not take it.

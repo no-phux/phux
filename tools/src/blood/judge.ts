@@ -14,12 +14,24 @@ const LISTS = [
   "tools/src/blood/server-judge-plugins.toml",
   "tools/src/blood/server-judge-edge.toml",
 ];
+/** Only whoever names a browser can run these. */
+const BROWSER_LIST = "tools/src/blood/server-judge-browser.toml";
 
-/** The tests that have to pass, as `binary::module::test`. */
-export function readJudges(): readonly string[] {
-  return LISTS.flatMap((list) =>
-    strings(table(Bun.TOML.parse(readFileSync(repoPath(list), "utf8")))["judges"]),
-  ).toSorted();
+function named(list: string): readonly string[] {
+  return strings(table(Bun.TOML.parse(readFileSync(repoPath(list), "utf8")))["judges"]);
+}
+
+/** The tests that have to pass, as `binary::module::test`, where there is a browser or not. */
+export function readJudges(hasBrowser = true): readonly string[] {
+  return [...LISTS, ...(hasBrowser ? [BROWSER_LIST] : [])].flatMap(named).toSorted();
+}
+
+/** Whether the tests that need a browser count. In CI they always do, or nobody would see that they no longer run. */
+export function hasBrowser(env: Readonly<Record<string, string | undefined>>): boolean {
+  const is = (name: string): boolean => (env[name] ?? "") !== "";
+  if (!is("CHROME") && is("CI"))
+    throw new Failure(`name a browser with CHROME: in CI those in ${BROWSER_LIST} have to run`);
+  return is("CHROME");
 }
 
 /** A server that is none: whatever passes with it says nothing about a server. */
@@ -48,23 +60,30 @@ export function verdict(
   const lines = passed.toSorted().map((test) => `pass ${test}`);
   lines.push(`\n${passed.length} of ${all.size} passed, and ${idle.size} more need no server`);
   if (fresh.length > 0) {
-    lines.push(`\nnot listed yet: add to ${LISTS.join(" or ")}`);
+    lines.push(`\nnot listed yet: add to ${[...LISTS, BROWSER_LIST].join(" or ")}`);
     lines.push(...fresh.map((test) => `  "${test}",`));
   }
   if (broken.length > 0) lines.push("\nlisted, and did not pass:", ...broken.map((t) => `  ${t}`));
   return { lines, code: broken.length > 0 ? 1 : 0 };
 }
 
+/** So much longer the store takes for each change with `--late`: whoever counts on a quick disk is found. */
+const LATE_MS = "300";
+
 /** Run the tests that `what` selects against `server`. Listed ones that fail are an error. */
-export async function judge(server: string, what: string): Promise<number> {
+export async function judge(server: string, what: string, late = false): Promise<number> {
   if (!existsSync(server)) throw new Failure(`there is no ${server}`);
-  const listed = readJudges();
+  const browser = hasBrowser(process.env);
+  const listed = readJudges(browser);
   if (what === "listed" && listed.length === 0) throw new Failure(`${LIST} names no test`);
   const filter = what === "listed" ? filterset(listed) : `kind(test) & (${what})`;
+  if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
   forget();
   try {
-    const all = await runTests(["--tests"], ["--profile", "judge", "-E", filter], {
+    const profile = late ? "judge-late" : "judge";
+    const all = await runTests(["--tests"], ["--profile", profile, "-E", filter], {
       PHUX_TEST_SERVER: server,
+      ...(late ? { PHUX_TEST_STORE_WAIT_MS: LATE_MS } : {}),
     });
     const fresh = [...all].flatMap(([test, ok]) => (ok && !listed.includes(test) ? [test] : []));
     const idle = new Set<string>();
