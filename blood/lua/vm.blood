@@ -17,6 +17,10 @@ pub shareable extern service Library {
 /// What `phux lua types` prints: an editor knows `rex` by it.
 pub fn types() -> str needs { Library } { carried(0) }
 
+/// The command `rex` of Rex as a script of the shell that runs phux. Its line `COMMAND_RUNS` says which.
+pub fn command() -> str needs { Library } { carried(1) }
+pub const COMMAND_RUNS: str = "PHUX=$${PHUX:-phux}"
+
 priv fn carried(which: u32) -> str needs { Library } {
     let none: [u8; 0] = []
     let all = Vec.zeroed_u8(Library.file(which, mut none))

@@ -8,7 +8,7 @@ namespace phux.rex
 /// to choose another file. Relative paths start in that directory. `--config FILE` overrides both for one command.
 @derive(phux.Family)
 @phux.Family(name: "lua", heading: "Maintain", order: 127, examples: "phux lua check\nphux lua actions\nphux lua do dev_layout file=app.log")
-pub enum Lua { Actions(Actions), Check(Check), Keymap(Keymap), Types(Types) }
+pub enum Lua { Types(Types), Check(Check), Do(Do), Script(Script), Serve(Serve), Actions(Actions), Keymap(Keymap) }
 
 pub fn run(c: Lua, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } fails { phux.Refusal } {
     match c {
@@ -16,6 +16,9 @@ pub fn run(c: Lua, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } fails
         .Check(one) => check(one, mut out),
         .Keymap(one) => look(one.config, .Keys, mut out),
         .Types(one) => types(one, mut out)?,
+        .Do(one) => do(one, mut out)?,
+        .Script(one) => script(one, out),
+        .Serve(one) => serve(one, mut out),
     }
 }
 

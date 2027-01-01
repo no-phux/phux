@@ -24,9 +24,6 @@ rust = [
   "host-pipe",
   "host-stats-worker",
   "keeper",
-  "lua do",
-  "lua script",
-  "lua serve",
   "machine",
   "mail",
   "migrate",
@@ -73,6 +70,7 @@ rust = [
 "server::box_there::a_hint_names_the_computer_that_was_meant" = "dials: other computers"
 "server::box_there::a_linked_computer_that_runs_1x_is_to_be_updated" = "dials: other computers"
 "server::box_there::over_quic_a_computer_that_runs_1x_is_to_be_updated" = "dials: other computers"
+"server::box_there::the_lua_of_a_client_works_on_an_added_computer" = "dials: other computers"
 "server::came::a_store_that_can_not_be_read_keeps_nobody_from_starting" = "old store: what a 1.x server had"
 "server::came::what_still_runs_in_the_old_server_waits" = "old store: what a 1.x server had"
 "server::came::what_the_1x_of_blood_had_comes_along" = "old store: what a 1.x server had"

@@ -8,9 +8,9 @@ namespace phux.later
 /// - `forward`, `--remote` and every other way out ask `MachinePolicy::transport`.
 ///
 /// The same as `rust` in tools/src/blood/cli-judge.toml, without those that only phux itself runs.
-pub const NAMES: [str; 25] = [
-    "agent stats", "agent usage", "attach", "bootstrap", "claim", "cp", "detach", "download", "forward", "host", "lua do",
-    "lua script", "lua serve", "mail", "migrate", "mission", "omarchy", "pair", "policy", "preview-upgrade", "relay", "share", "upload", "web",
+pub const NAMES: [str; 22] = [
+    "agent stats", "agent usage", "attach", "bootstrap", "claim", "cp", "detach", "download", "forward", "host",
+    "mail", "migrate", "mission", "omarchy", "pair", "policy", "preview-upgrade", "relay", "share", "upload", "web",
     "workload",
 ]
 

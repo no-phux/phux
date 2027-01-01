@@ -15,9 +15,18 @@ priv const CANCELLED: i64 = -32800
 priv const MOST_BYTES: u64 = 64 * 1024 * 1024
 
 /// What was read of stdin and is no whole line yet.
-priv struct Inbox { held: std.bytes.Bytes, seen: u64 = 0, over: bool = false }
+pub struct Inbox { pub held: std.bytes.Bytes, priv seen: u64 = 0, pub over: bool = false }
 
-priv fn Inbox.line(mut i: Inbox) -> Option<str> {
+pub fn Inbox.new() -> Inbox { Inbox { held: std.bytes.Bytes.new() } }
+
+/// Takes in what came. At the end of stdin a last line may lack its end.
+pub fn Inbox.read(mut i: Inbox) needs { std.sys.Stdio } {
+    if (std.sys.Stdio.read_in(mut i.held) ?? 0) > 0 { return }
+    i.over = true
+    if i.held.len() > 0 { i.held.push_str("\n") }
+}
+
+pub fn Inbox.line(mut i: Inbox) -> Option<str> {
     let end = match i.held.view_of()[i.seen..].find_index({ b => b == '\n' }) { .Some(at) => i.seen + at, .None => { i.seen = i.held.len(); return .None } }
     let out = std.text.from_utf8_lossy(i.held.view_of()[..end])
     i.held.consume(end + 1)
@@ -27,7 +36,7 @@ priv fn Inbox.line(mut i: Inbox) -> Option<str> {
 
 /// Answers until stdin ends. What still runs then is ended, and has no answer.
 pub fn serve(tools: Vec<phux.tool.Tool>, is_for_share: bool, mut out: phux.Out) -> u8 needs { phux.Io } {
-    let inbox = Inbox { held: std.bytes.Bytes.new() }
+    let inbox = Inbox.new()
     let calls = Calls.new(tools, is_for_share)
     let poll = std.sys.Poll.open() ?? { calls.close(); return 1 }
     // A file can not be waited for, and is always ready.
@@ -40,8 +49,7 @@ pub fn serve(tools: Vec<phux.tool.Tool>, is_for_share: bool, mut out: phux.Out) 
             let _ = std.sys.Poll.wait(mut poll, mut ready, calls.rest()) ?? 0
             if ready.is_empty() { continue }
         }
-        let got = std.sys.Stdio.read_in(mut inbox.held) ?? 0
-        if got == 0 { inbox.over = true; if inbox.held.len() > 0 { inbox.held.push_str("\n") } }
+        inbox.read()
         while inbox.line() is .Some(line) { heard_line(line, mut calls, mut out) }
         if inbox.held.len() > MOST_BYTES {
             std.sys.Stdio.eprintln("phux: error: mcp: a message is over ${MOST_BYTES} bytes")
