@@ -44,7 +44,7 @@ pub fn built(name: &str) -> OsString {
     let names = ["CARGO", "NEXTEST"].map(|by| format!("{by}_BIN_EXE_{name}"));
     let binary = names.iter().find_map(std::env::var_os);
     let binary = binary.expect("cargo says where it built it");
-    let judged = (name == "phux").then(|| crate::runner::with_server(binary.as_ref()));
+    let judged = (name == "phux").then(|| crate::runner::judged(binary.as_ref()));
     judged.flatten().map_or(binary, Into::into)
 }
 

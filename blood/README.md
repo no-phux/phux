@@ -49,6 +49,7 @@ bun tools/main.ts web-app build DIRECTORY     # PHUX_WEB_PAGE=DIRECTORY has `phu
 bun tools/main.ts blood-lint                  # all of it
 just blood just test                          # phux's own tests on the Blood engine
 just server-judge                             # the server, by phux's own tests
+just cli-judge                                # the command line, by the same tests
 just blood-tui-check                          # the terminal client, by every probe and phux's own tests
 ```
 
