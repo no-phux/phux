@@ -5,21 +5,21 @@ namespace phux.spawned
 priv const COPY: i32 = 0
 priv fn copy_aside() -> i32 { if std.os.target() is .MacOs { 67 } else { 1030 } }
 
-/// Starts `argv` with one end of a socket pair as its standard input, and returns the other. The standard library starts
+/// Starts `cmd` with one end of a socket pair as its standard input, and returns the other. The standard library starts
 /// a program with its own pipe or the input of this one, so the end is that for a moment. Nobody reads it meanwhile.
-pub fn with_socket(argv: Vec<str>) -> i32 needs { phux.Io } fails { std.sys.IoError } {
+pub fn with_socket(cmd: std.sys.Command) -> i32 needs { phux.Io } fails { std.sys.IoError } {
     let (near, far) = std.sys.Unix.pair()?
     let own = lend(0, move far)
-    let begun = try started(argv, .Inherit)
+    let begun = try started(cmd, .Inherit)
     give_back(0, own)
     if begun is .Err(e) { std.sys.close_quiet(move near); fail e }
     std.os.into_raw(move near)
 }
 
-/// Starts `argv` with `socket` as its standard input. What it prints nobody sees: the screen belongs to another program.
-pub fn leads(argv: Vec<str>, move socket: std.os.Fd) -> i32 needs { phux.Io } fails { std.sys.IoError } {
+/// Starts `cmd` with `socket` as its standard input. What it prints nobody sees: the screen belongs to another program.
+pub fn leads(cmd: std.sys.Command, move socket: std.os.Fd) -> i32 needs { phux.Io } fails { std.sys.IoError } {
     let own = lend(0, move socket)
-    let begun = try started(argv, .Null)
+    let begun = try started(cmd, .Null)
     give_back(0, own)
     begun?
 }
@@ -43,10 +43,10 @@ priv fn become(n: i32, fd: i32) needs { phux.Io } {
     let _ = std.os.Libc.fcntl(fd, COPY, n) ?? 0
 }
 
-priv fn started(argv: Vec<str>, move stderr: std.sys.Stream) -> i32 needs { phux.Io } fails { std.sys.IoError } {
+priv fn started(cmd: std.sys.Command, move stderr: std.sys.Stream) -> i32 needs { phux.Io } fails { std.sys.IoError } {
     let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Null, stderr, own_group: false, reset_sigpipe: true }
     // It ends when the other end is closed.
-    match std.sys.spawn_io(std.sys.argv_command(argv), how)?.detach() {
+    match std.sys.spawn_io(cmd, how)?.detach() {
         .Ok(pid) => pid.to_i32(),
         // Only on Windows.
         .Err(e) => { let std.sys.IoDetachError { child, error } = move e; match try child.close() { .Ok(_) | .Err(_) => fail error } },

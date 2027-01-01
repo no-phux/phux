@@ -9,27 +9,26 @@ pub struct Door {
     priv folder: str,
     pub socket: str,
     priv listener: i32,
-    /// What leads a connection there.
-    priv leads: Vec<str>,
+    /// Where each connection is led.
+    priv to: Option<phux.there.Route>,
     /// The programs that do, until they are seen to have ended.
     priv led: Vec<i32>,
 }
 
 /// For a server here, which needs none.
-pub fn none() -> Door { Door { folder: "", socket: "", listener: -1, leads: [], led: [] } }
+pub fn none() -> Door { Door { folder: "", socket: "", listener: -1, to: .None, led: [] } }
 
 priv const NAME: str = "phux2.sock"
 /// More than the client opens by far. Who finds all taken is told nothing, and tries again.
 priv const MOST: u64 = 64
 
-/// Opens one whose connections lead to `computer`.
-pub fn open(computer: str) -> Door needs { phux.Io } fails { phux.Refusal } {
-    let edge = phux.place.edge() ?? { fail phux.refused("cli_error", "phux-edge, which reaches other computers, is not beside phux", "install phux again") }
+/// Opens one whose connections take that route.
+pub fn open(to: phux.there.Route) -> Door needs { phux.Io } fails { phux.Refusal } {
     let folder = new_folder()?
     let socket = "${folder}/${NAME}"
     let listener = std.sys.Unix.listen_with_mode(socket, 16, 0o600) catch { e => { std.sys.Fs.remove_tree(folder) ?? {}; fail unmade(folder, e) } }
     std.os.set_nonblocking(listener) ?? {}
-    Door { folder, socket, listener: std.os.into_raw(move listener), leads: [edge, "pipe", computer.clone()], led: [] }
+    Door { folder, socket, listener: std.os.into_raw(move listener), to: .Some(to.clone()), led: [] }
 }
 
 priv fn unmade(folder: str, why: std.sys.IoError) -> phux.Refusal { phux.refused("cli_error", "no socket can be made in ${folder}: ${phux.line.in_words(why)}", "TMPDIR can name another folder") }
@@ -51,6 +50,7 @@ pub fn Door.fd(d: Door) -> i32 { d.listener }
 /// Leads whoever waits at the door. Its folder keeps others out already, and they are asked once more.
 pub fn Door.lead(mut d: Door) needs { phux.Io } {
     d.reap()
+    let .Some(to) = d.to else { return }
     loop {
         let here = std.os.from_raw(d.listener)
         let come = try std.sys.Unix.accept(here)
@@ -58,7 +58,7 @@ pub fn Door.lead(mut d: Door) needs { phux.Io } {
         let .Ok(fd) = move come else { return }
         let is_ours = match try std.sys.Unix.peer(fd) { .Ok(p) => p.uid() == place.unit.uid(), .Err(_) => false }
         if !is_ours || d.led.len() >= MOST { std.sys.close_quiet(move fd); continue }
-        if (try phux.spawned.leads(d.leads, move fd)) is .Ok(pid) { d.led.push(pid) }
+        if (try to.leads(move fd)) is .Ok(pid) { d.led.push(pid) }
     }
 }
 

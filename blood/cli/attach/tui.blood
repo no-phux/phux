@@ -25,6 +25,8 @@ pub struct Far {
 pub struct What {
     pub socket: str = "",
     pub far: Far = Far {},
+    /// How it is reached, if not by its name.
+    pub to: Option<phux.there.Route> = .None,
     /// Without one it is the session that was shown last.
     pub session: Option<str> = .None,
     /// The block that gets the keyboard.
@@ -73,7 +75,7 @@ pub fn shown(what: What, mut out: phux.Out) -> u8 needs { phux.Shows } fails { p
         .Some(p) => try { phux.cast.live(p.cast)? } catch { why => fail phux.refused("cli_error", phux.line.in_words(why), "--rec names a file that can be written") },
         .None => phux.cast.no_live(),
     }
-    let door = if s.far.name.is_empty() { phux.door.none() } else { phux.door.open(s.far.name)? }
+    let door = if s.far.name.is_empty() { phux.door.none() } else { phux.door.open(s.to ?? phux.there.to_name(s.far.name))? }
     if !s.far.name.is_empty() { s.socket = door.socket.clone() }
     let end = ended(mut s, mut door, mut rec, mut out)
     door.close()

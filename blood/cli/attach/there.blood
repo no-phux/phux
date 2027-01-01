@@ -8,7 +8,35 @@ pub struct There {
     priv session: Option<str>,
     /// How it was added. A linked computer has none of it.
     priv entry: Option<config.RemoteConfigEntry>,
+    /// Nobody was asked to do it without ssh.
+    priv may_wake: bool = true,
 }
+
+/// What the person says of a computer that was perhaps not added.
+pub struct Asked {
+    /// A link from `phux pair` there.
+    pub link: Option<str> = .None,
+    /// No ssh to add it or to start its server.
+    pub alone: bool = false,
+}
+
+/// The same, and adds it first if nobody did or there is a new link.
+pub fn there_now(typed: str, session: Option<str>, asked: Asked) -> There needs { phux.Io } fails { phux.Refusal } {
+    let name = typed.trim().clone()
+    let place = phux.there.read(typed, "--remote")?
+    let is_known = phux.far.known(name) is .Linked(_) || meant(phux.cfg.in_use()?.remote, place) is .Some(_)
+    if asked.link is .None && (is_known || asked.alone) {
+        let t = there(typed, session)?
+        t.may_wake = !asked.alone
+        return t
+    }
+    let (called, code) = phux.there.added_now(name, asked.link)?
+    // It has said why.
+    if code != 0 { fail phux.refused("cli_error", "${name} is not a registered host", ADDS, code) }
+    there(called, session)?
+}
+
+priv const ADDS: str = "`phux host add NAME` adds one over ssh, and `phux host add NAME --code LINK` with a link from `phux pair` there"
 
 /// Reads `[USER@]HOST[:PORT]`, which has to be a computer that was added or linked.
 pub fn there(typed: str, session: Option<str>) -> There needs { phux.Io } fails { phux.Refusal } {
@@ -58,11 +86,44 @@ pub fn There.met(t: There, mut out: phux.Out) -> phux.link.Link needs { phux.Io 
     let way: phux.far.Way = if t.entry is .None { .Linked(t.far.name.clone()) } else { .Added(t.far.name.clone()) }
     match try phux.link.to(mut out, way, true) {
         .Ok(l) => return l,
-        .Err(no) => if !phux.there.is_sign_in(no) { fail no },
+        .Err(no) => if phux.there.is_sign_in(no) { phux.there.signed_in(t.far.name)? } else { return t.woken(move no, way, mut out)? },
     }
-    phux.there.signed_in(t.far.name)?
     phux.link.to(mut out, way, true)?
 }
+
+/// How long its ports have to open once its server has started, which they do last.
+priv const OPENS_WITHIN: u64 = 5 * phux.SECOND
+
+/// Nobody answers at its address: its server is started over ssh, as it is set up, and asked again. Over ssh the way
+/// itself starts it.
+priv fn There.woken(t: There, move unanswered: phux.Refusal, way: phux.far.Way, mut out: phux.Out) -> phux.link.Link needs { phux.Io } fails { phux.Refusal } {
+    let .Some(e) = t.entry else { fail unanswered }
+    if !t.may_wake || !is_unanswered(unanswered) || !is_at_address(e.endpoint) { fail unanswered }
+    let to = phux.there.by_ssh(e)
+    out.say(.Info, "${e.name} is not answering at ${e.endpoint}; starting its server over ssh (${to})...")
+    let anew = "`${phux.there.add_command(e)}` sets it up again"
+    let code = phux.there.woken(t.far.name)?
+    if code != 0 {
+        let hint = if code == unanswered.exit { "`ssh ${to}` shows whether it answers" } else { "`phux update` there, or ${anew}" }
+        fail phux.refused("transport", "${unanswered.message}; and its server could not be started over ssh", hint, code)
+    }
+    let until = std.sys.Clock.now() + OPENS_WITHIN
+    loop {
+        match try phux.link.to(mut out, way, true) {
+            .Ok(l) => return l,
+            .Err(no) => {
+                if !is_unanswered(no) { fail no }
+                if std.sys.Clock.now() >= until { fail phux.refused(no.code, no.message, anew, no.exit) }
+            },
+        }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+}
+
+/// Whoever refuses a key was there.
+priv fn is_unanswered(no: phux.Refusal) -> bool { no.code == "transport" && no.exit == 4 }
+
+priv fn is_at_address(endpoint: str) -> bool { ["quic://", "ws://", "wss://"].any({ kind => endpoint.starts_with(kind) }) }
 
 /// Shows it until the person leaves.
 pub fn There.present(t: There, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
