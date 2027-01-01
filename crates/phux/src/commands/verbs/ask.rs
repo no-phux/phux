@@ -18,7 +18,7 @@ use tokio::time::{Duration, Instant};
 use super::asks::{at_of, call, written};
 use super::{Done, EXIT_FAILURE, Refusal, Server, agents, codes, without};
 use crate::commands::AskArgs;
-use crate::commands::update::handoff::command_at;
+use crate::commands::upgrade::all::remedy_at;
 use crate::exit_codes::EXIT_WAIT_TIMEOUT;
 
 const LEAVE: &str = "leave it out; the words of the question can say it";
@@ -137,8 +137,7 @@ async fn keeps_answers(server: &mut Server, block: &wire::Match) -> Result<(), R
         "nothing was asked: the server runs an older phux ({}), which keeps no answers",
         server.link.version()
     );
-    let upgrade = command_at(&server.socket);
-    let remedy = format!("`{upgrade}` takes it along, and what runs in it goes on");
+    let remedy = remedy_at(&server.socket, ", and what runs in it goes on");
     let code = codes::UNSUPPORTED_SERVER;
     Err(Refusal::new(code, message, remedy, EXIT_FAILURE))
 }
