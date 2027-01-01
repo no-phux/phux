@@ -8,9 +8,8 @@ use std::path::Path;
 
 use phux_protocol::wire::ListenerDisabledReason;
 
-use super::{
-    ListenerQueryError, LiveListeners, NO_BOUND_LISTENER, query_live_listeners, rebind_server,
-};
+use super::live::query_live_listeners;
+use super::{ListenerQueryError, LiveListeners, NO_BOUND_LISTENER, rebind_server};
 
 /// The words of the refusal when paired mode would bind nothing because
 /// this computer has no private network address. Rune recognizes them to
