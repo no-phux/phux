@@ -7,7 +7,7 @@ export const judges: Record<string, Command> = {
   "server-judge": {
     summary: "Run phux's end-to-end tests against another server program",
     usage: "--server PROGRAM [--listed | FILTER]",
-    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml and the lists beside it has to pass; those in server-judge-browser.toml count only where CHROME names a browser. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects.",
+    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml and the lists beside it has to pass; those in server-judge-browser.toml count only where CHROME names a browser, which it has to in CI. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
