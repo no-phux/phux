@@ -26,7 +26,7 @@ priv fn Pairs.gives(p: Pairs, number: u64) -> std.os.Fd needs { terminal.Tty } f
     mine
 }
 
-priv fn Pairs.heard(mut p: Pairs, mut h: Host, mut conns: Vec<Conn>) -> Result<(), Misread> needs { terminal.Tty } {
+priv fn Pairs.heard(mut p: Pairs, mut h: Host, mut conns: Vec<Conn>) -> Result<(), Misread> needs { std.sys.Fs, terminal.Tty } {
     let next: u64 = 1 + conns.len()
     let e = std.mem.take(mut p.o.edge) ?? { return .Err(Misread { why: "it is gone" }) }
     let heard = try e.hear(mut h, mut conns, mut next, false, 1)
@@ -60,7 +60,7 @@ priv fn comes(number: u64, fd: u64, move whose: str) -> str { "{\"comes\":$numbe
 priv fn paired(digit: str, may: str) -> str { "{\"id\":\"sha256:${std.text.repeat(digit, 64)}\",\"kind\":\"human\",\"for\":null,\"may\":[\"$may\"]}" }
 
 /// What one connection with such lines comes to: whether the edge may stay, and how many were let in.
-priv fn comes_to(hands: Vec<u64>, lines: Vec<str>) -> (bool, u64) needs { terminal.Tty, std.sys.Random } fails { std.os.Errno } {
+priv fn comes_to(hands: Vec<u64>, lines: Vec<str>) -> (bool, u64) needs { std.sys.Fs, terminal.Tty, std.sys.Random } fails { std.os.Errno } {
     let h = bare_host()?
     let p = pairs(mut h)?
     defer { p.close() }

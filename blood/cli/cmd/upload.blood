@@ -1,0 +1,136 @@
+/// `phux upload`. The file is for the machine, so its target only has to be there, whatever kind it is.
+namespace phux.upload
+
+/// Upload a local file without attaching or submitting input
+///
+/// The file is read from this client's filesystem, not the pane's working directory. Prints the path it landed at on the
+/// machine that runs the pane, which may be another machine. Does not attach, resize, paste, or submit input, and never
+/// pairs over ssh. --json prints the receipt for completed, refused, or unknown outcomes. Refused and unknown exit
+/// nonzero: do not blindly retry.
+@derive(phux.Verb)
+@phux.Verb(name: "upload", heading: "Tabs and panes", order: 40, tool: "acts",
+    says: "Upload a file from the MCP server filesystem (not the pane cwd), without attaching, resizing, or submitting input. Returns the authoritative terminal-owning host path. A path does not imply provider media understanding. Refused/unknown outcomes are errors carrying the receipt; do not blindly retry.",
+    schema: r#"{"properties":{"socket":{"minLength":null,"maxLength":null,"description":null}}}"#,
+    examples: "phux upload @7 ./screenshot.png\nphux upload --json @7 notes.md",
+    after: "See also: `phux download` fetches a file from the server, and `phux cp` copies one between machines.")
+pub struct Upload {
+    /// Target selector: session, session:tab.pane, @id, or `.`.
+    @phux.Verb(complete: "targets", tool: "target", schema: r#"{"minLength":null,"maxLength":null}"#)
+    pub target: str,
+    /// File on this client's filesystem.
+    @phux.Verb(complete: "files", tool: "path", schema: r#"{"minLength":1,"maxLength":null}"#, says: "Local path on the calling MCP server filesystem.")
+    pub file: str,
+    /// Override the inferred extension (1–16 ASCII alphanumeric characters).
+    @phux.Verb(flag: "--extension", tool: "extension", schema: r#"{"pattern":"^[A-Za-z0-9]{1,16}$","minLength":null,"maxLength":null,"description":null}"#)
+    pub extension: Option<str>,
+    /// Overall deadline, from 1s to 1h. A bare number is seconds.
+    @phux.Verb(flag: "--timeout", value: "DURATION", default: "60s", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":1,"maximum":3600}"#,
+        says: "Overall resolution/read/upload deadline. Default 60 seconds.")
+    pub timeout: phux.ToAnHour,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Uploaded>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Uploaded { pub schema_version: u32 = 1, pub receipt: Receipt }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Receipt {
+    pub terminal_id: Owner,
+    pub transfer_id: u64 = 1,
+    /// `completed`; `refused`, which is no promise that nothing is there; or `unknown`: all, some or none of it is.
+    pub outcome: str,
+    /// Where it is on that machine, once it is complete.
+    pub path: Option<str> = .None,
+    /// The number of the server's refusal.
+    pub code: Option<u16> = .None,
+    pub message: str = "",
+}
+
+/// The block on the computer that runs it.
+@derive(Copy, std.Json, std.JsonSchema)
+pub struct Owner { @std.Json(rename: "Local") pub local: Number }
+
+@derive(Copy, std.Json, std.JsonSchema)
+pub struct Number { pub id: u32 }
+
+pub fn run(c: Upload, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.file.is_empty() || c.extension is .Some(e) && !is_extension(e) {
+        fail not_begun("the file path must not be empty and extension must be 1–16 ASCII alphanumeric characters", 2)
+    }
+    let (l, target) = phux.link.to_change(mut out, c.target, c.remote)?
+    let until = std.sys.Clock.now() + c.timeout.ns
+    let to = l.block(target)?
+    let data = loaded(c.file)?
+    if std.sys.Clock.now() >= until { fail not_begun("upload deadline elapsed before the transfer started", 1) }
+    l.ends_at(until)
+    let terminal_id = Owner { local: Number { id: to.at.parts().1 } }
+    let receipt = match try sent(mut l, c.extension ?? extension_of(c.file), data) {
+        .Ok(path) => Receipt { terminal_id, outcome: "completed", path: .Some(path) },
+        .Err(.Refused(no)) => Receipt { terminal_id, outcome: "refused", code: .Some(no.code.number()), message: no.message.clone() },
+        .Err(why) => Receipt { terminal_id, outcome: "unknown", message: why.text() },
+    }
+    let (path, message) = ((receipt.path ?? "").clone(), receipt.message.clone())
+    let word = match receipt.outcome { "completed" => "", "refused" => "refused", _ => "outcome unknown" }
+    if out.json { out.line(std.json.encode(Uploaded { receipt })) } else if word.is_empty() { out.line(path) }
+    if word.is_empty() { return 0 }
+    out.say(.Warn, "upload ${word}: ${message}; do not blindly retry")
+    1
+}
+
+priv fn not_begun(why: str, exit: u8) -> phux.Refusal { phux.refused("transport", why, "nothing was sent", exit) }
+
+pub fn is_extension(text: str) -> bool {
+    !text.is_empty() && text.len() <= 16 && text.skip_bytes(0, { b => b >= 48 && b <= 57 || b >= 65 && b <= 90 || b >= 97 && b <= 122 }) == text.len()
+}
+
+/// The one of a file's name, or `bin`.
+pub fn extension_of(path: str) -> str {
+    let parts = name_of(path).split(".")
+    let last = parts[parts.len() - 1].clone()
+    if parts.len() < 2 || parts.len() == 2 && parts[0].is_empty() || !is_extension(last) { "bin" } else { last }
+}
+
+/// The last part of a path. Nothing when that names no file.
+pub fn name_of(path: str) -> str {
+    let whole = path.clone()
+    while true {
+        if whole.ends_with("/") { whole = whole[..whole.len() - 1].clone() } else if whole.ends_with("/.") { whole = whole[..whole.len() - 2].clone() } else { break }
+    }
+    let parts = whole.split("/")
+    let last = parts[parts.len() - 1].clone()
+    if last == ".." || last == "." { "" } else { last }
+}
+
+priv fn unread(e: std.sys.IoError) -> phux.Refusal { not_begun("could not read upload file: ${phux.line.in_words(e)}", 1) }
+
+priv fn loaded(path: str) -> Vec<u8> needs { std.sys.Fs } fails { phux.Refusal } {
+    // Not one that waits for a writer.
+    let fd = std.sys.Fs.open(path, .ReadNonBlock) catch { e => fail unread(e) }
+    defer std.sys.Fs.close_quiet(move fd)
+    let about = std.sys.Fs.stat_fd(fd) catch { e => fail unread(e) }
+    if about.kind != .File { fail not_begun("upload source must be a regular file", 1) }
+    let data = std.bytes.Bytes.new()
+    while data.len() <= phux.link.MOST_SENT && about.len <= phux.link.MOST_SENT {
+        let n = std.sys.Fs.read_some(fd, mut data) catch { e => fail unread(e) }
+        if n == 0 { return std.bytes.Bytes.into_vec(move data) }
+    }
+    fail not_begun("file exceeds the 64 MiB upload limit", 1)
+}
+
+/// Sends all of it. Where it is there.
+priv fn sent(mut l: phux.link.Link, extension: str, data: Vec<u8>) -> str needs { phux.Io } fails { phux.line.Trouble } {
+    let id = phux.link.operation() catch { no => fail .Nonsense(no.message) }
+    let sum = std.crypto.sha256(data).to_vec()
+    let at: u64 = 0
+    loop {
+        let end = std.num.min(at + phux.link.PIECE, data.len())
+        let is_last = end == data.len()
+        let a = l.takes(phux.link.Put { id, offset: at, extension: extension.clone(), data: data[at..end].to_vec(), sum: if is_last { .Some(sum.clone()) } else { .None } })?
+        if a.path is .Some(path) && a.next == data.len() { return path.clone() }
+        if a.path is .Some(_) || a.next <= at || a.next >= data.len() { fail .Nonsense(phux.link.UNFIT) }
+        at = a.next
+    }
+}

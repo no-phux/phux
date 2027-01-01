@@ -200,7 +200,8 @@ pub fn Conn.take_from(mut c: Conn, mut host: Host, now_ns: u64) {
     if c.words is .Browser { return c.take_answer(mut host, now_ns) }
     let .Some(id) = c.client else { return }
     if c.waits() <= BEHIND { host.take_out(id, mut c.tx, c.waits()) }
-    if host.is_over(id) || host.is_cut(id) { c.leaves(now_ns) }
+    // Who reads nothing gets no time to read the last.
+    if host.is_lost(id) { c.gone = true } else if host.is_over(id) || host.is_cut(id) { c.leaves(now_ns) }
 }
 
 /// It fails on what can not be a message, and the connection ends.

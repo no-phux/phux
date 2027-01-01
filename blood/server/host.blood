@@ -126,6 +126,8 @@ pub struct Host {
     pub came_along: Vec<(wire.BlockKey, wire.RunId)> = [],
     /// What came from a server of phux 1.x when this store was made.
     pub came: Option<Came> = .None,
+    /// The computers that are linked here, by name.
+    pub linked: Linked = Linked {},
     pub upgrading: Upgrading = Upgrading {},
     /// Somebody asked for one and was not answered yet.
     pub is_upgraded: bool = false,
@@ -222,6 +224,8 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
         id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: if (hello.features ?? []).contains(OPEN_LINK) { [OPEN_LINK] } else { [] }, has_left: peer.has_left || block is .None && peer.is_of_a_run,
         viewer: edge.Viewer { rights: rights.clone(), is_person }, guest: peer.guest.clone(), chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(),
     }
+    // Who can't say yes to a link does not count as someone to ask.
+    if !client.is_the_owner() || !client.viewer.rights.has(.Input, .Host) { client.features = [] }
     let (may, held) = rights.somewhere(h.m)
     client.out.say(server.HelloOk {
         major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch,
@@ -295,10 +299,13 @@ pub fn Host.has_for(h: Host, client: u32) -> bool {
     !h.clients[i].out.is_empty() || h.clients[i].out.on_way > 0 && h.views.waits_for(client)
 }
 
-/// Whether it can not stay: it reads nothing, or somebody asked it to go and it heard of that.
+/// Whether too much waits for it, or something that can't be written.
+pub fn Host.is_lost(h: Host, client: u32) -> bool { if h.at(client) is .Some(i) { h.clients[i].out.is_lost } else { false } }
+
+/// Whether it can not stay: it is gone, or somebody asked it to go and it heard of that.
 pub fn Host.is_over(h: Host, client: u32) -> bool {
     let .Some(i) = h.at(client) else { return true }
-    h.clients[i].out.is_lost || h.clients[i].has_to_go && h.clients[i].out.is_empty()
+    h.clients[i].has_to_go && h.clients[i].out.is_empty()
 }
 
 /// Whether it may not be here any more, whatever it still says.
@@ -323,14 +330,7 @@ pub fn Client.tell(mut c: Client, events: Vec<server.EventSent>) {
             .Some(session) => c.wants.every_session || c.wants.sessions.contains(wire.SessionOn { host: event.host, session }),
         }
         if !wanted { continue }
-        let block: Option<wire.BlockKey> = match event.event.change {
-            .Known(.Status(c)) => .Some(c.block),
-            .Known(.Unseen(c)) => .Some(c.block),
-            .Known(.Finished(c)) => .Some(c.block),
-            .Known(.Custom(c)) => .Some(c.block),
-            _ => .None,
-        }
-        c.out.say(event, About { block }, false)
+        c.out.say(event)
     }
 }
 

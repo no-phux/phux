@@ -160,6 +160,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
     if asked.policy.no_share is .Some(why) { notes.push("nothing is shared: $why") }
     host.socket = address.path.clone()
     host.came = came_to(place.store(address.path))
+    host.knows_linked(place.store(address.path))
     host.program = installed(started_as())
     host.began_as = seen(own_program())
     host.phux = phux_beside(host.program)

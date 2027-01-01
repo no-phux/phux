@@ -1,5 +1,5 @@
 /// What waits to be written to one client, and the order in which it goes. A large picture lets all that is not about
-/// its own block pass, so that typing shows at once while one is on its way.
+/// its own view pass, so that typing shows at once while one is on its way.
 namespace phuxd
 
 /// A client is behind once so much waits for it.
@@ -9,11 +9,8 @@ pub const MOST_WAITS: u64 = 33554432
 /// Handed to the connection in one go.
 priv const AT_A_TIME: u64 = 65536
 
-/// The view that a message is part of, and the block that it is about.
-@derive(Copy, Eq)
-pub struct About { pub view: Option<wire.StreamId> = .None, pub block: Option<wire.BlockKey> = .None }
-
-priv struct Queued { frame: Vec<u8>, about: About, is_picture: bool }
+/// With the view that it is part of, if it is.
+priv struct Queued { frame: Vec<u8>, view: Option<wire.StreamId>, is_picture: bool }
 
 pub struct Out {
     priv all: std.VecDeque<Queued>,
@@ -34,14 +31,14 @@ pub struct Out {
 
 pub fn Out.new() -> Out { Out { all: std.VecDeque.new(), behind: std.VecDeque.new(), views: std.BTreeMap.new() } }
 
-pub fn Out.say<M: wire.Message>(mut o: Out, message: M, about: About = About {}, is_picture: bool = false) {
+pub fn Out.say<M: wire.Message>(mut o: Out, message: M, view: Option<wire.StreamId> = .None, is_picture: bool = false) {
     if o.is_lost { return }
     let frame = std.bytes.Bytes.new()
     wire.encode(message, mut frame) ?? { o.is_lost = true; return }
     let len = frame.len()
     o.waits += len
-    if is_picture { o.pictures += len } else if about.view is .Some(v) { o.views.insert(v, (o.views.get_cloned(v) ?? 0) + len) }
-    o.all.push_back(Queued { frame: frame.view_of().to_vec(), about, is_picture })
+    if is_picture { o.pictures += len } else if view is .Some(v) { o.views.insert(v, (o.views.get_cloned(v) ?? 0) + len) }
+    o.all.push_back(Queued { frame: frame.view_of().to_vec(), view, is_picture })
     if o.total() > MOST_WAITS { o.is_lost = true }
 }
 
@@ -70,18 +67,12 @@ pub fn Out.is_behind(o: Out, view: wire.StreamId) -> bool {
 /// Enough went that views which skipped something can go on.
 pub fn Out.has_room(o: Out) -> bool { o.total() < BEHIND / 4 }
 
-priv fn About.goes_with(a: About, b: About) -> bool {
-    if a.view is .Some(one) { if b.view is .Some(other) { return one == other } }
-    if a.block is .Some(one) { if b.block is .Some(other) { return one == other } }
-    true
-}
-
 priv fn Out.took(mut o: Out, one: Queued, mut to: std.bytes.Bytes) {
     let len = one.frame.len()
     to.push_bytes(one.frame)
     o.waits -= len
     if one.is_picture { o.pictures -= len; return }
-    let .Some(view) = one.about.view else { return }
+    let .Some(view) = one.view else { return }
     let left = (o.views.get_cloned(view) ?? len) - len
     if left == 0 { let _ = o.views.remove(view) } else { o.views.insert(view, left) }
 }
@@ -98,18 +89,17 @@ priv fn Out.takes_first(mut o: Out, mut to: std.bytes.Bytes, most: u64) {
         while to.len() < most { o.took(o.all.pop_front() ?? { return }, mut to) }
         return
     }
-    // What is left behind holds back all that goes with it.
-    let (rest, held): (std.VecDeque<Queued>, Vec<About>) = (std.VecDeque.new(), [])
-    let sent_picture = false
+    // What comes after a picture in its view stays behind it. All else overtakes that, answers and news of its block too.
+    let (rest, held): (std.VecDeque<Queued>, Vec<wire.StreamId>) = (std.VecDeque.new(), [])
+    // One part goes each time, behind the rest: it alone can be more than the limit.
+    let part: Option<Queued> = .None
     while o.all.pop_front() is .Some(one) {
-        let waits = to.len() >= most || (one.is_picture && sent_picture) || held.any({ h => h.goes_with(one.about) })
-        if waits {
-            if !held.contains(one.about) { held.push(one.about) }
-            rest.push_back(one)
-            continue
-        }
-        if one.is_picture { sent_picture = true }
-        o.took(one, mut to)
+        let is_next = one.is_picture && part is .None && rest.is_empty()
+        let is_held = if one.view is .Some(v) { held.contains(v) } else { false }
+        if !one.is_picture && !is_held && to.len() < most { o.took(one, mut to); continue }
+        if one.is_picture && !is_held { if one.view is .Some(v) { held.push(v) } }
+        if is_next { part = .Some(move one) } else { rest.push_back(one) }
     }
+    if part is .Some(one) { o.took(one, mut to) }
     o.all = move rest
 }

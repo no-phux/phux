@@ -133,30 +133,33 @@ fn it_listens_and_ends_when_it_is_told() -> Tested {
 #[test]
 fn it_says_beforehand_why_it_would_not_start() -> Tested {
     let home = tempfile::tempdir()?;
-    let check = |more: &dyn Fn(&mut Command)| {
+    let check = |args: &[&str], (name, value)| {
         let mut program = program_for(&home, &["--check"]);
-        more(&mut program);
+        program.args(args).env(name, value);
         program.stdin(Stdio::null()).output()
     };
-    assert!(check(&|_| ())?.status.success());
-    let refused: [(&dyn Fn(&mut Command), &str); 3] = [
+    let nothing = ("PHUX_NOTHING", "");
+    assert!(check(&[], nothing)?.status.success());
+    let refused = [
+        (&["--quic", "127.0.0.1:0"][..], nothing, "[policy] mode"),
         (
-            &|edge| drop(edge.args(["--quic", "127.0.0.1:0"])),
-            "[policy] mode",
-        ),
-        (
-            &|edge| drop(edge.env("PHUX_WORKLOAD_MTLS", "1")),
+            &[],
+            ("PHUX_WORKLOAD_MTLS", "1"),
             "PHUX_WORKLOAD_MTLS is retired",
         ),
         (
-            &|edge| drop(edge.env("PHUX_WORKLOAD_KEYS", "/no/keys")),
+            &[],
+            ("PHUX_WORKLOAD_KEYS", "/no/keys"),
             "PHUX_WORKLOAD_KEYS",
         ),
     ];
-    for (more, why) in refused {
-        let said = check(more)?;
+    for (args, set, why) in refused {
+        let said = check(args, set)?;
         assert_eq!(said.status.code(), Some(1), "{said:?}");
-        assert!(String::from_utf8_lossy(&said.stderr).contains(why), "{said:?}");
+        assert!(
+            String::from_utf8_lossy(&said.stderr).contains(why),
+            "{said:?}"
+        );
     }
     Ok(())
 }
@@ -303,7 +306,6 @@ fn pipe_with(home: &tempfile::TempDir, more: &str, words: &[&str]) -> Tested<Edg
     let ssh = home.path().join("ssh");
     // Whatever comes goes back, as if a server were there.
     let script = "#!/bin/sh
-: >\"$HOME/ssh-ran\"
 case \"$*\" in
 *'-O check'*) ;;
 *BatchMode=yes*) echo silent ;;

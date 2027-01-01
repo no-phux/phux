@@ -227,7 +227,7 @@ pub fn Link.read_host_json(mut l: Link, method: str, args: str = "{}") -> Result
     }
 }
 
-priv fn Link.ask_block(mut l: Link, move to: wire.Target, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
+pub fn Link.ask_block(mut l: Link, move to: wire.Target, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
     l.line.send(client.BlockRead { request_id: id, to, method: method.clone(), args: args.clone() })?
     loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }
@@ -292,7 +292,7 @@ pub fn Link.call_host(mut l: Link, method: str, args: str) -> Result<str, server
     }
 }
 
-priv fn Link.calls(mut l: Link, operation: wire.OperationId, move to: wire.Target, method: str, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
+pub fn Link.calls(mut l: Link, operation: wire.OperationId, move to: wire.Target, method: str, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
     l.line.send(client.BlockCall { request_id: id, to, method: method.clone(), args: args.clone(), operation, confirm: if sure { .Some(true) } else { .None } })?
     loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }
