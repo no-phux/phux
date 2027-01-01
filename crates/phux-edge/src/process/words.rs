@@ -270,6 +270,11 @@ pub enum ToServer {
         /// As `phux status` has them.
         listeners: Vec<RemoteListenerSlot>,
     },
+    /// The descriptor of that number is here.
+    Took {
+        /// Its number.
+        took: u64,
+    },
     /// A linked computer answered.
     Reached {
         /// What it is called here.
@@ -497,6 +502,11 @@ pub enum ToEdge {
     Watch {
         /// Whether to.
         watch: bool,
+    },
+    /// The descriptor of that number is there.
+    Took {
+        /// Its number.
+        took: u64,
     },
     /// Take nobody in any more, send what is left, and exit.
     Ends {
