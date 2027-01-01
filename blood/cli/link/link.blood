@@ -329,6 +329,15 @@ pub fn Link.call_sure(mut l: Link, block: wire.BlockRef, method: str, args: wire
     } catch { why => fail refusal(why) }
 }
 
+/// Somebody has looked at these blocks.
+pub fn Link.looked(mut l: Link, move blocks: Vec<wire.LookedAt>) needs { phux.Io } fails { phux.Refusal } {
+    let id = l.number()
+    try {
+        l.send(client.Seen { request_id: id, looked: wire.Looked { blocks } })?
+        loop { if l.answer(id)? is .Done(d) && d.request_id == id { return } }
+    } catch { why => fail refusal(why) }
+}
+
 /// From now on no answer is waited for past `until`. Returns what `calm` takes to undo it.
 pub fn Link.hurry(mut l: Link, until: Option<u64>) -> u64 needs { std.sys.Clock } {
     let had = l.line.patience
