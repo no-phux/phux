@@ -29,6 +29,13 @@ pub fn install_server(cli: Asset, build: Build, root: str, keys: Vec<str>) needs
     if !is_file("${app}/Contents/MacOS/phux") { fail refusal(.Archive, "${from.name} has no Contents/MacOS/phux") }
     let used = programs_in_use(place.socket())
     try { publish(root, app, release, used)? } catch { e => fail refusal(.Install, "could not install ${SERVER_APP}: ${said(e)}") }
+    close_to_others("${root}/Versions")
+}
+
+/// The server goes back only to a program that nobody else may write, and this person may let a group do that to every new
+/// file. What an earlier phux left there counts too.
+pub fn close_to_others(versions: str) needs { std.sys.Process } {
+    let _ = std.sys.Process.run_status(std.sys.argv_command(["/bin/chmod", "-R", "go-w", versions.clone()])) ?? { return }
 }
 
 /// Gets `from` into `dir` and checks it. It holds the one folder `name`, with nothing but folders and files in it.
