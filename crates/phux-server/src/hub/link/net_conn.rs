@@ -1,9 +1,38 @@
 //! Dialing the network transport and the connection's writer half.
 
+use phux_dial::DialError;
+
 use super::{
     AbortOnDrop, Arc, DialSpec, Mutex, NetLinkConn, NetLinkReader, NetLinkTransport, NetLinkWriter,
     QuicDial, SSH_STDERR_TAIL_MAX, SatelliteHost, WsDial, read_tail, ssh_argv,
 };
+
+/// Why a computer is not reached.
+#[derive(Debug, thiserror::Error)]
+#[error("{why}")]
+pub(crate) struct NotReached {
+    why: String,
+    /// Nobody is there, and not that somebody refused.
+    pub(crate) is_unanswered: bool,
+}
+
+impl From<String> for NotReached {
+    fn from(why: String) -> Self {
+        Self {
+            why,
+            is_unanswered: false,
+        }
+    }
+}
+
+impl From<DialError> for NotReached {
+    fn from(why: DialError) -> Self {
+        Self {
+            is_unanswered: matches!(why, DialError::Unreachable(_)),
+            why: why.to_string(),
+        }
+    }
+}
 
 impl NetLinkTransport {
     /// A connection on which nothing was said yet.
@@ -12,9 +41,9 @@ impl NetLinkTransport {
         host: &SatelliteHost,
         spec: &DialSpec,
         token: Option<String>,
-    ) -> Result<NetLinkConn, String> {
+    ) -> Result<NetLinkConn, NotReached> {
         match spec {
-            DialSpec::Inbound => self.adopt_inbound(host).await,
+            DialSpec::Inbound => Ok(self.adopt_inbound(host).await?),
             DialSpec::Quic {
                 host,
                 port,
@@ -40,9 +69,7 @@ impl NetLinkTransport {
                     identity: identity.as_ref().map(pem_identity),
                     inner: None,
                 };
-                let (endpoint, connection, send, recv) = phux_dial::quic::dial(&dial)
-                    .await
-                    .map_err(|err| err.to_string())?;
+                let (endpoint, connection, send, recv) = phux_dial::quic::dial(&dial).await?;
                 Ok(NetLinkConn::Quic {
                     _endpoint: endpoint,
                     _connection: connection,
@@ -64,9 +91,7 @@ impl NetLinkTransport {
                     tls_server_name: None,
                     identity: identity.as_ref().map(pem_identity),
                 };
-                let ws = phux_dial::ws::dial(&dial)
-                    .await
-                    .map_err(|err| err.to_string())?;
+                let ws = phux_dial::ws::dial(&dial).await?;
                 Ok(NetLinkConn::Ws {
                     ws: Box::new(ws),
                     last_inbound: std::time::Instant::now(),
@@ -75,7 +100,8 @@ impl NetLinkTransport {
             DialSpec::Ssh { user, host, port } => {
                 // SSH authenticates the channel; there is no token.
                 debug_assert!(token.is_none(), "ssh dials carry no bearer token");
-                ssh_link(&self.ssh_program, ssh_argv(user.as_deref(), host, *port))
+                let args = ssh_argv(user.as_deref(), host, *port);
+                Ok(ssh_link(&self.ssh_program, args)?)
             }
         }
     }

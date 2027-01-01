@@ -8,7 +8,7 @@ use bytes::Bytes;
 use phux_dial::hub::BESIDE_OLD;
 use thiserror::Error;
 
-use super::establish::{establish, plan, sign_in};
+use super::establish::{establish_or_beside, plan, sign_in};
 use super::io::waits::Waits;
 use super::io::{Io, LinkError, SEND_BUDGET};
 use super::silence::diagnose;
@@ -74,7 +74,8 @@ pub struct Way {
 }
 
 impl Way {
-    /// Dial `target`, within so long. It starts no server there.
+    /// Dial `target`, within so long, and [`Target::beside_old`] when nobody
+    /// answers there. It starts no server there.
     ///
     /// # Errors
     ///
@@ -87,7 +88,8 @@ impl Way {
             let dial = plan(target).await?;
             phase(over(&dial));
             sign_in(&dial).await.map_err(|why| why.end(name))?;
-            establish(&dial).await.map_err(|why| why.end(name))
+            let made = establish_or_beside(&dial, target.beside_old().as_ref()).await;
+            made.map_err(|why| why.end(name))
         });
         let made = tokio::time::timeout(within, made).await;
         let late = || {
@@ -201,7 +203,8 @@ impl Way {
 
 impl Target {
     /// Where a 2.0 server can be reached while a 1.x server answers at this
-    /// target. Only for a computer that is paired, whose certificate it must
+    /// target, and for some minutes after that one ended. Only for a computer that
+    /// is paired, whose certificate it must
     /// have too, and not through a relay.
     #[must_use]
     pub fn beside_old(&self) -> Option<Self> {

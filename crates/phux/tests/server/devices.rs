@@ -256,17 +256,19 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
     }
     // A server that has it linked under the port that stays finds it too.
     let known = std::fs::read_to_string(&config)?;
-    for at in [format!("quic://{quic}"), format!("wss://{web}")] {
-        let linked = format!("[[satellites]]\nname = \"linked\"\nendpoint = \"{at}\"\n{more}");
-        std::fs::write(&config, format!("{known}\n{linked}"))?;
-        let said = here.phux(&["ls", "linked"])?;
-        assert!(said.out.contains("work"), "{at}: {said:?}");
-        let all = here.phux(&["ls", "--all"])?;
-        assert!(all.out.contains("linked"), "{at}: {all:?}");
-        assert!(!all.out.contains("can't be listed"), "{at}: {all:?}");
-    }
-    here.stops()?;
-    new.wait()?;
+    let finds_it = || -> Result<(), Box<dyn Error>> {
+        for at in [format!("quic://{quic}"), format!("wss://{web}")] {
+            let linked = format!("[[satellites]]\nname = \"linked\"\nendpoint = \"{at}\"\n{more}");
+            std::fs::write(&config, format!("{known}\n{linked}"))?;
+            let said = here.phux(&["ls", "linked"])?;
+            assert!(said.out.contains("work"), "{at}: {said:?}");
+            let all = here.phux(&["ls", "--all"])?;
+            assert!(all.out.contains("linked"), "{at}: {all:?}");
+            assert!(!all.out.contains("can't be listed"), "{at}: {all:?}");
+        }
+        Ok(())
+    };
+    finds_it()?;
     let mut stop = here.command(&["server", "stop", "--yes"]);
     assert!(
         stop.env("PHUX_SOCKET", here.old())
@@ -275,6 +277,12 @@ fn a_paired_device_reaches_2_0_beside_a_1x_server() -> Result<(), Box<dyn Error>
             .success()
     );
     old.wait()?;
+    // And while nobody has that one.
+    finds_it()?;
+    let status = here.phux(&["status"])?.out;
+    assert!(status.contains("while phux 1.x has that port"), "{status}");
+    here.stops()?;
+    new.wait()?;
     Ok(())
 }
 

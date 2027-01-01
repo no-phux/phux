@@ -5,6 +5,7 @@
 //! words and classifies them in its own vocabulary.
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use phux_dial::DialError;
 use phux_dial::quic::QuicDial;
@@ -40,7 +41,15 @@ pub(crate) enum DialFailure {
     Closed(DialError),
 }
 
+/// How long a server may take on the port that is not its own.
+const BESIDE: Duration = Duration::from_secs(3);
+
 impl DialFailure {
+    /// That nobody is there, and not that somebody refused.
+    const fn is_unanswered(&self) -> bool {
+        matches!(self, Self::Remote(DialError::Unreachable(_)))
+    }
+
     /// What this failure is to a caller that dials again: a refusal no retry
     /// can satisfy, or a drop.
     pub(super) fn end(self, name: &str) -> ConnectionEnd {
@@ -89,6 +98,21 @@ pub(crate) async fn sign_in(dial: &Dial) -> Result<(), DialFailure> {
     super::ssh::sign_in_once(destination, askpass.as_deref())
         .await
         .map_err(DialFailure::Ssh)
+}
+
+/// [`establish`], and when nobody answers there also `beside`. A 2.0 server is
+/// there from when the 1.x one ended until it has that one's port.
+pub(crate) async fn establish_or_beside(
+    dial: &Dial,
+    beside: Option<&Target>,
+) -> Result<Io, DialFailure> {
+    let beside = beside.map(|target| async {
+        super::trace::phase("beside_old");
+        // Boxed: a dial is long.
+        let made = Box::pin(async { establish(&target.plan_dial().await.ok()?).await.ok() });
+        tokio::time::timeout(BESIDE, made).await.ok()?
+    });
+    phux_dial::hub::or_beside(establish(dial), beside, DialFailure::is_unanswered).await
 }
 
 /// Establish the link `dial` plans. Unbounded in time: callers wrap it in
