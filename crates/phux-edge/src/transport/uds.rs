@@ -30,6 +30,11 @@ pub(crate) struct FrameAssembler {
 }
 
 impl FrameAssembler {
+    /// One that goes on behind `had`, which somebody else has read.
+    pub(crate) fn behind(had: &[u8]) -> Self {
+        Self { buf: had.into() }
+    }
+
     /// The next complete frame (prefix included) within `max_len`, or `None`
     /// at a clean end of stream on a frame boundary. Cancel-safe.
     ///
