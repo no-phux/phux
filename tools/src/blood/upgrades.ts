@@ -2,6 +2,8 @@
 // load. What runs in it goes on, and what is typed meanwhile arrives.
 import {
   copyFileSync,
+  cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -15,6 +17,7 @@ import { oldPhux } from "../dev/old-phux.ts";
 import { Failure } from "../lib/command.ts";
 import { list, table } from "../lib/value.ts";
 import { Home, run, until } from "./packed.ts";
+import { runsFrom } from "./runs-from.ts";
 
 const TIMES = 10;
 /** What the socket of each server is called. It decides which one phux starts. */
@@ -58,11 +61,26 @@ function place(home: Home, build: string, name: string): void {
   renameSync(`${home.phux}.next`, home.phux);
   if (process.platform !== "darwin") return;
   const versions = join(home.folder, "Library/Application Support/sh.phux/Server/Versions");
-  const app = join(versions, name, "phux Server.app/Contents/MacOS");
-  mkdirSync(app, { recursive: true });
-  copyFileSync(build, join(app, "phux"));
+  const app = join(versions, name, "phux Server.app");
+  // A release has the app beside it, with a signature of its own.
+  const signed = join(dirname(build), "phux Server.app");
+  if (existsSync(signed)) {
+    cpSync(signed, app, { recursive: true });
+  } else {
+    mkdirSync(join(app, "Contents/MacOS"), { recursive: true });
+    copyFileSync(build, join(app, "Contents/MacOS/phux"));
+  }
   symlinkSync(name, join(versions, "next"));
   renameSync(join(versions, "next"), join(versions, "Current"));
+}
+
+/** What a server of the newest build there is to run. */
+function installed(home: Home): string {
+  if (process.platform !== "darwin") return home.phux;
+  return join(
+    home.folder,
+    "Library/Application Support/sh.phux/Server/Versions/Current/phux Server.app/Contents/MacOS/phux",
+  );
 }
 
 function sameLines(what: string, got: readonly string[], wanted: readonly string[]): void {
@@ -156,6 +174,7 @@ export async function allCheck(
         },
         () => `${named} on ${line}, where ${serves} serves: ${JSON.stringify(said)}`,
       );
+      if (line !== "1.x") await runsFrom((await asks(at(socket)))["pid"], installed(home));
       const target = session(line);
       await run([home.phux, "send-keys", target, "goes on", "Enter"], at(socket));
       await until(
@@ -218,6 +237,7 @@ export async function upgradesCheck(
             `${String(now["server_version"])} serves after upgrade ${String(n)}, not ${named}`,
           );
         }
+        await runsFrom(pid, installed(home));
         await Bun.sleep(300);
       }
     } finally {
