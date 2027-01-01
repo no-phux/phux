@@ -15,6 +15,9 @@ pub enum Turn {
 @derive(Copy)
 pub struct Turns { priv waited: bool = false }
 
+/// Whether programs wrote and nothing else happened, as in nearly each round while one writes without end.
+pub fn is_flood(ready: Vec<Turn>) -> bool { !ready.is_empty() && !ready.any({ one => !(one is .Output) }) }
+
 /// Whether output waits for the next round. It never waits twice, so nobody who types without end can hold it up.
 pub fn Turns.next(mut t: Turns, ready: Vec<Turn>) -> bool {
     t.waited = !t.waited && ready.any({ one => one is .Typing }) && ready.any({ one => one is .Output })

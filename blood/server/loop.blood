@@ -40,6 +40,8 @@ priv linear struct Loop {
     /// Whether that is heard. At its first start a new phux puts many files on the disk before.
     begins: bool = false,
     turns: Turns = Turns {},
+    /// When the files of keys are looked at again, whatever wakes the loop.
+    keys_at: u64 = 0,
     /// Where it is found, as the programs in its blocks hear it.
     socket: str,
 }
@@ -127,12 +129,13 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         }
         while beside.take() is .Some(one) { l.hears_beside(mut host, one) }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } else { host.copied(answer.1) } }
-        let waits = l.turns.next([l.turn_of(e) for e in ready])
+        let turns = [l.turn_of(e) for e in ready]
+        let waits = l.turns.next(turns)
         for e in ready { if !waits || !(l.turn_of(e) is .Output) { l.take(e, mut host, signals, now)? } }
         // Who is gone says nothing more, whatever it sent already.
         l.edges(mut host, now)
         // Somebody may have been paired just now.
-        host.may_have_keys = is_there_a_key(host.key_files)
+        if !is_flood(turns) || now >= l.keys_at { host.may_have_keys = is_there_a_key(host.key_files); l.keys_at = now + KEYS_NS }
         // Who is new may run in a block that began just now.
         if l.conns.any({ c => c.is_new() }) { l.carry(mut host, worker, files, now)? }
         for i in 0..l.conns.len() { if l.conns[i].words is .Phux { l.conns[i].hear(mut host, now) } else { l.conns[i].hear_ask(mut host, now) } }
