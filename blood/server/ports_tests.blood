@@ -26,7 +26,7 @@ priv fn Net.goes_round(mut n: Net) needs { OnNet } {
         for one in std.mem.take(mut n.b.h.ports) { n.p.asked(mut n.b.h, one, n.now) }
         for one in n.p.take_work() {
             n.p.did(mut n.b.h, match one {
-                .Dial(id, to) => .Dialed(id, match try to.dial(allows()) { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
+                .Dial(id, to) => .Dialed(id, if n.policy is .Some(why) { .Err(why.clone()) } else { match try to.dial(allows()) { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) } }),
                 .Ask(id, _) => .Asked(id, if n.policy is .Some(why) { .Err(why.clone()) } else { .Ok(()) }),
                 .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, allows()) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
             }, n.now)
@@ -109,6 +109,23 @@ test "a connection to a port here carries bytes both ways, in order, and ends wi
         assert first == "waits" && of_piece(came) == "pong"
         assert theirs == "no connection $id is open" && late.contains("out of order") && after == theirs
         assert n.p.links.is_empty()
+    }
+}
+
+test "without an edge to ask, a client hears that the policy can't be read, and the next one gets through" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let (program, port) = a_program()?
+        defer std.os.close_quiet(move program)
+        let n = new_net()?
+        defer (move n).close()
+        let owner = n.b.owner()
+        let to = "{\"tcp\":{\"host\":\"localhost\",\"port\":$port}}"
+        let no = match try forwards_by([], .None, .None, .Dials) { .Ok(_) => "allowed", .Err(why) => why.why }
+        n.policy = .Some(no.clone())
+        let refused = n.asks(owner, "open", to)?
+        n.policy = .None
+        let id = n.asks(owner, "open", to)?
+        assert no.ends_with("there is no phux-edge") && refused.contains(no) && (std.num.parse_u64(id) ?? 0) > 0
     }
 }
 
