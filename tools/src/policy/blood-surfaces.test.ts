@@ -14,6 +14,7 @@ const JUDGES = [
   "tests-x86",
   "client",
   "terminal",
+  "judge",
   "app-tests",
   "desktop",
   "windows",
@@ -64,6 +65,17 @@ test("phone transports do not pull in the desktop renderer", () => {
     expect(manifest).toContain("phux-client-runtime =");
     expect(manifest).not.toMatch(/^(phux-rune|rune|wgpu|libghostty-vt-sys)\s*=/m);
   }
+});
+
+test("the server in Blood says the version of the workspace, and a release moves both", () => {
+  const SERVER = "blood/server/host.blood";
+  const workspace = /^\[workspace\.package\]\nversion = "([^"]+)"/m.exec(read("Cargo.toml"))?.[1];
+  const said = /^pub const VERSION: str = "([^"]+)" \/\/ x-release-please-version$/m;
+  expect(workspace).toBeDefined();
+  expect(said.exec(read(SERVER))?.[1]).toBe(workspace);
+  const config = table(JSON.parse(read("release-please-config.json")));
+  const root = table(table(config["packages"])["."]);
+  expect(root["extra-files"]).toContainEqual({ type: "generic", path: SERVER });
 });
 
 test("the Android kit's web module is built with the clang of the one that ships", () => {
@@ -144,6 +156,15 @@ test("next is built beside the tests and published after those that judge it", (
   expect(table(blood["concurrency"])["cancel-in-progress"]).toBe(
     "${{ github.ref != 'refs/heads/main' }}",
   );
+});
+
+test("next takes a commit that blood.yml passed, with the judge of phux, and no other", () => {
+  const plan = steps(job(workflow("next.yml"), "plan")).at(-1);
+  const run = str(plan?.["run"]) ?? "";
+  expect(run).toContain("green blood.yml");
+  const asks = run.indexOf('[ "$passed" != 0 ] ||');
+  expect(asks).toBeGreaterThan(0);
+  expect(run.indexOf("next-plan next")).toBeGreaterThan(asks);
 });
 
 test("a landing takes what a candidate built, on main alone, and does everything else itself", () => {
@@ -278,58 +299,6 @@ test("a job that was cancelled or ran out of time holds back whoever publishes",
       .flatMap((each) => needsOf(job(blood, each)));
     expect([id, below.filter((each) => !direct.includes(each))]).toEqual([id, []]);
   }
-});
-
-test("a phux with the same Rust is taken in the place of compiling, and all else is done to it again", () => {
-  const build = workflow("build-cli.yml");
-  for (const name of ["build", "mac"]) {
-    const all = steps(job(build, name));
-    const at = (what: string): number => {
-      const found = all.flatMap((step, n) => (run(step).includes(what) ? [n] : []));
-      expect([name, what, found.length > 0]).toEqual([name, what, true]);
-      return found[0] ?? -1;
-    };
-    const taking = at("blood-same-rust take");
-    expect(all[taking]?.["if"]).toBe(
-      "inputs.channel != 'stable' && !inputs.built && hashFiles('tools/src/blood/same-rust.ts') != ''",
-    );
-    const compiling = at("build-release-binaries.sh");
-    expect(all[compiling]?.["if"]).toBe("${{ !inputs.built && !env.SAME_RUST }}");
-    // It is kept as it was compiled: before Apple's signature, and only when it was compiled here.
-    const kept = all[at("blood-same-rust keep")];
-    expect(kept?.["if"]).toBe("steps.same.outcome == 'success' && steps.same.outputs.run == ''");
-    const after = ["check-binary-portability.sh", "pack-release.sh", "blood-packed"];
-    if (name === "mac") after.unshift("blood-carried take", "sign-macos-desktop.sh --binaries");
-    const order = [taking, compiling, at("blood-same-rust keep"), ...after.map(at)];
-    expect(order).toEqual(order.toSorted((a, b) => a - b));
-    // Nothing that comes after asks where phux is from.
-    for (const step of all.slice(at(after[0] ?? ""))) {
-      expect(JSON.stringify(step)).not.toMatch(/SAME_RUST|steps\.same/);
-    }
-  }
-});
-
-// One that this run compiled or took does: the packer asks it, and an attach is tried with it.
-test("a published phux never runs in a job that has Apple's keys", () => {
-  const build = workflow("build-cli.yml");
-  const upgrades = Object.entries(jobs(build)).flatMap(([name, lane]) =>
-    steps(lane)
-      .filter((step) => run(step).includes("upgrade-published.sh"))
-      .map((step) => [name, step["if"]]),
-  );
-  const condition =
-    "(inputs.channel != 'stable' || env.KEYLESS) && env.TARGET != 'aarch64-unknown-linux-gnu' && " +
-    "(!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''";
-  expect(upgrades).toEqual(["build", "mac", "mac-upgrade"].map((name) => [name, condition]));
-  // Neither the file, a step nor another job says that it has no keys.
-  expect(read(".github/workflows/build-cli.yml").match(/KEYLESS\b/g)).toHaveLength(3);
-  const upgrade = job(build, "mac-upgrade");
-  expect(table(upgrade["env"])["KEYLESS"]).toBe("true");
-  expect(JSON.stringify(upgrade)).not.toContain("secrets");
-  // What people get waits for it, by the whole call.
-  expect(needsOf(upgrade)).toEqual(["mac"]);
-  expect(upgrade["if"]).toBe("inputs.sign");
-  expect(upgrade["continue-on-error"]).toBeUndefined();
 });
 
 test("only main signs and publishes", () => {

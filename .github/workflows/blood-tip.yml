@@ -98,13 +98,20 @@ jobs:
       - name: Engine and terminal client
         if: steps.roll.outputs.waiting != 'true'
         timeout-minutes: 10
-        working-directory: blood/tui
+        working-directory: blood/client
         run: |
           "$BLOOD" pkg fetch
-          "$BLOOD" test bphux engine ghostty
+          "$BLOOD" test
+          cd ../terminal
+          "$BLOOD" test
+          cd ../tui
           "$BLOOD" build tui.main --release -o "$RUNNER_TEMP/bphux"
+          cd ../engine
+          "$BLOOD" test
           cd ../model
           "$BLOOD" pkg fetch
+          "$BLOOD" test
+          cd ../wire
           "$BLOOD" test
       - name: Build pdev
         if: steps.roll.outputs.waiting != 'true'
