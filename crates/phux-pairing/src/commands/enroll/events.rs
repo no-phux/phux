@@ -54,6 +54,16 @@ pub(crate) enum ServicePolicy {
     Skip,
 }
 
+impl ServicePolicy {
+    pub(crate) const fn of(no_service: bool) -> Self {
+        if no_service {
+            Self::Skip
+        } else {
+            Self::Install
+        }
+    }
+}
+
 /// A progress event from the shared ssh middle, rendered by the caller with
 /// [`EnrollEvent::describe`].
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -20,7 +20,7 @@ use phux_edge::uplink::{JoinCode, Joined};
 use phux_edge::workload::{WorkloadPaths, tickets};
 use toml_edit::{TableLike, value};
 
-use super::super::json_err::{self, CliError, codes};
+use super::super::json_err::{self, CliError, Refusal, codes};
 use super::super::satellite as satellite_registry;
 use super::super::toml_registry;
 use super::add::registry_failure;
@@ -32,7 +32,7 @@ const UPLINK_KEY: &str = "uplink";
 
 mod flags;
 mod ticket;
-pub(crate) use ticket::TicketMode;
+pub(crate) use ticket::{TicketMode, ticket};
 
 /// `phux host ticket NAME`.
 pub(super) fn run_ticket(
@@ -273,54 +273,64 @@ fn no_shares() -> CliError {
 
 /// `phux host join CODE`, or `phux host join -` to read CODE from stdin.
 pub(super) fn run_join(code: &str, mail_only: bool, share_only: bool, json: bool) -> ExitCode {
-    let code = match read_code(code).and_then(|code| JoinCode::parse(&code)) {
-        Ok(code) => code,
-        Err(err) => {
-            let err = CliError::new(
-                codes::USAGE_ERROR,
-                err,
+    let joined = read_code(code)
+        .map_err(|why| {
+            no_code(
+                why,
                 "paste the whole code `phux host ticket NAME` printed on the hub",
-            );
-            return json_err::emit(json, &err, 2);
-        }
-    };
-    // Before the code is used up.
-    if share_only || code.link == UplinkLink::ShareOnly {
-        return json_err::emit(json, &no_shares(), 2);
-    }
-    let requested = match flags::requested_link(code.link, mail_only) {
-        Ok(link) => link,
-        Err(message) => {
-            let err = CliError::new(
-                codes::USAGE_ERROR,
-                message,
-                "pass flags that match the code",
-            );
-            return json_err::emit(json, &err, 2);
-        }
-    };
-    let dir = phux_config::instance::state_dir().join("uplinks");
-    let joined = match super::super::cli_runtime() {
-        Ok(rt) => rt.block_on(phux_edge::uplink::join(&code, &dir)),
-        Err(exit) => return exit,
-    };
-    let mut joined = match joined {
+            )
+        })
+        .and_then(|code| joins(&code, mail_only, share_only));
+    let joined = match joined {
         Ok(joined) => joined,
-        Err(err) => {
-            let err = CliError::new(
-                codes::WORKLOAD,
-                format!("could not join the hub: {err}"),
-                "mint a fresh code with `phux host ticket NAME` on the hub; a code works once \
-                 and only for a few minutes",
-            );
-            return json_err::emit(json, &err, 1);
-        }
+        Err(no) => return no.emit(json),
     };
-    joined.entry.link = requested;
+    let dir = uplinks();
     if let Err(err) = record_uplink(&joined, &dir) {
         return json_err::emit(json, &unrecorded_uplink(&joined, &err), 1);
     }
     report_joined(&joined, &reload_local_hub(), json)
+}
+
+/// Where the keys for hubs are.
+fn uplinks() -> PathBuf {
+    phux_config::instance::state_dir().join("uplinks")
+}
+
+fn no_code(why: impl Into<String>, remedy: &str) -> Refusal {
+    Refusal::new(codes::USAGE_ERROR, why, remedy, 2)
+}
+
+/// Get a key for the hub that `code` is of, and its files. No entry names them
+/// yet.
+pub(crate) fn joins(code: &str, mail_only: bool, share_only: bool) -> Result<Joined, Refusal> {
+    let code = JoinCode::parse(code).map_err(|why| {
+        no_code(
+            why,
+            "paste the whole code `phux host ticket NAME` printed on the hub",
+        )
+    })?;
+    // Before the code is used up.
+    if share_only || code.link == UplinkLink::ShareOnly {
+        return Err(Refusal::from_error(no_shares(), 2));
+    }
+    let link = flags::requested_link(code.link, mail_only)
+        .map_err(|why| no_code(why, "pass flags that match the code"))?;
+    let joined = super::super::build_cli_runtime()
+        .map_err(|why| format!("could not build a runtime: {why}"))
+        .and_then(|rt| rt.block_on(phux_edge::uplink::join(&code, &uplinks())));
+    let mut joined = joined.map_err(|why| {
+        let remedy = "mint a fresh code with `phux host ticket NAME` on the hub; a code works once \
+                      and only for a few minutes";
+        Refusal::new(
+            codes::WORKLOAD,
+            format!("could not join the hub: {why}"),
+            remedy,
+            1,
+        )
+    })?;
+    joined.entry.link = link;
+    Ok(joined)
 }
 
 /// The code argument, or one line of stdin for `-` so the single-use

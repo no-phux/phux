@@ -48,6 +48,7 @@ mod reviewed;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use browser_link::how_it_opens;
 pub use browser_link::{link_to, says_how_it_opens};
 pub(crate) use certificate::pin as browser_pin;
 pub use certificate::{State as CertificateState, state as certificate_state};

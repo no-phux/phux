@@ -58,9 +58,11 @@ pub fn Host.ask(mut h: Host, client: u32, move ask: wire.FromClient) {
     if h.depends_on_who(i, ask) { if h.asks_first(.Asks(client, ask.clone())) { return } }
     h.counts(i, ask)
     let head = head_of(ask)
-    let done = if head.for_other { Result<(), edge.No>.Err(not_yet("requests for another caller")) } else { try h.do_or_hold(i, ask) }
+    let done = if head.for_other { Result<(), edge.No>.Err(not_yet("requests for another caller")) } else { try h.do_or_wait(i, ask) }
     if done is .Err(no) { h.says_no(client, ask, no) }
 }
+
+priv fn Host.do_or_wait(mut h: Host, i: u64, ask: wire.FromClient) fails { edge.No } { if !h.waits_for_return(i, ask)? { h.do_or_hold(i, ask)? } }
 
 pub fn Host.says_no(mut h: Host, client: u32, ask: wire.FromClient, no: edge.No) {
     let head = head_of(ask)
