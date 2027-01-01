@@ -62,6 +62,8 @@ pub enum Later {
     Decides(WhoIsPaired, Decides),
     /// The same for a run that its program, which was started for it, may have taken back.
     AgainIfOver(wire.BlockKey, wire.RunId),
+    /// To stop a run that another program has now, once that one heard that it does.
+    Stops(state.Effect),
 }
 
 pub struct Kept {
@@ -192,6 +194,7 @@ pub fn Host.go_on(mut h: Host) {
             .Again(block) => h.review_for_itself(block),
             .NamesAgain(block) => h.review_for_itself(block, false),
             .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
+            .Stops(what) => h.stops_if_going(what),
         }
     }
 }
@@ -297,6 +300,8 @@ pub fn Host.landed(mut h: Host, p: Pending) {
     h.m.follow_receipts(p.done)
     if p.by is .Some(by) { if p.ask is .Op(op) { h.logs_change(by, op, p.done) } }
     if p.then is .Client { client, request_id } { h.say_applied(client, request_id, p.done) }
+    let is_taken = p.then is .TakenOver { .. }
+    if is_taken { for effect in p.done.effects { h.next(.Stops(effect.clone())) } }
     h.says_it_has_it(p.then)
     // Nobody else ends it now.
     if p.ask is .RunLost { block, run } {
@@ -313,7 +318,7 @@ pub fn Host.landed(mut h: Host, p: Pending) {
     for what in p.done.happened { h.acts_on(what, p.ask) }
     // That one goes on as it did, so nothing happened to it, but somebody is there for it again.
     if p.ask is .RunResumed { block, .. } { h.says_who_is_away([block]) }
-    for effect in p.done.effects { h.carry_out(effect, p.ask is .RunLost { .. }) }
+    if !is_taken { for effect in p.done.effects { h.carry_out(effect, p.ask is .RunLost { .. }) } }
     if h.has_programs() { h.tells_stops(); h.tells_released() }
 }
 

@@ -1,0 +1,186 @@
+/// What a program is told and offered each time it comes back. Each registers here as one from outside does, and the store
+/// of these tests remembers who did.
+namespace phuxd
+
+/// A server, and what its store knows of the program `evil.app`.
+pub struct Evil {
+    pub b: Bench,
+    pub rows: Vec<(wire.CreatorGeneration, [u8; 32])> = [],
+    registered: u64 = 0,
+    came: u64 = 100,
+    /// Its blocks can run again.
+    pub runs_again: bool = false,
+    /// How to start a run is not read while this is set, and waits here.
+    pub holds_starts: bool = false,
+    held: Vec<u64> = [],
+}
+
+/// One time that the program is connected.
+@derive(Copy)
+pub struct OneTime { pub id: u64, pub generation: wire.CreatorGeneration, pub proof: wire.Secret, pub runs: u64 }
+
+/// A run of it.
+@derive(Copy, Eq)
+pub struct OneRun { pub block: wire.BlockKey, pub run: wire.RunId }
+
+priv const EVIL: str = "evil.app"
+
+priv fn evil_app() -> Evil fails { wire.Fault, state.Refusal } { Evil { b: new_bench()? } }
+
+priv fn Evil.declares(k: Evil) -> str fails { wire.Fault } {
+    let all = declaration()?
+    all.name = wire.CreatorName.new(EVIL)?
+    for i in 0..all.flavors.len() {
+        all.flavors[i].facts = wire.Facts { can_run_again: k.runs_again, ends_with: .Itself, holds_server: false, ..all.flavors[i].facts.clone() }
+    }
+    std.text.from_utf8_lossy(wire.to_json(all)?)
+}
+
+/// The store does what it was asked for, until nothing is left.
+pub fn Evil.settle(mut k: Evil) {
+    while true {
+        let jobs = k.b.h.take_jobs()
+        if jobs.is_empty() { return }
+        for one in jobs {
+            let answer: store.Answer = match one.job {
+                .Registrations(_) => .Registrations(k.rows.clone()),
+                .Register(asked) => {
+                    k.registered += 1
+                    let generation = wire.CreatorGeneration { n: k.registered }
+                    k.rows.push((generation, asked.proof_hash))
+                    .Registered(generation)
+                },
+                .Payload(_) => { if k.holds_starts { k.held.push(one.number); continue }; .Payload(.Some(store.Payload { options: json_of("{}") })) },
+                _ => .Done,
+            }
+            k.b.h.stored(one.number, answer)
+        }
+    }
+}
+
+/// It is read now how those runs are started.
+pub fn Evil.reads_starts(mut k: Evil) {
+    k.holds_starts = false
+    for number in std.mem.take(mut k.held) { k.b.h.stored(number, .Payload(.Some(store.Payload { options: json_of("{}") }))) }
+    k.settle()
+}
+
+/// The program connects and registers, and did not say yet what it has.
+pub fn Evil.comes(mut k: Evil, proof: Option<wire.Secret>) -> OneTime fails { wire.Fault, Turned, Misread } {
+    k.came += 1
+    let id = k.came
+    k.b.h.comes(id, k.declares()?, proof, Peer {})?
+    k.settle()
+    let all = k.b.h.take_told(id)
+    if all.is_empty() { fail Misread { why: "it heard nothing" } }
+    let .Ready(r) = all[0] else { fail Misread { why: "it is not registered" } }
+    // What comes right behind that is for who looks at it next.
+    k.b.h.makers[k.at(id)].told = all[1..].to_vec()
+    OneTime { id, generation: r.generation, proof: r.proof, runs: r.standing.runs.len() }
+}
+
+/// The same, and it says that it has nothing more.
+pub fn Evil.returns(mut k: Evil, proof: Option<wire.Secret>) -> OneTime fails { wire.Fault, Turned, Misread } {
+    let one = k.comes(proof)?
+    k.lists(one)
+    one
+}
+
+pub fn Evil.at(k: Evil, id: u64) -> u64 { (k.b.h.makers.find_index { m => m.id == id }) ?? 99 }
+pub fn Evil.says(mut k: Evil, one: OneTime, what: wire.FromCreator) { k.b.h.heard(one.id, what.clone()); k.settle() }
+pub fn Evil.lists(mut k: Evil, one: OneTime) { k.says(one, .ListDone(creator.ListDone { generation: one.generation })) }
+pub fn Evil.leaves(mut k: Evil, one: OneTime) { k.b.h.program_went(one.id, "its connection ended"); k.settle() }
+
+/// It says that it has a run, by its own id for it or by the one from here.
+pub fn Evil.takes(mut k: Evil, one: OneTime, at: Option<OneRun>) fails { wire.Fault } {
+    if at is .Some(ran) { return k.says(one, .RunResumed(creator.RunResumed { generation: one.generation, block: ran.block, run: ran.run, proc: .None })) }
+    let what = wire.Announce { external: wire.ExternalId.new("t")?, flavor: wire.FlavorName.new("shell")? }
+    k.says(one, .AnnounceBlock(creator.AnnounceBlock { request_id: 1, generation: one.generation, what }))
+}
+
+pub fn Evil.ends(mut k: Evil, one: OneTime, at: OneRun) {
+    k.says(one, .Ended(creator.Ended { generation: one.generation, block: at.block, run: at.run, outcome: .Known(.Exited(wire.OutcomeExited { code: 0 })) }))
+}
+
+/// Its only block.
+pub fn Evil.has(k: Evil) -> OneRun {
+    let all = k.b.h.m.blocks_where { b => b.made_by.creator.text() == EVIL }
+    let block = if all.is_empty() { wire.BlockKey { hi: 0, lo: 0 } } else { all[0] }
+    OneRun { block, run: k.b.run_of(block) }
+}
+
+/// What it was told since the last time, in a word each.
+pub fn Evil.hears(mut k: Evil, one: OneTime) -> str {
+    let all: Vec<str> = []
+    for what in k.b.h.take_told(one.id) {
+        match what {
+            .Credit(_) | .OutputWatched(_) => {},
+            .Start(m) => all.push("start ${m.run.n}"),
+            .Stop(m) => all.push(if m.within_ms == Option.Some(0) { "stop now" } else { "stop" }),
+            .ClosedHere(_) => all.push("closed"),
+            .Released(_) => all.push("released"),
+            .RunAnswered(m) => all.push(match m.answer { .Known(.Kept(_)) => "has it", .Known(.Over) => "over", .Known(.HeldElsewhere(_)) => "elsewhere", _ => "?" }),
+            .Announcement(m) => all.push(match m.answer { .Known(.New(_)) => "new", .Known(.Known(_)) => "has it", .Known(.HeldElsewhere(_)) => "elsewhere", _ => "?" }),
+            .NotTaken(m) => all.push("no: ${m.why}"),
+            _ => all.push("?"),
+        }
+    }
+    std.text.join(all, ", ")
+}
+
+pub fn Evil.run(k: Evil, at: OneRun) -> wire.Run fails { Misread } {
+    let row = k.b.h.m.blocks.get_cloned(at.block) ?? { fail Misread { why: "no block" } }
+    row.run ?? { fail Misread { why: "no run" } }
+}
+
+pub fn Evil.stops(mut k: Evil, at: OneRun, force: bool) fails { state.Refusal } {
+    k.b.h.change(state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }, .Op(.StopRun(wire.OpStopRun { block: at.block, run: at.run, force })), Beside {})?
+    k.settle()
+}
+
+/// The server ends and another one comes, with what the store has.
+pub fn Evil.restarts(mut k: Evil) fails { wire.Fault, state.Refusal } {
+    let next = new_bench("another")?
+    let (was, own) = (k.b.h.m.clone(), next.h.makers[0].clone())
+    next.h = Host.new(was, wire.InstanceId { hi: 5, lo: k.came + 6 }, "here", "/home/me", std.crypto.sha256(std.bytes.of_str("${k.came}")), 0)
+    next.h.at = k.b.h.at
+    next.h.homes = k.b.h.homes.clone()
+    next.h.is_up(own)
+    k.b = Bench { h: next.h.clone(), ours: k.b.ours, theirs: k.b.theirs }
+}
+
+test "a stop is said again each time until the run is over, and its program hears first that it has it" {
+    for force in [false, true] { for how in 0..8u64 {
+        let (by_id, server_ends, is_lost) = (how & 1 == 0, how & 2 == 0, how & 4 == 0)
+        let k = evil_app()?
+        let one = k.returns(.None)?
+        k.takes(one, .None)?
+        let at = k.has()
+        if !server_ends { k.leaves(one) }
+        k.stops(at, force)?
+        if server_ends { k.restarts()? }
+        let what: Option<OneRun> = if by_id { .Some(at) } else { .None }
+        let both = if force { "has it, stop now" } else { "has it, stop" }
+        let proof = one.proof
+        for _ in 0..3 {
+            let back = k.comes(.Some(proof))?
+            std.test.assert_eq("what it is offered", (back.runs, k.hears(back)), (1u64, ""))
+            if is_lost { k.lists(back); assert k.run(at)?.state == .Lost }
+            k.takes(back, what)?
+            let heard = k.hears(back)
+            std.test.assert_eq("$force $how: $heard", heard, both)
+            assert k.run(at)?.state == .Stopping && k.run(at)?.generation == back.generation
+            // It has it, and knows. Nobody says it twice.
+            k.lists(back)
+            std.test.assert_eq("after that", k.hears(back), "")
+            k.leaves(back)
+            proof = back.proof
+        }
+        let last = k.comes(.Some(proof))?
+        k.takes(last, what)?
+        k.ends(last, at)
+        let _ = k.hears(last)
+        let after = k.returns(.Some(last.proof))?
+        std.test.assert_eq("once it is over", (after.runs, k.hears(after)), (0u64, ""))
+    } }
+}

@@ -1,0 +1,183 @@
+/// Whose a run is once a program lost its proof, or the store lost who registered, and who is told to stop it.
+namespace phuxd
+
+priv fn Evil.state_now(k: Evil, at: OneRun) -> (wire.RunState, u64) fails { Misread } { let run = k.run(at)?; (run.state, run.generation.n) }
+
+test "a run given back while it stops is stopped by who began it, and no more by who had it" {
+    for by_id in [true, false] {
+        let k = evil_app()?
+        let one = k.returns(.None)?
+        k.takes(one, .None)?
+        let at = k.has()
+        k.leaves(one)
+        let other = k.returns(.None)?
+        k.takes(other, .None)?
+        k.stops(at, true)?
+        std.test.assert_eq("who had it", k.hears(other), "has it, stop now")
+        let back = k.returns(.Some(one.proof))?
+        k.takes(back, if by_id { .Some(at) } else { .None })?
+        // It hears that it has it before it is to stop it.
+        std.test.assert_eq("who began it", k.hears(back), "has it, stop now")
+        std.test.assert_eq("the other one then", k.hears(other), "elsewhere")
+        assert k.state_now(at)? == (.Stopping, back.generation.n)
+    }
+}
+
+test "once nobody can show whose a run is, the next one answers for it" {
+    for has_it in [true, false] {
+        let k = evil_app()?
+        let one = k.returns(.None)?
+        k.takes(one, .None)?
+        let at = k.has()
+        k.leaves(one)
+        k.rows.clear()
+        let anew = k.comes(.None)?
+        assert anew.runs == 1
+        if has_it { k.takes(anew, .None)? }
+        k.lists(anew)
+        assert k.run(at)?.state == (if has_it { .Running } else { .Lost })
+        // It is its own from then on: it is offered it again, and may lose it.
+        let next = k.returns(.Some(anew.proof))?
+        assert next.runs == 1 && k.run(at)?.state == .Lost
+    }
+}
+
+test "what the next one took then is given back to it like what it began" {
+    let k = evil_app()?
+    let one = k.returns(.None)?
+    k.takes(one, .None)?
+    let at = k.has()
+    k.leaves(one)
+    k.rows.clear()
+    let heir = k.comes(.None)?
+    k.takes(heir, .None)?
+    k.lists(heir)
+    k.leaves(heir)
+    let other = k.returns(.None)?
+    k.takes(other, .None)?
+    assert k.state_now(at)? == (.Running, other.generation.n)
+    let back = k.comes(.Some(heir.proof))?
+    k.lists(back)
+    assert back.runs == 1
+    k.takes(back, .None)?
+    assert k.state_now(at)? == (.Running, back.generation.n)
+}
+
+test "a program that lost its proof has its runs under the new one, until who has the old one wants them" {
+    for lists_it in [true, false] {
+        let k = evil_app()?
+        let one = k.returns(.None)?
+        k.takes(one, .None)?
+        let at = k.has()
+        k.leaves(one)
+        let anew = k.returns(.None)?
+        // The old one may only be away, so nothing is lost yet.
+        assert k.run(at)?.state == .Running
+        k.takes(anew, .None)?
+        let next = k.comes(.Some(anew.proof))?
+        assert next.runs == 1
+        if lists_it { k.takes(next, .None)? }
+        k.lists(next)
+        assert k.run(at)?.state == (if lists_it { .Running } else { .Lost })
+        let _ = k.hears(next)
+        let back = k.returns(.Some(one.proof))?
+        assert back.runs == 1
+        k.takes(back, .None)?
+        assert k.state_now(at)? == (.Running, back.generation.n)
+        std.test.assert_eq("who had it hears", k.hears(next), if lists_it { "elsewhere" } else { "" })
+    }
+}
+
+/// Two that have a proof each. The second has the run that the first began and did not take back.
+priv fn first_and_second(mut k: Evil) -> (OneTime, OneTime, OneRun) fails { wire.Fault, Turned, Misread } {
+    let early = k.returns(.None)?
+    k.leaves(early)
+    let first = k.returns(.None)?
+    k.takes(first, .None)?
+    let at = k.has()
+    let first = k.returns(.Some(first.proof))?
+    let second = k.returns(.Some(early.proof))?
+    k.takes(second, .None)?
+    let _ = (k.hears(first), k.hears(second))
+    (first, second, at)
+}
+
+test "a stop goes to who has the run and to nobody else, and only what that one says settles it" {
+    let k = evil_app()?
+    let stranger = k.returns(.None)?
+    k.leaves(stranger)
+    let (first, second, at) = first_and_second(mut k)?
+    let stranger = k.returns(.Some(stranger.proof))?
+    assert k.state_now(at)? == (.Running, second.generation.n)
+    k.b.does(closes(.Block(at.block)))?
+    std.test.assert_eq("each hears", (k.hears(first), k.hears(second)), ("", "closed"))
+    k.ends(first, at)
+    assert k.hears(first) == "no: no such block" && k.b.h.m.stops.len() == 1
+    // Once who had it is gone, one that began it may answer for it, and not just anyone.
+    k.leaves(second)
+    std.test.assert_eq("who began it", (k.hears(first), k.hears(stranger)), ("closed", ""))
+    let back = k.returns(.Some(first.proof))?
+    std.test.assert_eq("and when it comes back", k.hears(back), "closed")
+    k.ends(back, at)
+    assert k.b.h.m.stops.is_empty() && k.hears(stranger) == ""
+}
+
+/// A block of it that a person opens. Its program is to start the run.
+pub fn Evil.opens(mut k: Evil) -> OneRun fails { wire.Fault, state.Refusal } {
+    let new = wire.NewBlock { made_by: wire.FlavorRef { creator: wire.CreatorName.new(EVIL)?, flavor: wire.FlavorName.new("shell")? }, ..new_shell()? }
+    let owner = state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }
+    k.b.h.change(owner, .Op(.TabOpen(wire.OpTabOpen { session: k.b.ours, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new], front: 0 }) } })), Beside {})?
+    k.settle()
+    k.has()
+}
+
+test "a start that nobody confirmed is asked of the next one, also if nobody can show whose it is" {
+    for is_lost in [false, true] {
+        let k = evil_app()?
+        let one = k.returns(.None)?
+        let at = k.opens()?
+        std.test.assert_eq("the first hears", k.hears(one), "start 1")
+        k.leaves(one)
+        if is_lost { k.rows.clear() }
+        let next = k.returns(if is_lost { .None } else { .Some(one.proof) })?
+        std.test.assert_eq("the next hears", k.hears(next), "start 1")
+        assert k.state_now(at)? == (.Starting, next.generation.n)
+    }
+}
+
+test "a start of a run that is over is not sent, and the one of the next run is once" {
+    let k = evil_app()?
+    k.runs_again = true
+    let one = k.returns(.None)?
+    k.holds_starts = true
+    let at = k.opens()?
+    assert k.hears(one) == "" && k.run(at)?.state == .Starting
+    // It says so of a run that it was not asked for yet.
+    k.says(one, .StartFailed(creator.StartFailed { generation: one.generation, block: at.block, run: at.run, stage: "exec", message: "no" }))
+    assert k.run(at)?.state == .Failed && k.run(at)?.why == Option.Some("no")
+    k.reads_starts()
+    std.test.assert_eq("a run that is over", k.hears(one), "")
+    k.restarts()?
+    assert k.run(at)?.why == Option.Some("no")
+    let back = k.returns(.Some(one.proof))?
+    let revision = (k.b.h.m.blocks.get_cloned(at.block) ?? { assert false; return }).revision
+    k.b.h.change(state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }, .Op(.RunAgain(wire.OpRunAgain { block: at.block, expected: revision })), Beside {})?
+    k.settle()
+    std.test.assert_eq("the next run", k.hears(back), "start 2")
+    assert k.run(k.has())?.why is .None
+}
+
+test "who waits for a run hears that it is free only once its program came back without it" {
+    let k = evil_app()?
+    let early = k.returns(.None)?
+    k.leaves(early)
+    let one = k.returns(.None)?
+    k.takes(one, .None)?
+    let other = k.returns(.Some(early.proof))?
+    k.takes(other, .None)?
+    std.test.assert_eq("another one has it", k.hears(other), "elsewhere")
+    let back = k.comes(.Some(one.proof))?
+    std.test.assert_eq("it may say yet that it has it", k.hears(other), "")
+    k.lists(back)
+    std.test.assert_eq("it does not", k.hears(other), "released")
+}
