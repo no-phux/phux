@@ -240,8 +240,8 @@ For a direct archive install:
 
 ```sh
 phux update            # install from the saved channel and hand off the server
-phux channel next      # switch to a published green main build
-phux channel blood     # the newest of phux, with its desktop app
+phux channel next      # the newest published green main build, with its desktop app
+phux channel blood     # the same, hours earlier
 phux channel stable    # return to numbered releases
 phux update --rollback # undo the last update: its binaries and channel
 ```
