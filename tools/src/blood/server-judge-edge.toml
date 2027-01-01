@@ -108,6 +108,7 @@ judges = [
   "server::line::a_restart_says_that_it_comes_back",
   "server::line::it_starts_again_with_what_was_there",
   "server::line::kill_server_waits_for_the_end",
+  "server::line::old::a_1x_server_is_left_alone_and_named",
   "server::line::reads_back::the_server_here_gives_the_older_lines_also_after_an_upgrade",
   "server::line::reads_back::who_loses_the_way_to_a_server_still_reads_all_that_came",
   "server::line::two_at_once_are_one_and_a_second_is_refused",
