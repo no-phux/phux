@@ -47,6 +47,8 @@ const MACOS_BUDGET = [
   // The server and the command line in Blood, when they change and each night. No release waits for it.
   "port.yml edge-mac → build-edge.yml mac on xcode-27 | push branches main, schedule 41 3 * * *, workflow_dispatch",
   "port.yml mac on macos-26 | pull_request, push branches main, schedule 41 3 * * *, workflow_dispatch",
+  // Only when something of Nix has changed.
+  "port.yml nix on macos-26 | pull_request, push branches main, schedule 41 3 * * *, workflow_dispatch",
   "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
   "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
   "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",

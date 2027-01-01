@@ -36,8 +36,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - On a Mac: programs that start late, and a build signed by Apple that keeps the permissions that a person gave.
 - On a Mac: a managed profile, whose rules bind this phux and its edge as they bind the one in Rust.
 - On a Mac: the time until a typed letter is seen, much output at once, and the signed log, each beside the phux that is out.
-- `nix build` on a Mac, which can't start the clang for the page yet. If that stays, Nix takes the published file with its
-  hash there, and never a build without the sandbox.
 - All that `phux` is packed as: Nix, deb, rpm, the archives, and the list of parts (SBOM) with Blood and the edge in it.
 - `phux update` from what is out to this one, with a phone, a paired computer, an open question, a page, a chat and mail.
 - Both phuxes give the same answers in `just beside-stable`, also for approvals, and for a question with `until`.

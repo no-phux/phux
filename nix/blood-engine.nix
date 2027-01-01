@@ -50,6 +50,12 @@ let
     dontInstall = true;
     dontFixup = true;
     BLOOD_OFFLINE = "1";
+  }
+  # Blood looks whether its clang is Apple's, and takes none at all where the sandbox keeps it from looking
+  # (anomalyco/blood issue 10758). It may see that the file is there, not read or start it. Nix allows this
+  # with `sandbox = relaxed`, and a Mac has no sandbox unless asked for.
+  // lib.optionalAttrs stdenv.hostPlatform.isDarwin {
+    sandboxProfile = ''(allow file-read-metadata (literal "/usr/bin/clang"))'';
   };
   compiler = stdenv.mkDerivation (
     common

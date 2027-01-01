@@ -375,8 +375,7 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  # Until phux in Blood takes the place of .#phux, which nix-package.yml builds. On a Mac it doesn't build yet
-  # (blood/SWITCH.md), and an Intel Mac has none (flake.nix).
+  # Until phux in Blood takes the place of .#phux, which nix-package.yml builds. An Intel Mac has none (flake.nix).
   nix:
     name: nix build .#phux-blood (${{ matrix.os }})
     needs: plan
@@ -386,7 +385,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
+    # As in nix-package.yml, side branches share two of the Macs.
+    concurrency:
+      group: ${{ (github.ref == 'refs/heads/main' || matrix.os != 'macos-26') && format('port-nix-{0}-{1}', github.run_id, matrix.os) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
+      queue: max
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     steps:
@@ -398,7 +401,8 @@ jobs:
           authToken: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
           skipPush: ${{ github.event_name == 'pull_request' }}
           pushFilter: '(-source$|nixpkgs\.tar\.gz$)'
-      - run: nix build -L .#phux-blood
+      # A Mac has no sandbox unless asked for, and the strict one keeps Blood from its clang (nix/blood-engine.nix).
+      - run: nix build -L --option sandbox relaxed .#phux-blood
       - name: It runs, with its edge inside, and finds no other phux
         run: sh blood/server/alone.sh --no-page result/bin/phux
 
