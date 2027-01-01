@@ -179,7 +179,7 @@ pub fn by_tool(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.R
 }
 
 priv fn answer(target: str, move asked: Asked, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let (l, found) = phux.link.of(mut out, target)?
+    let (l, found) = phux.link.of_read(mut out, target)?
     let of = l.block(found)?
     let b = phux.link.view_of(l.session(of.session)?, of.block.block)
     let folder = ""
@@ -192,6 +192,6 @@ priv fn answer(target: str, move asked: Asked, mut out: phux.Out) -> u8 needs { 
             .Err(no) => fail phux.link.refusal(.Refused(no)),
         }
     }
-    if out.json { out.line(std.json.encode(Answered { terminal_id: of.at.text(), answer: said.clone() })) } else { print(said, mut out)? }
+    if out.json { out.line(std.json.encode(Answered { terminal_id: of.at.there(), answer: said.clone() })) } else { print(said, mut out)? }
     if phux.values.text(said, "kind") == .Some("refused") { 1 } else { 0 }
 }

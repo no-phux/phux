@@ -28,14 +28,14 @@ pub fn run(c: Rm, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusa
     let (l, target) = phux.link.of(mut out, c.target)?
     if phux.link.read(target)? is .Tag(_) {
         let n = l.blocks(target)?.len()
-        if n != 1 { fail phux.refused("selector_not_single", "'${c.target}' names ${n} blocks; rm takes one", "name one block (`@N` or a key `^ab23cd`)", 1) }
+        if n != 1 { fail phux.refused("selector_not_single", "'${target}' names ${n} blocks; rm takes one", "name one block (`@N` or a key `^ab23cd`)", 1) }
     }
     let held = l.thing(target)?
-    out.confirm(c.yes, "remove ${held.kind(target)}${c.target}")?
+    out.confirm(c.yes, "remove ${held.kind(target)}${target}${l.there()}")?
     let kill = phux.command_line(["phux", "kill", c.target.clone()])
     let ends = held.ends().len()
     if held.thing is .Session(_) && ends > 0 {
-        fail phux.refused("cli_error", "there are still ${ends} blocks in ${phux.quoted(c.target)}", "remove them first, or end all of it with `${kill}`", 2)
+        fail phux.refused("cli_error", "there are still ${ends} blocks in ${phux.quoted(target)}", "remove them first, or end all of it with `${kill}`", 2)
     }
     match try l.done(held.thing.close_if_empty(), held.view) {
         .Ok(_) => {},
@@ -45,7 +45,7 @@ pub fn run(c: Rm, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusa
             fail why
         },
     }
-    if out.json { out.answer(Removed { target: c.target.clone() }) } else { out.line("removed ${phux.quoted(c.target)}") }
+    if out.json { out.answer(Removed { target }) } else { out.line("removed ${phux.quoted(target)}${l.there()}") }
     0
 }
 

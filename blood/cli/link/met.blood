@@ -25,19 +25,27 @@ pub fn tried(socket: str, computer: str, wait: u64) -> phux.line.Line needs { ph
 pub fn judged(socket: str, computer: str, wait: u64, why: phux.line.Trouble) -> phux.Refusal needs { phux.Io } {
     match why {
         .Old => phux.link.old(computer),
+        .Refused(no) if !computer.is_empty() && no.code is .SatelliteUnreachable => phux.there.cut_off(computer, no.message),
         .Refused(no) if !computer.is_empty() && !(no.code is .PermissionDenied) => phux.link.no_way(no.message),
         .Newer | .NotLetIn(_) | .Refused(_) => phux.link.refusal(why),
-        .Unreached { kind, why: said } => unreached(socket, kind, said),
+        .Unreached { kind, why: said } => unreached(socket, computer, kind, said),
         .Silent(ns) => phux.refused("timeout", "the server at ${socket} did not answer within ${phux.line.seconds(ns)} s", look(socket), 4),
         _ => phux.refused("no_server", "no phux 2.0 server answers at ${socket}: ${why.text()}", look(socket), 1),
     }
 }
 
-priv fn unreached(socket: str, kind: std.sys.IoKind, said: str) -> phux.Refusal needs { phux.Io } {
+priv fn unreached(socket: str, computer: str, kind: std.sys.IoKind, said: str) -> phux.Refusal needs { phux.Io } {
     if place.not_a_socket(socket) is .Some(what) { return phux.refused("no_server", what, ANOTHER_PATH, 1) }
+    if phux.line.is_nobody(kind) && !computer.is_empty() {
+        return phux.refused("no_server", "the phux server here is the way to '${computer}', and none runs", "`phux server --ensure` starts one", 1)
+    }
     if phux.line.is_nobody(kind) && !phux.link.is_way(socket) {
         let starts = "`${phux.place.typed(socket, "server --ensure")}` starts a 2.0 server"
-        let .Some(old) = phux.old.beside(socket) else { return phux.refused("no_server", "no server running at ${socket}", starts, 1) }
+        let .Some(old) = phux.old.beside(socket) else {
+            let r = phux.refused("no_server", "no server running at ${socket}", starts, 1)
+            r.is_not_here = true
+            return r
+        }
         let way = if old.is_reached { "`${phux.place.typed(old.socket, "ls")}` lists what runs there" } else { phux.old.far_way() }
         return phux.refused("no_server", old.words(), "${way}; ${starts}", 1)
     }

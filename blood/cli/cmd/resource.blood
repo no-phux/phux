@@ -193,7 +193,7 @@ priv fn row_of(mut l: phux.link.Link, f: phux.link.Found) -> (wire.BlockView, ph
 }
 
 priv fn show(c: Show, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let (l, target) = phux.link.of(mut out, c.target ?? "")?
+    let (l, target) = phux.link.of_read(mut out, c.target ?? "")?
     let own: Option<phux.link.Found> = if c.target is .None { l.own()? } else { .None }
     let found = if own is .Some(own) { own } else { l.block_to_read(if c.target is .None { .None } else { .Some(target) }, mut out)? }
     let (b, row) = row_of(mut l, found)?
@@ -251,7 +251,7 @@ pub fn Exit.text(e: Exit) -> str {
 priv const SPACE: std.text.Char = std.text.Char(32)
 
 priv fn methods(c: Methods, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let (l, target) = phux.link.of(mut out, c.target)?
+    let (l, target) = phux.link.of_read(mut out, c.target)?
     let found = l.block(target)?
     let (_, row) = row_of(mut l, found)?
     let .Some(flavor) = l.declared(found)? else { fail phux.refused("no_such_target", "its creator has not said what it can do", "", 1) }
@@ -300,7 +300,7 @@ priv enum End {
 priv fn wait(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let started = std.sys.Clock.now()
     let until: Option<u64> = if c.timeout is .Some(t) { .Some(started + t.up() * phux.SECOND) } else { .None }
-    let (l, target) = phux.link.of(mut out, c.target)?
+    let (l, target) = phux.link.of_read(mut out, c.target)?
     if c.after is .Some(_) { fail phux.no_longer("--after", "leave it out: one that has ended already is told at once") }
     let found = match try l.block(target) {
         .Ok(found) => found,

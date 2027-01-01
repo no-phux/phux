@@ -31,13 +31,13 @@ pub struct Mv {
 pub fn run(c: Mv, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let (l, from, to) = phux.link.of_both(mut out, c.source, c.dest)?
     let source = l.block(from)?
-    let said = phux.layout.placed("move-pane", source)
+    let said = phux.layout.placed("move-pane")
     said.source_terminal_id = phux.layout.number(source)
     said.source_block = phux.layout.key(source)
     if phux.link.read(to)? is .Named(name) {
         if l.session_called(name)? is .Some(line) {
             let at: wire.PlaceAt = .NewTab(wire.PlaceAtNewTab { session: line.session.key })
-            let sentence = "moved ${source.at.text()} to ${line.session.name}"
+            let sentence = "moved ${source.at.there()} to ${line.session.name}"
             return phux.layout.done(mut l, .Place(wire.OpPlace { block: source.block.block, at }), source, said, sentence, mut out)?
         }
     }
@@ -45,5 +45,5 @@ pub fn run(c: Mv, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusa
     said.target_terminal_id = phux.layout.number(target)
     said.target_block = phux.layout.key(target)
     let at = phux.layout.beside(target.block.block, c.split, c.ratio)?
-    phux.layout.done(mut l, .Place(wire.OpPlace { block: source.block.block, at }), source, said, "moved ${source.at.text()} beside ${target.at.text()}", mut out)?
+    phux.layout.done(mut l, .Place(wire.OpPlace { block: source.block.block, at }), source, said, "moved ${source.at.there()} beside ${target.at.there()}", mut out)?
 }

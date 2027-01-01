@@ -45,9 +45,6 @@ pub fn beside(block: wire.BlockKey, split: Split, ratio: Ratio) -> wire.PlaceAt 
 pub struct Placed {
     pub schema_version: u32 = 1,
     pub operation: str,
-    /// The linked computer that they are on. The numbers are its own.
-    @std.Json(omit_empty: true)
-    pub satellite: Option<str> = .None,
     @std.Json(omit_empty: true)
     pub terminal_id: Option<u32> = .None,
     @std.Json(omit_empty: true)
@@ -79,7 +76,7 @@ pub struct Placed {
 }
 
 /// Starts the answer about what was done to `one`.
-pub fn placed(operation: str, one: phux.link.Found) -> Placed { Placed { operation: operation.clone(), satellite: one.at.parts().0 } }
+pub fn placed(operation: str) -> Placed { Placed { operation: operation.clone() } }
 
 pub fn number(f: phux.link.Found) -> Option<u32> { .Some(f.at.parts().1) }
 pub fn key(f: phux.link.Found) -> Option<str> { .Some(f.block.block.text()) }
@@ -87,6 +84,6 @@ pub fn key(f: phux.link.Found) -> Option<str> { .Some(f.block.block.text()) }
 /// Does it and says so: one sentence, or `said` with `--json`.
 pub fn done(mut l: phux.link.Link, move op: wire.Op, near: phux.link.Found, said: Placed, sentence: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     match try l.change(op, []) { .Ok(_) => {}, .Err(no) => fail l.numbered(no, l.session(near.session)?) }
-    if out.json { out.answer(said) } else { out.line(sentence) }
+    if out.json { out.answer(said) } else { out.line("${sentence}${l.there()}") }
     0
 }

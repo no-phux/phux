@@ -43,7 +43,7 @@ pub fn run(c: Rename, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         .Block(block) => .BlockRename(wire.OpBlockRename { block, name: .Some(name.clone()) }),
     }
     l.done(op, held.view)?
-    if out.json { out.answer(Renamed { session: name.clone(), renamed_from: c.target.clone(), renamed: Names { from: c.target.clone(), to: name } }); return 0 }
-    out.line("renamed ${phux.quoted(c.target)}${c.remote.there()} to ${phux.quoted(name)}")
+    if out.json { out.answer(Renamed { session: name.clone(), renamed_from: target.clone(), renamed: Names { from: target, to: name } }); return 0 }
+    out.line("renamed ${phux.quoted(target)}${l.there()} to ${phux.quoted(name)}")
     0
 }

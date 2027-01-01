@@ -45,7 +45,7 @@ pub fn pass(name: str, detail: str) -> Check { Check { name: name.clone(), statu
 pub fn warn(name: str, detail: str, hint: str) -> Check { Check { name: name.clone(), status: "warn", detail: detail.clone(), hint: .Some(hint.clone()) } }
 pub fn bad(name: str, detail: str, hint: str) -> Check { Check { name: name.clone(), status: "fail", detail: detail.clone(), hint: .Some(hint.clone()) } }
 /// What the program in Rust looks into and this one does not yet.
-pub fn unseen(name: str, what: str) -> Check { warn(name, "${what}: this phux can not check that yet", "the phux of the stable channel checks it with `phux doctor`") }
+pub fn unseen(name: str, what: str) -> Check { warn(name, "${what}, which this phux can not check yet", "the phux of the stable channel checks it with `phux doctor`") }
 
 pub fn run(c: Doctor, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.reboot {

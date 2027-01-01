@@ -77,7 +77,7 @@ pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     if c.wait || c.result is .Some(_) { keeps_answers(mut l, of)? }
     // Before it is asked, so that its end is not missed.
     if c.wait { l.watch(of.session)? }
-    let said = Said { terminal: of.at.text(), id: "" }
+    let said = Said { terminal: of.at.there(), id: "" }
     let ask = match c.question {
         .Some(question) => asked(mut l, of, c, question)?,
         .None => phux.link.AskRef { id: (c.result ?? "").clone() },
@@ -86,7 +86,7 @@ pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     if c.question is .Some(question) { said.event = .Some("asked"); said.question = .Some(question.clone()); said.suggestions = .Some(c.suggestions.clone()) }
     if !c.wait && c.question is .Some(_) {
         if out.json { out.line(document(said)); return 0 }
-        out.line("reported ask ${ask.id} to ${of.at.text()}")
+        out.line("reported ask ${ask.id} to ${of.at.there()}")
         // A server that keeps no answers gave it no number.
         if ask.revision is .Some(_) && !c.for_program { out.info("${command(ask, of)} reads the answer") }
         return 0
@@ -110,7 +110,7 @@ pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
 }
 
 /// What prints its answer.
-priv fn command(ask: phux.link.AskRef, of: phux.link.Found) -> str { "phux ask --result ${ask.id} ${of.at.text()}" }
+priv fn command(ask: phux.link.AskRef, of: phux.link.Found) -> str { "phux ask --result ${ask.id} ${of.at.there()}" }
 
 /// Integrations that are out there refuse one without `elapsed_seconds`.
 priv fn document(s: Said) -> str {

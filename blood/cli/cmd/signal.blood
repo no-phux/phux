@@ -62,7 +62,7 @@ pub fn run(c: Send, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     let name = match c.signal { .Interrupt => "interrupt", .Freeze => "freeze", .Resume => "resume", .Terminate => "terminate", .Kill => "kill" }
     // These two undo each other.
     let is_dangerous = !(c.signal is .Freeze | .Resume)
-    if is_dangerous { out.confirm(c.yes, "signal ${c.target} (${name})")? }
+    if is_dangerous { out.confirm(c.yes, "signal ${target} (${name})${l.there()}")? }
     let method = if c.signal is .Terminate | .Kill { "end" } else { "signal" }
     let args = wire.Opaque { format: "terminal.signal/1", bytes: std.bytes.of_str(std.json.encode(Asked { signal: name.clone() })) }
     let _ = l.call_sure(found.block, method, args, is_dangerous)?

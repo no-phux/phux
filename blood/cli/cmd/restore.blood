@@ -62,6 +62,7 @@ priv const REFUSED: str = "refused: "
 priv struct Tried { at: str, key: str, no: Option<phux.Refusal> }
 
 pub fn run(c: Restore, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.session is .Some(typed) { phux.far.stays(mut out, typed, phux.far.OF_HERE)? }
     let l = phux.link.here(mut out, false)?
     let views: Vec<wire.SessionView> = []
     if c.session is .Some(name) { views.push(l.session(l.known_session(name)?.session.key)?) } else { views = l.sessions()? }
