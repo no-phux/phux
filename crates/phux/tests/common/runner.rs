@@ -238,7 +238,12 @@ fn put(program: &Path, at: &Path) -> std::io::Result<()> {
     if !copy.exists() {
         let new = tempfile::NamedTempFile::new_in(all)?;
         std::fs::copy(program, new.path())?;
-        new.persist(&copy)?;
+        // One that took the place of another's could not be linked for a moment.
+        if let Err(why) = new.persist_noclobber(&copy)
+            && !copy.exists()
+        {
+            return Err(why.error);
+        }
     }
     std::fs::hard_link(copy, at)
 }
