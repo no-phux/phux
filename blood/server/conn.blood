@@ -83,7 +83,7 @@ pub fn Conn.waits(c: Conn) -> u64 { c.tx.len() - c.sent }
 pub fn Conn.has_ended(c: Conn) -> bool { c.ended }
 
 pub fn Conn.wants(c: Conn) -> Wants {
-    if c.has_to_wait || c.has_unheard() || c.is_heaped() || c.words is .Browser && c.ended && c.waits() == 0 { return .Rests }
+    if c.has_to_wait || c.has_unheard() || c.is_heaped() || (c.words is .Browser || c.is_registered()) && c.ended && c.waits() == 0 { return .Rests }
     if c.ended { .Write } else if c.waits() == 0 { .Read } else { .Both }
 }
 
@@ -119,8 +119,8 @@ pub fn Conn.read(mut c: Conn, now_ns: u64) needs { std.os.Libc } {
         .Err(e) => c.gone = e.code != std.os.EAGAIN && e.code != std.os.EINTR,
     }
     if c.stage is .Leaves { .. } && !c.keeps { c.forgets_rest() }
-    // It said all of it, and may still wait for the answers.
-    if c.ended && c.rx.is_empty() && c.asked is .None { c.leaves(now_ns) }
+    // It said all of it, and may still wait for the answers, or for the store to have what it said (`hear_lines`).
+    if c.ended && c.rx.is_empty() && c.asked is .None && !c.is_registered() { c.leaves(now_ns) }
 }
 
 priv fn Conn.longest(c: Conn) -> u64 { if c.stage is .In { wire.MAX_FRAME_LEN } else { wire.MAX_PRE_HELLO_FRAME_LEN } }

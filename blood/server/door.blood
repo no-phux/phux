@@ -72,8 +72,11 @@ pub fn Conn.hear_lines(mut c: Conn, mut host: Host, now_ns: u64) {
         c.hear_line(mut host, line, now_ns)
     }
     c.take_lines(mut host, now_ns)
-    if c.ended && !c.holds() && (c.line_end() is .None) { c.leaves(now_ns) }
+    if c.ended && !c.holds() && (c.line_end() is .None) && !c.is_waited_for(host) { c.leaves(now_ns) }
 }
+
+/// Whether something that it said still waits for the store. Once it has left nothing of that would count.
+priv fn Conn.is_waited_for(c: Conn, host: Host) -> bool { if c.door is .Some(d) { if d.maker is .Some(maker) { return host.kept.waits.has_line_of(maker) } }; false }
 
 /// Whether a line of it is there to be heard now.
 pub fn Conn.has_line(c: Conn, now_ns: u64) -> bool {
@@ -180,7 +183,7 @@ pub fn Host.take_turned(mut h: Host, maker: u64) -> Option<(str, Vec<str>)> {
     std.mem.take(mut h.makers[i].p.turned)
 }
 
-pub fn Host.rests(h: Host, maker: u64) -> u64 { if (h.makers.find { m => m.id == maker }) is .Some(m) { std.num.max(m.p.rests, h.waits_until(maker)) } else { 0 } }
+pub fn Host.rests(h: Host, maker: u64) -> u64 { if (h.makers.find { m => m.id == maker }) is .Some(m) { m.p.rests } else { 0 } }
 
 /// A line was heard that says nothing.
 pub fn Host.owes(mut h: Host, maker: u64, cost: u64) { if (h.makers.find_index { m => m.id == maker && !m.p.has_gone }) is .Some(i) { h.gives_back(i, cost) } }
