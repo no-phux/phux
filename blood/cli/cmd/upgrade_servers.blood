@@ -80,15 +80,15 @@ priv fn stays_old(socket: str) -> Option<str> needs { phux.Io } {
 
 /// Whether an upgrade finds no other program than the one that the server `runs`, which was started as `program`. Whoever
 /// asks is from `bin`, and newer: so is what is there.
-pub fn is_same_again(program: str, runs: str, bin: str, app: Option<str>) -> bool needs { std.sys.Fs } {
+pub fn is_same_again(program: str, runs: str, bin: str, app: Option<str>) -> bool needs { std.sys.Fs, std.os.Libc } {
     if (try runs.strip_suffix(" (deleted)")) is .Ok(named) && phux.update.there(named) { return false }
     if app is .Some(root) && is_current(runs, root) is .Some(same) { return same }
     !is_from(program, bin, app)
 }
 
 /// Whether `program` is of the version of the server's app that an upgrade starts. Nothing when it is of none.
-priv fn is_current(program: str, root: str) -> Option<bool> needs { std.sys.Fs } {
-    let release = phux.update.release_of(root, program)?
+priv fn is_current(program: str, root: str) -> Option<bool> needs { std.sys.Fs, std.os.Libc } {
+    let release = place.release_of("${root}/Versions", program)?
     let current = std.sys.Fs.read_link("${root}/Versions/Current") ?? { return .None }
     .Some(release == current)
 }
