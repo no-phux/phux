@@ -122,7 +122,11 @@ jobs:
         run: |
           options=()
           if [ "$BUSY" = true ]; then options+=(--x86); fi
-          if [ "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" = main/workflow_dispatch ]; then options+=(--everything); fi
+          # ci.yml runs beside a push.
+          case "$GITHUB_REF_NAME/$GITHUB_EVENT_NAME" in
+            main/workflow_dispatch) options+=(--everything) ;;
+            main/push) options+=(--beside) ;;
+          esac
           if [ "$RELEASE" = true ]; then options+=(--released); fi
           bun tools/main.ts blood-lanes "$GITHUB_REF_NAME" --only "$ONLY" "${options[@]}"
 
@@ -175,24 +179,13 @@ jobs:
           path: ${{ env.GHOSTTY_DIR }}/web
           overwrite: true
 
-  # ci.yml's two lint jobs, which share their caches with these. The clock's commit had it before.
+  # ci.yml lints each push to main.
   lint:
-    name: lint (${{ matrix.part }})
     needs: plan
-    if: needs.plan.outputs.pool == 'true' && (github.ref != 'refs/heads/main' || github.event_name == 'push')
-    strategy:
-      fail-fast: false
-      matrix:
-        include: [{ part: clippy, cache: check }, { part: builds, cache: builds }]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 25
-    steps:
-      - *checkout
-      - uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          cache-lane: ${{ matrix.cache }}
-      - run: nix develop -c just rust-lint-${{ matrix.part }}
+    if: needs.plan.outputs.pool == 'true' && github.ref != 'refs/heads/main'
+    uses: ./.github/workflows/blood-lint.yml
+    secrets: &cachix
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
   # phux's tests with the engine, compiled once. main's cache is for arm64.
   test-build:
@@ -229,8 +222,7 @@ jobs:
       unit_mode: ${{ needs.plan.outputs.unit_mode }}
       unit_targets: ${{ needs.plan.outputs.unit_targets }}
       programs: ${{ needs.plan.outputs.e2e == 'true' }}
-    secrets: &cachix
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+    secrets: *cachix
   tests-x86:
     name: phux's tests (x86_64)
     needs: [plan, test-build-x86]
