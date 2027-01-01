@@ -18,6 +18,8 @@ pub struct Trial {
     pub path: str,
     /// The copy of what another program wrote last, if one did. It has the name of a trial until `keeps`.
     pub kept: Option<str> = .None,
+    /// Whether that one stays, whatever comes of the trial.
+    priv stays: bool = false,
 }
 
 /// Copies the store at `path`, which its server may have open and go on writing to.
@@ -54,8 +56,9 @@ pub fn Trial.done(t: Trial) needs { std.os.Libc } {
     for name in names_in(dir) ?? [] { if name.starts_with(own) { remove("$dir/$name") ?? {} } }
 }
 
-/// Nothing came of it, so nothing is kept.
+/// Nothing came of it, so nothing is kept but what `keeps` gave its name: the store may have been written to since.
 pub fn Trial.failed(t: Trial) needs { std.os.Libc } {
+    if t.stays { return t.taken() }
     t.done()
     if t.kept is .Some(at) { for part in PARTS { remove("$at$part") ?? {} } }
 }
@@ -69,10 +72,11 @@ pub fn Trial.keeps(mut t: Trial) needs { std.os.Libc } fails { Error } {
     for part in PARTS { if part != "" && is_there("$at$part") { rename("$at$part", "$to$part")? } }
     rename(at, to)?
     t.kept = .Some(to)
+    t.stays = true
     sync_dir(dir)?
 }
 
-/// The store is this program's now. Of the copies of before, the first and the last ones stay.
+/// Of the copies of before, the first and the last ones stay.
 pub fn Trial.taken(t: Trial) needs { std.os.Libc } {
     t.done()
     let .Some(_) = t.kept else { return }

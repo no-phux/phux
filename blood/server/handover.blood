@@ -107,8 +107,10 @@ pub fn can_go_on(all: [u8]) -> Before fails { Refused } {
 
 /// Builds every screen once.
 pub fn builds(before: Before) fails { Refused } {
-    for one in before.runs { terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) } }
+    for one in before.runs { one.builds()? }
 }
+
+pub fn GoesOn.builds(one: GoesOn) fails { Refused } { terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) } }
 
 // ---- What is in no record ----
 

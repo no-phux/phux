@@ -167,6 +167,8 @@ judges = [
   "server::tags::a_tag_names_blocks_in_two_sessions_and_no_other",
   "server::tags::a_tag_of_which_one_ended_says_which_had_it",
   "server::tags::what_is_pasted_to_a_tag_goes_to_all_that_have_it",
+  "server::takes_over::a_lock_that_was_closed_is_in_nobodys_way",
+  "server::takes_over::a_start_cut_off_anywhere_leaves_a_store_for_both",
   "server::takes_over::nothing_is_lost_wherever_it_stops",
   "server::takes_over::one_that_hangs_gives_everything_back",
   "server::takes_over::without_the_old_one_everything_runs_on_beside_its_store",

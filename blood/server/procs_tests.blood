@@ -14,6 +14,18 @@ test "the system says who a process is, and where it came from" {
     }
 }
 
+test "the program and the arguments of a process are read, and none if they are cut short" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let (program, words) = started_with(std.sys.Process.pid().to_i32()).get()?
+        assert program == own_program() && !words.is_empty()
+        assert started_with(2147483646) is .None
+    }
+    let all = b"\x04\0\0\0/Applications/a b/phux\0\0\0\0phux\0server\0\0--daemonize\0A=1\0\0"
+    let (program, words) = mac_args(all).get()?
+    assert program == "/Applications/a b/phux" && words == ["phux", "server", "", "--daemonize"]
+    for cut in 0..all.len() - 6 { assert mac_args(all[..cut]) is .None }
+}
+
 test "the variables that a process was started with are read" {
     provide { std.sys.Host, std.os.Libc, Bsd } {
         let me = std.sys.Process.pid().to_i32()

@@ -5,18 +5,21 @@
 //! alone (`blood/server/takeover.blood`).
 
 use std::error::Error;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use crate::cli::{phux, shows, with};
 use crate::crossing::{Crossing, asks, counts, listens, nothing_is_lost};
 use crate::person::configure;
-use crate::server::{Server, until};
+use crate::server::{Server, program_at, until, until_within};
 
 type Tested = Result<(), Box<dyn Error>>;
 
 /// Each step until the store itself is open.
-const STEPS: [&str; 6] = ["read", "built", "copied", "tried", "store", "opened"];
+const STEPS: [&str; 7] = [
+    "read", "built", "copied", "tried", "edge", "store", "opened",
+];
 
 /// The server of this repository in Rust, and where it is installed.
 struct Site {
@@ -59,6 +62,18 @@ impl Site {
         std::fs::copy(&self.new, beside).map(|_| ())
     }
 
+    /// What is found as the edge, or nothing. It is there and says nothing.
+    fn has_edge(&self, is_there: bool) -> std::io::Result<()> {
+        let edge = self.installed.with_file_name("phux-edge");
+        drop(std::fs::remove_file(&edge));
+        if is_there {
+            std::fs::write(&edge, "#!/bin/sh\nexec sleep 100\n")?;
+            std::fs::set_permissions(&edge, std::fs::Permissions::from_mode(0o755))?;
+        }
+        Ok(())
+    }
+
+    /// `how` has a line for each step that something happens at.
     fn stops(&self, how: &str) -> std::io::Result<()> {
         std::fs::write(self.server.beside("sock.stops"), how)
     }
@@ -91,7 +106,7 @@ fn is_store(path: &Path) -> bool {
     path.extension().is_some_and(|end| end == "sqlite3")
 }
 
-/// Ten times under load: six that end at one of the steps, where the old program
+/// Ten times under load: seven that end at one of the steps, where the old program
 /// goes on each time, then one that comes through, and the rest from there.
 #[cfg(target_os = "linux")]
 #[test]
@@ -119,6 +134,7 @@ fn nothing_is_lost_wherever_it_stops() -> Tested {
     let upgrade = || {
         let step = steps.borrow_mut().next();
         let how = step.map_or_else(String::new, |step| format!("{step} fails"));
+        site.has_edge(step == Some(&"edge")).unwrap();
         site.stops(&how).unwrap();
         site.upgrade();
         until("one of them answers", || {
@@ -132,7 +148,8 @@ fn nothing_is_lost_wherever_it_stops() -> Tested {
         types: &types,
     };
     nothing_is_lost(&crossing, dir.path());
-    assert_eq!(site.stores("before-phuxd-"), 1, "the store of the old one");
+    // Each that came to the store itself kept one: the first and the last three.
+    assert_eq!(site.stores("before-phuxd-"), 4);
     assert_eq!(site.stores("v2-"), 0);
     Ok(())
 }
@@ -141,20 +158,25 @@ fn nothing_is_lost_wherever_it_stops() -> Tested {
 #[cfg(target_os = "linux")]
 #[test]
 fn one_that_hangs_gives_everything_back() -> Tested {
-    let Some(site) = Site::new("")? else {
-        return Ok(());
-    };
-    let at = with(&site.server, "work", &["cat"]);
-    site.update(true)?;
-    site.stops("opened hangs")?;
-    let began = Instant::now();
-    site.upgrade();
-    crate::server::until_within(Duration::from_secs(60), "the old one answers", || {
-        (phux(&site.server, &["ls"]).code == Some(0)).then_some(())
-    });
-    assert!(began.elapsed() > Duration::from_secs(10) && !site.is_the_new_one());
-    phux(&site.server, &["send-keys", &at, "still here", "Enter"]).ok();
-    shows(&site.server, &at, "still here");
+    for (how, secs) in [("opened fails", 0), ("opened hangs", 10)] {
+        let Some(mut site) = Site::new("")? else {
+            return Ok(());
+        };
+        let at = with(&site.server, "work", &["cat"]);
+        site.update(true)?;
+        site.stops(how)?;
+        let began = Instant::now();
+        site.upgrade();
+        until_within(Duration::from_secs(60), "the old one answers", || {
+            (phux(&site.server, &["ls"]).code == Some(0)).then_some(())
+        });
+        let is_slow = began.elapsed() > Duration::from_secs(secs);
+        assert!(is_slow && !site.is_the_new_one(), "{how}");
+        phux(&site.server, &["send-keys", &at, "still here", "Enter"]).ok();
+        shows(&site.server, &at, "still here");
+        // It hears signals as before.
+        assert!(site.server.end().success(), "{how}");
+    }
     Ok(())
 }
 
@@ -163,18 +185,30 @@ fn one_that_hangs_gives_everything_back() -> Tested {
 #[cfg(target_os = "linux")]
 #[test]
 fn without_the_old_one_everything_runs_on_beside_its_store() -> Tested {
-    for step in ["read", "opened"] {
+    // What happens, how long it takes at least, and how many copies of before there are.
+    for (step, secs, kept) in [
+        ("read fails", 0, 0),
+        ("opened fails", 0, 1),
+        ("lock closed\nopened fails", 0, 1),
+        ("copied hangs", 20, 0),
+        ("opened hangs\ncopy beside hangs", 40, 1),
+        ("opened fails\ncopy beside fails\nnew beside fails", 0, 1),
+    ] {
         let Some(mut site) = Site::new("")? else {
             return Ok(());
         };
         let at = with(&site.server, "work", &["cat"]);
         site.update(false)?;
-        site.stops(&format!("{step} fails"))?;
+        site.stops(step)?;
+        let began = Instant::now();
         site.upgrade();
         phux(&site.server, &["send-keys", &at, "still here", "Enter"]).ok();
         shows(&site.server, &at, "still here");
         assert!(site.is_the_new_one());
-        assert_eq!(site.stores("v2-"), 1, "{step}");
+        assert!(began.elapsed() >= Duration::from_secs(secs), "{step}");
+        let is_elsewhere = step.contains("new beside");
+        assert_eq!(site.stores("v2-"), usize::from(!is_elsewhere), "{step}");
+        assert_eq!(site.stores("before-phuxd-"), kept, "{step}");
         let again = phux(&site.server, &["upgrade", "--json"]);
         assert_eq!(again.code, Some(2), "{again:?}");
         site.stops("")?;
@@ -185,6 +219,71 @@ fn without_the_old_one_everything_runs_on_beside_its_store() -> Tested {
         );
         let listed = phux(&site.server, &["ls"]);
         assert!(listed.out.contains("work"), "{step}: {listed:?}");
+    }
+    Ok(())
+}
+
+/// A cold start that is killed anywhere leaves a store that both programs open, as
+/// often as somebody goes there and back.
+#[test]
+fn a_start_cut_off_anywhere_leaves_a_store_for_both() -> Tested {
+    let Some(mut site) = Site::new("")? else {
+        return Ok(());
+    };
+    for name in ["work", "play"] {
+        with(&site.server, name, &["cat"]);
+    }
+    site.update(true)?;
+    let old = site.installed.with_file_name(".phux-update-backup/phux");
+    let blocks = |site: &Site| {
+        let listed = phux(&site.server, &["ls", "--json"]).out;
+        let ids = listed.lines().filter(|line| line.contains("\"id\""));
+        let mut ids: Vec<String> = ids.map(str::to_owned).collect();
+        ids.sort();
+        ids
+    };
+    let before = blocks(&site);
+    assert!(before.len() >= 2, "{before:?}");
+    for step in ["copied", "tried", "store"] {
+        assert!(site.server.end().success());
+        site.stops(&format!("{step} dies"))?;
+        let died = program_at(site.installed.as_os_str(), site.server.home.path()).status()?;
+        assert!(!died.success(), "{step}: {died}");
+        site.stops("")?;
+        let mut is_first = true;
+        for program in [&site.installed, &old] {
+            if !std::mem::take(&mut is_first) {
+                assert!(site.server.end().success());
+            }
+            let home = std::mem::replace(&mut site.server.home, tempfile::tempdir()?);
+            site.server = Server::run_by(home, program);
+            assert_eq!(blocks(&site), before, "{step}, {}", program.display());
+        }
+        assert_eq!(site.stores(".trying-"), 0, "{step}");
+    }
+    assert_eq!(
+        site.stores("before-phuxd-"),
+        4,
+        "the first and the last three"
+    );
+    Ok(())
+}
+
+/// The number of a lock that is not open is none: nothing ends for it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_lock_that_was_closed_is_in_nobodys_way() -> Tested {
+    let Some(site) = Site::new("")? else {
+        return Ok(());
+    };
+    let at = with(&site.server, "work", &["cat"]);
+    site.update(true)?;
+    for (how, is_new) in [("lock closed\nopened fails", false), ("lock closed", true)] {
+        site.stops(how)?;
+        site.upgrade();
+        assert_eq!(site.is_the_new_one(), is_new, "{how:?}");
+        phux(&site.server, &["send-keys", &at, how, "Enter"]).ok();
+        shows(&site.server, &at, "closed");
     }
     Ok(())
 }

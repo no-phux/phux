@@ -68,23 +68,32 @@ An old store is only read, or worked on as a copy, until the step called *for go
 | d. clients hang up, `exec` | Rust | `exec` fails: goes on | the same |
 | e. does the same again, and what c can't know: the lock, the socket, the edge, which has to say that it is there | `phuxd` | **becomes the old program again**, with the same file, lock, socket and arguments | programs end. The store is as Rust left it: either one starts on it |
 | f. keeps a copy of the store for good (below) | `phuxd` | the same: back | the same |
-| **g. for good**: opens the store itself, says that the runs are its own | `phuxd` | goes on without what failed, and says so. It never ends by itself | programs end; the next start of either one finds the store |
+| **g. for good**: opens the store itself, says that the runs are its own | `phuxd` | the same: back, until the store is open and the runs are registered in it. The copy of f stays, as the store may have been written to | programs end; the next start of either one finds the store |
 | h. reads the terminals, takes clients in | `phuxd` | | as any crash |
 
-- **No way back after g.** Until then nothing that Rust has to read was changed: the file is read by position, no
-  terminal was read, and the lock was never let go.
+- **No way back after g**, and a way back all through it: until the store is open nothing that Rust has to read was
+  changed. The file is read by position, no terminal was read, and the file, the lock and the socket stay open until the
+  thread that leads back has heard that all is done. What g itself writes, Rust can read: the format is the same.
 - The worst is a crash in e: nobody goes back, and all programs end. That is why c does all of it first, with the same
-  functions. A **hang** in e or f leads back: one limit of 20 s for both, kept by a thread of its own, which can go back
-  while the other one still waits.
+  functions. A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done (a
+  screen built, the store copied, tried, the edge there), and can go back while the other one still waits. So a hang
+  ends, and much to take over is no hang.
+- **A number that is no open file** counts as none. Without the lock the store is locked anew, as Rust does. On the way
+  back everything is passed on that is open.
+- **Signals** that end a server are watched for before there is a second thread, and the way back gives them free again:
+  a Rust server that goes on ends in order on TERM.
 - Before it goes back, `phuxd` ends the edge that it started and waits until it is gone, so its ports are free. What it
   opened itself closes with `exec`; only the file, the lock of the store, the socket and the terminals stay open.
 - The old program is where `phux update` keeps it for `--rollback`: `.phux-update-backup/phux`, and on a Mac the release
   before in `Versions`. It is asked first whether it can go on with the file.
   If it is not there, or can't, `phuxd` goes on with every terminal that it can have and a
-  store beside the old one. To end is the one thing that it never does.
+  store beside the old one. That has the same limit, and three ways, each with less of what may have failed: with a copy
+  of the store, with a new one beside it, with a new one beside the socket. To end is the one thing that it never does.
 - That must not make two truths. The usual name stays with the old store, always. The one beside it is called
   `v2-TIME.sqlite3`. Such a server refuses to be upgraded, for its next start opens the old store again, and says where
   the other one is, in `phux status` and its log. Nothing is merged or chosen by itself.
+- Who was invited by the old store stays invited. With a store beside, the edge never hears which blocks there are or
+  which one is gone: it would end all guests and browser links of the old store, for good.
 - **Settings that can't be read.** The old program asks `config check` of the new one first, and the trial in c refuses
   too, unless the file has the settings of before (a `phuxd` leaves them there, Rust doesn't). If the file breaks only
   between c and e, `phuxd` goes on, and until it can read the settings it takes the least of everything that they can
@@ -134,6 +143,18 @@ into, a shell and a `sleep`. `crates/phux/tests/server/takes_over.rs` does most 
 | the edge ends at once, or says nothing | Rust, with its port again | yes | all | 0.4 s, 5.4 s |
 | fails at a step, and no old program is there | `phuxd`, with a store beside | yes | all | 0.2 to 0.4 s |
 | killed at one of six steps | nobody | | the program is gone | until somebody starts one |
+| a guest was invited, and the store beside is used for a while | `phuxd` with the real edge | yes | | the guest comes in there, after the next start, and with Rust again |
+
+How long it takes goes by the history, not by the store, which stays small (4 MB with 232 blocks). Measured from `phux upgrade`
+to its answer, on a computer with 32 cores:
+
+| Blocks | Lines in each | Server | Trial in c | All of it |
+| --- | --- | --- | --- | --- |
+| 214, 13 of them in one tab | 2,000 | 193 MB | 0.7 s | 1.8 s |
+| 232, 31 of them in one tab | 10,000 | 1.8 GB | 2.8 s | 8.5 s |
+| 202 | 50,000, with `history-bytes` at 64 MB | 11 GB | 9.5 s | 27.7 s |
+
+No line was lost in any. Rust gives the trial 30 s: with about three times the last one it says no there, and nothing begins.
 
 ### 2. The store at a cold start
 

@@ -64,7 +64,10 @@ test "a copy is kept whenever another program had the store, and the first one f
         let late = try_alone(path, own()?)?
         late.keeps()?
         late.failed()
-        assert copies_of_before(path) == before && names_in(copies_dir(path))?.len() == files
+        // What was kept before the store was opened stays, in the place of the oldest but the first.
+        let now = copies_of_before(path)
+        assert now.len() == before.len() && now != before && now.contains(first[0])
+        assert names_in(copies_dir(path))?.len() == files
     }
 }
 

@@ -2,8 +2,10 @@
 /// somebody they may not be.
 namespace phuxd
 
-/// Of macOS, which has no /proc.
+/// Of macOS, which has no /proc, and of both what `std` has no name for.
 pub shareable extern service Bsd {
+    /// Of the thread that calls it.
+    fn sigprocmask(how: i32, @ptr set: [u8], old: u64) -> i32 = "sigprocmask"
     @target(os: "macos")
     fn proc_pidinfo(pid: i32, what: i32, about: u64, @ptr mut out: [u8], size: i32) -> i32 = "proc_pidinfo"
     @target(os: "macos")
@@ -111,6 +113,33 @@ priv fn var_of(pid: i32, name: str) -> Option<str> needs { std.sys.Fs, Bsd } {
     let all = if std.os.target() is .MacOs { mac_vars(mac_says([1, 49, pid])?) } else { std.sys.Fs.read_text("/proc/$pid/environ") ?? { return .None } }
     for one in all.split("\0") { if one.starts_with("$name=") { return .Some(one[name.len() + 1..].clone()) } }
     .None
+}
+
+/// The program of a process and the arguments that it was started with.
+pub fn started_with(pid: i32) -> Option<(str, Vec<str>)> needs { std.sys.Fs, Bsd } {
+    if std.os.target() is .MacOs { return mac_args(mac_says([1, 49, pid])?) }
+    let words = (std.sys.Fs.read_text("/proc/$pid/cmdline") ?? { return .None }).split("\0")
+    // Each ends with one.
+    let _ = words.pop() ?? ""
+    let program = std.sys.Fs.read_link("/proc/$pid/exe") ?? { return .None }
+    .Some((program, words))
+}
+
+/// The same in what macOS has of it. Nothing if that is cut short.
+priv fn mac_args(all: [u8]) -> Option<(str, Vec<str>)> {
+    if all.len() < 4 { return .None }
+    let (at, left): (u64, u64) = (4, std.bytes.load_u32_le(all, 0).to_u64())
+    while at < all.len() && all[at] != 0 { at += 1 }
+    let program = std.text.from_utf8_lossy(all[4..at])
+    while at < all.len() && all[at] == 0 { at += 1 }
+    let words: Vec<str> = []
+    for _ in 0..left {
+        let end = std.bytes.find_byte(all, at, all.len(), 0)
+        if end >= all.len() { return .None }
+        words.push(std.text.from_utf8_lossy(all[at..end]))
+        at = end + 1
+    }
+    .Some((program, words))
 }
 
 /// The variables in what macOS has of a process: how many arguments, the program, zeros, the arguments, and then these.

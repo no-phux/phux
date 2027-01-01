@@ -57,9 +57,9 @@ priv fn says_version() -> u8 needs { Io } {
 pub fn named_in(asked: Asked) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { if asked.socket.is_empty() { place.socket() } else { asked.socket.clone() } }
 
 priv fn run(asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
-    // Before anything of this process changes that a program of before would have to live with.
-    let begun = begins(asked)?
-    let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { begun.close(); fail Refused { why: "can not listen for signals" } }
+    // Before there is another thread: one that does not know of it would let a signal end the process.
+    let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { fail Refused { why: "can not listen for signals" } }
+    let begun = match move (try begins(asked)) { .Ok(b) => b, .Err(no) => { std.sys.Signals.close(move signals) ?? {}; fail no } }
     say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
     let end = try in_place(move begun, signals, asked)
     std.sys.Signals.close(move signals) ?? {}
@@ -88,7 +88,7 @@ pub fn Begun.close(move b: Begun) needs { Io } {
 }
 
 priv fn begins(asked: Asked) -> Begun needs { Io, std.sys.Random } fails { Refused } {
-    if asked.resume is .Some(fd) { return if asked.anyhow.is_empty() { goes_on(fd, asked)? } else { goes_on_anyhow(fd, asked)? } }
+    if asked.resume is .Some(fd) { return goes_on(fd, asked)? }
     if place.guard.in_use_at(place.state_dir()) is .Some(root) { fail Refused { why: "$root is the phux that you use, and this server is in no release: name another with PHUX_PROFILE=dev" } }
     let address = Address.claim(named_in(asked))?
     match try begins_cold(address, asked) { .Ok((edge, kept, host, door)) => Begun { address, door, kept, host, edge }, .Err(no) => { address.leave(); fail no } }

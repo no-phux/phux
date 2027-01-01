@@ -8,17 +8,29 @@ priv const BESIDE: str = "v2-"
 /// The session that has the terminals if their own can't be read.
 priv const FOUND: str = "went-on"
 
-pub fn goes_on_anyhow(fd: i32, asked: Asked) -> Begun needs { Io, std.sys.Random } fails { Refused } {
-    let Before { listener, lock: said, memory, runs: left } = move read_before(left_in(fd)?)?
-    for n in [fd, listener, either(said, said_lock()) ?? fd] { std.sys.close_on_exec(n) ?? {} }
+/// What `--anyhow` says: with a copy of the store, with a new one beside it, or with a new one beside the socket.
+pub const COPY: str = "copy"
+pub const NEW: str = "new"
+pub const ELSEWHERE: str = "elsewhere"
+
+/// The same as `steps`, for who has no other way.
+pub fn steps_anyhow(fd: i32, asked: Asked, told: std.sync.Channel<Told>) -> Begun needs { Io, std.sys.Random } fails { Refused } {
+    let before = read_before(left_in(fd)?)?
+    // That of the store stays open as long as this runs: no other server has the store meanwhile.
+    let open = open_left(before, fd, lock_left(before, fd))
+    let _ = told.send(.Open(open.clone()))
+    for n in open { std.sys.close_on_exec(n) ?? {} }
+    let Before { listener, memory, runs: left, .. } = move before
     let (runs, notes): (Vec<GoesOn>, Vec<str>) = ([], [])
     for one in move left {
+        let _ = told.send(.Went)
+        if one.fd is .Some(n) { if !is_open(n) { notes.push("a terminal does not go on: it was not left open"); continue } }
         if (try terminal.can_take_up(one.carried, one.engine)) is .Err(why) { notes.push("a terminal does not go on: ${why.why}"); continue }
         runs.push(move one)
     }
     let address = Address.anyhow(named_in(asked)) ?? { fail refused("no file can be opened") }
     let edge = match try edge_beside(own_program(), address.path, asked) { .Ok(words) => words, .Err(no) => { notes.push(no.why.clone()); [] } }
-    match move (try beside(address.path, runs, asked.anyhow == "copy")) {
+    match move (try beside(address.path, runs, asked.anyhow)) {
         .Ok((kept, host, path)) => {
             notes.push("the store of before can't be used now. This server goes on with $path, and the next start opens the one of before again")
             host.rules = Rules.first(config.config_path(), .Some(memory.clone())) ?? Rules {}
@@ -31,11 +43,13 @@ pub fn goes_on_anyhow(fd: i32, asked: Asked) -> Begun needs { Io, std.sys.Random
 }
 
 /// A store beside the one of this socket, or beside the socket if there is no room.
-priv fn beside(socket: str, runs: Vec<GoesOn>, copies: bool) -> (store.Store, Host, str) needs { Io, std.sys.Random } fails { Refused } {
-    let usual = store_at(socket) ?? "$socket.store/$STORE"
+priv fn beside(socket: str, runs: Vec<GoesOn>, how: str) -> (store.Store, Host, str) needs { Io, std.sys.Random } fails { Refused } {
+    let ways: Vec<(str, bool)> = [("$socket.store/$STORE", false)]
+    if how != ELSEWHERE { if (try store_at(socket)) is .Ok(usual) { ways = [(usual.clone(), how == COPY), (usual, false), ways[0].clone()] } }
     let name = "$BESIDE${wall().n}.sqlite3"
     let last = refused("no store can be made")
-    for (path, copy) in [(usual.clone(), copies), (usual, false), ("$socket.store/$STORE", false)] {
+    for (path, copy) in ways {
+        stops_at(if copy { "copy beside" } else if how == ELSEWHERE { "elsewhere" } else { "new beside" }, socket)?
         let dir = path[..path.len() - STORE.len() - 1]
         std.sys.Fs.create_dir_mode(dir, 0o700) ?? {}
         match try made_beside(path, "$dir/$name", runs, copy) { .Ok((kept, host)) => return (kept, host, "$dir/$name"), .Err(no) => last = no.clone() }

@@ -58,7 +58,7 @@ pub fn program(home: &Path) -> Command {
     program_at(&built("phux"), home)
 }
 
-fn program_at(at: &OsStr, home: &Path) -> Command {
+pub fn program_at(at: &OsStr, home: &Path) -> Command {
     let mut command = Command::new(at);
     command
         .env_clear()
