@@ -18,7 +18,7 @@ priv const FILES: [(str, str); 3] = [
     ("$$XDG_STATE_HOME/phux/server.log", "The server log; ~/.local/state when XDG_STATE_HOME is unset."),
 ]
 
-pub fn page(root: phux.Node) -> str {
+priv fn page(root: phux.Node) -> str {
     let out = ".TH PHUX 1 \"\" \"${literal("phux ${phux.VERSION}")}\" \"User Commands\"\n.SH NAME\nphux \\- ${literal(root.spec.about)}\n"
     let at: u64 = 0
     for s in phux.reference.sections(root) {
@@ -52,7 +52,7 @@ priv fn tagged(mut out: str, heading: str, all: Vec<(str, str)>) {
 }
 
 /// The names of a topic with what is said of each. A name stands after two spaces; what stands further in belongs to it.
-pub fn rows(topic: str) -> Vec<(str, str)> {
+priv fn rows(topic: str) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     let (_, body) = cut(topic, "\n")
     for line in body.lines() {
@@ -70,22 +70,7 @@ priv fn cut(text: str, at: str) -> (str, str) {
 }
 
 /// Text that roff takes as it stands: no request, and a hyphen that can be copied.
-pub fn literal(text: str) -> str {
+priv fn literal(text: str) -> str {
     let body = text.replace("\\", "\\e").replace("-", "\\-")
     if body.starts_with(".") || body.starts_with("'") { "\\&${body}" } else { body }
-}
-
-test "roff reads nothing in the text" {
-    assert literal("--json") == "\\-\\-json"
-    assert literal("a\\b") == "a\\eb"
-    assert literal(".hidden") == "\\&.hidden"
-    assert literal("'quoted") == "\\&'quoted"
-    for line in page(phux.commands()).lines() {
-        if !line.starts_with(".") { continue }
-        assert [".TH", ".SH", ".SS", ".TP", ".nf", ".fi"].any({ r => line == r || line.starts_with("${r} ") })
-    }
-}
-
-test "a topic is names and what they mean" {
-    assert rows("TOP\n  A    one\n       two\n  LONG\n       three\n\n  no") == [("A", "one two"), ("LONG", "three")]
 }

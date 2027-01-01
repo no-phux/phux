@@ -57,6 +57,7 @@ priv fn run(root: Node, move line: Line, words: Vec<str>, mut out: Out) -> u8 ne
     }
     may(asked, root, line)?
     out.socket = asked.socket ?? ""
+    if asked.skill is .Some(scope) { out.write(phux.skill.text(scope)); return 0 }
     let .Some(leaf) = root.at(line.path).leaf else { fail not_here("attaching a terminal") }
     let turn = Turn { before: leaf }
     let last = line.given[line.given.len() - 1].clone()
@@ -84,8 +85,8 @@ priv fn may(asked: Root, root: Node, line: Line) fails { Refusal } {
         if asked.socket is .Some(_) { fail misused("--socket dials a local UDS and cannot combine with --remote; drop one", usage) }
         let _ = phux.there.read(slot.words[slot.words.len() - 1], "--remote")?
     }
-    if asked.socket is .Some(_) && here.spec.said.alone {
-        fail misused("`phux ${here.name()}` never dials a server, so --socket has no effect here; drop it", usage)
+    if asked.socket is .Some(_) && root.alone(line.path) is .Some(words) {
+        fail misused("`${words}` never dials a server, so --socket has no effect here; drop it", usage)
     }
 }
 

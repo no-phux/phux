@@ -32,6 +32,15 @@ pub fn Node.words(n: Node, path: Vec<u64>) -> str {
     out
 }
 
+/// The first command on a path that asks no server: `phux skill` of `phux skill setup`.
+pub fn Node.alone(n: Node, path: Vec<u64>) -> Option<str> {
+    for i in 0..path.len() {
+        let here = path.slice(0, i + 1)
+        if n.at(here).spec.said.alone { return .Some(n.words(here)) }
+    }
+    .None
+}
+
 /// The options that a command takes: its own, and those that all above it share.
 pub fn Node.options(n: Node, path: Vec<u64>) -> Vec<Take> {
     let out = [t.clone() for t in n.at(path).spec.takes if t.is_option()]
