@@ -5,7 +5,7 @@ namespace phux.tools
 /// Answer as a tool
 @derive(phux.Family)
 @phux.Family(name: "tool", heading: "Scripting", hidden: true)
-pub enum Tools { Watch(Watch), Tree(Tree), Surface(Surface), Decide(phux.approvals.Decide) }
+pub enum Tools { Watch(Watch), Tree(Tree), Surface(Surface), Decide(phux.approvals.Decide), Git(phux.git.Ask) }
 
 /// Follow for a while
 @derive(phux.Verb)
@@ -73,6 +73,7 @@ pub fn run(c: Tools, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
     match c {
         .Watch(one) => watch(one, mut out)?,
         .Decide(one) => return phux.approvals.by_tool(one, mut out)?,
+        .Git(one) => return phux.git.by_tool(one, mut out)?,
         .Tree(one) => out.line(std.json.encode(tree(one, mut out)?)),
         .Surface(one) => {
             let picture = phux.agent.surface.look(one.target, mut out)?

@@ -29,7 +29,6 @@ rust = [
   "detach",
   "download",
   "forward",
-  "git",
   "host",
   "lua",
   "mail",

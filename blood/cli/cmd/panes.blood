@@ -24,6 +24,7 @@ pub enum Panes {
     Search(phux.search.Search),
     Watch(phux.watch.Watch),
     On(phux.on.On),
+    @Family(with: true) Git(phux.git.Git),
 }
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -49,5 +50,6 @@ pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
         .Search(one) => phux.search.run(one, mut out)?,
         .Watch(one) => phux.watch.run(one, mut out)?,
         .On(one) => phux.on.run(one, mut out)?,
+        .Git(one) => phux.git.run(one, mut out)?,
     }
 }
