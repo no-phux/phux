@@ -9,6 +9,8 @@ namespace phux.ls
 /// includes pane details when given `SESSION` or `--detail`.
 @derive(phux.Verb)
 @phux.Verb(name: "ls", also: "list", heading: "Sessions", order: 12, tool: "reads",
+    says: "List phux sessions on the running server (names, lifetimes, panes, attached-client counts).",
+    schema: r#"{"additionalProperties":null,"required":null,"properties":{"socket":{"minLength":null,"maxLength":null,"description":"Override the UDS path. Defaults to PHUX_SOCKET or the daemon default."}}}"#,
     examples: "phux ls\nphux ls -l work\nphux ls --all\nphux ls -q",
     after: "See also: `phux status` reports on the server itself.")
 pub struct Ls {
@@ -31,7 +33,7 @@ pub struct Ls {
     pub all: bool,
     /// Add each terminal's `process` to `--json`: the foreground process group's id, start time and name, as `phux
     /// resource show` reports them. Reads every pane's state, so it costs one request per pane.
-    @phux.Verb(flag: "--process", conflicts: "--all", needs: "--json")
+    @phux.Verb(flag: "--process", conflicts: "--all", needs: "--json", tool: "process", says: "Add each terminal's `process` object to its `resources` row, as `phux ls --json --process`: the child, the foreground process group, cwd, prompt state, and exit. Costs one read per pane. Default false.")
     pub process: bool,
 }
 

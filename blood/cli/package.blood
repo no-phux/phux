@@ -8,4 +8,5 @@ Package {
         Dep { name: "wire", caps: [] }
     ]
     ffi: Ffi {},
+    test_caps: [.Fs]
 }
