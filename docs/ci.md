@@ -110,13 +110,16 @@ qualified once, on `main`, and nothing ships before that. The run is read-only,
 without signing secrets.
 
 All workflows share five Mac runners, and a publish must always find one. So
-a Rune run holds at most two of them, and `nix-package` holds one, every six
-hours and when the Nix files change. One job builds both iOS apps, and one
-runs the four journeys one after the other, each with a simulator, server and
-evidence of its own. Two simulators at once are too much for these Macs.
+a Rune run starts on two of them, and `nix-package` holds one, every six
+hours and when the Nix files change. One Mac builds the simulator app, once for
+both journeys, and one the device app. Then each journey has a Mac, simulator,
+server and evidence of its own: two simulators at once are too much for one of
+these Macs.
 
 ```text
-ios-native (simulator and device apps) → ios-qualify (QUIC, WSS, with and without OpenCode)
+ios-native (simulator app) → ios-qualify (QUIC)
+                           → ios-qualify (WSS)
+ios-device (device app, tailnet tests)
 ```
 
 A push lints on the Mac what only a Mac compiles, in the build of the apps: `RUSTC_WORKSPACE_WRAPPER=clippy-driver` makes clippy the compiler
