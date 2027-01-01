@@ -37,12 +37,12 @@ Installs phux and phux-mcp. With --app, installs Phux Blood, the desktop
 app, too. Both need Apple silicon with macOS 14.4 or newer, or x86_64 or
 arm64 GNU/Linux.
 
-  --channel <stable|latest|next|blood|lts>
+  --channel <stable|latest|next|lts>
                                   Release channel (default: stable, or $PHUX_CHANNEL).
-                                  lts is the promoted long-term-support release; blood has
+                                  lts is the promoted long-term-support release; next has
                                   the newest of phux, before a release does.
   --version <X.Y.Z>               Pin a stable release (vX.Y.Z also accepted).
-  --revision <sha>                Pin a next or blood build by its 40-character commit.
+  --revision <sha>                Pin a build of next by its 40-character commit.
   --sha256 <hex>                  Expected digest of a pinned artifact, instead of its sidecar.
   --install-dir <dir>             Where phux and phux-mcp go
                                   (default: $PHUX_INSTALL_DIR, or ~/.local/bin).
