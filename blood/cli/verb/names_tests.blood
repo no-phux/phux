@@ -3,7 +3,7 @@ namespace phux.names
 /// Fields of these names say what is there already, whatever command they belong to.
 priv const NAMES: [str; 13] = ["target", "pane", "session", "chat", "parent", "satellite", "remote", "host", "near", "source", "to", "with", "block"]
 /// A name for something new, an address, a file, or a word of another program.
-priv const OTHERS: [str; 11] = ["mail send", "download", "new", "host add", "pair", "worktree new", "theme install", "chat invite", "agent set", "share mv", "share link"]
+priv const OTHERS: [str; 12] = ["mail send", "policy", "download", "new", "host add", "pair", "worktree new", "theme install", "chat invite", "agent set", "share mv", "share link"]
 
 priv fn is_in(all: [str], word: str) -> bool { for one in all { if one == word { return true } }; false }
 

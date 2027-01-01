@@ -13,7 +13,7 @@ priv const MOST_CHARS: u64 = 2000
 /// 0`, and prints one hook JSON object: `additionalContext` for a context event, or a `block` decision whose reason is the
 /// mail for `stop`, so the agent keeps going and handles it.
 @derive(phux.Verb)
-@phux.Verb(name: "hook-context")
+@phux.Verb(name: "hook-context", alone: true)
 pub struct HookContext {
     /// The hook event the reply answers.
     @phux.Verb(flag: "--event", value: "EVENT")

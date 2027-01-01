@@ -11,7 +11,7 @@ priv const WAITS: u64 = 300 * phux.SECOND
 /// An ordinary take hides mail from later waits and hooks. A leased take reserves mail until settlement or expiry. Both
 /// leave the mail unread. `text` is the mail framed for the agent, or null when there is none.
 @derive(phux.Verb)
-@phux.Verb(name: "wait")
+@phux.Verb(name: "wait", alone: true)
 pub struct Wait {
     /// How long to wait when there is no mail; 0 answers at once. Default 5m, at most 1h. A bare number is seconds.
     @phux.Verb(flag: "--timeout", value: "DURATION")
@@ -35,7 +35,7 @@ pub struct Wait {
 ///
 /// For harness integrations whose injection failed after `wait` took the mail. Ids this address did not take are ignored.
 @derive(phux.Verb)
-@phux.Verb(name: "release")
+@phux.Verb(name: "release", alone: true)
 pub struct Release {
     /// Message ids, as `wait` returned them.
     @phux.Verb(value: "ID", required: true)
@@ -51,7 +51,7 @@ pub struct Release {
 /// A repeated or superseded receipt has no effect. A batch that is never settled becomes eligible for another wait when
 /// the lease expires.
 @derive(phux.Verb)
-@phux.Verb(name: "settle")
+@phux.Verb(name: "settle", alone: true)
 pub struct Settle {
     /// Receipt returned by `mail wait --lease --json`.
     @phux.Verb(value: "RECEIPT")

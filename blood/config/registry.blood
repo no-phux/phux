@@ -1,12 +1,14 @@
 /// The computers in the file of settings: `[[remote]]`, which a person here attaches to, and `[[satellites]]`, which the
-/// server here dials. Each change holds the lock of the file, as the Rust programs do with the same one.
+/// server here dials, and `[[connector]]`, the relays that it waits at. Each change holds the lock of the file, as the Rust programs do with the same one.
 /// crates/phux-config/src/toml_registry.rs is the reference.
 namespace config.registry
 
 @derive(Copy, Eq, Show)
-pub enum Role { Remote, Satellite }
+pub enum Role { Remote, Satellite, Connector }
 
-pub fn Role.key(r: Role) -> str { match r { .Remote => "remote", .Satellite => "satellites" } }
+pub fn Role.key(r: Role) -> str { match r { .Remote => "remote", .Satellite => "satellites", .Connector => "connector" } }
+/// The field that says which one it is.
+priv fn Role.called(r: Role) -> str { if r is .Connector { "relay" } else { "name" } }
 
 /// One that is there. An address and a name that are there twice, or that only a file below this one has, are nobody's.
 pub struct Entry { pub role: Role, pub name: str, pub endpoint: str }
@@ -35,16 +37,16 @@ pub fn removed(text: str, of: Entry) -> str fails { config.Trouble } {
     edited(text, [.Del { path: "${of.role.key()}[${at}]", if_exists: false }])?
 }
 
-/// Writes one with these fields in place of the one with its name, or as a new one. A field without a value goes, and
+/// Writes one with these fields in place of the one with its name or address, or as a new one. A field without a value goes, and
 /// what `fields` does not name stays.
 pub fn put(path: str, role: Role, name: str, fields: Vec<(str, Option<toml.Value>)>) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } fails { config.Trouble } {
     edit(path, { text => try put_in(text, role, name, fields) })?
 }
 
 pub fn put_in(text: str, role: Role, name: str, fields: Vec<(str, Option<toml.Value>)>) -> str fails { config.Trouble } {
-    let whole: Vec<(str, Option<toml.Value>)> = [("name", .Some(.Str(name.clone())))]
+    let whole: Vec<(str, Option<toml.Value>)> = [(role.called(), .Some(.Str(name.clone())))]
     whole.append_cloned(fields)
-    if entries(text, role)?.find_index({ e => says(e, "name", name) }) is .Some(at) { return with_fields(text, role, at, whole)? }
+    if entries(text, role)?.find_index({ e => says(e, role.called(), name) }) is .Some(at) { return with_fields(text, role, at, whole)? }
     let some: Vec<toml.Entry> = []
     for (key, value) in whole { if value is .Some(v) { some.push(toml.Entry { key: key.clone(), value: v.clone() }) } }
     added(text, role, some)?

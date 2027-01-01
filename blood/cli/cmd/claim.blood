@@ -12,7 +12,7 @@ priv const LASTS: u64 = 3600
 ///
 /// Exit status: 0 success; 1 a live acquisition conflicts or the store failed; 2 the command line was refused.
 @derive(phux.Family)
-@phux.Family(name: "claim", heading: "Agents", order: 67, examples: "phux claim take src/auth --note \"rewriting login\"\nphux claim list\nphux claim release 42", after: "See also: `phux take` and `phux give` control who types into a pane.")
+@phux.Family(name: "claim", alone: true, heading: "Agents", order: 67, examples: "phux claim take src/auth --note \"rewriting login\"\nphux claim list\nphux claim release 42", after: "See also: `phux take` and `phux give` control who types into a pane.")
 pub enum Claim { Take(Take), Renew(Renew), Release(Release), List(List) }
 
 /// Claim paths, all or none; exits 1 naming the holders on a conflict

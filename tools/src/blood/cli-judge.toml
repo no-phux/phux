@@ -22,15 +22,11 @@ rust = [
   "migrate",
   "mission",
   "omarchy",
-  "policy",
   "preview-upgrade",
-  "relay",
   "resume-then-shell",
   "server restore",
   "stdio-bridge",
   "target-pipe",
-  "web",
-  "workload",
 ]
 
 # The tests that do not pass yet, and why. Every other one has to. Those with

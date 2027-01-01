@@ -82,3 +82,12 @@ test "a file keeps its rights, and a link to it stays one" {
         assert std.sys.Fs.exists("${path}.registry.lock")?
     }
 }
+
+test "a relay is known by its address, and its entry is written over" {
+    let fields: Vec<(str, Option<toml.Value>)> = [word("token-file", "/t"), word("cert-fingerprint", "ab")]
+    let one = put_in("", .Connector, "r.example:7443", fields)?
+    assert one == "[[connector]]\nrelay = \"r.example:7443\"\ntoken-file = \"/t\"\ncert-fingerprint = \"ab\"\n"
+    let again = put_in(one, .Connector, "r.example:7443", [word("token-file", "/u"), ("cert-fingerprint", .None)])?
+    assert again == "[[connector]]\nrelay = \"r.example:7443\"\ntoken-file = \"/u\"\n"
+    assert entries(put_in(again, .Connector, "other:1", [])?, .Connector)?.len() == 2
+}

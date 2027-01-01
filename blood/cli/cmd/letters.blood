@@ -16,7 +16,7 @@ pub enum Mail { Send(Send), Read(Read), Ack(Ack), Wait(Wait), Release(Release), 
 
 /// Store a message for each recipient
 @derive(phux.Verb)
-@phux.Verb(name: "send", tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null},"required":["to","thread","message"]}"#,
+@phux.Verb(name: "send", alone: true, tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null},"required":["to","thread","message"]}"#,
     says: "Send a message to other agents on this host, or across its hub. Mail is stored in the host's work store, the hub's when this host joined one, and survives restarts. Nothing is typed into a recipient's terminal: its harness integration puts the mail in the agent's conversation, at once for Pi, OMP and OpenCode, at the agent's next hook for Claude Code and Grok. Address agents by pane (`@749`) or labelled pane (`pi@749`), led by `hub/` or a satellite name such as `min-api/` for one on another host; find them with phux_agent_list. You speak as your own pane. Reply in the same `thread`. Result: `{schema: \"phux.coord/v1\", mail: {id, thread, from, to, body, created_at}, operation_id, scope, replayed}`. Supply operation_id for durable identical retries in this work store. It is separate from idempotency_key, which owns only this adapter invocation. After an uncertain result, a new adapter key may observe an explicit replay with the same mail operation_id and identical sender/recipients/thread/body; never silently mint a new durable id.")
 pub struct Send {
     /// Recipients: a pane (`@749`), a labelled pane (`pi@749`), or a name, led by `SATELLITE/` or `hub/` for one on another host.
@@ -43,7 +43,7 @@ pub struct Send {
 
 /// Read your unread mail and mark it read
 @derive(phux.Verb)
-@phux.Verb(name: "read", tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null}}"#,
+@phux.Verb(name: "read", alone: true, tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null}}"#,
     says: "Read your mail, oldest first, and mark it read. By default only unread messages sent to you; `thread` narrows to one thread and then also shows what you sent there; `all` includes messages already read; `peek` leaves them unread. Result: `{schema: \"phux.coord/v1\", reader, mail: [{id, thread, from, to, body, created_at, read_at, acked_at}]}`. To confirm receipt to the sender, reply with phux_mail_send in the same thread.")
 pub struct Read {
     /// Only this thread, including what you sent in it.
@@ -65,7 +65,7 @@ pub struct Read {
 ///
 /// To notify the sender, reply with `phux mail send` in the same thread.
 @derive(phux.Verb)
-@phux.Verb(name: "ack", tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null}}"#,
+@phux.Verb(name: "ack", alone: true, tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null}}"#,
     says: "Mark a message read and handled in your inbox without notifying the sender. Repeating is harmless. Fails with `mail_not_found` when the message was not sent to you.")
 pub struct Ack {
     /// Message id, as `read` prints it.
