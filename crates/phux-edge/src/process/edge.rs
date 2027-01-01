@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::net::IpAddr;
-use std::os::fd::{AsFd as _, OwnedFd};
+use std::os::fd::OwnedFd;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -21,10 +21,11 @@ use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixStream;
 use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::{Notify, mpsc, oneshot, watch};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::guest;
-use super::hands::{self, Astray};
+use super::hands::{self, Astray, Kept};
 use super::hear::{Deaf, Heard, Lines};
 use super::out::Whose;
 use super::push::Posts;
@@ -113,6 +114,7 @@ pub(super) struct Inner {
     /// Whether they are watched although nobody is here.
     pub(super) watches: Cell<bool>,
     tells: mpsc::Sender<Tell>,
+    kept: Rc<RefCell<Kept>>,
     pub(super) reached_at: RefCell<ListenerReport>,
     /// It is known of one more listener what became of it.
     pub(super) recorded: Notify,
@@ -166,7 +168,8 @@ pub async fn serve(
     let hands = Rc::new(hands);
     let (tells, told) = mpsc::channel(WAITS);
     let mut lines = Lines::new(from);
-    let mut tell = std::pin::pin!(tell(to, hands.clone(), told));
+    let kept = Rc::default();
+    let mut tell = std::pin::pin!(tell(to, hands.clone(), Rc::clone(&kept), told));
     let greets = async {
         let edge = build.to_owned();
         if let Some(line) = (ToServer::Edge { edge }).line() {
@@ -198,6 +201,7 @@ pub async fn serve(
             judged: watch::Sender::new(0),
             watches: Cell::new(false),
             tells,
+            kept,
             reached_at: RefCell::default(),
             recorded: Notify::new(),
             is_open: watch::Sender::new(true),
@@ -245,11 +249,23 @@ pub async fn serve(
 async fn tell(
     mut to: OwnedWriteHalf,
     hands: Rc<UnixStream>,
+    kept: Rc<RefCell<Kept>>,
     mut told: mpsc::Receiver<Tell>,
 ) -> Astray {
-    while let Some(Tell { line, hand }) = told.recv().await {
+    loop {
+        let until = kept.borrow().until();
+        let told = tokio::select! {
+            told = told.recv() => told,
+            () = reaches(until) => {
+                kept.borrow_mut().ages();
+                continue;
+            }
+        };
+        let Some(Tell { line, hand }) = told else {
+            return Astray::Gone;
+        };
         if let Some((number, fd)) = hand
-            && let Err(why) = hands::give(&hands, number, fd.as_fd()).await
+            && let Err(why) = hands::give(&hands, &kept, number, fd).await
         {
             return why;
         }
@@ -257,7 +273,14 @@ async fn tell(
             return why.into();
         }
     }
-    Astray::Gone
+}
+
+/// Never, if there is no such time.
+async fn reaches(until: Option<Instant>) {
+    match until {
+        Some(until) => tokio::time::sleep_until(until).await,
+        None => std::future::pending().await,
+    }
 }
 
 impl Edge {
@@ -291,7 +314,11 @@ impl Edge {
 
     async fn hear(&self, lines: &mut Lines, hands: &UnixStream) -> Ended {
         loop {
-            let word = match lines.next(hands).await {
+            let heard = lines.next(hands).await;
+            if let Some(took) = lines.took() {
+                self.say(&ToServer::Took { took }).await;
+            }
+            let word = match heard {
                 Ok(Heard::Word(word, None)) => word,
                 Ok(Heard::Word(ToEdge::Carry(asked), Some(fd))) => {
                     self.carries(asked, fd);
@@ -318,6 +345,7 @@ impl Edge {
                 ToEdge::Config { ask, .. } => self.follows(ask).await,
                 // It always comes with a descriptor.
                 ToEdge::Carry(_) => {}
+                ToEdge::Took { took } => self.0.kept.borrow_mut().took(took),
                 ToEdge::Watch { watch } => {
                     self.0.watches.set(watch);
                     self.0.comes.notify_one();

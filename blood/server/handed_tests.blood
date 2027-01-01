@@ -1,0 +1,44 @@
+/// What is on its way to the edge stays open here until the edge has it.
+namespace phuxd
+
+/// The other end of a new pair, whose one end is kept as `number` and open nowhere else.
+priv fn kept(mut all: Handed, number: u64, now: u64) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } {
+    let (here, there) = std.os.unix_pair_nonblocking()?
+    all.keeps(number, move here, now)
+    there
+}
+
+priv fn is_held(there: std.os.Fd) -> bool needs { std.os.Libc } {
+    let none = std.bytes.Bytes.new()
+    (try none.read_from_fd_upto(there, 1)) is .Err(_)
+}
+
+test "a copy is open until the edge has the descriptor, or for a while" {
+    provide { std.os.Libc } {
+        let all = Handed.new()
+        defer { (move all).close() }
+        let (one, two, three) = (kept(mut all, 1, 0)?, kept(mut all, 2, 5)?, kept(mut all, 3, 6)?)
+        defer { std.os.close_quiet(move one); std.os.close_quiet(move two); std.os.close_quiet(move three) }
+        all.took(2)
+        assert is_held(one) && !is_held(two) && is_held(three)
+        // It is said twice, or of one that never was.
+        all.took(2)
+        all.took(9)
+        assert is_held(one) && is_held(three) && all.until() == Option.Some(COPY_NS)
+        all.ages(COPY_NS - 1)
+        assert is_held(one)
+        all.ages(COPY_NS)
+        assert !is_held(one) && is_held(three) && all.until() == Option.Some(COPY_NS + 6)
+    }
+}
+
+test "an edge that takes nothing uses up no more than so many" {
+    provide { std.os.Libc } {
+        let all = Handed.new()
+        defer { (move all).close() }
+        let there: Vec<std.os.Fd> = []
+        defer { for fd in move there { std.os.close_quiet(move fd) } }
+        for n in 0..MOST_COPIES + 2 { there.push(kept(mut all, n + 1, 0)?) }
+        assert !is_held(there[0]) && !is_held(there[1]) && is_held(there[2]) && is_held(there[MOST_COPIES + 1])
+    }
+}

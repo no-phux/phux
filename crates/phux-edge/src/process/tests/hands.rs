@@ -1,5 +1,6 @@
 //! A descriptor is the one that the line names, or none is.
 
+use std::cell::RefCell;
 use std::io::{IoSlice, Read as _, Write as _};
 use std::mem::MaybeUninit;
 use std::os::fd::{AsFd as _, BorrowedFd, OwnedFd};
@@ -11,7 +12,7 @@ use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::UnixStream;
 
-use super::super::hands::{Astray, give, take};
+use super::super::hands::{Astray, KEPT_FOR, Kept, MOST_KEPT, give, take};
 use super::super::hear::{Deaf, Heard, Lines};
 use super::super::words::ToEdge;
 use super::Tested;
@@ -33,7 +34,7 @@ fn send(hands: &UnixStream, bytes: &[u8], fds: &[BorrowedFd<'_>]) -> Tested {
 }
 
 /// Whether nobody has the other end of `one` any more.
-fn is_closed(mut one: Plain) -> Tested<bool> {
+fn is_closed(mut one: &Plain) -> Tested<bool> {
     one.set_nonblocking(true)?;
     Ok(matches!(one.read(&mut [0]), Ok(0)))
 }
@@ -42,8 +43,7 @@ fn is_closed(mut one: Plain) -> Tested<bool> {
 async fn it_is_the_one_that_was_given() -> Tested {
     let (server, edge) = UnixStream::pair()?;
     let (mut near, far) = Plain::pair()?;
-    give(&server, 7, far.as_fd()).await?;
-    drop(far);
+    give(&server, &RefCell::default(), 7, far.into()).await?;
     let came = take(&edge, 7)?;
     let flags = rustix::io::fcntl_getfd(&came)?;
     assert!(flags.contains(rustix::io::FdFlags::CLOEXEC));
@@ -54,17 +54,47 @@ async fn it_is_the_one_that_was_given() -> Tested {
     Ok(())
 }
 
+/// macOS may close a socket that is open in nothing but a message.
+#[tokio::test(start_paused = true)]
+async fn a_copy_stays_open_until_the_other_side_has_its_own() -> Tested {
+    let (server, edge) = UnixStream::pair()?;
+    let kept = RefCell::<Kept>::default();
+    let mut near = Vec::new();
+    for number in 1..=3 {
+        let (here, far) = Plain::pair()?;
+        give(&server, &kept, number, far.into()).await?;
+        drop(take(&edge, number)?);
+        near.push(here);
+    }
+    assert!(!is_closed(&near[1])?);
+    kept.borrow_mut().took(2);
+    assert!(is_closed(&near[1])?);
+    tokio::time::advance(KEPT_FOR / 2).await;
+    kept.borrow_mut().ages();
+    assert!(!is_closed(&near[0])? && !is_closed(&near[2])?);
+
+    // One that says nothing uses up no more than so many, and none for long.
+    for number in 4..MOST_KEPT as u64 + 3 {
+        give(&server, &kept, number, Plain::pair()?.1.into()).await?;
+        drop(take(&edge, number)?);
+    }
+    assert!(is_closed(&near[0])? && !is_closed(&near[2])?);
+    tokio::time::advance(KEPT_FOR / 2).await;
+    kept.borrow_mut().ages();
+    assert!(is_closed(&near[2])?);
+    Ok(())
+}
+
 #[tokio::test]
 async fn one_that_is_not_as_named_is_closed_and_not_taken() -> Tested {
     let (server, edge) = UnixStream::pair()?;
     assert!(matches!(take(&edge, 1), Err(Astray::Missing(1))));
 
     let (near, far) = Plain::pair()?;
-    give(&server, 2, far.as_fd()).await?;
-    drop(far);
+    give(&server, &RefCell::default(), 2, far.into()).await?;
     let took = take(&edge, 1);
     assert!(matches!(took, Err(Astray::Another { named: 1, came: 2 })));
-    assert!(is_closed(near)?);
+    assert!(is_closed(&near)?);
 
     // A number and nothing with it.
     send(&server, &3_u64.to_le_bytes(), &[])?;
@@ -76,14 +106,14 @@ async fn one_that_is_not_as_named_is_closed_and_not_taken() -> Tested {
         send(&server, &4_u64.to_le_bytes(), &vec![far.as_fd(); many])?;
         drop(far);
         assert!(matches!(take(&edge, 4), Err(Astray::Cut(4))), "{many}");
-        assert!(is_closed(near)?, "{many}");
+        assert!(is_closed(&near)?, "{many}");
     }
 
     let (near, far) = Plain::pair()?;
     send(&server, &[5; 3], &[far.as_fd()])?;
     drop(far);
     assert!(matches!(take(&edge, 5), Err(Astray::NoNumber)));
-    assert!(is_closed(near)?);
+    assert!(is_closed(&near)?);
 
     drop(server);
     assert!(matches!(take(&edge, 6), Err(Astray::Gone)));
@@ -104,8 +134,7 @@ async fn with_no_descriptor_free_none_is_taken() -> Tested {
     }
     let (server, edge) = UnixStream::pair()?;
     let (near, far) = Plain::pair()?;
-    give(&server, 1, far.as_fd()).await?;
-    drop(far);
+    give(&server, &RefCell::default(), 1, far.into()).await?;
     let limit = getrlimit(Resource::Nofile);
     // The lowest number that is free is the first that can't be had.
     let free = rustix::io::dup(&near)?;
@@ -118,7 +147,7 @@ async fn with_no_descriptor_free_none_is_taken() -> Tested {
     let took = take(&edge, 1);
     setrlimit(Resource::Nofile, limit)?;
     assert!(matches!(took, Err(Astray::Cut(1))), "{took:?}");
-    assert!(is_closed(near)?);
+    assert!(is_closed(&near)?);
     Ok(())
 }
 
@@ -127,7 +156,7 @@ async fn heard(line: &str) -> Tested<(Result<Heard, Deaf>, Lines, Ends)> {
     let (mut words, edge_words) = UnixStream::pair()?;
     let (hands, edge_hands) = UnixStream::pair()?;
     let (near, far) = Plain::pair()?;
-    give(&hands, 1, far.as_fd()).await?;
+    give(&hands, &RefCell::default(), 1, far.try_clone()?.into()).await?;
     words.write_all(line.as_bytes()).await?;
     let mut lines = Lines::new(edge_words.into_split().0);
     let heard = lines.next(&edge_hands).await;
@@ -154,11 +183,11 @@ async fn a_line_that_is_refused_takes_its_descriptor_with_it() -> Tested {
     let (refused, mut lines, mut ends) = heard("{\"carry\":1,\"fd\":1}\n").await?;
     assert!(matches!(refused, Ok(Heard::Refused(_))), "{refused:?}");
     drop(ends.far);
-    assert!(is_closed(ends.near)?);
+    assert!(is_closed(&ends.near)?);
 
     // The next line gets its own.
     let (mut near, far) = Plain::pair()?;
-    give(&ends.hands, 2, far.as_fd()).await?;
+    give(&ends.hands, &RefCell::default(), 2, far.try_clone()?.into()).await?;
     let line = "{\"carry\":2,\"fd\":2}\n{\"hold\":true}\n";
     ends.words.write_all(line.as_bytes()).await?;
     let refused = lines.next(&ends.edge_hands).await;

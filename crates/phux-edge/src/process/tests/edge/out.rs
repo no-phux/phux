@@ -1,6 +1,6 @@
 //! Connections that go on from here to a computer that is linked.
 
-use std::os::fd::AsFd as _;
+use std::cell::RefCell;
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
@@ -90,7 +90,13 @@ impl Server {
 
     /// Hand a connection over, as the `number`th.
     async fn carries(&mut self, number: u64, here: UnixStream, line: Value) -> Tested {
-        give(&self.hands, number, here.as_fd()).await?;
+        give(
+            &self.hands,
+            &RefCell::default(),
+            number,
+            here.into_std()?.into(),
+        )
+        .await?;
         let mut line = line;
         line["carry"] = json!(number);
         line["fd"] = json!(number);
@@ -233,6 +239,8 @@ async fn a_program_here_goes_there_as_the_owner() -> Tested {
         let to =
             |to: &str| json!({ "guest": null, "to": to, "request": 1, "within": null, "had": "" });
         server.carries(1, here, to("box")).await?;
+        // Until then the server keeps its own.
+        assert_eq!(server.hears("took").await?, json!({ "took": 1 }));
         near.0.write_all(&hello()?).await?;
         assert!(matches!(near.hears().await?, Some(ToClient::Done(_))));
         assert!(matches!(near.hears().await?, Some(ToClient::HelloOk(_))));
