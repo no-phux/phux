@@ -67,8 +67,8 @@ pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey, begins: bool) {
 }
 
 /// Whether what ran before runs again, or never will. Who came earlier would hear that it has ended. An edge that can't be
-/// started holds up nobody.
-pub fn Host.is_back(h: Host) -> bool { !h.has_work() && !h.reviews_for_itself() && !(h.asks_who() && h.edge.can_be_asked()) }
+/// started holds up nobody, and one that hangs not for long.
+pub fn Host.is_back(h: Host) -> bool { !h.has_work() && !h.reviews_for_itself() && !(h.asks_who() && h.edge.can_be_asked() && !h.who.opens) }
 
 /// Whether a creator is still asked what such a block would run.
 priv fn Host.reviews_for_itself(h: Host) -> bool { h.calls.all.any({ call => if call.what is .Review(review) { review.client is .None } else { false } }) }

@@ -8,7 +8,7 @@ pub enum What {
     NotStarted { stage: str, errno: i32, why: str },
     /// The program wrote this.
     Output(Vec<u8>),
-    /// Output alone does not lead to what it looks like now: whoever looks needs a new picture.
+    /// Output alone does not lead to what it looks like now: whoever looks needs a new picture. It has another size.
     Redrawn,
     /// Its title, folder, progress or its word for itself is another one.
     Changed,

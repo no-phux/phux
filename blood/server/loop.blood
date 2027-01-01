@@ -304,7 +304,8 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
     }
     l.say_all(mut host, now)
     l.edge_settles()?
-    for n in 0..l.conns.len() {
+    // Who came from outside before the doors are open waits for that, and is not read.
+    for n in 0..(if l.comes_up() { 0 } else { l.conns.len() }) {
         if !l.conns[n].is_watched {
             l.conns[n].is_watched = true
             if (try std.sys.Poll.register_fd(mut l.poll, l.conns[n].fd.borrow(), Whose.Conn(l.conns[n].id).token(), interest(.Read))).is_err() { l.conns[n].gone = true; continue }
@@ -316,7 +317,7 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
             std.sys.Poll.modify_fd(mut l.poll, l.conns[n].fd.borrow(), Whose.Conn(l.conns[n].id).token(), interest(wants))?
         }
     }
-    if l.shut_until == Option.Some(NEVER) && l.upgrade is .None && host.is_back() {
+    if l.comes_up() && host.is_back() {
         host.knows_again(std.mem.replace(mut host.was, .Null))
         host.begins()
         l.shut_until = .Some(now)
@@ -328,6 +329,9 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
     let there = host.clients.len() > 0
     if there { l.alone_since = .None } else if l.alone_since is .None { l.alone_since = .Some(now) }
 }
+
+/// Whether what ran before is still to go on here.
+pub fn Loop.comes_up(l: Loop) -> bool { l.shut_until == Option.Some(NEVER) && l.upgrade is .None && l.ends is .None }
 
 /// Hands each connection what the host has for its client.
 pub fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conns.len() { l.conns[i].take_from(mut host, now) } }
