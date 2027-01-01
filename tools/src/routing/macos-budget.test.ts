@@ -52,6 +52,8 @@ const MACOS_BUDGET = [
   "release-rehearsal.yml install → release-install.yml install aarch64-apple-darwin on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
+  // For one try; goes again with its workflow.
+  "trial-mac-update.yml update on macos-26 | push branches land/2.0.2",
 ];
 
 test("macOS jobs stay on the budget", () => {
