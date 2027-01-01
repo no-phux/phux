@@ -47,7 +47,16 @@ fn a_chat_goes_on_after_its_program_ended() -> Tested {
     is_ended(server)?;
     let mut send = host.here.command(&["chat", "send", "talk", "-m", "late"]);
     let send = send.stderr(Stdio::piped()).spawn()?;
-    std::thread::sleep(Duration::from_millis(300));
+    // That one is here, and who counts them.
+    let counts = "return #assert(rex.call('client.list', {})).clients";
+    until("the question", || {
+        let all = host
+            .here
+            .phux(&["lua", "do", "--json", "-e", counts])
+            .ok()?
+            .out;
+        (all.trim().parse::<u32>().ok()? > 1).then_some(())
+    });
     let began = Instant::now();
     host.here.does(&["upgrade", "--json"])?;
     assert!(began.elapsed() < Duration::from_secs(15));
