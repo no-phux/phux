@@ -2,16 +2,16 @@
 namespace phux.host
 
 /// Whether the server here has read its list again.
-priv enum Told { Taken, NoServer, Failed(str) }
+pub enum Told { Taken, NoServer, Failed(str) }
 
 /// A server that links computers reads anew which ones, and leaves every other link alone.
 priv fn tell_server() -> Told needs { phux.Io } {
     match try phux.cfg.ring_quietly("") { .Ok(true) => .Taken, .Ok(false) => .NoServer, .Err(no) => .Failed(no.text.clone()) }
 }
 
-priv fn Told.token(t: Told) -> str { match t { .Taken => "signalled", .NoServer => "no_server", .Failed(_) => "failed" } }
+pub fn Told.token(t: Told) -> str { match t { .Taken => "signalled", .NoServer => "no_server", .Failed(_) => "failed" } }
 
-priv fn Told.words(t: Told) -> str {
+pub fn Told.words(t: Told) -> str {
     match t {
         .Taken => "signalled the running server: it re-reads [[satellites]] now and becomes a hub if it was not one, no restart",
         .NoServer => "no server running; the hub reads [[satellites]] when it starts",
@@ -55,8 +55,8 @@ priv fn rename(c: Rename, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
             "run `phux host rm NAME` (which revokes it), then `phux host ticket NEW` and `phux host join` on that machine again", 2)
     }
     let new = c.new_name.trim()
-    if !is_name(new) && r.role is .Satellite { fail misfit("satellite name must be non-empty and must not contain '/' or ':'") }
-    if r.role is .Remote && !is_remote_name(new) { fail misfit("remote name must be non-empty, must not contain '/' or ':', and must not start with a selector sigil (@ # . =)") }
+    if !is_name(new) && r.role is .Satellite { fail misfit(BAD_NAME) }
+    if r.role is .Remote && !is_remote_name(new) { fail misfit(BAD_REMOTE_NAME) }
     if new == r.name { fail misfit("new name is the same as the current name") }
     if rows()?.any({ o => o.name == new && o.role == r.role }) { fail misfit("${phux.quoted(new)} is already registered in this role") }
     give_name(r, new)?

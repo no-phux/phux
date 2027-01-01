@@ -7,7 +7,7 @@ namespace phux.host
 /// the machines a hub links and dials for its users (`[[satellites]]`).
 @derive(phux.Family)
 @phux.Family(name: "host", also: "machine", heading: "Machines", order: 80, examples: "phux host add me@mini\nphux host ls\nphux host rm mini")
-pub enum Host { Attach(Attach), Color(Colors), Disable(Disable), Enable(Enable), Ls(Ls), Rename(Rename), Rm(Rm), Show(Show) }
+pub enum Host { Add(Add), Attach(Attach), Color(Colors), Disable(Disable), Discover(Discover), Enable(Enable), Ls(Ls), Rename(Rename), Rm(Rm), Show(Show), Upgrade(Upgrade) }
 
 /// Attach to a registered remote host (same as `phux attach NAME`)
 @derive(phux.Verb)
@@ -136,9 +136,12 @@ pub fn Role.list(r: Role) -> config.registry.Role { match r { .Remote => .Remote
 
 pub fn run(c: Host, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
     match c {
+        .Add(one) => add(one, mut out)?,
         .Attach(one) => attach(one.name, mut out)?,
         .Color(one) => color(one, mut out)?,
         .Disable(one) => turn(one.name, false, mut out)?,
+        .Discover(one) => discover(one, mut out)?,
+        .Upgrade(one) => upgrade(one.name, mut out)?,
         .Enable(one) => turn(one.name, true, mut out)?,
         .Ls(one) => list(one.role, mut out)?,
         .Rename(one) => rename(one, mut out)?,
@@ -165,7 +168,10 @@ priv fn registry_failure(why: str) -> phux.Refusal {
 }
 
 /// What the person gave can not be in it.
-priv fn misfit(why: str) -> phux.Refusal { phux.refused("registry", why, "fix the flagged field and rerun `phux host add`", 2) }
+priv fn misfit(why: str, code: u8 = 2) -> phux.Refusal { phux.refused("registry", why, "fix the flagged field and rerun `phux host add`", code) }
+
+priv const BAD_NAME: str = "satellite name must be non-empty and must not contain '/' or ':'"
+priv const BAD_REMOTE_NAME: str = "remote name must be non-empty, must not contain '/' or ':', and must not start with a selector sigil (@ # . =)"
 
 /// `/` and `:` part a computer from what is on it.
 priv fn is_name(name: str) -> bool { !name.is_empty() && name == name.trim() && !name.contains("/") && !name.contains(":") }
