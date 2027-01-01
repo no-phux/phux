@@ -149,7 +149,7 @@ A push lints on the Mac what only a Mac compiles, in the build of the apps: `RUS
 of our own crates, and `CARGO_BUILD_WARNINGS=deny` fails on a warning. Linux
 lints everything else on each push.
 
-`mac-upgrade` in `build-cli.yml` and `build-rust.yml` upgrades servers from what people have to the signed Mac files, and `packaging/tried-first.sh`
+`mac-upgrade` in `build-cli.yml` upgrades servers from what people have to the signed Mac files, and `packaging/tried-first.sh`
 lets nothing else be published. It is red when it could not fetch a published file, or when this build is not newer than what is
 out. Nothing is rerun for that, as everywhere here. `next` and `blood` try again with their next build. A numbered release stays
 a draft, and the next run of `release.yml` builds it again ([stable](./releasing.md#stable)). Never take the check out to get a

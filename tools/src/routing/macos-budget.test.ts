@@ -40,21 +40,24 @@ const MACOS_BUDGET = [
   "desk-ui-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | push branches main, schedule 0 */6 * * *, workflow_dispatch",
+  "release-rehearsal.yml cli-build → build-edge.yml mac on xcode-27 | push branches main, workflow_dispatch",
   // By hand, one at a time.
   "phone-proof.yml app on macos-26 | workflow_dispatch",
   "phone-proof.yml library on macos-26 | workflow_dispatch",
-  "release.yml cli-build → build-rust.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
-  "release.yml cli-build → build-rust.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
+  "release.yml cli-build → build-edge.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
   "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
   "release.yml desk-install → release-install.yml install aarch64-apple-darwin on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
-  // For a release commit alone, and then release.yml's four above do not run.
-  "release-build.yml cli-build → build-rust.yml mac on xcode-27 | push branches main",
-  "release-build.yml cli-build → build-rust.yml mac-upgrade on xcode-27 | push branches main",
+  // For a release commit alone, and then release.yml's five above do not run.
+  "release-build.yml cli-build → build-cli.yml mac on xcode-27 | push branches main",
+  "release-build.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | push branches main",
+  "release-build.yml cli-build → build-edge.yml mac on xcode-27 | push branches main",
   "release-build.yml desk-build → desk-build.yml mac on macos-26 | push branches main",
   "release-build.yml install → release-install.yml install aarch64-apple-darwin on macos-26 | push branches main",
   // Only when the way of a release itself has changed.
-  "release-rehearsal.yml cli-build → build-rust.yml mac on xcode-27 | push branches main, workflow_dispatch",
-  "release-rehearsal.yml cli-build → build-rust.yml mac-upgrade on xcode-27 | push branches main, workflow_dispatch",
+  "release-rehearsal.yml cli-build → build-cli.yml mac on xcode-27 | push branches main, workflow_dispatch",
+  "release-rehearsal.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | push branches main, workflow_dispatch",
   "release-rehearsal.yml desk-build → desk-build.yml mac on macos-26 | push branches main, workflow_dispatch",
   "release-rehearsal.yml install → release-install.yml install aarch64-apple-darwin on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
@@ -78,7 +81,7 @@ test("macOS jobs stay on the budget", () => {
 test("side branches share two of the five Macs, and main waits behind none of them", () => {
   // These run on main or a tag alone. Whoever starts build-cli.yml on a branch holds it to it, and build-edge.yml too.
   const own = new Set(["release.yml", "next.yml", "blood-tip.yml", "claude-talk-release.yml"]);
-  const held = new Set(["build-cli.yml", "build-rust.yml", "build-edge.yml"]);
+  const held = new Set(["build-cli.yml", "build-edge.yml"]);
   const groups = (lane: Table) => {
     const limit = table(lane["concurrency"]);
     const group = str(limit["group"]) ?? "";

@@ -1,6 +1,7 @@
 //! The phux that somebody works with, and one that is in no release: it starts no
 //! server in that one's place, and takes none over, whatever `TMPDIR` says.
 
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 
 use super::{Programs, Tested, copies, crosses, installs, is, makes, says, shows};
@@ -9,6 +10,29 @@ use crate::server::until;
 
 /// A folder that no system takes for one of its temporary ones.
 const ELSEWHERE: &str = "/var/tmp";
+
+/// What packaging writes a 1 behind, in a program that it hands out.
+const MARK: &[u8] = b"phux is handed out by packaging:";
+
+/// The same program as it is built, which nobody hands out.
+fn in_no_release(program: &Path, folder: &Path) -> Tested<PathBuf> {
+    let mut all = std::fs::read(program)?;
+    let mark = all.windows(MARK.len()).position(|some| some == MARK);
+    let at = mark.ok_or("it has no place for it")? + MARK.len();
+    assert_eq!(all[at], b'1', "it is not handed out");
+    all[at] = b'0';
+    let own = folder.join("phux-in-no-release");
+    std::fs::write(&own, all)?;
+    // A Mac starts no program whose signature is not of its bytes.
+    if cfg!(target_os = "macos") {
+        let signed = Command::new("codesign")
+            .args(["--force", "--sign", "-"])
+            .arg(&own)
+            .status()?;
+        assert!(signed.success(), "{}", own.display());
+    }
+    Ok(own)
+}
 
 /// Somebody at their computer.
 struct Person {
@@ -62,6 +86,8 @@ fn a_server_that_somebody_uses_is_not_taken_over() -> Tested {
     let Some(programs) = Programs::new() else {
         return Ok(());
     };
+    let folder = tempfile::tempdir()?;
+    let own = in_no_release(&programs.blood, folder.path())?;
     let elsewhere = || tempfile::tempdir_in(ELSEWHERE);
     let below = || ("TMPDIR", ELSEWHERE.to_owned());
     // By its records, and by its socket alone.
@@ -89,11 +115,9 @@ fn a_server_that_somebody_uses_is_not_taken_over() -> Tested {
         let pane = format!("@{}", made["terminal_id"]);
         person.does(&["send-keys", &pane, "before", "Enter"])?;
 
-        installs(&person.here, &programs.blood)?;
+        installs(&person.here, &own)?;
         let why = person.fails(&["upgrade"])?;
-        for word in [root, "is the phux that you use", "update --rollback"] {
-            assert!(why.contains(word), "{word}: {why}");
-        }
+        assert!(why.contains("into a local build"), "{why}");
         assert!(is(server.id(), &programs.rust)?);
         person.does(&["send-keys", &pane, "after", "Enter"])?;
         for word in ["before", "after"] {
@@ -104,7 +128,9 @@ fn a_server_that_somebody_uses_is_not_taken_over() -> Tested {
         person.does(&["server", "stop", "--yes"])?;
         server.wait()?;
         let why = person.fails(&["server"])?;
-        assert!(why.contains("is the phux that you use"), "{why}");
+        for word in [root, "is the phux that you use"] {
+            assert!(why.contains(word), "{word}: {why}");
+        }
         installs(&person.here, &programs.rust)?;
         let mut server = person.starts()?;
         assert!(person.does(&["ls"])?.contains("mine"));
@@ -121,11 +147,12 @@ fn nor_by_a_server_in_blood() -> Tested {
         return Ok(());
     };
     let here = programs.computer()?;
-    installs(&here, &programs.blood)?;
+    let own = in_no_release(&programs.blood, here.home.path())?;
+    installs(&here, &own)?;
     let mut server = here.starts(&["--session", "work"])?;
     let pane = makes(&here, "mine", &["/bin/cat"])?;
     let real = here.home.path().join("real/phux");
-    copies(&programs.blood, &real)?;
+    copies(&own, &real)?;
     let (real, between) = (real.display(), here.home.path().join("between"));
     // Only when it is asked what it is.
     let is_asked =

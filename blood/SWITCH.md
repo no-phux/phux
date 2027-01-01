@@ -1,8 +1,7 @@
 # What holds the switch
 
-`blood/server` and `blood/cli` have the place of phux in Rust on `next`, and are to take it in `stable`, on a word of the owner.
-`tools/src/policy/which-phux.test.ts` holds which channel gives out which. Whoever mends one of these takes its line out in the
-same commit. `stable` changes when the list is empty.
+`blood/server` and `blood/cli` have the place of phux in Rust on every channel once this is on main. That waits for a word of
+the owner, and for this list to be empty. Whoever mends one of these takes its line out in the same commit.
 
 ## To be seen
 
@@ -51,8 +50,6 @@ same commit. `stable` changes when the list is empty.
 - The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
   the whole plugin for them, unless it says `manifest = 2`.
 - `docs/organization.md` says that missions are a plugin that is off at first, and that `phux plugin enable mission` turns it on.
-- The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
-- The check of a release's list of parts (SBOM) asks for the edge too.
 
 ## If `next` has to go back
 
