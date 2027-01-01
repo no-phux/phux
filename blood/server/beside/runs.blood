@@ -162,11 +162,16 @@ priv fn Pipe.close(move p: Pipe) needs { std.os.Libc } { let Pipe { fd, .. } = m
 
 priv fn Run.look(mut r: Run, now: u64) needs { terminal.Runs } {
     if r.kills_at is .Some(at) { if now >= at && !r.was_killed { r.p.signal(std.sys.SIGKILL); r.was_killed = true } }
-    if r.how is .Some(_) { return }
-    // While nobody asked how it ended, its number can't be given to another group.
-    if r.has_ended && r.is_whole && r.kills_at is .None { r.p.signal(std.sys.SIGKILL) }
+    // While nobody asked how it ended, its number can't be given to another group: so nobody asks before it is known
+    // that it has ended, and what it left behind is ended first.
+    if r.how is .Some(_) || r.p.ends is .Some(_) && !r.has_ended { return }
+    let ends_rest = r.is_whole && r.kills_at is .None
+    if r.has_ended && ends_rest { r.p.signal(std.sys.SIGKILL) }
     r.how = r.p.ended()
-    if r.how is .Some(_) { r.over_at = now }
+    if r.how is .None { return }
+    r.over_at = now
+    // The system could not say when it ended.
+    if !r.has_ended && ends_rest && r.p.has_group() { r.p.signal(std.sys.SIGKILL) }
 }
 
 /// One that was asked to end is over when all that it started is.
