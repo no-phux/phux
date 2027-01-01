@@ -33,7 +33,6 @@ priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } 
     }
     if asked.daemonize { let _ = phuxd.Session.setsid() }
     raises_open_limit()
-    for what in asked.without { say_line("info", "server: ${what} is not in this server yet, and it goes on without") }
     if (try run(asked)) is .Err(no) { says_why(no.why); return 1 }
     0
 }
@@ -79,7 +78,8 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     let notes: Vec<str> = []
     let rules = Rules.first(config.config_path(), if before is .Some(b) { .Some(b.memory.clone()) } else { .None })?
     if rules.unread is .Some(why) { notes.push(if rules.is_unknown { "the settings are left out: $why" } else { "the settings stay as they were before the upgrade: $why" }) }
-    let edge = edge_beside(own_program(), address.path, asked)?
+    let program = installed(started_as())
+    let edge = edge_beside(own_program(), address.path, asked, phux_beside(program))?
     let (kept, host) = open(address.path, lock)?
     let ready = try {
         host.register_own(mut kept, TERMINALS, declaration() catch { _ => fail odd_name() })?
@@ -90,7 +90,7 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     host.has_edge = !edge.is_empty()
     if edge.is_empty() { host.key_files = files_of_keys(std.sys.Env.var_non_empty("PHUX_WORKLOAD_KEYS"), place.state_dir()) }
     host.socket = address.path.clone()
-    host.program = installed(started_as())
+    host.program = program
     host.phux = phux_beside(host.program)
     let settings = terminal.Settings { env: own_env(), is_login: std.sys.Env.var("PHUX_SERVICE_MANAGED").is_some(), shell: "", version: VERSION, socket: address.path.clone() }
     rules.panes(mut settings)
@@ -109,20 +109,22 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
         runs = move left
         host.knows_programs(memory)
         host.was = memory
-    }
+    } else if asked.first is .Some(first) { host.begins_with(first, host.shell) }
     serve(mut host, move kept, move settings, Sessions.new(log_bytes), move door, signals, asked.alone_ns, move runs, edge) ?? { fail Refused { why: "the system can not wait for connections" } }
 }
 
 priv fn odd_name() -> Refused { Refused { why: "what it can make has a name that none can have" } }
 
 /// The edge that came with this program, and what it is asked for. Without one this server is for this computer alone.
-priv fn edge_beside(program: str, socket: str, asked: Asked) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
+/// It is started whenever it is there, also when nothing was asked for: only it reads the settings, the environment and
+/// the records, where a listener, a linked computer, an [[uplink]], a key or a guest can be.
+priv fn edge_beside(program: str, socket: str, asked: Asked, phux: str) -> Vec<str> needs { std.sys.Fs } fails { Refused } {
     let at = "${program[..program.rfind("/") ?? 0]}/phux-edge"
     if (try std.sys.Fs.stat(at)).is_err() {
         if asked.outside.is_empty() { return [] }
         fail Refused { why: "nobody can connect from outside (${asked.outside[0]}): there is no $at" }
     }
-    asked.edge_args(at, socket)
+    asked.edge_args(at, socket, phux)
 }
 
 /// A server in Rust starts the next one from a copy of the program, which is of no use once that runs.

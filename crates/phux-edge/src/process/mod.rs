@@ -1,0 +1,23 @@
+//! The edge as a process of its own, beside the server that it belongs to.
+//!
+//! [`README.md`](../../README.md) has the whole of it: who says what, and what
+//! happens when one of them ends.
+
+mod edge;
+mod guest;
+pub mod hands;
+mod hear;
+mod left;
+mod out;
+mod seen;
+mod start;
+mod watch;
+pub mod words;
+
+pub use edge::{Around, Edge, Ended, serve};
+pub use hear::Deaf;
+pub use seen::Seen;
+pub use start::main;
+
+#[cfg(test)]
+mod tests;

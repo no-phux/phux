@@ -14,6 +14,7 @@ priv enum After {
     /// The registrations that a program's proof is looked for in.
     Proves { maker: u64, declared: str, proof: Option<wire.Secret> },
     Registers { maker: u64, proof: wire.Secret, was_proven: bool },
+    Places,
 }
 
 /// Who hears what became of a change.
@@ -58,6 +59,8 @@ pub struct Kept {
     priv numbered: u64 = 0,
     /// How many of these the store did not answer yet.
     priv owed: u64 = 0,
+    /// How many of those say where somebody is.
+    priv placing: u64 = 0,
     /// The last commit in the store's journal.
     priv journal: u64,
     priv pending: Option<Pending> = .None,
@@ -70,8 +73,14 @@ pub struct Kept {
 
 pub fn Kept.new(journal: u64) -> Kept { Kept { journal, after: std.BTreeMap.new(), later: std.VecDeque.new(), claimed: std.BTreeSet.new(), young: state.Young.new() } }
 
-/// Whether a change is on its way to the disk. What a client asks then waits.
-pub fn Host.is_busy(h: Host) -> bool { h.kept.pending is .Some(_) }
+/// Whether a change or a place is on its way to the store. What a client asks then waits.
+pub fn Host.is_busy(h: Host) -> bool { h.kept.pending is .Some(_) || h.kept.placing > 0 }
+
+/// Where somebody is in a session. Nobody hears of it before it would be known again after a crash.
+pub fn Host.places_it(mut h: Host, move job: store.Job) {
+    h.kept.placing += 1
+    h.give_then(move job, .Places)
+}
 
 /// The records as the change on its way makes them.
 pub fn Kept.changes_to(k: Kept) -> Option<state.Model> { .Some(k.pending?.becomes.clone()) }
@@ -221,6 +230,11 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
         .Writes { client, request_id, at, key, is_there } => h.say_written(client, request_id, at, key, is_there, answer),
         .Proves { maker, declared, proof } => h.proven(maker, declared, proof, answer),
         .Registers { maker, proof, was_proven } => h.registered(maker, proof, was_proven, answer),
+        .Places => {
+            h.kept.placing -= 1
+            if answer is .Failed(why) { h.notes.push("where a session was left is not kept: ${why.text()}") }
+            h.go_on()
+        },
     }
 }
 

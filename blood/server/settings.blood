@@ -72,11 +72,30 @@ pub fn Host.took_rules(mut h: Host, read: Result<config.Config, Refused>) {
             h.follows_rules()
             h.starts.tells.push(.Follow(new.clone()))
             let said = std.json.encode(Reloaded { changed: is.changed.clone(), waiting: is.waiting.clone() })
-            for number in calls { h.answered(number, .Ok(json_of(said))) }
+            for number in calls { h.rereads_edge(number, said) }
+            if calls.is_empty() { h.rereads_edge(NOBODY, said) }
             h.say_changed(.Host, RELOADED, .Some(h.at.n))
         },
     }
 }
+
+/// The number of no call.
+priv const NOBODY: u32 = 0xffff_ffff
+
+/// The edge has settings of its own, and reads them again before anybody hears that it is done.
+priv fn Host.rereads_edge(mut h: Host, number: u32, said: str) {
+    if !h.edge.is_there { return h.answered(number, .Ok(json_of(said))) }
+    h.reread.push((number, said.clone()))
+    h.edge.asks.push((number, .Config))
+}
+
+/// What the settings of this server became, for a call that waited for the edge.
+pub fn Host.was_reread(mut h: Host, number: u32) -> str {
+    let n = h.reread.find_index({ one => one.0 == number }) ?? { return NOTHING_CHANGED }
+    (h.reread.remove(n) ?? { return NOTHING_CHANGED }).1
+}
+
+priv const NOTHING_CHANGED: str = "{\"changed\":[],\"waiting\":[]}"
 
 /// What the host itself takes from them.
 pub fn Host.follows_rules(mut h: Host) {

@@ -132,6 +132,8 @@ pub struct Host {
     /// The settings are to be read again, and the calls that wait for that.
     pub rereads: bool = false,
     pub reloads: Vec<u32> = [],
+    /// What they became, for the calls that still wait for the edge.
+    pub reread: Vec<(u32, str)> = [],
     /// The calls that the reading under way is for.
     pub read_for: Option<Vec<u32>> = .None,
     /// When somebody said that it is ended now and started again right after.
@@ -194,7 +196,8 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
         major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch,
         server: h.server, host: h.m.host, client: id, max_chunk_bytes: chunk,
         you: .Some(caller.attribution()), program: "phux ${VERSION}", may: .Some(move may), held: .Some(move held), within: hello.within.clone(),
-            features: .Some(["for_reader", "for_run", OPEN_LINK]),
+        // Input goes in only for the reader and the run that it names.
+        features: .Some(["for_reader", "for_run", OPEN_LINK]),
     })
     let line = client.line()
     h.clients.push(client)
