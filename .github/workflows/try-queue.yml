@@ -1,0 +1,16 @@
+name: try-queue
+on:
+  push:
+    branches: [try/queue-word]
+permissions: {}
+jobs:
+  a:
+    strategy:
+      matrix:
+        n: [1, 2, 3, 4]
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && 'x' || 'try-main' }}
+      queue: ${{ github.ref == 'refs/heads/main' && 'max' || 'single' }}
+    runs-on: ubuntu-24.04
+    steps:
+      - run: sleep 20
