@@ -104,9 +104,12 @@ impl Site {
         std::fs::write(self.server.beside("sock.stops"), how)
     }
 
+    /// The command line in Blood also says when the old program went on.
     fn upgrade(&self) {
         let said = phux(&self.server, &["upgrade", "--json"]);
-        assert_eq!(said.code, Some(0), "{said:?}");
+        let went_back = said.code == Some(2) && said.out.contains("\"went_back\"");
+        let is_right = said.code == Some(0) || went_back && !self.is_the_new_one();
+        assert!(is_right, "{said:?}");
     }
 
     /// Which program this process is now.
