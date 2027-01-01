@@ -124,6 +124,7 @@ priv fn Host.opens_door(mut h: Host, i: u64, ask: Use) fails { edge.No } {
 
 /// The edge answers who asked. It fails where that is no answer to what was asked.
 pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Misread } {
+    h.hears_who()
     if said is .Listeners(all) { h.edge.listeners = all.clone() }
     let n = h.edge.asked.find_index({ one => one.0.to_u64() == number }) ?? { return }
     let (call, ask) = h.edge.asked.remove(n) ?? { return }
