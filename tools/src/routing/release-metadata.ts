@@ -7,8 +7,8 @@ import { ROOT_TRAIN, WORKSPACE_LOCKS } from "../cargo/release-orchestration.ts";
 import { deepEqual, isTable, str, type Table } from "../lib/value.ts";
 
 const SEMVER = /^[0-9]+\.[0-9]+\.[0-9]+$/;
-/** An integration also goes out for phux 2.0, under npm's tag `blood`. */
-const INTEGRATION = /^[0-9]+\.[0-9]+\.[0-9]+(-blood\.[0-9]+)?$/;
+/** An integration also goes out before a release, under npm's tag `next`. It was `blood` while phux 2.0 was made. */
+const INTEGRATION = /^[0-9]+\.[0-9]+\.[0-9]+(-(next|blood)\.[0-9]+)?$/;
 const SKILL_VERSION =
   /^(\s*)version:\s*"([0-9]+\.[0-9]+\.[0-9]+)"\s*#\s*x-release-please-version\s*$/;
 
