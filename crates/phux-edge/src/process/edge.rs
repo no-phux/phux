@@ -24,7 +24,7 @@ use tokio::sync::{Notify, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
 use super::guest;
-use super::hands::{self, Astray};
+use super::hands::{self, Astray, Kept};
 use super::hear::{Deaf, Heard, Lines};
 use super::out::Whose;
 use super::push::Posts;
@@ -113,6 +113,7 @@ pub(super) struct Inner {
     /// Whether they are watched although nobody is here.
     pub(super) watches: Cell<bool>,
     tells: mpsc::Sender<Tell>,
+    kept: Kept,
     pub(super) reached_at: RefCell<ListenerReport>,
     /// It is known of one more listener what became of it.
     pub(super) recorded: Notify,
@@ -198,6 +199,7 @@ pub async fn serve(
             judged: watch::Sender::new(0),
             watches: Cell::new(false),
             tells,
+            kept: Kept::default(),
             reached_at: RefCell::default(),
             recorded: Notify::new(),
             is_open: watch::Sender::new(true),
@@ -213,6 +215,7 @@ pub async fn serve(
         why = &mut tell => return why.into(),
         why = edge.hear(&mut lines, &hands) => why,
         () = edge.tell_seen(seen) => Ended::Closed("nobody tells what was seen".to_owned()),
+        () = edge.0.kept.ages() => Ended::Closed("nobody looks who was taken".to_owned()),
         () = edge.watch(Watcher::new()) => Ended::Closed("nobody watches the records".to_owned()),
         served = listening.serve(&edge) => match served {
             Ok(()) => Ended::Closed("the listeners ended".to_owned()),
@@ -291,7 +294,11 @@ impl Edge {
 
     async fn hear(&self, lines: &mut Lines, hands: &UnixStream) -> Ended {
         loop {
-            let word = match lines.next(hands).await {
+            let heard = lines.next(hands).await;
+            if let Some(took) = lines.took() {
+                self.say(&ToServer::Took { took }).await;
+            }
+            let word = match heard {
                 Ok(Heard::Word(word, None)) => word,
                 Ok(Heard::Word(ToEdge::Carry(asked), Some(fd))) => {
                     self.carries(asked, fd);
@@ -318,6 +325,7 @@ impl Edge {
                 ToEdge::Config { ask, .. } => self.follows(ask).await,
                 // It always comes with a descriptor.
                 ToEdge::Carry(_) => {}
+                ToEdge::Took { took } => self.0.kept.took(took),
                 ToEdge::Watch { watch } => {
                     self.0.watches.set(watch);
                     self.0.comes.notify_one();
@@ -383,19 +391,24 @@ impl Edge {
             return say_last(to, &mut reader, last).await;
         };
         let number = self.0.last.get() + 1;
-        self.0.last.set(number);
         let line = ToServer::Comes {
             comes: number,
             fd: number,
             who,
         };
-        let pair = guest::pair().inspect_err(|error| {
+        let pair = guest::pair().and_then(|(ours, theirs)| {
+            self.0.kept.keep(number, &theirs)?;
+            Ok((ours, theirs))
+        });
+        let pair = pair.inspect_err(|error| {
             tracing::error!(%error, "somebody can't be let in now");
         });
         let (Some(line), Ok((ours, theirs))) = (line.line(), pair) else {
             let last = over(None, "this computer can't take another connection now");
             return say_last(to, &mut reader, last).await;
         };
+        // The server counts those that it gets.
+        self.0.last.set(number);
         let (ends, ended) = oneshot::channel();
         let came = (
             Transport::of(identity.peer.transport),

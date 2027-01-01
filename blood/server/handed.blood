@@ -1,0 +1,57 @@
+/// What this server handed to the edge, until that has it.
+///
+/// macOS may close a socket that is open in nothing but a message on its way, and whoever has the other end is then cut
+/// off. So this server keeps a copy until the edge says that it took the descriptor. An edge that says nothing uses up no
+/// descriptors here: there are only so many copies, and none for long.
+namespace phuxd
+
+/// Of an edge that lives, all are taken within a few turns of its loop.
+priv const MOST_COPIES: u64 = 64
+priv const COPY_NS: u64 = 10_000_000_000
+priv const SHUT_BOTH: i32 = 2
+
+priv linear struct Copy { number: u64, until: u64, fd: std.os.Fd }
+
+/// The oldest is first.
+pub linear struct Handed { priv all: Vec<Copy> }
+
+pub fn Handed.new() -> Handed { Handed { all: [] } }
+
+/// Then the next one doesn't go.
+pub fn Handed.is_full(h: Handed) -> bool { h.all.len() >= MOST_COPIES }
+
+pub fn Handed.keeps(mut h: Handed, number: u64, move fd: std.os.Fd, now: u64) {
+    h.all.push(Copy { number, until: now + COPY_NS, fd })
+}
+
+/// The edge has that one. It can say so late, when the copy is gone.
+pub fn Handed.took(mut h: Handed, number: u64) needs { std.os.Libc } {
+    if (h.all.find_index { one => one.number == number }) is .Some(i) { h.drops(i) }
+}
+
+/// Ends each connection that the edge didn't take for so long. Nobody can say any more whether it is still whole, and both
+/// its ends hear that it is over.
+pub fn Handed.ages(mut h: Handed, now: u64) needs { std.os.Libc } {
+    while !h.all.is_empty() && now >= h.all[0].until {
+        let _ = std.os.Libc.shutdown(h.all[0].fd.borrow().raw_fd(), SHUT_BOTH) ?? 0
+        h.drops(0)
+    }
+}
+
+/// When the next is too old.
+pub fn Handed.until(h: Handed) -> Option<u64> { if h.all.is_empty() { .None } else { .Some(h.all[0].until) } }
+
+pub fn Handed.close(move h: Handed) needs { std.os.Libc } {
+    let Handed { all } = move h
+    for one in move all { (move one).close() }
+}
+
+priv fn Handed.drops(mut h: Handed, i: u64) needs { std.os.Libc } {
+    let one = h.all.remove(i) ?? { return }
+    (move one).close()
+}
+
+priv fn Copy.close(move c: Copy) needs { std.os.Libc } {
+    let Copy { fd, .. } = move c
+    std.os.close_quiet(move fd)
+}

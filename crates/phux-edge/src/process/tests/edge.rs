@@ -182,6 +182,7 @@ impl Server {
         assert_eq!(line["comes"], line["fd"]);
         let number = line["fd"].as_u64().ok_or("no number")?;
         let fd: OwnedFd = take(&self.hands, number)?;
+        self.says(&json!({ "took": number })).await?;
         Ok((line, UnixStream::from_std(Plain::from(fd))?))
     }
 
