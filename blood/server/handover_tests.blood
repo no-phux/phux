@@ -83,3 +83,38 @@ test "a close that runs out while the next server is tried is done once that is 
     b.settle()
     assert b.h.m.closes.is_empty() && !b.h.m.blocks.contains(block)
 }
+
+/// Each word as the server in Rust reads and writes it (`InputAct`, `InputVerdict` in crates/phux-resource). One that it
+/// does not know ends the way back to it.
+test "what was typed and what became of it is written in the words of the server in Rust" {
+    for (act, said) in [(wire.Act.Typed, "typed"), (.Pasted, "pasted"), (.Pointer, "pointer"), (.Focus, "focus"), (.Program, "program")] {
+        let one = TypedInput { block: wire.BlockKey { hi: 1, lo: 2 }, act, format: "terminal.input/1", bytes: [97, 255] }
+        let text = one.text()
+        assert text.contains("\"act\":\"$said\"")
+        let .Some(back) = typed_of(std.json.Value.parse(text)?) else { fail Misread { why: "$said was not read" } }
+        assert back.act == act && back.block == one.block && back.format == one.format && back.bytes == one.bytes
+    }
+    for (said, text) in [
+        (Said { verdict: .Taken }, "\"taken\""), (Said { verdict: .NotTaken }, "\"not_taken\""), (Said { verdict: .Unknown }, "\"unknown\""),
+        (Said { verdict: .Refused, why: .Some("no \"room\"") }, "{\"refused\":{\"why\":\"no \\\"room\\\"\"}}"),
+        (Said { verdict: .NoReader, why: .Some("vim") }, "{\"no_reader\":{\"name\":\"vim\"}}"),
+    ] {
+        assert said.for_next() == text
+        assert said_before(std.json.Value.parse(text)?) == Option.Some(said.clone())
+    }
+    assert Said { verdict: .Held }.for_next() == "\"not_taken\"" && said_before(std.json.Value.parse("\"later\"")?) is .None
+}
+
+/// Its options are there as they were given, also when this server had the run from another one.
+test "how a run was started goes along" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let .Some(row) = h.m.blocks.get_cloned(at.block) else { fail Misread { why: "there is no block" } }
+        let start = started_so(at, row.alias, wire.RunId { n: 7 }, row.made_by, wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str("{}") })
+        for part in ["\"host\":", "\"alias\":${row.alias.n}", "\"run\":7", "\"flavor\":", "\"options\":{\"format\":\"${terminal.OPTIONS}\",\"bytes\":\"e30=\"}"] { assert start.contains(part) }
+        let one = left("one", .Some(9))
+        one.start = .Some(start.clone())
+        let before = read_before(written_for_next(5, 6, [one]).view_of())?
+        assert before.runs[0].block == at.block && before.runs[0].start == Option.Some(std.json.Value.parse(start)?.encode())
+    }
+}

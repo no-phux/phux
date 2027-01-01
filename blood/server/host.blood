@@ -117,6 +117,8 @@ pub struct Host {
     pub kept: Kept,
     pub views: Views,
     pub sizes: Sizes,
+    /// How each run was started that a next server may go on with, as JSON.
+    pub begun: std.BTreeMap<wire.BlockKey, (wire.RunId, str)> = std.BTreeMap.new(),
     pub leases: Leases,
     pub sent: Sent,
     /// What was typed on connections that are over.
