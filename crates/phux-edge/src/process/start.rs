@@ -4,16 +4,19 @@ use std::ffi::OsString;
 use std::io::{self, Write as _};
 use std::net::SocketAddr;
 use std::os::fd::{AsFd, OwnedFd};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use phux_config::instance;
 use phux_config::machine_policy::MachinePolicy;
 use rustix::net::sockopt;
 use rustix::net::{AddressFamily, SocketType};
 use tokio::net::UnixStream;
 use tokio::signal::unix::{SignalKind, signal};
 
-use super::{Ended, Seen, serve};
+use super::{Around, Ended, Seen, serve};
+use crate::hub::SatelliteSource;
+use crate::runtime::ServerEnv;
 use crate::runtime::listeners::listening::Listening;
 use crate::runtime::listeners::{IsBehind, one_is_beside};
 
@@ -170,6 +173,7 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
         .build()
         .map_err(|why| why.to_string())?;
     let socket = asked.socket;
+    let around = around(&socket)?;
     let comes_first = Box::new(move || -> IsBehind {
         let socket = socket.clone();
         Box::new(move || one_is_beside(&socket))
@@ -178,9 +182,26 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
         .block_on(&runtime, async {
             outlives_ctrl_c()?;
             let sockets = (stream(words)?, stream(hands)?);
-            Ok(serve(sockets, BUILD, listening, &seen, comes_first).await)
+            Ok(serve(sockets, BUILD, listening, &seen, comes_first, around).await)
         })
         .map_err(|why: io::Error| why.to_string())
+}
+
+fn around(socket: &Path) -> Result<Around, String> {
+    let program = instance::running_executable().map(|edge| edge.with_file_name("phux"));
+    Ok(Around {
+        socket: socket.to_owned(),
+        dir: crate::place::dir_of(socket).map_err(|why| why.to_string())?,
+        linked: SatelliteSource::of_the_config(),
+        uplinks: Some(crate::asked::uplink_source()),
+        ssh: ServerEnv::from_process().ssh_program(),
+        work_store: program
+            .inspect_err(
+                |why| tracing::error!(%why, "joined computers have no mail or claims here"),
+            )
+            .ok()
+            .map(crate::asked::work_store),
+    })
 }
 
 fn stream(fd: OwnedFd) -> io::Result<UnixStream> {

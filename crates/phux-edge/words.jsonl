@@ -45,6 +45,9 @@
 {"to":"server","then":"ends","why":"until is missing, and null would give more","line":"{\"stays\":7}"}
 {"to":"server","then":"taken","why":"a record was taken back","line":"{\"gone\":7,\"why\":\"revoked\"}"}
 {"to":"server","then":"taken","why":"a record came to its end","line":"{\"gone\":7,\"why\":\"expired\"}"}
+{"to":"server","then":"taken","why":"a way in for one attach","line":"{\"ask\":5,\"door\":{\"transport\":\"quic\",\"port\":50000,\"cert_fingerprint\":\"ab\",\"token\":\"cd\",\"credential_id\":\"sha256:1\",\"linger_secs\":120},\"why\":null}"}
+{"to":"server","then":"taken","why":"why there is none","line":"{\"ask\":5,\"door\":null,\"why\":\"no free UDP port in 50000-50001\"}"}
+{"to":"server","then":"ends","why":"door is missing","line":"{\"ask\":5,\"why\":null}"}
 {"to":"server","then":"ends","why":"nobody has to go for that","line":"{\"gone\":7,\"why\":\"tired\"}"}
 {"to":"server","then":"ends","why":"why is missing","line":"{\"gone\":7}"}
 {"to":"server","then":"taken","why":"that can't be read now","line":"{\"paired\":null}"}
@@ -58,6 +61,15 @@
 {"to":"server","then":"taken","why":"where it is reached now","line":"{\"listeners\":[{\"transport\":\"quic\",\"expected\":true,\"bound\":true,\"addr\":\"100.64.0.1:8788\"}]}"}
 {"to":"server","then":"taken","why":"the answer to that question","line":"{\"ask\":3,\"listeners\":[{\"transport\":\"quic\",\"expected\":true,\"bound\":true,\"addr\":\"100.64.0.1:8788\"}]}"}
 {"to":"server","then":"taken","why":"nowhere","line":"{\"listeners\":[]}"}
+{"to":"server","then":"taken","why":"which host a linked computer is","line":"{\"reached\":\"box\",\"host\":\"aebagbafaydqqcikbmga2dqpca\"}"}
+{"to":"server","then":"ends","why":"no key","line":"{\"reached\":\"box\",\"host\":\"box\"}"}
+{"to":"server","then":"taken","why":"what runs on the linked computers","line":"{\"ask\":3,\"computers\":[{\"name\":\"box\",\"view\":null,\"why\":\"'box' did not answer\"}],\"why\":null}"}
+{"to":"server","then":"taken","why":"why nobody can say that","line":"{\"ask\":3,\"computers\":[],\"why\":\"the config can't be read\"}"}
+{"to":"server","then":"ends","why":"nobody asked for it","line":"{\"computers\":[],\"why\":null}"}
+{"to":"server","then":"ends","why":"why is missing","line":"{\"ask\":3,\"computers\":[]}"}
+{"to":"server","then":"taken","why":"it does what the config says now","line":"{\"ask\":4,\"config\":true,\"why\":null}"}
+{"to":"server","then":"taken","why":"it stays as it was","line":"{\"ask\":4,\"config\":false,\"why\":\"two computers are called 'box'\"}"}
+{"to":"server","then":"ends","why":"why is missing","line":"{\"ask\":4,\"config\":false}"}
 {"to":"server","then":"ends","why":"an answer without one","line":"{\"ask\":3}"}
 {"to":"server","then":"ends","why":"a word that nobody knows","line":"{\"what\":1}"}
 {"to":"server","then":"ends","why":"no word","line":"{}"}
@@ -71,19 +83,33 @@
 {"to":"edge","then":"taken","why":"at the end","line":"{\"ends\":\"stopping\"}"}
 {"to":"edge","then":"taken","why":"where is it reached now?","line":"{\"listeners\":null,\"ask\":3}"}
 {"to":"edge","then":"taken","why":"a block is gone for good","line":"{\"links_end\":\"aebagbafaydqqcikbmga2dqpca\"}"}
-{"to":"edge","then":"taken","why":"a client wants to go to another computer","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
-{"to":"edge","then":"taken","why":"the owner does","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":null,\"had\":\"\"}"}
-{"to":"edge","then":"taken","why":"they may do nothing there","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[],\"had\":\"AAAA\"}"}
-{"to":"edge","then":"refused","why":"no to","line":"{\"carry\":9,\"fd\":4,\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
-{"to":"edge","then":"refused","why":"no request","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
-{"to":"edge","then":"refused","why":"no within","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"had\":\"AAAA\"}"}
-{"to":"edge","then":"refused","why":"no had","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"]}"}
-{"to":"edge","then":"refused","why":"a word that can't be read","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe\"],\"had\":\"AAAA\"}"}
-{"to":"edge","then":"refused","why":"no base64","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"%\"}"}
-{"to":"edge","then":"refused","why":"had is never null","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":null}"}
-{"to":"edge","then":"refused","why":"a field that nobody knows","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\",\"more\":1}"}
-{"to":"edge","then":"ends","why":"nobody knows which descriptor","line":"{\"carry\":9,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
-{"to":"edge","then":"ends","why":"nobody knows whose connection","line":"{\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"taken","why":"a client wants to go to another computer","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"taken","why":"the owner does","line":"{\"carry\":9,\"fd\":4,\"guest\":null,\"to\":\"box\",\"request\":1,\"within\":null,\"had\":\"\"}"}
+{"to":"edge","then":"taken","why":"they may do nothing there","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"taken","why":"what runs on the linked computers?","line":"{\"computers\":null,\"ask\":3}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"computers\":null}"}
+{"to":"edge","then":"taken","why":"read the config again","line":"{\"config\":null,\"ask\":4}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"config\":null}"}
+{"to":"edge","then":"taken","why":"open a way in for one attach","line":"{\"door\":{\"port_range\":[50000,50001],\"linger_secs\":600},\"ask\":5}"}
+{"to":"edge","then":"taken","why":"at any port, for the usual time","line":"{\"door\":{\"port_range\":null,\"linger_secs\":0},\"ask\":5}"}
+{"to":"edge","then":"ends","why":"a question without a number","line":"{\"door\":{\"port_range\":null,\"linger_secs\":0}}"}
+{"to":"edge","then":"taken","why":"every block there is, after each greeting","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\",\"there\":[\"aebagbafaydqqcikbmga2dqpca\"]}}"}
+{"to":"edge","then":"taken","why":"a host without blocks","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\",\"there\":[]}}"}
+{"to":"edge","then":"ends","why":"no host","line":"{\"blocks\":{\"there\":[]}}"}
+{"to":"edge","then":"ends","why":"no list, and without one every guest would go","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\"}}"}
+{"to":"edge","then":"refused","why":"nobody knows whose it is, and the owner's has more rights","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"a device is never the owner","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":null,\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"guests are numbered from 1","line":"{\"carry\":9,\"fd\":4,\"guest\":0,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"no to","line":"{\"carry\":9,\"fd\":4,\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\",\"guest\":7}"}
+{"to":"edge","then":"refused","why":"no request","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"no within","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"no had","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"]}"}
+{"to":"edge","then":"refused","why":"a word that can't be read","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"refused","why":"no base64","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"%\"}"}
+{"to":"edge","then":"refused","why":"had is never null","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":null}"}
+{"to":"edge","then":"refused","why":"a field that nobody knows","line":"{\"carry\":9,\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\",\"more\":1}"}
+{"to":"edge","then":"ends","why":"nobody knows which descriptor","line":"{\"carry\":9,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
+{"to":"edge","then":"ends","why":"nobody knows whose connection","line":"{\"fd\":4,\"guest\":7,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
 {"to":"edge","then":"ends","why":"neither yes nor no","line":"{\"hold\":null}"}
 {"to":"edge","then":"ends","why":"two words at once","line":"{\"hold\":true,\"watch\":true}"}
 {"to":"edge","then":"ends","why":"a question without a number","line":"{\"listeners\":null}"}

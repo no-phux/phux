@@ -3,13 +3,17 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::net::IpAddr;
 use std::os::fd::{AsFd as _, OwnedFd};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use phux_protocol::ids::ResourceKey;
+use phux_core::block::HostKey;
 use phux_protocol::v2 as wire;
+use phux_protocol::v2::host::one_attach::Asked;
 use phux_protocol::wire::RemoteListenerSlot;
 use phux_protocol::wire::frame::{DetachReason, MAX_PRE_HELLO_FRAME_LEN};
 use thiserror::Error;
@@ -22,19 +26,25 @@ use tokio_util::sync::CancellationToken;
 use super::guest;
 use super::hands::{self, Astray};
 use super::hear::{Deaf, Heard, Lines};
+use super::out::Whose;
 use super::seen::Seen;
 use super::words::{ToEdge, ToServer, Who};
 use crate::audit::{self, Transport};
 use crate::auth::ConnectionIdentity;
+use crate::hub::SatelliteSource;
+use crate::hub::links::Links;
+use crate::hub::way::Ways;
 use crate::policy::seats::{SEATS, Seats};
 use crate::policy::{PolicyEngine, Revocation, WatchedConnection, let_in};
 use crate::runtime::listeners::listening::Listening;
+use crate::runtime::listeners::one_attach::{self, NoDoor};
 use crate::runtime::listeners::{Home, IsBehind, ListenerReport};
 use crate::runtime::revocation::Watcher;
 use crate::runtime::{ServerEnv, ServerError};
 use crate::transport::last::{LAST_WITHIN, over, say_last};
 use crate::transport::quic::QuicListener;
 use crate::transport::{FrameReader, FrameWriter, HELLO_WITHIN, Incoming, note_accept_error};
+use crate::uplink::UplinkSource;
 
 /// How long to wait when no connection can be taken.
 const TRIES_AGAIN: Duration = Duration::from_millis(100);
@@ -65,12 +75,29 @@ pub enum Ended {
     Closed(String),
 }
 
+/// The server that it belongs to, and where its ways out lead.
+#[derive(Debug)]
+pub struct Around {
+    /// The server's own socket, where what comes over an uplink goes.
+    pub socket: PathBuf,
+    /// The server's folder.
+    pub dir: PathBuf,
+    /// The computers that are linked here.
+    pub linked: SatelliteSource,
+    /// Those that this one connects to, so that they reach it.
+    pub uplinks: Option<UplinkSource>,
+    /// The program that reaches those behind ssh.
+    pub ssh: OsString,
+    /// Where computers that joined this one have their mail and claims.
+    pub work_store: Option<phux_work::Client>,
+}
+
 /// The edge, for whoever comes in on a listener.
 #[derive(Clone)]
-pub struct Edge(pub(super) Rc<Inner>);
+pub struct Edge(pub(super) Rc<Inner>, CancellationToken);
 
 pub(super) struct Inner {
-    listening: Listening,
+    pub(super) listening: Listening,
     pub(super) policy: Arc<dyn PolicyEngine>,
     comes_first: Box<dyn Fn() -> IsBehind>,
     seats: Rc<Seats>,
@@ -84,13 +111,20 @@ pub(super) struct Inner {
     reached_at: RefCell<ListenerReport>,
     /// Whether the door is open.
     is_open: watch::Sender<bool>,
-    stop: CancellationToken,
+    pub(super) ways: Rc<Ways>,
+    pub(super) links: Rc<Links>,
+    pub(super) dir: PathBuf,
+    /// Which host the server is, once it said so.
+    pub(super) host: Cell<Option<HostKey>>,
 }
 
 /// Somebody who is here.
 pub(super) struct Guest {
     pub(super) proof: WatchedConnection,
     pub(super) ends: Option<oneshot::Sender<Revocation>>,
+    /// Ends the way to another computer that it may have.
+    pub(super) cut: CancellationToken,
+    came: (Transport, Option<IpAddr>),
 }
 
 /// A line, and what goes with it.
@@ -118,31 +152,18 @@ pub async fn serve(
     (policy, listening): (Arc<dyn PolicyEngine>, Listening),
     seen: &Seen,
     comes_first: Box<dyn Fn() -> IsBehind>,
+    around: Around,
 ) -> Ended {
     let (from, to) = words.into_split();
     let hands = Rc::new(hands);
     let (tells, told) = mpsc::channel(WAITS);
-    let edge = Edge(Rc::new(Inner {
-        listening: listening.clone(),
-        policy,
-        comes_first,
-        seats: Rc::default(),
-        guests: RefCell::default(),
-        last: Cell::new(0),
-        comes: Notify::new(),
-        watches: Cell::new(false),
-        tells,
-        reached_at: RefCell::default(),
-        is_open: watch::Sender::new(true),
-        stop: CancellationToken::new(),
-    }));
     let mut lines = Lines::new(from);
     let mut tell = std::pin::pin!(tell(to, hands.clone(), told));
     let greets = async {
-        edge.say(&ToServer::Edge {
-            edge: build.to_owned(),
-        })
-        .await;
+        let edge = build.to_owned();
+        if let Some(line) = (ToServer::Edge { edge }).line() {
+            drop(tells.send(Tell { line, hand: None }).await);
+        }
         match lines.next(&hands).await? {
             Heard::Word(ToEdge::Server { server }, None) if server == build => Ok::<_, Ended>(()),
             Heard::Word(ToEdge::Server { server }, None) => Err(Ended::AnotherBuild(server)),
@@ -155,6 +176,27 @@ pub async fn serve(
         why = &mut tell => return why.into(),
         greeted = greets => if let Err(why) = greeted { return why },
     }
+    let ways = Ways::new(around.linked, around.ssh, around.work_store);
+    let edge = Edge(
+        Rc::new(Inner {
+            listening: listening.clone(),
+            policy,
+            comes_first,
+            seats: Rc::default(),
+            guests: RefCell::default(),
+            last: Cell::new(0),
+            comes: Notify::new(),
+            watches: Cell::new(false),
+            tells,
+            reached_at: RefCell::default(),
+            is_open: watch::Sender::new(true),
+            links: Links::start(&ways, around.uplinks, &around.socket),
+            ways,
+            dir: around.dir,
+            host: Cell::new(None),
+        }),
+        CancellationToken::new(),
+    );
     let ended = tokio::select! {
         why = &mut tell => return why.into(),
         why = edge.hear(&mut lines, &hands) => why,
@@ -165,7 +207,7 @@ pub async fn serve(
             Err(why) => Ended::Closed(why.to_string()),
         },
     };
-    edge.0.stop.cancel();
+    edge.1.cancel();
     if matches!(ended, Ended::Told(_)) {
         let empties = async {
             for audit in seen.rest() {
@@ -175,11 +217,14 @@ pub async fn serve(
             while !edge.0.guests.borrow().is_empty() || waiting() {
                 tokio::time::sleep(LOOKS_AGAIN).await;
             }
+            // What went over the links has its last word on the way.
+            edge.0.links.heard().await;
         };
         tokio::select! {
             _ = &mut tell => {}
             _ = tokio::time::timeout(LAST_WITHIN, empties) => {}
         }
+        edge.0.links.part();
     }
     ended
 }
@@ -215,6 +260,16 @@ impl Edge {
         drop(self.0.tells.send(tell).await);
     }
 
+    /// A device that is here, and may stay.
+    pub(super) fn whose(&self, guest: u64) -> Option<Whose> {
+        let guests = self.0.guests.borrow();
+        let guest = guests.get(&guest).filter(|guest| guest.ends.is_some())?;
+        Some(Whose {
+            cut: guest.cut.clone(),
+            came: guest.came,
+        })
+    }
+
     async fn tell_seen(&self, seen: &Seen) {
         loop {
             let audit = seen.next().await;
@@ -226,11 +281,12 @@ impl Edge {
         loop {
             let word = match lines.next(hands).await {
                 Ok(Heard::Word(word, None)) => word,
-                Ok(Heard::Word(word, Some(_))) => {
-                    // The ways out come next. Until then it is hung up on.
-                    tracing::warn!(?word, "no connection is carried to another computer yet");
+                Ok(Heard::Word(ToEdge::Carry(asked), Some(fd))) => {
+                    self.carries(asked, fd);
                     continue;
                 }
+                // No other word has a number for one.
+                Ok(Heard::Word(_, Some(_))) => continue,
                 Ok(Heard::Refused(why)) => {
                     tracing::warn!(%why, "a connection from the server is refused");
                     continue;
@@ -244,9 +300,13 @@ impl Edge {
                     let ask = Some(ask);
                     self.say(&ToServer::Listeners { ask, listeners }).await;
                 }
-                ToEdge::LinksEnd { links_end } => self.ends_links(links_end),
+                ToEdge::LinksEnd { links_end } => self.ends_with(links_end),
+                ToEdge::Blocks { blocks } => self.ends_who_is_left(&blocks),
+                ToEdge::Computers { ask, .. } => self.says_computers(ask),
+                ToEdge::Door { ask, door } => self.opens(ask, &door).await,
+                ToEdge::Config { ask, .. } => self.follows(ask).await,
                 // It always comes with a descriptor.
-                ToEdge::Carry { .. } => {}
+                ToEdge::Carry(_) => {}
                 ToEdge::Watch { watch } => {
                     self.0.watches.set(watch);
                     self.0.comes.notify_one();
@@ -257,15 +317,19 @@ impl Edge {
         }
     }
 
-    /// Whoever looks at it in a browser is told by the watching.
-    fn ends_links(&self, block: ResourceKey) {
-        let tokens = self.0.listening.env.tokens_path();
-        // It may write a file, and nobody waits for it.
-        tokio::task::spawn_blocking(move || {
-            if let Err(why) = crate::auth::end_links_to(&tokens, block) {
-                tracing::error!(%why, "the links to a block that is gone were not ended");
-            }
-        });
+    /// Open a way in for one attach, which closes with this edge.
+    async fn opens(&self, ask: u64, asked: &Asked) {
+        let opened = if self.0.listening.is_local() {
+            Err(NoDoor::Local)
+        } else {
+            let home = Self(self.0.clone(), self.1.child_token());
+            one_attach::open(home, asked.port_range, asked.linger_secs)
+        };
+        let (door, why) = match opened {
+            Ok(door) => (Some(door.into()), None),
+            Err(why) => (None, Some(why.to_string())),
+        };
+        self.say(&ToServer::Door { ask, door, why }).await;
     }
 
     /// What `accept` gives while the door is open.
@@ -322,6 +386,10 @@ impl Edge {
             return say_last(to, &mut reader, last).await;
         };
         let (ends, ended) = oneshot::channel();
+        let came = (
+            Transport::of(identity.peer.transport),
+            identity.peer.source_addr,
+        );
         let proof = WatchedConnection {
             grant,
             bearer: identity.bearer,
@@ -329,6 +397,8 @@ impl Edge {
         let guest = Guest {
             proof,
             ends: Some(ends),
+            cut: CancellationToken::new(),
+            came,
         };
         let hand = Some((number, theirs));
         self.tell(Tell { line, hand }).await;
@@ -395,7 +465,9 @@ impl Home for Edge {
     fn adopt(&self, listener: QuicListener) -> QuicListener {
         let replies = listener.replies();
         self.0.reached_at.borrow_mut().watch_quic_replies(replies);
-        listener.with_tailnet_owner(self.0.listening.tailnet_owner)
+        listener
+            .with_tailnet_owner(self.0.listening.tailnet_owner)
+            .with_satellites(self.0.ways.inbound())
     }
 
     fn comes_first(&self) -> IsBehind {
@@ -403,7 +475,7 @@ impl Home for Edge {
     }
 
     fn stops(&self) -> &CancellationToken {
-        &self.0.stop
+        &self.1
     }
 
     async fn accept<L: Incoming>(&self, listener: &L) -> Result<(), ServerError> {
@@ -424,7 +496,7 @@ impl Home for Edge {
             }
         };
         tokio::select! {
-            () = self.0.stop.cancelled() => Ok(()),
+            () = self.1.cancelled() => Ok(()),
             // Only a way that came to its end, as a relay's, and not an address.
             why = accept => Err(why.into()),
         }

@@ -101,6 +101,7 @@ impl Edge {
                     "its record gives a device nothing more"
                 );
                 let _ = guest.ends.take()?.send(why);
+                guest.cut.cancel();
                 Some(ToServer::Gone {
                     gone: number,
                     why: why.into(),

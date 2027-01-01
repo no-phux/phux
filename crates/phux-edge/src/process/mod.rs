@@ -7,12 +7,14 @@ mod edge;
 mod guest;
 pub mod hands;
 mod hear;
+mod left;
+mod out;
 mod seen;
 mod start;
 mod watch;
 pub mod words;
 
-pub use edge::{Edge, Ended, serve};
+pub use edge::{Around, Edge, Ended, serve};
 pub use hear::Deaf;
 pub use seen::Seen;
 pub use start::main;

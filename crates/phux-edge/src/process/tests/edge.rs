@@ -7,7 +7,7 @@ use std::os::unix::net::UnixStream as Plain;
 use std::path::Path;
 
 use bytes::{BufMut as _, BytesMut};
-use phux_config::{PolicyCfg, PolicyMode};
+use phux_config::{PolicyCfg, PolicyMode, SatelliteConfigEntry};
 use phux_dial::quic::{QuicDial, dial};
 use phux_dial::{CertTrust, TlsClientIdentity};
 use phux_protocol::wire::frame::{MAX_FRAME_LEN, MAX_PRE_HELLO_FRAME_LEN};
@@ -18,8 +18,9 @@ use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::task::{JoinHandle, LocalSet};
 
 use super::super::hands::take;
-use super::super::{Ended, Seen, serve};
+use super::super::{Around, Ended, Seen, serve};
 use super::{SOON, Tested};
+use crate::hub::SatelliteSource;
 use crate::policy::seats::SEATS;
 use crate::runtime::ServerEnv;
 use crate::runtime::listeners::listening::{Listen, Listening};
@@ -27,6 +28,8 @@ use crate::test_support::{private_tempdir, write_test_credential};
 use crate::transport::FrameReader as _;
 use crate::transport::quic::QuicReader;
 use crate::workload::{EnrolledFor, WorkloadPaths, init_authority};
+
+mod out;
 
 const TOKEN: [u8; crate::auth::TOKEN_LEN] = [0x11; crate::auth::TOKEN_LEN];
 
@@ -81,11 +84,27 @@ impl Server {
         let listening = Listening::of(listen, false)?;
         let (words, edge_words) = UnixStream::pair()?;
         let (hands, edge_hands) = UnixStream::pair()?;
+        let around = Around {
+            socket: at("phux2.sock"),
+            dir: dir.path().to_owned(),
+            linked: SatelliteSource::new(|| Ok(linked())),
+            uplinks: None,
+            ssh: at("ssh").into(),
+            work_store: None,
+        };
         let edge = tokio::task::spawn_local(async move {
             let comes_first =
                 Box::new(|| -> crate::runtime::listeners::IsBehind { Box::new(|| false) });
             let sockets = (edge_words, edge_hands);
-            serve(sockets, "1", listening, &Seen::default(), comes_first).await
+            serve(
+                sockets,
+                "1",
+                listening,
+                &Seen::default(),
+                comes_first,
+                around,
+            )
+            .await
         });
         let (from, to) = words.into_split();
         let mut server = Self {
@@ -166,6 +185,21 @@ impl Server {
     async fn ended(&mut self) -> Tested<Ended> {
         Ok(tokio::time::timeout(SOON, &mut self.edge).await??)
     }
+}
+
+/// The one computer that is linked. What is there is up to the test.
+fn linked() -> Vec<SatelliteConfigEntry> {
+    vec![SatelliteConfigEntry {
+        name: "box".to_owned(),
+        endpoint: "ssh://box".to_owned(),
+        enabled: true,
+        token_file: None,
+        cert_fingerprint: None,
+        client_cert: None,
+        client_key: None,
+        color: None,
+        link: None,
+    }]
 }
 
 fn enroll(
@@ -362,6 +396,46 @@ async fn at_the_door_they_wait() -> Tested {
         let (_, mut here) = server.comes().await?;
         here.read_exact(&mut [0; 13]).await?;
         drop(waits.await??);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+async fn a_door_for_one_attach_lets_in_who_has_its_token_and_a_record() -> Tested {
+    local(async {
+        let mut server = Server::new().await?;
+        let (known, id) = server.pair("phone", &["observe@global"])?;
+        let door = json!({ "port_range": null, "linger_secs": 600 });
+        server.says(&json!({ "door": door, "ask": 5 })).await?;
+        let said = server.hears("door").await?;
+        assert_eq!((&said["ask"], &said["why"]), (&json!(5), &Value::Null));
+        let mut there = known.clone();
+        let port = said["door"]["port"].as_u64().ok_or("no port")?;
+        there.addr.set_port(u16::try_from(port)?);
+        there.token = Some(hex::decode(said["door"]["token"].as_str().ok_or("none")?)?);
+        let mut far = Far::dial(&there).await?;
+        far.to.write_all(&frame(9)).await?;
+        let (line, here) = server.comes().await?;
+        assert_eq!(line["who"]["id"], json!(id));
+        drop(here);
+
+        // The token of all other ways is none here.
+        there.token = known.token;
+        let other = async {
+            let mut far = Far::dial(&there).await?;
+            far.to.write_all(&frame(9)).await?;
+            far.hears().await
+        };
+        assert!(!matches!(other.await, Ok(Some(_))));
+        let early = tokio::time::timeout(SOON / 60, server.hears("comes")).await;
+        assert!(early.is_err(), "{early:?}");
+
+        let wrong = json!({ "port_range": [0, 1], "linger_secs": 0 });
+        server.says(&json!({ "door": wrong, "ask": 6 })).await?;
+        let said = server.hears("door").await?;
+        assert_eq!((&said["ask"], &said["door"]), (&json!(6), &Value::Null));
+        assert!(said["why"].is_string(), "{said}");
         Ok(())
     })
     .await

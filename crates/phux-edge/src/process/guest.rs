@@ -47,13 +47,21 @@ pub(super) fn pair() -> io::Result<(UnixStream, OwnedFd)> {
     Ok((UnixStream::from_std(ours)?, theirs))
 }
 
-/// Whole messages off the server's end.
-struct FromServer {
+/// Whole messages off a local connection.
+pub(super) struct Frames {
     from: OwnedReadHalf,
     frames: FrameAssembler,
 }
 
-impl FrameReader for FromServer {
+impl Frames {
+    /// What comes behind `had`, which somebody else has read.
+    pub(super) fn behind(from: OwnedReadHalf, had: &[u8]) -> Self {
+        let frames = FrameAssembler::behind(had);
+        Self { from, frames }
+    }
+}
+
+impl FrameReader for Frames {
     async fn read_frame_capped(&mut self, most: u32) -> io::Result<Option<BytesMut>> {
         self.frames.read_frame_capped(&mut self.from, most).await
     }
@@ -68,10 +76,7 @@ pub(super) async fn carry<R: FrameReader, W: FrameWriter>(
     ends: oneshot::Receiver<Revocation>,
 ) {
     let (from, into) = server.into_split();
-    let mut from = FromServer {
-        from,
-        frames: FrameAssembler::default(),
-    };
+    let mut from = Frames::behind(from, &[]);
     {
         let mut out = std::pin::pin!(outward(&mut from, &mut to));
         let is_over = tokio::select! {
@@ -106,7 +111,7 @@ async fn inward<R: FrameReader>(reader: &mut R, into: tokio::net::unix::OwnedWri
     }
 }
 
-async fn outward<W: FrameWriter>(from: &mut FromServer, to: &mut W) -> io::Result<()> {
+async fn outward<W: FrameWriter>(from: &mut Frames, to: &mut W) -> io::Result<()> {
     while let Some(frame) = from.read_frame_capped(MAX_FRAME_LEN).await? {
         let write = async {
             to.write_frame(&frame).await?;

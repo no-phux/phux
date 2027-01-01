@@ -9,6 +9,9 @@ use phux_core::PrincipalId;
 use phux_core::actor::PrincipalKind;
 use phux_protocol::ids::ResourceKey;
 use phux_protocol::scope::{EffectiveClause, ScopeGrant, Selector};
+use phux_protocol::v2::host::Computer;
+use phux_protocol::v2::host::one_attach::{Asked, Opened};
+use phux_protocol::v2::{BlockKey, HostKey};
 use phux_protocol::wire::RemoteListenerSlot;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -237,6 +240,44 @@ pub enum ToServer {
         /// As `phux status` has them.
         listeners: Vec<RemoteListenerSlot>,
     },
+    /// A linked computer answered.
+    Reached {
+        /// What it is called here.
+        reached: String,
+        /// Which host it is.
+        host: HostKey,
+    },
+    /// What runs on the computers that are linked.
+    Computers {
+        /// The number of the question.
+        ask: u64,
+        /// Each of them, reached or not.
+        computers: Vec<Computer>,
+        /// Why nobody can say, for a person.
+        #[serde(deserialize_with = "said")]
+        why: Option<String>,
+    },
+    /// A way in for one attach is open, or not.
+    Door {
+        /// The number of the question.
+        ask: u64,
+        /// How to come in by it. It has a token, and is for who asked alone.
+        #[serde(deserialize_with = "said")]
+        door: Option<Opened>,
+        /// Why there is none, for a person.
+        #[serde(deserialize_with = "said")]
+        why: Option<String>,
+    },
+    /// The config was read again.
+    Config {
+        /// The number of the question.
+        ask: u64,
+        /// Whether the edge does what it says now.
+        config: bool,
+        /// Why not, for a person.
+        #[serde(deserialize_with = "said")]
+        why: Option<String>,
+    },
 }
 
 /// Why somebody has to go.
@@ -269,6 +310,71 @@ impl ToServer {
     }
 }
 
+/// The blocks of a host.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Blocks {
+    /// Which host that is.
+    pub host: HostKey,
+    /// All that it has, with those that were closed and can still come back.
+    pub there: Vec<BlockKey>,
+}
+
+/// A connection of the server's that goes to another computer.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields, try_from = "Carried")]
+pub struct Carry {
+    /// Its number from now on.
+    pub number: u64,
+    /// The number of the descriptor.
+    pub fd: u64,
+    /// Whose it is, as in [`ToServer::Comes`]. `None`: of a program here.
+    pub guest: Option<u64>,
+    /// Which computer.
+    pub to: String,
+    /// What the first answer is to.
+    pub request: u32,
+    /// What it may do there at most. `None`: the owner.
+    pub within: Option<Vec<String>>,
+    /// What was read behind its first message.
+    pub had: Vec<u8>,
+}
+
+/// A [`Carry`] as it is read.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Carried {
+    carry: u64,
+    fd: u64,
+    #[serde(deserialize_with = "said")]
+    guest: Option<std::num::NonZeroU64>,
+    to: String,
+    request: u32,
+    #[serde(deserialize_with = "limit")]
+    within: Option<Vec<String>>,
+    #[serde(deserialize_with = "had")]
+    had: Vec<u8>,
+}
+
+impl TryFrom<Carried> for Carry {
+    type Error = &'static str;
+
+    fn try_from(one: Carried) -> Result<Self, Self::Error> {
+        if one.guest.is_some() && one.within.is_none() {
+            return Err("a device is never the owner");
+        }
+        Ok(Self {
+            number: one.carry,
+            fd: one.fd,
+            guest: one.guest.map(std::num::NonZeroU64::get),
+            to: one.to,
+            request: one.request,
+            within: one.within,
+            had: one.had,
+        })
+    }
+}
+
 /// What the server says.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -290,28 +396,40 @@ pub enum ToEdge {
         /// Nothing else can be asked.
         listeners: (),
     },
-    /// A block is gone for good, and the browser links to it with it.
+    /// A block is gone for good. The browser links to it go with it, and
+    /// whoever was invited to nothing else.
     LinksEnd {
         /// Its key.
         links_end: ResourceKey,
     },
     /// A client here asked for another computer. The whole connection is the
     /// edge's from now on.
-    Carry {
-        /// Its number from now on.
-        carry: u64,
-        /// The number of the descriptor.
-        fd: u64,
-        /// Which computer.
-        to: String,
-        /// What the far server's first answer is to.
-        request: u32,
-        /// What it may do there at most. `null`: the owner.
-        #[serde(deserialize_with = "limit")]
-        within: Option<Vec<String>>,
-        /// What was read behind its first message.
-        #[serde(deserialize_with = "had")]
-        had: Vec<u8>,
+    Carry(Carry),
+    /// What runs on the computers that are linked?
+    Computers {
+        /// Comes back with the answer.
+        ask: u64,
+        /// Nothing else can be asked.
+        computers: (),
+    },
+    /// Open a way in for one attach. Who may ask for it is up to the server.
+    Door {
+        /// Comes back with the answer.
+        ask: u64,
+        /// Where, and for how long.
+        door: Asked,
+    },
+    /// Read the config again.
+    Config {
+        /// Comes back with the answer.
+        ask: u64,
+        /// Nothing else can be asked.
+        config: (),
+    },
+    /// Which blocks there are, once after the greeting.
+    Blocks {
+        /// Whoever was invited to one that is not there has nothing left.
+        blocks: Blocks,
     },
     /// Watch the records although nobody is here: somebody left and still has
     /// something on the word of one.

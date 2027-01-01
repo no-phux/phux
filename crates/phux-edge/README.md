@@ -122,13 +122,15 @@ other side to hang up, and closes.
 ## Ways out
 
 **For a client of `phuxd`** whose first message is `TO` another computer: `phuxd` checks what the client may do and
-hands the whole connection over, with what was read of it: `{"carry": 9, "fd": 4, "to": "box", "request": 1, "within":
-null, "had": "…"}`. `within` is what a paired device may do there at most, and `null` for the owner. This is only for
+hands the whole connection over, with what was read of it: `{"carry": 9, "fd": 4, "guest": 7, "to": "box", "request": 1,
+"within": ["observe@host"], "had": "…"}`. `guest` is the number that the device got in `comes`, and `null` for a program
+here. `within` is what a device may do there at most, and `null` for the owner. A line with a `guest` and no `within` is
+refused, as a device is never the owner, and so is one whose `guest` has left or has to go. This is only for
 a connection whose very first message is `TO`, so `phuxd` owes it no answer then, and has said nothing on it. `had` is
 what was read behind that message, in base64: 64 KiB at most, which is one read. With more the connection is refused.
 From then on no byte of it passes through `phuxd`. The edge dials, stamps `within` into `HELLO`, and holds the far
-server to it, as `server/way.rs` does today. It says `{"reached": "box", "host": "…"}` when it learns which host that
-is. Taking back works as above.
+server to it, as [`hub/way.rs`](src/hub/way.rs) does. It says `{"reached": "box", "host": "…"}` when it learns which host that
+is. When the record of `guest` is taken back, its way ends at once.
 
 **For a command** (`phux attach box`, `--remote`) no server is needed. The command starts `phux-edge pipe box` with a
 socket pair as descriptor 0. The first line back is empty when it got there, or `sign-in WHY`, `refused WHY` or `lost
@@ -155,11 +157,17 @@ puts its own time to it, and says that it is the edge's word.
 
 ## The other words
 
-To the edge: `{"config": true}` (read it again), `{"door": {…}}` (a QUIC door for one attach), `{"links_end": KEY}`
-(the block of these browser links is gone). To the server: `{"listeners": […]}`, as `phux status` shows them, after
-each change. `{"listeners": null, "ask": 3}` asks for them, which also has the replies that lately could not leave this
-computer: those change all the time and are not told by themselves. And `{"computers": […]}`. What needs an answer has
-a number, `"ask": N`, which comes back with it.
+What needs an answer has a number, `"ask": N`, which comes back with it. An answer that can fail has a `why` for a person,
+which is `null` when it did not.
+
+| To the edge | What it does, and says |
+| --- | --- |
+| `{"blocks": {"host": KEY, "there": [KEY, …]}}` | Right behind the greeting: every block that this host has, with those that were closed and can still come back. Whoever was invited to one that is not there has nothing left, and nobody has who was invited by a store that was here before. Where that does not fit in a line `phuxd` leaves it out, and never a part of it: then nobody is ended. |
+| `{"links_end": KEY}` | The block is gone for good. So are the browser links to it, and whoever was invited to nothing else. |
+| `{"listeners": null, "ask": 3}` | `{"listeners": […], "ask": 3}`, as `phux status` shows them. Without a number the edge says it after each change. Only the answer has the replies that lately could not leave this computer: those change all the time. |
+| `{"computers": null, "ask": 3}` | `{"computers": […], "why": null, "ask": 3}`: what runs on each computer that is linked, or why it is away. It takes 3 s at most. Where there is too much for a line, the computers with the most are named without it, and `why` in each says so. |
+| `{"config": null, "ask": 4}` | It reads the config again, and links the computers that it names now: `{"config": true, "why": null, "ask": 4}`. |
+| `{"door": {"port_range": null, "linger_secs": 0}, "ask": 5}` | It opens a way in over QUIC for one `phux attach --ssh`, for paired devices that have its token: `{"door": {…}, "why": null, "ask": 5}`. Who may ask for it is up to `phuxd`. The token is for who asked alone, and never in a log. |
 
 ## What stays fixed
 
