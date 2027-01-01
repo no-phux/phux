@@ -103,6 +103,16 @@ test("the server and the command line in Blood are judged for what they are made
   expect(one).toMatchObject({ ...whole, pool: false, client: false, rest: "", e2e: false });
 });
 
+test("no package of phux in Blood is left out", () => {
+  const members = readFileSync(repoPath("blood/workspace.blood"), "utf8").match(/"[a-z/]+"/g) ?? [];
+  expect(members.length).toBeGreaterThan(20);
+  for (const name of members.map((member) => member.slice(1, -1))) {
+    const { client, judge } = lanes([`blood/${name}/any.blood`], false);
+    // Those two are of the terminal client alone.
+    expect([name, client, judge]).toEqual([name, true, name !== "client" && name !== "tui"]);
+  }
+});
+
 test("the client's jobs get their programs without the whole workspace", () => {
   const one = lanes(["blood/client/src/app.blood"], false);
   expect(one.unit_mode).toBe("narrow");
