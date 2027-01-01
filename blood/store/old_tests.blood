@@ -13,7 +13,8 @@ priv fn makes_old(path: str, sql: str) -> Conn needs { Sqlite, std.os.Libc } fai
     c
 }
 
-/// Without what SQLite keeps there for whoever has it open.
+/// Without the memory that SQLite shares: this program has the store open itself, and connections of one program have it in
+/// common.
 priv fn kept_beside(path: str) -> Vec<(str, Vec<u8>)> needs { std.os.Libc } fails { Error } { files_beside(path)?.filter({ one => !one.0.ends_with("-shm") }) }
 
 /// What is read, or why not. Nothing is left of the copy, and the files are as they were.
@@ -29,7 +30,7 @@ test "the store of 1.x is read from a copy, whether a server has it open or not"
     provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
         let Folder { dir, path: _ } = move new_place()?
         defer dir.close_quiet()
-        let (temp, org) = (dir.join("temp")?, dir.join("org")?)
+        let (temp, org) = (dir.join("temp")?, dir.join("org 50%?")?)
         for one in [temp.clone(), org.clone()] { std.sys.Fs.create_dir_mode(one, 0o700)? }
         let path = "$org/v1.sqlite3"
         // There is none.

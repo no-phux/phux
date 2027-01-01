@@ -42,8 +42,10 @@ pub fn Host.starts_with(h: Host, block: wire.BlockKey, stored: store.Payload) ->
 pub fn as_made(options: wire.Opaque) -> wire.Opaque {
     if options.format != terminal.OPTIONS { return options.clone() }
     let launch = terminal.read_options(options.bytes) ?? { return options.clone() }
-    if launch.last_cwd is .None && launch.resume is .None { return options.clone() }
-    wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(terminal.Launch { last_cwd: .None, resume: .None, ..launch })) }
+    // One that was tried says that the shell is next.
+    let tried = launch.program_resume.clone().filter({ one => one.tried })
+    if launch.last_cwd is .None && launch.resume is .None && tried == launch.program_resume { return options.clone() }
+    wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(terminal.Launch { last_cwd: .None, resume: .None, program_resume: tried, ..launch })) }
 }
 
 /// Refuses all but the owner to bring other options to a block that a key starts.
