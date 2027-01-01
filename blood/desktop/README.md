@@ -183,7 +183,7 @@ PHUX=$(command -v phux) bun tools/main.ts desk run --out /tmp/looks blood/deskto
 The picture is in `/tmp/looks/find-empty`. A `wait` says what must be there, and fails without it. CI runs every
 file in `scripts/`, on Linux and on a Mac, and keeps the pictures of each run. The steps are listed below.
 Before you push: `desk check`, `desk test .` and the scripts of what you touched.
-The release checks also run `scripts/packaged/*.desk` with the Blood channel CLI.
+The release checks also run `scripts/packaged/*.desk` with the next channel's CLI.
 Just TUI needs the terminal client bundled with that CLI; a plain Cargo build omits it.
 
 ## Check and look

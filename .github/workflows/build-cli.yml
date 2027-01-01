@@ -1,5 +1,5 @@
 # Build and package phux for every CLI target (ADR-0176).
-# Called by release.yml for a stable tag, and by next.yml and blood.yml for a commit of main.
+# Called by release.yml for a stable tag, and by blood.yml for a commit of main.
 
 name: build-cli
 
@@ -12,7 +12,7 @@ on:
         type: string
       id: { type: string }
       channel:
-        description: "stable, next or blood, baked into the binary. ref is a tag on stable and a commit otherwise."
+        description: "stable or next, baked into the binary. ref is a tag on stable and a commit otherwise."
         required: true
         type: string
       engines:
@@ -304,13 +304,12 @@ jobs:
           two() { "$1" preview-upgrade --help >/dev/null 2>&1; }
           own=target/release/phux out="$PWD/.people/bin/phux"
           two "$own" || { echo "::error::this phux has no 2.0 server"; exit 1; }
-          bash packaging/published-phux.sh "$CHANNEL" "$PWD/.people"
+          mkdir .people
+          HOME="$PWD/.people" .github/again.sh sh scripts/install.sh --channel "$CHANNEL" --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
           build="$("$out" --version)"
-          # BLOOD was the channel's branch before main, and all of its builds come before main's.
-          .github/again.sh git fetch -q --no-tags --depth=513 origin main +refs/heads/BLOOD:refs/remotes/origin/BLOOD
-          has() { git merge-base --is-ancestor "${build##*.}" "$1"; }
+          .github/again.sh git fetch -q --no-tags --depth=513 origin main
           if ! git cat-file -e "${build##*.}^{commit}"; then echo "::error::the history here does not reach back to $build"; exit 1; fi
-          if ! has HEAD~1 && { has HEAD || ! has origin/BLOOD; }; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
+          if ! git merge-base --is-ancestor "${build##*.}" HEAD~1; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
           if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade is shown"; exit 0; fi
           bun tools/main.ts blood-upgrades 2.0 "$out" "$own"
           bun tools/main.ts blood-upgrades all "$out" "$own"

@@ -53,10 +53,6 @@ test("out-of-order main CI cannot move next backwards or onto divergent history"
     const divergent = git(["rev-parse", "HEAD"], root).trim();
     expect(needsBuild(newer, divergent, root)).toBe(false);
     expect(needsBuild("f".repeat(40), newer, root)).toBe(true);
-    // BLOOD's builds come before main's, though main has them in other commits.
-    git(["update-ref", "refs/remotes/origin/BLOOD", divergent], root);
-    expect(needsBuild(divergent, newer, root)).toBe(true);
-    expect(needsBuild(newer, divergent, root)).toBe(false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
