@@ -41,7 +41,7 @@ jobs:
         env:
           TRY: ${{ matrix.try }}
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           export PHUX="$RUNNER_TEMP/kit/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
           mkdir -p "$RUNNER_TEMP/proof"
           log="$RUNNER_TEMP/proof/said" sys="$RUNNER_TEMP/proof/system"
@@ -52,10 +52,11 @@ jobs:
           for turn in $(seq 48); do
             kill -0 "$pid" 2>/dev/null || break
             { date -u +%T; uptime; memory_pressure -Q; ps -Ao pid,ppid,etime,%cpu,rss,comm -r | head -15; } >>"$sys" 2>&1
-            now="$(ps -Ao args | grep -o '[a-z0-9_-]*\.desk' | sort -u | tr '\n' ' ')"
+            now="$(ls -t "$RUNNER_TEMP/proof/scripts" 2>/dev/null | head -3 | tr "\n" " ")"
+            most="$(ps -Ao rss,comm -m | sed -n 2p | awk "{print int(\$1/1024) \"M \" \$NF}" | sed "s#.*/#&#" | cut -c1-40)" free="$(memory_pressure -Q | grep -o "[0-9]*%")"
             load="$(sysctl -n vm.loadavg)"
             gh api "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" -f state=pending -f context="scripts $TRY" \
-              -f description="$(printf '%s' "$turn $load $(tail -n 1 "$log" | cut -c1-60) | $now" | cut -c1-139)" >/dev/null || true
+              -f description="$(printf '%s' "$turn $load free $free, $most | $now" | cut -c1-139)" >/dev/null || true
             sleep 12
           done
           if kill -0 "$pid" 2>/dev/null; then
