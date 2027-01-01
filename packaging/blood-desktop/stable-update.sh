@@ -56,6 +56,8 @@ as_next() { # KIND: of DIST, under the name of the next version
 for kind in "${kinds[@]}"; do cp "$from/$kind-v$old-$target.tar.gz" "$from/$kind-v$old-$target.tar.gz.sha256" "$SERVED/"; done
 serve_stable "$old" "$work/key"
 installer_with_key "$work/key.pub" "$work/install.sh"
+# The app of before may be of a try too.
+[ "$mac$unsigned" != 11 ] || without_certificate "$work/install.sh"
 sh "$work/install.sh" ${with[@]+"${with[@]}"} --no-repo --no-modify-path --install-dir "$bin"
 [ -z "${with[*]-}" ] || [ "$(cat "$work/apps/$app/$build")" = "v$old" ] || fail "the app is not $old"
 takes_key "$bin/phux" "$(tail -n 1 "$work/key.pub")" "$unsigned"
