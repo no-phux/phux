@@ -31,6 +31,7 @@ priv fn changed(c: Plugin, mut out: phux.Out) needs { phux.Io, plugin.Carried } 
     let done = try change(c, w, mut out)
     w.close()
     if done is .Err(e) { fail e }
+    if c is .Enable(_) || c is .Link(_) || c is .Install(_) || c is .Update(_) || c is .Restore(_) { phux.words.hear(mut out) }
 }
 
 priv fn change(c: Plugin, w: plugin.Writer, mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {

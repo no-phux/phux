@@ -1,0 +1,74 @@
+/// Who comes back on another connection types on there. The connection before may be silent and still open, with keys
+/// on their way that arrive a minute later, and by then the person typed them again. So each connection has a token that
+/// the next one names. From then on nothing of the old one is heard, and its client is told how much had come.
+namespace phuxd
+
+/// So many that are over are remembered. Whoever names an older one is told nothing, and then says that keys may be lost.
+priv const MOST_ENDED: u64 = 512
+
+/// What came in on one connection.
+pub struct Typing {
+    /// Whoever knows it ends that connection, so it is said to its client alone and in no note.
+    token: wire.TypedToken,
+    /// Whose it is. The token of another is worth nothing.
+    by: wire.PrincipalId,
+    /// How many keys and pastes came.
+    count: u64 = 0,
+}
+
+/// Those that are over, the oldest first.
+pub struct GoneTyping { priv all: Vec<Typing> = [] }
+
+pub fn Host.begins_typing(mut h: Host, by: wire.PrincipalId) -> Typing {
+    let bytes = h.fresh()
+    Typing { token: wire.TypedToken { hi: std.bytes.load_u64_be(bytes, 0), lo: std.bytes.load_u64_be(bytes, 8) }, by: by.clone() }
+}
+
+pub fn Typing.named(t: Typing) -> wire.TypedToken { t.token }
+
+priv fn Typing.is(t: Typing, token: wire.TypedToken, by: wire.PrincipalId) -> bool { t.token == token && t.by == by }
+
+pub fn GoneTyping.keep(mut g: GoneTyping, move one: Typing) {
+    if g.all.len() >= MOST_ENDED {
+        // Most are programs that typed nothing.
+        let _ = g.all.remove(g.all.find_index({ t => t.count == 0 }) ?? 0) ?? { return }
+    }
+    g.all.push(move one)
+}
+
+/// Whether the client counts this, as it does for a key and a paste.
+priv fn is_counted(ask: wire.FromClient) -> bool { if ask is .Input(m) { is_typing(m.act) } else { false } }
+
+pub fn Host.counts(mut h: Host, i: u64, ask: wire.FromClient) { if is_counted(ask) { h.clients[i].typing.count += 1 } }
+
+/// It was counted and is heard once more.
+pub fn Host.counts_no_more(mut h: Host, i: u64, ask: wire.FromClient) { if is_counted(ask) { h.clients[i].typing.count -= 1 } }
+
+/// Ends the connection with this token, and says how much was typed there.
+pub fn Host.types_on(mut h: Host, token: wire.TypedToken, by: wire.PrincipalId) -> Option<u64> {
+    if h.clients.find_index({ c => c.typing.is(token, by) }) is .Some(i) { h.leave(h.clients[i].id) }
+    .Some(h.gone.all.find({ t => t.is(token, by) })?.count)
+}
+
+/// All of them, for the next server.
+pub fn Host.typing_texts(h: Host) -> Vec<str> {
+    let all = [t.text() for t in h.gone.all]
+    for c in h.clients { all.push(c.typing.text()) }
+    all
+}
+
+priv fn Typing.text(t: Typing) -> str {
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_u64_be(t.token.hi)
+    bytes.push_u64_be(t.token.lo)
+    "{\"token\":[${std.text.join(["$b" for b in bytes.view_of()], ",")}],\"by\":${text_of(t.by)},\"count\":${t.count}}"
+}
+
+pub fn GoneTyping.know(mut g: GoneTyping, one: std.json.Value) {
+    let token = std.json.decode<Vec<u8>>(part_in(one, "token")) ?? { return }
+    if token.len() != 16 { return }
+    g.keep(Typing {
+        token: wire.TypedToken { hi: std.bytes.load_u64_be(token, 0), lo: std.bytes.load_u64_be(token, 8) },
+        by: wire.part_from<wire.PrincipalId>(part_in(one, "by")) ?? { return }, count: std.json.decode<u64>(part_in(one, "count")) ?? { return },
+    })
+}

@@ -8,7 +8,7 @@ namespace phux.theme
 /// repaint; everything else is local.
 @derive(phux.Family)
 @phux.Family(name: "theme", heading: "Maintain", order: 120, examples: "phux theme list\nphux theme set tokyo-night\nphux theme show")
-pub enum Theme { Install(Install), List(List), Remove(Remove), Set(Set), Show(ShowOne) }
+pub enum Theme { Install(Install), List(List), Off(Off), Remove(Remove), Set(Set), Show(ShowOne) }
 
 /// Install a theme from a git URL or a local directory
 ///
@@ -32,6 +32,14 @@ pub struct Install {
 pub struct List {
     @phux.Verb(with: true)
     pub json: phux.Json<Themes>,
+}
+
+/// Select no theme: phux's own colours, or those of a distro, show again
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "off")
+pub struct Off {
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.cfg.Said>,
 }
 
 /// Remove an installed theme by name
@@ -102,6 +110,7 @@ pub fn run(c: Theme, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
         match c {
             .Install(one) => install(one.source, mut out)?,
             .List(_) => list(mut out)?,
+            .Off(_) => off(mut out)?,
             .Remove(one) => remove(one.name, mut out)?,
             .Set(one) => set(one, mut out)?,
             .Show(one) => show(one.name, mut out)?,
@@ -213,13 +222,24 @@ priv fn set(c: Set, mut out: phux.Out) needs { phux.Io } fails { config.Trouble 
     let (on, off) = if c.name is .Some(_) { ("theme.name", "theme.file") } else { ("theme.file", "theme.name") }
     // Both at once, so a file that can not be written never has neither.
     config.write_edits(config.config_path(), [(off, .Unset), (on, .Set(.Str(label.clone())))], phux.cfg.themes())?
+    changed("set", label, mut out)
+}
+
+priv fn off(mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    config.write_edits(config.config_path(), [("theme.name", .Unset), ("theme.file", .Unset)], phux.cfg.themes())?
+    let now = phux.cfg.loaded()?.config.theme.rest
+    changed("off", now.get("file") ?? now.get("name") ?? "none", mut out)
+}
+
+/// Lets those that are attached paint it, and says what it is now.
+priv fn changed(verb: str, label: str, mut out: phux.Out) needs { phux.Io } {
     let lines: Vec<str> = ["theme = ${label}"]
     match try phux.cfg.ring_quietly(out.socket) {
         .Ok(true) => lines.push("reload signalled to attached clients"),
         .Ok(false) => lines.push("no running server at ${if out.socket.is_empty() { place.socket() } else { out.socket.clone() }}; clients pick it up on attach"),
         .Err(why) => out.say(.Error, why.text),
     }
-    phux.cfg.told(mut out, "theme set", lines)
+    phux.cfg.told(mut out, "theme $verb", lines)
 }
 
 priv fn remove(name: str, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {

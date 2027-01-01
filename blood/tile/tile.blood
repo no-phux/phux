@@ -48,6 +48,9 @@ pub struct Start {
     /// What an earlier run of it left.
     pub saved: Option<wire.Opaque> = .None,
     pub size: Option<Size> = .None,
+    /// Where it was opened, and where its programs find the ssh keys of whoever lends theirs.
+    pub directory: Option<str> = .None,
+    pub ssh_keys: Option<str> = .None,
     /// A folder of its own, which is made when it starts a program, and removed when it is over.
     pub home: str = "",
     /// What `Setting` said just now.
@@ -75,6 +78,7 @@ pub enum Order {
     Lines(LinesDid),
     /// An errand is done, or why not.
     Did(Option<str>),
+    Clock(Clock),
 }
 
 pub enum Say {
@@ -82,6 +86,8 @@ pub enum Say {
     /// It can't begin: what of it failed, and why. Nothing comes after it, as after `Over`.
     CanNot { stage: str, why: str },
     Status(wire.Status),
+    /// It ends with this block from now on.
+    With(wire.BlockKey),
     /// What the next run begins with.
     Keep(wire.Opaque),
     /// What became of input that names an operation. Without `no` it is taken.
@@ -102,7 +108,14 @@ pub enum Say {
     Lines(Lines),
     /// Runs this beside its own program, and gives it `input` to read. It has 30 seconds.
     Errand { argv: Vec<str>, input: str },
+    /// Asks what time it is, and how the clock here stood at these times.
+    Clock(Vec<std.time.Timestamp>),
+    /// For the log of the server.
+    Note(str),
 }
+
+/// `zone` is how many seconds the clock here is ahead of UTC, now and at each of the times that were asked.
+pub struct Clock { pub now: std.time.Timestamp, pub zone: i64 = 0, pub zones: Vec<i64> = [] }
 
 pub enum Untaken { NotTaken, Refused(str) }
 
