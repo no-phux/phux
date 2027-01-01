@@ -39,6 +39,7 @@ priv linear struct Loop {
     inhibitor: Inhibitor,
     /// Whether that is heard. At its first start a new phux puts many files on the disk before.
     begins: bool = false,
+    turns: Turns = Turns {},
     /// Where it is found, as the programs in its blocks hear it.
     socket: str,
 }
@@ -124,7 +125,8 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         }
         while beside.take() is .Some(one) { l.hears_beside(mut host, one) }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } else { host.copied(answer.1) } }
-        for e in ready { l.take(e, mut host, signals, now)? }
+        let waits = l.turns.next([l.turn_of(e) for e in ready])
+        for e in ready { if !waits || !(l.turn_of(e) is .Output) { l.take(e, mut host, signals, now)? } }
         // Who is gone says nothing more, whatever it sent already.
         l.edges(mut host, now)
         // Somebody may have been paired just now.
@@ -200,6 +202,14 @@ priv fn Loop.end_at(l: Loop, alone_ns: Option<u64>) -> Option<u64> {
     let .Some(since) = l.alone_since else { return .None }
     let .Some(most) = alone_ns else { return .None }
     .Some(since + most)
+}
+
+priv fn Loop.turn_of(l: Loop, e: std.sys.PollEvent) -> Turn {
+    match Whose.of(e.token) {
+        .Conn(id) => if e.readable && l.conns.any({ c => c.id == id && c.client is .Some(_) }) { .Typing } else { .Other },
+        .Maker(_) => if l.shells.ts.is_echo(e.token) { .Typing } else if l.shells.ts.is_output(e.token) { .Output } else { .Other },
+        _ => .Other,
+    }
 }
 
 priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: std.sys.SignalWatcher, now: u64) needs { Io } fails { std.sys.IoError } {

@@ -1,6 +1,7 @@
 // How long a typed letter takes to be drawn, and how often a flood is: a phux and its terminal client,
-// next to other ones, in turn. The gate fails when one is slower than another differs from itself.
-import { readFileSync } from "node:fs";
+// next to other ones, in turn. The gate fails when one is slower than another differs from itself. What the flood
+// writes meanwhile counts as well: a server could else win the letters by letting the flood wait.
+import { existsSync, readFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { join, resolve } from "node:path";
 import { Server } from "./live.ts";
@@ -10,7 +11,11 @@ import { table } from "../lib/value.ts";
 const WORK = "work";
 /** Letters that no escape sequence and no number has, so that each is found where it is drawn. */
 const LETTERS = Array.from("éøßñçåüþðæ");
-const FLOOD = "while :; do seq 100000 199999; done";
+/** Writes 800 kB again and again, and how often into a file. */
+const FLOOD = 'i=0; while :; do seq 100000 199999; i=$((i+1)); echo $i >"$HOME/floods"; done';
+const FLOOD_MB = 0.8;
+/** So much longer a megabyte of a flood may take. Most of it is the system's work, and differs that much by itself. */
+const FLOOD_ROOM = 0.25;
 const FRAME = "\x1b[?2026h";
 const SHELL = ["/bin/bash", "--norc", "--noprofile", "-i"];
 /** Takes back what is on the line, so that no command runs. */
@@ -75,6 +80,8 @@ export interface Measure {
   readonly busy: number;
   /** Frames a second while somebody types. */
   readonly typing: number;
+  /** Milliseconds for a megabyte of the flood while somebody types. None where nothing floods. */
+  readonly flood: number;
 }
 
 class Terminal {
@@ -158,7 +165,7 @@ class Typist {
   readonly echo: number[] = [];
   #terminal: Terminal | undefined;
   #endWay: (() => void) | undefined;
-  #from = { frames: 0, bytes: 0, spent: 0 };
+  #from = { frames: 0, bytes: 0, spent: 0, floods: 0 };
 
   private constructor(readonly server: Server) {}
 
@@ -211,7 +218,18 @@ class Typist {
   /** From now on what is drawn counts. */
   begins(): void {
     const { frames, bytes } = this.terminal;
-    this.#from = { frames, bytes, spent: this.terminal.spent() };
+    this.#from = { frames, bytes, spent: this.terminal.spent(), floods: this.#floods() };
+  }
+
+  /** How often the flood was through. */
+  #floods(): number {
+    const file = join(this.server.env["HOME"] ?? "", "floods");
+    return existsSync(file) ? Number(readFileSync(file, "utf8")) : 0;
+  }
+
+  /** Milliseconds that a megabyte of the flood took. */
+  flooded(seconds: number): number {
+    return (seconds * 1000) / ((this.#floods() - this.#from.floods) * FLOOD_MB);
   }
 
   drew(seconds: number): { frames: number; kilobytes: number; busy: number } {
@@ -250,6 +268,7 @@ async function measure(
       ...(alone[nth] ?? one.drew(unattended)),
       echo: one.echo.toSorted((a, b) => a - b),
       typing: one.drew(seconds).frames,
+      flood: one.flooded(seconds),
     }));
   } finally {
     for (const one of typists) await one.close();
@@ -339,6 +358,18 @@ export async function echoGate(
           `${found.extra.toFixed(2)} more${may}`,
       );
     }
+    if (scene.floods === 0) continue;
+    const each = all.map((round): Round => {
+      const [was, again, is] = round.map((one) => one.flood);
+      return [was ?? Number.NaN, again ?? Number.NaN, is ?? Number.NaN];
+    });
+    const found = verdict(each, FLOOD_ROOM * median(each.map(([was, again]) => (was + again) / 2)));
+    slower ||= found.slower;
+    const lines = each.map((round) => round.map((ms) => ms.toFixed(0)).join(" "));
+    say(
+      `  ${found.slower ? "SLOWER " : ""}ms for a megabyte of the flood ${lines.join(" | ")} · ` +
+        `${found.extra.toFixed(0)} more, may be ${found.may.toFixed(0)}`,
+    );
   }
   return slower;
 }
@@ -359,5 +390,8 @@ function summary(rounds: readonly Measure[]): string {
     `unattended ${each((m) => m.frames)} frames/s ${each((m) => m.kilobytes)} KiB/s`,
     `${each((m) => m.busy * 100)}% cpu`,
     `typing ${each((m) => m.typing)} frames/s`,
+    ...(rounds.some((m) => Number.isFinite(m.flood))
+      ? [`flood ${each((m) => m.flood)} ms/MB`]
+      : []),
   ].join(" · ");
 }
