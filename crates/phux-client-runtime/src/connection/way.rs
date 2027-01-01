@@ -204,8 +204,7 @@ impl Way {
 impl Target {
     /// Where a 2.0 server can be reached while a 1.x server answers at this
     /// target, and for some minutes after that one ended. Only for a computer that
-    /// is paired, whose certificate it must
-    /// have too, and not through a relay.
+    /// is paired, whose certificate it must have too, and not through a relay.
     #[must_use]
     pub fn beside_old(&self) -> Option<Self> {
         let is_paired = self.cert_fingerprint.is_some() || self.authority.ca.is_some();
