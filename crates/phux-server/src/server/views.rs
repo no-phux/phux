@@ -32,6 +32,9 @@ const COMES_WITHIN: Duration = Duration::from_millis(250);
 /// Most bytes of what a client sends up that are kept.
 pub(super) const UP_BYTES: usize = 4 * 1024;
 
+/// Most views of one client. What is put out is looked through for each.
+pub(in crate::server) const MOST_VIEWS: usize = 1024;
+
 /// Every open view.
 #[derive(Debug, Default)]
 pub(super) struct Views {
@@ -165,6 +168,10 @@ const fn of(client: u32) -> (Bound<ViewId>, Bound<ViewId>) {
 impl Views {
     pub(super) fn of_client(&self, client: u32) -> Vec<ViewId> {
         self.all.range(of(client)).map(|(id, _)| *id).collect()
+    }
+
+    pub(super) fn has_room(&self, client: u32) -> bool {
+        self.all.range(of(client)).count() < MOST_VIEWS
     }
 
     fn of_block(&self, block: BlockKey, run: Option<RunId>) -> Vec<ViewId> {
