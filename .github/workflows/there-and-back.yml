@@ -8,6 +8,7 @@ permissions:
   actions: read
 jobs:
   linux:
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -34,7 +35,6 @@ jobs:
       - if: ${{ !cancelled() }}
         run: bash trial/there-and-back.sh "$RUNNER_TEMP/v2.0.3/phux" "$RUNNER_TEMP/new/phux"
   mac:
-    if: false
     runs-on: macos-26
     timeout-minutes: 20
     concurrency:
