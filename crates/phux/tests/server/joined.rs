@@ -99,9 +99,19 @@ fn it_has_its_mail_and_claims_at_its_hub() -> Result<(), Box<dyn Error>> {
     assert!(said.err.contains("nothing was sent"), "{said:?}");
     assert!(!said.err.contains("reconcil"), "{said:?}");
 
-    far.stops()?;
+    // The hook of an agent says how long it may take, also while the hub is silent.
     hub.stops()?;
-    other.wait()?;
     server.wait()?;
+    let silent = UdpSocket::bind(&at)?;
+    let said = far
+        .command(&["claim", "list"])
+        .env("PHUX_TIMEOUT", "1")
+        .output()?;
+    let said = String::from_utf8(said.stderr)?;
+    assert!(said.contains("no answer within 1s"), "{said}");
+    drop(silent);
+
+    far.stops()?;
+    other.wait()?;
     Ok(())
 }
