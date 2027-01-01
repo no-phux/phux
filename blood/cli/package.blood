@@ -17,6 +17,7 @@ Package {
         Dep { name: "tile", caps: [.Fs, .Env], allow_ffi: true }
         Dep { name: "lua", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
         Dep { name: "plugin", caps: [.Fs, .Env, .Process, .Clock], allow_ffi: true }
+        Dep { name: "share", caps: [], allow_ffi: true }
         Dep { name: "shipped", caps: [] }
         Dep { name: "wire", caps: [] }
         Dep {
@@ -25,6 +26,6 @@ Package {
             caps: []
         }
     ]
-    ffi: Ffi { symbols: ["bphux_*", "cfmakeraw", "dup2", "getppid", "tcgetattr", "tcsetattr"] },
+    ffi: Ffi { symbols: ["bphux_*", "cfmakeraw", "dup2", "getppid", "setsockopt", "tcgetattr", "tcsetattr"] },
     test_caps: [.Fs]
 }

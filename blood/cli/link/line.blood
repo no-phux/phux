@@ -50,6 +50,8 @@ pub struct Line {
     priv came: std.bytes.Bytes,
     /// Up to where of `came` was read.
     priv read: u64 = 0,
+    /// What still goes out. Only `gives` has any.
+    priv owed: std.bytes.Bytes,
     /// The edge may still say why it did not get there, in place of the server's first frame.
     priv is_way: bool = false,
     pub hello: server.HelloOk,
@@ -110,7 +112,7 @@ pub fn Line.enter(mut l: Line) needs { Io } fails { Trouble } {
 priv fn fresh(socket: i32, pid: Option<i32>, patience: u64, name: str) -> Line {
     let host = wire.HostKey { hi: 0, lo: 0 }
     let nobody = server.HelloOk { major: 0, minor: 0, patch: 0, server: wire.InstanceId { hi: 0, lo: 0 }, max_chunk_bytes: 0, host, client: 0, program: "" }
-    Line { socket, came: std.bytes.Bytes.new(), hello: nobody, pid, name: name.clone(), patience }
+    Line { socket, came: std.bytes.Bytes.new(), owed: std.bytes.Bytes.new(), hello: nobody, pid, name: name.clone(), patience }
 }
 
 /// A line of text. Whoever sends it has limits of its own.
@@ -270,6 +272,17 @@ priv fn Line.take(mut l: Line) needs { Io } fails { Trouble } {
         .Err(e) if e.is_interrupted() => {},
         .Err(e) => fail .Broke(in_words(e)),
     }
+}
+
+/// Every whole message that is here, for who never waits.
+pub fn Line.arrived(mut l: Line) -> Vec<wire.ToClient> needs { Io } fails { Trouble } {
+    if std.os.term_poll(l.socket, std.os.POLLIN, 0) != 0 { l.take()? }
+    let all: Vec<wire.ToClient> = []
+    loop { if l.whole()? is .Some(m) { all.push(move m) } else { break } }
+    // A part of the next one is always there while much comes, so what was read has to go here.
+    l.came.consume(l.read)
+    l.read = 0
+    all
 }
 
 /// The message at the front of what came.

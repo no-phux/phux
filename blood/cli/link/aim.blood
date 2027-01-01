@@ -95,7 +95,24 @@ pub fn Link.block(mut l: Link, typed: str) -> Found needs { phux.Io } fails { ph
     l.one(said, found)?
 }
 
-priv fn Link.one(mut l: Link, said: phux.words.Target, found: Vec<wire.Match>) -> Found needs { phux.Io } fails { phux.Refusal } {
+/// The blocks these words mean, which may be none. A session or a tab of the same name is not meant.
+pub fn Link.called(mut l: Link, name: str) -> Vec<wire.Match> needs { phux.Io } fails { phux.Refusal } {
+    let said = read(name)?
+    l.check(said)?
+    let no = match try l.resolve(said.text()) {
+        .Ok(found) => return found,
+        .Err(.Refused(no)) => no.clone(),
+        .Err(why) => { if why.is_lost() { return l.find(said)? } else { fail refusal(why) } },
+    }
+    if no.code is .NotFound { return [] }
+    let meant = no.refusal ?? { fail refusal(.Refused(no)) }
+    if meant.reason != "not_one_block" && meant.reason != "several_match" { fail refusal(.Refused(no)) }
+    let all: Vec<wire.Match> = []
+    for b in meant.blocks { all.append_cloned(l.find(read("^${b.block.text()}")?)?) }
+    all
+}
+
+pub fn Link.one(mut l: Link, said: phux.words.Target, found: Vec<wire.Match>) -> Found needs { phux.Io } fails { phux.Refusal } {
     if found.len() == 1 { return l.named(found[0])? }
     if found.is_empty() { fail phux.refused("no_such_target", "`${said.text()}` names no block${said.hint()}", LIST, 1) }
     let all: Vec<str> = []

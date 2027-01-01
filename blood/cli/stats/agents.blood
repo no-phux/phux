@@ -82,6 +82,16 @@ pub fn Counted.takes(mut c: Counted, e: Event, now: i64) {
     }
 }
 
+/// A time later than now is from a clock that was ahead, and counts as none.
+pub fn Counted.rights(mut c: Counted, now: i64) {
+    for i in 0..c.agents.len() {
+        let (id, a) = c.agents[i].clone()
+        if a.updated_ms > now { a.updated_ms = 0 }
+        if a.since_ms > now { a.since_ms = now }
+        c.agents[i] = (id, a)
+    }
+}
+
 priv fn Agent.takes(mut a: Agent, new: Change, now: i64) {
     let Change { kind, name, from, to, .. } = new
     // Another program in the same pane starts again.
@@ -152,6 +162,8 @@ priv fn counted(publish: bool, mut out: phux.Out, dir: str, now: i64) needs { ph
     let l = phux.link.here(mut out, false)?
     // A server without it is a new one, where the numbers of the terminals begin again.
     if phux.published.here(mut l, KEY)? is .None { c = Counted {} }
+    // `now` is from before the wait for the lock, and another run may have counted since.
+    c.rights(std.sys.Clock.wall().ns / phux.MS.to_i64())
     c.takes(happened(), now)
     let told = c.told(now)
     if (try phux.published.save(path, c.text())) is .Err(e) { out.say(.Warn, "agent stats: could not save ${path}: ${phux.line.in_words(e)}") }
