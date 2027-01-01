@@ -12,11 +12,15 @@ fn a_grant_is_bounded_and_its_gateway_is_https_or_loopback() {
     assert!(parse_grant(&value("http://push.example/push")).is_err());
     assert!(parse_grant(&value("ftp://push.example")).is_err());
     assert!(parse_grant(&value("https://user@push.example")).is_err());
+    assert!(parse_grant(&value(r"https://push.example/\r\nX: y")).is_err());
     assert!(parse_grant(br#"{"gateway":"https://x","grant":"short","host":"m"}"#).is_err());
     assert!(
         parse_grant(br#"{"gateway":"https://x","grant":"0123456789abcdef","host":""}"#).is_err()
     );
     assert!(parse_grant(b"not json").is_err());
+    let said = parse_grant(br#"{"gateway":"https://x","grant":["secret"],"host":"m"}"#);
+    assert!(!said.unwrap_err().contains("secret"));
+    assert!(!parse_grant(b"\"secret\"").unwrap_err().contains("secret"));
     let gateway = Gateway::parse("https://push.example/v1/push").expect("parses");
     assert_eq!((gateway.port, gateway.path.as_str()), (443, "/v1/push"));
 }

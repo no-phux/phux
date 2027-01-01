@@ -16,6 +16,7 @@ use phux_protocol::wire::RemoteListenerSlot;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::push::{Left, Push};
 use crate::audit::{Entry, Transport};
 use crate::auth::{ConnectionIdentity, Link};
 use crate::policy::{Authority, ConnectionGrant, Revocation};
@@ -249,7 +250,10 @@ pub enum ToServer {
         /// The links to start a block, in use or not.
         #[serde(deserialize_with = "said")]
         starts: Option<Vec<Starts>>,
-        /// Why nobody can say, for a person. Then both others are `None`.
+        /// Whether the owner's own devices come in by who they are on the
+        /// tailnet. They have no record.
+        tailnet_owner: bool,
+        /// Why nobody can say, for a person. Then both lists are `None`.
         #[serde(deserialize_with = "said")]
         why: Option<String>,
     },
@@ -291,6 +295,16 @@ pub enum ToServer {
         #[serde(deserialize_with = "said")]
         door: Option<Opened>,
         /// Why there is none, for a person.
+        #[serde(deserialize_with = "said")]
+        why: Option<String>,
+    },
+    /// Whether what a phone wants to leave is of use.
+    Grant {
+        /// The number of the question.
+        ask: u64,
+        /// Whether it is.
+        grant: bool,
+        /// Why not, for a person.
         #[serde(deserialize_with = "said")]
         why: Option<String>,
     },
@@ -460,6 +474,18 @@ pub enum ToEdge {
         ask: u64,
         /// Nothing else can be asked.
         config: (),
+    },
+    /// Could something be posted to what a phone wants to leave?
+    Grant {
+        /// Comes back with the answer.
+        ask: u64,
+        /// What it would leave.
+        grant: Left,
+    },
+    /// Tell a phone that is away.
+    Push {
+        /// Which, and what.
+        push: Push,
     },
     /// Which blocks there are, once after the greeting.
     Blocks {

@@ -93,7 +93,10 @@ fn it_listens_and_ends_when_it_is_told() -> Tested {
     assert!(String::from_utf8_lossy(&output.stderr).contains("[policy] mode"));
     let config = home.path().join("config/phux");
     std::fs::create_dir_all(&config)?;
-    std::fs::write(config.join("config.toml"), "[policy]\nmode = \"paired\"\n")?;
+    std::fs::write(
+        config.join("config.toml"),
+        "[policy]\nmode = \"paired\"\ntailnet-owner = true\n",
+    )?;
     let mut edge = Edge::start(program(&home).args(["--quic", "127.0.0.1:0"]))?;
     let build = env!("CARGO_PKG_VERSION");
     assert_eq!(edge.hears()?, json!({ "edge": build }));
@@ -105,6 +108,14 @@ fn it_listens_and_ends_when_it_is_told() -> Tested {
         }
     };
     assert_eq!(listeners["listeners"][0]["transport"], json!("quic"));
+    edge.says(&json!({ "paired": null, "ask": 6 }))?;
+    let paired = loop {
+        let heard = edge.hears()?;
+        if heard["ask"] == json!(6) {
+            break heard;
+        }
+    };
+    assert_eq!(paired["tailnet_owner"], json!(true));
     edge.says(&json!({ "ends": "stopping" }))?;
     let output = edge.ends()?;
     let log = String::from_utf8_lossy(&output.stderr);
@@ -140,7 +151,9 @@ fn without_a_policy_it_still_says_who_is_paired() -> Tested {
             }
         }
     };
-    let none = json!({ "paired": [], "starts": [], "why": null, "ask": 6 });
+    let none = json!({
+        "paired": [], "starts": [], "tailnet_owner": false, "why": null, "ask": 6
+    });
     assert_eq!(says()?, none);
     let state = home.path().join("state/phux");
     std::fs::create_dir_all(&state)?;
