@@ -87,3 +87,14 @@ impl<T: Record + Part> Value for Written<T> {
     }
     fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_bytes(x.text) }
 }
+
+/// A part of a record by itself, as a line of a creator has it.
+pub fn part_from<T: Part>(text: str) -> T fails { Fault } {
+    let bytes = std.bytes.of_str(text)
+    let doc = checked_doc(bytes, "a field")?
+    let r = Reader {}
+    T.read(doc.root(), mut r)?
+}
+
+/// Writes it as it stands in a record.
+pub fn put_part<T: Part>(x: T, mut out: std.bytes.Bytes) { x.write(mut out) }

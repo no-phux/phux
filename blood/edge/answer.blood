@@ -1,0 +1,52 @@
+/// The answer to a request, and every reason for a no, without naming what its reader can not see.
+namespace edge
+
+pub struct No { pub code: wire.ErrorCode, pub message: str, pub refusal: wire.Refusal, pub outcome: wire.Failure }
+
+priv const HIDDEN_IN_THE_WAY: str = "something you can't see is in the way"
+
+pub fn No.new(code: wire.ErrorCode, reason: str, message: str) -> No {
+    No { code, message: message.clone(), refusal: wire.Refusal { reason: reason.clone(), why: [], blocks: [], tabs: [] }, outcome: .Refused }
+}
+
+/// Nobody knows any more what became of it, so it must not simply be asked again.
+pub fn No.unknown(reason: str = "answer_lost", message: str = "this was asked before, and what became of it is not known any more") -> No { No { outcome: .Unknown, ..No.new(.PreconditionFailed, reason, message) } }
+
+pub fn No.failed(n: No, request_id: Option<u32>, operation: Option<wire.OperationId>) -> server.Failed {
+    server.Failed { request_id, code: n.code, message: n.message.clone(), refusal: .Some(n.refusal.clone()), outcome: .Some(n.outcome), operation }
+}
+
+pub fn No.refused(why: state.Refusal, m: state.Model, v: Viewer, now: wire.Stamp) -> No {
+    if why is .Reused { return No.unknown("operation_reused", why.text()) }
+    let (code, reason) = why.word()
+    let named = why.named()
+    if !v.sees_all() { for record in named { if !v.has(m, record) { return No.new(code, reason, HIDDEN_IN_THE_WAY) } } }
+    let no = No.new(code, reason, why.text())
+    for record in named {
+        match record { .Block(key) => no.refusal.blocks.push(block_ref(m, key)), .Tab(key) => no.refusal.tabs.push(key), _ => {} }
+    }
+    if why is .TooEarly(until) { no.refusal.again_in_ms = .Some(std.num.min(until.n.saturating_sub(now.n), std.u32.MAX.to_u64()).to_u32()) }
+    no
+}
+
+priv fn block_ref(m: state.Model, key: wire.BlockKey) -> wire.BlockRef { if m.blocks.get_view(key) is .Some(block) { m.reference(block) } else { wire.BlockRef { host: m.host, block: key } } }
+
+/// What a request did, for who asked. One that is repeated says only what may still be shown.
+pub fn applied(done: state.Done, m: state.Model, v: Viewer) -> wire.Applied fails { No } {
+    let reply = done.reply
+    let session: Option<wire.SessionKey> = .None
+    if reply.session is .Some(key) { if !v.hides(m, .Session(key)) { session = .Some(key) } }
+    if done.replayed {
+        let hides = session != reply.session || reply.blocks.any({ one => v.hides(m, .Block(one.block)) }) || reply.tabs.any({ one => v.hides(m, .Tab(one)) })
+        if hides { fail No.unknown("result_hidden", "what this request did can't be shown to you any more") }
+    }
+    let blocks: Vec<wire.Made> = []
+    for one in reply.blocks {
+        let run: Option<wire.RunId> = .None
+        if !done.replayed { if m.blocks.get_view(one.block) is .Some(block) { if block.run is .Some(r) { run = .Some(r.id) } } }
+        blocks.push(wire.Made { block: block_ref(m, one.block), alias: one.alias, run })
+    }
+    let views: Vec<wire.ViewAt> = []
+    for delta in done.deltas { if delta is .PutSession(row) { if v.sees_session(row.key) { views.push(wire.ViewAt { session: row.key, r#view: row.r#view }) } } }
+    wire.Applied { operation: done.operation, again: done.replayed, blocks, tabs: reply.tabs.clone(), session, views, closing: reply.closing.clone() }
+}

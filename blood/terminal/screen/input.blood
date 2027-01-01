@@ -1,0 +1,192 @@
+/// What people do at a terminal, as the bytes that its program is to read. The modes of the program say how.
+namespace terminal
+
+pub const EVENT_KEY: u8 = 0
+pub const EVENT_POINTER: u8 = 1
+pub const EVENT_FOCUS: u8 = 2
+pub const EVENT_PASTE: u8 = 3
+
+/// One thing that somebody does (`terminal.event/1`).
+pub enum Act {
+    Key(engine.KeyEvent),
+    Pointer(engine.MouseEvent),
+    Focus(bool),
+    Paste { vouched: bool, bytes: std.bytes.Bytes },
+}
+
+/// Why it can not be typed.
+@derive(Copy, Eq, Show)
+pub enum Cant {
+    /// The bytes say nothing.
+    Unreadable,
+    /// What is pasted could run a command, and nobody vouched for it.
+    Unsafe,
+}
+
+// ---- Reading ----
+
+/// Reads big-endian fields, up to the first that is not there.
+priv struct Fields { bytes: std.bytes.Bytes, at: u64 }
+
+priv fn Fields.of(bytes: [u8]) -> Fields { Fields { bytes: owned(bytes), at: 0 } }
+
+/// Where the next `n` bytes begin.
+priv fn Fields.skip(mut f: Fields, n: u64) -> u64 fails { Cant } {
+    if n > f.bytes.len() - f.at { fail Cant.Unreadable }
+    f.at += n
+    f.at - n
+}
+priv fn Fields.u8(mut f: Fields) -> u8 fails { Cant } { let at = f.skip(1)?; f.bytes.view_of()[at] }
+priv fn Fields.u16(mut f: Fields) -> u16 fails { Cant } { let at = f.skip(2)?; std.bytes.load_u16_be(f.bytes.view_of(), at) }
+priv fn Fields.u32(mut f: Fields) -> u32 fails { Cant } { let at = f.skip(4)?; std.bytes.load_u32_be(f.bytes.view_of(), at) }
+priv fn Fields.f64(mut f: Fields) -> f64 fails { Cant } { let at = f.skip(8)?; std.f64.from_bits(std.bytes.load_u64_be(f.bytes.view_of(), at)) }
+priv fn Fields.flag(mut f: Fields) -> bool fails { Cant } { match f.u8()? { 0 => false, 1 => true, _ => fail Cant.Unreadable } }
+/// A number, and then so many bytes.
+priv fn Fields.counted(mut f: Fields) -> std.bytes.Bytes fails { Cant } {
+    let n = f.u32()?
+    let at = f.skip(n.to_u64())?
+    owned(f.bytes.view_of()[at..f.at])
+}
+priv fn Fields.up_to(mut f: Fields, most: u32) -> i32 fails { Cant } {
+    let n = f.u32()?
+    if n > most { fail Cant.Unreadable }
+    n.to_i32()
+}
+
+/// Everything in these bytes, if they are one event and nothing more.
+pub fn read_act(bytes: [u8]) -> Act fails { Cant } {
+    let f = Fields.of(bytes)
+    let act = match f.u8()? {
+        EVENT_KEY => read_key(mut f)?,
+        EVENT_POINTER => {
+            let (action, button, mods) = (f.up_to(2)?, f.up_to(11)?, f.u16()?)
+            let (x, y) = (f.f64()?, f.f64()?)
+            let button = if button == 0 { engine.NO_BUTTON } else { button }
+            Act.Pointer(engine.MouseEvent { action, button, mods, at: engine.Position { x: x.to_f32(), y: y.to_f32() } })
+        },
+        // 0 is that it got it.
+        EVENT_FOCUS => Act.Focus(!f.flag()?),
+        EVENT_PASTE => {
+            let vouched = !f.flag()?
+            Act.Paste { vouched, bytes: f.counted()? }
+        },
+        _ => fail Cant.Unreadable,
+    }
+    if f.at != bytes.len() { fail Cant.Unreadable }
+    act
+}
+
+priv const LAST_KEY: u32 = 175
+
+priv fn read_key(mut f: Fields) -> Act fails { Cant } {
+    // The protocol says 0 for a release, and so does the engine.
+    let (action, key) = (f.up_to(2)?, f.up_to(LAST_KEY)?)
+    let (mods, consumed, composing) = (f.u16()?, f.u16()?, f.flag()?)
+    let text = std.bytes.Bytes.new()
+    if f.flag()? {
+        text = f.counted()?
+        if !std.bytes.is_valid_utf8(text.view_of()) { fail Cant.Unreadable }
+    }
+    let unshifted: u32 = if f.flag()? { f.u32()? } else { 0 }
+    .Key(engine.KeyEvent { action, key, mods, consumed, composing, unshifted, text })
+}
+
+pub fn owned(bytes: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(bytes)
+    out
+}
+
+/// Events, each after its length (`terminal.events/1`).
+pub fn read_acts(bytes: [u8]) -> Vec<Act> fails { Cant } {
+    let f = Fields.of(bytes)
+    let all: Vec<Act> = []
+    while f.at < bytes.len() {
+        all.push(read_act(f.counted()?.view_of())?)
+    }
+    if all.is_empty() { fail Cant.Unreadable }
+    all
+}
+
+/// The colours of the text and of what is behind it (`terminal.colors/1`).
+pub fn read_colors(b: [u8]) -> Option<(engine.Rgb, engine.Rgb)> {
+    if b.len() != 6 { return .None }
+    .Some((engine.Rgb { r: b[0], g: b[1], b: b[2] }, engine.Rgb { r: b[3], g: b[4], b: b[5] }))
+}
+
+// ---- Typing ----
+
+pub fn new_mouse(size: Size) -> engine.MouseEncoder {
+    let (cell_w, cell_h) = (std.num.max(size.cell_w, 1).to_u32(), std.num.max(size.cell_h, 1).to_u32())
+    let grid = engine.MouseGrid {
+        width: size.cols.to_u32() * cell_w, height: size.rows.to_u32() * cell_h, cell_w, cell_h, top: 0, bottom: 0, right: 0, left: 0,
+    }
+    engine.MouseEncoder { event: 0, format: 0, grid, pressed: false, track: true, has_last: false, last_x: 0, last_y: 0 }
+}
+
+/// What the program is to read for this. Nothing when it did not ask for such a thing.
+pub fn Screen.typed(mut s: Screen, act: Act) -> std.bytes.Bytes fails { Cant } {
+    match act {
+        .Key(key) => s.key(key),
+        .Pointer(event) => {
+            engine.retune(mut s.mouse, engine.mouse_tracking(s.term), engine.mouse_format(s.term))
+            engine.encode_mouse(mut s.mouse, event)
+        },
+        .Focus(gained) => owned(std.bytes.of_str(if !s.term.vt.modes.focus_events { "" } else if gained { "\x1b[I" } else { "\x1b[O" })),
+        .Paste { vouched, bytes } => {
+            if !vouched && !(std.bytes.is_valid_utf8(bytes.view_of()) && engine.paste_is_safe(bytes.view_of())) { fail Cant.Unsafe }
+            engine.encode_paste(bytes.view_of(), s.term.vt.modes.bracketed_paste)
+        },
+    }
+}
+
+priv const CTRL: u16 = 2
+priv const ALT: u16 = 4
+priv const LOCKS: u16 = 48
+
+priv fn Screen.key(s: Screen, key: engine.KeyEvent) -> std.bytes.Bytes {
+    // Who looks has decided already: with Alt it is Meta, and what Option made came as text.
+    let options = engine.KeyOptions { option_as_alt: 1, ..engine.key_options(s.term) }
+    if !options.other_keys && options.kitty == 0 { if plain_control(key) is .Some(bytes) { return move bytes } }
+    engine.encode_key(key, options)
+}
+
+/// Ctrl with `[`, `i` and `m`. Ghostty leaves them out, so that a protocol can tell them from Escape, Tab and
+/// Enter, but without one the program would hear nothing that it knows.
+priv fn plain_control(key: engine.KeyEvent) -> Option<std.bytes.Bytes> {
+    let mods = key.mods & ~LOCKS
+    if key.composing || key.action == engine.RELEASE || (mods != CTRL && mods != CTRL | ALT) { return .None }
+    let base: u32 = if key.unshifted != 0 { key.unshifted } else { match key.key { 3 => 0x5B, 28 => 0x69, 32 => 0x6D, _ => 0 } }
+    let byte: u8 = match base { 0x5B => 0x1B, 0x69 => 9, 0x6D => 13, _ => return .None }
+    let out = std.bytes.Bytes.new()
+    if mods & ALT != 0 { out.push_byte(0x1B) }
+    out.push_byte(byte)
+    .Some(move out)
+}
+
+/// The text of a clipboard, for a program that asked for it.
+pub fn clipboard_answer(text: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    out.push_str("\x1b]52;c;")
+    out.push_str(std.enc.base64_str(text, .Standard))
+    out.push_str("\x1b\\")
+    out
+}
+
+/// What is typed for the program when input of this format comes. Colours are only taken note of.
+pub fn Screen.bytes_of(mut s: Screen, format: str, body: std.bytes.Bytes) -> std.bytes.Bytes fails { Refused } {
+    let acts: Vec<Act> = match format {
+        "terminal.bytes/1" => return owned(body.view_of()),
+        "terminal.event/1" => [read_act(body.view_of()) ?? { fail Refused { why: "that is no event" } }],
+        "terminal.events/1" => read_acts(body.view_of()) ?? { fail Refused { why: "those are no events" } },
+        "terminal.colors/1" => {
+            let .Some((fg, bg)) = read_colors(body.view_of()) else { fail Refused { why: "those are no colors" } }
+            s.set_colors(fg, bg)
+            return std.bytes.Bytes.new()
+        },
+        _ => fail Refused { why: "a terminal takes terminal.bytes/1, terminal.event/1, terminal.events/1 and terminal.colors/1" },
+    }
+    let all = std.bytes.Bytes.new()
+    for act in acts { all.push_bytes((s.typed(act) ?? { fail Refused { why: "unsafe paste" } }).view_of()) }
+    all
+}

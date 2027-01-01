@@ -8,6 +8,7 @@ import { Failure } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { compilerPath, exclusively, settle, WORK, workspace } from "./desk.ts";
+import { sqlite } from "./store.ts";
 import { VOICE_WORK, voiceWorkspace } from "./voice.ts";
 
 const KNOWN = join(ROOT, "blood/lint-known.json");
@@ -53,17 +54,18 @@ const DESK: Place = { cwd: join(WORK, "desktop"), root: WORK, from: "blood" };
 // records of the C interface are as large as libghostty's headers make them. And `shadowed_param`:
 // an entry point takes pointers that may be null, and goes on under the same names with those that are not.
 /** What nothing else of ours is compiled with. */
-const ALONE = [
-  "blood/dev",
-  "blood/engine",
-  "blood/model",
-  "blood/server",
-  "blood/wire",
-  "plugins/claude-talk",
-].map((from): Place => {
+const ALONE = ["blood/dev", "blood/model", "plugins/claude-talk"].map((from): Place => {
   const directory = join(ROOT, from);
   return { cwd: directory, root: directory, from };
 });
+/** These are built where they are, in one workspace, and lie in it as they do in the repository. */
+const SERVER = join(ROOT, "blood");
+const MEMBERS = ["edge", "engine", "server", "state", "terminal", "wire", "words"].map(
+  (name) => `blood/${name}`,
+);
+for (const under of MEMBERS) ALONE.push({ cwd: SERVER, root: SERVER, from: "blood", under });
+const STORE = "blood/store";
+ALONE.push({ cwd: join(ROOT, STORE), root: SERVER, from: "blood", under: STORE });
 /** The client's program is not in the workspace. */
 const CLIENT = join(ROOT, "blood/client");
 ALONE.push({ cwd: CLIENT, root: CLIENT, from: "blood/client", only: "main.blood" });
@@ -82,7 +84,7 @@ const holds = ({ from, under = from, only }: Place, file: string) =>
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:client|desktop|dev|engine|model|phone|voice|web|wire)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:client|desktop|dev|edge|engine|model|phone|server|state|store|terminal|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )
@@ -261,6 +263,7 @@ function findingsIn(files: readonly string[], depth: Depth, limit?: number): Fin
       voiceWorkspace();
       continue;
     }
+    if (place.under === STORE) sqlite();
     const fetched = sh([compilerPath(), "pkg", "fetch"], { cwd: place.cwd });
     if (fetched.code !== 0) throw new Failure(`blood pkg fetch: ${fetched.stderr}`);
   }

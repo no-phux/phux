@@ -12,8 +12,20 @@ pub struct Asked {
     pub daemonize: bool = false,
     /// It names a file for the sessions, as a service of phux 1.x does.
     pub autosave: bool = false,
-    /// What was asked for that this server does not do yet, and goes on without.
-    pub without: Vec<str> = [],
+    /// The open file that the server before left for this one.
+    pub resume: Option<i32> = .None,
+    /// What the edge gets: where it listens, and to whom it connects.
+    pub outside: Vec<str> = [],
+    /// The session that it begins with, unless it is to begin with none.
+    pub first: Option<First> = .Some(First {}),
+}
+
+/// What the edge at `program` is started with. The computers that are linked are always reached, so it is not told.
+pub fn Asked.edge_args(asked: Asked, program: str, socket: str) -> Vec<str> {
+    let out: Vec<str> = [program.clone(), "--socket", socket.clone()]
+    for one in asked.outside { if one != "--hub" { out.push(one.clone()) } }
+    if asked.resume is .Some(_) { out.push("--resume") }
+    out
 }
 
 /// Why it does not start. `usage` is for a mistake in the arguments.
@@ -22,8 +34,8 @@ pub struct Refused { pub why: str, pub usage: bool = false }
 
 /// Each takes a value.
 priv const VALUES: [str; 12] = ["--socket", "--exit-after-idle", "--session", "--seed-command", "--seed-cwd", "--log-level", "--autosave", "--webtransport", "--listen", "--quic", "--connect", "--resume"]
-/// Who asks for one of these counts on it, so a server without it must not start.
-priv const NEEDED: [str; 5] = ["--listen", "--quic", "--connect", "--hub", "--resume"]
+/// These are for the edge. Who asks for one counts on it, so a server without an edge must not start.
+priv const NEEDED: [str; 4] = ["--listen", "--quic", "--connect", "--hub"]
 priv const FLAGS: [str; 3] = ["--daemonize", "--no-seed", "--hub"]
 
 priv fn usage(why: str) -> Refused { Refused { why: why.clone(), usage: true } }
@@ -36,6 +48,7 @@ priv fn one_of(names: [str], name: str) -> bool {
 /// `a` is without the name of the program.
 pub fn Asked.of(a: [str]) -> Asked fails { Refused } {
     let asked = Asked {}
+    let (first, no_seed) = (First {}, false)
     let i: u64 = 0
     while i < a.len() {
         let whole = a[i].clone()
@@ -44,8 +57,9 @@ pub fn Asked.of(a: [str]) -> Asked fails { Refused } {
         let eq = if whole.starts_with("--") { whole.find("=") ?? whole.len() } else { whole.len() }
         let name = whole[..eq].clone()
         if one_of(FLAGS, whole) {
-            if one_of(NEEDED, name) { fail usage("${name} is not in this server yet") }
+            if one_of(NEEDED, name) { asked.outside.push(name.clone()) }
             if name == "--daemonize" { asked.daemonize = true }
+            if name == "--no-seed" { no_seed = true }
             continue
         }
         if !one_of(VALUES, name) { fail usage("unexpected argument ${whole}") }
@@ -55,12 +69,17 @@ pub fn Asked.of(a: [str]) -> Asked fails { Refused } {
             value = a[i].clone()
             i += 1
         }
-        if one_of(NEEDED, name) { fail usage("${name} is not in this server yet") }
+        if one_of(NEEDED, name) { asked.outside.append_move([name, value]); continue }
         if name == "--socket" { asked.socket = value }
         else if name == "--exit-after-idle" { asked.alone_ns = .Some(duration_ns(value)?) }
+        else if name == "--resume" { asked.resume = .Some(std.num.parse_i32(value) ?? { fail usage("--resume takes the number of an open file") }) }
         else if name == "--autosave" { asked.autosave = true }
-        else if name == "--session" || name == "--seed-command" { asked.without.push("${name} ${value}") }
+        else if name == "--session" { first.session = value }
+        else if name == "--seed-command" { first.command = .Some(value) }
+        else if name == "--seed-cwd" { first.cwd = .Some(value) }
     }
+    if no_seed && first.command is .Some(_) { fail usage("--no-seed and --seed-command can not go together") }
+    asked.first = if no_seed { .None } else { .Some(first) }
     asked
 }
 

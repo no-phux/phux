@@ -1,0 +1,134 @@
+/// What can take long and the loop does not wait for, on a thread of its own: reading files for clients, and starting
+/// programs.
+namespace phuxd
+
+/// The most of a file in one answer.
+priv const MOST_OF_FILE: u32 = 8 * 1024 * 1024
+priv const BLOCK: u64 = 256 * 1024
+
+pub struct Piece { path: str, offset: u64, max: u32 }
+
+/// The way to that thread and back. The number is that of the call that waits for it.
+pub enum Chore {
+    /// For the call with this number.
+    Read(u32, Piece),
+    /// One of phux's own programs, by what it does, for the server at this socket.
+    /// Whether this program can be run, and go on with what is in that file, if one is named.
+    Try { program: str, left: str },
+    Start { phux: str, does: str, socket: str },
+}
+
+/// What became of one.
+pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>) }
+
+pub struct Files {
+    priv asked: std.sync.Channel<Chore>,
+    priv read: std.sync.Channel<Fetched>,
+    priv waker: std.sys.Waker,
+}
+
+pub fn Files.new(waker: std.sys.Waker) -> Files needs { std.os.Libc } {
+    Files { asked: std.sync.Channel.unbounded(), read: std.sync.Channel.unbounded(), waker: waker.share() }
+}
+
+pub fn Files.give(f: Files, move chore: Chore) { let _ = f.asked.send(move chore) }
+
+pub fn Files.take(f: Files) -> Option<Fetched> { if f.read.try_recv() is .Ok(one) { .Some(one) } else { .None } }
+
+/// The thread. Fork it.
+pub fn Files.keep(f: Files) needs { std.sys.Fs, std.os.Libc, std.sys.Process } {
+    loop {
+        match f.asked.recv() ?? { return } {
+            .Read(number, piece) => { let _ = f.read.send(.Piece(number, try piece_of(piece))) },
+            .Try { program, left } => { let _ = f.read.send(.Tried(tried(program, left))) },
+            .Start { phux, does, socket } => start_program(phux, does, socket),
+        }
+        f.waker.wake()
+    }
+}
+
+pub fn Files.finish(f: Files) { f.asked.close() }
+
+pub fn Files.release(move f: Files) needs { std.os.Libc } {
+    let Files { asked, read, waker } = move f
+    asked.release()
+    read.release()
+    waker.release()
+}
+
+priv fn piece_of(p: Piece) -> wire.Opaque needs { std.sys.Fs, std.os.Libc } fails { edge.No } {
+    if !p.path.starts_with("/") { fail unreadable("file download path must be absolute") }
+    if p.max == 0 || p.max > MOST_OF_FILE { fail unreadable("file download chunk must be 1..=$MOST_OF_FILE bytes") }
+    // A pipe that nobody writes to must not hold up everybody else.
+    let fd = std.sys.Fs.open(p.path, .ReadNonBlock) catch { why => fail unreadable(reason_of(why)) }
+    defer std.os.close_quiet(move fd)
+    from_open(fd, p)?
+}
+
+/// Its size, the bytes, and with the last of them the digest of all.
+priv fn from_open(fd: std.os.Fd, p: Piece) -> wire.Opaque needs { std.sys.Fs } fails { edge.No } {
+    let about = std.sys.Fs.stat_fd(fd) catch { why => fail unreadable(reason_of(why)) }
+    if about.kind != .File { fail unreadable("file download source is not a regular file") }
+    let data = std.bytes.Bytes.new()
+    if p.offset < about.len { let _ = std.sys.Fs.read_at(fd, p.offset, p.max.to_u64(), mut data) catch { why => fail unreadable(reason_of(why)) } }
+    let out = std.bytes.Bytes.new()
+    out.push_u64_be(about.len)
+    out.push_u32_be(data.len().to_u32())
+    out.push_bytes(data.view_of())
+    let is_last = p.offset + data.len() >= about.len
+    out.push_byte(if is_last { 1 } else { 0 })
+    if is_last { out.push_bytes(digest_of(fd)?) }
+    wire.Opaque { format: "host.piece/1", bytes: std.bytes.Bytes.into_vec(move out) }
+}
+
+priv fn digest_of(fd: std.os.Fd) -> [u8; 32] needs { std.sys.Fs } fails { edge.No } {
+    let hash = std.crypto.Sha256.new()
+    let (at, block) = (0u64, std.bytes.Bytes.new())
+    loop {
+        block.clear()
+        let n = std.sys.Fs.read_at(fd, at, BLOCK, mut block) catch { why => fail unreadable(reason_of(why)) }
+        if n == 0 { return hash.finish() }
+        hash.update(block.view_of())
+        at += n
+    }
+}
+
+/// Leaves it running by itself. That it does not come is found out by waiting for it.
+priv const START: str = "PHUX_SOCKET=\"$$1\" PHUX_CREATOR_SERVER=\"$$1\" \"$$2\" creator \"$$3\" </dev/null >/dev/null 2>&1 &"
+
+priv fn start_program(phux: str, does: str, socket: str) needs { std.sys.Process } {
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", START.clone(), "sh", socket.clone(), phux.clone(), does.clone()]
+    let _ = std.sys.Process.run(c) ?? { return }
+}
+
+/// It has `--version`, and says there whether it can go on with what it reads.
+priv const TRY: str = "exec \"$$1\" --version </dev/null"
+priv const TRY_WITH: str = "PHUX_PROBE_UPGRADE_BLOB=1 exec \"$$1\" --version <\"$$2\""
+pub const CAN_GO_ON: str = "upgrade-blob-readable"
+priv const TRIES_NS: u64 = 30_000_000_000
+
+priv fn tried(program: str, left: str) -> Result<(), str> needs { std.sys.Process } {
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", if left.is_empty() { TRY.clone() } else { TRY_WITH.clone() }, "sh", program.clone(), left.clone()]
+    c.stdout = .Capture
+    c.stderr = .Capture
+    c.timeout_ns = TRIES_NS
+    let out = std.sys.Process.run_status(c) catch { why => return .Err("$program can't be run: ${why}") }
+    if !(out.status is .Code { code: 0 }) { return .Err("$program can't take over: ${std.text.trim(out.stderr)}") }
+    if !left.is_empty() && !out.stdout.contains(CAN_GO_ON) { return .Err("$program does not say that it can take over") }
+    .Ok(())
+}
+
+/// The `phux` in the folder of this program.
+pub fn phux_beside(program: str) -> str { "${program[..program.rfind("/") ?? 0]}/phux" }
+
+priv fn unreadable(why: str) -> edge.No { edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", why) } }
+
+priv fn reason_of(why: std.sys.IoError) -> str {
+    match why.kind {
+        .NotFound => "file download source does not exist",
+        .Denied | .NotPermitted => "file download source is not readable by the serving user",
+        _ => "file download I/O failed",
+    }
+}

@@ -45,11 +45,27 @@ pub fn not_a_socket(path: str) -> Option<str> needs { std.sys.Fs } {
 
 /// Where to listen when no argument names it: `PHUX_SOCKET`, else the folder of the profile. This is a
 /// development build, and its profile is `dev`.
-pub fn usual_socket() -> str needs { std.sys.Env } {
+pub fn usual_socket() -> str needs { std.sys.Env, std.os.Libc } {
     if std.sys.Env.var_non_empty("PHUX_SOCKET") is .Some(named) { return named }
     let profile = std.sys.Env.var_non_empty("PHUX_PROFILE") ?? "dev"
-    let run = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/run/user/${std.os.current_euid() ?? 0}"
-    "${run}/phux${if profile == "default" { "" } else { "-${profile}" }}/${SOCKET}"
+    "${usual_folder(std.sys.Env.var_non_empty("XDG_RUNTIME_DIR"), login_folder())}${if profile == "default" { "" } else { "-${profile}" }}/${SOCKET}"
+}
+
+/// The folder of the default profile. The command line looks in the same one.
+priv fn usual_folder(named: Option<str>, login: Option<str>) -> str needs { std.sys.Env } {
+    if named is .Some(run) { return "${run}/phux" }
+    if login is .Some(run) { return "${run}/phux" }
+    "/tmp/phux-${user()}"
+}
+
+pub fn user() -> str needs { std.sys.Env } { std.sys.Env.var("UID") ?? std.sys.Env.var("USER") ?? "default" }
+
+/// What the login made for this user. There is none on a Mac.
+priv fn login_folder() -> Option<str> needs { std.os.Libc } {
+    let me = std.os.current_euid()?
+    let dir = "/run/user/${me}"
+    let is = std.os.lstat(dir) ?? { return .None }
+    if std.sys.stat_meta(is).kind is .Dir && std.sys.stat_uid(is) == me { .Some(dir) } else { .None }
 }
 
 /// Whether `dir` is where the installed phux of this person has its server.
@@ -59,7 +75,7 @@ priv fn is_installed(dir: str) -> bool needs { std.sys.Env } {
 }
 
 /// The folder of the socket, made if it is not there. Nobody else may be able to put another socket in it.
-priv fn private_folder(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { Refused } {
+priv fn private_folder(dir: str) -> str needs { std.sys.Fs, std.os.Libc } fails { Refused } {
     let said = "could not prepare the socket folder ${dir}"
     let was = std.sys.Fs.exists(dir) ?? false
     if !was {
@@ -80,6 +96,11 @@ priv fn private_folder(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.os.
     real
 }
 
+/// How far this is from fitting in the address of a socket. It is made in a folder beside the path first.
+priv fn bytes_over(dir: str, path: str) -> u64 {
+    std.num.max(path.len(), dir.len() + "/.bs01234567/s".len()).saturating_sub(std.os.UNIX_PATH_MAX)
+}
+
 /// Takes `named` for this server, unless another has it.
 pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } fails { Refused } {
     let path = if named.starts_with("/") { named.clone() } else { std.path.join(std.sys.Fs.resolve(".") ?? "", named) }
@@ -87,11 +108,15 @@ pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std
     let dir = if cut == 0 { "/" } else { path[..cut].clone() }
     if path[cut + 1..] == OLD_SOCKET { fail refused("a socket called `${OLD_SOCKET}` is one of phux 1.x, and so ${path} is") }
     if is_installed(std.sys.Fs.resolve(dir) ?? dir.clone()) { fail refused("refusing to use the production phux socket ${path} from a development build") }
+    let over = bytes_over(dir, path)
+    if over > 0 { fail refused("${path} is ${over} bytes too long for a socket on this system: name a shorter path with `--socket` or PHUX_SOCKET") }
     // Before anything is made beside it.
     if not_a_socket(path) is .Some(what) {
         fail refused("${path} is ${what}, not a socket; phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET")
     }
     let _ = private_folder(dir)?
+    // Once it is there: somebody else may have made it, before or just now.
+    if shared_folder(path) is .Some(why) { fail refused(why) }
     Address { lock: lock(path)?, path }
 }
 

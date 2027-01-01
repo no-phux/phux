@@ -60,7 +60,7 @@ test "names follow their rules" {
     for (name, is_good) in [("acme.Tool_1:x-y", true), ("server", false), ("Server", false), ("..", false), ("a/b", false), ("", false)] {
         std.test.assert_eq(name, (try PluginId.new(name)) is .Ok(_), is_good)
     }
-    for (name, is_good) in [("tests", true), ("two words", true), ("é", true), ("  ", false), ("a\u{7}", false), ("a\u{85}", false), ("", false)] {
+    for (name, is_good) in [("tests", true), ("two words", true), ("é", true), ("  ", false), ("\u{a0}\u{3000}", false), ("\u{a0}x", true), ("a\u{7}", false), ("a\u{85}", false), ("", false)] {
         std.test.assert_eq(name, (try TagName.new(name)) is .Ok(_), is_good)
     }
 }
