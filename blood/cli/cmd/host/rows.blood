@@ -141,7 +141,7 @@ priv fn Row.auth(r: Row) -> str needs { phux.Io } {
     if r.endpoint.trim() == INBOUND { return "cert" }
     // By its own key a server is known through who vouches for it.
     let key = r.endpoint.trim().strip_prefix("iroh://") ?? ""
-    let pinned = if key.is_empty() { r.cert_fingerprint is .Some(_) } else { config.authorities.has(std.sys.Fs.read_text(config.authorities.store()) ?? "", key) }
+    let pinned = if key.is_empty() { r.cert_fingerprint is .Some(_) } else { config.authorities.known(std.sys.Fs.read_text(config.authorities.store()) ?? "", key, .None) is .Some(_) }
     if r.token_file is .Some(_) { if pinned { "token+pin" } else { "token" } } else if pinned { "pin" } else { "none" }
 }
 
@@ -161,7 +161,7 @@ priv fn color_here(l: config.Loaded) -> config.host_color.Color needs { phux.Io 
 }
 
 /// What a device that pairs here keeps of the certificate of this computer, as `phux pair` prints it.
-priv fn pin_here() -> Option<str> needs { phux.Io } {
+pub fn pin_here() -> Option<str> needs { phux.Io } {
     let usual = "${place.state_dir()}/remote-cert.pem"
     let path = std.sys.Env.var("PHUX_WS_TLS_CERT") ?? usual
     if std.sys.Fs.exists(path) ?? false { pin_of(std.sys.Fs.read_text(path) ?? "") } else { .None }
