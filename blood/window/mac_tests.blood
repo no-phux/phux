@@ -34,8 +34,16 @@ test "what starts a program says its number or why there is none" {
 }
 
 test "what is typed for a dialog goes to no other program" {
-    goes_to_all(0, 0)?
-    goes_to_all(4711, 1)?
-    let .Err(no) = try goes_to_all(4711, 0) else { assert false; return }
-    std.test.assert_eq("why", no.why, "a dialog is open in it, and another program takes what is typed")
+    goes_to_all(1)?
+    for is_active in [0i32, -1] {
+        let .Err(no) = try goes_to_all(is_active) else { assert false; return }
+        std.test.assert_eq("why", no.why, "a dialog is open in it, and it doesn't take what is typed now")
+    }
+}
+
+test "a key for a dialog is let go where it was pressed, also once the dialog is gone" {
+    let down: Vec<u16> = []
+    for _ in 0..2 { assert is_for_all(mut down, MacKey { code: 1, is_down: true }, true) && down.len() == 1 }
+    assert !is_for_all(mut down, MacKey { code: 1, is_down: true }, false) && !is_for_all(mut down, MacKey { code: 2, is_down: true }, false) && !is_for_all(mut down, MacKey { code: 2, is_down: false }, true)
+    assert is_for_all(mut down, MacKey { code: 1, is_down: false }, false) && down.is_empty() && !is_for_all(mut down, MacKey { code: 1, is_down: false }, false)
 }
