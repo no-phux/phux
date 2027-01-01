@@ -118,7 +118,12 @@ sign() {
 
 if [[ ${#binaries[@]} -gt 0 ]]; then
     for file in "${binaries[@]}"; do
-        sign --force --options runtime "$file"
+        # The edge is started from a folder that its build names. macOS knows it by this in each.
+        if [[ "$(basename "$file")" == phux-edge ]]; then
+            sign --force --options runtime --identifier sh.phux.edge "$file"
+        else
+            sign --force --options runtime "$file"
+        fi
         codesign --verify --strict --verbose=2 "$file"
     done
     bash "$(dirname "${BASH_SOURCE[0]}")/keeps-permissions.sh" "${binaries[@]}"
