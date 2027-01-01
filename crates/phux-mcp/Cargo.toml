@@ -12,21 +12,14 @@ authors.workspace = true
 [lints]
 workspace = true
 
-[[bin]]
-name = "phux-mcp"
-path = "src/main.rs"
-
 [dependencies]
 # A thin adapter over the agent surface (ADR-0022 §5): no MCP framework, the
 # JSON-RPC is hand-rolled over serde_json. `default-features = false` keeps
-# the native terminal engine out of the standalone adapter.
+# the native terminal engine out of what the adapter itself needs.
 # The surface tools return PNGs as base64 MCP image content.
 base64.workspace = true
-phux-client = { path = "../phux-client", default-features = false }
-phux-client-runtime = { path = "../phux-client-runtime", default-features = false }
+phux-client.workspace = true
 phux-config.workspace = true
-# `phux_perf` and `phux_perf_trace` publish the report types' schemas.
-phux-perf.workspace = true
 phux-plugin.workspace = true
 phux-protocol.workspace = true
 # Mail and claims call this host's work store in-process.
@@ -37,16 +30,10 @@ serde.workspace = true
 serde_json.workspace = true
 # `io-std` for async stdin/stdout on the current-thread runtime.
 tokio = { workspace = true, features = ["io-std"] }
-uuid.workspace = true
 
 [dev-dependencies]
-# The scripted server, kept out of the shipped adapter.
-phux-client = { path = "../phux-client", default-features = false, features = ["testkit"] }
 tempfile.workspace = true
-# OSC-133 cell marks for the `phux_wait` scope tests.
-phux-core.workspace = true
-phux-server.workspace = true
-phux-server-testkit.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 # Reuse the workspace CLI's locked validator to pin input/output contracts.
 jsonschema = { version = "0.60", default-features = false }
 # The retired layout nouns tool text must not say.

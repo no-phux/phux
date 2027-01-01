@@ -13,10 +13,10 @@ use std::sync::{Arc, Mutex};
 
 use phux_core::block::{BlockKey, CreatorGeneration, ExternalId, FlavorName, RunId};
 use phux_resource::creator::{
-    Announced, Answered, BlockIo, BlockPort, CallFailed, CoreSide, Creator, CreatorPort, Cut,
-    Encoded, FastPort, Flavor, FromCreator, Gone, Inline, Input, InputEncoder, InputVerdict, Local,
-    NotQueued, OpaqueText, Ready, Receipt, Refused, Report, Resume, RunAt, Secret, Start,
-    StartFailed, Started, ToCore, ToCreator, ViewFailed, ViewStart,
+    Announced, Answered, Asked, BlockIo, BlockPort, CallFailed, CoreSide, Creator, CreatorPort,
+    Cut, Encoded, FastPort, Flavor, FromCreator, Gone, Inline, Input, InputEncoder, InputVerdict,
+    Local, NotQueued, OpaqueText, Ready, Receipt, Refused, Report, Resume, RunAt, Secret, Start,
+    StartFailed, Started, Stop, ToCore, ToCreator, ViewFailed, ViewStart,
 };
 use tokio::sync::{Notify, mpsc};
 
@@ -29,10 +29,14 @@ pub struct Linked {
     creator: Arc<dyn Creator>,
     runs: Runs,
     carried: Rc<RefCell<BTreeMap<(BlockKey, RunId), Resume>>>,
+    /// The runs that are being taken back, each with the stop that came
+    /// meanwhile.
+    resuming: Rc<RefCell<Resuming>>,
     proof: Rc<RefCell<Option<Secret>>>,
 }
 
 type Runs = Rc<RefCell<BTreeMap<(BlockKey, RunId), Held>>>;
+type Resuming = BTreeMap<(BlockKey, RunId), Option<Stop>>;
 
 /// Bytes that may still be sent.
 #[derive(Debug, Default)]
@@ -72,6 +76,15 @@ struct Held {
 }
 
 impl Linked {
+    /// A stop for a run that isn't here yet. One for a run that is over is
+    /// nobody's.
+    fn stop_later(&self, key: (BlockKey, RunId), how: Stop) {
+        let mut resuming = self.resuming.borrow_mut();
+        if self.carried.borrow().contains_key(&key) || resuming.contains_key(&key) {
+            resuming.insert(key, Some(how));
+        }
+    }
+
     /// Hold `creator` as a server would.
     #[must_use]
     pub fn new(creator: Arc<dyn Creator>) -> Self {
@@ -79,17 +92,21 @@ impl Linked {
             creator,
             runs: Runs::default(),
             carried: Rc::default(),
+            resuming: Rc::default(),
             proof: Rc::default(),
         }
     }
 
     /// Ask every run for what must survive, as a server does before it
-    /// replaces itself, and let go of the runs.
+    /// replaces itself, and let go of the runs. The first time the next process
+    /// never comes, so each is given back, and is asked again.
     pub async fn hand_over(&self) {
         let runs = std::mem::take(&mut *self.runs.borrow_mut());
         for (key, held) in runs {
+            drop(held.io.carry().await);
             let carried = held.io.carry().await;
-            if let (Ok(Some(carried)), Some(start)) = (carried, held.start) {
+            if let (Ok(Some(mut carried)), Some(start)) = (carried, held.start) {
+                std::mem::take(&mut carried.hold).taken();
                 let resume = Resume { start, carried };
                 self.carried.borrow_mut().insert(key, resume);
             }
@@ -182,6 +199,23 @@ impl Serve {
         });
     }
 
+    fn call(&self, asked: Asked) {
+        let request = asked.request;
+        let work = match asked.of {
+            None => self.linked.creator.call(asked.call),
+            Some(at) => match self.io(at) {
+                Some(io) => io.call(asked.call),
+                None => over(CallFailed::Refused {
+                    why: "that run is over".to_owned(),
+                }),
+            },
+        };
+        self.later(work, move |result| FromCreator::BlockResult {
+            request,
+            answer: result.map(OpaqueText).into(),
+        });
+    }
+
     fn take(self: &Rc<Self>, message: ToCreator) {
         match message {
             ToCreator::CreatorReady(ready) => {
@@ -193,8 +227,13 @@ impl Serve {
                 request,
                 flavor,
                 saved,
+                kept,
             } => {
-                let answer = self.linked.creator.review(&flavor, &saved).into();
+                let answer = self
+                    .linked
+                    .creator
+                    .review(&flavor, &saved, kept.as_ref())
+                    .into();
                 self.core.said(FromCreator::StartReview { request, answer });
             }
             ToCreator::BlockAnnounced { external, answer } => {
@@ -207,22 +246,16 @@ impl Serve {
                     drop(refused);
                 }
             }
-            ToCreator::BlockRead(asked) | ToCreator::BlockCall(asked) => {
-                let request = asked.request;
-                let work = match asked.of {
-                    None => self.linked.creator.call(asked.call),
-                    Some(at) => match self.io(at) {
-                        Some(io) => io.call(asked.call),
-                        None => over(CallFailed::Refused {
-                            why: "that run is over".to_owned(),
-                        }),
-                    },
-                };
-                self.later(work, move |result| FromCreator::BlockResult {
-                    request,
-                    answer: result.map(OpaqueText).into(),
-                });
+            ToCreator::BlockWatched {
+                at,
+                output,
+                watched,
+            } => {
+                if let Some(io) = self.io(at) {
+                    io.watched(&output, watched);
+                }
             }
+            ToCreator::BlockRead(asked) | ToCreator::BlockCall(asked) => self.call(asked),
             ToCreator::BlockView { request, at, view } => {
                 let work = self.io(at).map_or_else(
                     || {
@@ -266,6 +299,8 @@ impl Serve {
             ToCreator::BlockStop { at, how } => {
                 if let Some(io) = self.io(at) {
                     io.stop(how);
+                } else {
+                    self.linked.stop_later((at.block, at.run), how);
                 }
             }
             ToCreator::BlockClosed { at, gone } => {
@@ -330,6 +365,17 @@ impl Serve {
     }
 
     async fn resume(&self, at: RunAt, resume: Resume) -> bool {
+        let key = (at.block, at.run);
+        self.linked.resuming.borrow_mut().entry(key).or_default();
+        let is_back = self.take_back(at, resume).await;
+        let stop = self.linked.resuming.borrow_mut().remove(&key).flatten();
+        if let (Some(how), Some(io)) = (stop, self.io(at)) {
+            io.stop(how);
+        }
+        is_back
+    }
+
+    async fn take_back(&self, at: RunAt, resume: Resume) -> bool {
         let start = resume.start.clone();
         let Some(port) = self.port(at, &start.flavor) else {
             return false;

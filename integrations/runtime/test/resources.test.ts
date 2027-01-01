@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
-  documentEntries,
   parseResources,
   parseSessionList,
   parseSurfaceFacts,
@@ -34,10 +33,8 @@ test("the v4 CLI fixture parses every kind with its parent, name, producer and c
     ["@3", "pixel_surface", "@1", "Fixture"],
     ["@4", "document", "@1", "notes"],
   ]);
-  assert.deepEqual(documentEntries(list.resources), [
-    { id: "@2", kind: "accessibility_tree", parent: "@1", name: "Fixture", producer: "gone", control: null },
-    { id: "@3", kind: "pixel_surface", parent: "@1", name: "Fixture", producer: "gone", control: "page" },
-    { id: "@4", kind: "document", parent: "@1", name: "notes", producer: "gone", control: null },
+  assert.deepEqual(list.resources.map((row) => "opaque" in row ? null : [row.producer, row.control]).slice(1), [
+    ["gone", undefined], ["gone", "page"], ["gone", undefined],
   ]);
 });
 
@@ -62,7 +59,6 @@ test("a mixed inventory keeps unknown kinds as opaque identity rows", () => {
   assert.deepEqual(resources[3], { id: "@4", kind: "hologram", name: "future", parent: "@1", opaque: true });
   assert.equal(resources[4]?.kind, "unknown");
   assert.equal("opaque" in resources[4]!, false);
-  assert.deepEqual(documentEntries(resources).map((entry) => entry.id), ["host/@3"]);
 });
 
 test("resource rows reject malformed identity and known-kind fields", () => {

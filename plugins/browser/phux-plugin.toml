@@ -1,0 +1,13 @@
+id = "com.phux.browser"
+name = "phux Browser"
+version = "0.1.0"
+min_phux_version = "0.192.9"
+description = "Shows web pages, HTML and drawings as tiles, each in a Chrome or Chromium of its own on the computer that the server runs on."
+platforms = ["linux", "macos"]
+
+[[creators]]
+name = "sh.phux.page"
+command = ["phux", "creator", "page"]
+opens = [
+  { flavor = "page", schemes = ["http", "https"], formats = ["text/html", "text/html;network=none"] },
+]

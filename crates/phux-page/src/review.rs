@@ -1,0 +1,152 @@
+//! What starts when a page is opened again, for who reads it
+//! before a yes.
+
+use phux_core::block::Opaque;
+use phux_core::escape_command;
+use phux_resource::creator::{StartSummary, status_line};
+use phux_tile::given::left;
+use serde_json::Value;
+
+use crate::address::{address, outward};
+use crate::declare::{FORMAT, Options};
+
+/// What starts from `saved` when an earlier run left `kept`, and what a person
+/// should know of that.
+pub(crate) fn review(saved: Opaque, kept: Option<&Opaque>) -> (Opaque, StartSummary) {
+    let Ok(options) = Options::read(&saved.bytes) else {
+        return (saved, StartSummary::default());
+    };
+    let last = kept.and_then(url_in);
+    let network = if options.network {
+        "with network: "
+    } else {
+        ""
+    };
+    match (options.shown.clone(), last) {
+        (Some(name), None) => {
+            let summary = StartSummary {
+                note: status_line(&format!("{network}{name}")),
+                whole: Some(left(&name, kept)),
+                ..StartSummary::default()
+            };
+            (saved, summary)
+        }
+        (Some(name), Some(last)) => {
+            let summary = goes_to(&last, Some(&name));
+            let note = summary
+                .note
+                .and_then(|note| status_line(&format!("{network}{note}")));
+            (saved, StartSummary { note, ..summary })
+        }
+        (None, last) => {
+            let first = address(&options.url).unwrap_or_else(|_| options.url.clone());
+            let Some(last) = last.filter(|last| *last != first) else {
+                return (saved, goes_to(&first, None));
+            };
+            let summary = goes_to(&last, Some(&first));
+            let options = Options {
+                url: last,
+                ..options
+            };
+            let bytes = serde_json::to_vec(&options).unwrap_or_default().into();
+            (Opaque { bytes, ..saved }, summary)
+        }
+    }
+}
+
+/// Where an earlier run was, if that is what it kept.
+pub(crate) fn url_in(kept: &Opaque) -> Option<String> {
+    if *kept.format != *FORMAT {
+        return None;
+    }
+    let kept: Value = serde_json::from_slice(&kept.bytes).ok()?;
+    address(kept["url"].as_str()?).ok()
+}
+
+/// It begins at `url`, and was opened as `first`. What comes after a path can
+/// do something too.
+fn goes_to(url: &str, first: Option<&str>) -> StartSummary {
+    let note = status_line(&outward(url));
+    let whole = (outward(url) != url || first.is_some()).then(|| {
+        let first =
+            first.map(|first| format!("where it was last; it was opened as {}", one(first)));
+        let lines: Vec<_> = [Some(one(url)), first].into_iter().flatten().collect();
+        lines.join("\n")
+    });
+    StartSummary {
+        note,
+        whole,
+        ..StartSummary::default()
+    }
+}
+
+fn one(text: &str) -> String {
+    escape_command(&[text.to_owned()])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn options(said: &str) -> Opaque {
+        Opaque {
+            format: FORMAT.into(),
+            bytes: said.as_bytes().to_vec().into(),
+        }
+    }
+
+    fn reads(said: &str, kept: Option<&Opaque>) -> (Option<String>, Option<String>) {
+        let (_, summary) = review(options(said), kept);
+        (summary.note, summary.whole)
+    }
+
+    #[test]
+    fn a_page_says_where_it_begins() {
+        let page = reads;
+        let some = |text: &str| Some(text.to_owned());
+        assert_eq!(
+            page(r#"{"url": "http://a.b/c"}"#, None),
+            (some("http://a.b/c"), None)
+        );
+        assert_eq!(
+            page(r#"{"url": "http://me:key@a.b/c?do=it"}"#, None),
+            (some("http://a.b/c…"), some("http://me:key@a.b/c?do=it"))
+        );
+        assert_eq!(page(r#"{"browser": "sh"}"#, None), (None, None));
+
+        // It went somewhere else, and goes on there.
+        let kept = options(r#"{"url": "http://c.d/?x=1"}"#);
+        let (starts, summary) = review(options(r#"{"url": "http://a.b/"}"#), Some(&kept));
+        let starts = Options::read(&starts.bytes).map(|options| options.url);
+        assert_eq!(starts, Ok("http://c.d/?x=1".to_owned()));
+        assert_eq!(summary.note, some("http://c.d/…"));
+        let whole = "http://c.d/?x=1\nwhere it was last; it was opened as http://a.b/";
+        assert_eq!(summary.whole, some(whole));
+        assert_eq!(
+            page(r#"{"url": "http://c.d/?x=1"}"#, Some(&kept)).1,
+            some("http://c.d/?x=1")
+        );
+    }
+
+    #[test]
+    fn what_was_left_in_it_is_said() {
+        let kept = Opaque {
+            format: "text/html".into(),
+            bytes: b"<p>".as_slice().into(),
+        };
+        let left = "with what an earlier run left in it: 3 bytes of text/html";
+        let network = r#"{"shown": "a?b", "network": true}"#;
+        assert_eq!(
+            reads(network, Some(&kept)),
+            (
+                Some("with network: a?b".into()),
+                Some(format!("a?b\n{left}"))
+            )
+        );
+        // It went to an address from there.
+        let kept = options(r#"{"url": "http://c.d/"}"#);
+        let (note, whole) = reads(network, Some(&kept));
+        assert_eq!(note.as_deref(), Some("with network: http://c.d/"));
+        assert!(whole.is_some_and(|whole| whole.starts_with("http://c.d/\n")));
+    }
+}

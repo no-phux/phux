@@ -9,9 +9,10 @@ use phux_protocol::kinds::Verb;
 use phux_resource::creator::{
     Activity, Announce, Answer, AnswerBy, AnswerVerdict, Ask, AskForm, BlockIo, BlockPort,
     CONTRACT, Call, CallFailed, Carried, Creator, CreatorPort, Declaration, Delivery, Effect,
-    EventSpec, Flavor, Gone, Input, InputVerdict, Local, MethodSpec, Need, NewRecord, NewSnapshot,
-    OpenView, OutputSpec, Refused, Repeat, Reply, Resume, Review, Role, Size, SizeUnit, Start,
-    StartFailed, StartSummary, Started, Status, Stop, Undeclared, ViewFailed, ViewStart, Withdrawn,
+    EventSpec, Flavor, Gone, Hold, Input, InputVerdict, Local, MethodSpec, Need, NewRecord,
+    NewSnapshot, OpenView, OutputSpec, Refused, Repeat, Reply, Resume, Review, Role, Size,
+    SizeUnit, Start, StartFailed, StartSummary, Started, Status, Stop, Undeclared, ViewFailed,
+    ViewStart, Withdrawn,
 };
 
 use serde_json::{Value, json};
@@ -93,6 +94,8 @@ fn method(name: &str, effect: Effect) -> MethodSpec {
             &[Verb::Input]
         }),
         drives: !reads,
+        names: None,
+        on_session: false,
         args_schema: None,
         result_schema: None,
         repeat: if reads { Repeat::Safe } else { Repeat::Once },
@@ -127,6 +130,7 @@ impl Creator for Board {
                     output(EVENTS, Delivery::Log, STROKE),
                 ],
                 input: Vec::new(),
+                input_need: Need::of(&[Verb::Input]),
                 methods: vec![method("draw", Effect::Write), method("look", Effect::Read)],
                 events: vec![EventSpec {
                     name: named("drawn"),
@@ -134,6 +138,8 @@ impl Creator for Board {
                     schema: None,
                 }],
                 size: SizeUnit::Pixels,
+                uses_ssh_keys: false,
+                knows_reader: false,
                 facts: Facts {
                     controllable: true,
                     converses: true,
@@ -183,7 +189,12 @@ impl Creator for Board {
         )))
     }
 
-    fn review(&self, _: &FlavorName, saved: &Opaque) -> Result<Review, Refused> {
+    fn review(
+        &self,
+        _: &FlavorName,
+        saved: &Opaque,
+        _: Option<&Opaque>,
+    ) -> Result<Review, Refused> {
         if *saved.format != *OPTIONS {
             return Err(Refused::new("not a picture"));
         }
@@ -468,11 +479,19 @@ board_io! {
     }
 
     fn carry(&self) -> Local<Result<Option<Carried>, Refused>> {
-        drop(self.sheet.detach());
-        lock(&self.over).remove(&self.key);
+        let port = self.sheet.detach();
+        let (sheet, over, key) = (self.sheet.clone(), self.over.clone(), self.key);
+        let started = lock(&self.over).remove(&self.key);
+        let hold = Hold::new(move || {
+            if let Some(port) = port {
+                sheet.attach(port);
+            }
+            lock(&over).extend(started.map(|started| (key, started)));
+        });
         now(Ok(Some(Carried {
             state: self.sheet.to_carried(),
             fds: Vec::new(),
+            hold,
         })))
     }
 }

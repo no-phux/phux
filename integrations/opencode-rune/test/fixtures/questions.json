@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "terminal": "@2",
+  "questions": [
+    {
+      "id": "deploy-7",
+      "revision": 1,
+      "question": "Deploy to staging?",
+      "suggestions": [
+        "yes",
+        "no"
+      ]
+    }
+  ]
+}

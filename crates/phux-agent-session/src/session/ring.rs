@@ -36,12 +36,18 @@ impl RecordRing {
     pub fn push(&mut self, record: Bytes) {
         self.bytes = self.bytes.saturating_add(record.len());
         self.records.push_back(record);
-        while self.bytes > self.ceiling && self.records.len() > 1 {
-            if let Some(evicted) = self.records.pop_front() {
-                self.bytes = self.bytes.saturating_sub(evicted.len());
-                self.dropped = self.dropped.saturating_add(1);
-            }
+        while self.bytes > self.ceiling && self.evict().is_some() {}
+    }
+
+    /// Drop the oldest record, unless it is the newest too.
+    pub fn evict(&mut self) -> Option<Bytes> {
+        if self.records.len() <= 1 {
+            return None;
         }
+        let evicted = self.records.pop_front()?;
+        self.bytes = self.bytes.saturating_sub(evicted.len());
+        self.dropped = self.dropped.saturating_add(1);
+        Some(evicted)
     }
 
     /// The retained records, oldest first.

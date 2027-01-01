@@ -76,12 +76,6 @@ export type CursorState = {
   readonly y: number;
 };
 
-export type DocumentListDocument = {
-  readonly documents: readonly ListedDocument[];
-  readonly schema_version: 1;
-  readonly unreachable: readonly string[];
-};
-
 export type ExecCounts = {
   readonly abandoned: number;
   readonly completed: number;
@@ -158,15 +152,6 @@ export type LaunchedDocument = {
   readonly plugin: string;
   readonly schema_version: 1;
   readonly terminal_id: number;
-};
-
-export type ListedDocument = {
-  readonly control: "page" | "window" | "display" | null;
-  readonly id: string;
-  readonly kind: "accessibility_tree" | "pixel_surface" | "document";
-  readonly name: string | null;
-  readonly parent: string | null;
-  readonly producer: "connected" | "gone" | null;
 };
 
 export type MovePaneDocument = {

@@ -25,7 +25,7 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// As [`Client::add`], plus [`Error::NoMail`].
+    /// [`Error::Keeper`] when no keeper answers, and [`Error::NoMail`].
     pub fn ack_mail(&self, request: AckMail) -> Result<Mail, Error> {
         reply!(self.call(Request::AckMail(request))?, Acked)
     }
@@ -43,7 +43,7 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// As [`Client::add`], and [`Error::Keeper`] once the lifeline closes.
+    /// [`Error::Keeper`] when no keeper answers, or once the lifeline closes.
     pub fn wait_mail_while(
         &self,
         request: WaitMail,
@@ -99,7 +99,7 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// As [`Client::add`], or [`Error::NoClaim`] for a stale receipt.
+    /// [`Error::Keeper`] when no keeper answers, and [`Error::NoClaim`] for a stale receipt.
     pub fn renew_claim(&self, request: RenewClaim) -> Result<Vec<Claim>, Error> {
         reply!(self.call(Request::RenewClaim(request))?, Claims)
     }

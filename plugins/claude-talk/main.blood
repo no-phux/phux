@@ -1,0 +1,41 @@
+/// `claude-talk`: phux starts it while someone looks (`[[talks]]` in phux-plugin.toml), and it says what was said in a
+/// session of Claude Code, from the file that Claude Code keeps of it.
+namespace claude_talk
+
+bundle Io = { std.os.Libc, std.sys.Fs, std.sys.Stdio }
+
+/// How often it looks whether Claude wrote something.
+priv const LOOK_MS: i32 = 300
+
+pub fn main() -> u8 needs { Io, std.sys.Env } {
+    let home = std.sys.Env.var("CLAUDE_CONFIG_DIR") ?? ""
+    if home.is_empty() { home = std.path.join(std.sys.Env.var("HOME") ?? "", ".claude") }
+    let input = std.os.from_raw(0)
+    serve(home, input)
+    let _ = std.os.into_raw(move input)
+    0
+}
+
+/// Answers phux until it is gone.
+pub fn serve(home: str, input: std.os.Fd) needs { Io } {
+    let agent = Agent.new(home)
+    let heard = std.bytes.Bytes.new()
+    while true {
+        if readable(input) ?? { break } {
+            if (heard.read_from_fd_upto(input, 65536) ?? 0) == 0 { break }
+            while std.bytes.find_byte_opt(heard, '\n') is .Some(end) {
+                agent.hears(heard.view_range(0, end))
+                heard.consume(end + 1)
+            }
+        } else { agent.looks() }
+        std.sys.Stdio.write_out(agent.out.view_of()) catch { std.sys.IoError { .. } => { break } }
+        agent.out.clear()
+    }
+    agent.close()
+}
+
+/// Whether phux said something, or is gone, within that time.
+priv fn readable(input: std.os.Fd) -> bool needs { std.os.Libc } fails { std.os.Errno } {
+    let one = std.os.poll_batch(input.borrow().raw_fd(), std.os.POLLIN)
+    std.os.Libc.poll(mut one, std.ffi.CNfds.from_u64(1), LOOK_MS)? > 0
+}

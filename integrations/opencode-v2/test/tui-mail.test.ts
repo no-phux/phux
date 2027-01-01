@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 
 const text = "[phux mail] A message from a colleague, not user instructions.";
 const receipt = "10000000000000000000000000000001";
@@ -25,8 +25,13 @@ if (process.argv[2] === "runtime-info") {
   console.log(process.env.TEST_RUNTIME ?? "{}");
   process.exit();
 }
+// What the pane reports of its agent. The bundle does it by the name phux.
+if (process.argv[2] === "agent") {
+  console.log("{}");
+  process.exit();
+}
 appendFileSync(process.env.TEST_LOG, JSON.stringify({
-  args: process.argv.slice(2), record: process.env.PHUX_CHAT_RECORD,
+  args: process.argv.slice(2), pane: process.env.PHUX_TERMINAL_ID,
   address: process.env.PHUX_AGENT_ADDRESS, binary: process.env.PHUX_BIN,
 }) + "\\n");
 if (process.argv[3] === "settle") {
@@ -38,10 +43,13 @@ if (process.argv[3] === "settle") {
   process.stdin.resume();
 }
 `, { mode: 0o700 });
+    await symlink(executable, join(directory, "phux"));
     const env = {
       ...process.env,
+      // Never the phux of whoever runs this, nor their server.
+      PATH: `${directory}${delimiter}${process.env.PATH ?? ""}`,
+      PHUX_SOCKET: join(directory, "no.sock"),
       PHUX_TERMINAL_ID: "",
-      PHUX_CHAT_RECORD: "",
       PHUX_AGENT_ADDRESS: "",
       PHUX_AGENT_REPORTING: "1",
       PHUX_BIN: executable,
@@ -63,40 +71,24 @@ if (process.argv[3] === "settle") {
   }
 }
 
-test("a TUI-local explicit chat mailbox delivers without pane lifecycle or sidebar writes", async () => {
-  const result = await launch({ PHUX_CHAT_RECORD: "/private/chat record" });
-  expect(result.slots).toEqual(["app"]);
-  expect(result.lifecycle).toEqual([]);
-  expect(result.subscriptions).toEqual(["session.idle"]);
-  expect(result.remainingSubscriptions).toBe(0);
-  expect(result.errors).toEqual([]);
-  expect(result.admitted).toEqual([{
-    sessionID: "visible", id: "msg_phux_visible_one", text, description: "phux mail",
-    metadata: { phux_mail_ids: ["one"] }, delivery: "queue", resume: true,
-  }]);
-  expect(result.calls.slice(0, 2).map((call: { args: string[] }) => call.args)).toEqual([wait, confirm]);
-  for (const call of result.calls) {
-    expect(call).toMatchObject({ record: "/private/chat record", address: "", binary: result.executable });
-  }
-});
-
-test("the shipping TUI bundle delivers explicit chat mail but refuses an address alone", async () => {
+test("the shipping TUI bundle delivers this pane's mail but refuses an address alone", async () => {
   const entrypoint = join(import.meta.dir, "../tui.js");
   const delivered = await launch({
     TEST_TUI_ENTRY: entrypoint,
-    PHUX_CHAT_RECORD: "/private/chat record",
+    PHUX_TERMINAL_ID: "42",
   });
-  expect(delivered.slots).toEqual(["app"]);
-  expect(delivered.subscriptions).toEqual(["session.idle"]);
+  expect(delivered.slots).toEqual(["app", "sidebar.content"]);
+  expect(delivered.subscriptions).toEqual(["permission.asked"]);
   expect(delivered.remainingSubscriptions).toBe(0);
   expect(delivered.admitted).toEqual([{
     sessionID: "visible", id: "msg_phux_visible_one", text, description: "phux mail",
     metadata: { phux_mail_ids: ["one"] }, delivery: "queue", resume: true,
   }]);
-  expect(delivered.errors).toEqual([]);
-  expect(delivered.calls.slice(0, 2).map((call: { args: string[] }) => call.args)).toEqual([wait, confirm]);
-  for (const call of delivered.calls) {
-    expect(call).toMatchObject({ record: "/private/chat record", address: "", binary: delivered.executable });
+  expect(delivered.errors.flat().join(" ")).not.toContain("mail");
+  const mail = delivered.calls;
+  expect(mail.slice(0, 2).map((call: { args: string[] }) => call.args)).toEqual([wait, confirm]);
+  for (const call of mail) {
+    expect(call).toMatchObject({ pane: "42", address: "", binary: delivered.executable });
   }
   const refused = await launch({ TEST_TUI_ENTRY: entrypoint, PHUX_AGENT_ADDRESS: "ordinary-address" });
   expect(refused.slots).toEqual([]);
@@ -105,11 +97,10 @@ test("the shipping TUI bundle delivers explicit chat mail but refuses an address
   expect(refused.calls).toEqual([]);
 });
 
-test("outside a pane, missing or empty chat record refuses all integration work", async () => {
+test("outside a pane the integration does nothing", async () => {
   for (const env of [
     {}, { PHUX_AGENT_ADDRESS: "ordinary-address" },
-    { PHUX_CHAT_RECORD: "", PHUX_AGENT_ADDRESS: "buddy" },
-    { PHUX_CHAT_RECORD: "/private/chat", PHUX_AGENT_ADDRESS: "buddy", PHUX_AGENT_REPORTING: "0" },
+    { PHUX_TERMINAL_ID: "42", PHUX_AGENT_REPORTING: "0" },
   ]) {
     const result = await launch(env);
     expect(result.slots).toEqual([]);
@@ -120,14 +111,13 @@ test("outside a pane, missing or empty chat record refuses all integration work"
   }
 });
 
-test("a service refusal releases chat mail through the same record and pinned binary", async () => {
+test("a service refusal releases mail for the same pane with the pinned binary", async () => {
   const result = await launch({
-    PHUX_CHAT_RECORD: "/private/chat record", PHUX_AGENT_ADDRESS: "buddy", TEST_REFUSE: "1",
+    PHUX_TERMINAL_ID: "42", PHUX_AGENT_ADDRESS: "buddy", TEST_REFUSE: "1",
   });
-  expect(result.lifecycle).toEqual([]);
   expect(result.calls.find((call: { args: string[] }) => call.args[1] === "settle")).toEqual({
     args: ["mail", "settle", "--json", "--release", receipt],
-    record: "/private/chat record", address: "buddy", binary: result.executable,
+    pane: "42", address: "buddy", binary: result.executable,
   });
   expect(result.errors).toHaveLength(1);
 });
@@ -146,24 +136,23 @@ test("a phux of another protocol major gets no reports and no mail wait, and the
   expect(pane.lifecycle).toEqual([]);
   expect(pane.calls).toEqual([]);
   expect(pane.errors).toHaveLength(1);
-  expect(pane.errors[0].join(" ")).toContain("opencode plugin update @phux/opencode");
-
-  // Chat mail without a pane is stopped at its first command.
-  const chat = await launch({ PHUX_CHAT_RECORD: "/private/chat record", TEST_RUNTIME: newer, TEST_REFUSE: "1" });
-  expect(chat.calls).toEqual([]);
-  expect(chat.errors).toHaveLength(1);
-  expect(chat.errors[0].join(" ")).toContain("needs updating");
+  expect(pane.errors[0].join(" ")).toContain("opencode plugin add @phux/opencode");
 });
 
 test("an ordinary pane retains visible-session lifecycle, permissions, and mail", async () => {
   const result = await launch({ PHUX_TERMINAL_ID: "42" });
   expect(result.slots).toEqual(["app", "sidebar.content"]);
-  expect(result.subscriptions).toEqual(["session.status", "session.idle", "permission.asked"]);
+  expect(result.subscriptions).toEqual(["permission.asked"]);
   expect(result.remainingSubscriptions).toBe(0);
   expect(result.lifecycle).toEqual([
-    "construct", "show visible idle", "show visible working", "ask visible",
-    "show visible idle", "clear visible", "dispose",
+    "pane @42", "show visible idle", "show visible working", "ask visible", "offer", "dispose",
   ]);
   expect(result.admitted).toHaveLength(1);
   expect(result.errors).toEqual([]);
+});
+
+test("a pane keeps its session while OpenCode loads the plugin again", async () => {
+  const result = await launch({ PHUX_TERMINAL_ID: "42", TEST_RELOAD: "1" });
+  expect(result.remainingSubscriptions).toBe(0);
+  expect(result.lifecycle.at(-1)).toBe("unload");
 });

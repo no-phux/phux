@@ -25,6 +25,18 @@ run_phux() {
   "$phux" "$@" >/dev/null 2>&1 || true
 }
 
+# The agent shows a dialog and reads the keys that answer it. A phux before
+# --for-program ends with 2 and types an answer anyway. One that does not see
+# the agent in the pane refuses: a person hears of it all the same.
+ask_for_dialog() {
+  "$phux" ask --for-program "$target" "$1" >/dev/null 2>&1 && return
+  case $? in
+    2) run_phux ask "$target" "$1" ;;
+    4) ;; # It hangs, and would do so again.
+    *) run_phux notify --pane "$target" "$1" ;;
+  esac
+}
+
 # One answer says what the server is. It has a `pane_problem` when this
 # process does not run in the pane its environment names: nothing here is about
 # that pane then. PHUX_TIMEOUT bounds each answer, since the person
@@ -89,7 +101,7 @@ case $1:$on in
   working:?*) [ "$session" = - ] || set -- back ;;
   # Word of one that it left. A question there waits for the person all the same.
   *:?*)
-    [ "$1" != blocked ] || run_phux ask "$target" "Codex needs attention"
+    [ "$1" != blocked ] || ask_for_dialog "Codex needs attention"
     exit 0
     ;;
 esac
@@ -160,7 +172,7 @@ case "$1" in
   tool-end) emit_tool tool_end ;;
   blocked)
     emit ask
-    run_phux ask "$target" "Codex needs attention"
+    ask_for_dialog "Codex needs attention"
     ;;
   done)
     # Another one that was here for a while took the name along. On a 1.x server

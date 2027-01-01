@@ -1,7 +1,8 @@
 //! Real SQLite upgrades and downgrade fencing for work records.
-use super::{
-    AddObjective, Alias, Error, ObjectiveState, OpaqueId, OperationId, Store, params, schema,
-};
+use rusqlite::params;
+
+use super::{Error, Store, schema};
+use crate::{OpaqueId, old_tasks};
 
 fn catalog(conn: &rusqlite::Connection) -> Vec<String> {
     let mut statement = conn
@@ -39,11 +40,10 @@ fn a_version_1_store_migrates_to_2_without_ddl() {
     };
     let store = Store::open_as(&path, 2).expect("migrate to v2");
     assert_eq!(store.user_version().expect("version"), 2);
-    let shown = store
-        .show(&Alias::parse("phux/1").expect("alias"))
-        .expect("show");
-    assert_eq!(shown.state, ObjectiveState::Failed);
     drop(store);
+    let tasks = old_tasks(&path).expect("tasks");
+    assert_eq!(tasks[0].alias, "phux/1");
+    assert_eq!(tasks[0].state, "failed");
     let conn = rusqlite::Connection::open(&path).expect("sqlite");
     assert_eq!(catalog(&conn), before);
     let version: i64 = conn
@@ -56,23 +56,24 @@ fn a_version_1_store_migrates_to_2_without_ddl() {
 fn v2_migration_preserves_the_binding_without_guessing_an_execution() {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("work-v2.sqlite");
-    let mut old = Store::open_as(&path, 2).expect("v2");
-    let task = old
-        .add(AddObjective {
-            repo: "phux".to_owned(),
-            title: "One".to_owned(),
-            description: String::new(),
-            operation_id: OperationId::generate().expect("operation"),
-            actor: "test".to_owned(),
-        })
-        .expect("add");
+    let old = Store::open_as(&path, 2).expect("v2");
+    let task = OpaqueId::generate().expect("task id");
+    old.conn
+        .execute(
+            "INSERT INTO objective (
+                id, repo, alias_number, display_alias, title, description,
+                state, revision, created_at, updated_at, archived
+             ) VALUES (?1, 'phux', 1, 'phux/1', 'One', '', 'todo', 1, ?2, ?2, 0)",
+            params![task.as_slice(), "2020-01-01T00:00:00Z"],
+        )
+        .expect("task");
     let run = OpaqueId::generate().expect("run id");
     let binding = OpaqueId::generate().expect("binding id");
     old.conn
         .execute(
             "INSERT INTO run (id, objective_id, ordinal, agent_kind, state)
              VALUES (?1, ?2, 1, 'fake', 'running')",
-            params![run.as_slice(), task.objective.id.as_slice()],
+            params![run.as_slice(), task.as_slice()],
         )
         .expect("legacy run");
     old.conn
@@ -84,12 +85,26 @@ fn v2_migration_preserves_the_binding_without_guessing_an_execution() {
         .expect("legacy binding");
     drop(old);
     let migrated = Store::open(&path).expect("migrate");
-    let open = migrated.open_runs().expect("runs").remove(0);
-    assert_eq!(open.run_id, run);
-    assert_eq!(open.terminal_id.as_deref(), Some("7"));
-    assert_eq!(open.session_key.as_deref(), Some("old-session"));
-    assert!(open.execution.is_none());
-    assert!(open.authority.is_none());
+    let bound = migrated
+        .conn
+        .query_row(
+            "SELECT run_id, terminal_id, session_key, execution FROM binding",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .expect("binding");
+    let kept = (
+        run.as_slice().to_vec(),
+        Some("7".to_owned()),
+        Some("old-session".to_owned()),
+        None::<String>,
+    );
+    assert_eq!(bound, kept);
+    let guessed: i64 = migrated
+        .conn
+        .query_row("SELECT count(*) FROM launch_intent", [], |row| row.get(0))
+        .expect("intents");
+    assert_eq!(guessed, 0);
     drop(migrated);
     assert!(matches!(
         Store::open_as(&path, 2),

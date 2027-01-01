@@ -122,67 +122,6 @@ impl RunRecord {
         record
     }
 
-    /// Record a stdio-v1 dialogue without adding enum values old log readers cannot parse.
-    #[must_use]
-    pub fn from_session(
-        plugin_id: &str,
-        action_id: &str,
-        command: &[String],
-        duration_ms: u128,
-        output: &crate::SessionOutput,
-    ) -> Self {
-        let mut record = Self::empty(
-            RunKind::Action,
-            Some(plugin_id.to_owned()),
-            action_id.to_owned(),
-        );
-        record.command = command.to_vec();
-        let outcome = if output.outcome == crate::SessionOutcome::TimedOut {
-            PluginActionOutcome::TimedOut
-        } else {
-            PluginActionOutcome::Completed
-        };
-        record.fill_output(
-            outcome,
-            output.exit_code,
-            duration_ms,
-            &output.message,
-            &output.diagnostics,
-        );
-        record.note = Some(format!("stdio-v1 {:?}", output.outcome));
-        if output.outcome != crate::SessionOutcome::Completed {
-            record.error = Some(format!(
-                "stdio-v1 {:?}: {}",
-                output.outcome,
-                truncate_tail(&output.diagnostics, OUTPUT_LIMIT_BYTES)
-            ));
-        }
-        record
-    }
-
-    /// Record a refused/cancelled/stale/unknown effect independently of child exit.
-    /// Successes need no additional ring entry; the terminal action record covers them.
-    #[must_use]
-    pub fn from_effect(
-        plugin_id: &str,
-        action_id: &str,
-        reply: &crate::wire::EffectReply,
-    ) -> Option<Self> {
-        if matches!(reply.result, crate::wire::EffectResult::Success { .. }) {
-            return None;
-        }
-        let mut record = Self::empty(
-            RunKind::Action,
-            Some(plugin_id.to_owned()),
-            action_id.to_owned(),
-        );
-        record.note = Some(format!("stdio-v1 effect {}", reply.id));
-        let summary =
-            serde_json::to_string(&reply.result).unwrap_or_else(|error| error.to_string());
-        record.error = Some(truncate_tail(&summary, OUTPUT_LIMIT_BYTES));
-        Some(record)
-    }
-
     /// Record one hook child run.
     #[must_use]
     pub fn from_hook(

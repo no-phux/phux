@@ -24,9 +24,9 @@ use phux_core::block::{
 };
 use phux_core::{OperationId, ProcIdentity};
 use phux_resource::creator::{
-    Access, Contribution, Declaration, FromCreator, Limits, MAX_BLOCKS, MAX_EVENT_BYTES,
-    MAX_LINE_BYTES, MAX_OPEN_ASKS, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, Refused, RunAt, Secret,
-    Start, Stop, ToCreator,
+    Access, Contribution, Declaration, FromCreator, InputVerdict, Limits, MAX_BLOCKS,
+    MAX_EVENT_BYTES, MAX_LINE_BYTES, MAX_OPEN_ASKS, MAX_RECORD_BYTES, MAX_SNAPSHOT_BYTES, Refused,
+    RunAt, Secret, Start, Stop, ToCreator,
 };
 use tokio::sync::{Notify, mpsc, oneshot};
 
@@ -81,6 +81,8 @@ struct State {
     next: u32,
     live: BTreeMap<BlockKey, Live>,
     waits: BTreeMap<Wait, (u32, oneshot::Sender<FromCreator>)>,
+    /// Input that has to be judged: by which connection, and what it said.
+    inputs: BTreeMap<OperationId, (u32, Option<InputVerdict>)>,
     /// Every line of registrations, and which one each belongs to. Stored: a
     /// proof outlives both sides.
     lines: Vec<Lineage>,
@@ -150,6 +152,7 @@ impl Host {
                 next: 1,
                 live: BTreeMap::new(),
                 waits: BTreeMap::new(),
+                inputs: BTreeMap::new(),
                 lines: Vec::new(),
                 lines_of: BTreeMap::new(),
                 homes: BTreeMap::new(),

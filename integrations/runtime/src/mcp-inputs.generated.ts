@@ -143,14 +143,6 @@ export const MCP_INPUTS = {
       "type": "array"
     }
   },
-  "phux_documents": {
-    "socket": {
-      "description": "Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.",
-      "maxLength": 4096,
-      "minLength": 1,
-      "type": "string"
-    }
-  },
   "phux_ls": {
     "process": {
       "description": "Add each terminal's `process` object to its `resources` row, as `phux ls --json --process`: the child, the foreground process group, cwd, prompt state, and exit. Costs one read per pane. Default false.",
@@ -463,11 +455,11 @@ export const MCP_INPUTS = {
       "type": "string"
     },
     "display": {
-      "description": "Linux: give the pane a private display. GUI apps its command starts open on a headless sway mirrored from the pane (a surface with control `display`), not on the person's screen; it starts only when an app connects and ends with the pane.",
+      "description": "Linux: put a screen of its own beside the new terminal. Desktop apps that are started in the terminal open there, not on the person's screen.",
       "type": "boolean"
     },
     "idempotency_key": {
-      "description": "Deduplicate an identical spawn. For an unknown placed spawn result, read the receipt with `phux_terminal_operation` rather than resolving the selector again.",
+      "description": "Deduplicate an identical spawn: with the same key it makes no second pane, and answers with the first.",
       "maxLength": 32,
       "minLength": 32,
       "pattern": "^[0-9a-fA-F]{32}$",

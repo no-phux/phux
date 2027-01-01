@@ -1,6 +1,6 @@
 {
   "name": "phux",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Tell phux what Codex does and which conversation it has, read and reply to agent mail, and coordinate work.",
   "skills": "./skills/",
   "hooks": "./hooks/hooks.json",

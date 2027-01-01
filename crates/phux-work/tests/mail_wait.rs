@@ -20,7 +20,8 @@ fn endpoint(root: &Path) -> Endpoint {
 
 fn keeper(endpoint: &Endpoint, idle: Duration) -> thread::JoinHandle<KeeperExit> {
     let serving = endpoint.clone();
-    let handle = thread::spawn(move || run_keeper(&serving, idle).expect("keeper"));
+    let handle =
+        thread::spawn(move || run_keeper(&serving, idle, &|| Ok(Vec::new())).expect("keeper"));
     let deadline = Instant::now() + Duration::from_secs(5);
     while UnixStream::connect(&endpoint.socket).is_err() {
         assert!(Instant::now() < deadline, "keeper never bound its socket");
@@ -174,4 +175,37 @@ fn a_wait_whose_caller_exits_hangs_up_and_takes_nothing() {
         .unwrap();
     assert_eq!(mail.len(), 1, "the dead wait took nothing");
     assert_eq!(keeper.join().unwrap(), KeeperExit::Idle);
+}
+
+/// Delete the store of a keeper, which sees it as soon as somebody connects.
+fn lose_the_store(endpoint: &Endpoint, keeper: thread::JoinHandle<KeeperExit>) {
+    std::fs::remove_dir_all(endpoint.store.parent().unwrap()).unwrap();
+    drop(UnixStream::connect(&endpoint.socket));
+    assert_eq!(keeper.join().unwrap(), KeeperExit::Gone);
+}
+
+/// Their stores were deleted: who waits goes on with the next keeper each time,
+/// also long after the first one left, and no longer than was asked for.
+#[test]
+fn a_wait_goes_on_with_the_next_keepers() {
+    let root = tempfile::tempdir().unwrap();
+    let endpoint = endpoint(root.path());
+    let first = keeper(&endpoint, Duration::from_secs(600));
+    let gets = waiting(&endpoint, "@730", Duration::from_secs(60));
+    // Longer than a call looks for the next keeper.
+    let asked = Duration::from_secs(12);
+    let ends = waiting(&endpoint, "@731", asked);
+    // The keeper has served a whole wait that came after those two.
+    let later = waiting(&endpoint, "@732", PARK).join().unwrap();
+    assert!(later.0.is_empty());
+    lose_the_store(&endpoint, first);
+    let second = keeper(&endpoint, Duration::from_secs(600));
+    let (mail, elapsed) = ends.join().unwrap();
+    assert!(mail.is_empty());
+    assert!((asked..asked + PARK * 5).contains(&elapsed), "{elapsed:?}");
+    lose_the_store(&endpoint, second);
+    let third = keeper(&endpoint, Duration::from_millis(300));
+    send(&Client::new(endpoint, None), &["@730"], "landed");
+    assert_eq!(gets.join().unwrap().0[0].body, "landed");
+    assert_eq!(third.join().unwrap(), KeeperExit::Idle);
 }
