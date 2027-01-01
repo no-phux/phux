@@ -83,7 +83,7 @@ removed.
 | --- | --- |
 | `workload ACTION …`, with the words of `phux workload`, and `--` before an id | `{"document":{…},"prose":["…"],"payload":"…"}`. `prose` is for a person. With a `payload`, which is a certificate, that is what goes to stdout and the prose to stderr; else it is null. What has to be signed comes on stdin. |
 | `policy [--explain] [--transport NAME] [--listen] [--host NAME] [--peer IP:PORT]` | `{"document":{…},"lines":["…"],"explained":["…"],"warnings":["…"],"summary":"…","is_trusted":true}`, and 0 also where the policy is not to be trusted. `lines` and then `explained` are for a person. `summary` is the line for `phux status`, and null without a policy. |
-| `relay run --listen IP:PORT [--max-conns N]` | Nothing: it is the relay until it is ended, and what it says is on stderr. |
+| `relay run --listen IP:PORT [--max-conns N]` | Nothing: it is the relay until it is ended, and what it says is on stderr, with its log (`RUST_LOG`, `PHUX_LOG`). |
 | `relay pair --route NAME` | The document of `phux relay pair --json`, with the token, which is shown this once. |
 | `relay connect [--cert-fingerprint FP] -- HOST:PORT`, with the token on descriptor 3 | `{"relay":"…","token_file":"…","cert_fingerprint":"…"}`, the entry for `[[connector]]`. The fingerprint may be null. |
 | `web --socket PATH --page PATH [--port PORT] [--session NAME] [--no-open]` | Nothing: it is `phux web` until it is ended. Whoever wants it has to become this program, as the server goes by the process that connects, and the door ends with its terminal. The page is a directory, or the one file that phux carries. |

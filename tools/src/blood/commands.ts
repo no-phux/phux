@@ -1,3 +1,4 @@
+import { check as checkEdge, plan as planEdge, take as takeEdge } from "./edge-build.ts";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
@@ -12,7 +13,7 @@ import { main as chooseLanes } from "./lanes.ts";
 import { busy, sum, write } from "./proof.ts";
 import { built } from "./built.ts";
 import { isCarried, put, take } from "./carried.ts";
-import { keep as keepPhux, take as takePhux, takeCompiler, takeTests } from "./same-rust.ts";
+import { takeCompiler, takeTests } from "./same-rust.ts";
 import { check as checkArchive } from "./test-archive.ts";
 import { liveCheck } from "./live.ts";
 import { pointerCheck } from "./live-pointer.ts";
@@ -204,22 +205,24 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-same-rust": {
-    summary: "Make phux of one that an earlier commit compiled from the same Rust (CI).",
-    usage: "take TARGET PHUX CLIENT PAGE | keep TARGET | tests CPU FILE [TARGETS E2E]",
-    help: "take looks for a green package run whose commit is on origin/main, and puts CLIENT, PAGE (`phux.page` of `web-app build`) and this commit's name into its phux. Output `run` names it, and is empty when phux is to be compiled. keep says in output `name` what the artifact of a compiled one has to be called. tests takes the archive of all compiled tests to FILE in the same way, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it.",
-    run([action, target, phux, client = "", last]) {
-      const cpu = required(target, "TARGET");
-      if (action === "keep") return keepPhux(cpu);
-      if (action === "tests")
-        return takeTests(cpu, required(phux, "FILE"), client, last === "true");
-      if (action === "take")
-        return takePhux(
-          cpu,
-          required(phux, "PHUX"),
-          required(client, "CLIENT"),
-          required(last, "PAGE"),
-        );
-      throw new UsageError("take, keep or tests");
+    summary: "Take the tests that an earlier commit compiled from the same Rust (CI).",
+    usage: "tests CPU FILE [TARGETS E2E]",
+    help: "It looks for a green package run whose commit is on origin/main, and takes the archive of all compiled tests to FILE, if TARGETS (as PHUX_UNIT_TARGETS) and with E2E `true` the end-to-end tests are in it. Output `run` names that run, and is empty when they are to be compiled.",
+    run([action, cpu, file, targets = "", e2e]) {
+      if (action !== "tests") throw new UsageError("tests");
+      return takeTests(required(cpu, "CPU"), required(file, "FILE"), targets, e2e === "true");
+    },
+  },
+  "blood-edge": {
+    summary:
+      "Find the phux-edge that a build of phux carries, or say which are to be compiled (CI).",
+    usage: "plan all|linux|macos | take TARGET FILE | check PROGRAM",
+    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count.",
+    run([action, what, file]) {
+      if (action === "plan") return planEdge(required(what, "HOSTS"));
+      if (action === "take") return takeEdge(required(what, "TARGET"), required(file, "FILE"));
+      if (action === "check") return checkEdge(required(what, "PROGRAM"));
+      throw new UsageError("plan, take or check");
     },
   },
   "blood-test-archive": {
@@ -238,12 +241,11 @@ export const commands: Record<string, Command> = {
     },
   },
   "blood-carried": {
-    summary:
-      "Take the terminal client, the page of phux web or the edge out of a built phux, or put one in",
-    usage: "take|put client|page|edge PHUX FILE",
+    summary: "Take the edge or the page of phux web out of a built phux, or put one in",
+    usage: "take|put edge|page PHUX FILE",
     run([verb, what = "", phux, file]) {
-      if (verb !== "take" && verb !== "put") throw new UsageError(`unknown verb ${verb ?? ""}`);
-      if (!isCarried(what)) throw new UsageError("client, page or edge");
+      if (verb !== "take" && verb !== "put") throw new UsageError("take or put");
+      if (!isCarried(what)) throw new UsageError("edge or page");
       return (verb === "take" ? take : put)(what, required(phux, "PHUX"), required(file, "FILE"));
     },
   },
