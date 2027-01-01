@@ -76,8 +76,8 @@ An old store is only read, or worked on as a copy, until the step called *for go
 - The worst is a crash of the process that has the terminals: nobody goes back, and all programs end. That is why c does
   all of it first, and another process once more in e. What neither covers: a crash in opening the store itself, in
   starting the edge or in reading a chat, which neither builds, or one that comes only the second time. Sessions, tabs and names stay then.
-- A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done, so much to take over is
-  no hang. The old program gets 30 s to say that it can have all again. For an hour the same program then refuses in c,
+- A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done, so much to do
+  is no hang. The old programs get 30 s together to say that one can have all. For an hour the same program then refuses in c,
   and says how to try it at once and the way with a stop.
 - **With no old program**, as after a package manager, `phuxd` does in e by itself what took the other process over 30 s.
   If that one crashed, it goes on beside the store, without the terminals that other processes crashed on.
@@ -197,8 +197,8 @@ neither program changes.
 
 As `came.rs`, `old.rs` and `migrate/` do it: a copy of `org/v1.sqlite3` in a private folder is read, never the file
 itself, and its server is asked nothing. `came-along.json` is written before the store, as today, in the same format.
-Nobody is made to go through Rust 2.0 first. No way back is needed: 1.x keeps all it
-has. `preview.blood` says it beforehand.
+Nobody is made to go through Rust 2.0 first. 1.x keeps all that it has.
+`preview.blood` says it beforehand.
 Killed in between, the next start begins again. All of it has 4 s, on a thread of its own: what takes longer is
 left, the server starts, and a person hears why nothing came. The names of makers that changed (`renamed.rs`) are put
 right at each start, in one change, but for runs that go on. Tests: the stores of published 1.x versions in `crates/phux/tests/server/old-stores`, `server::came`, and a real 1.x server beside.
