@@ -132,6 +132,7 @@ mod tiles;
 mod upgrade;
 mod verbs;
 mod watch;
+mod way_back;
 mod ways;
 mod web;
 #[cfg(target_os = "linux")]

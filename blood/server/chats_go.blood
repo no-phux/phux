@@ -1,0 +1,26 @@
+/// The server in Rust has the program of chats within itself, and here one beside the server has them. So what that one
+/// would leave is written for the next server, or the server in Rust would find a chat without the one that shows it.
+namespace phuxd
+
+priv const CHATS: str = "phux.chat"
+priv const KEPT_CHAT: str = "chat.kept/1"
+
+/// The chats that run, and those that can't go along, with why. All that one says of itself is which file it has.
+pub fn Host.chats_go(h: Host) -> (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) {
+    let (out, stays): (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) = ([], [])
+    let later = h.begins_next()
+    h.m.blocks.for_each { block, row =>
+        let Option.Some(run) = row.run else { return }
+        if row.made_by.creator.text() != CHATS || !state.may_run(run.state) { return }
+        // Without how it was started the server in Rust refuses it all.
+        let how: Option<str> = if h.begun.get_cloned(block) is .Some(begun) { if begun.0 == run.id { .Some(begun.1) } else { .None } } else { .None }
+        let Option.Some(start) = how else {
+            // One that did not begin yet has nothing that could end.
+            if !later.contains((block, run.id)) { stays.push((block, "nobody knows how this chat was started")) }
+            return
+        }
+        let bytes = terminal.owned(std.bytes.of_str("{\"log\":${text_of(block)}}"))
+        out.push(GoesOn { creator: CHATS, block, run: run.id, carried: terminal.Carried { format: KEPT_CHAT, bytes }, start: .Some(start) })
+    }
+    (out, stays)
+}

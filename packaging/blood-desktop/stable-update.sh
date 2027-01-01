@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Updates the phux and Phux Blood that people have to those of a numbered release, before it is out, while a server
 # runs. `phux update` must end well, and what runs in the server goes on. It asks the phux of before, so then the new
-# one takes the server over by itself with `phux upgrade`.
+# one takes the server over by itself with `phux upgrade`, and two ways lead back with everything running.
 #
 # usage: stable-update.sh DIST FROM     each holds phux-vX.Y.Z-TARGET, phux-desktop-vX.Y.Z-TARGET and, for a Mac,
 #                                       phux-server-vX.Y.Z-TARGET. FROM is the release that is out.
@@ -34,6 +34,16 @@ minisign -G -E -W -f -p "$work/key.pub" -s "$work/key" >/dev/null 2>&1 ||
   minisign -G -W -f -p "$work/key.pub" -s "$work/key" >/dev/null
 
 old="$(version_in "$from")" new="$(version_in "$dist")"
+# The first release in Blood says which phux in Rust leads back from it, and the tests tried that one. It is the one that
+# is out now, and no later release can tell that any more.
+in_blood() { [ "$(tar -xzOf "$1/phux-v$2-$target.tar.gz" "phux-v$2-$target/phux" | LC_ALL=C grep -caF 'phux carries its own edge here:')" -gt 0 ]; }
+if in_blood "$dist" "$new" && ! in_blood "$from" "$old"; then
+  pin="$here/../../.config/released-phux.json"
+  [ "$(jq -r .version "$pin")" = "$old" ] || fail "$old is out, and .config/released-phux.json has $(jq -r .version "$pin") as the last one in Rust"
+  [ "$(jq -r --arg target "$target" '.archives[$target].archive' "$pin")" = "$(sum "$from/phux-v$old-$target.tar.gz")" ] ||
+    fail ".config/released-phux.json has another archive of $old"
+  echo "ok    $old is the last one in Rust, as .config/released-phux.json has it"
+fi
 kinds=(phux phux-desktop)
 [ "$mac" -eq 0 ] || kinds+=(phux-server)
 as_next() { # KIND: of DIST, under the name of the next version
@@ -111,3 +121,20 @@ ends_well upgrade
 until_ok is_from "$new" || fail "after phux upgrade the server runs $(runs)"
 goes_on "after phux upgrade" upgraded
 echo "ok    the new phux took the server over by itself"
+
+leads_back() { # ARGUMENT...: to the release of before, by these words
+  ends_well "$@"
+  [ "$(phux --version)" = "phux $old" ] || fail "after phux $* it is $(phux --version)"
+  until_ok is_from "$old" || fail "after phux $* the server runs $(runs)"
+  goes_on "after phux $*" "back$#"
+  echo "ok    phux $* brought $old back, and the server went on with it"
+}
+leads_back update --rollback
+# In a try of one version there is nothing to go back to by its number.
+if [ "$served" != "$old" ]; then
+  ends_well update
+  until_ok is_from "$new" || fail "after another update the server runs $(runs)"
+  goes_on "after another update" again
+  takes_key "$bin/phux" "$(tail -n 1 "$work/key.pub")" "$unsigned"
+  leads_back update --channel stable --version "v$old"
+fi
