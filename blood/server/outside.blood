@@ -37,8 +37,8 @@ pub linear struct Outside {
     /// The program and its arguments. Empty if there is none.
     priv argv: Vec<str>,
     priv edge: Option<Edge> = .None,
-    /// One that was killed, until the system says that it is gone.
-    priv dying: Option<i32> = .None,
+    /// One that is ending, until the system says that it is gone, and when it is killed.
+    priv dying: Option<(i32, u64)> = .None,
     priv again_at: u64 = 0,
     priv pause: u64 = 0,
     /// It was told to end, and has until then.
@@ -91,7 +91,7 @@ pub fn Outside.is_gone(o: Outside) -> bool { o.edge is .None && o.dying is .None
 pub fn Outside.close(move o: Outside) needs { terminal.Tty } {
     let Outside { edge, dying, .. } = move o
     if move edge is .Some(e) { terminal.kill_helper((move e).close()) }
-    let _ = dying
+    if dying is .Some(one) { terminal.kill_helper(one.0) }
 }
 
 // ---- What it says ----
@@ -227,11 +227,12 @@ pub fn Edge.write(mut e: Edge) needs { std.os.Libc } {
 priv fn Loop.drops_edge(mut l: Loop, mut host: Host, why: str, now: u64) needs { Io } {
     let .Some(e) = move std.mem.take(mut l.outside.edge) else { return }
     if l.outside.ends is .None { host.notes.push("nobody can connect from outside: the edge is stopped, as $why") }
-    let since = e.since
+    // One that hung up still ends what it started. The others have nothing more to do.
+    let (since, kill_at) = (e.since, if e.ended { now + EDGE_ENDS_NS } else { now })
     std.sys.Poll.deregister_fd(mut l.poll, e.helper.words.borrow()) ?? {}
     let pid = (move e).close()
-    terminal.kill_helper(pid)
-    l.outside.dying = .Some(pid)
+    l.outside.dying = .Some((pid, kill_at))
+    l.outside.sees_it_end(now)
     l.outside.again_at = if now >= since + RAN_WELL_NS { l.outside.pause = 0; now } else { now + l.outside.pause }
     l.outside.pause = std.num.clamp(l.outside.pause * 2, FIRST_PAUSE_NS, MOST_PAUSE_NS)
     host.paired = .None
@@ -240,6 +241,11 @@ priv fn Loop.drops_edge(mut l: Loop, mut host: Host, why: str, now: u64) needs {
     host.edge = EdgeSeen {}
     for (number, ask) in asks { host.edge_is_silent(number, ask) }
     for i in 0..l.conns.len() { if l.conns[i].outside is .Some(_) { l.conns[i].gone = true } }
+}
+
+pub fn Outside.sees_it_end(mut o: Outside, now: u64) needs { terminal.Tty } {
+    let .Some((pid, kill_at)) = o.dying else { return }
+    if terminal.is_over(pid) { o.dying = .None } else if now >= kill_at { terminal.kill_helper(pid) }
 }
 
 priv fn Loop.starts_edge(mut l: Loop, mut host: Host, now: u64) needs { Io } {
@@ -253,7 +259,7 @@ priv fn Loop.starts_edge(mut l: Loop, mut host: Host, now: u64) needs { Io } {
 /// Hears the edge, tells it what there is, and starts or ends it. It comes before the connections are heard, so that who
 /// is gone says nothing more.
 pub fn Loop.edges(mut l: Loop, mut host: Host, now: u64) needs { Io } {
-    if l.outside.dying is .Some(pid) { if terminal.is_over(pid) { l.outside.dying = .None } }
+    l.outside.sees_it_end(now)
     // Nobody is let in before what goes on is there again.
     if l.shut_until is .None { l.starts_edge(mut host, now) }
     for block in std.mem.take(mut host.edge.gone) { l.outside.tell(.LinksEnd(block)) }

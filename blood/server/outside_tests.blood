@@ -346,3 +346,26 @@ test "the edge answers what it was asked, or why it can not" {
         }
     }
 }
+
+/// Waits until it is gone, as the loop does at `now`.
+priv fn Outside.waits_for_the_end(mut o: Outside, now: u64) needs { terminal.Tty, std.sys.Clock } {
+    for _ in 0..5000 { o.sees_it_end(now); if o.is_gone() { return }; std.time.sleep(std.time.millis(1)) }
+}
+
+test "an edge that hung up ends what it started, and is killed only when that takes too long" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        // It closes both sockets first, as the edge does.
+        for (script, ends) in [("exec <&- >&-; sleep 0.2; touch $$1", true), ("trap '' TERM; exec <&- >&-; sleep 30; touch $$1", false)] {
+            let dir = std.test.TempDir.new()?
+            defer { dir.close_quiet() }
+            let mark = std.path.join(dir.path(), "done")
+            let o = Outside.new([])
+            defer { (move o).close() }
+            o.dying = .Some((terminal.Helper.start(["/bin/sh", "-c", script.clone(), "sh", mark.clone()])?.close(), 2))
+            o.sees_it_end(1)
+            assert !o.is_gone()
+            o.waits_for_the_end(if ends { 1 } else { 2 })
+            assert o.is_gone() && (try std.sys.Fs.stat(mark)).is_ok() == ends
+        }
+    }
+}
