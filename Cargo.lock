@@ -3576,7 +3576,7 @@ dependencies = [
 
 [[package]]
 name = "phux-edge"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "aws-lc-rs",
  "base64 0.23.1",
@@ -3715,7 +3715,7 @@ dependencies = [
 
 [[package]]
 name = "phux-pairing"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "anstyle",
  "bytes",
