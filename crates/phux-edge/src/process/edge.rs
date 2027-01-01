@@ -28,6 +28,7 @@ use super::hands::{self, Astray};
 use super::hear::{Deaf, Heard, Lines};
 use super::out::Whose;
 use super::push::Posts;
+use super::record::Record;
 use super::seen::Seen;
 use super::words::{ToEdge, ToServer, Who};
 use crate::audit::{self, Transport};
@@ -106,6 +107,9 @@ pub(super) struct Inner {
     last: Cell<u64>,
     /// Somebody came, or the server wants the records watched.
     pub(super) comes: Notify,
+    /// The round that judges everybody, and the last that is through.
+    pub(super) round: Cell<u64>,
+    pub(super) judged: watch::Sender<u64>,
     /// Whether they are watched although nobody is here.
     pub(super) watches: Cell<bool>,
     tells: mpsc::Sender<Tell>,
@@ -188,6 +192,8 @@ pub async fn serve(
             guests: RefCell::default(),
             last: Cell::new(0),
             comes: Notify::new(),
+            round: Cell::new(0),
+            judged: watch::Sender::new(0),
             watches: Cell::new(false),
             tells,
             reached_at: RefCell::default(),
@@ -400,6 +406,7 @@ impl Edge {
             grant,
             bearer: identity.bearer,
         };
+        let record = Record::of(&self, number, &proof);
         let guest = Guest {
             proof,
             ends: Some(ends),
@@ -412,7 +419,7 @@ impl Edge {
         self.0.guests.borrow_mut().insert(number, guest);
         let _here = Here(&self, number);
         self.0.comes.notify_one();
-        guest::carry(reader, to, ours, ended).await;
+        guest::carry(reader, to, ours, (&record, ended)).await;
     }
 }
 
