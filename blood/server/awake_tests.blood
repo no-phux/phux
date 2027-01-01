@@ -69,3 +69,15 @@ test "its program is ended with all that it started, and not tried again once it
         assert over.1 is .Some(_) && never == (false, .None) && !missing.0 && missing.1 is .Some(_)
     }
 }
+
+/// It is silent for people, and the work in it ends all the same when the computer sleeps.
+test "a silent block that works keeps the computer awake" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.does(.BlockNotices(wire.OpBlockNotices { block, notices: .Off }))?
+    b.h.awake_as("while-agents-work")
+    assert b.h.awake.wants == Option.Some(false)
+    let _ = b.h.live.status(b.h.m, block, wire.Status { activity: .Known(.Working) }, b.h.at)
+    b.h.stirred()
+    assert b.h.awake.wants == Option.Some(true) && b.h.awake.working == 1
+}
