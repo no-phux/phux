@@ -9,6 +9,8 @@ pub shareable extern service Bsd {
     @target(os: "macos")
     fn proc_pidinfo(pid: i32, what: i32, about: u64, @ptr mut out: [u8], size: i32) -> i32 = "proc_pidinfo"
     @target(os: "macos")
+    fn proc_pidpath(pid: i32, @ptr mut out: [u8], size: u32) -> i32 = "proc_pidpath"
+    @target(os: "macos")
     fn proc_listchildpids(pid: i32, @ptr mut out: [u8], size: i32) -> i32 = "proc_listchildpids"
     @target(os: "macos")
     fn sysctl(@ptr name: [u8], parts: u32, @ptr mut out: [u8], mut size: u64, new: u64, new_size: u64) -> i32 = "sysctl"
@@ -72,6 +74,14 @@ pub fn own_program() -> str needs { std.sys.Fs, Bsd } {
     if std.os.target() is .MacOs { return mac_program() }
     let at = std.sys.Fs.resolve("/proc/self/exe") ?? ""
     if at.ends_with(" (deleted)") { at[..at.len() - 10].clone() } else { at }
+}
+
+/// The file that a process runs, without the links that led there. Nothing if it is gone.
+pub fn image_at(pid: i32) -> Option<str> needs { std.sys.Fs, Bsd } {
+    if !(std.os.target() is .MacOs) { return .Some(std.sys.Fs.resolve("/proc/$pid/exe") ?? { return .None }) }
+    let out = Vec.zeroed_u8(4096)
+    let size = Bsd.proc_pidpath(pid, mut out, 4096)
+    if size <= 0 { .None } else { .Some(std.text.from_utf8_lossy(out[..size.to_u64()])) }
 }
 
 priv fn mac_program() -> str needs { std.sys.Fs, Bsd } {
