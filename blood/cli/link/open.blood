@@ -123,7 +123,10 @@ pub fn Link.opened(mut l: Link, applied: wire.Applied) -> Opened needs { phux.Io
         number = .Some(l.address(made.alias).parts().1)
         // One that has ended already is gone, and that is no mistake.
         match try l.block("^${made.block.block.text()}") {
-            .Ok(found) => { session = .Some(found.session); row = .Some(l.started(found)?) },
+            .Ok(found) => {
+                session = .Some(found.session)
+                match try l.started(found) { .Ok(it) => row = .Some(it), .Err(no) => if no.code != "no_such_target" { fail no } }
+            },
             .Err(no) => if no.code != "no_such_target" { fail no },
         }
     }
