@@ -98,12 +98,25 @@ priv fn wait(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     hands_over(mut out, reader, all, receipt, line)
 }
 
+/// How often it is tried to say that they are here.
+priv const SETTLES: u64 = 3
+
 priv fn taken(w: mail.Wait, receipt: Option<str>, lifeline: Option<i32>) -> Vec<mail.Letter> needs { phux.Io } fails { phux.Refusal } {
-    let request = match receipt {
+    // What another computer has given out is gone if its answer is lost on the way. So it is only lent, and settled once it
+    // is here.
+    let lent: Option<str> = .None
+    if receipt is .None && w.timeout_ms > 0 {
+        if phux.work.has_hub() catch { wrong => fail wrong.refusal } { lent = .Some(mail.new_id() catch { why => fail phux.work.of_fault(why).refusal }) }
+    }
+    let request = match phuxd.either(receipt, lent) {
         .Some(r) => mail.Request.WaitLeasedMail { wait: w.clone(), receipt: r.clone() },
         .None => mail.Request.WaitMail { reader: w.reader.clone(), timeout_ms: w.timeout_ms, limit: w.limit },
     }
     let .Mail(all) = phux.work.asks(request, phux.work.waits(w.timeout_ms, lifeline)) catch { wrong => fail wrong.refusal } else { fail unfit("letters") }
+    if lent is .Some(r) && !all.is_empty() {
+        // One that is not settled comes once more in a minute, which is better than never.
+        for _ in 0..SETTLES { if (try asked(.SettleMail { reader: w.reader.clone(), receipt: r.clone(), delivered: true })) is .Ok(_) { break } }
+    }
     all
 }
 

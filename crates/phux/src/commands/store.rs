@@ -112,7 +112,7 @@ const fn classify(err: &phux_work::Error) -> (&'static str, u8, &'static str) {
             1,
             "the write may have committed; reconcile state before retrying. For keyed writes, keep the original operation id and identical arguments; never blindly use a fresh id. Check keeper.log beside the work store",
         ),
-        phux_work::Error::NotAsked(_) => (
+        phux_work::Error::NotAsked(_) | phux_work::Error::HubLost(_) => (
             codes::MISSION_STORE,
             1,
             "see that the hub runs, and with `phux workload list` there that it still knows this \

@@ -157,11 +157,13 @@ impl HubLink {
             None => Err(Error::Keeper(
                 "the waiting caller exited; nothing was taken".to_owned(),
             )),
-            Some(Err(_)) => Err(Error::Keeper("no reply before the deadline".to_owned())),
+            Some(Err(_)) => Err(Error::HubLost(unreached(
+                "no reply before the deadline".to_owned(),
+            ))),
             Some(Ok(Err(err))) => Err(match refused {
                 Some(why @ DialError::AuthRefused(_)) => not_asked(why.to_string()),
-                Some(why) => Error::Keeper(unreached(why.to_string())),
-                None => Error::Keeper(unreached(err.to_string())),
+                Some(why) => Error::HubLost(unreached(why.to_string())),
+                None => Error::HubLost(unreached(err.to_string())),
             }),
             Some(Ok(Ok(bytes))) => String::from_utf8(bytes)
                 .map_err(|_| Error::Keeper("the hub's reply is not UTF-8".to_owned())),
