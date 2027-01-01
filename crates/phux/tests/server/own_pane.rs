@@ -39,6 +39,17 @@ fn a_program_in_a_block_has_its_mail_and_its_claims() -> Tested {
     Ok(())
 }
 
+#[test]
+fn a_link_to_a_block_or_a_session_is_a_target() {
+    let server = Server::new();
+    let at = with(&server, "work", &["cat"]);
+    for link in [&format!("phux://pane/{at}"), "phux://session/work"] {
+        phux(&server, &["snapshot", link]).ok();
+    }
+    let bad = phux(&server, &["snapshot", "--json", "phux://pane/work"]);
+    assert_eq!(bad.refusal().0, "invalid_selector");
+}
+
 /// A program keeps the variable when it leaves the block it was started in.
 #[test]
 fn one_that_left_its_block_is_not_taken_for_it() -> Tested {
