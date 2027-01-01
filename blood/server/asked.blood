@@ -23,6 +23,7 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         spec_of("host.computers", .Read, all_verbs()),
         spec_of("host.review", .Read, all_verbs()),
         spec_of("host.returns", .Write, all_verbs()),
+        spec_of("host.file", .Read, needs(.Input)),
     ]
 }
 
@@ -43,9 +44,17 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
             let asked = std.json.decode_bytes<ReviewAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
             h.read_start(i, ask.request_id, wire.BlockKey.from_text(asked.block) ?? { fail misasked("that is no block") })?
         },
+        "host.file" => {
+            let asked = std.json.decode_bytes<FileAsked>(ask.args.bytes) ?? { fail misasked("its arguments can't be read") }
+            let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+            h.reads.push((number, Piece { path: asked.path, offset: asked.offset, max: asked.max_bytes }))
+        },
         _ => fail not_yet(ask.method),
     }
 }
+
+@derive(std.Json)
+priv struct FileAsked { path: str, offset: u64, max_bytes: u32 }
 
 pub fn misasked(why: str) -> edge.No { edge.No.new(.InvalidCommand, "refused", why) }
 

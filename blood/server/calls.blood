@@ -66,6 +66,13 @@ pub fn Host.method_of(h: Host, to: wire.Target, name: str) -> wire.MethodSpec fa
     all.find({ m => m.name == name }) ?? { fail edge.No.new(.NotFound, "not_found", "this server does not know $name here") }
 }
 
+/// Somebody else answers it.
+pub fn Host.waits_for(mut h: Host, i: u64, ask: Use, spec: wire.MethodSpec) -> u32 {
+    h.clients[i].calls += 1
+    let within = std.num.min(spec.timeout_ms.to_u64() + SLACK_MS, (ask.within_ms ?? 0xffff_ffff).to_u64())
+    h.waits(.Method { client: h.clients[i].id, request_id: ask.request_id, operation: ask.operation, to: ask.to.clone(), spec: spec.clone() }, within)
+}
+
 pub fn Host.use_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     if ask.to is .Block(at) { let _ = h.seen_block(i, at)? }
     let spec = h.method_of(ask.to, ask.method)?
@@ -81,8 +88,7 @@ pub fn Host.use_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let (maker, block, run) = h.asked_of(ask.to)?
     let generation = h.makers[maker].generation ?? { fail edge.No.new(.InvalidCommand, "refused", h.makers[maker].why) }
     let by = h.clients[i].caller.attribution()
-    h.clients[i].calls += 1
-    let number = h.waits(.Method { client, request_id: ask.request_id, operation: ask.operation, to: ask.to.clone(), spec }, within)
+    let number = h.waits_for(i, ask, spec)
     let (method, args, within_ms) = (ask.method.clone(), ask.args.clone(), Option.Some(within.to_u32()))
     h.makers[maker].told.push(match ask.operation {
         .Some(operation) => .MethodCall(creator.MethodCall { request_id: number, generation, block, run, method, args, by, within_ms, operation }),

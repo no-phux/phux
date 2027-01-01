@@ -70,6 +70,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         .Err(why) => { kept.close(); std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
     }
     let worker = store.Worker.new(move kept, waker)
+    let files = Files.new(waker)
     let socket = settings.socket.clone()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings)
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, socket }
@@ -77,19 +78,23 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     scope {
         let keeps = fork { worker.keep() }
         let copies = fork { worker.make_copies() }
+        let reads = fork { files.keep() }
         worker.give(0, .CopyEachDay, host.at)
-        end = try l.rounds(mut host, worker, signals, alone_ns)
+        end = try l.rounds(mut host, worker, files, signals, alone_ns)
         worker.finish()
+        files.finish()
         keeps.join()
         copies.join()
+        reads.join()
     }
     l.close()
     worker.release()
+    files.release()
     waker.release()
     end?
 }
 
-priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
+priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Files, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
     let read = std.sys.Interest.of(.Readable)
     std.sys.Poll.register_fd(mut l.poll, l.door.borrow(), Whose.Door.token(), read)?
     if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut l.poll, fd, Whose.Signal.token(), read)? }
@@ -100,6 +105,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, signals: 
         host.at = wall()
         host.step()
         l.carry(mut host, worker, now)?
+        for one in std.mem.take(mut host.reads) { files.give(one.0, one.1.clone()) }
         l.settle(mut host, now)?
         let end = l.end_at(alone_ns)
         if end is .Some(t) { if now >= t { return } }
@@ -108,6 +114,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, signals: 
         now = std.sys.Clock.now()
         host.now = now
         host.at = wall()
+        while files.take() is .Some(piece) { host.answered(piece.0, piece.1) }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } }
         for e in ready { l.take(e, mut host, signals, now)? }
         for i in 0..l.conns.len() { l.conns[i].hear(mut host, now) }

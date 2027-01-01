@@ -72,6 +72,8 @@ pub struct Host {
     /// Closes that could not end are not tried before this.
     pub closes_again: u64 = 0,
     pub places: Places,
+    /// What is read of files, and for which call. The loop takes it out after each step.
+    pub reads: Vec<(u32, Piece)> = [],
     /// When somebody said that it is ended now and started again right after.
     pub returns: Option<u64> = .None,
 }
