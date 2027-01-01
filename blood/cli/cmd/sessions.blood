@@ -16,6 +16,7 @@ pub enum Sessions {
     @Family(with: true) Project(phux.project.Project),
     @Family(with: true) Worktree(phux.worktree.Worktree),
     @Family(with: true) Archive(phux.archive.cmd.Archive),
+    @Family(with: true) Host(phux.host.Host),
 }
 
 pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Shows } fails { Refusal } {
@@ -33,5 +34,6 @@ pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Shows } fails { Ref
         .Project(one) => phux.project.run(one, mut out)?,
         .Worktree(one) => phux.worktree.run(one, mut out)?,
         .Archive(one) => phux.archive.cmd.run(one, mut out)?,
+        .Host(one) => phux.host.run(one, mut out)?,
     }
 }

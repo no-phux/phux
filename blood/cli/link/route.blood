@@ -71,6 +71,33 @@ pub fn met_over_ssh(to: str, program: str, ports: Option<str>) -> (str, u8) need
     last_line(std.sys.argv_command(argv))?
 }
 
+@derive(std.Json, Copy)
+priv struct Revoked { revoked: u64 }
+
+/// Takes back the keys of the computer that joined this one as `name`, and says how many there were.
+pub fn taken_back(name: str) -> u64 needs { phux.Io } fails { phux.Why } {
+    let edge = phux.place.edge() ?? { fail phux.Why { text: NO_EDGE } }
+    let done = std.sys.Process.run_status(std.sys.Command { args: ["revoke-satellite", name.clone()], ..std.sys.command(edge) }) catch { e => fail phux.Why { text: phux.line.in_words(e) } }
+    let .Code { code: 0 } = done.status else { fail phux.Why { text: done.stderr.trim().clone() } }
+    (std.json.decode<Revoked>(done.stdout.trim()) ?? { fail phux.Why { text: "phux-edge did not say how many" } }).revoked
+}
+
+@derive(std.Json)
+priv struct Probed { answers: bool = false, why: Option<str> = .None, error: Option<Failed> = .None }
+
+@derive(std.Json)
+priv struct Failed { message: str }
+
+/// Dials the computer `name` at another address, with what it is dialed with now. `.None` when it answers, else why not.
+pub fn unanswered(name: str, at: str) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    let said = last_line(std.sys.argv_command([edge()?, "probe", name.clone(), at.clone()]))?
+    let .Some(p) = probed(said.0) else { fail phux.refused("cli_error", "phux-edge did not say whether ${at} answers", "install phux again") }
+    if p.error is .Some(e) { return .Some(e.message) }
+    if p.answers { .None } else { .Some(p.why ?? "it did not answer") }
+}
+
+priv fn probed(said: str) -> Option<Probed> { try std.json.decode<Probed>(said) }
+
 priv fn edge() -> str needs { phux.Io } fails { phux.Refusal } { phux.place.edge() ?? { fail phux.refused("cli_error", NO_EDGE, "install phux again") } }
 
 /// What a program says last, which talks to the person on the other outputs.
