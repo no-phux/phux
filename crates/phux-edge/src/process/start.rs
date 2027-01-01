@@ -17,7 +17,7 @@ use tokio::signal::unix::{SignalKind, signal};
 
 use super::{Around, Ended, Seen, keep, serve};
 use crate::hub::SatelliteSource;
-use crate::pipe::{carry, sign_in};
+use crate::pipe::{Found, carry, is_old, sign_in};
 use crate::runtime::ServerEnv;
 use crate::runtime::listeners::listening::Listening;
 use crate::runtime::listeners::{IsBehind, one_is_beside};
@@ -85,6 +85,7 @@ fn address(name: &str, value: OsString) -> Result<SocketAddr, String> {
 ///
 /// With `--log DIR` it keeps the audit log there instead. With `pipe HOST` it is
 /// the way of one program to another computer, and `sign-in HOST` only opens that.
+/// `is-old HOST` says by its exit code whether a 1.x server answers there.
 pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
     let work = match Work::of(words) {
         Ok(work) => work,
@@ -101,6 +102,25 @@ pub fn main(words: impl IntoIterator<Item = OsString>) -> ExitCode {
             does(async { carry(&host, near.into(), no_server).await })
         }
         Work::SignIn(host) => does(async { sign_in(&host).await }),
+        Work::IsOld(host) => says_if_old(&host),
+    }
+}
+
+/// `1` and `2` are for what could not be asked, as with every failure.
+fn says_if_old(host: &str) -> ExitCode {
+    let mut code = ExitCode::SUCCESS;
+    let asked = does(async {
+        code = match is_old(host).await? {
+            Found::Old => ExitCode::SUCCESS,
+            Found::Nobody => ExitCode::from(3),
+            Found::NotOld => ExitCode::from(4),
+        };
+        Ok::<_, String>(())
+    });
+    if asked == ExitCode::SUCCESS {
+        code
+    } else {
+        asked
     }
 }
 
@@ -110,6 +130,7 @@ enum Work {
     Log(PathBuf, OwnedFd),
     Pipe(String, NoServer, OwnedFd),
     SignIn(String),
+    IsOld(String),
 }
 
 impl Work {
@@ -136,6 +157,10 @@ impl Work {
         if is("sign-in") {
             let host = one("`sign-in` needs a computer", words)?;
             return Ok(Self::SignIn(text("sign-in", host)?));
+        }
+        if is("is-old") {
+            let host = one("`is-old` needs a computer", words)?;
+            return Ok(Self::IsOld(text("is-old", host)?));
         }
         Ok(Self::Edge(Asked::of(words)?, sockets(words_and_hands)?))
     }
