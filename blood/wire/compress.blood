@@ -1,0 +1,46 @@
+/// A frame inside a compressed one, which only a server sends, and only to a client whose `HELLO` takes it.
+namespace wire
+
+priv const FRAME_COMPRESSED: u8 = 0x9A
+/// Of `HELLO.compression`: raw DEFLATE.
+pub const DEFLATE: u8 = 1
+/// A smaller message is never worth it.
+priv const MIN_COMPRESS_BYTES: u64 = 4096
+
+/// The one frame that holds `frame` compressed. `.None` when that would not be smaller.
+pub fn compress(frame: [u8]) -> Option<std.bytes.Bytes> {
+    if frame.len() < LENGTH_PREFIX_LEN + MIN_COMPRESS_BYTES { return .None }
+    let inner = frame[LENGTH_PREFIX_LEN..frame.len()]
+    let packed = Packed { algorithm: DEFLATE, length: inner.len().to_u32(), data: std.compress.deflate.deflate_level(inner, 1) }
+    if packed.data.len() >= inner.len() { return .None }
+    let out = std.bytes.Bytes.new()
+    match try encode(packed, mut out) { .Ok(_) => .Some(move out), .Err(_) => .None }
+}
+
+priv struct Packed { algorithm: u8, length: u32, data: Vec<u8> }
+
+impl Message for Packed {
+    fn name() -> str { "FRAME_COMPRESSED" }
+    fn byte() -> u8 { FRAME_COMPRESSED }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        Packed { algorithm: f.must(1, "algorithm")?, length: f.must(2, "length")?, data: f.must(3, "data")? }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.algorithm)?
+        put_field(mut out, 2, m.length)?
+        put_field(mut out, 3, m.data)?
+    }
+}
+
+/// The type byte and the fields inside a compressed frame.
+priv fn inflate(body: [u8]) -> Vec<u8> fails { Fault } {
+    let packed: Packed = message(body)?
+    if packed.algorithm != DEFLATE { fail .Unknown { what: "compression", value: "${packed.algorithm}" } }
+    // Checked before there is room made for it.
+    let length = packed.length.to_u64()
+    if length == 0 || length > MAX_FRAME_LEN { fail .Long("FRAME_COMPRESSED") }
+    let inner = std.compress.deflate.inflate_raw(packed.data, length) ?? { fail no("FRAME_COMPRESSED", "it does not inflate") }
+    if inner.len() != length { fail no("FRAME_COMPRESSED", "it is not as long as it says") }
+    if inner[0] == FRAME_COMPRESSED { fail no("FRAME_COMPRESSED", "it holds another one") }
+    inner
+}

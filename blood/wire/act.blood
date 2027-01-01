@@ -1,0 +1,6 @@
+/// What a kind of input means to the server.
+namespace wire
+
+/// Whether it counts as someone typing. A kind that is unknown here does, so that nobody can hide typing behind a word
+/// of their own.
+pub fn Act.is_typing(act: Act) -> bool { !(act is .Pointer | .Focus | .Program) }

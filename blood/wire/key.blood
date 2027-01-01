@@ -1,0 +1,81 @@
+/// Keys, digests and secrets. As text a key is 26 characters of lower-case base32, in a field it is 16 bytes.
+namespace wire
+
+/// The two halves of 16 bytes, which every kind of key is made of.
+priv const KEY_LEN: u64 = 16
+
+/// So many bytes from the one spelling that they have. Upper case is taken too.
+priv fn from_base32(text: str, len: u64, what: str) -> Vec<u8> fails { Fault } {
+    let bytes = std.enc.base32_decode_vec(std.bytes.of_str(std.text.ascii_upper_str(text)), .StandardNoPad) ?? []
+    if bytes.len() != len { fail .Damaged { what: what.clone(), why: "it is not $len bytes of base32" } }
+    bytes
+}
+
+priv fn to_base32(bytes: [u8]) -> str { std.text.ascii_lower_str(std.enc.base32_str(bytes, .StandardNoPad)) }
+
+priv fn exactly(bytes: [u8], len: u64, what: str) fails { Fault } {
+    if bytes.len() != len { fail .Damaged { what: what.clone(), why: "${bytes.len()} bytes, not $len" } }
+}
+
+priv fn halves(bytes: [u8], what: str) -> (u64, u64) fails { Fault } {
+    exactly(bytes, KEY_LEN, what)?
+    (std.bytes.load_u64_be(bytes, 0), std.bytes.load_u64_be(bytes, 8))
+}
+
+priv fn halves_of_text(text: str, what: str) -> (u64, u64) fails { Fault } {
+    halves(from_base32(text, KEY_LEN, what)?, what)?
+}
+
+priv fn put_halves(mut out: std.bytes.Bytes, hi: u64, lo: u64) {
+    out.push_u64_be(hi)
+    out.push_u64_be(lo)
+}
+
+priv fn halves_text(hi: u64, lo: u64) -> str {
+    let bytes = std.bytes.Bytes.new()
+    put_halves(mut bytes, hi, lo)
+    to_base32(bytes)
+}
+
+/// A SHA-256 digest inside a record: text, as keys are, of 52 characters.
+@derive(Copy, Eq, Show)
+pub struct Digest { pub bytes: [u8; 32] }
+
+pub fn Digest.text(d: Digest) -> str { to_base32(d.bytes) }
+/// As records write it: base32.
+pub fn Digest.from_text(text: str) -> Digest fails { Fault } { Digest { bytes: thirty_two(from_base32(text, 32, "a digest")?, "a digest")? } }
+
+impl Part for Digest {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        Digest.from_text(part<str>(n, mut r)?)?
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) { std.json.push_str(mut out, x.text()) }
+}
+
+priv fn thirty_two(bytes: [u8], what: str) -> [u8; 32] fails { Fault } {
+    exactly(bytes, 32, what)?
+    let all: [u8; 32] = [0; 32]
+    for i in 0..32u64 { all[i] = bytes[i] }
+    all
+}
+
+/// A secret that the server issued. It has no `Show`, so nothing can print it.
+@derive(Copy, Eq)
+pub struct Secret { pub bytes: [u8; 32] }
+
+impl Value for Secret {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { Secret { bytes: thirty_two(bytes, name)? } }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { out.push_bytes(x.bytes) }
+}
+
+/// Names one connection's typing, and lets another go on with it. It has no `Show` either.
+@derive(Copy, Eq)
+pub struct TypedToken { pub hi: u64, pub lo: u64 }
+
+impl Value for TypedToken {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } {
+        let (hi, lo) = halves(bytes, name)?
+        TypedToken { hi, lo }
+    }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_halves(mut out, x.hi, x.lo) }
+}

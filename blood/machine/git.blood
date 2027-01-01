@@ -1,0 +1,90 @@
+/// The system's `git` in somebody's checkout. It asks nobody, takes no lock, and is ended with all that it started when
+/// it takes too long or says too much.
+namespace machine
+
+pub bundle Runs = { std.sys.Fs, std.sys.Process, Helpers }
+
+/// What the server was started with. No thread beside its loop may read the variables itself.
+@derive(Eq, Show)
+pub struct Around { pub home: str = "", pub env: Vec<str> = [] }
+
+pub fn Around.here(home: str) -> Around needs { std.sys.Env } {
+    Around { home: home.clone(), env: ["${lossy(e.key.view_of())}=${lossy(e.value.view_of())}" for e in std.sys.Env.snapshot().entries_bytes()] }
+}
+
+/// The program with this name, only from a folder with a whole path, so that no checkout brings its own.
+pub fn Around.program(a: Around, name: str) -> Option<str> needs { std.sys.Fs } {
+    let path = a.env.find({ one => one.starts_with("PATH=") }) ?? { return .None }
+    let dirs = path[5..].clone()
+    let places = ["$dir/$name" for dir in dirs.split(":") if dir.starts_with("/")]
+    places.find { one => is_program(one) }
+}
+
+pub fn is_program(path: str) -> bool needs { std.sys.Fs } {
+    let about = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) ?? { return false }
+    about.kind == .File && about.mode & 0o111 != 0
+}
+
+priv const GIT_NS: u64 = 10_000_000_000
+pub const MOST_TEXT: u64 = 1024 * 1024
+pub const MOST_LISTED: u64 = 8 * 1024 * 1024
+
+/// Runs the program at `path` in `dir`. It reads `says`, and gets no variable of Git's that whoever started the server had.
+pub fn Around.run(a: Around, name: str, path: str, dir: str, args: [str], sets: [(str, str)], within_ns: u64, most: u64, says: str = "") -> Ran needs { Runs } fails { Trouble } {
+    let c = std.sys.command(path)
+    c.args = args.to_vec()
+    c.cwd = dir.clone()
+    c.timeout_ns = within_ns
+    let env = [one.clone() for one in a.env if !one.starts_with("GIT_") && !sets.any({ set => one.starts_with("${set.0}=") })]
+    for (key, value) in sets { env.push("$key=$value") }
+    c.env = .Some(env)
+    run_helper(c, most, says) catch { e => fail if e.kind is .TimedOut { trouble("timeout", "$name did not finish in time") } else { trouble("${name}_failed", "Could not run $name: ${e.kind}") } }
+}
+
+priv fn no_git() -> Trouble { trouble("git_unavailable", "git is not installed on this host") }
+
+/// A checkout, by its top folder.
+@derive(Eq, Show)
+pub struct Checkout { pub root: str, pub around: Around }
+
+pub fn Around.git(a: Around, dir: str, args: [str], most: u64 = 4096, says: str = "") -> Ran needs { Runs } fails { Trouble } {
+    // `status` would otherwise start a daemon that the checkout itself names.
+    let all: Vec<str> = ["-c", "core.quotePath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false"]
+    all.append_move(args.to_vec())
+    let program = a.program("git") ?? { fail no_git() }
+    let ran = a.run("git", program, dir, all, [("GIT_OPTIONAL_LOCKS", "0"), ("GIT_TERMINAL_PROMPT", "0"), ("GIT_LITERAL_PATHSPECS", "1"), ("LC_ALL", "C")], GIT_NS, most, says)?
+    // A Mac without the tools for developers has a `git` that only says so.
+    if !ran.ok && (ran.err.contains("xcrun: error: invalid active developer path") || ran.err.contains("No developer tools were found")) { fail no_git() }
+    ran
+}
+
+/// The checkout that the folder `dir` is in.
+pub fn Checkout.at(dir: str, around: Around) -> Checkout needs { Runs } fails { Trouble } {
+    if !is_folder(dir) { fail trouble("not_found", "$dir is not a directory") }
+    let none = trouble("not_a_repository", "not inside a Git working tree")
+    let ran = around.git(dir, ["rev-parse", "--show-toplevel"])?
+    if !ran.ok { fail none }
+    let root = std.text.from_utf8(ran.out) ?? { fail none }
+    while root.ends_with("\n") || root.ends_with("\r") { root = root[..root.len() - 1].clone() }
+    if root.is_empty() { fail none }
+    Checkout { root, around: around.clone() }
+}
+
+pub fn is_folder(path: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path)) ?? { return false }).kind == .Dir }
+
+pub fn Checkout.git(c: Checkout, args: [str], most: u64 = 4096) -> Ran needs { Runs } fails { Trouble } { c.around.git(c.root, args, most)? }
+
+/// What it says, which it has to say without a failure. What is cut counts too.
+pub fn Checkout.says(c: Checkout, args: [str], most: u64) -> Ran needs { Runs } fails { Trouble } {
+    let ran = c.git(args, most)?
+    if !ran.ok && !ran.is_cut { fail trouble("git_failed", last_words(ran.err, std.text.from_utf8_lossy(ran.out))) }
+    ran
+}
+
+/// Why it failed, as far as that fits in a notice.
+pub fn last_words(err: str, out: str) -> str {
+    let text = if err.trim().is_empty() { out.trim().clone() } else { err.trim().clone() }
+    if text.is_empty() { return "git failed without a message." }
+    let lines: Vec<str> = [line.clone() for line in text.split("\n")]
+    std.text.join(lines[lines.len().saturating_sub(12)..].to_vec(), "\n")
+}

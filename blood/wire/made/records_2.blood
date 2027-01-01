@@ -1,0 +1,536 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// How a question is answered.
+@derive(Eq)
+pub enum AskForm {
+    /// Yes or no.
+    Confirm,
+    /// Pick from a list.
+    Choice(AskFormChoice),
+    /// Write something.
+    Text(AskFormText),
+    /// Several questions at once.
+    Several(AskFormSeveral),
+    /// Fill in fields.
+    Fields(AskFormFields),
+    /// May the page in `Ask.open_in` be opened on the person's own machine?
+    /// Show the whole address, since the title is the asker's. Open it only
+    /// after the server took a yes, and never offer to do so without asking.
+    /// `localhost` in it is the machine of whoever asks.
+    OpenLink,
+}
+
+impl Part for AskForm {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "AskForm")?
+        match t.tag {
+            "confirm" => { t.alone()?; .Confirm },
+            "choice" => .Choice(t.inside(mut r)?),
+            "text" => .Text(t.inside(mut r)?),
+            "several" => .Several(t.several(mut r)?),
+            "fields" => .Fields(t.inside(mut r)?),
+            "open_link" => { t.alone()?; .OpenLink },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Confirm => std.json.push_str(mut out, "confirm"),
+            .Choice(v) => choice(mut out, "choice", v),
+            .Text(v) => choice(mut out, "text", v),
+            .Several(v) => choice(mut out, "several", v),
+            .Fields(v) => choice(mut out, "fields", v),
+            .OpenLink => std.json.push_str(mut out, "open_link"),
+        }
+    }
+}
+
+impl Choice for AskForm {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "confirm" | "choice" | "text" | "several" | "fields" | "open_link" => true,
+            _ => false,
+        }
+    }
+}
+
+/// What is in `AskForm.Choice`.
+@derive(Eq)
+pub struct AskFormChoice {
+    /// The choices.
+    pub options: Vec<AskOption>,
+    /// Whether more than one may be picked.
+    pub many: bool,
+    /// Whether other text may be given instead.
+    pub custom: bool,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for AskFormChoice {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "AskFormChoice")?
+        AskFormChoice {
+            options: o.must_kept("options", mut r)?,
+            many: o.must("many", mut r)?,
+            custom: o.must("custom", mut r)?,
+            extra: o.odd(["options", "many", "custom"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "options", x.options)
+        member(mut out, "many", x.many)
+        member(mut out, "custom", x.custom)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `AskForm.Text`.
+@derive(Eq)
+pub struct AskFormText {
+    /// Whether it may have several lines.
+    pub multiline: bool,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for AskFormText {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "AskFormText")?
+        AskFormText {
+            multiline: o.must("multiline", mut r)?,
+            extra: o.odd(["multiline"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "multiline", x.multiline)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `AskForm.Several`.
+@derive(Eq)
+pub struct AskFormSeveral {
+    /// The questions.
+    pub items: Vec<AskItem>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for AskFormSeveral {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "AskFormSeveral")?
+        AskFormSeveral {
+            items: o.must_kept("items", mut r)?,
+            extra: o.odd(["items"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "items", x.items)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What is in `AskForm.Fields`.
+@derive(Eq)
+pub struct AskFormFields {
+    /// Their JSON Schema, as text.
+    pub schema: str,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for AskFormFields {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "AskFormFields")?
+        AskFormFields {
+            schema: o.must("schema", mut r)?,
+            extra: o.odd(["schema"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "schema", x.schema)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// One question of several.
+@derive(Eq)
+pub struct AskItem {
+    /// What an answer names.
+    pub id: str,
+    /// The question.
+    pub title: str,
+    /// How to answer it. Never `AskForm.Several` again.
+    pub form: Open<AskForm>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for AskItem {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "AskItem")?
+        AskItem {
+            id: o.must("id", mut r)?,
+            title: o.must("title", mut r)?,
+            form: o.must("form", mut r)?,
+            extra: o.odd(["id", "title", "form"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "id", x.id)
+        member(mut out, "title", x.title)
+        member(mut out, "form", x.form)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// One choice.
+@derive(Eq)
+pub struct AskOption {
+    /// What an answer names.
+    pub id: str,
+    /// What a person reads.
+    pub label: str,
+    /// More about it.
+    pub note: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for AskOption {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "AskOption")?
+        AskOption {
+            id: o.must("id", mut r)?,
+            label: o.must("label", mut r)?,
+            note: o.may("note", mut r)?,
+            extra: o.odd(["id", "label", "note"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "id", x.id)
+        member(mut out, "label", x.label)
+        member(mut out, "note", x.note)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A party, how sure phux is of it, and the name it had then.
+@derive(Eq)
+pub struct Attribution {
+    /// Who.
+    pub party: Open<Party>,
+    /// How phux knows.
+    pub evidence: Open<Evidence>,
+    /// The name at that moment, so it still reads well after they are gone.
+    pub label: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Attribution {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Attribution")?
+        Attribution {
+            party: o.must("party", mut r)?,
+            evidence: o.must("evidence", mut r)?,
+            label: o.may("label", mut r)?,
+            extra: o.odd(["party", "evidence", "label"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "party", x.party)
+        member(mut out, "evidence", x.evidence)
+        member(mut out, "label", x.label)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Attribution {
+    fn name() -> str { "Attribution" }
+    fn max_bytes() -> u64 { 16384 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Attribution {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Attribution, Attribution>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Attribution, Attribution>(x, mut out)? }
+}
+
+/// What describes a session. None of it organizes or authorizes.
+@derive(Eq)
+pub struct Attrs {
+    /// Free-text project label.
+    pub project: Option<str> = .None,
+    /// Directory new blocks start in.
+    pub directory: Option<str> = .None,
+    /// Host label shown beside the name.
+    pub host_label: Option<str> = .None,
+    /// The repository it was made in.
+    pub repository: Option<Repository> = .None,
+    /// Opaque mission task id.
+    pub mission_task: Option<str> = .None,
+    /// The project it was explicitly linked into.
+    pub project_link: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Attrs {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Attrs")?
+        Attrs {
+            project: o.may("project", mut r)?,
+            directory: o.may("directory", mut r)?,
+            host_label: o.may("host_label", mut r)?,
+            repository: o.may("repository", mut r)?,
+            mission_task: o.may("mission_task", mut r)?,
+            project_link: o.may("project_link", mut r)?,
+            extra: o.odd(["project", "directory", "host_label", "repository", "mission_task", "project_link"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "project", x.project)
+        member(mut out, "directory", x.directory)
+        member(mut out, "host_label", x.host_label)
+        member(mut out, "repository", x.repository)
+        member_if(mut out, "mission_task", x.mission_task)
+        member_if(mut out, "project_link", x.project_link)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// How a split arranges its two sides. 1.x used "horizontal" and "vertical"
+/// with opposite meanings in different places, so neither word appears here.
+@derive(Copy, Eq, Show)
+pub enum Axis {
+    /// Side by side.
+    Row,
+    /// One above the other.
+    Column,
+}
+
+impl Part for Axis {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Axis")?
+        match t.tag {
+            "row" => { t.alone()?; .Row },
+            "column" => { t.alone()?; .Column },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Row => std.json.push_str(mut out, "row"),
+            .Column => std.json.push_str(mut out, "column"),
+        }
+    }
+}
+
+/// One thing made by a creator, as stored.
+///
+/// Where it names a block this client can't see, the key is all zeros (all `a`
+/// as text) and there is no name.
+@derive(Eq)
+pub struct Block {
+    /// Names it forever.
+    pub key: BlockKey,
+    /// Its short number on this host.
+    pub alias: Alias,
+    /// The session it belongs to.
+    pub session: SessionKey,
+    /// Where it runs. A block on another host is still a member here.
+    pub home: Home,
+    /// Whether it already existed on its own host when it was shown here.
+    /// Closing its spot then only takes it off this host's screens; a block
+    /// opened from here ends. Never set on a block of this host. One that is
+    /// `Home.Unmatched` counts as borrowed, set or not: nothing safe can
+    /// be sent to its host.
+    pub borrowed: bool = false,
+    /// What its creator declared.
+    pub facts: Facts,
+    /// The creator and preset that made it.
+    pub made_by: FlavorRef,
+    /// Its name, if someone gave it one.
+    pub name: Option<str> = .None,
+    /// Tags people and programs find it by. Empty is left out. At most
+    /// `MAX_TAGS`.
+    pub tags: Vec<TagName> = [],
+    /// What a person hears of it, whoever made it. Left out while nobody
+    /// changed it.
+    pub notices: Open<Notices> = .Known(.On),
+    /// Set exactly when no tab holds it. Where it *is* placed is written
+    /// only in the tab, so the two can't disagree.
+    pub detached: Option<Detached> = .None,
+    /// Lives and dies with that block. Same host, same session. This is the
+    /// only link between lifetimes.
+    pub bound_to: Option<BlockKey> = .None,
+    /// The block it can be seen running in. A relation only: it decides
+    /// nothing about lifetime or permission, and may name a block that is
+    /// gone.
+    pub runs_in: Option<BlockRef> = .None,
+    /// Who opened it. Never changes.
+    pub started_by: Attribution,
+    /// What someone other than its creator decided. The creator announcing it
+    /// again does not change that.
+    pub chosen: Chosen = Chosen { name: false, reach: false },
+    /// Whose work it is doing.
+    pub acts_for: Open<ActsFor>,
+    /// Who may see that it exists.
+    pub reach: Reach,
+    /// When it was made.
+    pub created: Stamp,
+    /// What happens to the record when its run ends.
+    pub on_end: OnEnd,
+    /// The current run, or the last one.
+    pub run: Option<Run> = .None,
+    /// The creator's own id for it, unique per creator. Makes announcing
+    /// the same thing twice harmless.
+    pub external: Option<ExternalId> = .None,
+    /// Feature names a build must know to change this row.
+    pub needs: Vec<str> = [],
+    /// Bumps on every committed change to this record.
+    pub revision: Revision,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Block {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Block")?
+        Block {
+            key: o.must("key", mut r)?,
+            alias: o.must("alias", mut r)?,
+            session: o.must("session", mut r)?,
+            home: o.must("home", mut r)?,
+            borrowed: o.or("borrowed", false, mut r)?,
+            facts: o.must_kept("facts", mut r)?,
+            made_by: o.must_kept("made_by", mut r)?,
+            name: o.may("name", mut r)?,
+            tags: sorted(o.or("tags", [], mut r)?),
+            notices: o.or("notices", .Known(.On), mut r)?,
+            detached: o.may_kept("detached", mut r)?,
+            bound_to: o.may("bound_to", mut r)?,
+            runs_in: o.may("runs_in", mut r)?,
+            started_by: o.must_kept("started_by", mut r)?,
+            chosen: o.or_kept("chosen", Chosen { name: false, reach: false }, mut r)?,
+            acts_for: o.must("acts_for", mut r)?,
+            reach: o.must("reach", mut r)?,
+            created: o.must("created", mut r)?,
+            on_end: o.must("on_end", mut r)?,
+            run: o.may_kept("run", mut r)?,
+            external: o.may("external", mut r)?,
+            needs: sorted(o.or("needs", [], mut r)?),
+            revision: o.must("revision", mut r)?,
+            extra: o.others(["key", "alias", "session", "home", "borrowed", "facts", "made_by", "name", "tags", "notices", "detached", "bound_to", "runs_in", "started_by", "chosen", "acts_for", "reach", "created", "on_end", "run", "external", "needs", "revision"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "key", x.key)
+        member(mut out, "alias", x.alias)
+        member(mut out, "session", x.session)
+        member(mut out, "home", x.home)
+        member(mut out, "borrowed", x.borrowed)
+        member(mut out, "facts", x.facts)
+        member(mut out, "made_by", x.made_by)
+        member(mut out, "name", x.name)
+        if !x.tags.is_empty() { member(mut out, "tags", x.tags) }
+        if x.notices != .Known(.On) { member(mut out, "notices", x.notices) }
+        member(mut out, "detached", x.detached)
+        member(mut out, "bound_to", x.bound_to)
+        member(mut out, "runs_in", x.runs_in)
+        member(mut out, "started_by", x.started_by)
+        member(mut out, "chosen", x.chosen)
+        member(mut out, "acts_for", x.acts_for)
+        member(mut out, "reach", x.reach)
+        member(mut out, "created", x.created)
+        member(mut out, "on_end", x.on_end)
+        member(mut out, "run", x.run)
+        member(mut out, "external", x.external)
+        member(mut out, "needs", x.needs)
+        member(mut out, "revision", x.revision)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// An argument that is the key of a block. The arguments are a JSON object.
+@derive(Eq)
+pub struct BlockArg {
+    /// The name of the argument.
+    pub arg: str,
+    /// What a caller needs on that block.
+    pub need: Need,
+    /// Whether the creator may bind its own block to that one meanwhile.
+    pub ties: bool = false,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for BlockArg {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "BlockArg")?
+        BlockArg {
+            arg: o.must("arg", mut r)?,
+            need: o.must_kept("need", mut r)?,
+            ties: o.or("ties", false, mut r)?,
+            extra: o.odd(["arg", "need", "ties"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "arg", x.arg)
+        member(mut out, "need", x.need)
+        if x.ties { member(mut out, "ties", x.ties) }
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A block from anywhere: the only form ever stored as a reference.
+///
+/// Closed: an unknown field is an error, because dropping it could name
+/// another block.
+@derive(Copy, Eq)
+pub struct BlockRef {
+    /// The host it runs on.
+    pub host: HostKey,
+    /// The block.
+    pub block: BlockKey,
+}
+
+impl Part for BlockRef {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "BlockRef")?
+        o.closed(["host", "block"])?
+        BlockRef {
+            host: o.must("host", mut r)?,
+            block: o.must("block", mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        member(mut out, "block", x.block)
+        out.push_byte('}')
+    }
+}

@@ -1,0 +1,556 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// A whole session in one read.
+///
+/// Every block it lists is either in exactly one stack of one tab or
+/// detached. One that is over the limit of a record comes in parts, all with
+/// the same `view`, `live` and `server`: each has some of the blocks, and
+/// the first has the rest.
+@derive(Eq)
+pub struct SessionView {
+    /// The host it is on.
+    pub host: HostKey,
+    /// That host's server process. When it changes, `live` starts again.
+    pub server: InstanceId,
+    /// Rises with every stored change to what this returns.
+    pub r#view: u64,
+    /// Rises with every change to the rest of it.
+    pub live: u64,
+    /// The session.
+    pub session: Session,
+    /// Its tabs, in the session's order.
+    pub tabs: Vec<Tab>,
+    /// Its blocks.
+    pub blocks: Vec<BlockView>,
+    /// Closes that can still be undone.
+    pub closes: Vec<PendingClose>,
+    /// The last `MAX_LEFT` blocks that left it, the oldest first. Not
+    /// stored: another server process starts with none.
+    pub left: Vec<Left> = [],
+    /// Where this person was last in it. Only in the answer to `SESSION_READ`:
+    /// no change says it, and nobody is told of another person.
+    pub last_shown: Option<Shown> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for SessionView {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "SessionView")?
+        SessionView {
+            host: o.must("host", mut r)?,
+            server: o.must("server", mut r)?,
+            r#view: o.must("view", mut r)?,
+            live: o.must("live", mut r)?,
+            session: o.must("session", mut r)?,
+            tabs: o.must("tabs", mut r)?,
+            blocks: o.must("blocks", mut r)?,
+            closes: o.must("closes", mut r)?,
+            left: o.or_kept("left", [], mut r)?,
+            last_shown: o.may("last_shown", mut r)?,
+            extra: o.others(["host", "server", "view", "live", "session", "tabs", "blocks", "closes", "left", "last_shown"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        member(mut out, "server", x.server)
+        member(mut out, "view", x.r#view)
+        member(mut out, "live", x.live)
+        member(mut out, "session", x.session)
+        member(mut out, "tabs", x.tabs)
+        member(mut out, "blocks", x.blocks)
+        member(mut out, "closes", x.closes)
+        member(mut out, "left", x.left)
+        member_if(mut out, "last_shown", x.last_shown)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for SessionView {
+    fn name() -> str { "SessionView" }
+    fn max_bytes() -> u64 { 3145728 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for SessionView {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<SessionView, SessionView>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<SessionView, SessionView>(x, mut out)? }
+}
+
+/// A tab that a person was shown, and the block in it that had the keyboard.
+@derive(Eq)
+pub struct Shown {
+    /// It is still in that session.
+    pub tab: TabKey,
+    /// Absent when that one is no longer in the tab.
+    pub block: Option<BlockKey> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Shown {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Shown")?
+        Shown {
+            tab: o.must("tab", mut r)?,
+            block: o.may("block", mut r)?,
+            extra: o.others(["tab", "block"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "tab", x.tab)
+        member_if(mut out, "block", x.block)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A side of a block or a tab.
+@derive(Copy, Eq, Show)
+pub enum Side {
+    /// To the left.
+    Left,
+    /// To the right.
+    Right,
+    /// Above.
+    Above,
+    /// Below.
+    Below,
+}
+
+impl Part for Side {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "Side")?
+        match t.tag {
+            "left" => { t.alone()?; .Left },
+            "right" => { t.alone()?; .Right },
+            "above" => { t.alone()?; .Above },
+            "below" => { t.alone()?; .Below },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Left => std.json.push_str(mut out, "left"),
+            .Right => std.json.push_str(mut out, "right"),
+            .Above => std.json.push_str(mut out, "above"),
+            .Below => std.json.push_str(mut out, "below"),
+        }
+    }
+}
+
+/// How large a block is drawn.
+@derive(Eq)
+pub struct Size {
+    /// Across.
+    pub width: u32,
+    /// Down.
+    pub height: u32,
+    /// In what.
+    pub unit: Open<SizeUnit>,
+    /// One cell's width and height in pixels, when known.
+    pub cell: Option<(u16, u16)> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Size {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Size")?
+        Size {
+            width: o.must("width", mut r)?,
+            height: o.must("height", mut r)?,
+            unit: o.must("unit", mut r)?,
+            cell: o.may("cell", mut r)?,
+            extra: o.odd(["width", "height", "unit", "cell"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "width", x.width)
+        member(mut out, "height", x.height)
+        member(mut out, "unit", x.unit)
+        member(mut out, "cell", x.cell)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Who decides how large a block is drawn. One client does, and the others
+/// that show it wait in line.
+@derive(Eq)
+pub struct SizeOwner {
+    /// The size now. Kept when nobody is left.
+    pub size: Size,
+    /// Whose size it is. Absent: nobody shows it.
+    pub owner: Option<ClientRef> = .None,
+    /// Whether typing elsewhere leaves the owner in place.
+    pub pinned: bool,
+    /// Who is next, in order.
+    pub waiting: Vec<ClientRef>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for SizeOwner {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "SizeOwner")?
+        SizeOwner {
+            size: o.must_kept("size", mut r)?,
+            owner: o.may_kept("owner", mut r)?,
+            pinned: o.must("pinned", mut r)?,
+            waiting: o.must_kept("waiting", mut r)?,
+            extra: o.odd(["size", "owner", "pinned", "waiting"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "size", x.size)
+        member(mut out, "owner", x.owner)
+        member(mut out, "pinned", x.pinned)
+        member(mut out, "waiting", x.waiting)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// What a size counts.
+@derive(Copy, Eq, Show)
+pub enum SizeUnit {
+    /// It has no size.
+    None,
+    /// Character cells.
+    Cells,
+    /// Pixels.
+    Pixels,
+}
+
+impl Part for SizeUnit {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "SizeUnit")?
+        match t.tag {
+            "none" => { t.alone()?; .None },
+            "cells" => { t.alone()?; .Cells },
+            "pixels" => { t.alone()?; .Pixels },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .None => std.json.push_str(mut out, "none"),
+            .Cells => std.json.push_str(mut out, "cells"),
+            .Pixels => std.json.push_str(mut out, "pixels"),
+        }
+    }
+}
+
+impl Choice for SizeUnit {
+    fn knows(tag: str) -> bool {
+        match tag {
+            "none" | "cells" | "pixels" => true,
+            _ => false,
+        }
+    }
+}
+
+/// A rectangle divided in two.
+@derive(Eq)
+pub struct SplitNewStack {
+    /// How the two sides are arranged.
+    pub axis: Axis,
+    /// The first side's part.
+    pub share: Share,
+    /// The left or upper side.
+    pub first: LayoutNodeNewStack,
+    /// The right or lower side.
+    pub second: LayoutNodeNewStack,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for SplitNewStack {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "SplitNewStack")?
+        SplitNewStack {
+            axis: o.must("axis", mut r)?,
+            share: o.must("share", mut r)?,
+            first: o.must("first", mut r)?,
+            second: o.must("second", mut r)?,
+            extra: o.others(["axis", "share", "first", "second"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "axis", x.axis)
+        member(mut out, "share", x.share)
+        member(mut out, "first", x.first)
+        member(mut out, "second", x.second)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// A rectangle divided in two.
+@derive(Eq)
+pub struct SplitStack {
+    /// How the two sides are arranged.
+    pub axis: Axis,
+    /// The first side's part.
+    pub share: Share,
+    /// The left or upper side.
+    pub first: LayoutNodeStack,
+    /// The right or lower side.
+    pub second: LayoutNodeStack,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for SplitStack {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "SplitStack")?
+        SplitStack {
+            axis: o.must("axis", mut r)?,
+            share: o.must("share", mut r)?,
+            first: o.must("first", mut r)?,
+            second: o.must("second", mut r)?,
+            extra: o.others(["axis", "share", "first", "second"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "axis", x.axis)
+        member(mut out, "share", x.share)
+        member(mut out, "first", x.first)
+        member(mut out, "second", x.second)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Blocks sharing one spot, in strip order. Never empty, and usually exactly
+/// one.
+///
+/// Every spot is a stack, even a single block's, so code that asks what a
+/// spot holds can't forget the ones behind the front.
+@derive(Eq)
+pub struct Stack {
+    /// The blocks, hidden ones included.
+    pub blocks: Vec<BlockKey>,
+    /// Which of them a client shows when its user has not chosen one.
+    pub front: u16,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Stack {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Stack")?
+        let made = Stack {
+            blocks: o.must("blocks", mut r)?,
+            front: o.must("front", mut r)?,
+            extra: o.others(["blocks", "front"]),
+        }
+        if check_stack(made) is .Some(why) { fail no("Stack", why) }
+        made
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "blocks", x.blocks)
+        member(mut out, "front", x.front)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+/// Where a creator stands: what it may send, and what the server has on
+/// record for it.
+@derive(Eq)
+pub struct Standing {
+    /// The host.
+    pub host: HostKey,
+    /// Its server process.
+    pub server: InstanceId,
+    /// What it may send.
+    pub limits: Limits,
+    /// Every run it may take back: those of all the registrations it goes on
+    /// from, or for one that goes on from none, those nobody holds.
+    pub runs: Vec<OnRecord>,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Standing {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Standing")?
+        Standing {
+            host: o.must("host", mut r)?,
+            server: o.must("server", mut r)?,
+            limits: o.must_kept("limits", mut r)?,
+            runs: o.must_kept("runs", mut r)?,
+            extra: o.others(["host", "server", "limits", "runs"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "host", x.host)
+        member(mut out, "server", x.server)
+        member(mut out, "limits", x.limits)
+        member(mut out, "runs", x.runs)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Standing {
+    fn name() -> str { "Standing" }
+    fn max_bytes() -> u64 { 4194304 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Standing {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Standing, Standing>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Standing, Standing>(x, mut out)? }
+}
+
+/// Whether a new block starts.
+@derive(Copy, Eq, Show)
+pub enum StartNow {
+    /// Start it.
+    Yes,
+    /// Saved but not started, as a restore does.
+    Later,
+    /// It is already running; its creator is announcing it.
+    AlreadyRunning,
+}
+
+impl Part for StartNow {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let t = tagged(n, "StartNow")?
+        match t.tag {
+            "yes" => { t.alone()?; .Yes },
+            "later" => { t.alone()?; .Later },
+            "already_running" => { t.alone()?; .AlreadyRunning },
+            _ => fail t.unknown(),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        match x {
+            .Yes => std.json.push_str(mut out, "yes"),
+            .Later => std.json.push_str(mut out, "later"),
+            .AlreadyRunning => std.json.push_str(mut out, "already_running"),
+        }
+    }
+}
+
+/// What starting a block really runs, for a person to judge.
+@derive(Eq)
+pub struct StartSummary {
+    /// The program and its arguments.
+    pub argv: Vec<str>,
+    /// The directory.
+    pub directory: Option<str> = .None,
+    /// The names of the variables it sets, never their values.
+    pub env_names: Vec<str> = [],
+    /// What else they should know first, in one line.
+    pub note: Option<str> = .None,
+    /// The rest of what they should read, for the owner alone: what `note`
+    /// leaves out, what the environment is set to. A line for each thing.
+    pub whole: Option<str> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for StartSummary {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "StartSummary")?
+        StartSummary {
+            argv: o.must("argv", mut r)?,
+            directory: o.may("directory", mut r)?,
+            env_names: o.or("env_names", [], mut r)?,
+            note: o.may("note", mut r)?,
+            whole: o.may("whole", mut r)?,
+            extra: o.others(["argv", "directory", "env_names", "note", "whole"]),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "argv", x.argv)
+        member(mut out, "directory", x.directory)
+        member(mut out, "env_names", x.env_names)
+        member_if(mut out, "note", x.note)
+        member_if(mut out, "whole", x.whole)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for StartSummary {
+    fn name() -> str { "StartSummary" }
+    fn max_bytes() -> u64 { 262144 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for StartSummary {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<StartSummary, StartSummary>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<StartSummary, StartSummary>(x, mut out)? }
+}
+
+/// The small common set every list can show.
+@derive(Eq)
+pub struct Status {
+    /// What it calls itself now.
+    pub title: Option<str> = .None,
+    /// What it is doing.
+    pub activity: Open<Activity> = .Known(.Unknown),
+    /// The directory it is in.
+    pub directory: Option<str> = .None,
+    /// How far along it is.
+    pub progress: Option<Progress> = .None,
+    /// One plain line, at most 256 bytes.
+    pub note: Option<str> = .None,
+    /// More about it, as its creator writes that: at most 4096 bytes.
+    pub detail: Option<Raw> = .None,
+    /// Fields that this build does not know.
+    pub extra: Vec<Extra> = [],
+}
+
+impl Part for Status {
+    fn read(n: std.json.DocNode, mut r: Reader) -> Self fails { Fault } {
+        let o = object(n, "Status")?
+        Status {
+            title: o.may("title", mut r)?,
+            activity: o.or("activity", .Known(.Unknown), mut r)?,
+            directory: o.may("directory", mut r)?,
+            progress: o.may_kept("progress", mut r)?,
+            note: o.may("note", mut r)?,
+            detail: o.may("detail", mut r)?,
+            extra: o.odd(["title", "activity", "directory", "progress", "note", "detail"], mut r),
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "title", x.title)
+        member(mut out, "activity", x.activity)
+        member(mut out, "directory", x.directory)
+        member(mut out, "progress", x.progress)
+        member(mut out, "note", x.note)
+        member_if(mut out, "detail", x.detail)
+        others(mut out, x.extra)
+        out.push_byte('}')
+    }
+}
+
+impl Record for Status {
+    fn name() -> str { "Status" }
+    fn max_bytes() -> u64 { 16384 }
+    fn is_request() -> bool { false }
+}
+
+impl Value for Status {
+    fn take(bytes: [u8], name: str) -> Self fails { Fault } { take_record<Status, Status>(bytes)? }
+    fn put(x: Self, mut out: std.bytes.Bytes) fails { Fault } { put_record<Status, Status>(x, mut out)? }
+}

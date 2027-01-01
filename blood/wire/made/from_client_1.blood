@@ -1,0 +1,543 @@
+/// Made by `bun tools/main.ts blood-wire` from docs/spec/wire-schema-2.json. Do not change it by hand.
+namespace wire
+
+/// Any message from a client.
+@derive(Eq)
+pub enum FromClient {
+    Hello(client.Hello),
+    Detach(client.Detach),
+    Apply(client.Apply),
+    ReceiptRead(client.ReceiptRead),
+    HostRead(client.HostRead),
+    SessionRead(client.SessionRead),
+    Resolve(client.Resolve),
+    FlavorsRead(client.FlavorsRead),
+    CreatorsRead(client.CreatorsRead),
+    Subscribe(client.Subscribe),
+    ViewOpen(client.ViewOpen),
+    ViewClose(client.ViewClose),
+    Input(client.Input),
+    Resize(client.Resize),
+    ViewUp(client.ViewUp),
+    SendInput(client.SendInput),
+    SizeClaim(client.SizeClaim),
+    LeaseClaim(client.LeaseClaim),
+    Showing(client.Showing),
+    Show(client.Show),
+    BlockRead(client.BlockRead),
+    BlockCall(client.BlockCall),
+    AskAnswer(client.AskAnswer),
+    CallerAttach(client.CallerAttach),
+    CallerDetach(client.CallerDetach),
+    AgentRegister(client.AgentRegister),
+    DataRead(client.DataRead),
+    DataWrite(client.DataWrite),
+    Seen(client.Seen),
+    DetachClients(client.DetachClients),
+    ViewShown(client.ViewShown),
+    To(client.To),
+    Ping(client.Ping),
+}
+
+/// What the schema calls it: `VIEW_OPEN`.
+pub fn FromClient.name(m: FromClient) -> str {
+    match m {
+        .Hello(_) => "HELLO",
+        .Detach(_) => "DETACH",
+        .Apply(_) => "APPLY",
+        .ReceiptRead(_) => "RECEIPT_READ",
+        .HostRead(_) => "HOST_READ",
+        .SessionRead(_) => "SESSION_READ",
+        .Resolve(_) => "RESOLVE",
+        .FlavorsRead(_) => "FLAVORS_READ",
+        .CreatorsRead(_) => "CREATORS_READ",
+        .Subscribe(_) => "SUBSCRIBE",
+        .ViewOpen(_) => "VIEW_OPEN",
+        .ViewClose(_) => "VIEW_CLOSE",
+        .Input(_) => "INPUT",
+        .Resize(_) => "RESIZE",
+        .ViewUp(_) => "VIEW_UP",
+        .SendInput(_) => "SEND_INPUT",
+        .SizeClaim(_) => "SIZE_CLAIM",
+        .LeaseClaim(_) => "LEASE_CLAIM",
+        .Showing(_) => "SHOWING",
+        .Show(_) => "SHOW",
+        .BlockRead(_) => "BLOCK_READ",
+        .BlockCall(_) => "BLOCK_CALL",
+        .AskAnswer(_) => "ASK_ANSWER",
+        .CallerAttach(_) => "CALLER_ATTACH",
+        .CallerDetach(_) => "CALLER_DETACH",
+        .AgentRegister(_) => "AGENT_REGISTER",
+        .DataRead(_) => "DATA_READ",
+        .DataWrite(_) => "DATA_WRITE",
+        .Seen(_) => "SEEN",
+        .DetachClients(_) => "DETACH_CLIENTS",
+        .ViewShown(_) => "VIEW_SHOWN",
+        .To(_) => "TO",
+        .Ping(_) => "PING",
+    }
+}
+
+/// Appends it to `out` as one frame. On a fault `out` is as it was.
+pub fn FromClient.encode(m: FromClient, mut out: std.bytes.Bytes) fails { Fault } {
+    match m {
+        .Hello(x) => encode(x, mut out)?,
+        .Detach(x) => encode(x, mut out)?,
+        .Apply(x) => encode(x, mut out)?,
+        .ReceiptRead(x) => encode(x, mut out)?,
+        .HostRead(x) => encode(x, mut out)?,
+        .SessionRead(x) => encode(x, mut out)?,
+        .Resolve(x) => encode(x, mut out)?,
+        .FlavorsRead(x) => encode(x, mut out)?,
+        .CreatorsRead(x) => encode(x, mut out)?,
+        .Subscribe(x) => encode(x, mut out)?,
+        .ViewOpen(x) => encode(x, mut out)?,
+        .ViewClose(x) => encode(x, mut out)?,
+        .Input(x) => encode(x, mut out)?,
+        .Resize(x) => encode(x, mut out)?,
+        .ViewUp(x) => encode(x, mut out)?,
+        .SendInput(x) => encode(x, mut out)?,
+        .SizeClaim(x) => encode(x, mut out)?,
+        .LeaseClaim(x) => encode(x, mut out)?,
+        .Showing(x) => encode(x, mut out)?,
+        .Show(x) => encode(x, mut out)?,
+        .BlockRead(x) => encode(x, mut out)?,
+        .BlockCall(x) => encode(x, mut out)?,
+        .AskAnswer(x) => encode(x, mut out)?,
+        .CallerAttach(x) => encode(x, mut out)?,
+        .CallerDetach(x) => encode(x, mut out)?,
+        .AgentRegister(x) => encode(x, mut out)?,
+        .DataRead(x) => encode(x, mut out)?,
+        .DataWrite(x) => encode(x, mut out)?,
+        .Seen(x) => encode(x, mut out)?,
+        .DetachClients(x) => encode(x, mut out)?,
+        .ViewShown(x) => encode(x, mut out)?,
+        .To(x) => encode(x, mut out)?,
+        .Ping(x) => encode(x, mut out)?,
+    }
+}
+
+/// The `byte` message with these fields. `.None` when there is no such message here.
+pub fn FromClient.from_body(byte: u8, body: [u8]) -> Option<FromClient> fails { Fault } {
+    .Some(match byte {
+        0x01 => .Hello(message(body)?),
+        0x03 => .Detach(message(body)?),
+        0x57 => .Apply(message(body)?),
+        0x58 => .ReceiptRead(message(body)?),
+        0x59 => .HostRead(message(body)?),
+        0x5a => .SessionRead(message(body)?),
+        0x5b => .Resolve(message(body)?),
+        0x5c => .FlavorsRead(message(body)?),
+        0x5d => .CreatorsRead(message(body)?),
+        0x5e => .Subscribe(message(body)?),
+        0x5f => .ViewOpen(message(body)?),
+        0x60 => .ViewClose(message(body)?),
+        0x61 => .Input(message(body)?),
+        0x62 => .Resize(message(body)?),
+        0x63 => .ViewUp(message(body)?),
+        0x64 => .SendInput(message(body)?),
+        0x65 => .SizeClaim(message(body)?),
+        0x66 => .LeaseClaim(message(body)?),
+        0x67 => .Showing(message(body)?),
+        0x68 => .Show(message(body)?),
+        0x69 => .BlockRead(message(body)?),
+        0x6a => .BlockCall(message(body)?),
+        0x6b => .AskAnswer(message(body)?),
+        0x6c => .CallerAttach(message(body)?),
+        0x6d => .CallerDetach(message(body)?),
+        0x6e => .AgentRegister(message(body)?),
+        0x6f => .DataRead(message(body)?),
+        0x70 => .DataWrite(message(body)?),
+        0x71 => .Seen(message(body)?),
+        0x72 => .DetachClients(message(body)?),
+        0x73 => .ViewShown(message(body)?),
+        0x74 => .To(message(body)?),
+        0x7f => .Ping(message(body)?),
+        _ => return .None,
+    })
+}
+
+/// `HELLO`
+/// The first message. Fields 1 to 5 keep their 1.x bytes forever: a 1.x server then says why it refuses.
+/// Answered by `HELLO_OK`.
+@derive(Eq)
+pub struct client.Hello {
+    /// What the client calls itself.
+    pub client_name: str,
+    /// Protocol major version. Another one is refused.
+    pub major: u16,
+    /// Protocol minor version.
+    pub minor: u16,
+    /// Protocol patch version.
+    pub patch: u16,
+    /// Fixed bytes that a 1.x server needs. Ignored in 2.0.
+    pub legacy: Vec<u8>,
+    /// Compressions it accepts, as in 1.x.
+    pub compression: Option<u8> = .None,
+    /// The connection `phux stdio-bridge` came over, as in 1.x.
+    pub ssh_origin: Option<Vec<u8>> = .None,
+    /// Whether it can take each view on a QUIC stream of its own.
+    pub quic_streams: Option<bool> = .None,
+    /// The device it runs on.
+    pub platform: Option<str> = .None,
+    /// `typed_stream` of the connection that this one replaces.
+    pub typed_resume: Option<TypedToken> = .None,
+    /// Whether it speaks for the callers that its requests name.
+    pub shared: Option<bool> = .None,
+    /// Optional things it can do, and changes it knows beyond 2.0.0.
+    pub features: Option<Vec<str>> = .None,
+    /// Most bytes it takes in one `CUT_CHUNK`.
+    pub max_chunk_bytes: Option<u32> = .None,
+    /// Whether it only looks.
+    pub only_looks: Option<bool> = .None,
+    /// The most it may do, by who passes it on.
+    pub within: Option<Vec<str>> = .None,
+}
+
+impl Message for client.Hello {
+    fn name() -> str { "HELLO" }
+    fn byte() -> u8 { 0x01 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Hello {
+            client_name: f.must(1, "client_name")?,
+            major: f.must(2, "major")?,
+            minor: f.must(3, "minor")?,
+            patch: f.must(4, "patch")?,
+            legacy: f.must(5, "legacy")?,
+            compression: f.may(6, "compression")?,
+            ssh_origin: f.may(9, "ssh_origin")?,
+            quic_streams: f.may(10, "quic_streams")?,
+            platform: f.may(12, "platform")?,
+            typed_resume: f.may(16, "typed_resume")?,
+            shared: f.may(17, "shared")?,
+            features: f.may(18, "features")?,
+            max_chunk_bytes: f.may(19, "max_chunk_bytes")?,
+            only_looks: f.may(20, "only_looks")?,
+            within: f.may(21, "within")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.client_name)?
+        put_field(mut out, 2, m.major)?
+        put_field(mut out, 3, m.minor)?
+        put_field(mut out, 4, m.patch)?
+        put_field(mut out, 5, m.legacy)?
+        put_if(mut out, 6, m.compression)?
+        put_if(mut out, 9, m.ssh_origin)?
+        put_if(mut out, 10, m.quic_streams)?
+        put_if(mut out, 12, m.platform)?
+        put_if(mut out, 16, m.typed_resume)?
+        put_if(mut out, 17, m.shared)?
+        put_if(mut out, 18, m.features)?
+        put_if(mut out, 19, m.max_chunk_bytes)?
+        put_if(mut out, 20, m.only_looks)?
+        put_if(mut out, 21, m.within)?
+    }
+}
+
+/// `DETACH`
+/// Leaves. Same bytes as 1.x.
+/// Answered by `DETACHED`.
+@derive(Copy, Eq)
+pub struct client.Detach {}
+
+impl Message for client.Detach {
+    fn name() -> str { "DETACH" }
+    fn byte() -> u8 { 0x03 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Detach {}
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } { }
+}
+
+/// `APPLY`
+/// Changes blocks, tabs or sessions. The same operation id again gives the first answer.
+/// Answered by `APPLIED`.
+@derive(Eq)
+pub struct client.Apply {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// Names the request.
+    pub operation: OperationId,
+    /// The change.
+    pub op: Op,
+    /// Options for each new block in it, in order, or the new ones to run a block again with. The request holds only the SHA-256 of each one's bytes, exactly as they are here.
+    pub options: Option<Vec<Opaque>> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.Apply {
+    fn name() -> str { "APPLY" }
+    fn byte() -> u8 { 0x57 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Apply {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            operation: f.must(4, "operation")?,
+            op: f.must(5, "op")?,
+            options: f.may(6, "options")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.operation)?
+        put_field(mut out, 5, m.op)?
+        put_if(mut out, 6, m.options)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `RECEIPT_READ`
+/// Asks what an earlier request did.
+/// Answered by `APPLIED`.
+@derive(Eq)
+pub struct client.ReceiptRead {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// The request.
+    pub operation: OperationId,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.ReceiptRead {
+    fn name() -> str { "RECEIPT_READ" }
+    fn byte() -> u8 { 0x58 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.ReceiptRead {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            operation: f.must(4, "operation")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.operation)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `HOST_READ`
+/// Reads the host.
+/// Answered by `HOST_VIEW`.
+@derive(Eq)
+pub struct client.HostRead {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.HostRead {
+    fn name() -> str { "HOST_READ" }
+    fn byte() -> u8 { 0x59 }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.HostRead {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `SESSION_READ`
+/// Reads one session, whole.
+/// Answered by `SESSION_VIEW`.
+@derive(Eq)
+pub struct client.SessionRead {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// The session.
+    pub session: SessionKey,
+    /// The linked host it is on. Absent: this one.
+    pub host: Option<HostKey> = .None,
+    /// Its name, for who has no key yet and sends zeros. Empty: what this person was shown last, else what anybody shows.
+    pub name: Option<str> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.SessionRead {
+    fn name() -> str { "SESSION_READ" }
+    fn byte() -> u8 { 0x5a }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.SessionRead {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            session: f.must(4, "session")?,
+            host: f.may(5, "host")?,
+            name: f.may(6, "name")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.session)?
+        put_if(mut out, 5, m.host)?
+        put_if(mut out, 6, m.name)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `RESOLVE`
+/// Asks which blocks some words mean: `self`, `right`, `starter`, `@7`, `^3fga2c`, `%tests`, `studio/%tests`.
+/// Answered by `RESOLVED`.
+@derive(Eq)
+pub struct client.Resolve {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// Which attached caller `self` is.
+    pub caller: Option<u32> = .None,
+    /// The words.
+    pub words: str,
+    /// The block that `right` and the like start from. Absent: the caller's own.
+    pub of: Option<BlockRef> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.Resolve {
+    fn name() -> str { "RESOLVE" }
+    fn byte() -> u8 { 0x5b }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Resolve {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            words: f.must(4, "words")?,
+            of: f.may(5, "of")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.words)?
+        put_if(mut out, 5, m.of)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `FLAVORS_READ`
+/// Asks what a flavor name means on the host that will run it.
+/// Answered by `FLAVORS`.
+@derive(Eq)
+pub struct client.FlavorsRead {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// The name, or `plugin/name`. Absent: every flavor.
+    pub name: Option<str> = .None,
+    /// Only this creator's.
+    pub creator: Option<CreatorName> = .None,
+    /// The linked host that will run it. Absent: this one.
+    pub host: Option<HostKey> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.FlavorsRead {
+    fn name() -> str { "FLAVORS_READ" }
+    fn byte() -> u8 { 0x5c }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.FlavorsRead {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            name: f.may(4, "name")?,
+            creator: f.may(5, "creator")?,
+            host: f.may(6, "host")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_if(mut out, 4, m.name)?
+        put_if(mut out, 5, m.creator)?
+        put_if(mut out, 6, m.host)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `CREATORS_READ`
+/// Reads what can make blocks.
+/// Answered by `CREATORS`.
+@derive(Eq)
+pub struct client.CreatorsRead {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.CreatorsRead {
+    fn name() -> str { "CREATORS_READ" }
+    fn byte() -> u8 { 0x5d }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.CreatorsRead {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}
+
+/// `SUBSCRIBE`
+/// Says what to send `EVENT`s about.
+/// Answered by `DONE`.
+@derive(Eq)
+pub struct client.Subscribe {
+    /// Echoed in the answer.
+    pub request_id: u32,
+    /// The attached caller.
+    pub caller: Option<u32> = .None,
+    /// Everything wanted.
+    pub to: Subscription,
+    /// Who asked another host.
+    pub asked_by: Option<Attribution> = .None,
+}
+
+impl Message for client.Subscribe {
+    fn name() -> str { "SUBSCRIBE" }
+    fn byte() -> u8 { 0x5e }
+    fn from_fields(f: Fields) -> Self fails { Fault } {
+        client.Subscribe {
+            request_id: f.must(1, "request_id")?,
+            caller: f.may(3, "caller")?,
+            to: f.must(4, "to")?,
+            asked_by: f.may(15, "asked_by")?,
+        }
+    }
+    fn put_fields(m: Self, mut out: std.bytes.Bytes) fails { Fault } {
+        put_field(mut out, 1, m.request_id)?
+        put_if(mut out, 3, m.caller)?
+        put_field(mut out, 4, m.to)?
+        put_if(mut out, 15, m.asked_by)?
+    }
+}

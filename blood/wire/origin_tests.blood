@@ -1,0 +1,55 @@
+/// The `HELLO` that the bridge passes on.
+namespace wire
+
+priv const CLAIMED: str = "10.0.0.1"
+
+priv fn hello(origin: Option<SshOrigin>, more: u64) -> std.bytes.Bytes fails { Fault } {
+    let out = std.bytes.Bytes.new()
+    encode(client.Hello.new("hub"), mut out)?
+    if origin is .Some(o) { put_origin(mut out, o) }
+    // A field that no message has.
+    if more > 0 {
+        push_varint(mut out, 42)
+        out.push_byte(4)
+        push_varint(mut out, more)
+        out.push_bytes(std.Vec.filled<u8>(more, 7))
+    }
+    out.put_u32_be(0, (out.len() - LENGTH_PREFIX_LEN).to_u32())
+    out
+}
+
+priv fn here(move server: Option<End>) -> SshOrigin { SshOrigin { client: End { address: "2001:db8::1", port: 40000 }, server } }
+priv fn claim() -> Option<SshOrigin> { .Some(SshOrigin { client: End { address: CLAIMED, port: 1 } }) }
+
+priv fn has(frame: [u8], text: str) -> bool { std.text.from_utf8_lossy(frame).contains(text) }
+
+test "what ssh says takes the place of what the client claims" {
+    let want = here(.Some(End { address: "2001:db8::2", port: 2222 }))
+    let out = stamped(hello(claim(), 0)?.view_of(), .Some(want.clone())) ?? { assert false; return }
+    assert out.view_of() == hello(.Some(want.clone()), 0)?.view_of() && !has(out.view_of(), CLAIMED)
+    // The bytes, as the Rust server reads them.
+    let end = [9u64, 4, 35, 0, 0, 0, 11, 50, 48, 48, 49, 58, 100, 98, 56, 58, 58, 49, 156, 64, 1, 0, 0, 0, 11, 50, 48, 48, 49, 58, 100, 98, 56, 58, 58, 50, 8, 174]
+    assert out.view_of()[out.len() - end.len..].to_vec() == [b.to_u8() for b in end]
+}
+
+test "outside ssh a claim goes, and nothing else changes" {
+    let out = stamped(hello(claim(), 5)?.view_of(), .None) ?? { assert false; return }
+    assert out.view_of() == hello(.None, 5)?.view_of()
+    assert stamped(hello(.None, 5)?.view_of(), .None) is .None
+}
+
+test "a greeting with no room for it loses the claim all the same" {
+    let bare = hello(claim(), 1)?.len()
+    // One byte more in the length of a field that long.
+    let full = hello(claim(), MAX_PRE_HELLO_FRAME_LEN + LENGTH_PREFIX_LEN - bare)?
+    assert full.len() - LENGTH_PREFIX_LEN == MAX_PRE_HELLO_FRAME_LEN
+    let out = stamped(full.view_of(), .Some(here(.Some(End { address: "2001:db8::2", port: 2222 })))) ?? { assert false; return }
+    assert out.len() < full.len() && !has(out.view_of(), CLAIMED) && !has(out.view_of(), "2001:db8")
+}
+
+test "what is no greeting stays as it is" {
+    let ping = std.bytes.Bytes.new()
+    encode(client.Ping { nonce: 7 }, mut ping)?
+    let whole = hello(.None, 0)?
+    for frame in [ping.view_of().to_vec(), whole.view_of()[..whole.len() - 1].to_vec(), [0, 0, 0, 5, 1, 'h', 'e', 'l', 'l'], []] { assert stamped(frame, .Some(here(.None))) is .None }
+}

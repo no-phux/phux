@@ -1,8 +1,9 @@
 // The Rust CLI documents as TypeScript types, for the integration runtime's
 // conformance test (integrations/runtime/test/wire.test.ts).
 //
-// The source is the MCP catalog golden: the output schemas of these tools, generated
-// from the typed Rust documents and byte-checked against `phux-mcp --schema`.
+// The source is the MCP catalog golden: the output schemas of these tools, made from
+// the types of the documents and checked against `phux mcp --schema`. Each tool's
+// document is one type, whole, so it does not matter how a schema is divided.
 // The runtime's parsers stay hand-written projections (narrower, version-gated,
 // tolerant of older servers); the test holds each projection to these types,
 // so a renamed, retyped or widened Rust field fails `tsc` instead of a user.
@@ -17,7 +18,7 @@ const CATALOG = "crates/phux-mcp/tests/golden/catalog.json";
 export const WIRE_TYPES = "integrations/runtime/test/wire.generated.ts";
 export const MCP_INPUTS = "integrations/runtime/src/mcp-inputs.generated.ts";
 /** The tools whose output documents the runtime parses. */
-const TOOLS = [
+export const TOOLS = [
   "phux_agent_emit",
   "phux_agent_session_close",
   "phux_agent_session_open",
@@ -36,9 +37,10 @@ const TOOLS = [
   "phux_tree_snapshot",
   "phux_tree_wait",
 ];
-/** The keywords schemars writes for these documents; any other is refused, not ignored. */
+/** What a schema of these documents may say; any other word is refused, not ignored. */
 const KEYWORDS = new Set([
   "$ref",
+  "$defs",
   "const",
   "enum",
   "oneOf",
@@ -58,18 +60,23 @@ const KEYWORDS = new Set([
 
 type Schema = Record<string, unknown>;
 
-/** The TypeScript type a schemars-generated JSON Schema describes. */
-export function typeOf(schema: Schema): string {
+/** The TypeScript type that a JSON Schema describes. `defs` are those that it may refer to. */
+export function typeOf(schema: Schema, defs: Schema = {}): string {
   const unknown = Object.keys(schema).find((key) => !KEYWORDS.has(key));
   if (unknown !== undefined) throw new Failure(`unsupported JSON Schema keyword ${unknown}`);
   const ref = schema["$ref"];
-  if (typeof ref === "string") return ref.replace(/^#\/\$defs\//, "");
+  if (typeof ref === "string") {
+    const { [ref.replace(/^#\/\$defs\//, "")]: one, ...others } = defs;
+    // One that refers to itself is found here too.
+    if (one === undefined) throw new Failure(`nothing is called ${ref}`);
+    return typeOf(one as Schema, others);
+  }
   if ("const" in schema) return JSON.stringify(schema["const"]);
   if (Array.isArray(schema["enum"]))
     return schema["enum"].map((value) => JSON.stringify(value)).join(" | ");
   const variants = schema["oneOf"] ?? schema["anyOf"];
   if (Array.isArray(variants))
-    return variants.map((variant) => typeOf(variant as Schema)).join(" | ");
+    return variants.map((variant) => typeOf(variant as Schema, defs)).join(" | ");
   const types = [schema["type"] ?? []].flat() as string[];
   if (types.length === 0) return "unknown";
   return types
@@ -83,11 +90,11 @@ export function typeOf(schema: Schema): string {
         case "number":
           return "number";
         case "array": {
-          const item = typeOf((schema["items"] ?? {}) as Schema);
+          const item = typeOf((schema["items"] ?? {}) as Schema, defs);
           return `readonly ${/[ |]/.test(item) ? `(${item})` : item}[]`;
         }
         case "object":
-          return objectOf(schema);
+          return objectOf(schema, defs);
         default:
           throw new Failure(`unsupported JSON Schema type ${type}`);
       }
@@ -95,27 +102,33 @@ export function typeOf(schema: Schema): string {
     .join(" | ");
 }
 
-function objectOf(schema: Schema): string {
+function objectOf(schema: Schema, defs: Schema): string {
   const properties = schema["properties"] as Record<string, Schema> | undefined;
   if (properties === undefined) return "Record<string, unknown>";
   const required = new Set(schema["required"] as string[] | undefined);
   const fields = Object.entries(properties).map(
     ([name, property]) =>
-      `  readonly ${name}${required.has(name) ? "" : "?"}: ${typeOf(property)};`,
+      `  readonly ${name}${required.has(name) ? "" : "?"}: ${typeOf(property, defs).replaceAll("\n", "\n  ")};`,
   );
   return `{\n${fields.join("\n")}\n}`;
 }
 
-/**
- * A mutating tool's output is `anyOf [document, adapter receipt]`; the document is the titled one.
- * The definitions it references stay on the wrapper.
- */
-function document(output: Schema): Schema {
-  const variants = output["anyOf"] as Schema[] | undefined;
-  const titled = variants?.find((variant) => typeof variant["title"] === "string");
-  if (titled === undefined) return output;
-  return output["$defs"] === undefined ? titled : { ...titled, $defs: output["$defs"] };
+/** What a tool that changes something may answer besides its document, for a call in the background. */
+const isReceipt = (schema: Schema): boolean =>
+  Array.isArray(schema["required"]) && schema["required"].includes("operation_id");
+
+/** The type of what the tool's command prints. */
+function document(tool: string, output: Schema): string {
+  const variants = (output["anyOf"] as Schema[] | undefined) ?? [output];
+  const documents = variants.filter((variant) => !isReceipt(variant));
+  if (!documents.some((one) => "type" in one || "anyOf" in one))
+    throw new Failure(`${CATALOG} does not say what ${tool} answers`);
+  return documents.map((one) => typeOf(one, (output["$defs"] ?? {}) as Schema)).join(" | ");
 }
+
+/** `phux_tree_wait` as `TreeWait`. */
+const nameOf = (tool: string): string =>
+  tool.replace(/^phux/, "").replace(/_(.)/g, (_, letter: string) => letter.toUpperCase());
 
 function catalogTools(catalog: string): Map<unknown, Schema> {
   return new Map(
@@ -129,33 +142,16 @@ function catalogTools(catalog: string): Map<unknown, Schema> {
   );
 }
 
-/** The generated module: each tool's document and its definitions. */
+/** The generated module: the document of each tool. */
 export function renderWireTypes(catalog = readFileSync(repoPath(CATALOG), "utf8")): string {
-  const tools = new Map(
-    [...catalogTools(catalog)].map(([name, tool]) => [
-      name,
-      document((tool["outputSchema"] ?? {}) as Schema),
-    ]),
-  );
-  const declarations = new Map<string, string>();
-  const declare = (name: string, schema: Schema) => {
-    const declaration = `export type ${name} = ${typeOf(schema)};`;
-    if ((declarations.get(name) ?? declaration) !== declaration) {
-      throw new Failure(`two documents define ${name} differently`);
-    }
-    declarations.set(name, declaration);
-  };
-  for (const tool of TOOLS) {
-    const { $defs, title, ...document } = tools.get(tool) ?? {};
-    if (typeof title !== "string") throw new Failure(`${CATALOG} has no titled ${tool} output`);
-    declare(title, document);
-    for (const [name, schema] of Object.entries(($defs ?? {}) as Record<string, Schema>))
-      declare(name, schema);
-  }
+  const tools = catalogTools(catalog);
   return [
     `// @generated by \`bun tools/main.ts runtime-wire-gen\` from ${CATALOG}. Do not edit.`,
     "",
-    ...[...declarations.keys()].sort().map((name) => `${declarations.get(name)}\n`),
+    ...TOOLS.map((tool) => {
+      const output = (tools.get(tool)?.["outputSchema"] ?? {}) as Schema;
+      return `export type ${nameOf(tool)} = ${document(tool, output)};\n`;
+    }),
   ].join("\n");
 }
 
