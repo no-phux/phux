@@ -106,6 +106,9 @@ impl<T: 'static> Admissions<T> {
     }
 }
 
+/// How long a new connection may take to say hello.
+pub const HELLO_WITHIN: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Read side of a client connection: yields one complete encoded frame (length
 /// prefix included) per call, or `None` at end-of-stream.
 pub trait FrameReader {
