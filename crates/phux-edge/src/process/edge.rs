@@ -34,11 +34,7 @@ use crate::runtime::revocation::Watcher;
 use crate::runtime::{ServerEnv, ServerError};
 use crate::transport::last::{LAST_WITHIN, over, say_last};
 use crate::transport::quic::QuicListener;
-use crate::transport::{FrameReader, FrameWriter, Incoming, note_accept_error};
-
-/// How long somebody who is not let in may take to say which protocol they
-/// speak, so that they can be told why in words that they know.
-const HELLO_WITHIN: Duration = Duration::from_secs(10);
+use crate::transport::{FrameReader, FrameWriter, HELLO_WITHIN, Incoming, note_accept_error};
 
 /// How long to wait when no connection can be taken.
 const TRIES_AGAIN: Duration = Duration::from_millis(100);

@@ -34,6 +34,7 @@ use super::within;
 use crate::auth::ConnectionIdentity;
 use crate::policy::WatchedConnection;
 use crate::policy::seats::SEATS;
+pub(super) use crate::transport::HELLO_WITHIN;
 pub(super) use crate::transport::last::{LAST_WITHIN, say_last};
 use crate::transport::last::{linger, over};
 use crate::transport::note_accept_error;
@@ -45,9 +46,6 @@ const CHUNK_BYTES: u32 = 256 * 1024;
 /// Fewest a client may ask for: less is a mistake, and makes a picture
 /// thousands of messages.
 const LEAST_CHUNK: u32 = 1024;
-
-/// How long a new connection may take to say hello.
-pub(super) const HELLO_WITHIN: Duration = Duration::from_secs(10);
 
 /// How long to wait when no connection can be taken.
 pub(super) const TRIES_AGAIN: Duration = Duration::from_millis(100);

@@ -12,21 +12,23 @@ use std::rc::Rc;
 use tokio_util::sync::CancellationToken;
 
 use super::computers::Computers;
-use super::host::Host;
-use super::way::Ways;
+use super::way::{Reached, Ways};
 use crate::uplink::{UplinkSource, Uplinks};
 use phux_protocol::v2::host::Computer;
 
 /// See the [module](self).
 #[derive(Debug)]
-pub(super) struct Links {
+pub struct Links {
     ways: Rc<Ways>,
     uplinks: RefCell<Uplinks>,
     computers: Computers,
 }
 
 impl Links {
-    pub(super) fn start(ways: &Rc<Ways>, uplinks: Option<UplinkSource>, socket: &Path) -> Rc<Self> {
+    /// Connect to the computers in `uplinks`, and bring what comes from there to
+    /// the server on `socket`.
+    #[must_use]
+    pub fn start(ways: &Rc<Ways>, uplinks: Option<UplinkSource>, socket: &Path) -> Rc<Self> {
         let mut dials = Uplinks::default();
         // Only `part` ends them: when the server does, clients have to hear of
         // it over these links.
@@ -43,7 +45,11 @@ impl Links {
     }
 
     /// Do what the config says now. A link that it still has goes on.
-    pub(super) fn follow(&self) -> Result<(), String> {
+    ///
+    /// # Errors
+    ///
+    /// The config can't be read.
+    pub fn follow(&self) -> Result<(), String> {
         let inbound = self.ways.follow();
         let computers = self.computers.follow(&self.ways);
         // One list that is wrong leaves the other alone.
@@ -52,13 +58,17 @@ impl Links {
     }
 
     /// The computers that are linked here, and what runs on each.
-    pub(super) async fn list(&self, host: &Host) -> Result<Vec<Computer>, String> {
-        self.computers.list(host, &self.ways).await
+    ///
+    /// # Errors
+    ///
+    /// The config can't be read.
+    pub async fn list(&self, reached: &Reached) -> Result<Vec<Computer>, String> {
+        self.computers.list(reached, &self.ways).await
     }
 
     /// Wait until the computers that this server connects to have all that was
     /// said over these links by whoever left.
-    pub(super) async fn heard(&self) {
+    pub async fn heard(&self) {
         let streams = self.uplinks.borrow().streams();
         streams.close();
         streams.wait().await;
@@ -66,7 +76,7 @@ impl Links {
 
     /// End them all, so that whoever is at the other end opens the link again
     /// at once. Without a word it would first wait for the silence to be long.
-    pub(super) fn part(&self) {
+    pub fn part(&self) {
         self.computers.part();
         self.ways.inbound().accept_only(&[]);
         self.uplinks.borrow_mut().apply(Vec::new());
