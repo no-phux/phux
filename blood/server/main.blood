@@ -134,10 +134,11 @@ priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, 
     let edge = edge_words(own_edge(address.path), address.path, asked, phux_beside(installed(started_as())))?
     // It is asked before anything is opened, so the one from inside has to be there. If it can't be, `keeps_edge` says why.
     if !edge.is_empty() { let _ = puts_edge(edge[0]) ?? false }
-    is_allowed(edge)?
+    let unasked = is_allowed(edge)?
     is_for_us_alone(place.state_dir())
     let (kept, host) = open(address.path, brings(store_at(address.path)?, files))?
     host.rules = rules
+    if unasked is .Some(why) { host.notes.push("nobody knows yet whether the settings let anybody in from outside, as $why") }
     // This computer is served all the same.
     edge = match try keeps_edge(address.path, edge) { .Ok(words) => words, .Err(no) => { host.no_edge = no.why.clone(); [] } }
     for path in others_beside(store_at(address.path) ?? "") { host.notes.push("another server could not use the store once, and what was done in it is in $path") }
@@ -215,14 +216,15 @@ priv fn log_writer(at: str, folder: str) -> Vec<str> needs { inside.Program, std
 priv const CHECKS_NS: u64 = 10_000_000_000
 
 /// Whoever wants to be reached from elsewhere, but not in this way, is told at once, and not by a server without an
-/// edge. One that can't be asked lets nobody in later either.
-pub fn is_allowed(edge: [str]) needs { std.sys.Env, std.sys.Process } fails { Refused } {
-    if edge.is_empty() { return }
+/// edge. Returned is why one could not be asked, which lets nobody in later either.
+pub fn is_allowed(edge: [str]) -> Option<str> needs { std.sys.Env, std.sys.Process } fails { Refused } {
+    if edge.is_empty() { return .None }
     let words: Vec<str> = [edge[0].clone(), "--check"]
     words.append_cloned(edge[1..].to_vec())
     words = place.in_profile(words)
-    let said = std.sys.Process.run_status(std.sys.Command { args: words[1..].to_vec(), timeout_ns: CHECKS_NS, ..std.sys.command(words[0]) }) ?? { return }
+    let said = std.sys.Process.run_status(std.sys.Command { args: words[1..].to_vec(), timeout_ns: CHECKS_NS, ..std.sys.command(words[0]) }) catch { no => return .Some("${edge[0]} can't be asked: ${config.io_reason(no)}") }
     if said.status == .Code(1) { fail Refused { why: std.text.trim(said.stderr).strip_prefix("phux-edge: ") ?? std.text.trim(said.stderr) } }
+    if said.status == .Code(0) { .None } else { .Some("${edge[0]} ended without an answer") }
 }
 
 /// A server in Rust starts the next one from a copy of the program, which is of no use once that runs.

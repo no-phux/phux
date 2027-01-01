@@ -4,8 +4,10 @@
 namespace phuxd
 
 priv const EDGE: str = "phux-edge"
+/// It may be beside a store that is still to be made, as the edge is asked before.
+priv const BUILDS: str = "builds"
 
-priv fn builds_of(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.store(socket)}/builds" }
+priv fn builds_of(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.store(socket)}/$BUILDS" }
 
 /// The program of this process, whatever is in its place by now. On a Mac nobody can tell that.
 priv fn own_file() -> str needs { std.sys.Fs, Bsd } { if std.os.target() is .MacOs { own_program() } else { "/proc/self/exe" } }

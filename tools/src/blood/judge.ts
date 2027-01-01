@@ -1,5 +1,6 @@
 // phux's own end-to-end tests, against another server than the one in crates/phux-server.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
@@ -67,6 +68,15 @@ export function verdict(
   return { lines, code: broken.length > 0 ? 1 : 0 };
 }
 
+/** What of phux the server started itself and only the Rust one has, from the line that each start left. */
+export function askedOfRust(starts: string): string {
+  const counts = new Map<string, number>();
+  for (const one of starts.split("\n").filter(Boolean)) counts.set(one, (counts.get(one) ?? 0) + 1);
+  if (counts.size === 0) return "the server started no command that only the Rust phux has";
+  const each = [...counts].toSorted(([, a], [, b]) => b - a).map(([one, n]) => `${one} (${n})`);
+  return `the server started commands that only the Rust phux has, and can't do without: ${each.join(", ")}`;
+}
+
 /** So much longer the store takes for each change with `--late`: whoever counts on a quick disk is found. */
 const LATE_MS = "300";
 
@@ -79,12 +89,17 @@ export async function judge(server: string, what: string, late = false): Promise
   const filter = what === "listed" ? filterset(listed) : `kind(test) & (${what})`;
   if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
   forget();
+  const folder = mkdtempSync(join(tmpdir(), "phux-judge-"));
+  const asked = join(folder, "asked");
   try {
     const profile = late ? "judge-late" : "judge";
     const all = await runTests(["--tests"], ["--profile", profile, "-E", filter], {
       PHUX_TEST_SERVER: server,
+      PHUX_TEST_ASKED: asked,
+      PHUX_TEST_CLI_LACKS: readCliList().rust.join(","),
       ...(late ? { PHUX_TEST_STORE_WAIT_MS: LATE_MS } : {}),
     });
+    const starts = existsSync(asked) ? readFileSync(asked, "utf8") : "";
     const fresh = [...all].flatMap(([test, ok]) => (ok && !listed.includes(test) ? [test] : []));
     const idle = new Set<string>();
     if (fresh.length > 0) {
@@ -96,9 +111,10 @@ export async function judge(server: string, what: string, late = false): Promise
     // With a filter of one's own, a listed test that was not selected is no failure.
     const ran = (test: string): boolean => what === "listed" || what === "all()" || all.has(test);
     const { lines, code } = verdict(listed, all, idle, ran);
-    console.log(lines.join("\n"));
+    console.log([...lines, `\n${askedOfRust(starts)}`].join("\n"));
     return code;
   } finally {
+    rmSync(folder, { recursive: true, force: true });
     forget();
   }
 }

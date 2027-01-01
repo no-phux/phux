@@ -56,8 +56,11 @@ one fails there. Run it before a part of the server lands.
 Those in `server-judge-browser.toml` count only where `CHROME` names a browser, which it has to in CI; that file says how to run them.
 
 A run of a judge needs `PHUX_TEST_BLOOD_TUI` (the terminal client, `target/blood/bphux` from `just blood-tui-build`; without
-it 26 tests that attach fail) and `CHROME` (a Chromium), and has to have `PHUX_PROFILE`, `PHUX_SOCKET` and
+it 26 tests that attach fail) and `CHROME` (a Chromium; `CHROME_ARGS=--no-sandbox` too where the system forbids one its sandbox), and has to have `PHUX_PROFILE`, `PHUX_SOCKET` and
 `PHUX_TERMINAL_ID` unset.
+
+A judge ends with the commands that the server started and only the Rust phux has: a `phux` without them can't ship, however
+many tests pass. `sh blood/server/alone.sh PHUX` tries the one file where no other phux is, and opens each kind of tile.
 
 ## phux-edge and the policy
 

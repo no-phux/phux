@@ -148,15 +148,16 @@ pub fn Logs.sees_it_end(mut l: Logs, now: u64) needs { terminal.Tty } {
 
 priv fn Loop.starts_writer(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     if l.logs.argv.is_empty() || l.logs.writer is .Some(_) || l.logs.dying is .Some(_) || now < l.logs.again_at { return }
-    match try terminal.start_writer(l.logs.argv) {
-        .Ok(started) => { let (pid, words) = move started; l.logs.has(Writer.of(pid, move words, now)) },
-        .Err(why) => {
-            let text = "it can't be started (${why.errno})"
-            if text != l.logs.why { host.notes.push("what happens is not in the signed log for now: $text") }
-            l.logs.why = text
-            l.logs.again_at = if l.logs.ends is .Some(_) { NEVER } else { now + MOST_PAUSE_NS }
+    let why = match try puts_edge(l.logs.argv[0]) {
+        .Err(no) => no.why.clone(),
+        .Ok(_) => match try terminal.start_writer(place.in_profile(l.logs.argv)) {
+            .Ok(started) => { let (pid, words) = move started; return l.logs.has(Writer.of(pid, move words, now)) },
+            .Err(why) => "it can't be started (${why.errno})",
         },
     }
+    if why != l.logs.why { host.notes.push("what happens is not in the signed log for now: $why") }
+    l.logs.why = why
+    l.logs.again_at = if l.logs.ends is .Some(_) { NEVER } else { now + MOST_PAUSE_NS }
 }
 
 /// Hears the writer, tells it what there is, and starts or ends it.
