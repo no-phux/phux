@@ -1,25 +1,52 @@
 // macOS runner budget and the cancel-in-progress guards for release runs.
 // Split from workflows.test.ts so that file stays under the token ratchet.
 import { expect, test } from "bun:test";
-import { list, str, strings, table, type Table } from "../lib/value.ts";
-import { evaluate, job, jobs, needs, uses, workflow, workflowNames } from "../policy/workflows.ts";
+import { list, str, table, type Table } from "../lib/value.ts";
+import {
+  asStrings,
+  events,
+  jobs,
+  needs,
+  uses,
+  workflow,
+  workflowNames,
+} from "../policy/workflows.ts";
 import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
 // workflow_call does not start a run, so reusable workflows count through each caller.
 const MACOS_BUDGET = [
-  "ffi-xcframework.yml build on xcode-27 | workflow_dispatch",
+  "blood.yml cli-mac → build-cli.yml mac on xcode-27 | push branches main, workflow_dispatch",
+  // After the one above, when it has given its Mac back.
+  "blood.yml cli-mac → build-cli.yml mac-upgrade on xcode-27 | push branches main, workflow_dispatch",
+  // Only when something in the desktop app has changed since the last one.
+  "blood.yml desk → desk-build.yml mac on macos-26 | push branches main, workflow_dispatch",
+  // Its two halves, when both builds have given their Macs back.
+  "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
+  "blood.yml desk-proof → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
+  // Instead of the two above, for a change of the app alone.
+  "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
+  "blood.yml desk-quick → desk-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
+  // Only when Blood's newest commit has passed and is another than the pinned one.
+  "blood.yml tip → blood-tip.yml compilers on xcode-27 | push branches main, workflow_dispatch",
+  "claude-talk-release.yml build macos-arm64 on macos-26 | push tags claude-talk-v*",
+  // Only for a new Blood.
+  "desk-ui-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
-  "next.yml cli → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
-  "release.yml cli-build → build-cli.yml build aarch64-apple-darwin on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci rune-macos",
-  "rune-client.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push tags rune-v*",
-  "rune-client.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push tags rune-v*",
-  "rune-macos.yml build → rune-build.yml macos (macos-arm64) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml macos-motion (macos-motion-budget) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
-  "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, schedule 47 11 * * *, workflow_dispatch",
+  "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  // Skipped but for the blood channel, in both callers.
+  "next.yml cli → build-cli.yml mac-upgrade on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
+  // By hand, one at a time.
+  "phone-proof.yml app on macos-26 | workflow_dispatch",
+  "phone-proof.yml library on macos-26 | workflow_dispatch",
+  "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "release.yml desk-install aarch64-apple-darwin on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos",
+  "rune-macos.yml build → rune-build.yml ios-native (ios-native-simulator) on macos-26 | push branches main, workflow_dispatch",
+  "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
 ];
 
 test("macOS jobs stay on the budget", () => {
@@ -105,7 +132,8 @@ test("the budget counts shards on fixed and matrix-selected Apple runners", () =
 test("each caller shard schedules the reusable workflow's Apple legs", () => {
   const strategy = { matrix: { shard: [1, 2, 3], exclude: [{ shard: 2 }] } };
   const legs = calledApple("build-cli.yml", { strategy });
-  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27"]);
+  // The build and the upgrade after it, for each of the caller's two shards.
+  expect(legs.map((leg) => leg.runsOn)).toEqual(["xcode-27", "xcode-27", "xcode-27", "xcode-27"]);
   expect(calledApple("rune-build.yml", { strategy, with: { hosts: "linux" } })).toEqual([]);
 });
 
@@ -124,91 +152,14 @@ test("dynamic matrices cannot silently reduce the Apple budget", () => {
   }
 });
 
-test("selecting iOS adds two required Apple legs with all four journeys", () => {
+test("a run of rune-build holds one of the five Mac runners, and no job of it is advisory", () => {
   const build = workflow("rune-build.yml");
-  // Every Apple runner an ordinary main-push macOS call can schedule.
-  const selected = (ios: boolean): string[] =>
-    Object.entries(jobs(build))
-      .flatMap(([id, lane]) => {
-        const legs = appleLegs(id, lane);
-        if (legs.length === 0) return [];
-        const gate = str(lane["if"]);
-        const inputs = { ios, hosts: "macos", qualify: true };
-        const github = { workflow: "rune-macos", event_name: "push" };
-        if (
-          gate !== undefined &&
-          evaluate(gate, { inputs, github, cancelled: () => false }) !== true
-        )
-          return [];
-        return legs.map((leg) => leg.leg ?? id);
-      })
-      .toSorted();
-  expect(selected(false)).toEqual(["macos"]);
-  expect(selected(true)).toEqual(["ios-native", "ios-qualify", "macos"]);
-  for (const id of ["ios-native", "ios-qualify"]) {
-    const lane = job(build, id);
-    expect([id, lane["continue-on-error"]]).toEqual([id, undefined]);
-    expect([id, str(lane["runs-on"])]).toEqual([id, "macos-26"]);
-    expect(str(lane["if"])).toContain(
-      "inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')",
-    );
-  }
-});
-
-test("a run of rune-build holds two of the five Mac runners, so a publish finds one", () => {
-  const build = workflow("rune-build.yml");
-  const first = Object.entries(jobs(build))
-    .filter(([id, lane]) => appleLegs(id, lane).length > 0 && needs(lane).length === 0)
-    .map(([id]) => id);
-  expect(first).toEqual(["macos", "ios-native"]);
-  const chain = ["macos-motion", "ios-qualify"].map((id) => needs(job(build, id)));
-  expect(chain).toEqual([["macos"], ["ios-native"]]);
-  expect(job(build, "ios-qualify")["strategy"]).toBeUndefined();
-});
-
-test("tag, release, and workflow_run runs are not cancelled", () => {
-  // Cancelling one drops that commit's publish. true, or any expression, fails.
-  const held = workflowNames().filter(releaseRun);
-  for (const name of [
-    "agent-integration-release.yml",
-    "ffi-android.yml",
-    "ffi-xcframework.yml",
-    "lts.yml",
-    "next.yml",
-    "phux-auto-release.yml",
-    "release.yml",
-    "rune-auto-release.yml",
-    "rune-client.yml",
-  ]) {
-    expect(held).toContain(name);
-  }
-  for (const name of held) {
-    const value = table(workflow(name)["concurrency"])["cancel-in-progress"];
-    const problem = cancelIsOff(value)
-      ? ""
-      : `${name} cancel-in-progress is ${shown(value)}; a true or expression value fails`;
-    expect(problem).toBe("");
-  }
-  expect(cancelIsOff(false)).toBe(true);
-  expect(cancelIsOff(undefined)).toBe(true);
-  expect(cancelIsOff(true)).toBe(false);
-  expect(cancelIsOff("${{ false }}")).toBe(false);
-  expect(cancelIsOff("${{ github.event_name != 'push' }}")).toBe(false);
-});
-
-test("pull request ci stays latest-wins", () => {
-  // Literal true, and `${{ github.event_name != 'push' }}`: a pull_request is not a push.
-  const value = table(workflow("ci.yml")["concurrency"])["cancel-in-progress"];
-  expect(events(workflow("ci.yml"))["pull_request"]).not.toBeUndefined();
-  expect(cancelsOnPullRequest(value)).toBe(true);
-  expect(cancelsOnPullRequest(true)).toBe(true);
-  expect(cancelsOnPullRequest(false)).toBe(false);
-  expect(cancelsOnPullRequest("${{ github.event_name != 'push' }}")).toBe(true);
-  expect(cancelsOnPullRequest("${{github.event_name!='push'}}")).toBe(true);
-  expect(cancelsOnPullRequest('${{ github.event_name != "push" }}')).toBe(true);
-  expect(cancelsOnPullRequest("${{ github.event_name == 'pull_request' }}")).toBe(true);
-  expect(cancelsOnPullRequest("${{ github.event_name == 'push' }}")).toBe(false);
-  expect(cancelsOnPullRequest("${{ github.event_name != 'pull_request' }}")).toBe(false);
+  const mac = Object.entries(jobs(build)).filter(([id, lane]) => appleLegs(id, lane).length > 0);
+  expect(mac.map(([id, lane]) => [id, needs(lane)])).toEqual([
+    ["ios-native", []],
+    ["ios-qualify", ["ios-native"]],
+  ]);
+  for (const [, lane] of mac) expect(lane["continue-on-error"]).toBeUndefined();
 });
 
 type MacBudget = {
@@ -311,7 +262,7 @@ function calledApple(
   ancestors = new Set<string>(),
   parentIos = true,
 ): Array<AppleLeg & { definedIn: string }> {
-  // linux calls of rune-build.yml do not take an Apple runner.
+  // linux calls of build-cli.yml and rune-build.yml do not take an Apple runner.
   if (calledHosts(caller) === "linux" || ancestors.has(file)) return [];
   const seen = new Set(ancestors).add(file);
   const ios = parentIos && calledIos(caller);
@@ -371,53 +322,4 @@ function formatTrigger(event: string, spec: unknown): string {
     return types.length > 0 ? `release ${types.join(" ")}` : "release";
   }
   return event;
-}
-
-function events(document: Table): Table {
-  const on = document["on"];
-  if (typeof on === "string") return { [on]: {} };
-  if (Array.isArray(on)) return Object.fromEntries(on.map((event) => [String(event), {}]));
-  return table(on);
-}
-
-function asStrings(value: unknown): string[] {
-  return typeof value === "string" ? [value] : strings(value);
-}
-
-function releaseRun(name: string): boolean {
-  // Dispatch-only publishers join the tag, release, and workflow_run runs.
-  const base = name.replace(/\.ya?ml$/, "");
-  const named =
-    base === "release" ||
-    base === "next" ||
-    base === "rune-client" ||
-    base === "lts" ||
-    base === "agent-integration-release" ||
-    base.startsWith("ffi-") ||
-    base.includes("auto-release");
-  if (named) return true;
-  const on = events(workflow(name));
-  if ("workflow_run" in on || "release" in on) return true;
-  return asStrings(table(on["push"])["tags"]).length > 0;
-}
-
-function cancelIsOff(value: unknown): boolean {
-  return value === false || value === undefined;
-}
-
-function shown(value: unknown): string {
-  if (value === undefined) return "absent";
-  return typeof value === "string" ? value : JSON.stringify(value);
-}
-
-function cancelsOnPullRequest(value: unknown): boolean {
-  if (value === true) return true;
-  if (typeof value !== "string") return false;
-  const expr = value.replace(/\s+/g, "");
-  return (
-    expr === "${{github.event_name!='push'}}" ||
-    expr === '${{github.event_name!="push"}}' ||
-    expr === "${{github.event_name=='pull_request'}}" ||
-    expr === '${{github.event_name=="pull_request"}}'
-  );
 }

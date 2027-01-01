@@ -1,17 +1,19 @@
 // Source counts are independent of compiler features, targets and lint levels.
 // Scan crates/*/src, including inline tests, but ignore comments and literals.
+// `sleep` counts the tests alone, crates/*/tests too: a test waits for what it
+// needs with `eventually`, or moves a paused clock, and never guesses a time.
 import { existsSync, readFileSync } from "node:fs";
 import { Failure } from "../lib/command.ts";
 import { git, show } from "../lib/git.ts";
 import { repoPath } from "../lib/repo.ts";
 import { isTable } from "../lib/value.ts";
-import { rustCode } from "./rust-production.ts";
+import { productionFiles, rustCode } from "./rust-production.ts";
 
 const BASELINE = "tools/src/policy/lint-debt-baseline.json";
-const METRICS = ["allow", "unwrap", "expect"] as const;
+const METRICS = ["allow", "unwrap", "expect", "sleep"] as const;
 type Counts = Record<(typeof METRICS)[number], number>;
 type Baseline = Record<string, Counts>;
-const ZERO: Counts = { allow: 0, unwrap: 0, expect: 0 };
+const ZERO: Counts = { allow: 0, unwrap: 0, expect: 0, sleep: 0 };
 
 export function countDebt(source: string): Counts {
   const code = rustCode(source);
@@ -28,6 +30,19 @@ export function countDebt(source: string): Counts {
   return counts;
 }
 
+const sleeps = (code: string): number => [...code.matchAll(/\bsleep\s*\(/g)].length;
+
+/** The sleeps in the tests of a crate, whose sources are `files` by path. */
+export function testSleeps(files: Readonly<Record<string, string>>): number {
+  const shipped = productionFiles(
+    Object.fromEntries(Object.entries(files).filter(([path]) => !path.includes("/tests/"))),
+  );
+  return Object.entries(files).reduce(
+    (sum, [path, source]) => sum + sleeps(rustCode(source)) - sleeps(rustCode(shipped[path] ?? "")),
+    0,
+  );
+}
+
 function collect(): Baseline {
   const paths = git([
     "ls-files",
@@ -38,19 +53,23 @@ function collect(): Baseline {
     "--",
     "crates",
   ]);
-  const counts = new Map<string, Counts>();
+  const crates = new Map<string, { total: Counts; files: Record<string, string> }>();
   for (const path of new Set(paths.split("\0").sort())) {
-    const match = /^crates\/([^/]+)\/(Cargo\.toml|src\/.*\.rs)$/s.exec(path);
+    const match = /^crates\/([^/]+)\/(Cargo\.toml|(src|tests)\/.*\.rs)$/s.exec(path);
     const crate = match?.[1];
     if (crate === undefined || !existsSync(repoPath(path))) continue;
-    const total = counts.get(crate) ?? { ...ZERO };
-    if (match?.[2] !== "Cargo.toml") {
-      const file = countDebt(readFileSync(repoPath(path), "utf8"));
-      for (const metric of METRICS) total[metric] += file[metric];
-    }
-    counts.set(crate, total);
+    const seen = crates.get(crate) ?? { total: { ...ZERO }, files: {} };
+    crates.set(crate, seen);
+    if (match?.[3] === undefined) continue;
+    const source = readFileSync(repoPath(path), "utf8");
+    seen.files[path] = source;
+    if (match[3] === "tests") continue;
+    const file = countDebt(source);
+    for (const metric of METRICS) seen.total[metric] += file[metric];
   }
-  return Object.fromEntries(counts);
+  return Object.fromEntries(
+    [...crates].map(([crate, { total, files }]) => [crate, { ...total, sleep: testSleeps(files) }]),
+  );
 }
 
 function count(value: unknown): number {
@@ -65,12 +84,18 @@ function parse(text: string): Baseline {
   if (!isTable(value)) throw new Failure(`${BASELINE}: expected an object keyed by crate`);
   return Object.fromEntries(
     Object.entries(value).map(([crate, row]) => {
-      if (!isTable(row) || Object.keys(row).length !== METRICS.length) {
-        throw new Failure(`${BASELINE}: expected allow, unwrap and expect counts for ${crate}`);
+      if (!isTable(row)) {
+        throw new Failure(`${BASELINE}: expected ${METRICS.join(", ")} counts for ${crate}`);
       }
       return [
         crate,
-        { allow: count(row.allow), unwrap: count(row.unwrap), expect: count(row.expect) },
+        {
+          allow: count(row.allow),
+          unwrap: count(row.unwrap),
+          expect: count(row.expect),
+          // A base from before sleeps were counted sets no limit.
+          sleep: row.sleep === undefined ? Number.POSITIVE_INFINITY : count(row.sleep),
+        },
       ];
     }),
   );

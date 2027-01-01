@@ -8,7 +8,7 @@ import { doctor } from "./doctor.ts";
 import { attached, output, sh, which } from "./shell.ts";
 import { pins } from "./toolchain.ts";
 
-export const RUST_SCOPES = ["core", "native", "web", "profiling", "editor"] as const;
+export const RUST_SCOPES = ["core", "native", "profiling", "editor"] as const;
 export type RustScope = (typeof RUST_SCOPES)[number];
 
 export function isRustScope(value: string): value is RustScope {
@@ -63,9 +63,7 @@ export function setupRust(scope: RustScope): number {
       "--component",
       found.rustComponents.join(","),
     ]);
-    if (scope === "web") {
-      step(["rustup", "target", "add", "--toolchain", channel, "wasm32-unknown-unknown"]);
-    } else if (scope === "profiling") {
+    if (scope === "profiling") {
       step(["rustup", "component", "add", "--toolchain", channel, "llvm-tools-preview"]);
     } else if (scope === "editor") {
       step(["rustup", "component", "add", "--toolchain", channel, "rust-src", "rust-analyzer"]);
@@ -211,11 +209,11 @@ export function nativeSmoke(): number {
       "--features",
       "phux-vt/kitty",
     ]);
-    status("info", "native smoke: building CLI and MCP");
-    step(["cargo", "build", "--locked", "-p", "phux", "-p", "phux-mcp"]);
+    status("info", "native smoke: building the CLI");
+    step(["cargo", "build", "--locked", "-p", "phux"]);
     const target = process.env["CARGO_TARGET_DIR"] || "target";
     step([join(target, "debug/phux"), "--version"]);
-    step([join(target, "debug/phux-mcp"), "--version"]);
+    step([join(target, "debug/phux"), "mcp", "--version"]);
   });
   if (code !== 0) return code;
   status("ok", "native smoke passed");

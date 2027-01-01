@@ -4,10 +4,11 @@
 #
 # Recipes live in just/*.just so CI can route by the file that changed:
 #   just/gates.just     lane recipes (guards, rust-lint, ...) and `check`
-#   just/test.just      unit, e2e, stress
+#   just/test.just      unit, e2e
 #   just/setup.just     doctor, toolchain, native smoke
 #   just/build.just     developer builds
-#   just/rune.just      the Rune desktop client, a workspace of its own
+#   just/blood.just    the terminal client in Blood
+#   just/rune.just      the phone client, a workspace of its own
 #   just/perf.just      local observability
 #   just/release.just   packaging
 # Keep product recipes out of this file; the classifier treats it as cheap.
@@ -16,8 +17,8 @@ import 'just/test.just'
 import 'just/setup.just'
 import 'just/build.just'
 import 'just/gates.just'
+import 'just/blood.just'
 import 'just/rune.just'
-import 'just/web.just'
 import 'just/perf.just'
 import 'just/release.just'
 

@@ -48,10 +48,6 @@ beforeEach(() => {
     "Cargo.lock",
     `[[package]]\nname = "libghostty-vt-sys"\nsource = "git+https://github.com/example/bindings.git?rev=${REV}#${REV}"\n`,
   );
-  put(
-    "clients/phux-web/scripts/build-vt-wasm.sh",
-    `revision=${REV}\narchive_sha256=${DIGEST}\n# https://codeload.github.com/example/engine/tar.gz/$revision\n`,
-  );
   put(".config/zig-toolchain.json", JSON.stringify({ version: ZIG }));
   put("nix/package.nix", `  ghosttyRev = "${REV}";\n`);
   world = {
@@ -111,14 +107,6 @@ test("a binding revision that differs from its resolved commit fails", async () 
     `[[package]]\nname = "libghostty-vt-sys"\nsource = "git+https://github.com/example/bindings.git?rev=${"f".repeat(40)}#${REV}"\n`,
   );
   await fails("binding revision does not match");
-});
-
-test("a browser engine on another revision fails", async () => {
-  put(
-    "clients/phux-web/scripts/build-vt-wasm.sh",
-    `revision=bad\narchive_sha256=${DIGEST}\n# https://codeload.github.com/example/engine/tar.gz/$revision\n`,
-  );
-  await fails("differs from browser engine");
 });
 
 test("a Nix package on another engine revision fails", async () => {

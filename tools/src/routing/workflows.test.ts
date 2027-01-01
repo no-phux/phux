@@ -1,15 +1,12 @@
 // ci.yml runs the plan the way plan.ts promises: one job per lane, gated on
 // the plan's own output, running the recipes `just check` runs locally.
-// The web lane is the exception: two jobs. web-lane.test.ts checks that split.
 import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoPath } from "../lib/repo.ts";
-import { capture } from "../lib/process.ts";
 import { list, str, table } from "../lib/value.ts";
 import {
-  action,
   evaluate,
   job,
   jobs,
@@ -22,29 +19,15 @@ import {
   workflow,
   workflowText,
 } from "../policy/workflows.ts";
-import { classifyEvent } from "./detect.ts";
+import { aggregate, parseResults } from "./aggregate.ts";
+import { classifyDetection, detect } from "./detect.ts";
 import { LANE_RECIPES, LANES, plan, planOutputs } from "./plan.ts";
 import { STRICT_AGGREGATE_STEP } from "../release/pr-ready-proof.ts";
-import { executed, runsRecipe } from "./workflow-recipes.fixture.ts";
+import { executed, RECIPES, runsRecipe } from "./workflow-recipes.fixture.ts";
 
 const CI = workflow("ci.yml");
 
-const FFI = ["ffi-xcframework.yml", "ffi-android.yml"];
 const AFTER_LANES = ["ci", "content", "prune-build-cache"];
-
-/** Recipe name to its body lines, from just's own parser. */
-const RECIPES: Record<string, string[]> = Object.fromEntries(
-  Object.entries(
-    table(
-      table(
-        JSON.parse(capture(["just", "--dump", "--dump-format", "json"], { cwd: repoPath(".") })),
-      )["recipes"],
-    ),
-  ).map(([name, recipe]) => [
-    name,
-    list(table(recipe)["body"]).map((line) => list(line).map(String).join("")),
-  ]),
-);
 
 test("ci.yml routes every event through plan, with no path filter", () => {
   const on = table(CI["on"]);
@@ -61,7 +44,7 @@ test("ci.yml routes every event through plan, with no path filter", () => {
 });
 
 test("plan declares every output the planner writes, and jobs read only those", () => {
-  const c = classifyEvent("workflow_dispatch", undefined);
+  const c = classifyDetection(detect("workflow_dispatch", undefined));
   const written = [
     ...Object.keys(planOutputs(plan(c, "pull_request"), c)),
     "validated",
@@ -84,7 +67,7 @@ test("each lane's jobs are gated on its plan output and together run its recipes
       (str(lane_job["if"]) ?? "").includes(`needs.plan.outputs.${lane} == 'true'`),
     );
     const owners = gated.filter(([id]) => id !== "test-build");
-    expect([lane, owners.length]).toEqual([lane, lane === "web" ? 2 : 1]);
+    expect([lane, owners.length]).toEqual([lane, 1]);
     const commands = owners.flatMap(([, laneJob]) => {
       const called = uses(laneJob).replace("./.github/workflows/", "");
       const laneJobs = called === "" ? [laneJob] : Object.values(jobs(workflow(called)));
@@ -99,112 +82,6 @@ test("each lane's jobs are gated on its plan output and together run its recipes
   }
 });
 
-test("inline Rune recipe parity requires every ordered command and its effective directory", () => {
-  const body = RECIPES["rune-check"] ?? [];
-  const check = steps(action("rune-host")).find((step) => step["name"] === "Check the Rune client");
-  expect(check).toBeDefined();
-  const script = run(check ?? {});
-  const cwd = str(check?.["working-directory"]) ?? ".";
-  const commands = script.trim().split("\n");
-  expect(commands).toHaveLength(10);
-  expect(commands[6]).toBe("cargo test --locked --all-features");
-  expect(commands[7]).toBe("bash scripts/ui-test.sh");
-  expect(commands).toContain(
-    "RUSTDOCFLAGS='-D warnings' cargo doc --locked --lib --no-deps --all-features",
-  );
-  const split = ["Check the Rune client (lint half)", "Check the Rune client (test half)"].flatMap(
-    (name) =>
-      run(steps(action("rune-host")).find((step) => step["name"] === name) ?? {})
-        .trim()
-        .split("\n"),
-  );
-  expect(split).toEqual(commands);
-  expect(cwd).toBe("clients/rune");
-  const matches = (script: string, directory = cwd) =>
-    runsRecipe(["rune-check"], body, [{ script, cwd: directory }]);
-  const actual = executed(job(workflow("rune-build.yml"), "linux-x86_64"));
-  expect(actual).toContainEqual({ script, cwd });
-  expect(runsRecipe(["rune-check"], body, actual)).toBe(true);
-  expect(matches(script)).toBe(true);
-  expect(matches(script, "./clients/rune/")).toBe(true);
-  expect(matches(`cd ./clients/rune/\n${script}`, ".")).toBe(true);
-  expect(
-    matches(`#!/usr/bin/env bash\nset -euo pipefail\n# check\ncd ${cwd}\n${script}`, "."),
-  ).toBe(true);
-  for (let index = 0; index < commands.length; index++) {
-    expect(matches(commands.filter((_, i) => i !== index).join("\n"))).toBe(false);
-  }
-  expect(matches(commands.toReversed().join("\n"))).toBe(false);
-  expect(matches(`${script}\necho extra`)).toBe(false);
-  expect(matches(`${commands[0]}\n# the remaining checks are absent`)).toBe(false);
-  for (const directory of [
-    ".",
-    "clients/phux-web",
-    "$RUNE",
-    "${{ inputs.directory }}",
-    "../clients/rune",
-  ]) {
-    expect(matches(script, directory)).toBe(false);
-  }
-  for (const cd of [
-    'cd "$RUNE"',
-    "cd -P clients/rune",
-    "cd clients/rune && true",
-    "cd clients/rune/..",
-  ]) {
-    expect(matches(`${cd}\n${script}`, ".")).toBe(false);
-  }
-  expect(matches(`${script}\ncd ${cwd}`)).toBe(false);
-  expect(matches(`set +e\n${script}`)).toBe(false);
-  expect(matches(`#!/usr/bin/env fish\n${script}`)).toBe(false);
-  expect(runsRecipe(["rune-check"], [...body, "echo extra"], [{ script, cwd }])).toBe(false);
-  expect(runsRecipe(["rune-check"], ["cd $RUNE", script], [{ script, cwd }])).toBe(false);
-});
-
-test("recipe parity retains job defaults, step overrides and legacy invocation paths", () => {
-  const scripts = executed({
-    defaults: { run: { "working-directory": "clients/rune" } },
-    steps: [{ run: "first" }, { run: "second", "working-directory": "." }],
-  });
-  expect(scripts).toEqual([
-    { script: "first", cwd: "clients/rune" },
-    { script: "second", cwd: "." },
-  ]);
-  expect(
-    runsRecipe(["test", "unit"], ["different"], [{ script: "just test unit", cwd: "." }]),
-  ).toBe(true);
-  expect(runsRecipe(["check"], ["bash check.sh"], [{ script: "bash check.sh", cwd: "." }])).toBe(
-    true,
-  );
-  expect(
-    runsRecipe(["check", "arg"], ["bash check.sh"], [{ script: "bash check.sh", cwd: "." }]),
-  ).toBe(false);
-});
-
-test("recipe parity never inherits job run defaults inside a composite action", () => {
-  const body = RECIPES["rune-check"] ?? [];
-  const check = steps(action("rune-host")).find((step) => step["name"] === "Check the Rune client");
-  const script = run(check ?? {});
-  const lane = {
-    defaults: { run: { "working-directory": "clients/rune" } },
-    steps: [{ uses: "./.github/actions/rune-host" }],
-  };
-  const composite = executed(lane, (name) => {
-    expect(name).toBe("rune-host");
-    return { runs: { steps: [{ run: script }] } };
-  });
-  expect(composite).toEqual([{ script, cwd: "." }]);
-  expect(runsRecipe(["rune-check"], body, composite)).toBe(false);
-  const direct = executed({ ...lane, steps: [{ run: script }] });
-  expect(direct).toEqual([{ script, cwd: "clients/rune" }]);
-  expect(runsRecipe(["rune-check"], body, direct)).toBe(true);
-  const explicit = executed(lane, () => ({
-    runs: { steps: [{ run: script, "working-directory": "clients/rune" }] },
-  }));
-  expect(explicit).toEqual([{ script, cwd: "clients/rune" }]);
-  expect(runsRecipe(["rune-check"], body, explicit)).toBe(true);
-});
-
 test("the strict ci aggregate needs every lane and rejects missing plan evidence", () => {
   const aggregate = job(CI, "ci");
   const lanes = Object.keys(jobs(CI)).filter((id) => !AFTER_LANES.includes(id));
@@ -215,7 +92,7 @@ test("the strict ci aggregate needs every lane and rejects missing plan evidence
   expect(script).toBe("bun tools/main.ts ci-aggregate");
   const baseline: Record<string, { result: string; outputs?: Record<string, string> }> =
     Object.fromEntries(lanes.map((id) => [id, { result: "skipped" }]));
-  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
+  const flags = [...LANES, "release_qualify"];
   baseline["plan"] = {
     result: "success",
     outputs: Object.fromEntries(flags.map((flag) => [flag, "false"])),
@@ -249,7 +126,7 @@ test("the strict ci aggregate needs every lane and rejects missing plan evidence
 
 test("every draft skips qualification and reports only a draft notice, including release heads", () => {
   expect(list(table(table(CI["on"])["pull_request"])["types"])).toContain("converted_to_draft");
-  for (const head of ["topic", "release-please--branches--main", "rune-release/next"]) {
+  for (const head of ["topic", "release-please--branches--main"]) {
     for (const draft of [false, true]) {
       const context = {
         github: { head_ref: head, event: { action: "synchronize", pull_request: { draft } } },
@@ -264,24 +141,34 @@ test("every draft skips qualification and reports only a draft notice, including
   }
 });
 
-test("every selected lane, archive build and web half must succeed, not skip", () => {
+test("every selected lane and the archive build must succeed, not skip", () => {
   const script = run(
     steps(job(CI, "ci")).find((step) => run(step).includes("tools/main.ts ci-aggregate")) ?? {},
   );
-  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
+  const flags = [...LANES, "release_qualify"];
   const selected: Record<string, string[]> = {
     guards: ["guards"],
     lint: ["lint"],
     tests: ["test-build", "tests"],
     e2e: ["test-build", "e2e"],
-    ffi: ["ffi"],
     integrations: ["integrations"],
-    web: ["web-vt", "web-client"],
     native: ["native"],
     icount: ["icount"],
     rune: ["rune"],
   };
   const laneIds = needs(job(CI, "ci")).filter((id) => id !== "plan");
+  const execute = (results: unknown) =>
+    Bun.spawnSync(["bash", "-c", script], {
+      cwd: repoPath("."),
+      env: { ...process.env, EVENT_NAME: "pull_request", RESULTS: JSON.stringify(results) },
+      stdout: "ignore",
+      stderr: "ignore",
+    }).exitCode;
+  const verdict = (jobs: unknown): number => {
+    const results = parseResults(JSON.stringify(jobs));
+    if (results === undefined) throw new Error("not a table of jobs");
+    return aggregate({ results, event: "pull_request", draft: false }).ok ? 0 : 1;
+  };
   for (const [flag, requiredJobs] of Object.entries(selected)) {
     const outputs = Object.fromEntries(flags.map((key) => [key, String(key === flag)]));
     const baseline = {
@@ -290,17 +177,15 @@ test("every selected lane, archive build and web half must succeed, not skip", (
       ),
       plan: { result: "success", outputs },
     };
-    const execute = (results: unknown) =>
-      Bun.spawnSync(["bash", "-c", script], {
-        cwd: repoPath("."),
-        env: { ...process.env, EVENT_NAME: "pull_request", RESULTS: JSON.stringify(results) },
-        stdout: "ignore",
-        stderr: "ignore",
-      }).exitCode;
-    expect([flag, execute(baseline)]).toEqual([flag, 0]);
+    // The step takes 0.2 s to start, so it runs once for each verdict and the rest call what it calls.
+    if (flag === "guards") {
+      expect(execute(baseline)).toBe(0);
+      expect(execute({ ...baseline, guards: { result: "failure" } })).toBe(1);
+    }
+    expect([flag, verdict(baseline)]).toEqual([flag, 0]);
     for (const id of requiredJobs) {
       for (const result of ["skipped", "failure", "cancelled", "missing"]) {
-        expect([flag, id, result, execute({ ...baseline, [id]: { result } })]).toEqual([
+        expect([flag, id, result, verdict({ ...baseline, [id]: { result } })]).toEqual([
           flag,
           id,
           result,
@@ -308,9 +193,9 @@ test("every selected lane, archive build and web half must succeed, not skip", (
         ]);
       }
     }
-    expect(execute({ ...baseline, plan: { result: "success", outputs: {} } })).toBe(1);
+    expect(verdict({ ...baseline, plan: { result: "success", outputs: {} } })).toBe(1);
   }
-}, 15_000);
+});
 
 test("pull requests write receipts; content publishes after a green push", () => {
   const ciSteps = steps(job(CI, "ci"));
@@ -330,8 +215,8 @@ test("pull requests write receipts; content publishes after a green push", () =>
   expect(str(content["if"])).toContain("github.event_name == 'push'");
 });
 
-test("strict plan checks retain mandatory native and release packaging", () => {
-  const flags = [...LANES, "rune_qualify", "rune_release", "release_qualify"];
+test("strict plan checks retain mandatory native, icount and a release's Rune lane", () => {
+  const flags = [...LANES, "release_qualify"];
   for (const event of ["push", "pull_request"]) {
     const release = event === "pull_request";
     const outputs = Object.fromEntries(flags.map((key) => [key, "false"]));
@@ -339,8 +224,6 @@ test("strict plan checks retain mandatory native and release packaging", () => {
       Object.assign(outputs, {
         release_qualify: "true",
         rune: "true",
-        rune_qualify: "true",
-        rune_release: "true",
       });
     const baseline = {
       ...Object.fromEntries(needs(job(CI, "ci")).map((id) => [id, { result: "success" }])),
@@ -362,14 +245,6 @@ test("strict plan checks retain mandatory native and release packaging", () => {
         id,
         1,
       ]);
-    }
-    if (release) {
-      expect(
-        execute({
-          ...baseline,
-          plan: { result: "success", outputs: { ...outputs, rune_qualify: "false" } },
-        }),
-      ).toBe(1);
     }
   }
 });
@@ -400,47 +275,21 @@ test("a draft can only report a no-work notice and never writes a receipt", () =
   }
 });
 
-test("both FFI workflows build only on dispatch and tell mobile only about releases", () => {
-  // phux-mobile pins a release (release.yml dispatches both with the tag) or,
-  // for an override, one commit it dispatches both for. A main push building
-  // them cost 45 macOS minutes a time for archives mobile mostly never pinned.
-  for (const name of FFI) {
-    const document = workflow(name);
-    expect(Object.keys(table(document["on"]))).toEqual(["workflow_dispatch"]);
-    expect(Object.keys(jobs(document))).not.toContain("changes");
-    expect(str(job(document, "notify-mobile")["if"])).toContain("inputs.tag != ''");
-  }
-  expect(workflowText("release.yml")).toContain(
-    "for workflow in ffi-xcframework.yml ffi-android.yml",
-  );
-});
-
-test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
+test("ci runs the phone client's Linux checks, and rune-macos owns the Apple legs", () => {
   const rune = job(CI, "rune");
   expect(withInput(rune, "hosts")).toBe("linux");
-  expect(withInput(rune, "ios")).toBe(false);
   expect(workflowText("ci.yml")).not.toContain("rune_ios");
   const mac = workflow("rune-macos.yml");
   const build = job(mac, "build");
-  expect(withInput(build, "hosts")).toBe(
-    "${{ github.event_name == 'schedule' && 'motion' || 'macos' }}",
-  );
-  expect(withInput(build, "ios")).toBe(
-    "${{ github.event_name != 'schedule' && needs.plan.outputs.ios == 'true' }}",
-  );
+  expect(withInput(build, "hosts")).toBe("macos");
   expect(str(build["if"])).toContain("github.event_name != 'pull_request' &&");
   expect(str(job(mac, "rune-macos")["name"])).toBe("rune-macos");
   expect(steps(job(mac, "plan")).map(run).join("\n")).toContain("rune-macos-plan");
   expect(table(mac["on"])["workflow_call"]).toBeUndefined();
   const reusable = workflow("rune-build.yml");
-  const input = table(table(table(table(reusable["on"])["workflow_call"])["inputs"])["ios"]);
-  // rune-client.yml calls it for a tag without inputs: the release keeps iOS.
-  expect(input).toMatchObject({ type: "boolean", default: true });
   // All required Apple iOS legs share the same selection, and none is advisory.
   for (const id of ["ios-native", "ios-qualify"] as const) {
-    expect(str(job(reusable, id)["if"])).toContain(
-      "inputs.ios && (inputs.hosts == 'all' || inputs.hosts == 'macos')",
-    );
+    expect(str(job(reusable, id)["if"])).toBe("inputs.hosts == 'macos'");
     expect([id, job(reusable, id)["continue-on-error"]]).toEqual([id, undefined]);
   }
   expect(table(mac["concurrency"])["cancel-in-progress"]).toBe(
@@ -452,10 +301,8 @@ test("ci runs Rune's Linux hosts, and rune-macos owns the Apple legs", () => {
 });
 
 test("post-merge workflows follow ci on main pushes only", () => {
-  for (const name of ["release.yml", "rune-auto-release.yml"]) {
-    const trigger = table(table(workflow(name)["on"])["workflow_run"]);
-    expect(trigger["workflows"]).toEqual(["ci", "rune-macos"]);
-    expect(trigger["branches"]).toEqual(["main"]);
-    expect(workflowText(name)).toContain("github.event.workflow_run.event == 'push'");
-  }
+  const trigger = table(table(workflow("release.yml")["on"])["workflow_run"]);
+  expect(trigger["workflows"]).toEqual(["ci", "blood", "rune-macos"]);
+  expect(trigger["branches"]).toEqual(["main"]);
+  expect(workflowText("release.yml")).toContain("github.event.workflow_run.event == 'push'");
 });

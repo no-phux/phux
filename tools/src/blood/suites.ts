@@ -1,0 +1,77 @@
+// phux's own end-to-end tests that attach.
+import { readFileSync } from "node:fs";
+import { describe, Failure } from "../lib/command.ts";
+import { repoPath, ROOT } from "../lib/repo.ts";
+import { str, strings, table } from "../lib/value.ts";
+
+export interface Suites {
+  /** `binary::module::test` */
+  readonly judges: readonly string[];
+  readonly notApplicable: ReadonlyMap<string, string>;
+}
+
+export function readSuites(): Suites {
+  const document = table(
+    Bun.TOML.parse(readFileSync(repoPath("tools/src/blood/suites.toml"), "utf8")),
+  );
+  const reasons = Object.entries(table(document["not-applicable"]));
+  return {
+    judges: strings(document["judges"]),
+    notApplicable: new Map(reasons.map(([name, reason]) => [name, str(reason) ?? ""])),
+  };
+}
+
+/** The nextest filterset that selects exactly these tests. */
+export function filterset(tests: readonly string[]): string {
+  return tests
+    .map((test) => {
+      const [binary = "", ...path] = test.split("::");
+      return `(binary(=${binary}) & test(=${path.join("::")}))`;
+    })
+    .join(" + ");
+}
+
+/** Each test's outcome in nextest's output: true for a pass, by `binary::module::test`. */
+export function outcomes(text: string): Map<string, boolean> {
+  const found = new Map<string, boolean>();
+  const line =
+    /^\s*(PASS|FAIL|SIGN?[A-Z]*|TIMEOUT|ABORT)\s+\[[^\]]*\]\s+(?:\([^)]*\)\s+)?phux::(\S+)\s+(\S+)/gm;
+  for (const [, outcome, binary, test] of text.matchAll(line)) {
+    found.set(`${binary ?? ""}::${test ?? ""}`, outcome === "PASS");
+  }
+  return found;
+}
+
+/** The programs that have the judging tests. */
+export const BINARIES = ["automation_e2e", "lifecycle_e2e", "server", "terminal_e2e"];
+const BUILD = ["-p", "phux", ...BINARIES.flatMap((name) => ["--test", name])];
+
+/** Whether each judging test passed with the Blood client. One that did not run has not. */
+export async function runSuites(blood: string): Promise<ReadonlyMap<string, boolean>> {
+  const { judges } = readSuites();
+  const archive = process.env["PHUX_TEST_ARCHIVE"];
+  const from =
+    archive === undefined
+      ? ["--locked", ...BUILD]
+      : ["--archive-file", archive, "--workspace-remap", ROOT];
+  const argv = ["cargo", "nextest", "run", ...from];
+  argv.push("--run-ignored", "all", "--no-fail-fast", "--color", "never");
+  argv.push("--status-level", "pass", "--final-status-level", "none", "-E", filterset(judges));
+  const env: Record<string, string | undefined> = { ...process.env };
+  delete env["PHUX_BLOOD_TUI"];
+  env["PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE"] = "600";
+  env["PHUX_TEST_BLOOD_TUI"] = blood;
+  let ran;
+  try {
+    ran = Bun.spawn(argv, { cwd: ROOT, env, stdin: "ignore", stdout: "inherit", stderr: "pipe" });
+  } catch (error) {
+    throw new Failure(`could not run cargo: ${describe(error)}`);
+  }
+  const text = await ran.stderr.text();
+  await ran.exited;
+  const found = outcomes(text);
+  if (found.size === 0) throw new Failure(`no test ran:\n${text.slice(-4000)}`);
+  // Failing output, for whoever has to find out why. The program exits soon, and would cut it off.
+  await new Promise((written) => process.stderr.write(text, written));
+  return new Map(judges.map((test) => [test, found.get(test) === true]));
+}

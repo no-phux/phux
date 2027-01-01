@@ -20,7 +20,7 @@ import { basename } from "node:path";
 import { status } from "../lib/output.ts";
 import { list, str, strings, table } from "../lib/value.ts";
 
-export const ALLOWLIST = "tools/src/policy/npm-audit-allow.json";
+const ALLOWLIST = "tools/src/policy/npm-audit-allow.json";
 const SEVERITIES = ["info", "low", "moderate", "high", "critical"];
 
 // npm prints this line (plus variants) when the registry audit API itself

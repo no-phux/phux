@@ -14,8 +14,8 @@ bash packaging/test-pack-release.sh
 bash install/test-install.sh
 bash install/test-preview-2.sh
 bash install/test-install-server-app.sh
-bash install/test-install-rune.sh
-bash install/test-install-app-macos.sh
+bash install/test-install-blood-app.sh
+bash install/test-install-blood-app-macos.sh
 # Real Windows PowerShell 5.1/7 + WSL qualification lives in windows-wsl.yml.
 if command -v pwsh >/dev/null 2>&1; then
   pwsh -NoProfile -File install/test-install-windows.ps1

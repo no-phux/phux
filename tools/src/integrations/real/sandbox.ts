@@ -22,8 +22,18 @@ const system = [
   ...["bin", "lib", "lib64"].flatMap((path) => ["--symlink", `usr/${path}`, `/${path}`]),
 ];
 
+export interface Check {
+  /** The agent, and the program that it is here. */
+  readonly name: string;
+  readonly agent: string;
+  readonly phux: string;
+  readonly socket: string;
+  /** Whether its chat is what is checked, and not what phux knows of it. */
+  readonly isChat: boolean;
+}
+
 /** Check one agent on one kind of server. Returns its exit code. */
-export function runInSandbox(name: string, agent: string, phux: string, socket: string): number {
+export function runInSandbox({ name, agent, phux, socket, isChat }: Check): number {
   const work = mkdtempSync(join(tmpdir(), "agent-real-"));
   const [bun, node] = [realpathSync(process.execPath), found("node")];
   const [program, server] = [found(agent), found(phux)];
@@ -74,6 +84,7 @@ export function runInSandbox(name: string, agent: string, phux: string, socket: 
         join(repo, "integrations"),
         socket,
         server,
+        isChat ? "chat" : "",
       ],
       { stdio: ["ignore", "inherit", "inherit"], timeout: 600_000 },
     );

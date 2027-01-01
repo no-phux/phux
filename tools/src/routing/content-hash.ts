@@ -4,8 +4,7 @@
 // has identical content apart from verified root workspace version bumps
 // (`Cargo.toml` workspace.package.version and matching workspace path-crate
 // versions in `clients/rune/Cargo.lock`). Any code, dependency, workflow,
-// toolchain, `clients/rune/Cargo.toml`, or compiled-in `news.json` edit moves
-// the hash and fails closed.
+// toolchain or `clients/rune/Cargo.toml` edit moves the hash and fails closed.
 import { createHash } from "node:crypto";
 import { git, show } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";

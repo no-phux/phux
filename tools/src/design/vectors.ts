@@ -278,7 +278,7 @@ function leaves(v: unknown, path = ""): string[] {
  * sha256 digests of every case's derived roles and verify list, so a port that checks only the
  * committed cases still checks all of them. Verify values print at 6 decimals.
  */
-export function caseDigests(v: any): { cases: number; roles: string; verify: string } {
+function caseDigests(v: any): { cases: number; roles: string; verify: string } {
   const sha = (text: string) => createHash("sha256").update(text).digest("hex");
   const roles = v.cases
     .map((c: any) => `${c.id}\n${leaves(c.expect).sort().join("\n")}\n`)

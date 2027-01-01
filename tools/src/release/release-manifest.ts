@@ -5,12 +5,13 @@
 // name and record it in channels/<name>.json. `lts` points channels/lts.json at one
 // promoted stable release that is signed and passed the soak gate.
 // Every published manifest gets a `.minisig` from the release key.
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { describe, Failure, required, UsageError, type Command } from "../lib/command.ts";
-import { git } from "../lib/git.ts";
+import { typingCommit } from "../dev/old-phux.ts";
+import { git, overtaken } from "../lib/git.ts";
 import { gh, ghLines } from "../lib/github.ts";
 import { status } from "../lib/output.ts";
 import { capture, ProcessError } from "../lib/process.ts";
@@ -19,11 +20,18 @@ import { isTable, list, str, table, type Table } from "../lib/value.ts";
 import {
   assetName,
   bridgeRecord,
-  DIGEST,
+  DESKTOP,
+  desktopAssetNames,
+  desktopEntry,
+  desktopOf,
   entry,
+  entrySha,
   fixtures,
   manifest,
+  manifestEntry,
+  NOTES,
   now,
+  origin,
   render,
   serverAssetName,
   SHA,
@@ -34,11 +42,13 @@ import {
   type Channel,
   type CommitChannel,
 } from "./manifest.ts";
+import { assetDigests, hasDesktop, recordedDigest, verifiedAsset } from "./release-assets.ts";
 import { compareVersions, parseTag, type Version } from "./publish-plan.ts";
+import { CLI_FAMILIES, DESKTOP_FAMILIES, staleAssets } from "./stale-assets.ts";
 
 const REPO = "no-phux/phux";
 /** The commit status soak.yml sets on a commit that passed it. */
-export const SOAK_CONTEXT = "soak";
+const SOAK_CONTEXT = "soak";
 const PROTOCOL_SOURCE =
   /pub const PROTOCOL_VERSION: Version = Version \{\s*major: (\d+),\s*minor: (\d+),/;
 
@@ -85,26 +95,6 @@ function release(tag: string): Table | undefined {
 }
 
 const assetsOf = (release: Table | undefined): Table[] => list(release?.["assets"]).map(table);
-
-/** The SHA-256 GitHub records for the asset `name`. */
-export function recordedDigest(assets: readonly unknown[], name: string): string {
-  const asset = assets.map(table).find((candidate) => candidate["name"] === name);
-  if (asset === undefined) throw new Failure(`${name} is not published`);
-  const value = str(asset["digest"]) ?? "";
-  if (!value.startsWith("sha256:")) throw new Failure(`${name} has no recorded sha256`);
-  return valid(DIGEST, value.slice("sha256:".length), `${name} sha256`);
-}
-
-/** `{target: hex}` from the SHA-256 GitHub records for each of a build's assets. */
-export function assetDigests(
-  assets: readonly unknown[],
-  channel: Channel,
-  id: string,
-): Record<string, string> {
-  return Object.fromEntries(
-    TARGETS.map((target) => [target, recordedDigest(assets, assetName(channel, id, target))]),
-  );
-}
 
 /** Create a prerelease that is never Latest, unless it already exists. */
 function ensurePrerelease(tag: string, notes: string, target?: string): void {
@@ -182,12 +172,15 @@ export function newestStable(rows: Iterable<unknown>): Table | undefined {
   return newest?.row;
 }
 
-function stableEntry(row: Table): Table {
-  const tag = str(row["tag_name"]) ?? "";
+/** The products of a numbered release: the CLI, and the desktop app if it is all there. */
+type Products = { phux: Table; desktop?: Table };
+
+function numbered(channel: "stable" | "lts", tag: string, assets: unknown[]): Products {
   const version = parseTag(tag)?.version.join(".") ?? "";
   const sha = tagCommit(tag);
-  const digests = assetDigests(list(row["assets"]), "stable", version);
-  return entry("stable", version, sha, protocolAt(sha), digests);
+  const digests = assetDigests(assets, channel, version);
+  const phux = entry(channel, version, sha, protocolAt(sha), digests);
+  return hasDesktop(assets, version) ? { phux, desktop: desktopEntry(version, sha) } : { phux };
 }
 
 function stable(out: string, publish: boolean): number {
@@ -201,10 +194,10 @@ function stable(out: string, publish: boolean): number {
   const current = publishedManifest("stable");
   const row = newestStable(listing);
   if (row === undefined) throw new Failure("nothing is published on stable");
-  let phux: Table;
+  let products: Products;
   let failed = false;
   try {
-    phux = stableEntry(row);
+    products = numbered("stable", str(row["tag_name"]) ?? "", list(row["assets"]));
   } catch (error) {
     // Keep what clients see now; the red job says the lane needs a look.
     status("error", `stable phux: ${describe(error)}`);
@@ -212,10 +205,11 @@ function stable(out: string, publish: boolean): number {
     if (!isTable(previous) || Object.keys(previous).length === 0) {
       throw new Failure("nothing is published on stable");
     }
-    phux = previous;
+    const desktop = desktopOf(current);
+    products = desktop === undefined ? { phux: previous } : { phux: previous, desktop };
     failed = true;
   }
-  const document = manifest("stable", phux, now());
+  const document = manifest("stable", products.phux, now(), products.desktop);
   writeFileSync(out, render(document));
   console.log(`wrote ${out}`);
   if (publish) publishManifest(document, current);
@@ -269,10 +263,8 @@ function lts(tag: string, out: string, publish: boolean): number {
       `${tag} (${sha}) has no passing ${SOAK_CONTEXT} status; run soak.yml with ref ${tag} first`,
     );
   }
-  const version = parseTag(tag)?.version.join(".") ?? "";
-  const digests = assetDigests(list(row["assets"]), "lts", version);
-  const phux = entry("lts", version, sha, protocolAt(sha), digests);
-  const document = manifest("lts", phux, now());
+  const { phux, desktop } = numbered("lts", tag, list(row["assets"]));
+  const document = manifest("lts", phux, now(), desktop);
   writeFileSync(out, render(document));
   console.log(`wrote ${out}`);
   if (publish) publishManifest(document, publishedManifest("lts"));
@@ -280,25 +272,6 @@ function lts(tag: string, out: string, publish: boolean): number {
 }
 
 // --- next and blood ----------------------------------------------------------
-
-/**
- * The digest of the built asset `name`, whose sidecar matches it and
- * carries a signature (ADR-0178).
- */
-export function verifiedAsset(dist: string, name: string): string {
-  const path = join(dist, name);
-  if (!existsSync(path)) throw new Failure(`${name} was not built`);
-  const digest = new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex");
-  const sidecar = readFileSync(`${path}.sha256`, "utf8").trim().split(/\s+/);
-  if (sidecar.length !== 2 || sidecar[0] !== digest || sidecar[1] !== name) {
-    throw new Failure(`${name}.sha256 does not match ${name}`);
-  }
-  const signature = `${path}.sha256.minisig`;
-  if (!existsSync(signature) || !statSync(signature).isFile()) {
-    throw new Failure(`${name}.sha256 is not signed`);
-  }
-  return digest;
-}
 
 /** `{target: digest}` for each built CLI asset, verified as {@link verifiedAsset} does. */
 export function verifiedDist(
@@ -311,52 +284,90 @@ export function verifiedDist(
   );
 }
 
-/**
- * The CLI and server-bundle assets of `channel` among `names` that belong to
- * no commit in `keep`.
- */
-export function staleAssets(
+/** Each of the desktop app's assets with its digest. */
+export function verifiedDesktop(
   channel: CommitChannel,
-  names: readonly string[],
-  keep: readonly string[],
-): string[] {
-  const families = [`phux-${channel}.`, `phux-server-${channel}.`];
-  return names.filter((name) => {
-    const family = families.find((prefix) => name.startsWith(prefix));
-    return family !== undefined && !keep.some((sha) => name.startsWith(`${family}${sha}-`));
-  });
+  sha: string,
+  dist: string,
+): Record<string, string> {
+  return Object.fromEntries(
+    desktopAssetNames(channel, sha).map((name) => [name, verifiedAsset(dist, name)]),
+  );
 }
 
 /**
  * Drop a channel's assets except the commits in `keep`, so a client still
  * downloading the previous build does not 404.
  */
-function prune(channel: CommitChannel, keep: readonly string[]): void {
+function prune(
+  channel: CommitChannel,
+  keep: readonly string[],
+  families: readonly string[] = CLI_FAMILIES,
+): void {
   const names = assetsOf(release(channel)).map((asset) => str(asset["name"]) ?? "");
-  for (const name of staleAssets(channel, names, keep)) {
-    ghRelease("delete-asset", channel, name, "--yes");
-    console.log(`pruned ${name}`);
+  for (const name of staleAssets(channel, names, keep, families)) {
+    // The build is out by now, and the next publish drops what is left here.
+    try {
+      ghRelease("delete-asset", channel, name, "--yes");
+      console.log(`pruned ${name}`);
+    } catch (error) {
+      if (!(error instanceof Failure)) throw error;
+      console.log(`::warning title=An old build is still there::${name}: ${error.message}`);
+    }
   }
 }
 
-function manifestEntry(document: Table | undefined): unknown {
-  return table(document?.["products"])["phux"];
+/** The commit `channel` publishes now, of the CLI or of `product`, or "" before its first build. */
+export const publishedSha = (channel: CommitChannel, product = "phux"): string =>
+  entrySha(publishedManifest(channel), product);
+
+/** Upload the assets of `dist` with their signed checksums, and check what arrived. */
+function uploadBuilt(channel: CommitChannel, dist: string, built: Record<string, string>): Table[] {
+  const paths = Object.keys(built).map((name) => join(dist, name));
+  const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
+  ghRelease("upload", channel, ...files, "--clobber");
+  const uploaded = assetsOf(release(channel));
+  if (Object.entries(built).some(([name, digest]) => recordedDigest(uploaded, name) !== digest)) {
+    throw new Failure("the uploaded bytes do not match the build");
+  }
+  return uploaded;
 }
 
-const entrySha = (document: Table | undefined): string =>
-  str(table(manifestEntry(document))["sha"]) ?? "";
+/**
+ * Publish the desktop app built at `sha` beside the CLI that the blood channel has now. Runs after
+ * the CLI's publish and never at the same time: both write the manifest.
+ */
+function publishDesktop(sha: string, dist: string): void {
+  valid(SHA, sha, "sha");
+  const channel = "blood";
+  const built = verifiedDesktop(channel, sha, dist);
+  const current = publishedManifest(channel);
+  const phux = manifestEntry(current);
+  if (!isTable(phux)) throw new Failure("the blood channel has no CLI yet");
+  const previous = entrySha(current, DESKTOP);
+  // Of two pushes the later one may be done first. An app never goes back.
+  if (overtaken(previous, sha)) {
+    console.log(`the app of ${previous} is out and has ${sha} in it`);
+    return;
+  }
+  const version = versionAt(sha);
+  uploadBuilt(channel, dist, built);
+  publishManifest(manifest(channel, phux, now(), desktopEntry(version, sha)), current);
+  prune(channel, [sha, previous || sha], DESKTOP_FAMILIES);
+  console.log(`published Phux Blood ${version} at ${sha} on ${channel}`);
+}
 
-/** The commit `channel` publishes now, or "" before its first build. */
-export const publishedSha = (channel: CommitChannel): string =>
-  entrySha(publishedManifest(channel));
-
-const NOTES: Record<CommitChannel, string> = {
-  next: "Moving next channel (green main). Not a stable release.",
-  blood: "Moving blood channel (green BLOOD: phux on the Blood engine). Not a stable release.",
-};
-
-/** Publish the CLI built at `sha` to `channel`. */
-function publishCommit(channel: CommitChannel, sha: string, dist: string): void {
+/**
+ * Publish the CLI built at `sha` to `channel`. The desktop app there stays the one it was, or is taken
+ * back: then nobody gets it any more, and whoever has it keeps it.
+ */
+function publishCommit(
+  channel: CommitChannel,
+  sha: string,
+  dist: string,
+  app: "keep" | "take-back",
+  builtBy?: string,
+): void {
   valid(SHA, sha, "sha");
   const built = verifiedDist(channel, sha, dist);
   // macOS installs run the server from this signed bundle; never publish without it.
@@ -366,28 +377,23 @@ function publishCommit(channel: CommitChannel, sha: string, dist: string): void 
   const current = publishedManifest(channel);
 
   ensurePrerelease(channel, NOTES[channel], sha);
-  const names = [...TARGETS.map((target) => assetName(channel, sha, target)), server];
-  const paths = names.map((name) => join(dist, name));
-  const files = paths.flatMap((path) => [path, `${path}.sha256`, `${path}.sha256.minisig`]);
-  ghRelease("upload", channel, ...files, "--clobber");
-  const uploaded = assetsOf(release(channel));
-  const digests = assetDigests(uploaded, channel, sha);
-  if (
-    TARGETS.some((target) => digests[target] !== built[target]) ||
-    recordedDigest(uploaded, server) !== builtServer
-  ) {
-    throw new Failure("the uploaded bytes do not match the build");
-  }
+  const names = TARGETS.map((target) => [assetName(channel, sha, target), built[target] ?? ""]);
+  const all = Object.fromEntries([...names, [server, builtServer]]) as Record<string, string>;
+  const digests = assetDigests(uploadBuilt(channel, dist, all), channel, sha);
 
+  if (builtBy !== undefined) {
+    ghRelease("edit", channel, "--notes", `${NOTES[channel]}\n\n${origin(sha, builtBy)}`);
+  }
   const phux = entry(channel, version, sha, protocol, digests);
-  publishManifest(manifest(channel, phux, now()), current);
+  const desktop = app === "keep" ? desktopOf(current) : undefined;
+  publishManifest(manifest(channel, phux, now(), desktop), current);
   if (channel === "next") {
     const [name, text] = bridgeRecord(sha, version);
     uploadFiles(channel, { [name]: text });
   }
 
   const previous = entrySha(current);
-  if (previous) prune(channel, [sha, previous]);
+  if (previous) prune(channel, [sha, previous, typingCommit()]);
   console.log(`published phux ${version} at ${sha} on ${channel}`);
 }
 
@@ -395,15 +401,28 @@ function publishCommit(channel: CommitChannel, sha: string, dist: string): void 
 
 export const releaseManifest: Command = {
   summary: "Build or publish the channel manifests, or check their fixtures.",
-  usage: "stable|next|blood|lts|fixtures [args]",
+  usage: "stable|next|blood|blood-desktop|lts|fixtures [args]",
   help: `  stable --out PATH [--publish]            build stable.json from the published releases
   lts --tag vX.Y.Z --out PATH [--publish]  point lts.json at a signed, soaked stable release
-  next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel
+  next|blood --sha SHA --dist DIR          publish the CLI built at SHA to that channel;
+                                           with --no-desktop the channel has no Phux Blood after it;
+                                           --built-by RUN names the run that built it in the notes
+  blood-desktop --sha SHA --dist DIR       publish Phux Blood built at SHA to the blood channel
   fixtures [--check]                       rewrite or check the golden fixtures`,
   run(args) {
     const flag = { type: "string" } as const;
-    const options = { out: flag, sha: flag, dist: flag, tag: flag };
-    const switches = { publish: { type: "boolean" }, check: { type: "boolean" } } as const;
+    const options = {
+      out: flag,
+      sha: flag,
+      dist: flag,
+      tag: flag,
+      "built-by": flag,
+    };
+    const switches = {
+      publish: { type: "boolean" },
+      check: { type: "boolean" },
+      "no-desktop": { type: "boolean" },
+    } as const;
     const { values, positionals } = parseArgs({
       args,
       options: { ...options, ...switches },
@@ -412,10 +431,15 @@ export const releaseManifest: Command = {
     const [command, ...rest] = positionals;
     if (rest.length > 0) throw new UsageError("too many arguments");
     if (isCommitChannel(command)) {
-      publishCommit(command, required(values.sha, "--sha"), required(values.dist, "--dist"));
+      const app = values["no-desktop"] === true ? "take-back" : "keep";
+      const [sha, dist] = [required(values.sha, "--sha"), required(values.dist, "--dist")];
+      publishCommit(command, sha, dist, app, values["built-by"]);
       return 0;
     }
     switch (command) {
+      case "blood-desktop":
+        publishDesktop(required(values.sha, "--sha"), required(values.dist, "--dist"));
+        return 0;
       case "stable":
         return stable(required(values.out, "--out"), values.publish === true);
       case "lts":

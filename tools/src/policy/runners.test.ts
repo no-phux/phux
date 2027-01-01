@@ -59,17 +59,10 @@ test.each(["guards", "integrations"])("%s uses cached jdix tools on Linux x64", 
   expect(run(all[command] ?? {})).toContain(".#just ");
 });
 
-test("Rune qualifies and releases on macOS and Linux", () => {
+test("the phone client is checked on Linux and built on macOS", () => {
   const rune = workflow("rune-build.yml");
-  const x86 = job(rune, "linux-x86_64");
-  const arm = job(rune, "linux-aarch64");
-  expect(str(x86["runs-on"])).toBe("ubuntu-24.04");
-  expect(str(arm["runs-on"])).toBe("ubuntu-24.04-arm");
-  expect(str(x86["name"])).toBe("linux-x86_64");
-  expect(str(arm["name"])).toBe("linux-aarch64");
-  expect(str(arm["if"])).toContain("inputs.qualify");
-  expect(str(job(rune, "macos")["runs-on"])).toBe("macos-26");
-  expect(str(job(rune, "macos")["if"])).toContain("inputs.hosts == 'macos'");
+  expect(str(job(rune, "linux-checks")["runs-on"])).toBe("ubuntu-24.04");
+  expect(str(job(rune, "ios-native")["runs-on"])).toBe("macos-26");
 });
 
 test("closing a pull request cancels its in-flight ci run", () => {
@@ -103,7 +96,7 @@ test("pull request lanes never write to the shared cache budget", () => {
     .filter((ref) => ref.startsWith("./.github/workflows/"))
     .map((ref) => workflow(ref.replace("./.github/workflows/", "")));
   const pullRequest = [...triggered, ...called];
-  // Enumerate every local composite, including Rune and both web caches.
+  // Enumerate every local composite, including Rune's.
   const all: Table[] = [
     ...actionNames().flatMap((name) => steps(action(name))),
     ...pullRequest.flatMap((document) => Object.values(jobs(document)).flatMap(steps)),
@@ -144,7 +137,7 @@ test("only main prunes the build cache", () => {
 
 test("the mbx warm stays on Linux and only main dispatches opt into saves", () => {
   const warm = workflow("cache-warm.yml");
-  for (const id of ["rust-lint", "rust-test", "rust-uniffi", "rust-icount"]) {
+  for (const id of ["rust-lint", "rust-test", "rust-icount"]) {
     const lane = job(warm, id);
     expect(str(lane["runs-on"]) ?? "").toMatch(/^ubuntu-/);
     const gate = str(lane["if"]) ?? "";
@@ -158,11 +151,6 @@ test("the mbx warm stays on Linux and only main dispatches opt into saves", () =
   expect(saveDispatch).toContain("inputs.record-main-cache == 'true'");
   expect(saveDispatch).toContain(MAIN);
   expect(saveDispatch).toContain("github.event_name == 'workflow_dispatch'");
-  const deps = steps(setup).find((step) => uses(step).startsWith("Swatinem/rust-cache"));
-  const saveIf = str(withInput(deps ?? {}, "save-if")) ?? "";
-  expect(saveIf).toContain(MAIN);
-  expect(saveIf).toContain("github.event_name == 'workflow_dispatch'");
-  expect(saveIf).toContain("inputs.record-main-cache == 'true'");
   const opted = workflowNames().flatMap((name) =>
     Object.values(jobs(workflow(name)))
       .flatMap(steps)
@@ -170,7 +158,7 @@ test("the mbx warm stays on Linux and only main dispatches opt into saves", () =
       .filter((step) => str(withInput(step, "record-main-cache")) === "true")
       .map(() => name),
   );
-  expect(opted).toEqual(["cache-warm.yml", "cache-warm.yml", "cache-warm.yml", "cache-warm.yml"]);
+  expect(opted).toEqual(["cache-warm.yml", "cache-warm.yml", "cache-warm.yml"]);
 });
 
 test("a pull request or push builds the Nix package on a Mac only when it changes the Nix files", () => {

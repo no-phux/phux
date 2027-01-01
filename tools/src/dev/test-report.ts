@@ -73,15 +73,8 @@ function tail(path: string, count: number): string {
 
 class Report {
   readonly work = join(ROOT, "target/nextest/report");
-  readonly features: string[];
 
-  constructor(readonly base: string) {
-    // The pool's feature set: `just test-report` passes the recipe's
-    // TEST_FEATURES so this shares `just test`'s build.
-    this.features = (process.env["PHUX_TEST_FEATURES"] || "--features phux-server/measure")
-      .split(/\s+/)
-      .filter((word) => word !== "");
-  }
+  constructor(readonly base: string) {}
 
   /** The explicit scrub is for --base: an older ref may predate the Cargo runner. */
   nextest(
@@ -132,14 +125,9 @@ class Report {
       status("info", `rerunning ${failures.length} failure(s) on ${this.base}`);
       mkdirSync(join(tree, ".config"), { recursive: true });
       copyFileSync(join(ROOT, ".config/nextest.toml"), join(tree, ".config/nextest.toml"));
-      this.nextest(
-        ["--workspace", ...this.features, "-E", filter],
-        join(this.work, "base.log"),
-        tree,
-        {
-          CARGO_TARGET_DIR: join(ROOT, "target/test-report-base"),
-        },
-      );
+      this.nextest(["--workspace", "-E", filter], join(this.work, "base.log"), tree, {
+        CARGO_TARGET_DIR: join(ROOT, "target/test-report-base"),
+      });
       const report = join(tree, "target/nextest/report/junit.xml");
       if (existsSync(report)) return failedTests(readFileSync(report, "utf8"));
       status("warn", `the rerun on ${this.base} produced no report; see ${this.work}/base.log`);
@@ -164,7 +152,7 @@ export function testReport(base: string, args: readonly string[]): number {
   rmSync(join(work, "junit.xml"), { force: true });
   rmSync(join(work, "run.log"), { force: true });
 
-  const selection = args.length === 0 ? ["--workspace", ...report.features] : args;
+  const selection = args.length === 0 ? ["--workspace"] : args;
   const runLog = join(work, "run.log");
   const code = report.nextest(selection, runLog, ROOT);
   for (const line of lines(runLog)) if (/^ +Summary /.test(line)) console.log(line);

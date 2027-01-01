@@ -1,5 +1,5 @@
-# Ships the phux release with no human, beside rune-auto-release.yml and
-# phux-mobile's auto-release. Arm a draft two hours after the last stable
+# Ships the phux release with no human, beside phux-mobile's
+# auto-release. Arm a draft two hours after the last stable
 # release (dispatch bypasses the cadence). A ready PR is frozen by release.yml
 # so its normal post-ready ci can finish. Only pr-ready-ci on its exact head
 # authorizes auto-merge, and only while main's own ci is green. Checks are
@@ -15,7 +15,7 @@ name: phux-auto-release
 
 on:
   schedule:
-    # Every two hours, off the hour and off rune-auto-release's minute.
+    # Every two hours, off the hour.
     - cron: "37 */2 * * *"
   workflow_run:
     workflows: [ci]

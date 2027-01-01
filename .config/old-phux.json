@@ -1,0 +1,20 @@
+{
+  "version": "0.194.0",
+  "archives": {
+    "aarch64-apple-darwin": {
+      "archive": "6f509710f9723bec27179d508b3c2fedfb541566a714d194b0f5d8ae5638cec2",
+      "phux": "9324da8a7909133e1bd14abff5351a68d039efe0ed34bb6782fd5606d5b6fc0d",
+      "phux-mcp": "26586588445989f6994c085d14eeeb96bff00a2c637c933e34509e7e6b26535d"
+    },
+    "aarch64-unknown-linux-gnu": {
+      "archive": "ca5ecb10a560e2dac63bdf337df583be30c35e8782ae14a725de9915fc334afb",
+      "phux": "b9e71e02cd325e393d225d974fd0b505e33325ad42ba5a5120dfbf0b41361a06",
+      "phux-mcp": "23ec0c07b0ed564154a65ebf698cc0536e80b2fff7cf786e7473018fb53f75fd"
+    },
+    "x86_64-unknown-linux-gnu": {
+      "archive": "d24aedc5b235a02147ae276f1c95a40576f878a58142f8192c478f4af6ecbc21",
+      "phux": "18956d258c4d54088f5dd477439448406a7ee3c832c66d6ad69406746ac2da2f",
+      "phux-mcp": "2d67df424c1712070d97e08150b4135f68f7e0e633e83dbc65aa0a390895d05e"
+    }
+  }
+}

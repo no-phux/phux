@@ -29,6 +29,8 @@ on:
       - plugins/**
       - rust-toolchain.toml
       - .config/zig-toolchain.json
+      - .config/blood-toolchain.json
+      - blood/engine/**
       - .github/workflows/nix-package.yml
   pull_request:
     # `closed` builds nothing: it cancels the run of a merged pull request.

@@ -46,17 +46,10 @@ test.each<[string[], Trigger, Lane[]]>([
   [["clients/rune/src/main.rs"], "push", ["guards", "icount", "native", "rune"]],
   [["integrations/pi/src/index.ts"], "pull_request", ["guards", "integrations"]],
   [["crates/phux-mcp/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e"]],
-  [
-    ["crates/phux-mcp/src/lib.rs"],
-    "push",
-    ["guards", "lint", "tests", "e2e", "ffi", "icount", "native"],
-  ],
+  [["crates/phux-mcp/src/lib.rs"], "push", ["guards", "lint", "tests", "e2e", "icount", "native"]],
   [["crates/phux-mcp/benches/b.rs"], "pull_request", ["guards", "lint"]],
-  [
-    ["crates/phux-server/src/lib.rs"],
-    "pull_request",
-    ["guards", "lint", "tests", "e2e", "ffi", "web"],
-  ],
+  [["crates/phux-server/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e"]],
+  [["crates/phux-old-server/src/lib.rs"], "pull_request", ["guards", "lint", "tests", "e2e"]],
   [[], "pull_request", [...LANES]],
 ])("%p on %s runs %p", (paths, trigger, want) => {
   expect(lanes(paths, trigger)).toEqual(want);
@@ -77,17 +70,17 @@ test("coverage is the pull-request lane set on either event", () => {
   expect(plan(c, "pull_request", options).coverage).toBe("guards,lint,tests,e2e");
 });
 
-test("outputs name every lane and the web engine only inside the web lane", () => {
-  const c = classifier.classify(["clients/phux-web/vendor/ghostty-vt.wasm"]);
+test("outputs name every lane", () => {
+  const c = classifier.classify(["integrations/pi/src/index.ts"]);
   const outputs = planOutputs(plan(c, "pull_request"), c);
   for (const lane of LANES) expect(typeof outputs[lane]).toBe("boolean");
-  expect(outputs).toMatchObject({ web: true, web_engine: true });
+  expect(outputs).toMatchObject({ integrations: true });
 });
 
-test("a reused main tree still qualifies the binding, native setup, and icount", () => {
+test("a reused main tree still qualifies native setup and icount", () => {
   const rustPaths = ["crates/phux-mcp/src/lib.rs"];
   const rust = plan(classifier.classify(rustPaths), "push", { scope: scopeOf(rustPaths) });
-  expect([...reused(rust).lanes]).toEqual(["ffi", "icount", "native"]);
+  expect([...reused(rust).lanes]).toEqual(["icount", "native"]);
   const docsPaths = ["docs/SETUP.md"];
   const docs = plan(classifier.classify(docsPaths), "push", { scope: scopeOf(docsPaths) });
   expect([...reused(docs).lanes]).toEqual(["icount", "native"]);
@@ -95,7 +88,7 @@ test("a reused main tree still qualifies the binding, native setup, and icount",
   expect(docs.coverage).toBe("guards");
 });
 
-test("the ci receipt separates full Linux qualification and never claims Apple coverage", () => {
+test("the ci receipt never claims Apple coverage", () => {
   // The Linux rune lane still runs. macOS coverage would let a main push
   // reuse a pull request that never started a macOS runner.
   const closure = classifier.classify(["crates/phux-protocol/src/lib.rs"]);
@@ -103,9 +96,8 @@ test("the ci receipt separates full Linux qualification and never claims Apple c
   const main = plan(closure, "push");
   expect(pr.lanes.has("rune")).toBe(true);
   expect(main.lanes.has("rune")).toBe(true);
-  expect(main.coverage).toBe(`${pr.coverage},linux-aarch64,packaging`);
+  expect(main.coverage).toBe(pr.coverage);
   expect(pr.coverage.split(",")).not.toContain("rune_ios");
-  expect(pr.coverage.split(",")).not.toContain("macos");
   expect(planOutputs(pr, closure)).not.toHaveProperty("rune_ios");
   expect(planOutputs(reused(main), closure)).not.toHaveProperty("rune_ios");
   expect([...reused(main).lanes]).not.toContain("rune");
@@ -116,13 +108,13 @@ describe("native setup and rust icount", () => {
     expect([...NATIVE_SETUP_PATHS]).toEqual([
       ".github/workflows/ci.yml",
       ".github/actions/setup-bun/**",
+      ".github/actions/stalled-fetch/**",
       "Cargo.toml",
       "Cargo.lock",
       ".cargo/**",
       "rust-toolchain.toml",
       "mise.toml",
       ".config/zig-toolchain.json",
-      "clients/phux-web/Cargo.toml",
       "crates/**/build.rs",
       "crates/**/*.c",
       "crates/**/*.h",
@@ -134,11 +126,6 @@ describe("native setup and rust icount", () => {
       "tools/src/lib/**",
       "tools/src/dev/**",
       "dev/test-env-runner.sh",
-      "clients/phux-web/scripts/build-vt-wasm.sh",
-      "dev/zig-mirrors/build.zig",
-      "dev/zig-mirrors/build.zig.zon",
-      "clients/phux-web/scripts/prepare-vt-wasm.mjs",
-      "clients/phux-web/scripts/smoke-vt-wasm.mjs",
       "plugins/nvim/**",
     ]);
     expect([...ICOUNT_PR_PATHS]).toEqual([
@@ -148,6 +135,7 @@ describe("native setup and rust icount", () => {
       "just/perf.just",
       "tools/src/perf/**",
       ".github/actions/setup-rust-lane/**",
+      ".github/actions/stalled-fetch/**",
       ".github/workflows/ci.yml",
     ]);
   });
@@ -196,18 +184,6 @@ describe("native setup and rust icount", () => {
     expect(lanes(["tools/src/dev/mbx-target.ts"], "pull_request")).toContain("native");
   });
 
-  test.each(["dev/zig-mirrors/build.zig", "dev/zig-mirrors/build.zig.zon"])(
-    "a fast-path pull request changing only %s runs native setup and the web engine",
-    (path) => {
-      const c = classifier.classify([path]);
-      const selected = plan(c, "pull_request", {
-        pullRequestFast: true,
-        scope: { kind: "diff", paths: [path] },
-      });
-      expect(planOutputs(selected, c)).toMatchObject({ native: true, web_engine: true });
-    },
-  );
-
   test("a pull request that changes a baseline, bench, or icount harness runs icount", () => {
     for (const path of [
       "benchmarks/icount-baseline.json",
@@ -217,6 +193,7 @@ describe("native setup and rust icount", () => {
       "tools/src/perf/icount.ts",
       "tools/src/perf/nested/extra.ts",
       ".github/actions/setup-rust-lane/action.yml",
+      ".github/actions/stalled-fetch/action.yml",
       ".github/workflows/ci.yml",
     ]) {
       expect(lanes([path], "pull_request")).toContain("icount");
@@ -224,7 +201,7 @@ describe("native setup and rust icount", () => {
     // The baseline is not a setup input, so native setup stays off.
     expect(lanes(["benchmarks/icount-baseline.json"], "pull_request")).not.toContain("native");
     // Another bench is not this job's bench.
-    expect(lanes(["crates/phux-terminal/benches/measure.rs"], "pull_request")).not.toContain(
+    expect(lanes(["crates/phux-protocol/benches/other.rs"], "pull_request")).not.toContain(
       "icount",
     );
   });

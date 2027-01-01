@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# scripts/preview-2.sh, which https://phux.sh/preview-2 serves: before phux 2.0
-# is out it says so, asks the network for nothing, writes nothing and exits 1.
+# scripts/preview-2.sh, which https://phux.sh/preview-2 serves: it says how
+# to get phux 2.0, asks the network for nothing, writes nothing and exits 1.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 sh "$ROOT/install/generate.sh" --check
@@ -28,7 +28,8 @@ for args in "" "--json" "--from /tmp/copy"; do
   piped $args < "$SCRIPT" || code=$?
   [ "$code" -eq 1 ] || fail "'$args' exited $code, not 1"
   [ ! -s "$TMP/out" ] || fail "'$args' wrote to stdout: $(cat "$TMP/out")"
-  grep -Fxq 'phux: phux 2.0 is not out yet. Nothing was downloaded or changed.' "$TMP/err" \
+  # shellcheck disable=SC2016 # the backquotes are words
+  grep -Fxq 'phux: phux 2.0 is out, and `phux update` installs it. Nothing was downloaded or changed.' "$TMP/err" \
     || fail "'$args' said: $(cat "$TMP/err")"
 done
 
@@ -40,7 +41,7 @@ call='main "$@"'
 body=$((${#text} - ${#call}))
 for ((length = 0; length < body + 4; length++)); do
   printf '%s' "${text:0:length}" | piped 2>/dev/null || true
-  ! grep -q 'not out yet\.' "$TMP/err" || fail "the first $length characters already ran"
+  ! grep -q '2\.0 is out' "$TMP/err" || fail "the first $length characters already ran"
 done
 
 [ ! -s "$CALLS" ] || fail "it ran: $(cat "$CALLS")"

@@ -8,9 +8,13 @@ export interface Ran {
   readonly code: number;
   readonly stdout: string;
   readonly stderr: string;
+  /** Whether it was ended at its `timeout`. */
+  readonly late?: boolean;
 }
 
 export interface ShellOptions {
+  /** In ms; none without it. */
+  timeout?: number | undefined;
   cwd?: string | undefined;
   env?: Record<string, string | undefined> | undefined;
 }
@@ -45,10 +49,12 @@ export function sh(argv: readonly string[], options: ShellOptions = {}): Ran {
   try {
     const result = Bun.spawnSync([...argv], {
       ...spawnOptions(options),
+      ...(options.timeout === undefined ? {} : { timeout: options.timeout }),
       stdout: "pipe",
       stderr: "pipe",
     });
     return {
+      late: result.exitedDueToTimeout === true,
       code: result.exitCode ?? 1,
       stdout: result.stdout.toString(),
       stderr: result.stderr.toString(),

@@ -46,7 +46,6 @@
             "rust-analyzer"
             "llvm-tools-preview"
           ];
-          targets = [ "wasm32-unknown-unknown" ];
         };
 
         # The Nix and Mise environments must resolve the SAME versions, so the
@@ -295,15 +294,6 @@
             # box in the dev shell and versions stay reproducible.
             pkgs.cargo-llvm-lines
             pkgs.cargo-bloat
-            # Web client (clients/phux-web) toolchain.
-            # wasm-bindgen-cli MUST match the `wasm-bindgen` crate version
-            # pinned in the client manifests (=0.2.130); the test harness
-            # rejects a schema mismatch.
-            toolPins.wasm-pack
-            toolPins.wasm-bindgen-cli
-            pkgs.binaryen
-            pkgs.trunk
-            pkgs.chromedriver
             # npm integration gates and workflow contracts use Node too.
             pkgs.nodejs_26
             # Documentation site builds use Bun, at the exact release pinned
@@ -347,6 +337,8 @@
             pkgs.freetype
             pkgs.libxkbcommon
             pkgs.wayland
+            pkgs.wayland-protocols
+            pkgs.wayland-scanner
             pkgs.libx11
             pkgs.libxi
             pkgs.libxcb

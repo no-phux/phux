@@ -48,7 +48,7 @@ const skip = (reason: string): never => {
 };
 
 /** The `source = ` line of the libghostty-vt-sys package in Cargo.lock. */
-export function lockSource(lock: string): string {
+function lockSource(lock: string): string {
   let found = false;
   for (const line of lock.split("\n")) {
     if (line === 'name = "libghostty-vt-sys"') {
@@ -62,7 +62,7 @@ export function lockSource(lock: string): string {
 }
 
 /** Every `const NAME: &str = "value";` line's value, one per line. */
-export function rustConst(source: string, name: string): string {
+function rustConst(source: string, name: string): string {
   const pattern = new RegExp(`^const ${name}: &str = "(.*)";$`);
   return source
     .split("\n")
@@ -70,15 +70,6 @@ export function rustConst(source: string, name: string): string {
       const match = pattern.exec(line);
       return match === null ? [] : [match[1] ?? ""];
     })
-    .join("\n");
-}
-
-/** `prefix<value>` lines' values, one per line. */
-function prefixed(text: string, prefix: string): string {
-  return text
-    .split("\n")
-    .filter((line) => line.startsWith(prefix))
-    .map((line) => line.slice(prefix.length))
     .join("\n");
 }
 
@@ -101,7 +92,7 @@ export function zigCompatible(engine: string, pinned: string): boolean {
 }
 
 /** The PREBUILT_ARCHIVES table on one line; rustfmt may split an entry. */
-export function archiveTable(prebuiltRs: string): string {
+function archiveTable(prebuiltRs: string): string {
   const lines = prebuiltRs.split("\n");
   const start = lines.findIndex((line) => line.startsWith("const PREBUILT_ARCHIVES:"));
   if (start < 0) return "";
@@ -167,107 +158,126 @@ async function releaseAssets(ctx: PinContext, base: string, tag: string): Promis
   return new Set(assets.flatMap((asset) => str(table(asset)["name"]) ?? []));
 }
 
-async function verify(ctx: PinContext): Promise<void> {
-  const read = (path: string) => readFileSync(join(ctx.root, path), "utf8");
-  const sourceLine = lockSource(read("Cargo.lock"));
+type Read = (path: string) => string;
+
+/** The binding that Cargo.lock names: its GitHub repository and commit. */
+function lockedBinding(read: Read): { fork: string; rev: string } {
+  const line = lockSource(read("Cargo.lock"));
   const pin =
     /git\+https:\/\/github\.com\/([^/]+\/[^/.]+)(\.git)?\?rev=[0-9a-f]{40}#([0-9a-f]{40})/.exec(
-      sourceLine,
+      line,
     );
   if (pin === null) {
-    return fail(
-      `Cargo.lock has no git source for libghostty-vt-sys (got: ${sourceLine || "nothing"})`,
-    );
+    return fail(`Cargo.lock has no git source for libghostty-vt-sys (got: ${line || "nothing"})`);
   }
-  const fork = pin[1] ?? "";
-  const forkRev = pin[3] ?? "";
-  if (!sourceLine.includes(`?rev=${forkRev}#${forkRev}`)) {
+  const [, fork = "", , rev = ""] = pin;
+  if (!line.includes(`?rev=${rev}#${rev}`)) {
     return fail("Cargo.lock binding revision does not match its resolved commit");
   }
+  return { fork, rev };
+}
 
-  const raw = `https://raw.githubusercontent.com/${fork}/${forkRev}/crates/libghostty-vt-sys`;
-  const buildRs = await fetchSource(ctx, `${raw}/build.rs`);
-  const prebuiltRs = await fetchSource(ctx, `${raw}/prebuilt.rs`);
-
+/** The engine that the binding builds: a full commit, the same as Nix's, of a repository on GitHub. */
+function pinnedEngine(buildRs: string, read: Read): { fork: string; commit: string } {
   const commit = rustConst(buildRs, "GHOSTTY_COMMIT");
-  const engineRepo = rustConst(buildRs, "GHOSTTY_REPO");
+  const repo = rustConst(buildRs, "GHOSTTY_REPO");
   if (!/^[0-9a-f]{40}$/.test(commit)) {
     return fail(`engine revision is not an immutable full commit: ${commit}`);
   }
-  const engineFork = /^https:\/\/github\.com\/([^/]+\/[^/.]+)(\.git)?$/.exec(engineRepo)?.[1];
-  if (engineFork === undefined) {
-    return fail(`cannot verify engine source repository: ${engineRepo}`);
-  }
-  const browserBuild = read("clients/phux-web/scripts/build-vt-wasm.sh");
-  const browserCommit = prefixed(browserBuild, "revision=");
-  if (browserCommit !== commit) {
-    return fail(`native engine ${commit} differs from browser engine ${browserCommit}`);
-  }
+  const fork = /^https:\/\/github\.com\/([^/]+\/[^/.]+)(\.git)?$/.exec(repo)?.[1];
+  if (fork === undefined) return fail(`cannot verify engine source repository: ${repo}`);
   const nixCommit = /^ *ghosttyRev = "([0-9a-f]*)";$/m.exec(read("nix/package.nix"))?.[1] ?? "";
   if (nixCommit !== commit) {
     return fail(
       `native engine ${commit} differs from the Nix package's ${nixCommit || "missing"} (nix/package.nix)`,
     );
   }
-  if (!/^[0-9a-f]{64}$/.test(prefixed(browserBuild, "archive_sha256="))) {
-    return fail("browser engine source checksum is missing or malformed");
-  }
-  if (!browserBuild.includes(`https://codeload.github.com/${engineFork}/tar.gz/$revision`)) {
-    return fail("native and browser engine source repositories differ");
-  }
-  const zon = await fetchSource(
-    ctx,
-    `https://raw.githubusercontent.com/${engineFork}/${commit}/build.zig.zon`,
-  );
-  const engineZig = /\.minimum_zig_version = "([^"]*)"/.exec(zon)?.[1] ?? "";
-  const pinnedZig = str(table(JSON.parse(read(".config/zig-toolchain.json")))["version"]) ?? "";
-  if (!zigCompatible(engineZig, pinnedZig)) {
-    return fail(`engine requires Zig ${engineZig || "unknown"}; toolchain pins ${pinnedZig}`);
-  }
-  ctx.log("ok", `${NAME}: immutable engine source ${engineFork}@${commit} verified`);
+  return { fork, commit };
+}
 
+function checkZig(zon: string, read: Read): void {
+  const engine = /\.minimum_zig_version = "([^"]*)"/.exec(zon)?.[1] ?? "";
+  const pinned = str(table(JSON.parse(read(".config/zig-toolchain.json")))["version"]) ?? "";
+  if (!zigCompatible(engine, pinned)) {
+    fail(`engine requires Zig ${engine || "unknown"}; toolchain pins ${pinned}`);
+  }
+}
+
+/** Where the prebuilt archives of the engine at `commit` are, by what `binding` declares. */
+function prebuiltRelease(
+  prebuiltRs: string,
+  commit: string,
+  binding: string,
+): { base: string; tag: string } {
   const base = rustConst(prebuiltRs, "PREBUILT_BASE_URL");
   const optimize = rustConst(prebuiltRs, "PREBUILT_OPTIMIZE");
   const cpu = rustConst(prebuiltRs, "PREBUILT_CPU");
-  if (base === "" || optimize === "" || cpu === "") {
-    return fail(
-      `could not read the Ghostty commit and prebuilt flavor from ${fork}@${forkRev.slice(0, 12)}`,
-    );
+  if ([base, optimize, cpu].includes("")) {
+    return fail(`could not read the Ghostty commit and prebuilt flavor from ${binding}`);
   }
-  const tag = `ghostty-vt-${commit.slice(0, 12)}-${optimize.toLowerCase()}-${cpu}`;
+  return { base, tag: `ghostty-vt-${commit.slice(0, 12)}-${optimize.toLowerCase()}-${cpu}` };
+}
 
+/** Whether the coverage table has an archive for `target`; one without a checksum fails. */
+function isPrebuilt(archives: string, target: string): boolean {
+  if (!archives.includes(`"${target}"`)) return false;
+  if (!new RegExp(`\\( ?"${escape(target)}", ?"[0-9a-f]{64}",? ?\\)`).test(archives)) {
+    return fail(`malformed prebuilt checksum for ${target}`);
+  }
+  return true;
+}
+
+/** Fails unless the archive of `target` is served; `assets` lists the release. */
+async function checkServed(
+  ctx: PinContext,
+  { base, tag }: { base: string; tag: string },
+  target: string,
+  assets: () => Promise<Set<string>>,
+): Promise<void> {
+  const archive = `libghostty-vt-${target}.tar.gz`;
+  const url = `${base}/${tag}/${archive}`;
+  const status = await headStatus(ctx, url);
+  if (status >= 200 && status < 300) return;
+  if (status >= 400 && status < 500) fail(`${url} is not served`);
+  // releases/download can answer one asset with a 5xx for hours; the API
+  // still says whether the release has it.
+  if (!(await assets()).has(archive)) {
+    fail(`${url} is not served (HTTP ${status}, and the release does not list it)`);
+  }
+}
+
+async function verify(ctx: PinContext): Promise<void> {
+  const read = (path: string) => readFileSync(join(ctx.root, path), "utf8");
+  const { fork, rev } = lockedBinding(read);
+  const binding = `${fork}@${rev.slice(0, 12)}`;
+  const raw = `https://raw.githubusercontent.com/${fork}/${rev}/crates/libghostty-vt-sys`;
+  const buildRs = await fetchSource(ctx, `${raw}/build.rs`);
+  const prebuiltRs = await fetchSource(ctx, `${raw}/prebuilt.rs`);
+
+  const engine = pinnedEngine(buildRs, read);
+  const source = `https://raw.githubusercontent.com/${engine.fork}/${engine.commit}`;
+  checkZig(await fetchSource(ctx, `${source}/build.zig.zon`), read);
+  ctx.log("ok", `${NAME}: immutable engine source ${engine.fork}@${engine.commit} verified`);
+
+  const release = prebuiltRelease(prebuiltRs, engine.commit, binding);
   const archives = archiveTable(prebuiltRs);
   if (!archives.includes("const PREBUILT_ARCHIVES:")) {
     return fail("prebuilt coverage table is missing");
   }
   let listed: Set<string> | undefined;
+  const assets = async () => (listed ??= await releaseAssets(ctx, release.base, release.tag));
   let prebuilt = 0;
-  let sourceOnly = 0;
   for (const target of TARGETS) {
-    if (!archives.includes(`"${target}"`)) {
+    if (!isPrebuilt(archives, target)) {
       ctx.log("info", `${NAME}: ${target} uses verified source (no prebuilt declared)`);
-      sourceOnly++;
       continue;
     }
-    if (!new RegExp(`\\( ?"${escape(target)}", ?"[0-9a-f]{64}",? ?\\)`).test(archives)) {
-      return fail(`malformed prebuilt checksum for ${target}`);
-    }
     prebuilt++;
-    const archive = `libghostty-vt-${target}.tar.gz`;
-    const url = `${base}/${tag}/${archive}`;
-    const status = await headStatus(ctx, url);
-    if (status >= 200 && status < 300) continue;
-    if (status >= 400 && status < 500) return fail(`${url} is not served`);
-    // releases/download can answer one asset with a 5xx for hours; the API
-    // still says whether the release has it.
-    listed ??= await releaseAssets(ctx, base, tag);
-    if (!listed.has(archive)) {
-      return fail(`${url} is not served (HTTP ${status}, and the release does not list it)`);
-    }
+    await checkServed(ctx, release, target, assets);
   }
   ctx.log(
     "ok",
-    `${NAME}: ${fork}@${forkRev.slice(0, 12)}: ${prebuilt} prebuilt, ${sourceOnly} source-only targets (${tag})`,
+    `${NAME}: ${binding}: ${prebuilt} prebuilt, ${TARGETS.length - prebuilt} source-only targets (${release.tag})`,
   );
 }
 

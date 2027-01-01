@@ -1,0 +1,47 @@
+# Keeps what a person may want to look at: pictures and logs. It is tried twice, and then the run says so
+# and goes on, since the network of a runner says nothing about what was tested. Never for a file that
+# another job or run downloads: `actions/upload-artifact` alone is right there, and turns the job red.
+name: keep-evidence
+description: Upload pictures and logs that no job reads; warn when it fails.
+
+inputs:
+  name:
+    description: The artifact's name.
+    required: true
+  path:
+    description: What to keep.
+    required: true
+  if-no-files-found:
+    description: warn or ignore.
+    default: warn
+  retention-days:
+    description: For how long.
+    default: "14"
+
+runs:
+  using: composite
+  steps:
+    - id: first
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: ${{ inputs.if-no-files-found }}
+        retention-days: ${{ inputs.retention-days }}
+        overwrite: true
+    - id: second
+      if: always() && steps.first.outcome == 'failure'
+      continue-on-error: true
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.name }}
+        path: ${{ inputs.path }}
+        if-no-files-found: ${{ inputs.if-no-files-found }}
+        retention-days: ${{ inputs.retention-days }}
+        overwrite: true
+    - if: always() && steps.second.outcome == 'failure'
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+      run: echo "::warning title=Evidence is missing::$NAME could not be uploaded, twice. What was tested stands."

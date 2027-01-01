@@ -1,0 +1,134 @@
+# phux's terminal engine built with Blood (blood/engine/README.md). Sets GHOSTTY_DIR, which the Rust
+# bindings link in place of libghostty, and BLOOD, the compiler. Linux and macOS. Both are kept where
+# the packaging scripts look, so an engine for a phone built later in the job reuses the compiler.
+name: blood-engine
+description: Build the Blood terminal engine, or take the one this run built, and point the Rust bindings at it.
+
+inputs:
+  github-token:
+    description: Reads this repository's artifacts, for a compiler an earlier run built.
+    required: true
+  lock:
+    description: Lock the packages of all our Blood again, after moving the pin.
+    required: false
+    default: "false"
+  compiler:
+    description: Off for a job that needs only the engine. BLOOD is then unset when the run built one.
+    required: false
+    default: "true"
+  kept-run:
+    description: An earlier run that passed on the same files, to take its engine.
+    required: false
+    default: ""
+  kept-sum:
+    description: The sum of that engine (tools/src/blood/proof.ts). With another one it is built again.
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-bun
+    # One job of a run builds the engine for each system, and the terminal client with it. A lane that
+    # has just moved the pin needs its own.
+    - name: Take the engine of this run
+      id: handed
+      if: inputs.lock != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        KEPT: ${{ inputs.kept-run }}
+        SUM: ${{ inputs.kept-sum }}
+      run: |
+        case "$(uname -s)" in Darwin) system=apple-darwin ;; *) system=unknown-linux-gnu ;; esac
+        engine="$RUNNER_TEMP/handed-engine"
+        if gh run download "${KEPT:-$GITHUB_RUN_ID}" -R "$GITHUB_REPOSITORY" --dir "$engine" \
+          --name "engine-$(uname -m | sed s/arm64/aarch64/)-$system" 2>/dev/null &&
+          { [ -z "$KEPT" ] || [ "$(bun tools/main.ts blood-proof sum "$engine")" = "$SUM" ]; }; then
+          if [ -f "$engine/bin/bphux" ]; then chmod +x "$engine/bin/bphux"; fi
+          echo "GHOSTTY_DIR=$engine" >> "$GITHUB_ENV"
+          echo "engine=true" >> "$GITHUB_OUTPUT"
+        fi
+    # Building the compiler takes minutes and depends only on the pin. It is kept as an artifact,
+    # because the cache budget belongs to main. What it compiles is signed and published, so it has
+    # to come from this run, a green one of main's, or a push to main that tried it. Only a run that
+    # publishes nothing and leaves nothing for one that does, a pull request's or one with chosen jobs,
+    # takes a branch's too.
+    - name: Reuse a built compiler
+      id: toolchain
+      if: steps.handed.outputs.engine != 'true' || inputs.compiler == 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        TRIAL: >-
+          ${{ github.ref != 'refs/heads/main' &&
+          (github.event_name == 'pull_request' || github.event.inputs.only != '') }}
+      run: |
+        commit=$(jq -r .commit .config/blood-toolchain.json)
+        name="blood-${commit:0:10}-$(uname -m)"
+        echo "name=$name" >> "$GITHUB_OUTPUT"
+        toolchains="${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood"
+        echo "directory=$toolchains" >> "$GITHUB_OUTPUT"
+        kept="$RUNNER_TEMP/kept-toolchain.tar"
+        trial=()
+        if [ "$TRIAL" = true ]; then trial=(--trial); fi
+        bun tools/main.ts blood-compiler "$name" "$kept" ${trial[@]+"${trial[@]}"}
+        if [ -f "$kept" ]; then
+          mkdir -p "$toolchains"
+          tar -xf "$kept" -C "$toolchains"
+          rm -f "$kept"
+          # Another image may have built it. One that does not run here is built and kept anew.
+          built="$toolchains/blood-${commit:0:10}"
+          if "$built/blood" --version; then
+            echo "reused=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::the kept compiler does not run on this machine, so Blood is built here"
+            rm -rf "$built"
+          fi
+        fi
+    # macOS builds with Xcode's own clang.
+    - name: Install clang
+      if: runner.os == 'Linux' && steps.toolchain.outcome == 'success'
+      shell: bash
+      run: |
+        sudo apt-get update
+        # Clang 18 cannot read the IR of a wasm build.
+        sudo apt-get install -y --no-install-recommends clang-20 lld-20
+        echo "BLOOD_CC=clang-20" >> "$GITHUB_ENV"
+    # A failure inside `echo` would be lost, so each result is assigned first.
+    - name: Build Blood
+      if: steps.toolchain.outcome == 'success'
+      shell: bash
+      env:
+        TOOLCHAINS: ${{ steps.toolchain.outputs.directory }}
+      run: |
+        blood=$(bun tools/main.ts install-blood "$TOOLCHAINS")
+        echo "BLOOD=$blood/blood" >> "$GITHUB_ENV"
+        tar -cf "$RUNNER_TEMP/toolchain.tar" -C "$TOOLCHAINS" .
+    # Two jobs of one run may build the same compiler; either copy will do.
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      if: steps.toolchain.outcome == 'success' && steps.toolchain.outputs.reused != 'true'
+      with:
+        name: ${{ steps.toolchain.outputs.name }}
+        path: ${{ runner.temp }}/toolchain.tar
+        retention-days: 30
+        overwrite: true
+    - name: Lock the packages
+      if: inputs.lock == 'true'
+      shell: bash
+      run: |
+        for lock in blood/*/package.lock; do (cd "$(dirname "$lock")" && "$BLOOD" pkg lock); done
+    # Building the engine does this too. Whoever compiles more of it needs them as well.
+    - name: Fetch the packages
+      if: steps.handed.outputs.engine == 'true' && steps.toolchain.outcome == 'success'
+      shell: bash
+      run: cd blood/engine && "$BLOOD" pkg fetch
+    - name: Build the engine
+      if: steps.handed.outputs.engine != 'true'
+      shell: bash
+      env:
+        TOOLCHAINS: ${{ steps.toolchain.outputs.directory }}
+      run: |
+        engine=$(bun tools/main.ts blood-engine "$TOOLCHAINS")
+        sh packaging/check-engine-baseline.sh "$engine"
+        echo "GHOSTTY_DIR=$engine" >> "$GITHUB_ENV"
