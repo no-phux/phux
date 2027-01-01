@@ -65,6 +65,17 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
+      # Other people's crates, for the server and the app. The device job keeps none:
+      # no journey waits for it, and the repository's caches have to fit in 10 GB.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            . -> target
+            clients/rune -> target
+          cache-directories: "!~/.cargo/git"
+          cache-bin: "false"
+          shared-key: rune-ios-native
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # The simulator journeys talk to this server, built from the same commit.
       - name: Build and stage the same-source dev server
         run: |
