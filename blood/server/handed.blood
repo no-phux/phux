@@ -8,6 +8,7 @@ namespace phuxd
 /// Of an edge that lives, all are taken within a few turns of its loop.
 priv const MOST_COPIES: u64 = 64
 priv const COPY_NS: u64 = 10_000_000_000
+priv const SHUT_BOTH: i32 = 2
 
 priv linear struct Copy { number: u64, until: u64, fd: std.os.Fd }
 
@@ -16,8 +17,10 @@ pub linear struct Handed { priv all: Vec<Copy> }
 
 pub fn Handed.new() -> Handed { Handed { all: [] } }
 
-pub fn Handed.keeps(mut h: Handed, number: u64, move fd: std.os.Fd, now: u64) needs { std.os.Libc } {
-    if h.all.len() >= MOST_COPIES { h.drops(0) }
+/// Then the next one doesn't go.
+pub fn Handed.is_full(h: Handed) -> bool { h.all.len() >= MOST_COPIES }
+
+pub fn Handed.keeps(mut h: Handed, number: u64, move fd: std.os.Fd, now: u64) {
     h.all.push(Copy { number, until: now + COPY_NS, fd })
 }
 
@@ -26,7 +29,14 @@ pub fn Handed.took(mut h: Handed, number: u64) needs { std.os.Libc } {
     if (h.all.find_index { one => one.number == number }) is .Some(i) { h.drops(i) }
 }
 
-pub fn Handed.ages(mut h: Handed, now: u64) needs { std.os.Libc } { while !h.all.is_empty() && now >= h.all[0].until { h.drops(0) } }
+/// Ends each connection that the edge didn't take for so long. Nobody can say any more whether it is still whole, and both
+/// its ends hear that it is over.
+pub fn Handed.ages(mut h: Handed, now: u64) needs { std.os.Libc } {
+    while !h.all.is_empty() && now >= h.all[0].until {
+        let _ = std.os.Libc.shutdown(h.all[0].fd.borrow().raw_fd(), SHUT_BOTH) ?? 0
+        h.drops(0)
+    }
+}
 
 /// When the next is too old.
 pub fn Handed.until(h: Handed) -> Option<u64> { if h.all.is_empty() { .None } else { .Some(h.all[0].until) } }

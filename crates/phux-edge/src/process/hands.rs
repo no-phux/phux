@@ -20,6 +20,7 @@ use rustix::net::{
 use thiserror::Error;
 use tokio::io::Interest;
 use tokio::net::UnixStream;
+use tokio::sync::Notify;
 use tokio::time::Instant;
 
 /// Why nothing that is handed over can be believed any more.
@@ -57,59 +58,63 @@ pub const MOST_KEPT: usize = 64;
 /// How long one is kept at most.
 pub const KEPT_FOR: Duration = Duration::from_secs(10);
 
-/// What was handed over, until the other process says that it has it.
+/// What is handed over, until the other process says that it has it.
 ///
 /// macOS may close a socket that is open in nothing but a message on its way,
 /// and whoever has the other end is then cut off. A process that says nothing
 /// uses up no descriptors here: there are only so many, and none for long.
 #[derive(Debug, Default)]
-pub struct Kept(VecDeque<(u64, Instant, OwnedFd)>);
+pub struct Kept {
+    all: RefCell<VecDeque<(u64, Instant, OwnedFd)>>,
+    more: Notify,
+}
 
 impl Kept {
-    fn keep(&mut self, number: u64, fd: OwnedFd) {
-        if self.0.len() >= MOST_KEPT {
-            self.0.pop_front();
+    /// Keep a copy of `fd`, which is about to go as `number`.
+    ///
+    /// # Errors
+    ///
+    /// So many wait already, or there is no descriptor left. Then it must not go.
+    pub fn keep(&self, number: u64, fd: &OwnedFd) -> io::Result<()> {
+        let mut all = self.all.borrow_mut();
+        if all.len() >= MOST_KEPT {
+            return Err(io::Error::other("the server takes nobody now"));
         }
-        self.0.push_back((number, Instant::now() + KEPT_FOR, fd));
+        all.push_back((number, Instant::now() + KEPT_FOR, fd.try_clone()?));
+        self.more.notify_one();
+        Ok(())
     }
 
     /// The other process has that one.
-    pub fn took(&mut self, number: u64) {
-        self.0.retain(|(kept, ..)| *kept != number);
+    pub fn took(&self, number: u64) {
+        self.all.borrow_mut().retain(|(kept, ..)| *kept != number);
     }
 
-    /// When the next one is too old.
-    #[must_use]
-    pub fn until(&self) -> Option<Instant> {
-        self.0.front().map(|(_, until, _)| *until)
-    }
-
-    /// Close those that are too old.
-    pub fn ages(&mut self) {
-        let now = Instant::now();
-        while self.until().is_some_and(|until| until <= now) {
-            self.0.pop_front();
+    /// End each connection that nobody took for so long. Nobody can say any more
+    /// whether it is still whole, and both its ends hear that it is over.
+    pub async fn ages(&self) {
+        loop {
+            let first = self.all.borrow().front().map(|(_, until, _)| *until);
+            let Some(until) = first else {
+                self.more.notified().await;
+                continue;
+            };
+            tokio::time::sleep_until(until).await;
+            let mut all = self.all.borrow_mut();
+            while let Some((_, _, fd)) = all.pop_front_if(|(_, until, _)| *until <= Instant::now())
+            {
+                let _ = rustix::net::shutdown(&fd, rustix::net::Shutdown::Both);
+            }
         }
     }
 }
 
-/// Hand over `fd` as `number`, and keep a copy. Waits for room.
+/// Hand over `fd` as `number`. Waits for room.
 ///
 /// # Errors
 ///
 /// The other process is gone.
-pub async fn give(
-    hands: &UnixStream,
-    kept: &RefCell<Kept>,
-    number: u64,
-    fd: OwnedFd,
-) -> Result<(), Astray> {
-    send(hands, number, fd.as_fd()).await?;
-    kept.borrow_mut().keep(number, fd);
-    Ok(())
-}
-
-async fn send(hands: &UnixStream, number: u64, fd: BorrowedFd<'_>) -> Result<(), Astray> {
+pub async fn give(hands: &UnixStream, number: u64, fd: BorrowedFd<'_>) -> Result<(), Astray> {
     let bytes = number.to_le_bytes();
     let sent = hands.async_io(Interest::WRITABLE, || {
         let fds = [fd];

@@ -118,15 +118,16 @@ pub fn tried(launch: Launch) -> Option<ProgramRun> {
 }
 
 /// One that is tried again runs as a job in the place of the shell, which comes when it is over. One that stops goes
-/// on, as nobody is there yet who could tell it to. The shell of a Mac is old: with `-m` as a flag it has no jobs, and
-/// it gives the terminal away by its stderr. A newer one still has a job that ended.
+/// on, as nobody is there yet who could tell it to. A newer shell still has a job that ended.
 priv const JOB: str = r#"set -m; env "$@"; while [ $? -gt 128 ] && kill -0 %% 2>/dev/null; do fg >/dev/null; done; exec "$0""#
 
 /// `shell` is how the shell itself is started.
 pub fn then_shell(shell: Vec<str>, program: Vec<str>) -> Vec<str> {
     let job = JOB.clone()
     for flag in shell[1..].to_vec() { job = "$job '${flag.replace("'", "'\\''")}'" }
-    let argv = ["/bin/sh", "-c", job, shell[0].clone()].to_vec()
+    // What a Mac has as sh is an old bash, which waits on for a job that stopped.
+    let sh = if std.os.target() is .MacOs { "/bin/dash" } else { "/bin/sh" }
+    let argv = [sh, "-c", job, shell[0].clone()].to_vec()
     argv.append_cloned(program)
     argv
 }

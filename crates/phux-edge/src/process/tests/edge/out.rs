@@ -1,6 +1,6 @@
 //! Connections that go on from here to a computer that is linked.
 
-use std::cell::RefCell;
+use std::os::fd::AsFd as _;
 use std::os::unix::fs::PermissionsExt as _;
 use std::time::Duration;
 
@@ -90,13 +90,7 @@ impl Server {
 
     /// Hand a connection over, as the `number`th.
     async fn carries(&mut self, number: u64, here: UnixStream, line: Value) -> Tested {
-        give(
-            &self.hands,
-            &RefCell::default(),
-            number,
-            here.into_std()?.into(),
-        )
-        .await?;
+        give(&self.hands, number, here.as_fd()).await?;
         let mut line = line;
         line["carry"] = json!(number);
         line["fd"] = json!(number);
