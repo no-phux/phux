@@ -39,6 +39,7 @@ mod tests {
             is_cut: false,
             needs_owner: true,
             may_agree: true,
+            why_not: None,
             revision: Revision(1),
             options_digest: [0; 32],
         };
