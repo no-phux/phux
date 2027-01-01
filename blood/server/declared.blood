@@ -10,6 +10,7 @@ pub fn Host.flavors_read(mut h: Host, client: u32, ask: client.FlavorsRead) fail
     if name.contains("/") { of_plugin = true }
     let (lines, options): (Vec<wire.FlavorLine>, Vec<wire.Opaque>) = ([], [])
     for maker in h.makers {
+        if !maker.has_listed() { continue }
         if of_plugin || (ask.creator is .Some(_) && ask.creator != Option.Some(maker.name.clone())) { continue }
         for f in maker.declaration.flavors {
             if !(name.is_empty() || f.name.text() == name || f.other_names.any({ o => o.text() == name })) { continue }
@@ -24,6 +25,7 @@ pub fn Host.flavors_read(mut h: Host, client: u32, ask: client.FlavorsRead) fail
 pub fn Host.creators_read(mut h: Host, client: u32, ask: client.CreatorsRead) {
     let lines: Vec<wire.CreatorLine> = []
     for maker in h.makers {
+        if !maker.has_listed() { continue }
         let down: Option<wire.Down> = if maker.generation is .Some(_) { .None } else { .Some(wire.Down { why: .Known(.CreatorAway) }) }
         let blocks = h.m.blocks_where({ b => b.made_by.creator == maker.name }).len().to_u32()
         lines.push(wire.CreatorLine { name: maker.name.clone(), declared: .Some(maker.declaration.clone()), down, blocks })

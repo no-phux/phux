@@ -24,7 +24,11 @@ priv enum What {
 }
 
 /// A question that a creator did not answer yet.
-priv struct Call { number: u32, what: What }
+priv struct Call { number: u32, what: What, maker: u64 = 0, named: Option<Named> = .None }
+
+/// The other block that the arguments of a method name, where it declares one.
+@derive(Copy)
+priv struct Named { block: wire.BlockKey, alias: wire.Alias, ties: bool }
 
 pub struct Calls { priv all: Vec<Call> = [], priv last: u32 = 0 }
 
@@ -86,9 +90,11 @@ pub fn Host.use_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let longest = spec.timeout_ms.to_u64() + SLACK_MS
     let within = std.num.min(longest, (ask.within_ms ?? 0xffff_ffff).to_u64())
     let (maker, block, run) = h.asked_of(ask.to)?
+    let named = h.named_by(i, spec, ask.args)?
     let generation = h.makers[maker].generation ?? { fail edge.No.new(.InvalidCommand, "refused", h.makers[maker].why) }
     let by = h.clients[i].caller.attribution()
     let number = h.waits_for(i, ask, spec)
+    h.asks_of(number, h.makers[maker].id, named)
     let (method, args, within_ms) = (ask.method.clone(), ask.args.clone(), Option.Some(within.to_u32()))
     h.makers[maker].told.push(match ask.operation {
         .Some(operation) => .MethodCall(creator.MethodCall { request_id: number, generation, block, run, method, args, by, within_ms, operation }),
@@ -128,10 +134,59 @@ pub fn Host.call_done(mut h: Host, number: u32, result: Result<wire.Opaque, (wir
     h.answered(number, said)
 }
 
-pub fn Host.call_is_late(mut h: Host, number: u32) {
+/// This creator is to answer it, which it can't once it went.
+pub fn Host.asks_of(mut h: Host, number: u32, maker: u64, named: Option<Named> = .None) {
+    if (h.calls.all.find_index { c => c.number == number }) is .Some(i) { h.calls.all[i].maker = maker; h.calls.all[i].named = named }
+}
+
+/// The block that the arguments name, if this client may do there what the method declares.
+priv fn Host.named_by(h: Host, i: u64, spec: wire.MethodSpec, args: wire.Opaque) -> Option<Named> fails { edge.No } {
+    let .Some(names) = spec.names else { return .None }
+    let all = std.json.Value.parse(std.text.from_utf8_lossy(args.bytes)) catch { _ => fail failed_as(.Refused, "the arguments are not JSON") }
+    let said = word(all, names.arg) ?? ""
+    let key = wire.BlockKey.from_text(said) ?? { fail failed_as(.Refused, "${names.arg} has to be the key of a block") }
+    let row = h.seen_block(i, h.here(key))?
+    if h.lacks(i, names.need, key, "use ${spec.name} with that block") is .Some(no) { fail no }
+    .Some(Named { block: key, alias: row.alias, ties: names.ties })
+}
+
+pub fn Host.named_in(h: Host, number: u32) -> Option<(wire.BlockKey, wire.Alias)> {
+    let named = h.calls.all.find({ c => c.number == number })?.named?
+    .Some((named.block, named.alias))
+}
+
+/// Whether somebody who may asked for just this, which a program could not do by itself.
+pub fn Host.was_asked_to_bind(h: Host, i: u64, block: wire.Block, m: creator.Rebind) -> bool {
+    let .Some(parent) = m.bound_to else { return false }
+    if block.bound_to is .Some(_) || block.runs_in is .Some(_) { return false }
+    let is_beside = if h.m.blocks.get_view(parent) is .Some(to) { to.session == block.session } else { false }
+    is_beside && h.calls.all.any { c =>
+        let named = c.named ?? { return false }
+        c.maker == h.makers[i].id && named.ties && named.block == parent && (if c.what is .Method { to, .. } { to == .Block(h.here(block.key)) } else { false })
+    }
+}
+
+/// It says that it did so, and did not.
+pub fn Host.is_untied(h: Host, number: u32) -> bool {
+    let call = h.calls.all.find({ c => c.number == number }) ?? { return false }
+    let named = call.named ?? { return false }
+    let .Method { to: .Block(at), .. } = call.what else { return false }
+    let bound = if h.m.blocks.get_view(at.block) is .Some(block) { block.bound_to } else { return false }
+    named.ties && bound != Option.Some(named.block)
+}
+
+pub fn Host.is_asked(h: Host, number: u32, maker: u64) -> bool { h.calls.all.any { c => c.number == number && c.maker == maker } }
+
+pub fn Host.answers_no_more(mut h: Host, maker: u64) {
+    for number in [c.number for c in h.calls.all if c.maker == maker] { h.call_is_lost(number, "its creator went away") }
+}
+
+pub fn Host.call_is_late(mut h: Host, number: u32) { h.call_is_lost(number, "it took too long") }
+
+pub fn Host.call_is_lost(mut h: Host, number: u32, why: str) {
     let .Some(i) = (h.calls.all.find_index { c => c.number == number }) else { return }
     let only_reads = match h.calls.all[i].what { .Method { operation, .. } => operation is .None, .Review(_) => true }
-    h.answered(number, .Err(lost(only_reads, "it took too long")))
+    h.answered(number, .Err(lost(only_reads, why)))
 }
 
 pub fn Host.answered(mut h: Host, number: u32, said: Result<wire.Opaque, edge.No>) {

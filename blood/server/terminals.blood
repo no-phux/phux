@@ -9,7 +9,7 @@ priv const COMMAND_FINISHED: str = "command_finished"
 priv const COMMAND_BODY: str = "terminal.command/1"
 priv const SAVED: str = "terminal.saved/1"
 /// The version of what creators and the server say to each other.
-priv const CONTRACT: u16 = 1
+pub const CONTRACT: u16 = 1
 /// What it puts out is passed on in pieces that fit in any message.
 priv const PIECE: u64 = 65536
 

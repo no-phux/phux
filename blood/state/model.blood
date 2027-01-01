@@ -243,3 +243,6 @@ pub fn Model.prune(mut m: Model, now: wire.Stamp) {
         let _ = m.receipts.remove(key)
     }
 }
+
+/// Whether somebody has it, as far as anybody knows.
+pub fn is_open(state: wire.RunState) -> bool { may_run(state) && state != .Lost }

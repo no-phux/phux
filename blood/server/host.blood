@@ -56,12 +56,20 @@ pub struct Host {
     /// The time now, for what is written down and for how long something takes.
     pub at: wire.Stamp,
     pub now: u64,
+    /// Where it is found.
+    pub socket: str = "",
     priv seed: [u8; 32],
     priv keys: u64 = 0,
     pub clients: Vec<Client> = [],
     /// Numbers are never given again.
     priv last: u32 = 0,
     pub makers: Vec<Maker> = [],
+    /// The registrations that each run began with and was had by last, each by the hash of its proof.
+    pub homes: std.BTreeMap<(wire.BlockKey, wire.RunId), store.Lines>,
+    /// The proofs that each program was given and can still show.
+    pub proofs: std.BTreeMap<wire.CreatorName, Vec<[u8; 32]>>,
+    /// Runs that end with this server, and whose programs were asked to stop.
+    pub leaves: Vec<(wire.BlockKey, wire.RunId)> = [],
     pub kept: Kept,
     pub views: Views,
     pub sizes: Sizes,
@@ -83,7 +91,7 @@ pub struct Host {
 pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: str, seed: [u8; 32], journal: u64) -> Host {
     Host {
         m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
-        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), places: Places.new(),
+        kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), places: Places.new(),
     }
 }
 

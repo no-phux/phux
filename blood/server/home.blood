@@ -113,6 +113,7 @@ priv fn open_or_make(path: str, at: wire.Stamp) -> (store.Store, store.Read) nee
 
 /// Where people were, as the store has it.
 pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
+    for one in kept.homes() ?? [] { h.homes.insert((one.block, one.run), one.clone()) }
     let all = kept.shown(.Owner) ?? { return }
     for one in all {
         h.places.shown.insert(one.0, one.1)
@@ -135,7 +136,10 @@ pub fn Host.after_restart(mut h: Host) needs { std.sys.Fs } {
     h.prunes()
     let (over, lost): (Vec<(wire.BlockKey, wire.RunId)>, Vec<(wire.BlockKey, wire.RunId)>) = ([], [])
     for key in h.m.blocks_where({ b => if b.run is .Some(run) { state.may_run(run.state) } else { false } }) {
-        let run = (h.m.blocks.get_cloned(key) ?? { continue }).run ?? { continue }
+        let block = h.m.blocks.get_cloned(key) ?? { continue }
+        let run = block.run ?? { continue }
+        // A program may still have it, and says so when it comes back.
+        if !(h.makers.any({ m => !m.has_door && m.name == block.made_by.creator })) { continue }
         let is_there = if run.proc is .Some(p) { identity_of(p.pid) == Option.Some(p) } else { false }
         if is_there { lost.push((key, run.id)) } else { over.push((key, run.id)) }
     }
@@ -143,5 +147,5 @@ pub fn Host.after_restart(mut h: Host) needs { std.sys.Fs } {
     for one in over { h.later(.Own(.RunEnded { block: one.0, run: one.1, outcome: .Unobserved, why: .None })) }
     for one in over { h.later(.Again(one.0)) }
     let all = h.m.blocks_where { _ => true }
-    h.say_if_away(all)
+    h.says_who_is_away(all)
 }

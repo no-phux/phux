@@ -47,6 +47,7 @@ pub fn Host.review_with(mut h: Host, key: wire.BlockKey, review: Review, answer:
     let i = h.maker_named(row.made_by.creator) ?? { return h.not_reviewed(review, unread("its creator is away")) }
     let generation = h.makers[i].generation ?? { return h.not_reviewed(review, unread("its creator is away")) }
     let number = h.waits(.Review(review.clone()), REVIEWS_MS)
+    h.asks_of(number, h.makers[i].id)
     h.makers[i].told.push(.Review(creator.Review { request_id: number, generation, flavor: base_of(row.made_by), options: payload.options.clone(), saved: payload.saved.clone() }))
 }
 

@@ -88,12 +88,10 @@ test "another major version hears what to do, and who says no hello hears nothin
         defer { old.close() }
         assert first(mut old.tx)? is .Failed(_)
         assert first(mut old.tx)? is .Detached(_)
-        for sent in [ping(1)?, { let b = std.bytes.Bytes.new(); b.push_str("{\"type\":\"creator_register\"}\n"); b }] {
-            let c = heard(mut host, sent.view_of())?
-            defer { c.close() }
-            assert c.tx.is_empty()
-            assert c.stage is .Leaves { .. }
-        }
+        let c = heard(mut host, ping(1)?.view_of())?
+        defer { c.close() }
+        assert c.tx.is_empty()
+        assert c.stage is .Leaves { .. }
         assert host.clients.is_empty()
     }
 }

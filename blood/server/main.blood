@@ -50,6 +50,7 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, alone_ns: Opt
     let door = match move ready { .Ok(door) => door, .Err(no) => { kept.close(); fail no } }
     host.after_restart()
     let shell = std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh"
+    host.socket = address.path.clone()
     let settings = terminal.Settings { env: std.sys.Env.snapshot(), shell, version: VERSION, socket: address.path.clone() }
     serve(mut host, move kept, move settings, move door, signals, alone_ns) ?? { fail Refused { why: "the system can not wait for connections" } }
 }

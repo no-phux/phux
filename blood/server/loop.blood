@@ -54,6 +54,7 @@ priv fn interest(w: Wants) -> std.sys.Interest {
     match w {
         .Read => std.sys.Interest.of(.Readable),
         .Write => std.sys.Interest.of(.Writable),
+        .Rests => std.sys.Interest.of(.Readable).with(.Writable).with(.Edge),
         .Both => std.sys.Interest.of(.Readable).with(.Writable),
     }
 }
@@ -110,6 +111,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.settle(mut host, now)?
         let end = l.end_at(alone_ns)
         if end is .Some(t) { if now >= t { return } }
+        if l.ends is .Some(_) && !host.is_left() { for i in 0..l.conns.len() { l.conns[i].leaves(now) } }
         if l.ends is .Some(_) { if l.conns.is_empty() { return } }
         let _ = std.sys.Poll.wait(mut l.poll, mut ready, l.wait(host, now, end))?
         now = std.sys.Clock.now()
@@ -127,7 +129,8 @@ priv fn Loop.carry(mut l: Loop, mut host: Host, worker: store.Worker, now: u64) 
     l.shells.ts.step(mut l.poll, now)?
     loop {
         for i in 0..host.makers.len() {
-            // Every other creator is a program of its own, which has no door here yet.
+            // Who has a door takes it there.
+            if host.makers[i].has_door { continue }
             for what in std.mem.take(mut host.makers[i].told) { l.shells.told(what, host.alias_for(what), now) }
         }
         l.shells.hear()
@@ -178,18 +181,19 @@ priv fn Loop.part_all(mut l: Loop, mut host: Host, now: u64) needs { Io } fails 
     if l.shut_until is .None { std.sys.Poll.deregister_fd(mut l.poll, l.door.borrow())? }
     l.shut_until = .None
     host.parts()
+    host.stops_programs()
     l.say_all(mut host, now)
-    for i in 0..l.conns.len() { l.conns[i].leaves(now) }
+    // Programs stay until what ends with the server has ended.
+    for i in 0..l.conns.len() { if l.conns[i].door is .None { l.conns[i].leaves(now) } }
 }
 
 /// Writes what there is, drops who is gone, and tells the poll what each waits for.
 priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { std.sys.IoError } {
     let i: u64 = 0
     while i < l.conns.len() {
-        let late = if l.conns[i].until() is .Some(t) { now >= t } else { false }
+        let late = l.conns[i].is_late(now)
         if l.conns[i].gone || late || l.conns[i].stage is .Leaves { .. } {
-            if l.conns[i].client is .Some(id) { host.leave(id) }
-            l.conns[i].client = .None
+            l.conns[i].leaves_host(mut host)
         }
         if l.conns[i].gone || late {
             let c = l.conns.remove(i) ?? { continue }
@@ -226,7 +230,8 @@ priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u
     if l.shells.ts.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     for c in l.conns {
-        if c.gone || c.has_more() { return .Some(0) }
+        if c.gone || (if c.door is .Some(_) { c.has_line(now) } else { c.has_more() }) { return .Some(0) }
+        if c.rests_until() is .Some(t) { if t > now { at = .Some(std.num.min(at ?? t, t)) } }
         if c.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     }
     if at is .Some(t) { .Some(if t > now { t - now } else { 0 }) } else { .None }
