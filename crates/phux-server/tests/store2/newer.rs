@@ -40,7 +40,7 @@ fn mark(value: &mut Value, next: &mut u64) {
     }
 }
 
-fn record(path: &std::path::Path, table: &str, key: &[u8]) -> Value {
+pub fn record(path: &std::path::Path, table: &str, key: &[u8]) -> Value {
     let text: String = raw(path)
         .query_row(
             &format!("SELECT record FROM {table} WHERE key = ?1"),
@@ -53,7 +53,7 @@ fn record(path: &std::path::Path, table: &str, key: &[u8]) -> Value {
 
 /// What a newer build does to one row each of three tables: it adds a column,
 /// fields, a creator nobody has heard of, and a role.
-fn write_as_newer<'t>(
+pub fn write_as_newer<'t>(
     path: &std::path::Path,
     keys: [(&'t str, &[u8; 16]); 3],
 ) -> BTreeMap<&'t str, Value> {
