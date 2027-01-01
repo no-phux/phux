@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { repoPath } from "../lib/repo.ts";
 import { cliVerdict, readCliList, readJudges, verdict } from "./judge.ts";
 
@@ -28,14 +29,19 @@ test("what passes and is not listed is named, unless it needs no server", () => 
 });
 
 /** Each is a function of the file that its name says. */
+/** A file of tests, with those that it includes. */
+function withIncluded(path: string): string {
+  const text = readFileSync(repoPath(path), "utf8");
+  const more = [...text.matchAll(/^include!\("([^"]+)"\);/gm)];
+  return [text, ...more.map(([, name = ""]) => withIncluded(join(dirname(path), name)))].join("\n");
+}
+
 function exist(tests: readonly string[]): void {
   for (const name of tests) {
     const parts = name.split("::");
     const base = `crates/phux/tests/${parts.slice(0, -1).join("/")}`;
     const at = [`${base}.rs`, `${base}/main.rs`].find((path) => Bun.file(repoPath(path)).size > 0);
-    expect(readFileSync(repoPath(at ?? `${base}.rs`), "utf8")).toContain(
-      `fn ${parts.at(-1) ?? ""}(`,
-    );
+    expect(withIncluded(at ?? `${base}.rs`)).toContain(`fn ${parts.at(-1) ?? ""}(`);
   }
 }
 

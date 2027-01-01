@@ -15,7 +15,7 @@ use crate::client::Client;
 use crate::crossing::{Crossing, asks, counts, listens, nothing_is_lost};
 use crate::life::{command, made, session, state};
 use crate::person::configure;
-use crate::server::{Server, built, runs, until};
+use crate::server::{Server, runs, serving, until};
 
 type Tested = Result<(), Box<dyn Error>>;
 
@@ -314,9 +314,7 @@ fn install(at: &Path, program: impl FnOnce(&Path) -> std::io::Result<()>) -> std
 fn a_program_that_can_not_run_replaces_nothing() -> Tested {
     let home = tempfile::tempdir()?;
     let installed = home.path().join("phux");
-    install(&installed, |at| {
-        std::fs::copy(built("phux"), at).map(|_| ())
-    })?;
+    install(&installed, |at| std::fs::copy(serving(), at).map(|_| ()))?;
     let server = Server::run_by(home, &installed);
     let at = with(&server, "work", &["cat"]);
     let bad = [
@@ -342,9 +340,7 @@ fn a_program_that_can_not_run_replaces_nothing() -> Tested {
 fn a_program_with_another_engine_gets_pictures() -> Tested {
     let home = tempfile::tempdir()?;
     let installed = home.path().join("phux");
-    install(&installed, |at| {
-        std::fs::copy(built("phux"), at).map(|_| ())
-    })?;
+    install(&installed, |at| std::fs::copy(serving(), at).map(|_| ()))?;
     let server = Server::run_by(home, &installed);
     let at = with(&server, "work", &["/bin/sh", "-c", "echo drawn; exec cat"]);
     shows(&server, &at, "drawn");

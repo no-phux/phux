@@ -33,6 +33,14 @@ pub fn phux_bin() -> &'static str {
     })
 }
 
+/// The program that a server started by the `phux` under test runs as, which an
+/// upgrade replaces. A command line in Blood starts another one than itself.
+pub fn serving(phux: &Path) -> PathBuf {
+    let phux = judged(phux).unwrap_or_else(|| phux.to_path_buf());
+    let other = phux.with_file_name("rust").join("phux");
+    if other.exists() { other } else { phux }
+}
+
 /// What a run judges in place of a part of `phux`.
 struct Others {
     /// `$PHUX_TEST_SERVER` names a program to run wherever `phux server` would.
@@ -67,13 +75,9 @@ fn side_by_side(phux: &Path, others: &Others) -> std::io::Result<PathBuf> {
     let parent = phux.with_file_name("judged");
     std::fs::create_dir_all(&parent)?;
     let mut set = std::hash::DefaultHasher::new();
-    for file in [
-        Some(phux),
-        others.server.as_deref(),
-        others.cli.as_deref(),
-    ]
-    .into_iter()
-    .flatten()
+    for file in [Some(phux), others.server.as_deref(), others.cli.as_deref()]
+        .into_iter()
+        .flatten()
     {
         let is = file.metadata()?;
         (file, is.len(), is.modified()?).hash(&mut set);
