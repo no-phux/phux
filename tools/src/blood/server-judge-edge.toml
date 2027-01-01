@@ -178,6 +178,7 @@ judges = [
   "server::stand_in::a_joined_computer_comes_back_to_a_hub_that_restarts_beside_1x",
   "server::stand_in::a_joined_computer_finds_its_hub_after_1x_has_stopped",
   "server::starting::it_is_started_once_and_said_so",
+  "server::starting::one_home_has_one_state_folder",
   "server::takes_over::a_guest_stays_while_the_store_of_before_can_not_be_used",
   "server::takes_over::own_edge::who_goes_back_has_its_own_edge",
   "server::waited_for::a_program_that_ends_after_it",
