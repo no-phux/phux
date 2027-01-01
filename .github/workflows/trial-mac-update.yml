@@ -17,21 +17,23 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: "*-aarch64-apple-darwin"
-          path: dist
-          merge-multiple: true
-          run-id: "53123578612"
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: "*-aarch64-apple-darwin"
           path: earlier
           merge-multiple: true
           run-id: "53095893973"
           github-token: ${{ github.token }}
-      - run: brew install --quiet minisign
-      - run: bash packaging/blood-desktop/stable-install.sh dist
+      - name: Get the releases as people have them
         env:
-          UNSIGNED: true
-      - run: bash packaging/blood-desktop/stable-update.sh dist earlier
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for version in 0.194.0 2.0.2; do
+            .github/again.sh gh release download --clobber -R "$GITHUB_REPOSITORY" "v$version" --dir "v$version" \
+              --pattern "phux-*v$version-aarch64-apple-darwin.tar.gz" --pattern "phux-*v$version-aarch64-apple-darwin.tar.gz.sha256"
+          done
+          ls -l v0.194.0 v2.0.2 earlier
+          brew install --quiet minisign
+      - run: bash packaging/blood-desktop/stable-install.sh v2.0.2
+      - run: bash packaging/blood-desktop/stable-update.sh v2.0.2 v0.194.0
+      - run: bash packaging/blood-desktop/stable-update.sh v2.0.2 earlier
         env:
           UNSIGNED: true
