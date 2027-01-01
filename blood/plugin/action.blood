@@ -10,6 +10,19 @@ pub struct ActionAsk {
     pub cwd: Option<str> = .None,
     /// JSON for `PHUX_ACTION_CONTEXT`.
     pub context: str,
+    /// What was typed behind the action, one word each.
+    pub args: Vec<str> = [],
+}
+
+/// What a person runs in their own terminal, and what it is told beside all that they have set there.
+pub struct Typed { pub program: str, pub argv: Vec<str>, pub cwd: str, pub env: Vec<(str, str)> }
+
+/// What is run when somebody types the word of a plugin. Whoever calls this becomes that program, so its output, its
+/// exit code and the terminal are its own, and it may do what they may: no more, and as an agent no more than that agent.
+pub fn typed_action(move p: Configured, ask: ActionAsk, state: str) -> Typed needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAction } {
+    let s = start_of([p], ask, state)?
+    let program = typed_path(s.command[0]) ?? { fail broken("${s.command[0]} is not here or can not be run") }
+    Typed { program, argv: s.command, cwd: s.cwd, env: s.env }
 }
 
 pub struct ActionRan { pub command: Vec<str>, pub cwd: str, pub ran: Ran }
@@ -40,7 +53,10 @@ pub fn run_action(all: Vec<Configured>, ask: ActionAsk, state: str) -> ActionRan
     match done { .Ok(a) => a, .Err(no) => fail no }
 }
 
-priv fn act(all: Vec<Configured>, ask: ActionAsk, state: str) -> ActionRan needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { NoAction } {
+priv struct Start { said: Vec<str>, command: Vec<str>, cwd: str, env: Vec<(str, str)> }
+
+/// What an action runs, when it may run here.
+priv fn start_of(all: Vec<Configured>, ask: ActionAsk, state: str) -> Start needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { NoAction } {
     let (m, a) = offered(all, ask)?
     if !(a.protocol is .Legacy) { fail NoAction { why: "stdio-v1 requires an invoking client adapter; client-only effects are unsupported headlessly", is_elsewhere: true } }
     if ask.context.len() > MOST_CONTEXT { fail NoAction { why: "plugin action context exceeds ${MOST_CONTEXT} bytes" } }
@@ -48,19 +64,26 @@ priv fn act(all: Vec<Configured>, ask: ActionAsk, state: str) -> ActionRan needs
     if place.guard.forbidden(own) is .Some(no) { fail broken(no) }
     let _ = private_folder(own) catch { e => { fail broken(e.message) } }
     let cwd = if ask.cwd is .Some(dir) { if dir.starts_with("/") { dir.clone() } else { std.path.join(m.root, dir) } } else { m.root.clone() }
+    let command = below(m.root, a.command)
+    command.append_cloned(ask.args)
+    Start { said: a.command.clone(), command, cwd, env: [
+        ("PHUX_PLUGIN_ID", m.id.clone()), ("PHUX_PLUGIN_ACTION_ID", a.id.clone()), ("PHUX_PLUGIN_ROOT", m.root.clone()), ("PHUX_PLUGIN_STATE", own), ("PHUX_ACTION_CONTEXT", ask.context.clone()),
+    ] }
+}
+
+priv fn act(all: Vec<Configured>, ask: ActionAsk, state: str) -> ActionRan needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } fails { NoAction } {
+    let s = start_of(all, ask, state)?
     let env: Vec<str> = []
     for key in KEPT { if std.sys.Env.var(key) is .Some(value) { env.push("${key}=${value}") } }
     // A script that calls phux without saying where must not reach whatever server is the usual one.
     env.push("PHUX_SOCKET=/dev/null/phux-action.sock")
-    env.append_move([
-        "PHUX_PLUGIN_ID=${m.id}", "PHUX_PLUGIN_ACTION_ID=${a.id}", "PHUX_PLUGIN_ROOT=${m.root}", "PHUX_PLUGIN_STATE=${own}", "PHUX_ACTION_CONTEXT=${ask.context}",
-    ])
-    let cmd = std.sys.argv_command(below(m.root, a.command))
+    for (key, value) in s.env { env.push("${key}=${value}") }
+    let cmd = std.sys.argv_command(s.command)
     cmd.env = .Some(env)
-    cmd.cwd = cwd.clone()
+    cmd.cwd = s.cwd.clone()
     let ran = run_to_end(cmd, ask.within, ROOM) catch { e => { fail broken(config.io_reason(e)) } }
     if ran.how is .TooMuch { errors } { fail broken(if errors { "legacy stderr exceeds ${ROOM.err} byte limit" } else { "legacy stdout exceeds ${ROOM.out} byte limit" }) }
-    ActionRan { command: a.command.clone(), cwd, ran }
+    ActionRan { command: s.said, cwd: s.cwd, ran }
 }
 
 priv fn broken(why: str) -> NoAction { NoAction { why: "plugin action process failed: ${why}" } }

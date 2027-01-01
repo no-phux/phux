@@ -1,0 +1,5 @@
+hl.unbind("SUPER + CTRL + RETURN")
+o.bind("SUPER + CTRL + RETURN", "Phux", "omarchy-launch-terminal {PHUX}")
+hl.unbind("SUPER + CTRL + K")
+o.bind("SUPER + CTRL + K", "Phux keybindings", [[sh -c '{PHUX} omarchy keys | omarchy-menu-select "Phux keybindings" -- --width 800']])
+o.window("sh\\.phux\\.(rune|blood(\\.quick)?)", { tag = "+terminal" })

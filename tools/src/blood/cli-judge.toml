@@ -25,7 +25,6 @@ rust = [
   "mail",
   "migrate",
   "mission",
-  "omarchy",
   "policy",
   "preview-upgrade",
   "relay",
