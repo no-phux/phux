@@ -23,9 +23,12 @@ priv fn fits(b: u8) -> bool {
 /// A developer's build says so in itself (`written`), and one of cargo's lies in its target folder.
 pub fn is_dev() -> bool needs { std.sys.Process } {
     if written() == '2' { return true }
-    let own = std.sys.Process.self_path() ?? ""
-    own.contains("/target/")
+    lies_as_dev(std.sys.Process.self_path() ?? "")
 }
+
+/// A server on a Mac goes back to what it kept of itself beside its store. That is the same build as in the target folder,
+/// and as another kind it would look for another store.
+priv fn lies_as_dev(own: str) -> bool { own.contains("/target/") || own.contains("/phux-dev.two/") && own.contains("/builds/") }
 
 /// How a development build starts its edge, which lies in a folder from where it would take the files of the phux in use.
 /// What it is started with stays the same process.
