@@ -114,7 +114,7 @@ priv fn pid_of(path: str) -> Option<u32> {
 }
 
 pub fn facts(path: str) -> Facts needs { std.sys.Fs } {
-    match try std.sys.Fs.stat(path) {
+    match try phux.place.at_end(path) {
         .Ok(s) => Facts { path: path.clone(), exists: true, size_bytes: .Some(s.len), modified_unix: if s.modified.ns < 0 { .None } else { .Some((s.modified.ns / SECOND).to_u64()) } },
         .Err(_) => Facts { path: path.clone(), exists: false, size_bytes: .None, modified_unix: .None },
     }
@@ -124,7 +124,7 @@ pub fn facts(path: str) -> Facts needs { std.sys.Fs } {
 priv fn newest_first(dir: str) -> Vec<ClientLog> needs { std.sys.Fs } {
     let timed: Vec<(i64, str)> = []
     for path in client_logs(dir) ?? [] {
-        timed.push((match try std.sys.Fs.stat(path) { .Ok(s) => s.modified.ns, .Err(_) => 0 }, path.clone()))
+        timed.push((match try phux.place.at_end(path) { .Ok(s) => s.modified.ns, .Err(_) => 0 }, path.clone()))
     }
     timed.sort_by({ a, b => if a.0 != b.0 { b.0.cmp(a.0) } else { a.1.cmp(b.1) } })
     let out: Vec<ClientLog> = []
@@ -155,7 +155,7 @@ pub fn Inventory.text(all: Inventory, now: i64) -> str needs { std.sys.Fs } {
 
 priv fn told(path: str, size: Option<u64>, now: i64) -> str needs { std.sys.Fs } {
     let .Some(bytes) = size else { return "${path} (not created yet)" }
-    let age = match try std.sys.Fs.stat(path) {
+    let age = match try phux.place.at_end(path) {
         .Ok(s) if now >= s.modified.ns => ", written ${how_old(((now - s.modified.ns) / SECOND).to_u64())} ago",
         _ => "",
     }

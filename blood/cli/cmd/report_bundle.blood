@@ -148,4 +148,4 @@ pub fn latest(root: str) -> Option<Written> needs { std.sys.Fs } {
     if is_folder(dir) { .Some(Written { id: phux.place.leaf(dir), dir }) } else { .None }
 }
 
-priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { match try std.sys.Fs.stat(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { match try phux.place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }

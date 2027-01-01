@@ -5,6 +5,7 @@ namespace phux
 pub enum Maintain {
     Status(phux.status.Status),
     Version(phux.version.Version),
+    Doctor(phux.doctor.Doctor),
     Logs(phux.logs.Logs),
     @Family(with: true) Report(phux.report.Report),
     @Family(with: true) Audit(phux.audit.Audit),
@@ -14,6 +15,7 @@ pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Io } fails { Refusa
     match c {
         .Status(one) => phux.status.run(one, mut out)?,
         .Version(one) => phux.version.run(one, mut out)?,
+        .Doctor(one) => phux.doctor.run(one, mut out)?,
         .Logs(one) => phux.logs.run(one, mut out)?,
         .Report(one) => phux.report.run(one, mut out)?,
         .Audit(one) => phux.audit.run(one, mut out)?,

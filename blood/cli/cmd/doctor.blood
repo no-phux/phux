@@ -1,0 +1,97 @@
+/// `phux doctor`: why does this not work?
+///
+/// A check that could not look says so with a warning, and never that all is well. Nothing here changes anything.
+/// What this phux can not look into yet: the settings, plugins, certificates, stores of keys, the policy of a machine,
+/// and a dial from outside. `unseen` says each of them.
+namespace phux.doctor
+
+/// Diagnose the install: config, socket, server
+///
+/// Runs the existing checks and reports one verdict. Read-only. Exits 1 if any check failed; warnings alone exit 0.
+/// "What works here" then lists each capability with its reason and fix (`checklist` in `--json`); `--remote HOST`
+/// asks that machine's server for its list instead.
+@derive(phux.Verb)
+@phux.Verb(name: "doctor", heading: "Maintain", order: 115, tool: "reads",
+    examples: "phux doctor\nphux doctor --json\nphux doctor --reboot\nphux doctor --remote mini")
+pub struct Doctor {
+    /// Check automatic recovery of live and waiting local panes. Read-only; exits 1 if anything needs attention. Does
+    /// not reboot the machine.
+    @phux.Verb(flag: "--reboot")
+    pub reboot: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Document>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Document {
+    pub schema_version: u32 = 1,
+    pub ok: bool,
+    pub failed: u64,
+    /// One for each check; a name may come twice.
+    pub checks: Vec<Check>,
+    pub checklist: Checklist,
+}
+
+/// `status` is `pass`, `warn` or `fail`.
+@derive(std.Json, std.JsonSchema, Eq, Show)
+pub struct Check { pub name: str, pub status: str, pub detail: str, pub hint: Option<str> }
+
+pub fn pass(name: str, detail: str) -> Check { Check { name: name.clone(), status: "pass", detail: detail.clone(), hint: .None } }
+/// It could not be seen, or does not matter now. That is no failure, and no `pass` either.
+pub fn warn(name: str, detail: str, hint: str) -> Check { Check { name: name.clone(), status: "warn", detail: detail.clone(), hint: .Some(hint.clone()) } }
+pub fn bad(name: str, detail: str, hint: str) -> Check { Check { name: name.clone(), status: "fail", detail: detail.clone(), hint: .Some(hint.clone()) } }
+/// What the program in Rust looks into and this one does not yet.
+pub fn unseen(name: str, what: str) -> Check { warn(name, "${what}: this phux can not check that yet", "the phux of the stable channel checks it with `phux doctor`") }
+
+pub fn run(c: Doctor, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.reboot {
+        let _ = phux.link.here(mut out, false)?
+        fail phux.refused("unsupported_server", "`phux doctor --reboot` is gone in phux 2.0", "after a restart, `phux restore --dry-run` says what waits to be started again", 2)
+    }
+    if c.remote.remote is .Some(typed) { return elsewhere(c, typed, mut out)? }
+    let socket = phux.place.chosen(out)
+    let settings = phux.kept.read()
+    let heard = heard(mut out, socket)
+    let all: Vec<Check> = [settings_check(settings), environment([k.clone() for (k, _) in std.sys.Env.vars()]), instance(), state(), socket_path(socket), server(socket, heard)]
+    if supervised(socket, heard) is .Some(one) { all.push(one) }
+    if others(socket) is .Some(one) { all.push(one) }
+    all.append_cloned(too_old())
+    all.append_cloned(privacy(mut out, heard))
+    all.append_cloned([shim(), skill(), unseen("plugins", "whether every plugin loads"), certificate(), tokens(), authority(), identities(settings), logs(), audit(socket, heard)])
+    all.append_cloned([listeners(socket, heard), reachable(heard)])
+    if replies(heard) is .Some(one) { all.push(one) }
+    if chain() is .Some(one) { all.push(one) }
+    if browser(settings) is .Some(one) { all.push(one) }
+    if policy() is .Some(one) { all.push(one) }
+    let works = checklist(socket, heard, all)
+    let failed = tally(all, "fail")
+    if out.json { out.answer(Document { ok: failed == 0, failed, checks: all, checklist: Checklist { items: works } }) } else { out.write(report(all, works, out.ink)) }
+    if failed == 0 { 0 } else { 1 }
+}
+
+@derive(std.Json)
+priv struct There { schema_version: u32 = 1, host: str, checklist: std.json.Value }
+
+/// The list that the server of another computer makes of it.
+priv fn elsewhere(c: Doctor, host: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.at(mut out, c.remote, false)?
+    let said = match l.read_host_json("host.checklist")? { .Ok(said) => said, .Err(no) => fail phux.link.refusal(.Refused(no)) }
+    if out.json {
+        out.answer(There { host: host.clone(), checklist: std.json.Value.parse(said) ?? .Null })
+        return 0
+    }
+    let list = std.json.decode<Checklist>(said) ?? { fail phux.refused("transport", "the server does not make sense: its checklist can't be read", "", 1) }
+    let t = phux.Table {}
+    rows_of(mut t, list.items, "What works on ${host}", out.ink, { command => from_here(host, command) })
+    for line in t.lines() { out.line(line) }
+    0
+}
+
+/// A command for the shell of `host`, as one that is typed here. Its pane stays, so that somebody can read it.
+pub fn from_here(host: str, command: str) -> str {
+    "phux new --remote ${in_shell(host)} -- sh -lc ${in_shell("${command}; exec \"$${SHELL:-sh}\" -l")}"
+}
+
+priv fn in_shell(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
