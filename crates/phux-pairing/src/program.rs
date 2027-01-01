@@ -5,6 +5,7 @@
 //! of a server ([`phux_edge::process`]).
 
 mod by_address;
+mod mail;
 mod pair;
 mod probe;
 mod revoke_satellite;
@@ -47,6 +48,8 @@ fn form(words: Words) -> Option<(Form, Words)> {
         ("pair", _) => pair::run,
         ("probe", _) => probe::run,
         ("run", "--ssh") => run::run,
+        ("mail-to-hub", _) => mail::to_hub,
+        ("joined", _) => mail::joined,
         ("start", _) => sign_in::starts,
         ("looks-again", "--ssh") => sign_in::looks_again,
         ("revoke-satellite", _) => revoke_satellite::run,

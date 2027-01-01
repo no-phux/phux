@@ -38,3 +38,4 @@ not known ends it with 2, and nothing was done.
 
 **`phux-edge pair`** is for all that gives somebody a way in or takes one back, one line after the other:
 [pair.md](pair.md).
+Mail and claims for another computer: [mail.md](mail.md).
