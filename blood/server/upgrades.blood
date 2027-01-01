@@ -202,7 +202,7 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     l.holds(move up)
 }
 
-priv fn hangs(place: str) -> str { "$place does not answer, and the next server can't start before it does. Unmount it, or wait for it, and upgrade again" }
+priv fn hangs(place: str) -> str { "$place has not answered yet, and the next server can't start before it does. Wait a little and upgrade again: a large folder takes its time. If it never answers, its disk or computer is gone: unmount it" }
 
 /// Whether every client has hung up.
 priv fn Loop.is_left(l: Loop) -> bool { !l.conns.any({ c => c.client is .Some(_) }) }
