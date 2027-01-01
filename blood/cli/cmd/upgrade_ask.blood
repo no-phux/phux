@@ -47,7 +47,7 @@ pub fn asked() -> Ack needs { Seam } fails { phux.line.Trouble } {
 priv struct Ask { may_end: Vec<std.json.Value> }
 
 @derive(std.Json)
-priv struct Answer { began: bool, ends: Vec<Ends> = [] }
+priv struct Answer { began: bool, ends: Vec<Ends> = [], no_way_back: Option<str> = .None }
 
 /// A block that can't go on in another server.
 @derive(std.Json)
@@ -65,6 +65,7 @@ priv fn sent(socket: str, quiet: bool, long: u64) -> Ack needs { phux.Io } fails
             .Err(.Refused(no)) => return .Refused(no.message),
             .Err(why) => fail why,
         }
+        if answer.no_way_back is .Some(why) && !quiet { let out = phux.Out.of([]); out.info(why) }
         if answer.began { return followed(socket, before, log)? }
         let names = std.text.join(["${e.name} (${e.why})" for e in answer.ends], ", ")
         if quiet || !agreed("end ${names} and upgrade") { return .Refused("it would end ${names}") }
