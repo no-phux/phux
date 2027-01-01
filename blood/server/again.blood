@@ -220,6 +220,9 @@ priv struct StartRead {
     argv: Vec<str>, directory: Option<str>, env_names: Vec<str>, note: Option<str>, whole: Option<str>, is_cut: bool, needs_owner: bool,
     /// Whether who asked may say so. A program in a block may not.
     may_agree: bool,
+    /// Why not, if the person can do something about it.
+    @std.Json(omit_empty: true)
+    why_not: Option<str>,
     revision: u64,
     options_digest: str,
 }
@@ -259,7 +262,7 @@ pub fn Host.say_read(mut h: Host, review: Review, request: u32, said: creator.Re
     let digest = wire.Digest { bytes: std.crypto.sha256(said.options.bytes) }.text()
     let read = StartRead {
         argv: one.argv.clone(), directory: one.directory.clone(), env_names: one.env_names.clone(), note: one.note.clone(), whole, is_cut,
-        needs_owner: said.needs_owner, may_agree, revision: review.revision.n, options_digest: digest,
+        needs_owner: said.needs_owner, may_agree, why_not: if h.clients[i].may_be_in.is_empty() { .None } else { h.clients[i].doubt() }, revision: review.revision.n, options_digest: digest,
     }
     h.say(h.clients[i].id, server.BlockResult { request_id: request, result: json_of(std.json.encode(read)) })
 }
@@ -280,8 +283,8 @@ pub fn Host.may_be_led_by(h: Host, unread: Vec<i32>) -> Vec<str> {
 
 /// What a person does about it, who may close them from where they are.
 pub fn is_hidden_by(blocks: Vec<str>) -> str {
-    let all = std.text.join(blocks, " ")
-    "phux can't tell whether this asks from inside of ${std.text.join(blocks, ", ")}: close what you don't need with `phux kill $all`, or in the app, and try again"
+    let all = std.text.join(["`phux kill $one`" for one in blocks], ", ")
+    "phux can't tell whether this asks from inside of ${std.text.join(blocks, " or ")}: close it with $all, or in the app, and try again"
 }
 
 /// Why nobody can say that a person asks, if so.

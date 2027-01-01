@@ -127,7 +127,9 @@ test "a terminal of an earlier server whose program nobody knows can be above a 
     let person = b.joins("person", Peer { unread: [72] })
     let .Some(i) = b.h.at(person) else { assert false; return }
     let at = "@${(b.h.m.blocks.get_cloned(block).get()?).alias.n}"
-    assert (b.h.clients[i].doubt() ?? "").contains("inside of $at: close what you don't need with `phux kill $at`")
+    assert (b.h.clients[i].doubt() ?? "").contains("inside of $at: close it with `phux kill $at`, or")
+    // `phux kill` takes one.
+    assert is_hidden_by(["@1", "@2"]).contains("with `phux kill @1`, `phux kill @2`, or")
     b.changes(person, closes(.Block(block)))
     assert b.reason(person)? == "" && !b.h.m.blocks.contains(block) && b.lets_in_below([72])
 }
