@@ -101,6 +101,14 @@ test "what a program says itself counts more, until its shell is back" {
     assert s.status().activity == .Known(.Unknown)
 }
 
+test "a session takes back what was said of another conversation, also where no agent is known" {
+    let s = Seat.new(Pace {}, at(0))
+    s.speaks([word("s0", "state=done:app=mine")], .None)
+    s.tells = []
+    assert s.status().activity == .Known(.Done) && hook(mut s, "working", true, ",\"session\":true") == "ok"
+    assert s.status().activity == .Known(.Unknown) && s.tells.any({ one => one is .Status })
+}
+
 test "the worst of what it says comes first, and work behind who waits last" {
     let all = words_of([word("", "state=idle:app=a"), word("b", "state=working"), word("b/c", "state=blocked")])
     assert all[0].id == "b/c" && all[0].app == Option.Some("a") && all[1].id == "" && all[2].id == "b"
