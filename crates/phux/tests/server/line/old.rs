@@ -271,7 +271,8 @@ fn a_build_that_does_not_serve_that_name_takes_no_place_there() -> Tested {
     use std::os::unix::fs::PermissionsExt as _;
 
     let here = Computer::new()?;
-    let (own, installed) = (here.own(), here.home.path().join("phux"));
+    let (own, installed) = (here.own(), here.home.path().join("target/phux"));
+    std::fs::create_dir(here.home.path().join("target"))?;
     let own = own.to_str().ok_or("no text")?;
     std::fs::copy(serving(), &installed)?;
     let mut starts = here.runs_1x(&installed, &["--socket", own, "server", "--ensure"]);

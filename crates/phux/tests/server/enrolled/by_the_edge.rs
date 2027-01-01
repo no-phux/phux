@@ -9,7 +9,7 @@ use super::*;
 
 /// `phux-edge`, in the place of `of`.
 fn edge(of: &Computer, args: &[&str]) -> Tested<Command> {
-    let edge = crate::runner::edge_bin(from_cargo("phux").as_ref());
+    let edge = crate::runner::edge_bin();
     if !edge.exists() {
         return Err(format!("{} is not built", edge.display()).into());
     }

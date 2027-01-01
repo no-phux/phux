@@ -1,7 +1,7 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
-import { EVERY, judge, judgeCli, parseShard, type Shard } from "./judge.ts";
+import { EVERY, judge, judgeCli, judgeSwitch, parseShard, type Shard } from "./judge.ts";
 
 const shardOf = (text: string | undefined): Shard | undefined =>
   text === undefined ? undefined : parseShard(text);
@@ -46,6 +46,21 @@ export const judges: Record<string, Command> = {
       const [filter = EVERY, more] = positionals;
       if (more !== undefined) throw new UsageError("name one FILTER");
       return judgeCli(resolve(required(values.cli, "--cli")), filter, shardOf(values.shard));
+    },
+  },
+  "switch-judge": {
+    summary: "Run phux's end-to-end tests with one program as all of phux, and no Rust",
+    usage: "--phux PROGRAM [--shard M/N] [FILTER]",
+    help: "The program is the command line and the server, as people get it, with the edge beside it. No Rust phux is beside it, in PATH or in a variable of cargo's; the tests about the phux that ran before an update have it as PHUX_TEST_RUST. Prints how many pass, what these still have of Rust, and the red ones by the command that they ask for: for that they run once more with what `rust` in tools/src/blood/cli-judge.toml names done by Rust. Every test has to pass but those that lack something on this computer.",
+    run(args) {
+      const { values, positionals } = parseArgs({
+        args,
+        allowPositionals: true,
+        options: { phux: { type: "string" }, shard: { type: "string" } },
+      });
+      const [filter = EVERY, more] = positionals;
+      if (more !== undefined) throw new UsageError("name one FILTER");
+      return judgeSwitch(resolve(required(values.phux, "--phux")), filter, shardOf(values.shard));
     },
   },
 };
