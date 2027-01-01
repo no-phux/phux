@@ -140,7 +140,14 @@ pub fn Tool.line(t: Tool, args: std.json.Value) -> Vec<str> fails { phux.Refusal
     let waits = known.any({ x => x.said.dashed })
     let plain: Vec<str> = []
     let dashed: Vec<str> = []
-    for x in known { if !x.is_option() { let given = given_of(args, x.said.tool); if x.said.dashed { dashed.append_cloned(given) } else { plain.append_cloned(given) } } }
+    for x in known {
+        if x.is_option() { continue }
+        let given = given_of(args, x.said.tool)
+        if x.said.dashed { dashed.append_cloned(given); continue }
+        // What follows `--` is for the program, so none can stand before these.
+        if waits && given.any({ g => g.starts_with("-") }) { fail phux.misused("`${x.said.tool}` cannot start with `-`", "") }
+        plain.append_cloned(given)
+    }
     if !waits && !plain.is_empty() { out.push("--") }
     out.append_cloned(plain)
     if !dashed.is_empty() { out.push("--"); out.append_cloned(dashed) }

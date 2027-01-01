@@ -23,6 +23,11 @@ test "a call of a tool is a command line" {
     assert words("phux_plugin_action", "{\"plugin_id\":\"a\",\"action_id\":\"b\",\"input\":\"5\"}")? == ["config", "run", "--json", "--input-json=\"5\"", "--", "a", "b"]
 }
 
+test "no word of a call becomes an option that the tool does not offer" {
+    assert words("phux_launch", "{\"integration\":\"claude\",\"extra\":[\"--print\"]}")? == ["launch", "--json", "claude", "--", "--print"]
+    for word in ["--acp", "--print", "-h", "-"] { assert (try words("phux_launch", "{\"integration\":\"${word}\"}")) is .Err(no) && no.code == "usage_error" }
+}
+
 test "what does not fit is refused in words" {
     assert words("phux_kill", "{\"target\":\"@3\"}")? == ["missing required argument `confirm`"]
     assert words("phux_kill", "{\"target\":\"@3\",\"confirm\":false}")? == ["`confirm` must match {\"type\":\"boolean\",\"const\":true}"]
