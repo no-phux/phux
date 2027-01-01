@@ -4,9 +4,9 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
-import { str, table } from "../lib/value.ts";
+import { list, str, table } from "../lib/value.ts";
 import { CHANNELS } from "../release/manifest.ts";
-import { jobs, workflow } from "./workflows.ts";
+import { jobs, run, steps, workflow } from "./workflows.ts";
 
 const FOLDER = ".github/workflows";
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
@@ -25,11 +25,10 @@ const calls = readdirSync(repoPath(FOLDER))
     }),
   );
 
-test("next and blood get the phux in Blood, and stable the one in Rust", () => {
+test("next gets the phux in Blood, and stable the one in Rust", () => {
   const given = new Set(calls.map(({ file, channel, phux }) => `${file}: ${channel} ${phux}`));
   expect([...given].toSorted()).toEqual([
-    "blood.yml: blood blood",
-    "next.yml: next blood",
+    "blood.yml: next blood",
     "release-build.yml: stable rust",
     "release-rehearsal.yml: stable rust",
     "release.yml: stable rust",
@@ -43,6 +42,27 @@ test("a phux in Blood has the place of the one in use where a channel gives it o
   const said = (list ?? "").split(", ").map((word) => word.replaceAll('"', ""));
   const gets = new Set(calls.filter(({ phux }) => phux === "blood").map(({ channel }) => channel));
   expect(said.toSorted()).toEqual(CHANNELS.filter((channel) => gets.has(channel)).toSorted());
+});
+
+test("next gives out a build only when somebody can go back from it to stable", () => {
+  const blood = jobs(workflow("blood.yml"));
+  const publish = table(blood["publish"]);
+  expect(table(blood["back"])["uses"]).toBe("./.github/workflows/blood-back.yml");
+  const back = table(jobs(workflow("blood-back.yml"))["stable"]);
+  expect(steps(back).map(run).join("\n")).toContain("next-to-stable.sh dist");
+  expect(back["continue-on-error"]).toBeUndefined();
+  expect(JSON.stringify(back)).not.toContain("secrets");
+  const targets = list(table(table(back["strategy"])["matrix"])["include"]).map(
+    (leg) => str(table(leg)["target"]) ?? "",
+  );
+  expect(targets.toSorted()).toEqual([
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+  ]);
+  // Red, cancelled and left out are all no (next-together.test.ts works it out).
+  expect(publish["needs"]).toContain("back");
+  expect(publish["if"]).toContain("&& needs.back.result == 'success'))");
 });
 
 test("each builder builds what it says", () => {

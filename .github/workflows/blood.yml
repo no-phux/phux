@@ -345,6 +345,14 @@ jobs:
       APPLE_NOTARY_KEY_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_NOTARY_KEY_ID || '' }}
       APPLE_NOTARY_ISSUER_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
 
+  # Whoever tries next can go back from it to the stable that people get now.
+  back:
+    needs: [plan, cli, cli-mac]
+    if: >-
+      ${{ !failure() && !cancelled() && needs.cli-mac.result == 'success' &&
+      (needs.cli.result == 'success' || needs.plan.outputs.built != '') }}
+    uses: ./.github/workflows/blood-back.yml
+
   # phux and the desktop app are one product: what has changed of each since the one that is out goes out in one
   # write, and only when all of it is green.
   # A job that ran out of time counts as cancelled, not as failed, and what waited for it as skipped. So
@@ -352,13 +360,15 @@ jobs:
   publish:
     name: publish next
     # rune and rest go on after it, and open an issue when they are red.
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, judge, app-tests, desktop, windows, cli, cli-mac, desk, desk-proof]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, judge, app-tests, desktop, windows, cli, cli-mac, back, desk, desk-proof]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref == 'refs/heads/main' && needs.plan.outputs.quick != 'true' &&
+      (needs.judge.result == 'success' || needs.plan.outputs.judge != 'true') &&
       (needs.plan.outputs.release == 'true' || needs.plan.outputs.desk == 'true') &&
       (needs.plan.outputs.release != 'true' ||
-      ((needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success')) &&
+      ((needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' &&
+      needs.back.result == 'success')) &&
       (needs.plan.outputs.desk != 'true' ||
       (needs.desk.result == 'success' && needs.desk-proof.result == 'success')) }}
     permissions:
@@ -454,7 +464,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, judge, app-tests, desktop, windows, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, desk-quick, publish-quick, tip, roll]
+    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, judge, app-tests, desktop, windows, rune, rest, counts, passed, cli, cli-mac, back, publish, desk, desk-proof, desk-quick, publish-quick, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
