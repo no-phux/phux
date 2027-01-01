@@ -11,7 +11,7 @@ name: main-red
 
 on:
   workflow_run:
-    workflows: [ci, rune-macos]
+    workflows: [ci, rune-macos, release-rehearsal]
     types: [completed]
     branches: [main]
 

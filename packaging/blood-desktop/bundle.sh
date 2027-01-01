@@ -160,9 +160,11 @@ linux() {
 # Its time is the commit's: `phux update` never replaces an app by one with an older time, and an older commit
 # may be packed later than a newer one.
 name_build() { # BUILD FILE
-  local at commit="${1##*.}"
-  # A release is built of the commit that is checked out, before its tag is anywhere else.
-  [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && commit=HEAD
+  local at commit
+  # A release is built of the commit that is checked out: a try of it has no tag.
+  if [[ "$1" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then commit=HEAD
+  elif [[ "$1" =~ ^[a-z]+\.([0-9a-f]{40})$ ]]; then commit="${BASH_REMATCH[1]}"
+  else die "neither vX.Y.Z nor CHANNEL.COMMIT: $1"; fi
   echo "$1" >"$2"
   at="$(TZ=UTC0 git -C "$root" log -1 --date=format-local:%Y%m%d%H%M.%S --format=%cd "$commit" --)" ||
     die "$1 names no commit that is here"

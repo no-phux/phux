@@ -19,9 +19,14 @@ test.each([`blood.${HEAD}`, `next.${HEAD}`, "v2.0.0", "v12.34.56"])(
   },
 );
 
-test("an app of a commit that is not here is not named", () => {
+test.each([
+  [`blood.${"0".repeat(40)}`, "names no commit that is here"],
+  ["v2.0", "neither vX.Y.Z nor CHANNEL.COMMIT"],
+  ["2.0.0", "neither vX.Y.Z nor CHANNEL.COMMIT"],
+  ["blood.0", "neither vX.Y.Z nor CHANNEL.COMMIT"],
+])("no app is named %s", (build, why) => {
   const file = join(mkdtempSync(join(tmpdir(), "phux-name-")), "phux-build");
-  const named = run("bash", "packaging/blood-desktop/bundle.sh", "name", `blood.${"0".repeat(40)}`, file);
+  const named = run("bash", "packaging/blood-desktop/bundle.sh", "name", build, file);
   expect(named.exitCode).toBe(1);
-  expect(named.stderr.toString()).toContain("names no commit that is here");
+  expect(named.stderr.toString()).toContain(why);
 });

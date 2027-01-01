@@ -1,0 +1,41 @@
+# Installs phux and its desktop app from the archives of a numbered release that the calling run built, as a
+# person does. release.yml calls it before they are out, and release-rehearsal.yml.
+name: release-install
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-26
+            target: aarch64-apple-darwin
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "*-${{ matrix.target }}"
+          path: dist
+          merge-multiple: true
+      - name: Install minisign, and on Linux what a desktop has
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet minisign; exit; fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign xdg-utils desktop-file-utils libwayland-client0 \
+            libxkbcommon0 libxcb1 libxcb-randr0 libharfbuzz0b libfontconfig1 libfreetype6
+      - run: bash packaging/blood-desktop/stable-install.sh dist

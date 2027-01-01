@@ -11,6 +11,10 @@ on:
         description: Commit or tag to build.
         required: true
         type: string
+      id:
+        description: "vX.Y.Z, for a try of a release that has no tag."
+        required: false
+        type: string
       channel:
         description: The channel that publishes it.
         required: true
@@ -39,7 +43,7 @@ on:
 
 env:
   # As build-cli.yml names phux.
-  ID: ${{ inputs.channel == 'stable' && inputs.ref || format('{0}.{1}', inputs.channel, inputs.ref) }}
+  ID: ${{ inputs.id || inputs.channel == 'stable' && inputs.ref || format('{0}.{1}', inputs.channel, inputs.ref) }}
 
 permissions:
   # Finds the Blood compiler an earlier run built.
