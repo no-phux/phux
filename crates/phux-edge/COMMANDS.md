@@ -30,6 +30,16 @@ that is not 0:
 | `revoke-satellite -- NAME` | `{"revoked":N}`, how many keys that computer had here. |
 | `share-link --socket PATH --block KEY --secs N [--host HOST] -- NAME`, or `--session KEY` | `{"link":"…","credential_id":"…","expires_at":"…","says":[["warn","…"],["info","…"]]}`: a link that shows this one thing, and what a person reads beside it. `--socket` is the server's own, and NAME is only for the words of `says`. Whoever has the link may look, so it is for who asked alone, and never in a log. |
 
+**On the machine policy**, which the edge reads each time, for `phux forward`:
+
+| Words | The answer |
+| --- | --- |
+| `may-forward` | `{"at":[]}` where ports may be forwarded. With `--agent` it is about lending keys, and with `--from IP` about somebody who connected here from there. |
+| `may-forward -- HOST PORT` | `{"at":["IP:PORT",…]}`, where that is, in the order to try. It is for one connection, and whoever asks ends it when the name takes too long. |
+
+What is refused is `{"error":…}` as above: with the code `permission_denied` and exit code 2 where forwarding is turned off,
+else with 1. A policy that can't be read or trusted turns it off.
+
 **On other computers**, with the same kind of answer:
 
 | Words | The answer |
