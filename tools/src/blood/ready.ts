@@ -218,11 +218,12 @@ export interface How {
   readonly release: boolean;
   /** It takes longer than phux itself when the terminal client has changed. */
   readonly page: boolean;
+  /** A finished phux-edge, or whether it gets one: without it nothing goes over a network. */
+  readonly edge: string | boolean;
 }
 
-/** Builds phux in Blood to OUT, for a developer. */
+/** Builds phux in Blood to OUT, for a developer. CI's own tests have one too, and say what it carries. */
 export async function phux(out: string, how: How): Promise<number> {
-  notInCi();
   const [program, file] = [blood(), resolve(out)];
   mkdirSync(dirname(file), { recursive: true });
   sources();
@@ -238,7 +239,8 @@ export async function phux(out: string, how: How): Promise<number> {
   ];
   const ran = Bun.spawnSync(build, { cwd, stdio: ["ignore", "inherit", "inherit"] });
   if (ran.exitCode !== 0) return ran.exitCode ?? 1;
-  put("edge", `${file}.new`, edge());
+  const inside = how.edge === true ? edge() : how.edge;
+  if (inside !== false) put("edge", `${file}.new`, inside);
   if (how.page) put("page", `${file}.new`, await page());
   const built = readFileSync(`${file}.new`);
   belong(built, "developer");
