@@ -252,7 +252,7 @@ Coming from phux 1.x, what runs in your 1.x server goes on in it, and
 On a Mac phux needs macOS 14.4 or newer; on an older one, the installer and
 `phux update` stop before they replace anything.
 
-For Homebrew, apt, dnf, Cargo or Nix, use that manager instead.
+For Homebrew, apt, dnf or Nix, use that manager instead.
 `phux update --check` reports who owns the install. `phux upgrade` hands a
 running server to the binary already on disk; it downloads nothing. Use it
 after a package manager update or if a handoff needs a retry. A remote server
@@ -318,6 +318,17 @@ Such a build is a developer's: it uses the `dev`
 [profile](./reference/files.md#profiles) wherever it is, with sessions of its
 own, and never touches a released phux. Check the
 active profile with `phux doctor`. See [Development](./development.md).
+
+<a id="cargo-install"></a>
+If you installed phux with `cargo install`, which builds no new one any more,
+put the published phux in its place, and what runs goes on:
+
+```sh
+curl -fsSL https://phux.sh/install | sh -s -- --install-dir ~/.cargo/bin
+```
+
+From then on `phux update` updates it. Don't run `cargo uninstall phux`
+afterwards: it would remove the new one.
 
 ## Uninstall
 
