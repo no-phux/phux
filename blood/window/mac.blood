@@ -27,6 +27,7 @@ pub shareable extern service Mac {
     fn to_front(pid: i32) -> i32 = "phux_window_to_front"
     @target(os: "macos")
     fn leads(pid: i32) -> i32 = "phux_window_leads"
+    /// 1, 0, or below zero if that program does not say.
     @target(os: "macos")
     fn is_active(pid: i32) -> i32 = "phux_window_is_active"
     @target(os: "macos")
