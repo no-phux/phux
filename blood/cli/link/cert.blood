@@ -36,16 +36,22 @@ priv fn part(der: [u8], at: u64, end: u64) -> Option<Part> {
     if size > end - from { .None } else { .Some(Part { kind: der[at], from, to: from + size }) }
 }
 
-/// It stands behind the number, the way it is signed and who signed it. A certificate of phux is signed with ML-DSA, which
-/// the package `tls` of Blood does not read.
-priv fn validity(der: [u8]) -> Option<Span> {
+/// The value number `n` behind the version, which the first version does not say, and where it begins: the number of the
+/// certificate, the way it is signed, who signed it, its time, whose it is and its key. A certificate of phux is signed with
+/// ML-DSA, which the package `tls` of Blood does not read.
+priv fn field(der: [u8], n: u64) -> Option<(u64, Part)> {
     let whole = part(der, 0, der.len())?
     let body = part(der, whole.from, whole.to)?
     if whole.kind != LIST || body.kind != LIST { return .None }
-    let next = part(der, body.from, body.to)?
-    // Its version, which the first one does not say.
-    if next.kind == 0xa0 { next = part(der, next.to, body.to)? }
-    for _ in 0..3 { next = part(der, next.to, body.to)? }
+    let at = body.from
+    let next = part(der, at, body.to)?
+    if next.kind == 0xa0 { at = next.to; next = part(der, at, body.to)? }
+    for _ in 0..n { at = next.to; next = part(der, at, body.to)? }
+    .Some((at, next))
+}
+
+priv fn validity(der: [u8]) -> Option<Span> {
+    let (_, next) = field(der, 3)?
     if next.kind != LIST { return .None }
     let from = part(der, next.from, next.to)?
     let to = part(der, from.to, next.to)?
@@ -100,4 +106,14 @@ pub fn now() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_00
 pub fn date(seconds: i64) -> str {
     if seconds < 0 || seconds > 9_000_000_000 { return "${seconds}" }
     std.time.format_rfc3339(std.time.Timestamp { ns: seconds * 1_000_000_000 })[..10].clone()
+}
+
+/// What another computer calls the key of the first certificate in the file: the sum of the key as it stands in there.
+pub fn credential_at(path: str) -> Option<str> needs { std.sys.Fs } { credential(std.sys.Fs.read_text(path) ?? { return .None }) }
+
+priv fn credential(pem: str) -> Option<str> {
+    let der = first(pem)?
+    let (at, key) = field(der, 5)?
+    if key.kind != LIST { return .None }
+    .Some("sha256:${std.enc.hex_str(std.crypto.sha256(der[at..key.to].to_vec()))}")
 }

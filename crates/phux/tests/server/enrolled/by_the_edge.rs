@@ -1,13 +1,14 @@
 //! The same through `phux-edge`, which writes no entry: that is up to whoever
 //! asks, as the command line in Blood does.
 
+use std::path::PathBuf;
 use std::process::Command;
 
 use serde_json::json;
 
 use super::*;
 
-/// `phux-edge`, in the place of `of`.
+/// `phux-edge`, on the computer `of`.
 fn edge(of: &Computer, args: &[&str]) -> Tested<Command> {
     let edge = crate::runner::edge_bin();
     if !edge.exists() {

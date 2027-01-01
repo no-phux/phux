@@ -5,20 +5,10 @@
 # does for now. This list and the next one only shrink, and a test compares it
 # with blood/cli/verb/later.blood. `phux` alone is `attach`.
 rust = [
-  "chat invite",
-  "chat join",
   "claim",
-  "host add",
-  "host join",
   "host minimal",
-  "host renew",
-  "host ticket",
   "keeper",
-  "machine add",
-  "machine join",
   "machine minimal",
-  "machine renew",
-  "machine ticket",
   "mail",
   "migrate",
   "mission",

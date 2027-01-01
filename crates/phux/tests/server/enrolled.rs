@@ -16,8 +16,10 @@ use crate::paired;
 use crate::phone::doors;
 use crate::server::{built, until};
 
+mod broke_off;
 mod by_the_edge;
 mod renewed;
+mod spelled;
 
 type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
@@ -33,7 +35,9 @@ struct Enrolled {
 /// file `spoils` is there, the certificate that comes back is none. When a new
 /// key is to take its place, `cut` lets nothing through, `lost` loses the first
 /// answer and `deaf` every one, and with `stopped` phux is stopped meanwhile.
-/// It takes as long as there is `held`.
+/// It takes as long as there is `held`. The program whose number is in `cli` is killed
+/// while a key is signed (`kills.add-key`) or taken back (`kills.revoke`), then
+/// with whoever asked.
 fn ssh(near: &Computer, far: &Computer) -> Tested {
     let mut env = String::new();
     for (name, value) in far.command(&[]).get_envs() {
@@ -47,9 +51,10 @@ fn ssh(near: &Computer, far: &Computer) -> Tested {
         "#!/bin/sh\ncd '{home}'\n[ \"$1\" = -G ] && {{ echo 'hostname 127.0.0.1'; exit; }}\n\
          while :; do case \"$1\" in -[Fiop]) shift 2;; -*) shift;; *) break;; esac; done\nshift\n\
          echo \"$*\" >> calls\n\
+         killed() {{ [ -f kills.$1 ] && rm kills.$1 && {{ while ! [ -s cli ]; do sleep 0.1; done; kill -KILL $(cat cli); }}; }}\n\
          runs() {{ env -i{env} PATH='{programs}:/usr/bin:/bin' /bin/sh -c \"$*\"; }}\nspoil=cat\n\
          [ -f spoils ] && spoil='sed s/BEGIN.CERTIFICATE/BEGIN_PRIVATE_KEY/'\n\
-         case \"$*\" in *'workload add-key'*) cat > key; cat key >> sent; runs \"$@\" < key > answer; code=$?; $spoil < answer; exit $code;;\n\
+         case \"$*\" in *'workload add-key'*) killed add-key; cat > key; cat key >> sent; runs \"$@\" < key > answer; code=$?; $spoil < answer; exit $code;;\n\
          *'workload renew'*) cat > asked; cat asked >> sent\n\
          if ! grep -q 'CERTIFICATE REQUEST' asked; then [ -f cut ] && exit 255\n\
          [ -f held ] && {{ touch holds; while [ -f held ]; do sleep 0.1; done; }}\n\
@@ -57,6 +62,7 @@ fn ssh(near: &Computer, far: &Computer) -> Tested {
          [ -f deaf ] && {{ runs \"$@\" < asked > answer; exit 255; }}\n\
          [ -f lost ] && {{ rm lost; runs \"$@\" < asked > answer; exit 255; }}; fi\n\
          runs \"$@\" < asked > answer; code=$?; $spoil < answer; exit $code;;\n\
+         *'workload revoke'*) killed revoke && {{ kill -KILL $PPID; exit 255; }}; runs \"$@\";;\n\
          *) runs \"$@\";; esac\n"
     );
     let path = near.home.path().join("ssh");
