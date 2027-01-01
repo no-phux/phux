@@ -1,7 +1,0 @@
-# UniFFI binding generation config for crates/phux-client-ffi --features
-# uniffi. The generated Swift lands in the PhuxFFI
-# SPM module.
-[bindings.swift]
-module_name = "PhuxFFI"
-# Generate one .modulemap so the xcframework exposes the C symbols cleanly.
-generate_module_map = true
