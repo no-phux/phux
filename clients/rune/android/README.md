@@ -58,7 +58,8 @@ On macOS and Linux it checks swipe recognition against a recording phone ABI.
 It compiles the host and exercises real
 encrypted files with in-memory substitutes for Keystore and preferences.
 The script downloads a checksum-pinned Android JSON jar for the JVM test
-only. Set `ANDROID_JSON_JAR` to a local copy for offline use.
+only. Set `ANDROID_JSON_JAR` to a local copy for offline use. Where there is none
+yet, the jar is put there.
 
 ## Build
 
