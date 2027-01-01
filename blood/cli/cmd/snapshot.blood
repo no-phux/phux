@@ -11,27 +11,31 @@ namespace phux.snapshot
 /// a text document its content, and a pixel surface needs `--out FILE`. The screen flags apply to a pane only.
 @derive(phux.Verb)
 @phux.Verb(name: "snapshot", heading: "Tabs and panes", order: 31, tool: "reads",
+    says: "Capture a pane as structured screen data (side-effect-free; does not attach or resize). Reads a terminal only: a document resource is refused with `wrong_resource_kind` naming the tool that reads it (phux_tree_snapshot for an accessibility tree, phux_surface_snapshot for a pixel surface).",
     examples: "phux snapshot work\nphux snapshot --scrollback @7\nphux snapshot --scrollback=40 work\nphux snapshot @7 --tail 40\nphux snapshot --to-cursor --tail 5 @7\nphux snapshot --since-agent --tail 200 @7\nphux snapshot --json @7")
 pub struct Snapshot {
     /// Target selector. Omit for the most-recently-focused session.
-    @phux.Verb(value: "TARGET", complete: "targets")
+    @phux.Verb(value: "TARGET", complete: "targets", tool: "target")
     pub session: Option<str>,
     @phux.Verb(with: true)
     pub json: phux.Json<phux.screen.Screen>,
     /// Include all retained history above the viewport. Use `--scrollback=N` for the most recent N rows; a following
     /// word is TARGET, never N.
-    @phux.Verb(flag: "--scrollback", value: "N", bare: "0", joined: true)
+    @phux.Verb(flag: "--scrollback", value: "N", bare: "0", joined: true, tool: "scrollback", schema: r#"{"type":"integer","minimum":0}"#,
+        says: "Include scrollback history. 0 = all retained history; N = the most-recent N rows. Omit for the viewport only.")
     pub scrollback: Option<u32>,
     /// Populate the JSON `cells` array with per-cell styles and the prompt and command marks a shell reports (sparse).
     /// No effect on the boxed view.
-    @phux.Verb(flag: "--cells")
+    @phux.Verb(flag: "--cells", tool: "cells", says: "When true, include per-cell OSC-133 marks and styles. Default false.")
     pub cells: bool,
     /// Return the last N rendered rows. Bare `--tail` returns 80; `--tail 0` returns all, capped at 10000. `--json`
     /// keeps the whole viewport, so its row indices still address the grid; `truncated` reports any dropped rows.
-    @phux.Verb(flag: "--tail", value: "N", bare: "80")
+    @phux.Verb(flag: "--tail", value: "N", bare: "80", tool: "tail", schema: r#"{"type":"integer","minimum":0}"#,
+        says: "Return only the last N rendered rows (history, then viewport). 0 = all, capped at 10000. The viewport is a floor — a grid is never returned in part — so a client narrower than the viewport returns more rows than asked, never fewer, and `truncated` reports what was dropped. With `format`, this instead bounds how far back the rendered capture reaches (same request as `scrollback`).")
     pub tail: Option<u32>,
     /// Join soft-wrapped rows into logical lines. Cannot be combined with `--cells`.
-    @phux.Verb(flag: "--unwrap", conflicts: "--cells")
+    @phux.Verb(flag: "--unwrap", conflicts: "--cells", tool: "unwrap",
+        says: "Join soft-wrapped rows into logical lines (rows as written, not as painted), so a match straddling a wrap is findable. Cannot be combined with `cells`: cell coordinates are grid coordinates and do not survive the join. With `format`, this instead asks the server's Formatter to join soft-wrapped rows in the rendered capture.")
     pub unwrap: bool,
     /// Drop the blank rows below the cursor, so the read ends at a shell's prompt. `--tail N` then counts its N rows
     /// back from there.
@@ -47,7 +51,8 @@ pub struct Snapshot {
     pub rendered: bool,
     /// `text` is the default. `html` (inline-styled markup) and `vt` (re-playable escape sequences) render through the
     /// server's formatter, verbatim to stdout; `--json` emits the document with `rendered` populated.
-    @phux.Verb(flag: "--format", value: "FMT", conflicts: "--cells, --rendered, --since-agent, --to-cursor")
+    @phux.Verb(flag: "--format", value: "FMT", conflicts: "--cells, --rendered, --since-agent, --to-cursor", tool: "format", schema: r#"{"enum":["html","vt"]}"#,
+        says: "Render through the server's libghostty-vt Formatter instead of the lines/cells projection: 'html' for inline-styled markup, 'vt' for re-playable VT escape sequences (base64 in the `rendered.data` field). Populates the reply's `rendered` field. Cannot be combined with `cells`.")
     pub format: Option<Format>,
     /// Write a document resource's content to this file, as `phux agent surface|doc snapshot --out` does; a pixel
     /// surface needs it. A terminal refuses it: its screen prints on stdout.

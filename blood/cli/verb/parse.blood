@@ -24,10 +24,12 @@ priv struct Reader {
     dashes: bool = false,
 }
 
-pub fn read(root: Node, words: Vec<str>) -> Line {
+/// With `wants_help` the words are those of `phux help tag add`.
+pub fn read(root: Node, words: Vec<str>, wants_help: bool = false) -> Line {
     let r = Reader { words: words.clone(), line: Line { given: [Given.of(root.spec)] } }
     try {
         while r.at < r.words.len() { r.step(root)? }
+        if wants_help { fail Misuse.Help { long: true } }
         r.line.check(root)?
     } catch { e => { r.line.stop = .Some(e) } }
     r.line
@@ -63,6 +65,7 @@ priv fn Reader.step(mut r: Reader, root: Node) fails { Misuse } {
     let word = r.words[r.at].clone()
     r.at += 1
     if r.plain && (word != "--" || r.dashes) { return r.word(root, word)? }
+    if looks_like_option(word) && r.takes_any(root) { return r.word(root, word)? }
     if word == "--" { return r.after_dashes(root) }
     if word.starts_with("--") { return r.long(root, word)? }
     if looks_like_option(word) { return r.short(root, word)? }
@@ -91,7 +94,6 @@ priv fn Reader.long(mut r: Reader, root: Node, word: str) fails { Misuse } {
     }
     if name == "help" { fail .Help { long: true } }
     if name == "version" && r.line.path.is_empty() { fail .Version }
-    if r.takes_any(root) { return r.word(root, word)? }
     fail .UnknownOption(word.clone())
 }
 
@@ -110,7 +112,6 @@ priv fn Reader.short(mut r: Reader, root: Node, word: str) fails { Misuse } {
         let .Some(l) = letter else { fail .UnknownOption(word.clone()) }
         let found = options.find_index { o => o.short == l }
         if found is .None && !built_in.contains(l) {
-            if r.takes_any(root) { return r.word(root, word)? }
             fail .UnknownOption(word.clone())
         }
         if found is .Some(at) { if options[at].has_value() { break } }
