@@ -36,6 +36,16 @@ minisign -G -E -W -f -p "$work/key.pub" -s "$work/key" >/dev/null 2>&1 ||
   minisign -G -W -f -p "$work/key.pub" -s "$work/key" >/dev/null
 
 old="$(version_in "$from")" new="$(version_in "$dist")"
+# The first release in Blood says which phux in Rust leads back from it, and the tests tried that one. It is the one that
+# is out now, and no later release can tell that any more. Of 1.x nothing leads back.
+in_blood() { [ "$(tar -xzOf "$1/phux-v$2-$target.tar.gz" "phux-v$2-$target/phux" | LC_ALL=C grep -caF 'phux carries its own edge here:')" -gt 0 ]; }
+if [[ $old != [01].* ]] && in_blood "$dist" "$new" && ! in_blood "$from" "$old"; then
+  pin="$here/../../.config/released-phux.json"
+  [ "$(jq -r .version "$pin")" = "$old" ] || fail "$old is out, and .config/released-phux.json has $(jq -r .version "$pin") as the last one in Rust"
+  [ "$(jq -r --arg target "$target" '.archives[$target].archive' "$pin")" = "$(sum "$from/phux-v$old-$target.tar.gz")" ] ||
+    fail ".config/released-phux.json has another archive of $old"
+  echo "ok    $old is the last one in Rust, as .config/released-phux.json has it"
+fi
 kinds=(phux phux-desktop) with=(--app --applications-dir "$work/apps")
 # That phux also knows no app whose certificate it could ask for.
 [[ $old != [01].* ]] || kinds=(phux) with=() unsigned=0

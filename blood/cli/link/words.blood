@@ -28,8 +28,22 @@ priv const KEY_MIN: u64 = 6
 priv const KEY_LEN: u64 = 26
 priv const WORDS: str = "self right left above below starter"
 
-/// `.` is the block this runs in, as it always was.
+/// What a target says, or the link to one.
 pub fn read(said: str) -> Target fails { Wrong } {
+    if !said.starts_with("phux://") { return of_words(said)? }
+    let to = bphux.state.linked_address(said) ?? { fail no_link(said) }
+    let is_pane = said.starts_with("phux://pane/")
+    // A link in a link is none.
+    let meant = of_words(to)?
+    let fits = match meant { .Number { .. } => is_pane, .Named(_) | .Tab { .. } => !is_pane && !to.starts_with("phux://"), _ => false }
+    if !fits { fail no_link(said) }
+    meant
+}
+
+priv fn no_link(said: str) -> Wrong { no("invalid_target", "`${shown(said)}` is not a link to a pane, session or tab") }
+
+/// `.` is the block this runs in, as it always was.
+priv fn of_words(said: str) -> Target fails { Wrong } {
     match said {
         "" => fail no("no_target", "name a block, such as `right`, `@7` or `%tests`"),
         "=" => fail no("retired_target", "`=` is not used any more: name a block, tab or session"),

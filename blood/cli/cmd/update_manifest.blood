@@ -1,7 +1,8 @@
 /// The manifest of a channel with the signature that belongs to it.
 ///
 /// A publish replaces the two files one after the other, and GitHub serves the old ones for up to a minute more. Read in
-/// that minute they need not belong together, and the manifest may name the new program beside the app from before.
+/// that minute they need not belong together, and the manifest may name the new program beside the app from before. For a
+/// moment there may be none at all.
 namespace phux.update
 
 /// A manifest younger than this can be one half of a publish that still goes on.
@@ -10,9 +11,14 @@ priv const PUBLISHING: u64 = 600
 /// When the signature does not fit, both are read anew for as long as the channel may be in the middle of a publish. After
 /// that nothing is installed. One that is older and still does not fit is judged by `believe`.
 pub fn trusted(channel: Channel, keys: Vec<str>) -> str needs { Outside, std.sys.Clock } fails { phux.Refusal } {
-    let body = Outside.manifest(channel)?
-    let signature: Result<str, phux.Refusal> = try Outside.manifest_signature(channel)
     let turn: u64 = 0
+    let (body, signature): (str, Result<str, phux.Refusal>) = match Outside.manifest(channel)? {
+        .Some(body) => (body, try Outside.manifest_signature(channel)),
+        .None => {
+            let read = is_back(channel, mut turn)?
+            (read.body, .Ok(read.signature))
+        },
+    }
     let failed: Option<phux.Refusal> = .None
     while !belongs(body, signature, keys) {
         // The first reading anew comes at once and is not worth a word.
@@ -36,6 +42,16 @@ pub fn trusted(channel: Channel, keys: Vec<str>) -> str needs { Outside, std.sys
     }
     believe(channel, body, signature, keys)?
     body
+}
+
+/// The manifest that was not there, once it is.
+priv fn is_back(channel: Channel, mut turn: u64) -> Reread needs { Outside } fails { phux.Refusal } {
+    loop {
+        if turn > 0 { Outside.shows("the ${channel.name()} channel can't be read just now; waiting...") }
+        let .Some(read) = Outside.manifest_anew(channel, turn) else { fail away(channel) }
+        turn += 1
+        if read is .Ok(found) { return Reread { body: found.body.clone(), signature: found.signature.clone() } }
+    }
 }
 
 priv fn now_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }

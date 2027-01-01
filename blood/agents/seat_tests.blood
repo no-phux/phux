@@ -28,7 +28,7 @@ priv fn hook(mut s: Seat, activity: str, by_server: bool = false, more: str = ""
 }
 priv fn word(id: str, rest: str) -> (str, std.bytes.Bytes) { (id.clone(), std.bytes.Bytes.from_vec(std.bytes.of_str("\x1b]7501;$rest\x1b\\"))) }
 
-priv fn detail(s: Seat) -> str { if s.status().detail is .Some(d) { d.text() } else { "" } }
+priv fn detail(s: Seat) -> str { if s.status(book()).detail is .Some(d) { d.text() } else { "" } }
 priv fn is_open_for(s: Seat, answerable: bool) -> bool { if s.question.open is .Some(ask) { ask.answerable == answerable } else { false } }
 
 test "a question is asked once for an operation, and its answer is read by who asked" {
@@ -75,7 +75,7 @@ test "a hook says three things, and only the server speaks of a session" {
     let s = seated()
     assert hook(mut s, "idle") == "a hook says working, needs_you or done"
     assert hook(mut s, "working", false, ",\"session\":true") == "only the server says that it has a session"
-    assert hook(mut s, "needs_you") == "ok" && s.waits() && s.status().activity == .Known(.NeedsYou)
+    assert hook(mut s, "needs_you") == "ok" && s.waits() && s.status(book()).activity == .Known(.NeedsYou)
     assert hook(mut s, "working", true, ",\"session\":true") == "ok" && !s.waits()
     let nobody = Seat.new(Pace {}, at(0))
     assert (try nobody.reports(Book.new(), call("report", "{\"activity\":\"done\"}"), at(1))).is_err()
@@ -92,21 +92,29 @@ test "an agent that was given more to do and says the same again is counted" {
 test "what a program says itself counts more, until its shell is back" {
     let s = seated()
     s.speaks([word("", "state=working:app=mine:progress=40:msg=aGk=")], .Some((7, .Some(1))))
-    let now = s.status()
+    let now = s.status(book())
     assert now.activity == .Known(.Working) && now.note == Option.Some("hi") && now.progress == Option.Some(wire.Progress { done: 40, total: .Some(100) }) && detail(s).contains("\"agent\":\"mine\"")
     assert s.reader(book(), .Some("t"), .Some(THERE)) == Option.Some("mine")
     assert s.reader(book(), .Some("t"), .Some(Front { started: 2, ..THERE })) == Option.Some("tee")
     assert s.reader(book(), .Some("t"), .Some(Front { started: 2, reads_keys: false, ..THERE })) is .None
     s.is_there(Occupant { foreground: "zsh", is_pane_shell: true })
-    assert s.status().activity == .Known(.Unknown)
+    assert s.status(book()).activity == .Known(.Unknown)
+}
+
+test "the kind of what names itself is the word for one that was seen" {
+    for (app, kind) in [("mine", "mine"), ("t", "t"), ("T", "t")] {
+        let s = seated()
+        s.speaks([word("", "state=working:app=$app")], .None)
+        std.test.assert_eq(app, detail(s).contains("\"agent\":\"$app\",\"agent_kind\":\"$kind\""), true)
+    }
 }
 
 test "a session takes back what was said of another conversation, also where no agent is known" {
     let s = Seat.new(Pace {}, at(0))
     s.speaks([word("s0", "state=done:app=mine")], .None)
     s.tells = []
-    assert s.status().activity == .Known(.Done) && hook(mut s, "working", true, ",\"session\":true") == "ok"
-    assert s.status().activity == .Known(.Unknown) && s.tells.any({ one => one is .Status })
+    assert s.status(book()).activity == .Known(.Done) && hook(mut s, "working", true, ",\"session\":true") == "ok"
+    assert s.status(book()).activity == .Known(.Unknown) && s.tells.any({ one => one is .Status })
 }
 
 test "the worst of what it says comes first, and work behind who waits last" {
