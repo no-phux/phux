@@ -95,7 +95,7 @@ test("native setup's path list covers every tools command and test that job runs
     "bun tools/main.ts setup-rust",
     "bun tools/main.ts install-zig",
     "bun tools/main.ts native-smoke",
-    "bun tools/main.ts blood-client",
+    "bun tools/main.ts blood-ready",
   ]);
   const inputs: readonly string[] = NATIVE_SETUP_PATHS;
   for (const path of ["tools/main.ts", "tools/src/dev/**", "tools/src/lib/**"]) {

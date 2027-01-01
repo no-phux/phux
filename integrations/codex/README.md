@@ -33,5 +33,5 @@ After building developer binaries with `just build`, run the offline install
 and mail round-trip smoke:
 
 ```sh
-python3 integrations/codex/test/smoke.py target/debug/phux
+python3 integrations/codex/test/smoke.py target/blood/phux
 ```

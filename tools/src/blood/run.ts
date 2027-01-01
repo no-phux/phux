@@ -138,7 +138,7 @@ export async function check(
   const results = await runProbes(subject, names, jobs);
   const failed = names.filter((name) => results[name] !== null);
   for (const name of failed) console.log(`\n--- ${name}\n${results[name] ?? ""}`);
-  const tests = only.length > 0 ? new Map<string, boolean>() : await runSuites(subject.blood);
+  const tests = only.length > 0 ? new Map<string, boolean>() : await runSuites(subject);
   failed.push(...[...tests].flatMap(([test, passed]) => (passed ? [] : [test])));
   const count = names.length + tests.size;
   console.log(`\n${count - failed.length} of ${count} passed`);
