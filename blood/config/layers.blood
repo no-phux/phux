@@ -1,0 +1,167 @@
+/// The files that a config is made of: `extends = ["work", "../shared.toml"]` puts others under it.
+namespace config
+
+/// This many files may stand under one another, without the first.
+pub const MAX_DEPTH: u64 = 4
+priv const NO_FILE: str = "<embedded default.toml>"
+
+/// How much may be read. Who reads for somebody else sets both.
+@derive(Copy)
+pub struct Limits {
+    /// Of all the files together, without what phux ships.
+    pub all: u64 = std.u64.MAX,
+    /// Of one file, which then has to be a real one.
+    pub each: Option<u64> = .None,
+}
+
+@derive(Copy, std.Eq)
+pub enum From { Shipped, Extended, User }
+
+pub struct Layer { pub path: str, pub text: str, pub from: From }
+
+priv struct Walk { open: Vec<str> = [], seen: Vec<str> = [], out: Vec<Layer> = [], tables: Vec<toml.Value> = [], left: u64, each: Option<u64> }
+
+/// A file as it is, or why it can not be read.
+priv fn read_file(path: str, each: Option<u64>) -> str needs { std.sys.Fs } fails { Unread } {
+    let .Some(most) = each else {
+        return try { std.sys.Fs.read_text(path)? } catch {
+            std.sys.IoError { kind, path: at } => fail Unread { why: io_reason(std.sys.IoError { kind, path: at }), missing: kind is .NotFound },
+            std.Malformed { .. } => fail Unread { why: "stream did not contain valid UTF-8", missing: false },
+        }
+    }
+    let about = try { place.at_end(path)? } catch { e => fail Unread { why: io_reason(e), missing: e.kind is .NotFound } }
+    if about.kind is .Dir { fail Unread { why: "configuration file is not a regular file", missing: false } }
+    let bytes = try { std.sys.Fs.read_regular_bounded(path, most)? } catch {
+        e => fail Unread { why: if about.len > most { "configuration file exceeds the share stamp cap" } else { "configuration file is not a regular file" }, missing: e.kind is .NotFound },
+    }
+    bytes.into_str() ?? { fail Unread { why: "stream did not contain valid UTF-8", missing: false } }
+}
+
+pub struct Unread { pub why: str, pub missing: bool }
+
+/// TOML with every table in the order of its keys, which is how problems are told too.
+pub fn parse(text: str, path: str) -> toml.Value fails { Trouble } {
+    let value = try { toml.parse(text)? } catch {
+        toml.Error { line, col, msg, .. } => fail Trouble { path: path.clone(), line, col, message: msg },
+    }
+    sorted(value)
+}
+
+priv fn sorted(value: toml.Value) -> toml.Value {
+    match value {
+        .Table(entries) => {
+            let out = [toml.Entry { key: e.key.clone(), value: sorted(e.value) } for e in entries]
+            out.sort_by { (a: toml.Entry, b: toml.Entry) -> std.Ordering => a.key.cmp(b.key) }
+            .Table(out)
+        },
+        .Array(items) => .Array([sorted(item) for item in items]),
+        _ => value.clone(),
+    }
+}
+
+/// The files at and under `text`, which is what stands in `path`. The oldest comes first, and the last is `path`.
+priv fn walk(text: str, path: str, limits: Limits) -> Walk needs { std.sys.Fs } fails { Trouble } {
+    let w = Walk { left: limits.all, each: limits.each }
+    w.spend(text, path, path)?
+    let table = parse(text, path)?
+    w.open.push(one_name(path))
+    w.add(path, text, table, 0)?
+    w
+}
+
+/// The files that reading `path` reads. One that is missing is an empty one.
+pub fn files_of(path: str, limits: Limits) -> Vec<Layer> needs { std.sys.Fs } fails { Trouble } {
+    let text = read_root(path, limits.each)? ?? { return [Layer { path: path.clone(), text: "", from: .User }] }
+    walk(text, path, limits)?.out
+}
+
+/// What stands in `path`, or nothing when there is no such file.
+pub fn read_root(path: str, each: Option<u64>) -> Option<str> needs { std.sys.Fs } fails { Trouble } {
+    try { .Some(read_file(path, each)?) } catch {
+        Unread { why, missing } => if missing { .None } else { fail Trouble { path: "", message: "io: ${why}" } },
+    }
+}
+
+priv fn Walk.spend(mut w: Walk, text: str, path: str, from: str) fails { Trouble } {
+    if text.len() > w.left { fail unread(path, from, "aggregate configuration byte budget exceeded") }
+    w.left -= text.len()
+}
+
+priv fn unread(path: str, from: str, why: str) -> Trouble { Trouble { path: from.clone(), message: "extends layer ${path}: ${why}" } }
+
+priv fn Walk.add(mut w: Walk, path: str, text: str, table: toml.Value, depth: u64) needs { std.sys.Fs } fails { Trouble } {
+    let rest = table.clone()
+    if table.get("extends") is .Some(named) {
+        if depth >= MAX_DEPTH { fail Trouble { path: path.clone(), message: "`extends` nesting exceeds the maximum depth of ${MAX_DEPTH}" } }
+        for entry in extended(named, path)? { w.under(path, entry, depth + 1)? }
+        rest = without(table, "extends")
+    }
+    w.tables.push(if depth > 0 { whole_manifests(rest, folder(path)) } else { rest })
+    w.out.push(Layer { path: path.clone(), text: text.clone(), from: if depth == 0 { .User } else { .Extended } })
+}
+
+priv fn Walk.under(mut w: Walk, from: str, entry: str, depth: u64) needs { std.sys.Fs } fails { Trouble } {
+    let path = starter_for(layer_path(entry, from))
+    let name = one_name(path)
+    if w.open.contains(name) { fail Trouble { path: from.clone(), message: "extends layer ${path} creates a cycle" } }
+    // Named twice, it keeps its first place.
+    if w.seen.contains(name) { return }
+    w.seen.push(name.clone())
+    let text = try { read_file(path, w.each)? } catch { Unread { why, .. } => fail unread(path, from, why) }
+    w.spend(text, path, from)?
+    let table = parse(text, path)?
+    w.open.push(name)
+    w.add(path, text, table, depth)?
+    w.open.truncate(w.open.len() - 1)
+}
+
+/// What the disk calls it, by which two ways to one file are the same.
+priv fn one_name(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.resolve(path) ?? path.clone() }
+
+priv fn extended(value: toml.Value, path: str) -> Vec<str> fails { Trouble } {
+    let out: Vec<str> = []
+    if value is .Array(items) {
+        for item in items { if item is .Str(s) { out.push(s.clone()) } }
+        if out.len() == items.len() { return out }
+    }
+    fail Trouble { path: path.clone(), message: "`extends` must be an array of strings (layer paths or names)" }
+}
+
+/// A path is relative to the file that names it, and a bare name `n` is `layers/n.toml` beside it.
+priv fn layer_path(entry: str, from: str) -> str {
+    let is_path = entry.contains("/") || entry.len() > 5 && std.text.ascii_lower_str(entry).ends_with(".toml")
+    beside(folder(from), if is_path { entry.clone() } else { "layers/${entry}.toml" })
+}
+
+/// `distros/herdr/herdr.toml` is called `distros/starter/starter.toml` now, and older configs name the old one.
+priv fn starter_for(path: str) -> str needs { std.sys.Fs } {
+    if is_file(path) || !"/${path}".ends_with("/distros/herdr/herdr.toml") { return path.clone() }
+    let starter = "${path[..path.len() - "herdr/herdr.toml".len()]}starter/starter.toml"
+    if is_file(starter) { starter } else { path.clone() }
+}
+
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
+    let about = place.at_end(path) ?? { return false }
+    about.kind is .File
+}
+
+/// A plugin is named relative to the file that names it, and the file of the person is another one.
+priv fn whole_manifests(table: toml.Value, dir: str) -> toml.Value {
+    let .Table(entries) = table else { return table.clone() }
+    .Table([toml.Entry { key: e.key.clone(), value: if e.key == "plugins" || e.key == "plugins-append" { whole_entries(e.value, dir) } else { e.value.clone() } } for e in entries])
+}
+
+priv fn whole_entries(value: toml.Value, dir: str) -> toml.Value {
+    let .Array(items) = value else { return value.clone() }
+    let out: Vec<toml.Value> = []
+    for item in items {
+        if item.get_str("manifest") is .Some(at) && !at.starts_with("/") && item is .Table(entries) {
+            out.push(.Table([if e.key == "manifest" { toml.Entry { key: "manifest", value: .Str(tidy(beside(dir, at))) } } else { e.clone() } for e in entries]))
+        } else { out.push(item.clone()) }
+    }
+    .Array(out)
+}
+
+priv fn without(table: toml.Value, key: str) -> toml.Value {
+    if table is .Table(entries) { .Table([e.clone() for e in entries if e.key != key]) } else { table.clone() }
+}

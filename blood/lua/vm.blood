@@ -1,0 +1,70 @@
+/// One Lua state, behind a few functions. Nothing outside this file knows that it is C. vm.c says how the two take turns.
+namespace lua
+
+@repr(transparent) @derive(Copy)
+priv struct Handle { priv raw: u64 }
+
+pub shareable extern service Library {
+    fn open() -> Option<Handle> = "phux_lua_open";
+    fn wait(vm: Handle, ms: u32) -> i32 = "phux_lua_wait";
+    fn said(vm: Handle, mut to: [u8]) -> u64 = "phux_lua_said";
+    fn go(vm: Handle, text: [u8]) = "phux_lua_go";
+    fn close(vm: Handle) = "phux_lua_close";
+    fn cpu() -> f64 = "phux_lua_cpu";
+    fn file(which: u32, mut to: [u8]) -> u64 = "phux_lua_file";
+}
+
+/// What `phux lua types` prints: an editor knows `rex` by it.
+pub fn types() -> str needs { Library } { carried(0) }
+
+/// The command `rex` of Rex as a script of the shell that runs phux. Its line `COMMAND_RUNS` says which.
+pub fn command() -> str needs { Library } { carried(1) }
+pub const COMMAND_RUNS: str = "PHUX=$${PHUX:-phux}"
+
+priv fn carried(which: u32) -> str needs { Library } {
+    let none: [u8; 0] = []
+    let all = Vec.zeroed_u8(Library.file(which, mut none))
+    let _ = Library.file(which, mut all)
+    std.text.from_utf8_lossy(all)
+}
+
+@derive(Copy, Eq)
+priv enum Turn {
+    /// It works.
+    Runs,
+    /// It waits for an answer to what it said.
+    Asks,
+    /// It did the work, and said what came out.
+    Done,
+    /// It said why it can do nothing any more.
+    Broken,
+}
+
+pub linear struct Vm { handle: Handle, turn: Turn = .Runs }
+
+pub fn Vm.open() -> Vm needs { Library } fails { Trouble } { Vm { handle: Library.open() ?? { fail Trouble { why: "no room for Lua" } } } }
+
+/// Waits for its own turn, but not for long.
+pub fn Vm.wait(mut vm: Vm, ms: u32) -> Turn needs { Library } {
+    vm.turn = match Library.wait(vm.handle, ms) { 0 => .Runs, 1 => .Asks, 2 => .Done, _ => .Broken }
+    vm.turn
+}
+
+pub fn Vm.said(vm: Vm) -> str needs { Library } {
+    let none: [u8; 0] = []
+    let all = Vec.zeroed_u8(Library.said(vm.handle, mut none))
+    let _ = Library.said(vm.handle, mut all)
+    std.text.from_utf8_lossy(all)
+}
+
+/// The next work, or the answer.
+pub fn Vm.go(mut vm: Vm, text: str) needs { Library } {
+    vm.turn = .Runs
+    Library.go(vm.handle, text)
+}
+
+/// One that still works stays until the process ends.
+pub fn Vm.close(move vm: Vm) needs { Library } {
+    let Vm { handle, .. } = move vm
+    Library.close(handle)
+}

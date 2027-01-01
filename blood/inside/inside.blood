@@ -1,0 +1,179 @@
+/// `phux-edge` and the page of `phux web` out of this program. The edge is a program of its own, and none can be started
+/// from inside another, so it lies in a folder of this user, and the page for it beside. Before a server starts the edge,
+/// its bytes are compared with those in here.
+namespace inside
+
+pub shareable extern service inside.Place {
+    fn size(what: i32) -> u64 = "phux_inside_size"
+    fn hash(what: i32) -> u64 = "phux_inside_hash"
+    fn is_own(folder: i32) -> i32 = "phux_inside_is_own"
+    fn same(what: i32, file: i32) -> i32 = "phux_inside_same"
+    fn write(what: i32, file: i32) -> i32 = "phux_inside_write"
+}
+
+@derive(Eq, Copy)
+pub enum What { Edge, Page }
+
+priv fn What.number(w: What) -> i32 { match w { .Edge => 0, .Page => 1 } }
+priv fn What.name(w: What) -> str { match w { .Edge => EDGE, .Page => PAGE } }
+priv fn What.mode(w: What) -> u32 { match w { .Edge => PRIVATE, .Page => 0o600 } }
+
+/// What is known of the files in this program.
+pub shareable service inside.Program {
+    fn size(what: What) -> u64;
+    /// The start of its SHA-256.
+    fn hash(what: What) -> u64;
+    /// Nobody else can write in the open folder.
+    fn is_own(folder: i32) -> bool;
+    /// The open file is the one in here, and this user's alone.
+    fn same(what: What, file: i32) -> bool;
+    /// 0, or the error of the system.
+    fn write(what: What, file: i32) -> i32;
+}
+
+pub layer Own: Program needs { Place } {
+    fn size(what: What) -> u64 { Place.size(what.number()) }
+    fn hash(what: What) -> u64 { Place.hash(what.number()) }
+    fn is_own(folder: i32) -> bool { Place.is_own(folder) != 0 }
+    fn same(what: What, file: i32) -> bool { Place.same(what.number(), file) != 0 }
+    fn write(what: What, file: i32) -> i32 { Place.write(what.number(), file) }
+}
+
+pub bundle Writes = { Program, std.sys.Fs, std.sys.Clock, std.sys.Process, std.os.Libc }
+
+pub const EDGE: str = "phux-edge"
+priv const PAGE: str = "phux.page"
+priv const PRIVATE: u32 = 0o700
+priv const NEW: str = ".new-"
+
+/// Why it can't be run from where it should be.
+@derive(Eq, Show)
+pub struct No { pub why: str }
+
+/// The start of its SHA-256. None in a program that nobody put one into: a release has one.
+pub fn edge_hash() -> Option<str> needs { Program } { hash_of(.Edge) }
+
+pub fn hash_of(what: What) -> Option<str> needs { Program } { if Program.size(what) == 0 { .None } else { .Some(hex(Program.hash(what))) } }
+
+priv fn hex(n: u64) -> str {
+    let out: Vec<u8> = []
+    for i in 0u64..16 { out.push("0123456789abcdef".byte((n >> (60 - 4 * i)) & 15)) }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The edge is at `path` after this, in a folder that is made when it is not there, and runs. Two that do this at once do
+/// each other no harm.
+pub fn edge_at(path: str) -> bool needs { Writes } fails { No } { kept_at(.Edge, path)? }
+
+priv fn kept_at(what: What, path: str) -> bool needs { Writes } fails { No } {
+    let dir = place.folder(path)
+    makes(what, dir)?
+    is_own(what, dir)?
+    let is_new = !is_there(what, path)
+    if is_new { puts(what, dir, path)? }
+    if what == .Edge { runs(dir, path)? }
+    is_new
+}
+
+priv fn failed(what: What, path: str, why: str) -> No { No { why: "${what.name()} can not be unpacked at $path: $why" } }
+
+priv fn makes(what: What, dir: str) needs { std.sys.Fs } fails { No } {
+    if std.sys.Fs.exists(dir) ?? false { return }
+    let above = place.folder(dir)
+    if !above.is_empty() && above != dir { makes(what, above)? }
+    // Another one may have made it just now.
+    if (try std.sys.Fs.create_dir_mode(dir, PRIVATE)) is .Err(e) { if !(e.kind is .Exists) { fail failed(what, dir, config.io_reason(e)) } }
+}
+
+priv fn is_own(what: What, dir: str) needs { Program, std.sys.Fs, std.os.Libc } fails { No } {
+    let how = std.os.O_RDONLY | std.os.O_CLOEXEC
+    let fd = std.os.open_bytes(std.bytes.of_str(dir), how, 0) catch { e => fail failed(what, dir, config.errno_reason(e.code)) }
+    let own = is_kind(dir, .Dir) && Program.is_own(fd.borrow().raw_fd())
+    std.os.close_quiet(move fd)
+    if !own { fail failed(what, dir, "others may write in that folder, or it is not yours") }
+}
+
+/// A link to one is none.
+priv fn is_kind(path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
+    let seen = std.sys.Fs.lstat(path) ?? { return false }
+    seen.kind == kind
+}
+
+priv fn is_there(what: What, path: str) -> bool needs { Program, std.sys.Fs, std.os.Libc } {
+    if !is_kind(path, .File) { return false }
+    let how = std.os.O_RDONLY | std.os.O_CLOEXEC
+    let fd = std.os.open_bytes(std.bytes.of_str(path), how, 0) ?? { return false }
+    let same = Program.same(what, fd.borrow().raw_fd())
+    std.os.close_quiet(move fd)
+    same
+}
+
+/// Whole or not at all: who starts it meanwhile has the one of before.
+priv fn puts(what: What, dir: str, path: str) needs { Writes } fails { No } {
+    let partial = "$dir/$NEW${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+    let how = std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.O_CLOEXEC
+    let fd = std.os.open_bytes(std.bytes.of_str(partial), how, what.mode()) catch { e => fail failed(what, path, config.errno_reason(e.code)) }
+    let went = Program.write(what, fd.borrow().raw_fd())
+    std.os.close_quiet(move fd)
+    let why: Option<str> = if went != 0 { .Some(config.errno_reason(went)) } else { match try std.sys.Fs.rename(partial, path) { .Ok(_) => .None, .Err(e) => .Some(config.io_reason(e)) } }
+    if why is .Some(text) { std.sys.Fs.remove(partial) ?? {}; fail failed(what, path, text) }
+}
+
+/// On some disks nothing may be run.
+priv fn runs(dir: str, path: str) needs { std.os.Libc } fails { No } {
+    let at = std.os.DirFd.open_dir(dir) catch { e => fail failed(.Edge, path, config.errno_reason(e.code)) }
+    let may = at.access_bytes(std.bytes.of_str(place.leaf(path)), std.os.X_OK)
+    at.close_quiet()
+    if !may { fail failed(.Edge, path, "nothing may be run from that disk") }
+}
+
+/// The folder for the commands, which have no server to keep it for them.
+pub fn folder() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.state_dir()}/edge" }
+
+priv const DAY_NS: i64 = 86_400_000_000_000
+
+/// The edge for a command. Who has just written it takes those of other builds away, if they are a day old: one that
+/// runs does not need its file.
+pub fn edge() -> str needs { Writes, std.sys.Env } fails { No } { edge_in(folder())? }
+
+pub fn edge_in(all: str) -> str needs { Writes } fails { No } { kept_in(.Edge, all)? }
+
+/// The page that `phux-edge web` gives out, in one file.
+pub fn page() -> str needs { Writes, std.sys.Env } fails { No } { kept_in(.Page, "${place.state_dir()}/page")? }
+
+pub fn kept_in(what: What, all: str) -> str needs { Writes } fails { No } {
+    let hash = hash_of(what) ?? { fail No { why: "this program has no ${what.name()} in it" } }
+    let path = "$all/$hash/${what.name()}"
+    // To compare all of it takes longer than the command.
+    let note = "$all/$hash/seen"
+    let now = seen(path)
+    if now is .Some(one) && (std.sys.Fs.read_text(note) ?? "") == one { return path }
+    if kept_at(what, path)? { clears(all, hash); now = seen(path) }
+    // It was looked at before it was compared, so a change meanwhile shows the next time.
+    if now is .Some(one) { std.sys.Fs.write(note, std.bytes.of_str(one)) ?? {} }
+    path
+}
+
+/// What tells of a change to the file. Nobody can set the last of it.
+priv fn seen(path: str) -> Option<str> needs { std.sys.Fs } {
+    let at = std.sys.Fs.lstat(path) ?? { return .None }
+    if at.kind is .File { .Some("${at.dev} ${at.inode} ${at.len} ${at.mode} ${at.changed.ns}") } else { .None }
+}
+
+pub fn clears(all: str, own: str) needs { std.sys.Fs, std.sys.Clock } {
+    for one in std.sys.Fs.list(all) ?? { return } { if one.name != own && is_hash(one.name) { clears_old("$all/${one.name}") } }
+    // What was being written when the computer went off.
+    for one in std.sys.Fs.list("$all/$own") ?? { return } { if one.name.starts_with(NEW) { clears_old("$all/$own/${one.name}") } }
+}
+
+priv fn clears_old(path: str) needs { std.sys.Fs, std.sys.Clock } {
+    let at = std.sys.Fs.lstat(path) ?? { return }
+    if std.sys.Clock.wall().ns - at.modified.ns <= DAY_NS { return }
+    if at.kind is .Dir { std.sys.Fs.remove_tree(path) ?? {} } else if at.kind is .File { std.sys.Fs.remove(path) ?? {} }
+}
+
+priv fn is_hash(name: str) -> bool {
+    if name.len() != 16 { return false }
+    for i in 0..name.len() { if !"0123456789abcdef".contains(name[i..i + 1]) { return false } }
+    true
+}

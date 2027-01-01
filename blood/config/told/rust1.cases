@@ -1,0 +1,241 @@
+### phux-config-core/layer 1
+## config.toml
+[keybindings.prefix-table]
+"0" = { action = "select-tab", index = 0 }
+### phux-config-core/layer 2
+## config.toml
+[keybindings.prefix-table]
+"0" = { action = "toggle-zoom" }
+### phux-config-core/layer 3
+## config.toml
+defaults.history-limit = 12345
+### phux-config-core/layer 4
+## config.toml
+extends = ["{}"]
+### phux-config-core/layer 5
+## config.toml
+defaults.history-limit = 7
+### phux-config-core/layer 6
+## config.toml
+extends = ['layer.toml']
+### phux-config-core/layer 7
+## config.toml
+[defaults]
+history-limit = 123
+### phux-config-core/layer 8
+## config.toml
+extends = ['left.toml', 'right.toml']
+### phux-config-core/layer 9
+## config.toml
+extends = ['shared.toml']
+### phux-config-core/loader 1
+## config.toml
+[notifications]
+done = false
+suppress-focused = false
+mode = "system"
+### phux-config-core/loader 2
+## config.toml
+[[remote]]
+name = 'box'
+endpoint = 'ssh://box'
+### phux-config-core/loader 3
+## config.toml
+extends = ['shared.toml']
+[keybindings]
+prefix = 'C-b'
+[organize]
+offline = true
+### phux-config-core/pane_icon 1
+## config.toml
+[[icons]]
+icon = '🦀'
+process = 'cargo'
+[[icons]]
+icon = '🏢'
+cwd = '~/work/*'
+[[icons]]
+icon = '📦'
+process = 'npm'
+cwd = '/srv/*/web'
+[[icons]]
+icon = '⭐'
+### phux-config-core/pane_icon 2
+## config.toml
+[[icons]]
+icon = 'two words'
+### phux-config-core/rune/activity 1
+## config.toml
+[rune.activity.blocked]
+bounce = false
+sound = "Glass"
+[rune.activity.done]
+notify = false
+sound = true
+### phux-config-core/rune/activity 2
+## config.toml
+[rune.activity.working]
+notify = true
+### phux-config-core/rune/activity 3
+## config.toml
+[rune.activity.bell]
+flash = true
+### phux-config-core/rune 1
+## config.toml
+[rune]
+theme = "nord"
+font-size = 14.0
+copy-on-select = true
+### phux-config-core/rune 2
+## config.toml
+[rune]
+quick-terminal-size = 0.5
+quick-terminal-edge = "bottom"
+### phux-config-core/rune 3
+## config.toml
+[rune]
+font-family = ["Berkeley Mono", "Symbols Nerd Font"]
+### phux-config-core/rune 4
+## config.toml
+[rune]
+tab-bar = "bottom"
+title-bar = "hidden"
+### phux-config-core/rune 5
+## config.toml
+[rune]
+glass = 40
+sidebar-width = 300
+### phux-config-core/rune 6
+## config.toml
+[rune]
+smooth-scroll = false
+trackpad-gestures = false
+### phux-config-core/rune 7
+## config.toml
+[rune]
+motion = "snappy"
+### phux-config-core/rune 8
+## config.toml
+[rune]
+tab-bar = "auto"
+### phux-config-core/rune 9
+## config.toml
+[rune]
+quick-terminal-private = false
+menu-bar-icon = true
+secure-input = false
+### phux-config-core/rune 10
+## config.toml
+[rune]
+quick-terminal-edge = "left"
+### phux-config-core/rune 11
+## config.toml
+[rune]
+option-as-meta = "left"
+### phux-config-core/rune 12
+## config.toml
+[rune]
+option-as-meta = "middle"
+### phux-config-core/rune 13
+## config.toml
+[rune.keys]
+"cmd+d" = "none"
+### phux-config-core/rune 14
+## config.toml
+[rune]
+which-key-delay-ms = 250
+[rune.keys]
+"ctrl+b>r" = "enter-mode:resize"
+[rune.keys.modes.resize]
+left = "resize-left"
+### phux-config-core/rune 15
+## config.toml
+[rune]
+minimum-contrast = 3.0
+padding-color = "always"
+cursor-style = "bar"
+cursor-blink = "fast"
+line-height = 1.5
+font-weight = 300
+font-features = ["zero", "cv02 1"]
+extended-palette = false
+display-p3 = true
+cell-width = 0.05
+### phux-config-core/rune 16
+## config.toml
+[rune]
+cursor-blink = 450
+### phux-config-core/rune 17
+## config.toml
+[rune]
+cursor-thickness = 2.5
+cursor-rounded = true
+cursor-smooth = true
+### phux-config-core/session_color 1
+## config.toml
+[[sessions]]
+name = 'api'
+color = 'coral'
+[[sessions]]
+name = 'api'
+color = 'navy'
+### phux-config/check 1
+## config.toml
+[keybindings]
+which-key = false
+
+[sidebar]
+enabled = true
+### phux-config/check 2
+## config.toml
+[defaults]
+history-bytes = 1
+### phux-config/check 3
+## config.toml
+[[hooks.after-new-pane]]
+when = { session-startswith = "work" }
+action = "noop"
+### phux-config/check 4
+## config.toml
+[keybindings]
+prefix = "C-b"
+
+[keybindings.global]
+"M-Enter" = "detach"
+
+[keybindings.prefix-table]
+w = "tab-picker"
+### phux-config/check 5
+## config.toml
+[keybindings.modes.pick]
+y = "copy-mode"
+q = "exit-mode"
+
+[keybindings.mode-options.pick]
+exclusive = false
+
+[keybindings.prefix-table]
+r = { action = "enter-mode", name = "pick", once = true }
+### phux-config/check 6
+## config.toml
+[keybindings.prefix-table]
+R = { action = "resize-pane", direction = "left", amount = 3, made-up-arg = true }
+### phux-config/check 7
+## config.toml
+[[hooks.pane-exit]]
+when = { exit-code = 0 }
+action = "noop"
+
+[[hooks.pane-exit]]
+when = { exit-code = "*" }
+action = { kind = "run", command = "say done" }
+
+[[hooks.agent-state-changed]]
+when = { to = "blocked" }
+action = { kind = "run", command = ["afplay", "/tmp/x.aiff"] }
+### phux-config/check 8
+## config.toml
+[status]
+left = [{ kind = "windows", separator = " | " }]
+center = ["help-hints"]
+right = [{ kind = "session-name", format = "[{name}]", style = { fg = "red", bold = true } }, { kind = "time", format = " %H:%M" }]

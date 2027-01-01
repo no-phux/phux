@@ -1,0 +1,98 @@
+/// Who vouches for the servers that this computer paired with: `known-authorities` beside the settings. Pairing writes it,
+/// a connection never does. crates/phux-config-core/src/known_authorities.rs is the reference.
+namespace config.authorities
+
+pub fn store() -> str needs { std.sys.Env } {
+    let path = config.config_path()
+    "${path[..path.rfind("/") ?? 0]}/known-authorities"
+}
+
+/// What the lines of one server begin with: its key or the pin of its certificate, and behind a relay also the route, as
+/// all servers there have the pin of the relay.
+priv fn key_of(pin: str, route: Option<str>) -> str {
+    let hex = std.text.upper(digits(pin))
+    let to = (route ?? "").trim()
+    if to.is_empty() { hex } else { "${hex}@${to}" }
+}
+
+priv fn digits(text: str) -> str {
+    let out = ""
+    for c in text.chars() { if is_digit(c) { out.push_scalar(c) } }
+    out
+}
+
+priv fn is_digit(c: u32) -> bool { c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' }
+
+/// `sha256:` and 64 small digits, however a person wrote them. `.None` for anything else.
+pub fn authority(text: str) -> Option<str> {
+    let bare = text.trim()
+    let hex = std.text.lower((bare.strip_prefix("sha256:") ?? bare.clone()).replace(":", "").replace(" ", ""))
+    if hex.len() == 64 && digits(hex) == hex { .Some("sha256:${hex}") } else { .None }
+}
+
+/// Whom `text` has for it. A line that can't be read says nothing.
+pub fn known(text: str, pin: str, route: Option<str>) -> Option<str> {
+    let wanted = key_of(pin, route)
+    for line in std.text.lines(text) { if read(line) is .Some((key, by)) { if key == wanted { return .Some(by) } } }
+    .None
+}
+
+priv fn read(line: str) -> Option<(str, str)> {
+    let parts = [p.clone() for p in line.trim().replace("\t", " ").split(" ") if !p.is_empty()]
+    if parts.len() != 2 || parts[0].starts_with("#") || parts[0].ends_with("@") { return .None }
+    let .Some(by) = authority(parts[1]) else { return .None }
+    let at = parts[0].find("@") ?? parts[0].len()
+    if digits(parts[0][..at]).len() != 64 { return .None }
+    .Some((key_of(parts[0][..at], if at < parts[0].len() { .Some(parts[0][at + 1..].clone()) } else { .None }), by))
+}
+
+priv const HEAD: str = "# phux: the certificate authority each paired server's leaf was issued by.\n# Written by pairing (`phux host add`, `--code`), never by a connection; delete a line to forget a pin.\n"
+
+/// `text` with `by` for that server, in place of who stood there.
+priv fn with(text: str, pin: str, route: Option<str>, by: str) -> str fails { config.Trouble } {
+    if digits(pin).len() != 64 { fail config.refused("a known authority is keyed by a 64-digit leaf pin") }
+    if [" ", "\t", "\n"].any({ blank => (route ?? "").contains(blank) }) { fail config.refused("a relay route has no whitespace") }
+    let .Some(whole) = authority(by) else { fail config.refused("${config.quoted(by)} is not a sha256: certificate fingerprint") }
+    let key = key_of(pin, route)
+    let out = HEAD.clone()
+    for line in std.text.lines(text) {
+        let said = line.trim()
+        let is_mine = if read(line) is .Some((other, _)) { other == key } else { false }
+        if !said.is_empty() && !said.starts_with("#") && !is_mine { out.push("${said}\n") }
+    }
+    out.push("${key} ${whole}\n")
+    out
+}
+
+/// A file that is there keeps who may read it, so it is made anew.
+priv fn private_at(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let beside = "${path}.tmp-${std.os.current_pid()}"
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(beside), .CreateNew, 0o600)?
+    let done = try { std.sys.Fs.write_all(fd, text)?; std.sys.Fs.sync(fd, .Stable)?; std.sys.Fs.rename(beside, path)? }
+    std.sys.Fs.close_quiet(move fd)
+    if done is .Err(why) { std.sys.Fs.remove(beside) ?? {}; fail why }
+}
+
+/// Keeps it in the file at `path`, which only its owner can read.
+pub fn keep(path: str, pin: str, route: Option<str>, by: str) needs { std.sys.Fs } fails { config.Trouble } {
+    let old = if std.sys.Fs.exists(path) ?? true { std.sys.Fs.read_text(path) catch { _ => fail config.refused("could not read ${path}") } } else { "" }
+    let new = with(old, pin, route, by)?
+    if known(old, pin, route) == authority(by) { return }
+    try { std.sys.Fs.make_dir_all(path[..path.rfind("/") ?? 0])?; private_at(path, new)? } catch { why => fail config.refused("could not write ${path}: ${config.io_reason(why)}") }
+}
+
+test "only a whole line for that very server is one" {
+    let (key, by) = ("ab".repeat(32), "sha256:${"cd".repeat(32)}")
+    assert known("# who\n${std.text.upper(key)} ${by}\n", key, .None) == .Some(by.clone())
+    assert known("${key}@box ${by}", key, .Some("box")) == .Some(by.clone())
+    for text in ["", "${key}\n", "# ${key} ${by}", "${key}@route ${by}", "${key}@ ${by}", "${key} ${by} more", "${key} sha256:12", "${key} sha256:${"cd".repeat(31)}x-"] { assert known(text, key, .None) == .None }
+}
+
+test "one server has one line, and a comment of somebody else goes" {
+    let (key, by, other) = ("AB".repeat(32), "sha256:${"cd".repeat(32)}", "sha256:${"ef".repeat(32)}")
+    let one = with("", "ab:".repeat(32), .None, by)?
+    assert one == "${HEAD}${key} ${by}\n"
+    assert with(one, key, .None, other)? == "${HEAD}${key} ${other}\n"
+    assert with("# mine\n\n${one}", key, .Some("box"), other)? == "${HEAD}${key} ${by}\n${key}@box ${other}\n"
+    assert (try with("", "ab", .None, by)) is .Err(_) && (try with("", key, .Some("a b"), by)) is .Err(_) && (try with("", key, .None, "x")) is .Err(_)
+}

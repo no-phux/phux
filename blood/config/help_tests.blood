@@ -1,0 +1,36 @@
+namespace config
+
+/// What Rust calls the kind of a row.
+priv fn rust_kind(r: SettingRow) -> str {
+    let name = match r.kind { .Switch => "Bool", .Whole { .. } => "Integer", .Text => "Text", .Choice { .. } => "Choice", .Command => "Argv", .Chord => "Chord", .Color => "Color" }
+    if r.is_optional && !(r.kind is .Command) { "Optional${name}" } else { name }
+}
+
+priv fn in_json(text: str) -> str { std.json.Value.encode(.Str { value: text.clone() }) }
+
+priv fn rust_line(r: SettingRow) -> str {
+    let (low, high): (i64, i64) = if r.kind is .Whole { low, high } { (low, high) } else { (0, 0) }
+    let words: Vec<str> = if r.kind is .Choice { of } { of.clone() } else { [] }
+    let applies = match r.applies { .LiveReload => "LiveReload", .NextAttach => "NextAttach", .NextSpawn => "NextSpawn" }
+    "[${in_json(r.key)},${in_json(rust_kind(r))},${low},${high},${in_json(std.text.join(words, " "))},${in_json(r.summary)},${in_json(r.detail)},${in_json(applies)}]"
+}
+
+test "the settings are those of the Rust program, without those of 1.x" {
+    provide { std.sys.SystemFs } {
+        let all = setting_rows()
+        let seen: i64 = 0
+        for line in "${text_of("catalog_defaults.told")?}${text_of("catalog_rest.told")?}".split("\n") {
+            if line.is_empty() { continue }
+            let told = json(line)?
+            let key = raw(item(told, 0))
+            if retired_at(key) is .Some(_) { continue }
+            let mine = setting_row(key) catch { _ => fail Wrong { why: "no row for ${key}" } }
+            // What a lab is, is told in one text here.
+            if mine.title == "Labs" { mine.detail = raw(item(told, 6)) }
+            assert rust_line(mine) == line
+            seen += 1
+        }
+        for r in all { if r.title != "Theme" { seen -= 1 } }
+        assert seen == 0
+    }
+}

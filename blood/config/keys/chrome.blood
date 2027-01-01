@@ -1,0 +1,166 @@
+/// What the terminal UI draws around the panes.
+namespace config
+
+/// `[status]` table: three widget slots plus the row the bar reserves.
+@derive(Setting)
+pub struct StatusConfig {
+    /// Left slot.
+    pub left: Vec<Widget> = [],
+    /// Center slot.
+    pub center: Vec<Widget> = [],
+    /// Right slot.
+    pub right: Vec<Widget> = [],
+    /// Which outer-terminal row the bar reserves.
+    @config.Setting(summary: "Which outer-terminal row the status bar reserves", detail: "top (the default) or bottom. The bar's widget lists are composition, not knobs, and are edited in the file directly.", applies: "LiveReload")
+    pub position: StatusPosition = .Top,
+}
+
+/// Which row the status bar occupies.
+@derive(Copy, std.Eq, Setting)
+pub enum StatusPosition {
+    /// The bottom row.
+    Bottom,
+    /// The top row (default).
+    Top,
+}
+
+/// `[sidebar]`: the vertical window list.
+@derive(Copy, Setting)
+pub struct SidebarConfig {
+    /// Show the sidebar (default `true`).
+    @config.Setting(summary: "Show the window sidebar", detail: "On by default because the strip is the product's answer to which agent needs you. prefix-b toggles it for the life of the attach without touching this key. Below sidebar.width + chrome.min-pane-cols columns the full strip is not reserved; sidebar.rail decides what remains.", applies: "NextAttach")
+    pub enabled: bool = true,
+    /// Keep a three-column rail while the sidebar is hidden or does not fit
+    /// (default `true`): an agents-need-you count, one state dot per session
+    /// (the active one marked), and an expand chevron. `false` hides the
+    /// sidebar completely.
+    @config.Setting(summary: "Keep a rail while the sidebar is hidden", detail: "Hidden or too wide to fit, the sidebar folds to three columns instead of vanishing: how many agents need you, one state dot per session with the current one marked, and a chevron that opens it again. Off hides the sidebar completely.", applies: "NextAttach")
+    pub rail: bool = true,
+    /// Width in columns (default `20`). `0` sizes automatically to a quarter
+    /// of the viewport, bounded to 28-40 columns.
+    @config.Setting(summary: "Sidebar width in columns; 0 sizes it automatically", detail: "20, the default, fits a badge, a name, and a right-hand tag while leaving the terminal its columns. 0 sizes the strip to one quarter of the viewport bounded to 28..40 columns, for longer names on a wide terminal. The panes tile into the remaining columns.", applies: "NextAttach")
+    pub width: u16 = 20,
+    /// Which edge the sidebar docks to.
+    @config.Setting(summary: "Which edge the sidebar docks to", detail: "left (the default) or right.", applies: "NextAttach")
+    pub position: SidebarPosition = .Left,
+    /// Share of the sidebar body the Agents panel keeps, as a percent
+    /// (default `50`, half). `0` drops the panel entirely.
+    ///
+    /// The Agents panel on top and the Sessions panel below share
+    /// the body at a **fixed** line, whatever the agent population, so
+    /// gaining or resolving an agent never moves Sessions. An empty Agents
+    /// panel keeps its header and a quiet placeholder. Plugin sections claim
+    /// their fixed bands first, and the whole sidebar yields below
+    /// `width + chrome.min-pane-cols` columns.
+    @config.Setting(summary: "Percent of the sidebar body the Agents panel keeps", detail: "50 (half) by default. The Agents panel on top and the Sessions panel below share the body at a fixed line whatever the agent population, so gaining or resolving an agent never moves Sessions (ADR-0112). An empty Agents panel keeps its header and a quiet placeholder. Set 0 to drop the panel and give Sessions the whole strip.", applies: "NextAttach", high: 100)
+    pub agents_share: u8 = 50,
+    /// List sessions most recently used first instead of in the arranged
+    /// order.
+    @config.Setting(summary: "List the session you used last first", detail: "Off (the default), sessions keep the order you arranged them in. On, the attached server's sessions are listed by when they were last attached to or typed into, most recent on top; a session never used stays below. Needs a server that reports it; with an older one the order is unchanged.", applies: "LiveReload")
+    pub recent_first: bool = false,
+}
+
+/// Which edge the sidebar docks to.
+@derive(Copy, std.Eq, Setting)
+pub enum SidebarPosition {
+    /// Left (default).
+    Left,
+    /// Right.
+    Right,
+}
+
+/// `[chrome]`: responsive-chrome breakpoints (`docs/status-bar.md#breakpoints`).
+/// `0` disables a threshold; a very large value pins the opposite.
+@derive(Setting)
+pub struct ChromeConfig {
+    /// Width at or below which overlays go full-bleed horizontally.
+    @config.Setting(summary: "Viewport width at or below which overlays go full-bleed", detail: "At or below this many columns the viewport is column-starved and overlays go full-bleed horizontally instead of floating. 0 disables the threshold; a very large value pins everything compact. Both are legitimate.", applies: "LiveReload")
+    pub compact_cols: u16 = 64,
+    /// Height at or below which overlays go full-bleed vertically.
+    @config.Setting(summary: "Viewport height at or below which overlays go full-bleed", detail: "At or below this many rows the viewport is row-starved and overlays go full-bleed vertically. Judged independently of compact-cols, because a short wide terminal and a narrow tall one want opposite things. 0 disables the threshold.", applies: "LiveReload")
+    pub compact_rows: u16 = 18,
+    /// Narrowest pane area worth tiling into; the sidebar is not reserved
+    /// below `sidebar.width + min-pane-cols`.
+    @config.Setting(summary: "Narrowest pane area worth tiling into, in columns", detail: "The sidebar strip is not reserved below sidebar.width + this many columns, so lowering it keeps the strip on a narrower terminal. 0 means the sidebar never yields.", applies: "LiveReload")
+    pub min_pane_cols: u16 = 40,
+    /// Open a new tab right after the one in view instead of at the end.
+    @config.Setting(summary: "Open a new tab next to the one in view", detail: "A new tab normally goes to the end of the tab strip. With this on it opens right after the tab you are looking at, the way a browser does.", applies: "LiveReload")
+    pub new_tab_after_current: bool = false,
+    /// Paint the panes you are not typing in faint.
+    @config.Setting(summary: "Dim the panes you are not typing in", detail: "In a tab with several panes, the ones without focus are painted faint so the one taking your keys stands out. Your terminal decides how faint text looks.", applies: "LiveReload")
+    pub dim_unfocused: bool = false,
+    /// The outer terminal's window title while attached: `{session}` and
+    /// `{window}` are substituted; empty leaves the title alone.
+    @config.Setting(summary: "Window title of the terminal phux runs in", detail: "Shown by your window manager and window switcher while attached. {session} becomes the session name and {window} the tab in view. The title you had comes back on detach. Empty leaves the title alone.", applies: "LiveReload")
+    pub title: str = "{session}: {window}",
+}
+
+/// `[notifications]`: how the TUI tells you an agent needs you or finished
+/// (`docs/status-bar.md#notifications`). Read by the client, live on
+/// reload.
+@derive(Copy, Setting)
+pub struct NotificationsConfig {
+    /// Where a notification goes.
+    @config.Setting(summary: "Where agent notifications go", detail: "terminal writes an OSC notification to the outer terminal, so it works over SSH. system uses the desktop notifier of the machine the TUI runs on (osascript on macOS, notify-send elsewhere). bell rings the terminal bell. off posts nothing.", applies: "LiveReload")
+    pub mode: NotifyMode = .Terminal,
+    /// Which escape sequence `terminal` mode writes.
+    @config.Setting(summary: "The OSC dialect terminal mode writes", detail: "auto picks OSC 99 for kitty, OSC 777 for Ghostty, WezTerm, and foot, and OSC 9 otherwise. Over SSH the environment may not name the terminal; pin the dialect your terminal speaks.", applies: "LiveReload")
+    pub terminal_protocol: NotifyProtocol = .Auto,
+    /// Notify when an agent becomes blocked or asks for a human.
+    @config.Setting(summary: "Notify when an agent is blocked or asks for you", detail: "Fires on the edge into blocked, or when an agent raises an ask. An agent already blocked when you attach does not fire.", applies: "LiveReload")
+    pub blocked: bool = true,
+    /// Notify when an agent that was working finishes.
+    @config.Setting(summary: "Notify when a working agent finishes", detail: "Fires once per working-to-done or working-to-idle edge. Looking at the pane before the notification is posted cancels it.", applies: "LiveReload")
+    pub done: bool = true,
+    /// Stay quiet about the pane you are looking at while the terminal
+    /// window has focus.
+    @config.Setting(summary: "Stay quiet about the pane you are looking at", detail: "When true, an agent in the focused pane does not notify while the terminal window has focus. A terminal that never reports focus counts as focused.", applies: "LiveReload")
+    pub suppress_focused: bool = true,
+    /// Also ring the bell (`terminal`) or play the default sound (`system`).
+    @config.Setting(summary: "Add a sound to each notification", detail: "terminal mode also rings the bell; system mode asks the desktop notifier for its default sound. bell mode always rings.", applies: "LiveReload")
+    pub sound: bool = false,
+    /// What the server does with OSC 9 and OSC 777 from a pane. Read at
+    /// server start.
+    @config.Setting(summary: "What OSC 9 and OSC 777 from a pane do", detail: "notes makes each one the pane's note, as phux notify would, at most one a second per pane, and a notification when its pane is out of sight. off keeps only the bell each one rings. Read by the server when it starts.", applies: "NextSpawn")
+    pub from_programs: FromPrograms = .Notes,
+}
+
+/// `[notifications] mode`: the delivery channel.
+@derive(Copy, std.Eq, Setting)
+pub enum NotifyMode {
+    /// An OSC notification to the outer terminal; survives SSH.
+    Terminal,
+    /// The desktop notifier of the machine the TUI runs on (`osascript` on
+    /// macOS, `notify-send` elsewhere).
+    System,
+    /// The terminal bell only.
+    Bell,
+    /// No notifications.
+    Off,
+}
+
+/// `[notifications] terminal-protocol`: the OSC dialect `terminal` mode
+/// writes.
+@derive(Copy, std.Eq, Setting)
+pub enum NotifyProtocol {
+    /// Pick from the environment: OSC 99 for kitty, OSC 777 for Ghostty,
+    /// `WezTerm`, and foot, OSC 9 otherwise.
+    Auto,
+    /// `OSC 9 ; message` (iTerm2, `WezTerm`, Ghostty, Windows Terminal).
+    Osc9,
+    /// `OSC 777 ; notify ; title ; body` (Ghostty, `WezTerm`, foot).
+    Osc777,
+    /// `OSC 99` desktop notifications (kitty).
+    Osc99,
+}
+
+/// `[notifications] from-programs`: whether a pane's own desktop
+/// notification sequences (OSC 9, OSC 777) reach anyone.
+@derive(Copy, std.Eq, Setting)
+pub enum FromPrograms {
+    /// Ignored, beyond ringing the pane's bell.
+    Off,
+    /// Each becomes the pane's note, as if the program ran `phux notify`,
+    /// and notifies when its pane is out of sight.
+    Notes,
+}

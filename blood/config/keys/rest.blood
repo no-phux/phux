@@ -1,0 +1,255 @@
+/// The smaller tables.
+namespace config
+
+/// One `[[hooks.<event>]]` entry (`docs/hooks.md`).
+@derive(Setting)
+pub struct HookEntry {
+    /// Match clauses; first match wins per event.
+    pub when: Named<toml.Value> = Named { all: [] },
+    /// Action to fire on match.
+    pub action: Action,
+}
+
+/// A plugin declared in `config.toml`.
+@derive(Setting)
+pub struct PluginConfigEntry {
+    /// Path to a `phux-plugin.toml` manifest.
+    pub manifest: str,
+    /// Whether this plugin is active for consumers that execute plugins.
+    pub enabled: bool = true,
+}
+
+/// One named project in `config.toml`.
+@derive(Setting)
+pub struct ProjectConfigEntry {
+    /// The label `phux project open NAME` resolves: ASCII letters, digits,
+    /// `-`, or `_`, unique across the catalog.
+    pub name: str,
+    /// The project's checkout: absolute, or `~/`-relative.
+    pub path: str,
+    /// A recipe outside the repository (absolute or `~/`-relative), used
+    /// instead of the checkout's `.phux/project.toml`. Trusted because the
+    /// user wrote it into their own config.
+    pub recipe: Option<str> = .None,
+}
+
+/// One `[[icons]]` entry. Every matcher it names must match.
+@derive(Setting)
+pub struct IconConfigEntry {
+    /// The glyph.
+    pub icon: str,
+    /// The foreground program's name, matched exactly (`cargo`, `htop`).
+    pub process: Option<str> = .None,
+    /// The working folder: `*` matches any run of characters, including `/`,
+    /// and a leading `~` is the home folder.
+    pub cwd: Option<str> = .None,
+}
+
+/// `[theme]`: free-form `slot -> color` map; the renderer interprets it.
+@derive(Setting)
+pub struct ThemeConfig {
+    @config.Setting(rest: true)
+    pub rest: Named<str> = Named { all: [] },
+}
+
+/// `[experimental]`: superseded by `[labs]` ([`crate::labs`]). Its one key
+/// is still honored when `[labs]` leaves the same lab unset.
+@derive(Copy, Setting)
+pub struct ExperimentalConfig {
+    /// Deprecated: use `[labs] predictive-echo`, which wins when both are set.
+    @config.Setting(unset: "deprecated: read only when `labs.predictive-echo` is unset")
+    pub predictive_echo: Option<bool> = .None,
+}
+
+/// `[developer]`: settings for people working on phux or on top of it.
+@derive(Copy, Setting)
+pub struct DeveloperConfig {
+    /// Developer mode: observability for working on phux, such as the desktop
+    /// app's performance overlay. Labs never depend on it.
+    @config.Setting(summary: "Developer mode: observability for working on phux", detail: "The desktop app draws its performance overlay (panes built, rows reused, text shaped, prepare time) over the terminal area. Labs never depend on it: every client lists them.", applies: "LiveReload")
+    pub mode: bool = false,
+}
+
+/// `[labs]`: lab id to on or off. An absent id is the lab's default.
+@derive(Setting)
+pub struct LabsConfig {
+    @config.Setting(rest: true)
+    pub rest: Named<bool> = Named { all: [] },
+}
+
+/// `[policy]`: the server's authorization posture
+/// (`docs/remote.md#who-can-connect`). Read once at start.
+@derive(Copy, Setting)
+pub struct PolicyConfig {
+    /// Unset is `local`, and a configured remote entry point or workload
+    /// authority location then refuses to start.
+    @config.Setting(unset: "`local`, and a configured remote listener, relay connector, or workload authority location refuses to start the server. `local` admits the owner socket only; `paired` requires an enrolled workload certificate on every TLS connection")
+    pub mode: Option<PolicyMode> = .None,
+    /// Under `paired`, admit this machine's owner's own tailnet devices over
+    /// the tailnet QUIC listener with no token or certificate, on the local
+    /// Tailscale client's word (`docs/config.md#tailnet-owner-devices`).
+    pub tailnet_owner: bool = false,
+}
+
+/// The two closed policy modes (`docs/remote.md#who-can-connect`).
+@derive(Copy, std.Eq, Setting)
+pub enum PolicyMode {
+    /// Owner's Unix socket only; a configured remote listener refuses start.
+    Local,
+    /// Every TLS connection must present an enrolled workload certificate.
+    Paired,
+}
+
+/// `[browser]`: a certificate that browsers trust, beside the server's own one.
+/// Read once at start; what it names is read again when it changes.
+@derive(Setting)
+pub struct BrowserConfig {
+    /// `tailscale`, for the one that Tailscale gets for this machine's name,
+    /// or the path of a PEM file with the chain. Unset, browsers get the
+    /// server's own, which they refuse.
+    pub certificate: Option<str> = .None,
+    /// The path of the PEM private key, when `certificate` is a path.
+    pub key: Option<str> = .None,
+}
+
+/// `[audit]`: how the server writes its signed audit log
+/// (`docs/security.md#audit-log`).
+@derive(Copy, Setting)
+pub struct AuditConfig {
+    /// How local owner reads and connections are recorded: `summary` (default)
+    /// folds them into one `command.summary` record per minute; `full` writes
+    /// every read and connection individually.
+    pub reads: AuditReads = .Summary,
+}
+
+/// How the audit log records local owner reads (`[audit] reads`).
+@derive(Copy, std.Eq, Setting)
+pub enum AuditReads {
+    /// Fold local owner reads and connections into one `command.summary`
+    /// record per minute (default).
+    Summary,
+    /// Write every local owner read and connection as its own record.
+    Full,
+}
+
+/// `[iroh]`: direct device-to-device connections
+/// (`docs/remote.md#direct-device-connections`).
+@derive(Setting)
+pub struct IrohConfig {
+    /// Accept paired devices over iroh: they dial this server's endpoint id,
+    /// directly when the network allows and through n0's public relays
+    /// otherwise. Needs `[policy] mode = "paired"`. `phux pair --iroh` sets
+    /// it.
+    pub enabled: bool = false,
+    /// Relays to use in place of n0's public ones, as `https://` URLs of
+    /// iroh relay servers you run (`iroh-relay`). Devices reach them on
+    /// demand when they dial this server; nothing changes on the device.
+    /// Empty (the default) uses n0's.
+    pub relays: Vec<str> = [],
+}
+
+/// `[update]` table: the terminal UI's background release check
+/// (`docs/privacy.md`). `phux update` still checks when run.
+@derive(Copy, Setting)
+pub struct UpdateConfig {
+    /// Look for a newer release in the background when a client attaches
+    /// and say so in a toast. `false` sends nothing.
+    @config.Setting(summary: "Look for a newer phux in the background", detail: "The terminal UI every six hours, and the desktop app once a day, ask GitHub for the latest release on your channel and tell you of a newer one. false sends nothing; `phux update` still checks when you run it.", applies: "NextAttach")
+    pub check: bool = true,
+}
+
+/// `[restore]` table: bringing panes back after a reboot or a crash.
+@derive(Setting)
+pub struct RestoreConfig {
+    /// Run `phux restore` when the server starts: relaunch every pane a
+    /// server stop ended, in every session, and resume agents whose
+    /// integration supports it. Nothing is typed into a relaunched program.
+    /// On by default; `false` leaves panes ended until `phux restore`.
+    pub on_start: bool = true,
+    /// `[[restore.program]]`: the command a relaunch runs for a pane whose
+    /// program handed over a resume token (OSC 7501 `resume=`), by `app`.
+    /// A program with no entry here is never resumed. Legacy: new programs
+    /// report with OSC 7577 instead.
+    pub program: Vec<RestoreProgram> = [],
+    /// Accept OSC 7577 program-resume reports and, when a record is trusted
+    /// and listed in `[[restore.trust]]`, relaunch that command after a crash
+    /// or reboot. Off by default. A server running as root never resumes one.
+    pub program_resume: bool = false,
+    /// `[[restore.trust]]`: programs a trusted OSC 7577 record may relaunch.
+    /// Each `command` is the program, a bare name or an absolute path. There are
+    /// no built-in rules; an empty list resumes nothing.
+    pub trust: Vec<RestoreTrust> = [],
+    /// Environment variables copied from a trusted OSC 7577 reporter and set
+    /// again when its command resumes, besides `CLAUDE_CONFIG_DIR`,
+    /// `CODEX_HOME` and `OPENCODE_CONFIG`. No other variable is copied.
+    pub program_env: Vec<str> = [],
+    /// Lines of each pane's output to keep on disk, at most 10000, and show
+    /// above a divider when the pane starts again after the server stopped.
+    /// `0`, the default, keeps nothing, and deletes what an earlier setting
+    /// kept when the server next starts. The files are readable by you only
+    /// and not encrypted.
+    @config.Setting(high: 10000)
+    pub scrollback: u32 = 0,
+    /// Panes whose output is never kept: each entry is a session's name, a
+    /// pane's name (`phux rename`), or the program a pane was started with.
+    pub scrollback_exclude: Vec<str> = [],
+}
+
+/// One `[[restore.program]]` entry.
+@derive(Setting)
+pub struct RestoreProgram {
+    /// The OSC 7501 `app` this entry resumes.
+    pub app: str,
+    /// The argv to run, without a shell. Each element that is exactly
+    /// [`RESUME_TOKEN_PLACEHOLDER`] becomes the token.
+    pub command: Vec<str>,
+}
+
+/// One `[[restore.trust]]` entry.
+@derive(Setting)
+pub struct RestoreTrust {
+    /// Program a resume command may relaunch: a bare name or an absolute path.
+    pub command: str,
+}
+
+/// `[forward]` table: TCP port and ssh-agent forwarding
+/// (`docs/ssh.md#forwarding-a-port`).
+@derive(Setting)
+pub struct ForwardConfig {
+    /// Serve `phux forward`. Off, the server does not advertise
+    /// `FORWARD_TCP` and refuses the commands.
+    pub tcp: bool = true,
+    /// Targets a client may reach besides this machine's loopback, each a
+    /// `host:port` or `ip:port` (`[::1]:port` for IPv6), or an absolute
+    /// Unix socket path, matched exactly. No Unix socket is reachable
+    /// unless listed here. The server dials these, so list only what every
+    /// holder of input rights on it may reach. The path is dialed as
+    /// written, links followed: list only a socket whose directories no
+    /// untrusted user can write, or one could swap in a link to any socket
+    /// the server's user can open.
+    pub allow: Vec<str> = [],
+    /// Broker ssh-agent requests from this server's panes to a client that
+    /// serves its agent (`forward-agent` on its `[[remote]]` entry, or
+    /// `phux forward --agent`). On, every pane started afterwards gets
+    /// `SSH_AUTH_SOCK` pointing at the server's broker socket, replacing
+    /// any agent the server's own environment named. Off, the server does
+    /// not advertise `FORWARD_AGENT`, refuses the commands, and leaves
+    /// `SSH_AUTH_SOCK` alone.
+    pub agent: bool = false,
+}
+
+/// `[lua]`: the Lua file that binds keys and defines actions, as Rex's
+/// `init.lua` does.
+@derive(Setting)
+pub struct LuaConfig {
+    /// The file to load, such as `~/.config/rex/init.lua`. Absent, clients
+    /// load `init.lua` beside `config.toml` when it exists.
+    pub init: Option<str> = .None,
+}
+
+/// The Lua file of the settings in `dir`, if they name one or it lies beside them.
+pub fn LuaConfig.init_path(c: LuaConfig, dir: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if c.init is .Some(said) && !said.is_empty() { return .Some(std.path.join(dir, expand_home(said))) }
+    let beside = std.path.join(dir, "init.lua")
+    if is_file(beside) { .Some(beside) } else { .None }
+}
