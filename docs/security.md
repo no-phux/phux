@@ -43,8 +43,9 @@ phux workload revoke sha256:ID
 ```
 
 A grant applies at the device's next connection. Ungranting or revoking ends
-live connections that relied on it, with no restart. `--principal` (`human`
-or `automation`) decides input-lease precedence, never scope.
+live connections that relied on it within a second, with no restart.
+`--principal` (`human` or `automation`) decides input-lease precedence, never
+scope.
 
 `phux host renew` gives a computer that was added over ssh a new key in the
 place of the old one: same scopes, same entry in the list, and the time the old
