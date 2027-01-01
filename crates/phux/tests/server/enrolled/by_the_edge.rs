@@ -7,9 +7,9 @@ use serde_json::json;
 
 use super::*;
 
-/// `phux-edge`, which is built beside phux (`cargo build -p phux-pairing`).
+/// `phux-edge`, in the place of `of`.
 fn edge(of: &Computer, args: &[&str]) -> Tested<Command> {
-    let edge = Path::new(&built("phux")).with_file_name("phux-edge");
+    let edge = crate::runner::edge_bin(from_cargo("phux").as_ref());
     if !edge.exists() {
         return Err(format!("{} is not built", edge.display()).into());
     }
