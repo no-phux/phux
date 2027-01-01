@@ -1,0 +1,242 @@
+/// The programs that run beside the server, for whatever they are. One thread has them all and waits for none: each has
+/// a process group of its own, and what it writes is read as it comes and thrown away but for its end.
+namespace phuxd
+
+/// So much of what a program wrote last is kept.
+priv const TAIL: u64 = 64 * 1024
+/// So much of it is read at a time, so that one that never stops writing holds up nobody.
+priv const READS: u64 = 64 * 1024
+/// What is still on its way when the program has ended has so long to come.
+priv const DRAINS_NS: u64 = 100_000_000
+/// How often somebody looks where the system does not say that something is over.
+priv const PEEKS_NS: u64 = 50_000_000
+/// So long after the last signal nobody waits for it any more.
+priv const GIVES_UP_NS: u64 = 2_000_000_000
+/// The token of the waker. Those of programs are their numbers, times four, and what of them it is.
+priv const WOKEN: u64 = 0xffff_ffff_ffff_ffff
+
+/// One that is over.
+pub struct Over { pub n: u64, pub how: Result<terminal.Outcome, terminal.NotStarted>, pub out: str, pub err: str, pub took_ns: u64 }
+
+priv linear struct Pipe { fd: Option<std.os.Fd>, tail: std.bytes.Bytes }
+
+priv linear struct Run {
+    n: u64,
+    p: terminal.Program,
+    began: u64,
+    out: Pipe,
+    err: Pipe,
+    /// The rest of its group ends with it.
+    is_whole: bool,
+    /// The system said that it has ended.
+    has_ended: bool = false,
+    how: Option<Result<terminal.Outcome, terminal.NotStarted>> = .None,
+    over_at: u64 = 0,
+    /// Nothing of its group is left either, so its number may be somebody else's.
+    is_gone: bool = false,
+    /// It was asked to end, and is not asked any more then.
+    kills_at: Option<u64> = .None,
+    was_killed: bool = false,
+}
+
+pub linear struct Runs { poll: std.sys.Poller, all: Vec<Run>, next: u64 = 1 }
+
+pub fn Runs.new(move poll: std.sys.Poller) -> Runs { Runs { poll, all: [] } }
+
+/// Where a program writes.
+@derive(Copy)
+pub enum Writes { Nowhere, To(std.os.BorrowedFd), Heard }
+
+priv bundle Started = { terminal.Runs, std.sys.Poll, std.sys.Clock }
+
+priv fn token(n: u64, what: u64) -> std.sys.Token { std.sys.Token { raw: n * 4 + what } }
+
+priv fn Pipe.of(move fd: Option<std.os.Fd>) -> Pipe { Pipe { fd, tail: std.bytes.Bytes.new() } }
+
+/// Has it ready and says its number here and that of its process. It begins with `goes`.
+pub fn Runs.start(mut r: Runs, e: terminal.Errand, writes: Writes, is_whole: bool) -> (u64, i32) needs { Started } fails { terminal.NotStarted } {
+    if writes is .Heard { return r.start_heard(e, is_whole)? }
+    let p = if writes is .To(fd) { terminal.Program.start(e, .Some(fd), .Some(fd))? } else { terminal.Program.start(e)? }
+    let pid = p.pid
+    (r.add(move p, Pipe.of(.None), Pipe.of(.None), is_whole), pid)
+}
+
+priv fn no_pipe(no: std.os.Errno) -> terminal.NotStarted { terminal.NotStarted { stage: "spawn", errno: no.code } }
+
+priv fn Runs.start_heard(mut r: Runs, e: terminal.Errand, is_whole: bool) -> (u64, i32) needs { Started } fails { terminal.NotStarted } {
+    let (out, to_out) = terminal.pipe() catch { no => fail no_pipe(no) }
+    let (err, to_err) = terminal.pipe() catch { no => { std.os.close_quiet(move out); std.os.close_quiet(move to_out); fail no_pipe(no) } }
+    let started = try terminal.Program.start(e, .Some(to_out.borrow()), .Some(to_err.borrow()))
+    std.os.close_quiet(move to_out)
+    std.os.close_quiet(move to_err)
+    let p = match move started { .Ok(p) => p, .Err(no) => { std.os.close_quiet(move out); std.os.close_quiet(move err); fail no } }
+    let pid = p.pid
+    (r.add(move p, Pipe.of(.Some(move out)), Pipe.of(.Some(move err)), is_whole), pid)
+}
+
+/// One that is spoken with. Whoever starts it reads and writes itself: its input and where to read what it writes come
+/// back. What it writes to its error output is thrown away.
+pub fn Runs.start_spoken(mut r: Runs, e: terminal.Errand) -> (u64, std.os.Fd, std.os.Fd) needs { Started } fails { terminal.NotStarted } {
+    let (out, to_out) = terminal.pipe() catch { no => fail no_pipe(no) }
+    let (its, input) = terminal.pipe_to() catch { no => { std.os.close_quiet(move out); std.os.close_quiet(move to_out); fail no_pipe(no) } }
+    let started = try terminal.Program.start(e, .Some(to_out.borrow()), .None, .Some(its.borrow()))
+    std.os.close_quiet(move to_out)
+    std.os.close_quiet(move its)
+    let p = match move started { .Ok(p) => p, .Err(no) => { std.os.close_quiet(move out); std.os.close_quiet(move input); fail no } }
+    let n = r.add(move p, Pipe.of(.None), Pipe.of(.None), true)
+    r.watch(out.borrow(), n, 1, .Readable)
+    (n, input, out)
+}
+
+/// Wakes for this descriptor of that program, or no longer.
+pub fn Runs.watch(mut r: Runs, fd: std.os.BorrowedFd, n: u64, what: u64, for_what: std.sys.InterestFlag) needs { std.sys.Poll } { std.sys.Poll.register_fd(mut r.poll, fd, token(n, what), std.sys.Interest.of(for_what)) ?? {} }
+pub fn Runs.forget(mut r: Runs, fd: std.os.BorrowedFd) needs { std.sys.Poll } { std.sys.Poll.deregister_fd(mut r.poll, fd) ?? {} }
+
+priv fn Runs.add(mut r: Runs, move p: terminal.Program, move out: Pipe, move err: Pipe, is_whole: bool) -> u64 needs { Started } {
+    let (n, read) = (r.next, std.sys.Interest.of(.Readable))
+    r.next += 1
+    if p.ends is .Some(fd) { std.sys.Poll.register_fd(mut r.poll, fd.borrow(), token(n, 0), read) ?? {} }
+    if out.fd is .Some(fd) { std.sys.Poll.register_fd(mut r.poll, fd.borrow(), token(n, 1), read) ?? {} }
+    if err.fd is .Some(fd) { std.sys.Poll.register_fd(mut r.poll, fd.borrow(), token(n, 2), read) ?? {} }
+    r.all.push(Run { n, p, began: std.sys.Clock.now(), out, err, is_whole })
+    n
+}
+
+/// Goes on with one that this process started before it became another program.
+pub fn Runs.take_up(mut r: Runs, pid: i32) -> Option<u64> needs { Started } {
+    let p = terminal.Program.of(pid)?
+    .Some(r.add(move p, Pipe.of(.None), Pipe.of(.None), false))
+}
+
+priv fn Runs.at(r: Runs, n: u64) -> Option<u64> { r.all.find_index { one => one.n == n } }
+pub fn Runs.pid(r: Runs, n: u64) -> Option<i32> { .Some(r.all[r.at(n)?].p.pid) }
+
+pub fn Runs.goes(mut r: Runs, n: u64) needs { terminal.Runs } { if r.at(n) is .Some(i) { r.all[i].p.goes() } }
+
+/// Asks it and all that it started to end, and ends them when they did not in so long.
+pub fn Runs.stop(mut r: Runs, n: u64, within_ns: u64, now: u64) needs { terminal.Runs } {
+    let i = r.at(n) ?? { return }
+    r.all[i].is_whole = true
+    if r.all[i].kills_at is .None && within_ns > 0 { r.all[i].signal(std.os.SIGTERM) }
+    r.all[i].kills_at = .Some(std.num.min(r.all[i].kills_at ?? NEVER, now + within_ns))
+}
+
+/// Waits for news of them, or until then.
+pub fn Runs.wait(mut r: Runs, until: u64) needs { Started } {
+    let (ready, now): (Vec<std.sys.PollEvent>, u64) = ([], std.sys.Clock.now())
+    let at = std.num.min(until, r.until(now))
+    let within: Option<u64> = if at == NEVER { .None } else { .Some(if at > now { at - now } else { 0 }) }
+    let _ = std.sys.Poll.wait(mut r.poll, mut ready, within) ?? { std.sys.Clock.sleep(std.time.millis(50)); return }
+    for e in ready { if e.token.raw != WOKEN && e.token.raw % 4 == 0 { if r.at(e.token.raw / 4) is .Some(i) { r.saw_end(i) } } }
+}
+
+priv fn Runs.saw_end(mut r: Runs, i: u64) needs { Started } {
+    r.all[i].has_ended = true
+    if r.all[i].p.ends is .Some(fd) { std.sys.Poll.deregister_fd(mut r.poll, fd.borrow()) ?? {} }
+}
+
+priv fn Runs.until(r: Runs, now: u64) -> u64 {
+    let at = NEVER
+    for one in r.all { at = std.num.min(at, one.until(now)) }
+    at
+}
+
+priv fn Run.until(r: Run, now: u64) -> u64 {
+    // Somebody has to look whether the rest of its group has ended, or where it can't be watched itself.
+    if r.how is .Some(_) || r.has_ended || r.p.ends is .None { return now + PEEKS_NS }
+    if r.was_killed { NEVER } else { r.kills_at ?? NEVER }
+}
+
+/// Reads what there is, ends what has to end, and gives those that are over.
+pub fn Runs.look(mut r: Runs) -> Vec<Over> needs { Started } {
+    let (now, over): (u64, Vec<Over>) = (std.sys.Clock.now(), [])
+    let i: u64 = 0
+    while i < r.all.len() {
+        r.hear(i)
+        r.all[i].look(now)
+        if !r.all[i].is_over(now) { i += 1; continue }
+        let one = r.all.remove(i) ?? { continue }
+        over.push((move one).close(mut r.poll, now))
+    }
+    over
+}
+
+priv fn Runs.hear(mut r: Runs, i: u64) needs { Started } {
+    if r.all[i].out.read() { r.all[i].out.shut(mut r.poll) }
+    if r.all[i].err.read() { r.all[i].err.shut(mut r.poll) }
+}
+
+/// Whether there is no more to come.
+priv fn Pipe.read(mut p: Pipe) -> bool needs { std.os.Libc } {
+    let .Some(fd) = p.fd else { return false }
+    let is_over = match try p.tail.read_from_fd_upto(fd, READS) { .Ok(n) => n == 0, .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR }
+    if p.tail.len() > TAIL { p.tail = last_of(p.tail) }
+    is_over
+}
+
+priv fn Pipe.shut(mut p: Pipe, mut poll: std.sys.Poller) needs { std.os.Libc, std.sys.Poll } {
+    if move std.mem.take(mut p.fd) is .Some(fd) { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {}; std.os.close_quiet(move fd) }
+}
+
+priv fn Pipe.close(move p: Pipe) needs { std.os.Libc } { let Pipe { fd, .. } = move p; terminal.shut(move fd) }
+
+/// To all of its group. Once somebody asked how it ended, only what it left behind keeps its number.
+priv fn Run.signal(mut r: Run, signal: i32) needs { terminal.Runs } { if r.has_rest() { r.p.signal(signal) } }
+
+/// Whether it or something of its group is still there. Once nothing was, nobody looks again.
+priv fn Run.has_rest(mut r: Run) -> bool needs { terminal.Runs } {
+    if r.how is .None { return true }
+    r.is_gone = r.is_gone || !r.p.has_group()
+    !r.is_gone
+}
+
+priv fn Run.look(mut r: Run, now: u64) needs { terminal.Runs } {
+    if r.kills_at is .Some(at) { if now >= at && !r.was_killed { r.signal(std.sys.SIGKILL); r.was_killed = true } }
+    // While nobody asked how it ended, its number can't be given to another group: so nobody asks before it is known
+    // that it has ended, and what it left behind is ended first.
+    if r.how is .Some(_) || r.p.ends is .Some(_) && !r.has_ended { return }
+    let ends_rest = r.is_whole && r.kills_at is .None
+    if r.has_ended && ends_rest { r.p.signal(std.sys.SIGKILL) }
+    r.how = r.p.ended()
+    if r.how is .None { return }
+    r.over_at = now
+    // The system could not say when it ended.
+    if !r.has_ended && ends_rest { r.signal(std.sys.SIGKILL) }
+    let _ = r.has_rest()
+}
+
+/// One that was asked to end is over when all that it started is.
+priv fn Run.is_over(mut r: Run, now: u64) -> bool needs { terminal.Runs } {
+    if r.kills_at is .Some(at) { if now > at + GIVES_UP_NS { return true } }
+    if r.how is .None { return false }
+    if r.kills_at is .Some(_) && r.has_rest() { return false }
+    now >= r.over_at + DRAINS_NS || r.out.fd is .None && r.err.fd is .None
+}
+
+priv fn Run.close(move r: Run, mut poll: std.sys.Poller, now: u64) -> Over needs { Started } {
+    r.out.shut(mut poll)
+    r.err.shut(mut poll)
+    if !r.has_ended { if r.p.ends is .Some(fd) { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {} } }
+    let Run { n, p, began, out, err, how, over_at, .. } = move r
+    let said = Over {
+        n, how: how ?? .Ok(.Unobserved), took_ns: (if over_at == 0 { now } else { over_at }) - began,
+        out: std.text.from_utf8_lossy(out.tail.view_of()), err: std.text.from_utf8_lossy(err.tail.view_of()),
+    }
+    (move out).close()
+    (move err).close()
+    (move p).close()
+    said
+}
+
+/// What still runs goes on by itself.
+pub fn Runs.close(move r: Runs) needs { Started } {
+    let Runs { poll, all, .. } = move r
+    for one in move all { let _ = (move one).close(mut poll, NEVER) }
+    std.sys.Poll.close(mut poll) ?? {}
+}
+
+priv fn last_of(all: std.bytes.Bytes) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(TAIL)
+    out.push_bytes(all.view_of()[all.len() - TAIL..])
+    out
+}

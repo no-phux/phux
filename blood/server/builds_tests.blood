@@ -1,0 +1,31 @@
+namespace phuxd
+
+/// A program that has an edge in it.
+priv layer HasEdge: inside.Program needs { std.os.Libc } {
+    fn size(_what: inside.What) -> u64 { 4 }
+    fn hash(_what: inside.What) -> u64 { 7 }
+    fn is_own(_folder: i32) -> bool { true }
+    fn same(_what: inside.What, _file: i32) -> bool { true }
+    fn write(_what: inside.What, file: i32) -> i32 { let _ = std.os.Libc.write(file, std.bytes.of_str("edge")) ?? { return 5 }; 0 }
+}
+
+test "a build that was only asked leaves what was there, and nothing of its own" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.r#test.TempDir.with_prefix("phux-builds")?
+        defer { root.close_quiet() }
+        let (own, new) = ("${root.path()}/builds/own", "${root.path()}/builds/new")
+        std.sys.Fs.make_dir_all(own)?
+        set_mode(own, 0o700)?
+        std.sys.Fs.write("$own/phux", std.bytes.of_str("the program that runs"))?
+        provide { HasEdge } {
+            tries_edge("$own/$EDGE")?
+            assert std.sys.Fs.list(own)?.len() == 1 && std.sys.Fs.exists("$own/phux")?
+            tries_edge("$new/$EDGE")?
+            assert !std.sys.Fs.exists(new)?
+            // One that was there stays.
+            assert puts_edge("$new/$EDGE")?
+            tries_edge("$new/$EDGE")?
+            assert std.sys.Fs.exists("$new/$EDGE")?
+        }
+    }
+}

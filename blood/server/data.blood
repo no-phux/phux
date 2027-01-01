@@ -1,0 +1,79 @@
+/// Small values that plugins keep with the host, a session, a tab or a block.
+namespace phuxd
+
+/// Where a value is kept, if this client may do that with it.
+pub fn Host.data_at(h: Host, i: u64, at: wire.DataAt, verb: wire.Verb, what: str) -> store.At fails { edge.No } {
+    let viewer = h.clients[i].viewer
+    let (place, on): (store.At, state.On) = match at {
+        .Host => { if !viewer.sees_all() { fail not_allowed("use values of the host") }; (.Host, .Host) },
+        .Session(key) => {
+            if !h.m.sessions.contains(key) || !viewer.sees_session(key) { fail not_found("that session") }
+            (.Session(key), .Session(key))
+        },
+        .Tab(key) => {
+            let .Some(tab) = h.m.tabs.get_view(key) else { fail not_found("that tab") }
+            if !viewer.sees_session(tab.session) { fail not_found("that tab") }
+            (.Tab(key), .Session(tab.session))
+        },
+        .Block(key) => { let row = h.seen_block(i, wire.BlockRef { host: h.m.host, block: key })?; (.Block(key), state.On.block(row)) },
+    }
+    if h.lacks_on(i, needs(verb), on, what) is .Some(no) { fail no }
+    place
+}
+
+pub fn Host.data_read(mut h: Host, i: u64, ask: client.DataRead) fails { edge.No } {
+    let at = h.data_at(i, ask.at, .Observe, "read it")?
+    let job: store.Job = if ask.prefix == Option.Some(true) { .Prefix { at, prefix: ask.key.clone() } } else { .Get { at, key: ask.key.clone() } }
+    h.give_then(move job, .Reads { client: h.clients[i].id, request_id: ask.request_id, key: ask.key.clone() })
+}
+
+pub fn Host.say_values(mut h: Host, client: u32, request_id: u32, key: str, answer: store.Answer) {
+    let all: Vec<(str, store.Kept)> = match answer {
+        .Value(one) => if one is .Some(kept) { [(key.clone(), kept.clone())] } else { [] },
+        .Values(all) => all.clone(),
+        .Failed(why) => return h.fails(client, request_id, .None, edge.No.new(.InternalError, "store", why.text())),
+        _ => [],
+    }
+    if all.is_empty() { h.say(client, server.DataValue { request_id }); return }
+    let last = all.len() - 1
+    for n in 0..all.len() {
+        let one = all[n].clone()
+        let more: Option<bool> = if n < last { .Some(true) } else { .None }
+        h.say(client, server.DataValue { request_id, key: .Some(one.0.clone()), value: .Some(one.1.value.clone()), revision: .Some(one.1.revision), more })
+    }
+}
+
+pub fn Host.data_write(mut h: Host, i: u64, ask: client.DataWrite) fails { edge.No } {
+    let at = h.data_at(i, ask.at, .Organize, "write it")?
+    h.give_then(.Put { at, key: ask.key.clone(), value: ask.value.clone(), expected: ask.expected },
+        .Writes { client: h.clients[i].id, request_id: ask.request_id, at: ask.at, key: ask.key.clone(), is_there: ask.value is .Some(_) })
+}
+
+pub fn Host.say_written(mut h: Host, client: u32, request_id: u32, at: wire.DataAt, key: str, is_there: bool, answer: store.Answer) {
+    if answer is .Failed(why) { return h.fails(client, request_id, .None, not_written(why)) }
+    let .Revision(n) = answer else { return }
+    h.done(client, request_id)
+    h.say_changed(at, key, if is_there { .Some(n) } else { .None })
+}
+
+/// Whoever may read it hears that it is another one now.
+pub fn Host.say_changed(mut h: Host, at: wire.DataAt, key: str, revision: Option<u64>) {
+    let news = h.live.data(h.m, at, key, revision)
+    for i in 0..h.clients.len() {
+        if !h.clients[i].listens() || (try h.data_at(i, at, .Observe, "read it")).is_err() { continue }
+        h.clients[i].tell(news.events(h.m, h.live, h.clients[i].viewer, .None))
+    }
+}
+
+priv fn not_written(why: store.Error) -> edge.No {
+    match why {
+        .Refused(.Reserved) => edge.No.new(.InvalidCommand, "reserved", why.text()),
+        .Refused(.Bound(_)) => edge.No.new(.InvalidCommand, "too_big", why.text()),
+        .Refused(.Stale { current }) => {
+            let no = edge.No.new(.PreconditionFailed, "changed", why.text())
+            no.refusal.why = ["$current"]
+            no
+        },
+        _ => edge.No.new(.InternalError, "store", why.text()),
+    }
+}

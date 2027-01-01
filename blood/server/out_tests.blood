@@ -1,0 +1,36 @@
+namespace phuxd
+
+priv fn nonces(to: std.bytes.Bytes) -> Vec<u64> {
+    let (out, at): (Vec<u64>, u64) = ([], 0)
+    let all = to.view_of()
+    while (wire.frame_len(all[at..], wire.MAX_FRAME_LEN) ?? .None) is .Some(len) {
+        if (wire.FromServer.decode(all[at..at + len]) ?? { return out }) is .Client(.Pong(p)) { out.push(p.nonce) }
+        at += len
+    }
+    out
+}
+
+test "a picture lets all pass but what comes after it in its view" {
+    let o = Out.new()
+    let of_one: Option<wire.StreamId> = .Some(wire.StreamId { n: 1 })
+    let of_two: Option<wire.StreamId> = .Some(wire.StreamId { n: 2 })
+    for n in 1..4 { o.say(server.Pong { nonce: n }, of_one, true) }
+    o.say(server.Pong { nonce: 4 }, of_one, false)
+    o.say(server.Pong { nonce: 5 }, of_two, false)
+    o.say(server.Pong { nonce: 6 })
+    let to = std.bytes.Bytes.new()
+    o.take(mut to)
+    assert nonces(to) == [5, 6, 1]
+    while !o.is_empty() { o.take(mut to) }
+    assert nonces(to) == [5, 6, 1, 2, 3, 4]
+    assert o.total() == 0 && !o.has_picture()
+}
+
+test "one that reads nothing is given up" {
+    let o = Out.new()
+    let much = server.Output { stream: wire.StreamId { n: 1 }, cut: 1, seq: 1, bytes: std.Vec.filled(200_000, 0u8) }
+    for _ in 0..20 { o.say(much, .Some(wire.StreamId { n: 1 }), false) }
+    assert o.is_behind(wire.StreamId { n: 1 }) && o.is_full() && !o.is_lost
+    for _ in 0..200 { o.say(much) }
+    assert o.is_lost
+}

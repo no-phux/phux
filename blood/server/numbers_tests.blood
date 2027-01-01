@@ -1,0 +1,57 @@
+/// Numbers that come from outside, each as large and as small as it can be written. A number that does not fit is
+/// refused; one that is added to and runs over would end this process, and every terminal with it. What clients and
+/// programs send to a server that runs is tried the same way in crates/phux/tests/server/numbers.rs.
+namespace phuxd
+
+priv const ODD: [str; 9] = ["0", "1", "-1", "65535", "2147483648", "4294967295", "9223372036854775807", "18446744073709551614", "18446744073709551615"]
+
+/// The text with one of its numbers as another one, for each number and each of the odd ones.
+priv fn each_odd(text: str, hears: (str) -> ()) {
+    let (at, from) = (0u64, std.bytes.of_str(text))
+    while at < from.len() {
+        let end = at
+        while end < from.len() && from[end] >= '0' && from[end] <= '9' { end += 1 }
+        if end == at { at += 1; continue }
+        for odd in ODD { hears("${text[..at]}$odd${text[end..]}") }
+        at = end
+    }
+}
+
+priv const HEAD: str = "{\"cols\":80,\"rows\":24,\"cell\":[8,16],\"child\":7,\"copy\":{\"at\":0,\"parts\":[1,2]},\"whole\":0,\"picture\":0}\n"
+
+priv fn file_with(head: str) -> std.bytes.Bytes {
+    let one = left("", .None)
+    one.carried = terminal.Carried { format: "terminal.carried/1", bytes: terminal.owned(std.bytes.of_str(head)) }
+    written_for_next(5, 6, [one])
+}
+
+test "no number in what the server before left ends this one" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let id = h.join(client.Hello.new("one"), Peer {})
+        h.ask(id, .LeaseClaim(client.LeaseClaim { request_id: 1, block: at, claim: .Take, for_ms: .Some(60_000) }))
+        h.sized(at.block, At { client: id, stream: wire.StreamId { n: 1 } }, wire.Size { width: 90, height: 30, unit: .Known(.Cells) })
+        let memory = h.memory([])
+        assert memory.contains("until") && memory.contains(":90")
+        let tried = 0u64
+        each_odd(memory, { text =>
+            let .Ok(memory) = try std.json.Value.parse(text) else { return }
+            let made: Option<(Host, wire.BlockRef)> = try host_with_block()
+            let .Some((next, _)) = made else { return }
+            next.knows_again(memory)
+            if next.sizes.wanted(at.block) is .Some(size) { assert size.size.width >= 1 && size.size.width <= 10_000 }
+            let _ = next.until()
+            tried += 1
+        })
+        let file = std.text.from_utf8_lossy(file_with(HEAD).view_of()).replace("\"tries\":[]", "\"tries\":[{\"bytes\":1},{\"bytes\":1}]")
+        each_odd("$file  ", { text => let _ = try can_go_on(std.bytes.of_str(text)); tried += 1 })
+        // And with the length of a head that changed, so that more of it is read.
+        each_odd(HEAD, { text => let _ = try can_go_on(file_with(text).view_of()); tried += 1 })
+        assert tried > 300
+    }
+}
+
+test "no folder that a program names ends the server" {
+    for said in ["file://here/tmp/%2", "/%", "/%4", "/%zz", "/%a\u{e9}", "/%\u{e9}", "/%\u{20ac}\u{20ac}", "file://\u{e9}", "file:///%ff%fe"] { let _ = folder_of(std.bytes.of_str(said)) }
+    assert folder_of(std.bytes.of_str("file://here/a%20b")) == .Some("/a b")
+}

@@ -1,0 +1,85 @@
+/// What one server process leaves for the next.
+namespace phuxd
+
+priv fn left(text: str, fd: Option<i32>) -> GoesOn {
+    let block = wire.BlockKey { hi: 1, lo: text.len() }
+    GoesOn { creator: "phux.terminal", block, run: wire.RunId { n: 7 }, carried: terminal.Carried { format: "x/1", bytes: terminal.owned(std.bytes.of_str(text)) }, fd }
+}
+
+test "the next server reads what this one wrote" {
+    for drawn in [false, true] { is_read(drawn)? }
+}
+
+priv fn is_read(drawn: bool) fails { Refused } {
+    let file = written_for_next(5, 6, [left("one\n", .Some(9)), left("", .None)], drawn)
+    assert(std.text.from_utf8_lossy(file.view_of()[..17]) == (if drawn { PICTURES } else { ENGINES }))
+    file.push_str("{\"typed\":[]}")
+    let before = read_before(file.view_of())?
+    assert(before.listener == 5 && before.lock == Option.Some(6) && before.runs.len() == 2)
+    assert(before.runs[0].block == wire.BlockKey { hi: 1, lo: 4 } && before.runs[0].run.n == 7 && before.runs[0].fd == Option.Some(9))
+    assert(std.text.from_utf8_lossy(before.runs[0].carried.bytes.view_of()) == "one\n")
+    assert(before.runs[1].fd is .None && before.memory.get_view("typed") is .Some(_))
+}
+
+test "a file that is cut short anywhere is refused" {
+    let file = written_for_next(5, 6, [left("one", .Some(9))])
+    for n in 0..file.len() { assert((try read_before(file.view_of()[..n])).is_err()) }
+    assert((try read_before(file.view_of())).is_ok())
+}
+
+test "the next program gets the same arguments and the file" {
+    assert(again_args(["server", "--resume", "4", "--daemonize"], "/s", 8) == ["server", "--daemonize", "--socket", "/s", "--resume", "8"])
+    assert(again_args(["--socket=/t"], "/s", 8) == ["--socket=/t", "--resume", "8"])
+}
+
+test "what is left for the next server is nobody else's, and is written into no file that is there" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let path = std.path.join(dir.path(), "left")
+        let fd = made_for_us(path)?
+        defer std.os.close_quiet(move fd)
+        assert std.sys.Fs.lstat(path)?.mode & 0o777 == 0o600
+        std.os.symlink(std.path.join(dir.path(), "nowhere"), std.path.join(dir.path(), "link"))?
+        for taken in ["left", "link"] {
+            let why = match try made_for_us(std.path.join(dir.path(), taken)) { .Ok(other) => { std.os.close_quiet(move other); 0i32 }, .Err(e) => e.code }
+            assert why == std.os.EEXIST
+        }
+    }
+}
+
+test "of what an upgrade names only the copy of a program is taken away" {
+    for (copy, temp, is_one) in [
+        ("/tmp/phux-upgrade-a1", "/tmp", true), ("/var/x/phux-upgrade-a1", "/var/x/", true), ("/tmp/phux-upgrade-", "/tmp", false),
+        ("/tmp/phux-upgrade-a/../../home", "/tmp", false), ("/home/me", "/tmp", false), ("/tmp/other", "/tmp", false), ("/home/phux-upgrade-a1", "/tmp", false),
+    ] { assert is_program_copy(copy, temp) == is_one }
+}
+
+test "a run whose number is something else by now is not taken for a terminal" {
+    let all: Vec<(Vec<i32>, Vec<i32>)> = [([9, 10], []), ([9, 9], [0, 1]), ([5, 9], [0]), ([9, 6], [1]), ([4, 9], [0])]
+    for (fds, bad) in all {
+        let file = written_for_next(5, 6, [left("one", .Some(fds[0])), left("four", .Some(fds[1]))])
+        file.push_str("{}")
+        let before = read_before(file.view_of())?
+        let found: Vec<i32> = []
+        for i in 0..2i32 { if is_another(before, 4, before.runs[i.to_u64()]) { found.push(i) } }
+        assert found == bad
+    }
+}
+
+test "a close that runs out while the next server is tried is done once that is given up" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.does(closes(.Block(block), 60_000))?
+    b.h.upgrading.withholds = true
+    b.h.at = wire.Stamp { n: b.h.at.n + 60_001 }
+    b.h.step()
+    b.settle()
+    assert b.h.m.closes.len() == 1 && b.h.m.blocks.contains(block)
+    b.h.hears_withheld()
+    // The loop wakes up for it at once.
+    assert b.h.until() is .Some(at) && at <= b.h.now
+    b.h.step()
+    b.settle()
+    assert b.h.m.closes.is_empty() && !b.h.m.blocks.contains(block)
+}

@@ -1,0 +1,73 @@
+/// The keys that start one block and nothing else, such as one that another computer hands work in with.
+///
+/// The owner gave such a key for what was in the block then. So while there is one, only they put something else in it,
+/// and each run begins as the block was made, not where the one before it ended.
+namespace phuxd
+
+/// Whether this is the owner in person, and not a program in a block or one that phux can't place.
+pub fn Client.is_the_owner(c: Client) -> bool { c.viewer.rights.is_owners && c.viewer.is_person && c.is_outside() }
+
+priv fn Client.is_outside(c: Client) -> bool { c.caller.block is .None && c.doubt() is .None }
+
+/// Whether the owner said yes before, to whoever has this key. While nobody can say who is paired, no key counts.
+pub fn Host.has_the_key(h: Host, c: Client, block: wire.BlockKey) -> bool { h.everybody() is .Some(_) && c.viewer.rights.is_key_to(block) && c.is_outside() }
+
+/// The keys that start this block, each once, as `phux pair ls` calls them. None while that can't be read.
+pub fn Host.keys_to(h: Host, block: wire.BlockKey) -> Option<Vec<str>> {
+    let all = h.everybody()?
+    let keys: Vec<str> = [one.id.clone() for one in all.paired if one.rights(h.m).is_key_to(block)]
+    for one in all.starts { if one.1 == block && !keys.contains(one.0) { keys.push(one.0.clone()) } }
+    for one in h.clients {
+        let id = if one.guest is .Some(g) { g.id.clone() } else { "one" }
+        if one.viewer.rights.is_key_to(block) && !keys.contains(id) { keys.push(id) }
+    }
+    .Some(keys)
+}
+
+/// Whether each run of this block begins as the block was made, whatever the run before it left. So it does too while
+/// nobody can say whether a key starts it.
+pub fn Host.begins_as_made(h: Host, block: wire.BlockKey) -> bool { if h.keys_to(block) is .Some(keys) { !keys.is_empty() } else { true } }
+
+/// Whether nothing is in it that an earlier run left.
+pub fn is_as_made(p: store.Payload) -> bool { p.saved is .None && as_made(p.options) == p.options }
+
+/// What its next run begins with.
+pub fn Host.starts_with(h: Host, block: wire.BlockKey, stored: store.Payload) -> store.Payload {
+    if !h.begins_as_made(block) { return stored.clone() }
+    store.Payload { options: as_made(stored.options) }
+}
+
+/// Whether 1.x had a program on record that was never tried. One that was says that the shell is next.
+priv fn has_untried(l: terminal.Launch) -> bool { if l.program_resume is .Some(one) { !one.tried } else { false } }
+
+/// The options of a terminal that ran here already. A program that 1.x had on record may be long over, so it is not tried
+/// any more.
+pub fn has_run(options: wire.Opaque) -> wire.Opaque {
+    if options.format != terminal.OPTIONS { return options.clone() }
+    let launch = terminal.read_options(options.bytes) ?? { return options.clone() }
+    if !has_untried(launch) { return options.clone() }
+    said_by(terminal.Launch { program_resume: .None, ..launch })
+}
+
+/// The options without what an earlier run left in them: its last folder, and how a program wanted to go on. Those of
+/// anything else stay as they are.
+pub fn as_made(options: wire.Opaque) -> wire.Opaque {
+    if options.format != terminal.OPTIONS { return options.clone() }
+    let launch = terminal.read_options(options.bytes) ?? { return options.clone() }
+    if launch.last_cwd is .None && launch.resume is .None && !has_untried(launch) { return options.clone() }
+    let tried = launch.program_resume.clone().filter({ one => one.tried })
+    said_by(terminal.Launch { last_cwd: .None, resume: .None, program_resume: tried, ..launch })
+}
+
+/// Refuses all but the owner to bring other options to a block that a key starts.
+pub fn Host.may_bring(h: Host, i: u64, op: wire.Op, options: Vec<wire.Opaque>) fails { edge.No } {
+    let .RunAgain(again) = op else { return }
+    if options.is_empty() || h.clients[i].is_the_owner() { return }
+    let .Some(row) = h.m.blocks.get_cloned(again.block) else { return }
+    // Who may not start it at all is told that, and of no key.
+    if !h.clients[i].viewer.sees_row(row) || h.clients[i].viewer.rights.may(.Create, state.On.block(row)) == .No { return }
+    let at = "@${row.alias.n}"
+    let .Some(keys) = h.keys_to(row.key) else { fail edge.No.new(.PermissionDenied, "a_key_starts_it", "it can't be read whether a key starts $at, so only the owner in person changes what it runs now") }
+    if keys.is_empty() { return }
+    fail edge.No.new(.PermissionDenied, "a_key_starts_it", "a key starts $at, so only the owner in person changes what it runs. It is ${keys[0]} in `phux pair ls`")
+}

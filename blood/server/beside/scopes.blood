@@ -1,0 +1,95 @@
+/// Each terminal gets a place of its own with systemd. That ends whole groups when memory runs out, and one in the group
+/// of the server would take it along, and with it all others.
+///
+/// When the person logs out, systemd stops all that is theirs at once, and what is gone before the server is would count
+/// as ended by itself. So each place is told to stop after the server. A server that is not one of systemd's for this
+/// person outlives them, unless they linger: then its terminals stay with it.
+namespace phuxd
+
+priv const SCOPES_AT_ONCE: u64 = 8
+priv const SCOPE_NS: u64 = 10_000_000_000
+
+@derive(Copy)
+pub struct Scope { pub n: u64, until: u64 }
+
+/// Without systemd it stays where it is.
+pub fn Keeper.scope(mut k: Keeper, proc: wire.ProcIdentity) needs { std.sys.Fs, std.sys.Env } {
+    if can_scope() { k.unscoped.push(proc.clone()) }
+}
+
+priv fn can_scope() -> bool needs { std.sys.Fs, std.sys.Env } {
+    if !(std.os.target() is .Linux) || std.sys.Env.var("PHUX_NO_PANE_SCOPE") is .Some(_) { return false }
+    if std.sys.Env.var("DBUS_SESSION_BUS_ADDRESS") is .Some(_) { return true }
+    let dir = std.sys.Env.var("XDG_RUNTIME_DIR") ?? { return false }
+    std.sys.Fs.exists("$dir/bus") ?? false
+}
+
+/// One that does not answer in time is ended, and the terminal stays where it was.
+pub fn Keeper.run_scopes(mut k: Keeper) needs { Keeps } {
+    let now = std.sys.Clock.now()
+    for s in k.scopes { if now >= s.until { k.runs.stop(s.n, 0, now) } }
+    if !(k.mode is .Goes) || k.unscoped.is_empty() { return }
+    let unit = unit_of(std.sys.Fs.read_text("/proc/self/cgroup") ?? "")
+    if unit is .None {
+        let .Some(name) = k.login else { k.asks_login(now); return }
+        if !lingers(name) { k.unscoped = []; return }
+    }
+    while k.scopes.len() < SCOPES_AT_ONCE {
+        let proc = k.unscoped.pop() ?? { return }
+        // Its number could be another's by now.
+        if !is_there(proc) { continue }
+        if (try k.begin_scope(scope_call(proc.pid, unit), .Nowhere)) is .Ok(n) { k.scopes.push(Scope { n, until: now + SCOPE_NS }) }
+    }
+}
+
+/// Who this is, asked once. The system knows them wherever they are kept, and may take its time for one from elsewhere.
+pub fn Keeper.asks_login(mut k: Keeper, now: u64) needs { Keeps } {
+    if k.asked_login is .Some(_) { return }
+    match try k.begin_scope(["id", "-un"], .Heard) {
+        .Ok(n) => { k.asked_login = .Some(n); k.scopes.push(Scope { n, until: now + SCOPE_NS }) },
+        .Err(_) => k.login = .Some(""),
+    }
+}
+
+/// One of them is over: a place was made or not, or the system has said who this is.
+pub fn Keeper.scoped(mut k: Keeper, i: u64, one: Over) {
+    let s = k.scopes.remove(i) ?? { return }
+    if k.asked_login == Option.Some(s.n) { k.login = .Some(one.out.trim().clone()) }
+}
+
+/// Whether this person's systemd goes on when they log out. A name that is no file's is nobody's.
+pub fn lingers(name: str) -> bool needs { std.sys.Fs } {
+    !name.is_empty() && !name.contains("/") && name != "." && name != ".." && (std.sys.Fs.exists("/var/lib/systemd/linger/$name") ?? false)
+}
+
+priv fn Keeper.begin_scope(mut k: Keeper, argv: Vec<str>, writes: Writes) -> u64 needs { Keeps } fails { Refused } {
+    let errand = k.errand(.None, argv, [])?
+    let (n, _) = k.runs.start(errand, writes, false) catch { no => fail refused(reason_not(no)) }
+    k.runs.goes(n)
+    n
+}
+
+/// The unit of this person's systemd that a process with this cgroup is in.
+pub fn unit_of(cgroup: str) -> Option<str> {
+    let line = cgroup.split("\n")[0].clone()
+    let at = line.find("/user@") ?? { return .None }
+    let within = line[at + 1..].clone()
+    let parts = within.split("/")
+    for i in 1..parts.len() {
+        let one = parts[parts.len() - i]
+        if one.ends_with(".service") || one.ends_with(".scope") { return .Some(one.clone()) }
+    }
+    .None
+}
+
+/// `StartTransientUnit(name, mode, properties, aux)` for this process, to stop after `server`.
+pub fn scope_call(pid: i32, server: Option<str>) -> Vec<str> {
+    let out: Vec<str> = [
+        "busctl", "--user", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1", "org.freedesktop.systemd1.Manager",
+        "StartTransientUnit", "ssa(sv)a(sa(sv))", "app-phux-pane-$pid.scope", "fail", if server is .Some(_) { "4" } else { "3" },
+        "PIDs", "au", "1", "$pid", "CollectMode", "s", "inactive-or-failed", "Description", "s", "phux pane",
+    ]
+    if server is .Some(unit) { out.append_move(["Before", "as", "1", unit.clone()]) }
+    out.push("0")
+    out
+}
