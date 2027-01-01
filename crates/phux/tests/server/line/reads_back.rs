@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use super::{Computer, Tested};
-use crate::common::{PtyAttach, strip_terminal_controls};
+use crate::common::PtyAttach;
 use crate::server::{SOON, until};
 
 /// It has printed 9000 lines since.
@@ -21,12 +21,10 @@ fn after_a_flood(here: &Computer, socket: &str) -> PtyAttach {
 
 /// Copy mode's key for the first line of all.
 fn goes_to_the_top(person: &mut PtyAttach) {
-    let before = person.transcript().len();
     person.send(b"\x01[");
     person.send(b"g");
     until("the oldest line", || {
-        let since = strip_terminal_controls(&person.transcript()[before..]);
-        since.contains("oldest").then_some(())
+        person.screen().contains("oldest").then_some(())
     });
 }
 
