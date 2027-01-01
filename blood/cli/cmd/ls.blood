@@ -90,6 +90,7 @@ pub fn run(c: Ls, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusa
     let keys = if c.detail { short_keys(sessions, blocks, computers) } else { [] }
     if c.session is .None { out.table(sessions_table(sessions, computers, c.detail, keys)) }
     if !blocks.is_empty() { out.table(blocks_table(blocks, c.detail, keys)) }
+    phux.old.say(l.socket, mut out)
     0
 }
 

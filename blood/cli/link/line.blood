@@ -103,8 +103,6 @@ pub fn in_words(e: std.sys.IoError) -> str {
         .Other { code } if code == REFUSED_LINUX || code == REFUSED_MAC => "Connection refused (os error ${code})",
         .NotPermitted => "Operation not permitted (os error 1)",
         .Exists => "File exists (os error 17)",
-        .NotDir => "Not a directory (os error 20)",
-        .IsDir => "Is a directory (os error 21)",
         .Invalid => "Invalid argument (os error 22)",
         other => other.message(),
     }

@@ -38,5 +38,7 @@ The struct is the only declaration. Its comment is the help, each field is an op
 ## Not here yet
 
 - QUIC, TLS and iroh: `phux.there.dial` is the one place that connects to another computer, for `--remote`.
-- The configuration. `link/names.blood` and the name of a session in `phux new` wait for it.
-- The server. A command that needs one starts `phuxd` from the folder that `phux` itself is in.
+- The configuration. `phux.kept` reads the few settings that a command needs, and not the files under `extends`.
+  `link/names.blood` and the name of a session in `phux new` wait for the whole.
+- The server. A command that needs one starts `phuxd` from the folder that `phux` itself is in, and `phux server` becomes it.
+- The store. `phux server restore`, and how much a 1.x server beside this one still has, wait for it.

@@ -1,0 +1,171 @@
+/// Writes the unit and gives it to the system, or takes both back.
+namespace phux.service
+
+pub struct Wanted { pub quic: Option<str>, pub listen: Option<str>, pub restore: bool, pub hub: bool, pub adopt: bool, pub print: bool }
+
+pub const NONE_HERE: str = "service: no unit generator for this platform"
+
+pub fn install(w: Wanted, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let p = match plan(w, phux.place.chosen(out)) { .Ok(p) => p, .Err(why) => fail failed(why) }
+    if w.print { out.write(p.shown(manager())); return 0 }
+    let .Some(m) = manager() else {
+        out.write(p.shown(.None))
+        out.info("${NONE_HERE}. Nothing was installed.\nThe unit above is a starting point -- adapt it for your init system, or run\n`phux server` under your own supervisor.")
+        return 1
+    }
+    // A second server could not have the socket, and the system would try again and again.
+    let runs = phux.probe.look(p.at) is .Live
+    if runs && !w.adopt { return in_the_way(m, p, mut out) }
+    if p.taken_port(runs) is .Some(why) { fail failed("${why}; pick another port, or free that one. Nothing was changed.") }
+    if runs && already(m, p, mut out) { return refreshed(m, p, mut out)? }
+    let path = match writable_unit(m) { .Ok(path) => path, .Err(why) => fail failed(why) }
+    // The settings first: a unit that could never start is not written.
+    let was = before(m, path)
+    if was.settle(p, mut out) is .Err(why) { return was.refuse(p, why, mut out) }
+    if p.written(m, path) is .Err(why) { return was.refuse(p, why, mut out) }
+    if runs { return armed(m, p, path, was, mut out) }
+    if loaded(m, path) is .Err(why) { fail failed("unit written, but the init system rejected it: ${why}") }
+    unmark()
+    tell_installed(m, p, path, mut out)
+    0
+}
+
+pub fn failed(why: str) -> phux.Refusal { phux.refused("cli_error", "service: ${why}", "", 1) }
+
+priv fn in_the_way(m: Manager, p: Plan, mut out: phux.Out) -> u8 needs { phux.Io } {
+    out.error("service: a server is already running on ${p.at}\n\nInstalling now would supervise a server that cannot bind that socket, and the\nunit would retry a failing start every ${THROTTLE}s indefinitely.\n\nTo install without stopping it, re-run with --adopt: the unit is written and\narmed instead of loaded, the running server keeps its panes, and supervision\ntakes over the next time a server starts.\n\n    phux service install --adopt\n\nStopping the running server first and re-running plainly also works, but it\nends its panes and their processes:\n\n    phux ls --socket ${p.at}    # see what would be lost\n")
+    // An old unit needs no install.
+    if unit_text(m) is .Some(body) && reconciled(m, body) is .Patched(_) {
+        out.hint("The unit at ${unit_path(m).ok() ?? ""} predates the corrected restart policy. If bringing\nthat policy up to date is what you were after, `phux service reconcile` does\nit in place — no stop, no lost panes, and none of the flags baked into that\nunit are re-derived or dropped.")
+    }
+    1
+}
+
+/// The unit runs this very server, so there is nothing to hand over.
+priv fn already(m: Manager, p: Plan, mut out: phux.Out) -> bool needs { phux.Io } {
+    let .Some(body) = unit_text(m) else { return false }
+    if !serves(m, body, p.at) || !unit_runs(m) { return false }
+    out.line("phux service already running (nothing to hand over).")
+    out.line("  unit    ${unit_path(m).ok() ?? ""}")
+    if m is .Systemd { linger(mut out) }
+    true
+}
+
+/// Writes a unit that changed, and has the server open a listener that it lacks.
+priv fn refreshed(m: Manager, p: Plan, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let path = match writable_unit(m) { .Ok(path) => path, .Err(why) => fail failed(why) }
+    let was = before(m, path)
+    let old = was.unit ?? ""
+    let new = match m { .Systemd => p.unit(m), .Launchd => with_listeners(old, p) }
+    if new != old {
+        if was.settle(p, mut out) is .Err(why) { return was.refuse(p, why, mut out) }
+        let done: Result<(), str> = match m {
+            .Systemd => p.written(m, path),
+            .Launchd => match phux.files.write(path, new) { .Ok(_) => .Ok(()), .Err(e) => .Err("could not write ${path}: ${e}") },
+        }
+        if done is .Err(why) { return was.refuse(p, why, mut out) }
+        if reload(m) is .Err(why) { out.warn("service: ${why}") }
+        out.line("  updated ${path}")
+    }
+    match p.bound(mut out) {
+        .Ok(again) => { if again { out.line("Restarted the server in place on its new listener (panes kept).") }; 0 },
+        .Err(why) => was.refuse(p, why, mut out),
+    }
+}
+
+/// The unit waits until the server that runs has ended.
+priv fn armed(m: Manager, p: Plan, path: str, was: Before, mut out: phux.Out) -> u8 needs { phux.Io } {
+    if m is .Systemd {
+        let wants: Result<(), str> = match reload(m) { .Ok(_) => tool(["systemctl", "--user", "enable", systemd_unit()]), .Err(why) => .Err(why) }
+        // phux itself still hands over, so this is no failure.
+        if wants is .Err(why) { out.warn("service: the unit is written, but the init system would not record\nit as wanted at login (${why}). Supervision still takes over the next time a\nserver starts; it will not come up by itself after a reboot until this is\nresolved.") }
+    }
+    if mark(path) is .Err(why) { out.warn("service: ${why}") }
+    match p.bound(mut out) {
+        .Ok(again) => { tell_armed(m, p, path, again, mut out); 0 },
+        .Err(why) => was.refuse(p, why, mut out),
+    }
+}
+
+/// Gives the unit to the system, in the place of one that it has.
+priv fn loaded(m: Manager, path: str) -> Result<(), str> needs { phux.Io } {
+    if m is .Launchd {
+        // One that is not loaded makes this fail, which is no mistake.
+        let _ = tool(["launchctl", "bootout", launchd_target()])
+        return tool(["launchctl", "bootstrap", "gui/${uid()}", path.clone()])
+    }
+    match reload(m) { .Ok(_) => tool(["systemctl", "--user", "enable", "--now", systemd_unit()]), .Err(why) => .Err(why) }
+}
+
+priv fn tell_head(p: Plan, path: str, mut out: phux.Out) needs { phux.Io } {
+    out.line("  unit    ${path}")
+    out.line("  binary  ${p.binary}")
+    if p.profile is .Some(name) { out.line("  profile ${name}") }
+    if p.quic is .Some(a) { out.line("  quic    ${a}") }
+    if p.listen is .Some(a) { out.line("  ws      ${a}") }
+}
+
+priv fn tell_profile(p: Plan, mut out: phux.Out) needs { phux.Io } {
+    let .Some(name) = p.profile else { return }
+    out.line("\nThis unit is scoped to the `${name}` profile — its own label, socket and\nstate. It does not supervise, replace, or interfere with a default-profile\nserver. Set PHUX_PROFILE=${name} to reach the server it starts.")
+}
+
+priv fn tell_armed(m: Manager, p: Plan, path: str, again: bool, mut out: phux.Out) needs { phux.Io } {
+    out.line("phux service armed (nothing was stopped).")
+    tell_head(p, path, mut out)
+    out.line("  logs    ${p.log}")
+    out.line(if again { "  panes   kept — the running server reloaded in place to open its listener" } else { "  panes   untouched — the running server was not signalled" })
+    out.line("\nThe server on ${p.at} keeps running: same process, same panes,\nsame shells and agents. It is NOT supervised — neither launchd nor systemd can\nrestart-manage a process it did not start, so no command could have made it so\nwithout replacing it.")
+    out.line("\nSupervision takes over at whichever of these comes first:\n")
+    out.line("  * your next login or reboot, ${if m is .Launchd { "when launchd bootstraps the unit above" } else { "when systemd starts the unit it now wants" }};")
+    out.line("  * the next `phux` command after that server exits, which starts the supervised\n    one instead of forking an unsupervised replacement.")
+    out.line("\nTo hand over now, at the cost of the running panes and their in-flight shells\nand agents (`phux ls` shows what would be lost):\n")
+    out.line("    phux kill --server")
+    out.line(if m is .Launchd { "    launchctl bootstrap gui/${uid()} ${path}" } else { "    systemctl --user start ${systemd_unit()}" })
+    tell_profile(p, mut out)
+    if m is .Systemd { linger(mut out) }
+}
+
+priv const MANY_LOGS: u64 = 50
+
+priv fn tell_installed(m: Manager, p: Plan, path: str, mut out: phux.Out) needs { phux.Io } {
+    out.line("phux service installed.")
+    tell_head(p, path, mut out)
+    if p.asks_for().is_empty() { out.line("  listen  local socket only (pass --quic or --listen for remote attach)") }
+    out.line("  logs    ${p.log}")
+    if p.restore is .Some(archive) {
+        out.line("  restore ${archive}")
+        out.line("\nThe server keeps its sessions across a restart and exports them to\nthis archive as they change. Running processes die with the host:\nafter a restart, `phux restore` relaunches them in their sessions,\nin the right directories.")
+    }
+    if m is .Launchd {
+        out.line("\nA LaunchAgent runs while this user has a session. On a headless\nhost, enable automatic login (System Settings > Users & Groups >\nAutomatic login) so the server comes back after a reboot without\nsomeone signing in at the console.")
+    }
+    tell_profile(p, mut out)
+    // One file for each client that ever ran. Nobody removes them without being asked.
+    let old = phux.logs.client_logs(phux.place.state_dir()) ?? []
+    if old.len() > MANY_LOGS { out.line("\n${old.len()} stale client logs in ${phux.place.folder(p.log)}.\nClear them with `phux service prune-logs`.") }
+    if m is .Systemd { linger(mut out) }
+}
+
+pub fn uninstall(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let .Some(m) = manager() else {
+        out.info("${NONE_HERE}, so `phux service install`\nnever wrote a unit here. Remove whatever supervises `phux server` by hand.")
+        return 1
+    }
+    let path = match writable_unit(m) { .Ok(path) => path, .Err(why) => fail failed(why) }
+    // First this: without its file the system would look after a unit that nobody can name.
+    let stopped = match m { .Launchd => tool(["launchctl", "bootout", launchd_target()]), .Systemd => tool(["systemctl", "--user", "disable", "--now", systemd_unit()]) }
+    if stopped is .Err(why) { out.warn("service: ${why}") }
+    match try std.sys.Fs.remove(path) {
+        .Ok(_) => out.line("Removed ${path}"),
+        .Err(e) => if e.kind is .NotFound { out.line("No unit at ${path}") } else { fail failed("could not remove ${path}: ${phux.line.in_words(e)}") },
+    }
+    let script = wrapper()
+    if (try std.sys.Fs.remove(script)) is .Ok(_) { out.line("Removed ${script}") }
+    if is_marked() { unmark(); out.line("Cancelled the pending adoption; nothing will take this socket over.") }
+    let _ = reload(m)
+    out.line("\nSessions on the running server ended with it. The session archive,\ntoken store, and certificate were left in place.")
+    0
+}
+
+pub fn wrapper() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${phux.place.state_dir()}/service-wrapper.sh" }

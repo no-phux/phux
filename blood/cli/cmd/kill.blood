@@ -104,5 +104,5 @@ priv fn server(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
         fail phux.misused("`kill --server` is local-socket only: no server is ended from another computer",
             "`ssh HOST phux kill --server` ends it there; `phux kill --remote HOST NAME` ends a session")
     }
-    phux.start.stopped(mut out)?
+    phux.stop.stopped(mut out)?
 }

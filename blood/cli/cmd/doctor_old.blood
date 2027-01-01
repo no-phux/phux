@@ -1,0 +1,157 @@
+/// What is installed beside phux and knows only phux 1.x: integrations of agents, and the old app. Nothing is run for it,
+/// because every one of them writes down its version.
+namespace phux.doctor
+
+@derive(Eq, Show)
+pub struct Installed {
+    pub version: str,
+    /// The file that holds it at this version, so that no update moves it.
+    pub pinned: str = "",
+}
+
+/// Where the programs of a person keep their things.
+pub struct Places { pub home: str, pub claude: str, pub apps: Vec<str> }
+
+priv fn places() -> Option<Places> needs { std.sys.Env } {
+    let home = absolute("HOME") ?? { return .None }
+    let apps: Vec<str> = if std.os.target() is .MacOs { ["/Applications", "${home}/Applications"] } else { [absolute("XDG_DATA_HOME") ?? "${home}/.local/share"] }
+    .Some(Places { home: home.clone(), claude: absolute("CLAUDE_CONFIG_DIR") ?? "${home}/.claude", apps })
+}
+
+priv fn absolute(name: str) -> Option<str> needs { std.sys.Env } {
+    let path = std.sys.Env.var(name) ?? { return .None }
+    if path.starts_with("/") { .Some(path) } else { .None }
+}
+
+pub fn too_old() -> Vec<Check> needs { std.sys.Env, std.sys.Fs } {
+    let .Some(p) = places() else { return [] }
+    among(p)
+}
+
+/// Each with the last version that knows only 1.x. The old app never learns: Phux Blood takes its place.
+pub fn among(p: Places) -> Vec<Check> needs { std.sys.Fs } {
+    let out: Vec<Check> = []
+    out.append_cloned(look("the phux plugin of Claude Code", (0, 9, 0), "claude plugin update phux@phux", claude(p)))
+    out.append_cloned(look("the phux plugin of Grok", (0, 5, 6), "grok plugin update", grok(p)))
+    out.append_cloned(look("the phux integration of pi", (0, 13, 1), "pi update npm:@phux/pi", pi(p)))
+    out.append_cloned(look("the phux integration of omp", (0, 9, 4), "omp plugin upgrade @phux/omp", package("${p.home}/.omp/plugins/node_modules/@phux/omp/package.json")))
+    out.append_cloned(look("the phux integration of OpenCode", (0, 16, 4), "opencode plugin update @phux/opencode", opencode(p)))
+    out.append_cloned(look("the old Phux app", (999999999, 0, 0), "curl -fsSL https://phux.sh/install | sh -s -- --app", app(p)))
+    out
+}
+
+priv fn look(what: str, last: (u64, u64, u64), update: str, found: Option<Installed>) -> Vec<Check> {
+    let .Some(one) = found else { return [] }
+    let .Some(v) = numbers(one.version) else { return [] }
+    if is_after(v, last) { return [] }
+    let remedy = if one.pinned.is_empty() { "`${update}`" } else { "take its version out of ${one.pinned}, then `${update}`" }
+    [warn("too-old-for-2.0", "${what} ${v.0}.${v.1}.${v.2} does not work with phux 2.0", remedy)]
+}
+
+priv fn is_after(a: (u64, u64, u64), b: (u64, u64, u64)) -> bool {
+    if a.0 != b.0 { return a.0 > b.0 }
+    if a.1 != b.1 { a.1 > b.1 } else { a.2 > b.2 }
+}
+
+pub fn numbers(version: str) -> Option<(u64, u64, u64)> {
+    let end = std.num.min(version.find("-") ?? version.len(), version.find("+") ?? version.len())
+    let parts = version[..end].trim().split(".")
+    if parts.len() != 3 || !parts.all({ p => phux.is_digits(p) }) { return .None }
+    let all: Vec<u64> = []
+    for p in parts { all.push(std.text.parse_u64(p) ?? { return .None }) }
+    .Some((all[0], all[1], all[2]))
+}
+
+priv fn json_in(file: str) -> Option<std.json.Value> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(file) ?? { return .None }
+    let v: Option<std.json.Value> = try std.json.Value.parse(text)
+    v
+}
+
+/// What is there when `keys` are followed.
+pub fn at(v: Option<std.json.Value>, keys: Vec<str>) -> Option<std.json.Value> {
+    let here = v.clone() ?? { return .None }
+    for k in keys { here = here.get(k) ?? { return .None } }
+    .Some(here)
+}
+
+priv fn free(v: Option<std.json.Value>) -> Option<Installed> {
+    let .Some(.Str { value }) = v else { return .None }
+    if numbers(value) is .None { .None } else { .Some(Installed { version: value.clone() }) }
+}
+
+priv fn package(file: str) -> Option<Installed> needs { std.sys.Fs } { free(at(json_in(file), ["version"])) }
+
+/// The oldest, when it is there several times.
+priv fn claude(p: Places) -> Option<Installed> needs { std.sys.Fs } {
+    let .Some(.List { items }) = at(json_in("${p.claude}/plugins/installed_plugins.json"), ["plugins", "phux@phux"]) else { return .None }
+    let out: Option<Installed> = .None
+    for i in 0..items.len() {
+        let .Some(one) = free(at(.Some(items[i].clone()), ["version"])) else { continue }
+        let is_older = match out { .None => true, .Some(had) => is_after(numbers(had.version) ?? (0, 0, 0), numbers(one.version) ?? (0, 0, 0)) }
+        if is_older { out = .Some(one) }
+    }
+    out
+}
+
+priv fn grok(p: Places) -> Option<Installed> needs { std.sys.Fs } {
+    let .Some(.Object { keys: _, values }) = at(json_in("${p.home}/.grok/installed-plugins/registry.json"), ["repos"]) else { return .None }
+    for i in 0..values.len() { if free(at(.Some(values[i].clone()), ["plugins", "phux", "version"])) is .Some(one) { return .Some(one) } }
+    .None
+}
+
+priv fn pi(p: Places) -> Option<Installed> needs { std.sys.Fs } {
+    let settings = "${p.home}/.pi/agent/settings.json"
+    let wanted = wanted(settings, "@phux/pi") ?? { return .None }
+    let found = package("${p.home}/.pi/agent/npm/node_modules/@phux/pi/package.json") ?? { return .None }
+    if wanted != NEWEST { found.pinned = settings }
+    .Some(found)
+}
+
+/// OpenCode 2 has a folder for each version that was asked for, and in it one for each time that it was fetched.
+priv fn opencode(p: Places) -> Option<Installed> needs { std.sys.Fs } {
+    for name in ["opencode.json", "opencode.jsonc"] {
+        let file = "${p.home}/.config/opencode/${name}"
+        let wanted = wanted(file, "@phux/opencode") ?? { continue }
+        let fetched = "${p.home}/.cache/opencode/npm/@phux/opencode@${wanted}"
+        let newest: Option<u64> = .None
+        for time in std.sys.Fs.list(fetched) ?? [] {
+            if !phux.is_digits(time.name) { continue }
+            let n = std.text.parse_u64(time.name) ?? { continue }
+            if newest is .None || n > (newest ?? 0) { newest = .Some(n) }
+        }
+        let .Some(n) = newest else { return .None }
+        let found = package("${fetched}/${n}/node_modules/@phux/opencode/package.json") ?? { return .None }
+        if wanted != NEWEST { found.pinned = file }
+        return .Some(found)
+    }
+    .None
+}
+
+/// What is asked for when nobody names a version.
+priv const NEWEST: str = "latest"
+
+priv fn after(text: str, mark: str) -> Option<str> { .Some(text[(text.find(mark) ?? { return .None }) + mark.len()..].clone()) }
+priv fn before(text: str, mark: str) -> Option<str> { .Some(text[..text.find(mark) ?? { return .None }].clone()) }
+
+/// The version of a package that a file asks for, if it does. It may have comments, so it is no JSON to us.
+priv fn wanted(file: str, package: str) -> Option<str> needs { std.sys.Fs } {
+    let rest = after(std.sys.Fs.read_text(file) ?? "", package) ?? { return .None }
+    let said = before(rest, "\"") ?? { return .None }
+    .Some(if said.starts_with("@") { said[1..].clone() } else { NEWEST })
+}
+
+/// Whoever has Phux Blood needs the old one no more, though it may still be there.
+priv fn app(p: Places) -> Option<Installed> needs { std.sys.Fs } {
+    for dir in p.apps { if there("${dir}/Phux Blood.app") || there("${dir}/phux-blood") { return .None } }
+    for dir in p.apps {
+        for name in ["Phux.app", "Phux Rune.app"] {
+            let plist = std.sys.Fs.read_text("${dir}/${name}/Contents/Info.plist") ?? { continue }
+            let version = before(after(after(plist, "<key>CFBundleShortVersionString</key>") ?? "", "<string>") ?? "", "</string>") ?? { continue }
+            if numbers(version) is .Some(_) { return .Some(Installed { version }) }
+        }
+        let release = (std.sys.Fs.read_text("${dir}/phux-rune/phux-rune.release") ?? "").trim().clone()
+        if numbers(release) is .Some(_) { return .Some(Installed { version: release }) }
+    }
+    .None
+}
