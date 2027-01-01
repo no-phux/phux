@@ -30,7 +30,7 @@ pub fn Jobs.none() -> Jobs { Jobs { all: Vec.new_linear<Job>() } }
 priv fn program() -> str needs { phux.Io } {
     let own = std.sys.Process.self_path() ?? ""
     if std.sys.Fs.exists(own) ?? false { return own }
-    let beside = "${phux.place.folder(own)}/phux"
+    let beside = "${place.folder(own)}/phux"
     if std.sys.Fs.exists(beside) ?? false { beside } else { "phux" }
 }
 
