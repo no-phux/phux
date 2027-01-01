@@ -1,0 +1,93 @@
+/// Recordings: an asciicast of version 2 or 3, which is a line of JSON about it and then one for each event. Version 2
+/// says when each event came, version 3 how long after the last one. Here it is always milliseconds since the start.
+namespace phux.cast
+
+/// What can happen in a recording.
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// Bytes for the terminal.
+    Output,
+    /// Keys. Foreign recordings have them, and nothing here writes any.
+    Input,
+    Mark,
+    /// `80x24`.
+    Resize,
+    /// With the status of the program.
+    Exit,
+}
+
+pub fn Kind.letter(k: Kind) -> str { match k { .Output => "o", .Input => "i", .Mark => "m", .Resize => "r", .Exit => "x" } }
+
+priv fn kind_of(letter: str) -> Option<Kind> {
+    match letter { "o" => .Some(.Output), "i" => .Some(.Input), "m" => .Some(.Mark), "r" => .Some(.Resize), "x" => .Some(.Exit), _ => .None }
+}
+
+@derive(Eq, Show)
+pub struct Event { pub at: u64, pub kind: Kind, pub data: str }
+
+@derive(Copy, Eq, Show)
+pub struct Colour { pub r: u8, pub g: u8, pub b: u8 }
+
+@derive(Eq, Show)
+pub struct Theme { pub fg: Colour, pub bg: Colour, pub palette: Vec<Colour> }
+
+pub struct Header {
+    pub cols: u16,
+    pub rows: u16,
+    /// When it began, in seconds since 1970.
+    pub timestamp: Option<u64> = .None,
+    /// No pause in it is longer than this many seconds.
+    pub idle: Option<f64> = .None,
+    pub command: Option<str> = .None,
+    pub title: Option<str> = .None,
+    pub env: Vec<(str, str)> = [],
+    pub theme: Option<Theme> = .None,
+}
+
+pub struct Cast { pub header: Header, pub events: Vec<Event> }
+
+/// What a recording was refused for.
+pub struct Bad { pub why: str }
+
+pub fn bad(why: str) -> Bad { Bad { why: "malformed asciicast: ${why}" } }
+
+/// `80x24`.
+pub fn size_of(data: str) -> Option<(u16, u16)> {
+    let cols = data.trim().split("x")[0].clone()
+    if cols.len() == data.trim().len() { return .None }
+    .Some((cells(cols)?, cells(data.trim()[cols.len() + 1..])?))
+}
+
+priv fn cells(text: str) -> Option<u16> {
+    let n = if phux.is_digits(text) { std.num.parse_u64(text) ?? 65536 } else { 65536 }
+    if n > 65535 { .None } else { .Some(n.to_u16()) }
+}
+
+pub fn millis(seconds: f64) -> u64 {
+    let ms = (seconds * 1000.0).round()
+    if !(ms > 0.0) { 0 } else if ms >= 9223372036854775808.0 { std.u64.MAX } else { ms.to_u64() }
+}
+
+/// Makes every pause that is longer than `limit` seconds that long.
+pub fn Cast.calm(mut c: Cast, limit: Option<f64>) {
+    let most = millis(limit ?? 0.0)
+    if most == 0 { return }
+    let (cut, last): (u64, u64) = (0, 0)
+    for i in 0..c.events.len() {
+        let at = c.events[i].at
+        if at > last && at - last > most { cut += at - last - most }
+        last = at
+        c.events[i].at = if at > cut { at - cut } else { 0 }
+    }
+}
+
+/// How long it is: the latest event, for those of foreign recordings need not be in order.
+pub fn Cast.ends_at(c: Cast) -> u64 { c.events.fold(0, { most, e => std.num.max(most, e.at) }) }
+
+/// How many times `of` is in `n`, with one digit behind the point. Halves that a fraction holds exactly go to the even
+/// digit, as Rust prints them.
+pub fn tenths(n: u64, of: u64) -> str {
+    let (t, rest) = (n * 10 / of, n * 10 % of)
+    if rest * 2 > of || rest * 2 == of && (t % 2 == 1 || n * 4 % of != 0) { t += 1 }
+    "${t / 10}.${t % 10}"
+}
