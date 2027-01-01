@@ -1,5 +1,5 @@
 #if targetEnvironment(simulator)
-import QuartzCore
+import UIKit
 
 /// The check's timing of `turn()`, simulator builds only. A turn's parts are noted each time, and a turn over 100 ms is
 /// noted with the last two events before it, so a run shows what the tap met. A pane that has just come up is an event:
