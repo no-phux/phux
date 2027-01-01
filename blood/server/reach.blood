@@ -88,7 +88,7 @@ pub fn ToDial.dial(d: ToDial, phux: str) -> std.os.Fd needs { Dials } fails { Re
         if now >= until { break }
         let left = (until - now).to_i64()
         match try std.os.tcp_connect_addr(addr, .Some(std.os.Timespec { sec: left / 1_000_000_000, nsec: left % 1_000_000_000 })) {
-            .Ok(fd) => return fd,
+            .Ok(fd) => { sends_at_once(fd); return fd },
             .Err(e) => last = e.message(),
         }
     }
@@ -98,6 +98,17 @@ pub fn ToDial.dial(d: ToDial, phux: str) -> std.os.Fd needs { Dials } fails { Re
 priv fn looked_up(host: str, port: u16) -> Vec<std.sys.SocketAddr> needs { std.sys.Dns } fails { Refused } {
     let all = std.sys.Dns.resolve(host) catch { _ => fail Refused { why: "nobody knows the name $host" } }
     std.sys.SocketAddr.from_dns(all, port) ?? { fail Refused { why: "nobody knows the name $host" } }
+}
+
+/// What is small goes at once, as somebody may be typing.
+pub fn sends_at_once(fd: std.os.Fd) needs { std.os.Libc } { std.os.set_option(fd, IPPROTO_TCP, TCP_NODELAY, 1) ?? {} }
+
+pub const IPPROTO_TCP: i32 = 6
+pub const TCP_NODELAY: i32 = 1
+
+/// Who is at the other end of a connection to this computer itself.
+pub fn from_where(fd: std.os.Fd) -> std.sys.IpAddr needs { std.os.Libc } {
+    match try std.os.peer_addr(fd) { .Ok(addr) => .V4(std.sys.Ipv4Addr { addr }), .Err(_) => std.sys.SocketAddr.localhost_v6(1).ip() }
 }
 
 // ---- Listening ----
@@ -116,9 +127,10 @@ pub fn families(host: str) -> Vec<str> fails { edge.No } {
 
 /// Listens there. The first decides the port when none is named.
 pub fn listens_at(all: Vec<str>, port: u16, phux: str) -> Bound needs { Dials } fails { Refused } {
-    if may_forward(phux, .None, .Some(.V4(std.sys.Ipv4Addr.LOCALHOST)), .Listens)? is .Some(why) { fail Refused { why } }
     let bound = Bound { sockets: [], port, host: all[0].clone() }
     for host in all {
+        let ip = (std.sys.SocketAddr.parse_ip(host, port) ?? { fail Refused { why: "no address" } }).ip()
+        if may_forward(phux, .None, .Some(ip), .Listens)? is .Some(why) { if bound.sockets.is_empty() { fail Refused { why } }; continue }
         match try listens_on(host, bound.port) {
             .Ok(fd) => {
                 if bound.port == 0 { bound.port = std.sys.Net.local_port(fd) ?? 0 }

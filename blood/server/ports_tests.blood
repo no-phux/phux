@@ -1,7 +1,7 @@
 /// Forwarded ports, on real sockets of this computer and with no other server than the one of the test.
 namespace phuxd
 
-priv linear struct Net { b: Bench, p: Ports, poll: std.sys.Poller, now: u64 }
+priv linear struct Net { b: Bench, p: Ports, poll: std.sys.Poller, now: u64, policy: Option<str> = .None }
 
 priv bundle OnNet = { Dials, std.sys.Poll }
 
@@ -24,6 +24,7 @@ priv fn Net.goes_round(mut n: Net) needs { OnNet } {
         for one in n.p.take_work() {
             n.p.did(mut n.b.h, match one {
                 .Dial(id, to) => .Dialed(id, match try to.dial("") { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
+                .Ask(id, _) => .Asked(id, if n.policy is .Some(why) { .Err(why.clone()) } else { .Ok(()) }),
                 .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, "") { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
             }, n.now)
         }
@@ -207,5 +208,50 @@ test "nobody waits without end: for bytes, for news, or for who never answers" {
         assert waits[0] == "waits" && waits[1] == "waits" && due == 1 + ASKS_AGAIN_NS
         assert told.results.len() == 2 && told.results.contains("null") && over
         assert asked == 1 && n.p.making.is_empty() && n.p.links.is_empty()
+    }
+}
+
+test "a policy that is written while somebody listens counts from the next connection" {
+    provide { std.sys.Host, std.os.Libc } {
+        let n = new_net()?
+        defer (move n).close()
+        let client = n.b.owner()
+        let all = std.json.decode<Listed>(n.asks(client, "listen", SPEC)?) ?? { return }
+        let waits = n.asks(client, "next", "{}")?
+        n.policy = .Some("the administrator says no")
+        let at = std.sys.SocketAddr.localhost(all.spec.listen_port)
+        let first = std.os.tcp_connect_addr(at, .None) catch { e => fail std.sys.io_of(e.code, "") }
+        defer std.os.close_quiet(move first)
+        let none = n.hears(client)?
+        let buf = [0u8; 4]
+        let end = std.os.recv(first, mut buf) ?? 9
+        let guessed = n.asks(client, "read", "{\"id\":${all.id + 1}}")?
+        let refused = n.b.h.notes.any({ one => one.contains("the administrator says no") })
+        n.policy = .None
+        let second = std.os.tcp_connect_addr(at, .None) catch { e => fail std.sys.io_of(e.code, "") }
+        defer std.os.close_quiet(move second)
+        let told = n.hears(client)?
+        assert waits == "waits" && none == "waits" && end == 0 && refused
+        assert guessed.contains("no connection") && told.contains("\"accepted\"") && n.p.links.len() == 1
+    }
+}
+
+test "what is forwarded is sent at once, also when it is small" {
+    provide { std.sys.Host, std.os.Libc } {
+        let (program, port) = a_program()?
+        defer std.os.close_quiet(move program)
+        let n = new_net()?
+        defer (move n).close()
+        let client = n.b.owner()
+        let _ = n.asks(client, "open", "{\"tcp\":{\"host\":\"localhost\",\"port\":$port}}")?
+        let all = std.json.decode<Listed>(n.asks(client, "listen", SPEC)?) ?? { return }
+        let fd = std.os.tcp_connect_addr(std.sys.SocketAddr.localhost(all.spec.listen_port), .None) catch { e => fail std.sys.io_of(e.code, "") }
+        defer std.os.close_quiet(move fd)
+        n.goes_round()
+        let count: u64 = 0
+        for one in n.p.links {
+            if (std.os.get_option(one.fd, IPPROTO_TCP, TCP_NODELAY) ?? 0) != 0 { count += 1 }
+        }
+        assert count == 2
     }
 }

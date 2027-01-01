@@ -44,9 +44,10 @@ pub fn Keys.open(socket: str, is_on: bool, mut notes: Vec<str>) -> Keys needs { 
 pub fn Keys.at(k: Keys) -> Option<str> { if k.door is .Some(_) { .Some(k.path.clone()) } else { .None } }
 
 /// The poll says that something is there, at the door or for one of them.
-pub fn Keys.ready(mut k: Keys, mut host: Host, id: u64, socket: str) needs { std.os.Libc, std.sys.Fs, std.sys.Process, Bsd } {
+pub fn Keys.ready(mut k: Keys, mut host: Host, id: u64, socket: str, is_gone: bool = false) needs { std.os.Libc, std.sys.Fs, std.sys.Process, Bsd } {
     if id == 0 { return k.lets_in(host, socket) }
     let .Some(i) = (k.lines.find_index { one => one.id == id }) else { return }
+    if is_gone && k.lines[i].is_full() { k.lines[i].is_gone = true; return }
     k.lines[i].hears(mut host)
 }
 
@@ -63,10 +64,11 @@ priv fn Keys.lets_in(mut k: Keys, host: Host, socket: str) needs { std.os.Libc, 
     }
 }
 
+/// There is more than one request can be that waits for its turn. Only its end is listened for then.
+priv fn KeyLine.is_full(l: KeyLine) -> bool { l.rx.len() >= 4 + LONGEST_KEY_MESSAGE }
+
 priv fn KeyLine.hears(mut l: KeyLine, mut host: Host) needs { std.os.Libc } {
-    if l.is_last { return }
-    // It has asked for more than one request can be, and none of it was heard yet.
-    if l.rx.len() > 2 * LONGEST_KEY_MESSAGE { l.is_gone = true; return }
+    if l.is_last || l.is_full() { return }
     match try l.rx.read_from_fd_upto(l.fd, READS_KEYS) {
         .Ok(n) => if n == 0 { l.is_gone = true },
         .Err(e) => l.is_gone = e.code != std.os.EAGAIN && e.code != std.os.EINTR,
@@ -128,7 +130,7 @@ priv fn KeyLine.writes(mut l: KeyLine) -> bool needs { std.os.Libc } {
 
 /// It is always heard, so that its end is known while it waits.
 priv fn KeyLine.watch(mut l: KeyLine, mut poll: std.sys.Poller) needs { std.sys.Poll } {
-    let wants: Option<Wants> = if l.is_gone { .None } else if l.is_last { .Some(.Write) } else if l.tx.is_empty() { .Some(.Read) } else { .Some(.Both) }
+    let wants: Option<Wants> = if l.is_gone { .None } else if l.is_last { .Some(.Write) } else if l.is_full() { .Some(.Rests) } else if l.tx.is_empty() { .Some(.Read) } else { .Some(.Both) }
     if wants == l.watched { return }
     let token = Whose.Key(l.id).token()
     if wants is .Some(now) {

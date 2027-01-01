@@ -43,9 +43,10 @@ priv struct Hears { client: u32, news: Vec<PortNews> = [], waits: Option<(u32, u
 /// A connection or a listener that is being made.
 priv struct Making { id: u64, call: u32, client: u32, to: str, spec: Option<ListenSpec>, until: u64 }
 
-pub enum PortWork { Dial(u64, ToDial), Listen(u64, Vec<str>, u16) }
+/// `Ask` is whether one that came from there may come in.
+pub enum PortWork { Dial(u64, ToDial), Listen(u64, Vec<str>, u16), Ask(u64, std.sys.IpAddr) }
 /// A connection is a raw descriptor.
-pub enum PortDid { Dialed(u64, Result<i32, str>), Bound(u64, Result<Bound, str>) }
+pub enum PortDid { Dialed(u64, Result<i32, str>), Bound(u64, Result<Bound, str>), Asked(u64, Result<(), str>) }
 
 pub linear struct Ports {
     links: Vec<Link>,
@@ -120,7 +121,7 @@ priv fn Ports.makes(mut p: Ports, one: PortCall, to: str, spec: Option<ListenSpe
 }
 
 priv fn Ports.link(p: Ports, client: u32, id: u64) -> u64 fails { edge.No } {
-    p.links.find_index({ one => one.id == id && one.client == client && !one.is_over }) ?? { fail not_open(id) }
+    p.links.find_index({ one => one.id == id && one.client == client && !one.is_over && !one.is_held }) ?? { fail not_open(id) }
 }
 
 /// Also those that are being made.
@@ -202,6 +203,12 @@ pub fn Ports.did(mut p: Ports, mut host: Host, move what: PortDid, now: u64) nee
                 .Err(why) => host.answered(one.call, .Err(misasked("cannot listen on ${one.to}: $why"))),
             }
         },
+        .Asked(id, said) => {
+            let .Some(i) = (p.links.find_index { one => one.id == id && one.is_held && !one.is_over }) else { return }
+            if said is .Err(why) { host.notes.push("a connection to forward was refused: $why"); return p.links[i].ends(mut host) }
+            p.links[i].is_held = false
+            p.comes(i)
+        },
     }
 }
 
@@ -213,6 +220,16 @@ priv fn Ports.made(mut p: Ports, id: u64) -> Option<Making> {
 priv fn Ports.keeps(mut p: Ports, client: u32, id: u64, move fd: std.os.Fd, now: u64, listener: Option<u64> = .None) needs { std.os.Libc } {
     std.os.set_nonblocking(fd) ?? {}
     p.links.push(Link.new(id, client, move fd, now, listener))
+}
+
+/// Tells the client of one that its listener took.
+priv fn Ports.comes(mut p: Ports, i: u64) {
+    let (client, id) = (p.links[i].client, p.links[i].id)
+    let .Some(listener) = p.links[i].listener else { return }
+    let n = p.hears_of(client)
+    // What is over by then it need not know.
+    p.hears[n].news = [one for one in p.hears[n].news if if one is .Accepted { id: was, .. } { p.links.any({ link => link.id == was && !link.is_over }) } else { true }]
+    p.hears[n].news.push(.Accepted { listener, id })
 }
 
 /// The poll says that there is something with this number.
@@ -233,12 +250,10 @@ priv fn Ports.takes_from(mut p: Ports, i: u64, raw: i32, now: u64) needs { std.o
             .Ok(fd) => {
                 if p.links_of(client) >= MOST_OPEN { std.os.close_quiet(move fd); continue }
                 p.last += 1
-                let id = p.last
-                p.keeps(client, id, move fd, now, .Some(listener))
-                let n = p.hears_of(client)
-                // What is over by then it need not know.
-                p.hears[n].news = [one for one in p.hears[n].news if if one is .Accepted { id: was, .. } { p.links.any({ link => link.id == was && !link.is_over }) } else { true }]
-                p.hears[n].news.push(.Accepted { listener, id })
+                sends_at_once(fd)
+                // The policy can be another one than when it began to listen.
+                p.works.push(.Ask(p.last, from_where(fd)))
+                p.keeps(client, p.last, move fd, now, .Some(listener))
             },
             .Err(e) => {
                 if e.code == std.os.ECONNABORTED || e.code == std.os.EINTR { continue }

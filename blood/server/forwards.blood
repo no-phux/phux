@@ -103,11 +103,13 @@ pub linear struct Link {
     used: Option<u64> = .None,
     /// What the poll knows of it.
     watched: Option<Wants> = .None,
+    /// It is not known yet whether it may come in, so its client does not hear of it.
+    pub is_held: bool = false,
     /// It is over, and closed with the next step.
     pub is_over: bool = false,
 }
 
-pub fn Link.new(id: u64, client: u32, move fd: std.os.Fd, now: u64, listener: Option<u64> = .None) -> Link { Link { id, client, fd, listener, since: now } }
+pub fn Link.new(id: u64, client: u32, move fd: std.os.Fd, now: u64, listener: Option<u64> = .None) -> Link { Link { id, client, fd, listener, is_held: listener is .Some(_), since: now } }
 
 pub fn Link.carried(l: Link) -> (u64, u64) { (l.came, l.went) }
 

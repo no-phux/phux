@@ -58,6 +58,11 @@ priv fn Judged.forbids(j: Judged, what: str, besides: Vec<str> = []) -> Option<s
 @derive(Copy, Eq)
 pub enum Leads { Dials, Listens }
 
+/// Why nobody may come from there to what listens here for a client. Nothing but a yes lets one in.
+pub fn may_come(phux: str, ip: std.sys.IpAddr) needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+    if may_forward(phux, .None, .Some(ip), .Listens)? is .Some(why) { fail Refused { why } }
+}
+
 /// Why a client may not get there from here. The policy is read each time, since it counts from when it is written.
 pub fn may_forward(phux: str, host: Option<str>, ip: Option<std.sys.IpAddr>, way: Leads) -> Option<str> needs { std.sys.Fs, std.sys.Process } fails { Refused } {
     for path in POLICIES { if may_be_there(path) { return forwards_by(phux, host, ip, way)? } }

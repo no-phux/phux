@@ -218,7 +218,7 @@ priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: st
             if e.readable || e.hangup || e.error { l.conns[i].read(now) }
         },
         .Maker(_) => { l.shells.names_readers(); l.shells.ts.ready(e, now) },
-        .Key(id) => l.keys.ready(mut host, id, l.socket),
+        .Key(id) => l.keys.ready(mut host, id, l.socket, e.hangup),
         .Port(id) => l.ports.ready(mut host, id, now),
         // The loop takes the answers in each round.
         .Work | .Edge => {},

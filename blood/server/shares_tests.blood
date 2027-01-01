@@ -174,3 +174,63 @@ test "what does not fit any more is refused, and a folder that is not there is n
         assert g.s.all.is_empty() && why == "RunState.Failed"
     }
 }
+
+priv fn Folders.tells_shares(mut f: Folders) needs { OnDisk } {
+    f.b.settle()
+    for what in std.mem.take(mut f.b.h.makers[1].told) { f.s.told(what, f.now) }
+}
+
+priv fn Folders.hears_shares(mut f: Folders) {
+    for what in f.s.take_says() { f.b.h.heard(FOLDERS, what.clone()) }
+    f.b.settle()
+}
+
+test "a change that is made while its share ends is answered with what became of it" {
+    provide { std.sys.Host, std.os.Libc, share.Renames } {
+        let at = a_home()?
+        defer at.close() ?? {}
+        let f = with_folders(at.path())?
+        let key = f.opens()?
+        let owner = f.b.owner()
+        let args = wire.Opaque { format: share.WITH_BYTES, bytes: std.bytes.of_str(PLAN) }
+        for _ in 0..2 { f.b.calls(owner, .Block(f.b.here(key)), "share.write", args) }
+        f.tells_shares()
+        // A thread has the first now, and the second waits for it.
+        let work = f.s.take_work()
+        f.b.changes(owner, closes(.Block(key)))
+        f.tells_shares()
+        f.hears_shares()
+        let early = f.b.heard(owner)?
+        for one in work { f.s.did(one.id, one.work.clone().does(.None, 1000), f.now) }
+        f.hears_shares()
+        let late = f.b.heard(owner)?
+        assert f.s.all.is_empty() && early.fails.len() == 1 && early.results.is_empty()
+        assert late.results.len() == 1 && late.fails.is_empty() && f.s.late.is_empty()
+        assert (std.sys.Fs.read_text("${at.path()}/notes/plan.md") ?? "") == "go"
+    }
+}
+
+test "what is asked before the folder is open waits for it, as after an upgrade" {
+    provide { std.sys.Host, std.os.Libc, share.Renames } {
+        let at = a_home()?
+        defer at.close() ?? {}
+        let f = with_folders(at.path())?
+        let key = f.opens()?
+        let owner = f.b.owner()
+        let _ = f.asks(owner, key, "share.write", PLAN)?
+        let (goes, _) = f.s.carry()
+        let next = Shares.new(at.path())
+        for one in goes { next.goes_on(one.block, one.run, wire.CreatorGeneration { n: 1 }, one.carried)? }
+        f.s = next
+        let (_, request_id) = f.b.next()
+        f.b.asks(owner, .BlockRead(client.BlockRead { request_id, to: .Block(f.b.here(key)), method: "share.read", args: wire.Opaque { format: share.JSON, bytes: std.bytes.of_str("{\"path\":\"plan.md\"}") } }))
+        f.tells_shares()
+        let early = f.s.take_says().len()
+        f.goes_round()
+        let told = f.b.heard(owner)?
+        assert early == 0
+        let why = if told.fails.is_empty() { "" } else { told.fails[0].message.clone() }
+        assert why == ""
+        assert told.results.len() == 1
+    }
+}

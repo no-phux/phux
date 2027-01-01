@@ -24,7 +24,7 @@ priv fn Lending.goes_round(mut d: Lending) needs { AtKeys } {
         d.k.step(mut d.b.h, mut d.poll)
         let ready: Vec<std.sys.PollEvent> = []
         let _ = std.sys.Poll.wait(mut d.poll, mut ready, .Some(10_000_000)) ?? 0
-        for e in ready { if Whose.of(e.token) is .Key(id) { d.k.ready(mut d.b.h, id, d.socket) } }
+        for e in ready { if Whose.of(e.token) is .Key(id) { d.k.ready(mut d.b.h, id, d.socket, e.hangup) } }
     }
     d.k.step(mut d.b.h, mut d.poll)
 }
@@ -187,23 +187,28 @@ test "whoever asked is told when its lender went, also if another program asks a
     assert first == 1 && second is .None && answers.len() == 1 && answers[0].0 == 1 && b.h.lends.until() is .None
 }
 
-test "a program that asks for ever without an answer is not listened to for ever, and one that asks ahead gets all" {
+test "what a program asks ahead is heard in its turn and not without end, and its end is noticed" {
     provide { std.sys.Host, std.os.Libc, Bsd } {
         let at = std.r#test.TempDir.with_prefix("phux-keys")?
         defer at.close() ?? {}
         let d = new_desk(at.path())?
         defer (move d).close()
-        let _ = d.offers(d.b.owner())
+        let lender = d.b.owner()
+        let _ = d.offers(lender)
         let (many, ahead) = (d.comes()?, d.comes()?)
-        defer std.os.close_quiet(move many)
         defer std.os.close_quiet(move ahead)
         std.os.set_nonblocking(many) ?? {}
+        // A list, and behind it more than one request can be.
         asks_agent(many, [11])
         let more = Vec.zeroed_u8(65536)
         for _ in 0..40 { let _ = std.os.send(many, more) ?? 0; d.goes_round() }
-        let left = d.k.lines.count({ one => one.waits is .Some(_) })
+        let (waits, heard) = (d.k.lines.count({ one => one.waits is .Some(_) }), d.k.lines[0].rx.len())
         for _ in 0..3 { asks_agent(ahead, [19]) }
         d.goes_round()
-        assert left == 0 && says_agent(ahead) == "000000010500000001050000000105" && d.k.lines.len() == 1
+        let all = says_agent(ahead)
+        std.os.close_quiet(move many)
+        d.goes_round()
+        assert waits == 1 && heard <= 4 + LONGEST_KEY_MESSAGE + READS_KEYS
+        assert all == "000000010500000001050000000105" && d.k.lines.len() == 1 && d.b.h.lends.until() is .None
     }
 }

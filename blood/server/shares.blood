@@ -58,6 +58,8 @@ pub struct Shares {
     priv all: Vec<Shared> = [],
     priv says: Vec<wire.FromCreator> = [],
     priv does: Vec<ToShare> = [],
+    /// Who hears what became of a change that a thread still made when its share ended.
+    priv late: Vec<(u64, u32, wire.CreatorGeneration)> = [],
     priv next: u64 = 1,
     priv home: str,
     /// Another server process will have them, so nothing is changed.
@@ -159,9 +161,9 @@ priv fn who_of(by: wire.Attribution) -> (str, str) {
     (by.label.clone() ?? plain, party)
 }
 
+/// Its folder may still be opened, as after an upgrade: then what is asked waits for that.
 priv fn Shares.there(s: Shares, block: Option<wire.BlockKey>, run: Option<wire.RunId>) -> u64 fails { terminal.Refused } {
     let i = s.at(block, run) ?? { fail no_because(OVER) }
-    if s.all[i].root is .None { fail no_because("the folder is not open yet") }
     i
 }
 
@@ -235,6 +237,7 @@ pub fn Shares.did(mut s: Shares, id: u64, move what: share.Did, now: u64) needs 
     let i = (s.all.find_index { one => one.id == id }) ?? {
         // It ended meanwhile.
         if what is .Opened(.Ok(open)) { share.close_handle(open.root) }
+        if what is .Stepped(done) { if done.answer is .Some(said) { s.answers_late_one(id, said) } }
         return
     }
     match move what {
@@ -263,7 +266,17 @@ priv fn Shares.opened(mut s: Shares, i: u64, move said: Result<share.Opened, sha
 }
 
 priv fn Shares.answers(mut s: Shares, i: u64, request_id: u32, said: Result<share.Said, share.No>) {
-    let generation = s.all[i].generation
+    s.says_answer(request_id, s.all[i].generation, said)
+}
+
+priv fn Shares.answers_late_one(mut s: Shares, id: u64, said: Result<share.Said, share.No>) {
+    let i = s.late.find_index({ one => one.0 == id }) ?? { return }
+    let (_, number, generation) = s.late[i]
+    let _ = s.late.remove(i) ?? { return }
+    s.says_answer(number, generation, said)
+}
+
+priv fn Shares.says_answer(mut s: Shares, request_id: u32, generation: wire.CreatorGeneration, said: Result<share.Said, share.No>) {
     match said {
         .Ok(one) => s.says.push(.MethodResult(creator.MethodResult { request_id, generation, result: wire.Opaque { format: one.format.clone(), bytes: one.bytes.clone() } })),
         .Err(no) => s.refuses(request_id, generation, no.why),
@@ -326,8 +339,8 @@ priv fn Shares.closes(mut s: Shares, one: Shared) needs { std.os.Libc } {
     for w in one.waits { s.refuses(w.number, one.generation, OVER) }
     for r in one.reads { s.refuses(r.number, one.generation, OVER) }
     for c in one.calls { s.refuses(c.0, one.generation, OVER) }
-    // What is being read or changed now is not heard of any more.
-    if one.changes is .Some(number) { s.refuses(number, one.generation, OVER) }
+    // The file may be written although the share is over, so that waits for the thread.
+    if one.changes is .Some(number) { s.late.push((one.id, number, one.generation)) }
 }
 
 /// What is gone is not open any more.
