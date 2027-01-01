@@ -18,14 +18,13 @@ pub struct Door {
 /// For a server here, which needs none.
 pub fn none() -> Door { Door { folder: "", socket: "", listener: -1, to: .None, led: [] } }
 
-priv const NAME: str = "phux2.sock"
 /// More than the client opens by far. Who finds all taken is told nothing, and tries again.
 priv const MOST: u64 = 64
 
 /// Opens one whose connections take that route.
 pub fn open(to: phux.there.Route) -> Door needs { phux.Io } fails { phux.Refusal } {
     let folder = new_folder()?
-    let socket = "${folder}/${NAME}"
+    let socket = "${folder}/${place.LINE_TWO}"
     let listener = std.sys.Unix.listen_with_mode(socket, 16, 0o600) catch { e => { std.sys.Fs.remove_tree(folder) ?? {}; fail unmade(folder, e) } }
     std.os.set_nonblocking(listener) ?? {}
     Door { folder, socket, listener: std.os.into_raw(move listener), to: .Some(to.clone()), led: [] }
@@ -37,7 +36,7 @@ priv fn new_folder() -> str needs { phux.Io } fails { phux.Refusal } {
     let random = std.sys.Random.bytes(16) ?? { fail phux.refused("cli_error", "the system gives no random numbers") }
     let name = "phux-${std.enc.hex_str(random)}"
     let above = phux.cast.temp_dir()
-    if phux.place.too_long("${above}/${name}/${NAME}") is .Some(_) { above = "/tmp" }
+    if phux.place.too_long("${above}/${name}/${place.LINE_TWO}") is .Some(_) { above = "/tmp" }
     let folder = "${above}/${name}"
     // It fails when that is there.
     std.sys.Fs.create_dir_mode(folder, 0o700) catch { e => fail unmade(above, e) }

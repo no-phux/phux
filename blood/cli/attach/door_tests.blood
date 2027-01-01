@@ -7,7 +7,7 @@ test "the folder of a door is this user's alone, new each time, and gone with it
         assert a != b && std.sys.Fs.stat(a)?.mode & 0o777 == 0o700
         let d = none()
         for folder in [a, b] {
-            let socket = "${folder}/${NAME}"
+            let socket = "${folder}/${place.LINE_TWO}"
             let fd = std.os.into_raw(std.sys.Unix.listen_with_mode(socket, 1, 0o600)?)
             assert std.sys.Fs.stat(socket)?.mode & 0o777 == 0o600
             let d = Door { folder: folder.clone(), socket, listener: fd, to: .None, led: [] }
