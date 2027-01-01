@@ -21,8 +21,12 @@ env = ["ACME_HOME"]
 - `command` runs in the plugin's folder and speaks the [Agent Client
   Protocol](https://agentclientprotocol.com) on its input and output. `phux` as its
   first word is the phux that the server is.
-- `only_reads` has to be `true`. The agent's terminal has the same session open, so
-  the program may start or go on with nothing: it only says what is there.
+- `only_reads = true` is for an agent whose terminal has the same session open. The
+  program may then start or go on with nothing: it only says what is there.
+- `can`, with `only_reads = false`, is for a program that reaches the agent itself, such
+  as one that talks with the agent's own server. It lists what the program does for a
+  person: `"tell"`, `"stop"` and `"answer"`. See [What a person wants](#what-a-person-wants).
+  Older servers refuse a plugin that has it.
 - `env` names up to eight variables that the program gets as the agent has them.
 
 Without such a plugin phux starts nothing, and there is only the terminal. The one for
@@ -62,10 +66,35 @@ and goes on sending what the agent and the person say in the terminal.
 - What was said can become another one, as when a person goes back in it. Send
   `{"jsonrpc":"2.0","method":"_phux/session/changed"}`, and phux loads the session
   again in place of what it has, at most once a second. This one is phux's own.
-- phux never prompts. It answers `session/request_permission` with `cancelled`, and
+- phux never sends `session/prompt`. It answers `session/request_permission` with `cancelled`, and
   every other request with "Method not found".
 - When you can't read the conversation, answer with an error. People see its
   `message`. Better none than a wrong conversation.
+
+## What a person wants
+
+A program with `can` is asked with requests of phux's own, and answers each once the
+agent has it. Each has the `sessionId`:
+
+| Method | Its other fields | The result |
+| --- | --- | --- |
+| `_phux/session/tell` | `operation`, `text` | `{"entry": ID}`, the `messageId` that it has |
+| `_phux/session/stop` | | `{"stopped": true}`, or `false` when the agent did nothing |
+| `_phux/session/answer` | `id`, `reply` | `{"taken": true}`, or `false` when it was too late |
+
+The same `operation` again is the same message: say it once. phux asks for nothing when
+the agent is not in front of its terminal, when it was started again since a person last
+looked, or when another client holds the keyboard.
+
+To ask a person, send all that the agent asks now, and send it again when that changes:
+
+```json
+{"jsonrpc":"2.0","method":"_phux/session/questions","params":{"sessionId":"ID","questions":[{"id":"1","title":"Run the tests?","form":"confirm","answerable":true}]}}
+```
+
+`form` and `reply` are those of [a block's questions](./protocol.md). Only the owner in
+person can answer. A question that opens a link is not shown. A `session/update` of the
+kind `_phux_state` says `busy`, `agent` and `model`.
 
 ## Limits
 
