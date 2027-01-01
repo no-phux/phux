@@ -250,6 +250,33 @@ fn an_address_of_one_that_was_added_is_asked() -> Tested {
     Ok(())
 }
 
+const KEY: &str = "agagagagagagagagagagagagaa";
+
+/// For a block that is called as an option is.
+fn share_link<'a>(key: &'a str, secs: &'a str) -> Vec<&'a str> {
+    let server = ["share-link", "--socket", "/nowhere", "--block"];
+    [&server[..], &[key, "--secs", secs, "--", "--host"]].concat()
+}
+
+#[test]
+fn there_is_no_link_to_a_server_that_nobody_reaches() -> Tested {
+    let home = Home::new()?;
+    let none = home.edge(&share_link(KEY, "60")).output()?;
+    assert_eq!(none.status.code(), Some(2));
+    let said = answer(&none)?;
+    assert_eq!(said["error"]["code"], "usage_error", "{said}");
+    assert!(
+        said["error"]["hint"]
+            .as_str()
+            .is_some_and(|hint| hint.contains("paired mode"))
+    );
+    assert!(
+        !home.0.path().join("state").exists(),
+        "a credential was made"
+    );
+    Ok(())
+}
+
 /// Nothing is done by half when a word is not known.
 #[test]
 fn words_that_are_not_known_end_it() -> Tested {
@@ -275,6 +302,11 @@ fn words_that_are_not_known_end_it() -> Tested {
         // Without a socket there is nobody to answer.
         &["pair"],
         &["revoke-satellite", "a", "b"],
+        &share_link("x", "60"),
+        &share_link(KEY, "0"),
+        &share_link(KEY, "86401"),
+        &["share-link", "--session", KEY, "--ttl", "60", "--", "a"],
+        &share_link(KEY, "60")[..7],
     ] {
         let ended = home.edge(words).output()?;
         assert_eq!(ended.status.code(), Some(2), "{words:?}");
