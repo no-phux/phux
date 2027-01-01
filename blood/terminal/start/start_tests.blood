@@ -46,8 +46,8 @@ test "bash tells of its prompts and commands" {
         let n = b.ts.start(Command { argv: p.argv, env: p.env, folders: ["/"] }, Size { cols: 80, rows: 24 }, std.sys.Clock.now())?
         b.sees("\x1b]133;B")?
         b.type(n, "false\r", 1)
-        // It does not say which, so that is read off the screen.
-        assert(b.hears(n) { w => w is .Runs { .. } }? == What.Runs { line: "false" })
+        // It does not say which, so that is read off the screen. The bash of a Mac is too old to say that one starts.
+        if !(std.os.target() is .MacOs) { assert(b.hears(n) { w => w is .Runs { .. } }? == What.Runs { line: "false" }) }
         assert(b.hears(n) { w => w is .Ran { .. } }? == What.Ran { code: .Some(1) })
         b.type(n, "exit 3\r", 2)
         assert(b.ends(n)? == .Exited(3))

@@ -5,18 +5,23 @@
 /// nothing here ever writes over a finished one.
 namespace store
 
-/// Copies tried before a store that keeps changing is given up.
+/// Copies tried before a store that keeps changing is given up. A burst of commits is waited out: after each copy four
+/// times as long, two seconds in all.
 priv const ATTEMPTS: u64 = 5
+priv const PAUSE_NS: u64 = 25_000_000
 /// Free space asked for beyond the store's own size.
 priv const HEADROOM: u64 = 1048576
 
 /// Copies the store at `path` into a new, checked, private file of its own, which holds every commit made before the call.
 /// `label` begins its name: letters, digits, `-` and `_`. Where the copy is.
-pub fn snapshot(path: str, label: str) -> str needs { Io } fails { Error } {
+pub fn snapshot(path: str, label: str) -> str needs { Io } fails { Error } { copy_while(path, label, { ns => std.sys.Clock.sleep(std.time.nanos(ns)); true })? }
+
+/// `waits` passes this long, and says whether the copy is still wanted.
+priv fn copy_while(path: str, label: str, waits: u64 -> bool) -> str needs { Io } fails { Error } {
     if label.is_empty() || !std.bytes.of_str(label).all({ b => is_word(b) }) { fail .Copy("a label can't be \"$label\"") }
     let c = Conn.open(path, .ReadOnly)?
     c.wait(BUSY_MS)
-    let made = try copy_of(c, copies_dir(path), label)
+    let made = try copy_of(c, copies_dir(path), label, waits)
     c.close()
     made?
 }
@@ -24,9 +29,11 @@ pub fn snapshot(path: str, label: str) -> str needs { Io } fails { Error } {
 priv fn is_word(b: u8) -> bool { is_hex(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '-' || b == '_' }
 priv fn is_hex(b: u8) -> bool { (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f') || (b >= 'A' && b <= 'F') }
 
-priv fn copy_of(c: Conn, dir: str, label: str) -> str needs { Io } fails { Error } {
+priv fn copy_of(c: Conn, dir: str, label: str, waits: u64 -> bool) -> str needs { Io } fails { Error } {
     make_private_dir(dir)?
-    for _ in 0..ATTEMPTS {
+    let pause = PAUSE_NS
+    for i in 0..ATTEMPTS {
+        if i > 0 { if !waits(pause) { fail .Copy("the server ended meanwhile") }; pause *= 4 }
         let partial = "$dir/.${random_name()?}.partial"
         let made = try copy_once(c, partial, dir, label)
         if made is .Ok(.Some(at)) { return at.clone() }

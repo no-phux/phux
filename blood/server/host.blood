@@ -154,10 +154,10 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     id
 }
 
-/// The block whose program leads one of these sessions.
+/// The block whose program leads one of these sessions. One whose start the system does not tell is taken for it.
 pub fn Host.led_by(h: Host, leaders: Vec<(i32, u64)>) -> Option<wire.BlockRef> {
     for (pid, started) in leaders {
-        let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { p.pid == pid && p.start_raw == started } else { false }) } else { false } }
+        let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { p.pid == pid && (started == 0 || p.start_raw == started) } else { false }) } else { false } }
         if !all.is_empty() { return .Some(wire.BlockRef { host: h.m.host, block: all[0] }) }
     }
     .None

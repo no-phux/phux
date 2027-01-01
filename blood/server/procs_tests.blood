@@ -1,0 +1,34 @@
+namespace phuxd
+
+test "the system says who a process is, and where it came from" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let me = std.sys.Process.pid().to_i32()
+        let p = proc_of(me).get()?
+        assert p.up > 0 && p.group > 0 && p.session > 0 && p.started > 0
+        let is = identity_of(me).get()?
+        assert is.pid == me && is.boot_id != [0; 16] && Option.Some(is) == identity_of(me)
+        // All the way up to the first one.
+        let peer = peer_of(.Some(me), "/no/socket")
+        assert peer.leaders.any({ one => one.0 == p.session && one.1 > 0 })
+        assert identity_of(2147483646) is .None
+    }
+}
+
+test "the variables that a process was started with are read" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let me = std.sys.Process.pid().to_i32()
+        assert var_of(me, "PATH") == std.sys.Env.var("PATH")
+        assert var_of(me, "NO_SUCH_VARIABLE") is .None
+    }
+}
+
+test "the variables come after the arguments, also empty ones, and end at an empty string" {
+    let all = b"\x03\0\0\0/bin/sh\0\0\0\0sh\0\0-c\0A=1\0B=2\0\0stack=no\0"
+    std.test.assert_eq("variables", mac_vars(all), "A=1\0B=2\0")
+    assert mac_args(all) == ["sh", "", "-c"]
+    for cut in 0..all.len() { let _ = mac_vars(all[..cut]); let _ = mac_args(all[..cut]) }
+}
+
+test "a program knows where it is" {
+    provide { std.sys.Host, Bsd } { assert(std.sys.Fs.exists(own_program())? && own_program().starts_with("/")) }
+}

@@ -19,6 +19,7 @@
 #include <unistd.h>
 #ifdef __linux__
 #include <sched.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #else
 #include <sys/event.h>
@@ -90,13 +91,33 @@ static void as_at_first(void) {
 }
 
 #ifdef __linux__
+// For a Linux before 5.9, or a sandbox that refuses `close_range`. opendir may not be used here, as it allocates.
+static void close_each(int from) {
+    static char names[4096] __attribute__((aligned(8)));
+    struct { uint64_t inode; int64_t next; uint16_t len; uint8_t type; } head;
+    int list = open("/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    long n = -1;
+    while (list >= 0 && (n = syscall(SYS_getdents64, list, names, sizeof names)) > 0)
+        for (long at = 0; at < n; at += head.len) {
+            memcpy(&head, names + at, sizeof head);
+            int fd = 0;
+            for (char *c = names + at + 19; *c >= '0' && *c <= '9'; c++) fd = fd * 10 + (*c - '0');
+            if (fd >= from && fd != list) close(fd);
+        }
+    if (list >= from) close(list);
+    if (n == 0) return;
+    // Without /proc: as many as a process can have, where nobody raised that.
+    struct rlimit most = {0, 1 << 20};
+    getrlimit(RLIMIT_NOFILE, &most);
+    for (int fd = from, end = most.rlim_max < 1 << 20 ? (int)most.rlim_max : 1 << 20; fd < end; fd++) close(fd);
+}
 static int holds(void *none) { while (none == NULL) pause(); return 0; }
 // Linux gives a child a table as large as that of the server, hundreds of kilobytes with a thousand terminals. Only
 // a table that two share is made anew, so somebody shares it for a moment.
 static void drop_descriptors(int from) {
     static char stack[8192] __attribute__((aligned(16)));
     int other = clone(holds, stack + sizeof stack, CLONE_FILES | CLONE_VM | SIGCHLD, NULL);
-    syscall(SYS_close_range, from, ~0U, 2 /* CLOSE_RANGE_UNSHARE */);
+    if (syscall(SYS_close_range, from, ~0U, 2 /* CLOSE_RANGE_UNSHARE */) != 0) close_each(from);
     if (other > 0) { kill(other, SIGKILL); while (waitpid(other, NULL, 0) < 0 && errno == EINTR) {} }
 }
 #else
@@ -218,6 +239,23 @@ int phux_longest_line(int fd) {
     return (int)(most > least ? most : least);
 }
 
+// Writing to one that is gone must not end the server with SIGPIPE.
+#ifdef __linux__
+#define QUIET MSG_NOSIGNAL
+static int is_quiet(int sock) { (void)sock; return 1; }
+#else
+#define QUIET 0
+static int is_quiet(int sock) {
+    int is = 0, on = 1;
+    socklen_t len = sizeof is;
+    if (getsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &is, &len) == 0 && is) return 1;
+    if (setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on) == 0) return 1;
+    // So macOS says that the other end is closed.
+    if (errno == EINVAL) errno = EPIPE;
+    return 0;
+}
+#endif
+
 static ssize_t pass(int sock, int *fd, int out) {
     char byte = 'f';
     struct iovec io = {&byte, 1};
@@ -230,7 +268,8 @@ static ssize_t pass(int sock, int *fd, int out) {
     if (out) {
         c->cmsg_level = SOL_SOCKET, c->cmsg_type = SCM_RIGHTS, c->cmsg_len = CMSG_LEN(sizeof(int));
         memcpy(CMSG_DATA(c), fd, sizeof(int));
-        do n = sendmsg(sock, &m, 0); while (n < 0 && errno == EINTR);
+        if (!is_quiet(sock)) return -1;
+        do n = sendmsg(sock, &m, QUIET); while (n < 0 && errno == EINTR);
         return n;
     }
     do n = recvmsg(sock, &m, 0); while (n < 0 && errno == EINTR);

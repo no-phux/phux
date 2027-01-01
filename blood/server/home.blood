@@ -137,7 +137,7 @@ pub fn Host.register_own(mut h: Host, mut kept: store.Store, made: wire.Declarat
 
 /// What ran when an earlier server ended can't be reached by this one, except for what goes on here. It ended, unless its
 /// process is still there.
-pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) needs { std.sys.Fs } {
+pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) needs { std.sys.Fs, Bsd } {
     h.kept.young = state.Young.of(h.m, h.at)
     h.prunes()
     h.came_along = goes_on.to_vec()
