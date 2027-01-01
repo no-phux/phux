@@ -163,7 +163,7 @@ fn custom_store_mint_rotate_revoke_is_operational_and_secret_safe() {
     assert!(!String::from_utf8_lossy(&rotated_output.stdout).contains(old_token));
     assert!(!String::from_utf8_lossy(&rotated_output.stderr).contains(old_token));
 
-    let store = phux_server::auth::TokenStore::load(&tokens).unwrap();
+    let store = phux_edge::auth::TokenStore::load(&tokens).unwrap();
     assert!(store.verify(&bearer(old_token)));
     assert!(store.verify(&bearer(new_token)));
 
@@ -179,7 +179,7 @@ fn custom_store_mint_rotate_revoke_is_operational_and_secret_safe() {
     assert!(!revoke_streams.contains(old_token));
     assert!(!revoke_streams.contains(new_token));
 
-    let store = phux_server::auth::TokenStore::load(&tokens).unwrap();
+    let store = phux_edge::auth::TokenStore::load(&tokens).unwrap();
     assert!(!store.verify(&bearer(old_token)));
     assert!(!store.verify(&bearer(new_token)));
 }
@@ -286,7 +286,7 @@ fn a_mint_reports_the_listener_the_server_bound() {
         minted["connect_link"].is_null(),
         "loopback is not dialable from a device: {minted}"
     );
-    let store = phux_server::auth::TokenStore::load(&tokens).unwrap();
+    let store = phux_edge::auth::TokenStore::load(&tokens).unwrap();
     assert!(store.verify(&bearer(minted["token"].as_str().unwrap())));
 }
 
