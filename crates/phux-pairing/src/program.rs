@@ -5,6 +5,7 @@
 //! of a server ([`phux_edge::process`]).
 
 mod by_address;
+mod pair;
 mod revoke_satellite;
 mod sign_in;
 mod words;
@@ -41,6 +42,7 @@ fn form(words: Words) -> Option<(Form, Words)> {
         ("pipe", "--quic" | "--ws" | "--ssh") => by_address::pipe,
         ("sign-in", "--ssh") => sign_in::over_ssh,
         ("sign-in", "--remote") => sign_in::adds,
+        ("pair", _) => pair::run,
         ("start", _) => sign_in::starts,
         ("looks-again", "--ssh") => sign_in::looks_again,
         ("revoke-satellite", _) => revoke_satellite::run,

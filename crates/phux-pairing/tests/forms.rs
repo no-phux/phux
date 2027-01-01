@@ -1,7 +1,7 @@
 //! What the command line asks of `phux-edge`, on the built program.
 
 use std::error::Error;
-use std::io::Read as _;
+use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::net::UnixStream;
@@ -151,6 +151,35 @@ fn a_computer_without_a_key_has_none_to_take_back() -> Tested {
     Ok(())
 }
 
+/// One line after the other, until nobody asks.
+#[test]
+fn pairing_answers_on_its_socket_alone() -> Tested {
+    let home = Home::new()?;
+    let (near, its_end) = UnixStream::pair()?;
+    near.set_read_timeout(Some(Duration::from_secs(20)))?;
+    let mut edge = home.edge(&["pair"]);
+    edge.stdout(Stdio::piped()).stderr(Stdio::piped());
+    let child = edge.stdin(Stdio::from(OwnedFd::from(its_end))).spawn()?;
+    drop(edge);
+    let tokens = home.0.path().join("tokens");
+    let mut lines = BufReader::new(&near).lines();
+    let mut asks = |ask: Value| -> Tested<Value> {
+        writeln!(&near, "{ask}")?;
+        Ok(serde_json::from_str(&lines.next().ok_or("it ended")??)?)
+    };
+    let mint = json!({"mint": {"tokens": tokens, "replace": null, "expires_in": null,
+        "first_use_in": 600, "ticket": null, "guest": false, "confirm": false}});
+    let made = asks(mint)?;
+    assert!(made["token"].is_string(), "{made}");
+    let revoked = asks(json!({"revoke": {"tokens": tokens, "id": made["id"]}}))?;
+    assert_eq!(revoked["kind"], "token");
+    near.shutdown(std::net::Shutdown::Both)?;
+    let ended = child.wait_with_output()?;
+    assert!(ended.status.success());
+    assert!(ended.stdout.is_empty() && ended.stderr.is_empty());
+    Ok(())
+}
+
 /// Nothing is done by half when a word is not known.
 #[test]
 fn words_that_are_not_known_end_it() -> Tested {
@@ -162,6 +191,7 @@ fn words_that_are_not_known_end_it() -> Tested {
         &["sign-in", "--ssh", "box", "--new"],
         &["sign-in", "--remote"],
         &["start"],
+        &["pair", "more"],
         &["revoke-satellite", "a", "b"],
     ] {
         let ended = home.edge(words).output()?;
