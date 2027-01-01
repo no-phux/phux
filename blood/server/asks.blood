@@ -238,16 +238,17 @@ pub fn Host.receipt_read(mut h: Host, i: u64, ask: client.ReceiptRead) fails { e
 pub fn Host.view_of_host(h: Host, i: u64) -> wire.HostView {
     let all = h.live.host_view(h.m, h.server, h.name, h.clients[i].viewer)
     all.opens = h.always_for(i)
-    for n in 0..all.sessions.len() { all.sessions[n].shown_at = h.places.shown.get_cloned(all.sessions[n].session.key) }
+    let shown = h.shown_to(i)
+    for n in 0..all.sessions.len() { all.sessions[n].shown_at = shown.get_cloned(all.sessions[n].session.key) }
     all
 }
 
 pub fn Host.session_read(mut h: Host, i: u64, ask: client.SessionRead) fails { edge.No } {
     if ask.host is .Some(host) { if host != h.m.host { fail not_found("that host") } }
     let (key, viewer) = (ask.session, h.clients[i].viewer.clone())
-    if ask.name is .Some(name) { if key.hi == 0 && key.lo == 0 { key = h.live.meant(h.m, if name.is_empty() { h.always_for(i) ?? "" } else { name.clone() }, viewer, h.places.shown) ?? { fail not_found("that session") } } }
+    if ask.name is .Some(name) { if key.hi == 0 && key.lo == 0 { key = h.live.meant(h.m, if name.is_empty() { h.always_for(i) ?? "" } else { name.clone() }, viewer, h.shown_to(i)) ?? { fail not_found("that session") } } }
     let .Some(all) = h.live.session_view(h.m, h.server, key, viewer) else { fail not_found("that session") }
-    all.last_shown = h.last_shown(key, all)
+    all.last_shown = h.last_shown(i, key, all)
     let written = wire.Written.new(all) catch { why => fail edge.No.new(.InternalError, "internal", why.text()) }
     h.clients[i].out.say(server.SessionViewed { request_id: ask.request_id, r#view: written })
 }
