@@ -1,0 +1,82 @@
+/// Where a page may go: `http`, `https` and the empty page. Who types into a page need not be who runs the browser. A
+/// file or a page of the browser itself would show them more of this computer than a web page. What a page or a redirect
+/// asks for never comes by here, so the browser has the same rule in its profile (`RULE`).
+namespace page
+
+/// The rule as the browser's settings have it. It holds for every page, frame and new window. `*` alone leaves out
+/// `chrome:`. Calls from browser to browser take the way that everything else takes. What a page makes itself, as
+/// `blob:` and `srcdoc`, is that page still.
+pub const RULE: str = r#"{"policy":{"url_blocklist":["*","chrome://*"],"url_allowlist":["http://*","https://*"]},"webrtc":{"ip_handling_policy":"disable_non_proxied_udp"}}"#
+/// Where nothing with that rule goes, and what the browser says then.
+pub const FORBIDDEN: str = "file:///"
+pub const HELD: str = "net::ERR_BLOCKED_BY_ADMINISTRATOR"
+
+pub const EMPTY: str = "about:blank"
+/// Said without `//` they are not taken for the name of a computer.
+priv const OTHERS: [str; 7] = ["about", "blob", "chrome", "data", "file", "javascript", "view-source"]
+
+/// Where the first of these is, or the end.
+priv fn first_of(text: str, signs: str) -> u64 {
+    let bytes = std.bytes.of_str(text)
+    let of = std.bytes.of_str(signs)
+    bytes.find_index({ b => of.any({ s => s == b }) }) ?? bytes.len()
+}
+
+/// What a person means by an address.
+pub fn address(text: str) -> str fails { tile.NotRun } {
+    let said = std.text.trim(text).clone()
+    if said.is_empty() || std.text.ascii_lower_str(said) == EMPTY { return EMPTY }
+    let colon = said.find(":") ?? { return web(said) }
+    if first_of(said, "/?#") < colon { return web(said) }
+    let scheme = std.text.ascii_lower_str(said[..colon].clone())
+    let rest = said[colon + 1..]
+    if (scheme == "http" || scheme == "https") && rest.starts_with("//") { return "$scheme:$rest" }
+    if rest.starts_with("//") || OTHERS.any({ one => one == scheme }) { fail tile.NotRun { why: "a page goes to http and https addresses only" } }
+    web(said)
+}
+
+priv fn web(said: str) -> str {
+    let host = said[..first_of(said, "/?#")].clone()
+    let name = host[..host.rfind(":") ?? host.len()].clone()
+    let bare = std.text.trim_matches(name, "[]")
+    let is_near = name == "localhost" || name.ends_with(".localhost") || (try std.sys.IpAddr.parse(bare)).is_ok()
+    "${if is_near { "http" } else { "https" }}://$said"
+}
+
+/// An address as everyone in the session may read it. Who it is of and what comes after its path may let somebody in, so
+/// `…` stands for them.
+pub fn outward(url: str) -> str {
+    let path = url[..first_of(url, "?#")]
+    let at: Option<u64> = try path.find("://")
+    let (scheme, after) = if at is .Some(n) { (path[..n + 3].clone(), path[n + 3..].clone()) } else { ("", path.clone()) }
+    while !after.is_empty() && first_of(after, "/\\ \t\n\r") == 0 { after = after[1..].clone() }
+    let host = after[..first_of(after, "/\\ \t\n\r")]
+    let user = if last(host, "@") is .Some(n) { n + 1 } else { 0 }
+    "$scheme${after[user..]}${if user > 0 || path.len() < url.len() { "…" } else { "" }}"
+}
+
+/// Whether `title` is only what the browser calls a page without a title: its address, more or less as it was written.
+pub fn is_address(title: str, url: str) -> bool {
+    let (said, rest) = (without_scheme(title), without_scheme(url))
+    let host = host_of(rest)
+    let name = host.clone()
+    if last(host, ":") is .Some(n) { if std.bytes.of_str(host[n + 1..]).all({ b => b >= '0' && b <= '9' }) { name = host[..n].clone() } }
+    if name.is_empty() { return false }
+    if said.starts_with(name) && (said.len() == name.len() || first_of(said[name.len()..], "/?#:") == 0) { return true }
+    // The browser writes such a name in its own letters.
+    let first = said[..first_of(said, "/?#:")]
+    name.contains("xn--") && first.contains(".") && !first.contains(" ")
+}
+
+priv fn without_scheme(text: str) -> str { let at: Option<u64> = try text.find("://"); if at is .Some(n) { text[n + 3..].clone() } else { text.clone() } }
+
+priv fn last(text: str, sign: str) -> Option<u64> { let at: Option<u64> = try text.rfind(sign); at }
+
+/// The computer that an address without its scheme is at.
+pub fn host_of(rest: str) -> str {
+    let host = rest[..first_of(rest, "/?#")]
+    if last(host, "@") is .Some(n) { host[n + 1..].clone() } else { host.clone() }
+}
+
+/// Whether a page may be asked to go there again.
+pub fn is_web(url: str) -> bool { url == EMPTY || url.starts_with("http://") || url.starts_with("https://") }

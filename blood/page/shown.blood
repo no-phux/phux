@@ -1,0 +1,72 @@
+/// A page that has no address: its HTML was given to phux. The browser gets it at `HERE`, which is nowhere, so that
+/// reloading, going back and forms work as on any page. Unless whoever opened it said otherwise it has no network. Its
+/// browser has no way out then (`ALONE`), whatever the page tries it with. What is asked for the usual way is answered
+/// here, so that a person can be told.
+namespace page
+
+/// No name under `.invalid` ever is a computer's.
+pub const HERE: str = "https://document.invalid/"
+/// Everything goes to a proxy, `localhost` too, and no name has an address, the proxy's neither.
+pub const ALONE: [str; 3] = ["--proxy-server=https://nowhere.invalid:1", "--proxy-bypass-list=<-loopback>", "--host-resolver-rules=MAP * ~NOTFOUND"]
+/// What a browser without a way out says of any address.
+pub const NO_WAY: [str; 2] = ["net::ERR_PROXY_CONNECTION_FAILED", "net::ERR_NAME_NOT_RESOLVED"]
+/// So many names of what it asked for are kept.
+priv const MOST_ASKED: u64 = 100
+
+pub struct Shown {
+    pub name: str,
+    pub html: Vec<u8> = [],
+    pub has_network: bool = false,
+    /// The computers that it asked for and did not get, in order.
+    pub asked: Vec<str> = [],
+}
+
+/// Whether that is the page that was given.
+pub fn is_here(url: str) -> bool { url.starts_with(HERE) }
+
+/// Has the browser ask here before it asks elsewhere.
+pub fn Shown.begin(s: Shown, mut b: Browser, mut k: Talk) fails { Stop } {
+    if s.has_network {
+        // Nobody sees the browser ask whether a page may reach this computer and those near it. Whoever gave the page
+        // said so, of it and of no other. The names are those of several versions, and one that knows none does not ask.
+        for names in ["[\"localNetworkAccess\"]", "[\"localNetwork\",\"loopbackNetwork\"]"] { b.tell(mut k, "Browser.grantPermissions", o([("origin", q(HERE)), ("permissions", names.clone())])) }
+    } else {
+        // Nothing else says that a page wants a socket.
+        let _ = b.ask(mut k, "Network.enable", "{}")?
+    }
+    let _ = b.ask(mut k, "Fetch.enable", o([("patterns", "[{\"urlPattern\":${q(if s.has_network { "$HERE*" } else { "*" })}}]")]))?
+}
+
+/// Answers what the browser asked for. `is_page` when it is for the page itself, and for no frame or picture in it.
+pub fn Shown.answer(mut s: Shown, mut b: Browser, about: std.json.Value, is_page: bool) {
+    let url = text(under(about, "request"), "url")
+    let request = ("requestId", under(about, "requestId").encode())
+    if is_here(url) {
+        let html: Vec<u8> = if is_page { s.html.clone() } else { [] }
+        b.say("Fetch.fulfillRequest", o([
+            request, ("responseCode", if is_page { "200" } else { "404" }), ("body", q(std.enc.base64_str(html, .Standard))),
+            ("responseHeaders", "[{\"name\":\"Content-Type\",\"value\":\"text/html; charset=utf-8\"},{\"name\":\"Cache-Control\",\"value\":\"no-store\"}]"),
+        ]))
+        return
+    }
+    // It has that in itself, as `data:` and `blob:`.
+    if !url.starts_with("http:") && !url.starts_with("https:") { b.say("Fetch.continueRequest", o([request])); return }
+    s.wants(url)
+    // "No content" leaves the page that is there.
+    if is_page { b.say("Fetch.fulfillRequest", o([request, ("responseCode", "204")])) } else { b.say("Fetch.failRequest", o([request, ("errorReason", q("BlockedByClient"))])) }
+}
+
+pub fn Shown.wants(mut s: Shown, url: str) {
+    let host = host_of(without_scheme(url))
+    if s.asked.len() >= MOST_ASKED || s.asked.contains(host) { return }
+    let at = s.asked.find_index({ one => one > host }) ?? s.asked.len()
+    s.asked.insert(at, host) ?? {}
+}
+
+/// What a person is told beside its name.
+pub fn Shown.note(s: Shown) -> str {
+    if s.has_network { return "" }
+    if s.asked.is_empty() { return "shown without network" }
+    let more = s.asked.len() - 1
+    "shown without network; it asked for ${s.asked[0]}${if more > 0 { " and $more more" } else { "" }}"
+}

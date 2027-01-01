@@ -1,0 +1,108 @@
+/// A document. Its content comes through the method `write` and never as the name of a file, so whoever may open
+/// one reads nothing of this computer by it. This only keeps what it was given, and says it again.
+namespace document
+
+priv const FLAVOR: str = "document"
+priv const WRITE: str = "write"
+priv const TEXT: str = "text"
+/// What it shows.
+priv const CONTENT: str = "content"
+priv const FORMATS: [str; 7] = ["text/markdown", "text/plain", "application/json", "image/png", "image/jpeg", "image/gif", "image/webp"]
+
+/// A document reaches nothing, so it takes no more than any other block.
+priv const DECLARATION: str = r#"{"name":"sh.phux.document","version":"1","contract":1,"flavors":[{"name":"document","title":"Document",
+"options_schema":"{\"type\":\"object\",\"properties\":{\"name\":{\"type\":\"string\"}},\"required\":[],\"additionalProperties\":false}","options_format":"application/json",
+"outputs":[{"name":"content","delivery":"snapshot","formats":["text/markdown","text/plain","application/json","image/png","image/jpeg","image/gif","image/webp"],"watch":{"verbs":["observe"]}}],
+"methods":[{"name":"write","effect":"write","need":{"verbs":["input"]},"repeat":"safe","timeout_ms":30000},
+{"name":"text","effect":"read","need":{"verbs":["observe"]},"args_schema":"{\"type\":\"object\",\"properties\":{\"up\":{\"type\":\"integer\",\"minimum\":0},\"then\":{\"type\":\"integer\",\"minimum\":0}},\"required\":[\"up\",\"then\"],\"additionalProperties\":false}","repeat":"safe","timeout_ms":30000}],
+"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":false,"can_run_again":true,"controllable":false,"ends_with":"creator","holds_server":true,"converses":false}}]}"#
+
+pub struct Document {
+    priv name: str = "",
+    priv content: Option<wire.Opaque> = .None,
+    /// Its text, once somebody looked for something in it.
+    priv rows: Option<tile.Rows> = .None,
+    /// The server has not taken the last one yet.
+    priv is_busy: bool = false,
+    /// The server does not have what is here.
+    priv is_new: bool = false,
+    priv says: Vec<tile.Say> = [],
+}
+
+priv fn name_of(options: wire.Opaque) -> str fails { tile.NotRun } {
+    let given = tile.fields(options, ["name", "network"])?
+    tile.text_of(given, "name")?
+}
+
+impl tile.Tile for Document {
+    fn folder() -> str { "documents" }
+    fn declaration() -> str { std.text.join(DECLARATION.split("\n"), "") }
+    fn opens() -> Vec<wire.Opens> { [wire.Opens { flavor: wire.FlavorName.new(FLAVOR) ?? { return [] }, formats: [one.clone() for one in FORMATS] }] }
+    /// One program had web pages and these.
+    fn was() -> Option<wire.FlavorRef> { .Some(wire.FlavorRef { creator: wire.CreatorName.new("sh.phux.page") ?? { return .None }, flavor: wire.FlavorName.new(FLAVOR) ?? { return .None } }) }
+
+    fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary) {
+        (saved.clone(), wire.StartSummary { argv: [], whole: .Some(tile.left(name_of(saved) ?? "", kept)) })
+    }
+
+    fn begin(start: tile.Start, now: u64) -> Self {
+        let name = match try name_of(start.options) {
+            .Ok(name) => name,
+            .Err(no) => return Document { says: [.CanNot { stage: "options", why: no.why }] },
+        }
+        let d = Document { name, content: start.saved.clone(), is_new: start.saved is .Some(_), says: [.Started] }
+        d.tells_status()
+        d.show()
+        d
+    }
+
+    fn does(mut t: Self, move order: tile.Order, now: u64) {
+        match move order {
+            .Call(number, call) => t.says.push(.Answer(number, t.asked(call))),
+            .Taken(_) => t.is_busy = false,
+            .Again => { t.is_busy = false; t.is_new = true; t.tells_status() },
+            .Input(given) => if given.operation is .Some(operation) { t.says.push(.Taken { operation, no: .Some(.Refused("a document takes no keys")) }) },
+            .Stop(_) => { t.says.push(.Over(.Finished(wire.OutcomeFinished { ok: true }))); return },
+            _ => {},
+        }
+        t.show()
+    }
+
+    fn hears(mut t: Self, bytes: [u8], now: u64) {}
+    fn due(t: Self) -> u64 { tile.NEVER }
+    fn wakes(mut t: Self, now: u64) {}
+    fn take_says(mut t: Self) -> Vec<tile.Say> { std.mem.take(mut t.says) }
+}
+
+priv fn Document.tells_status(mut d: Document) { d.says.push(.Status(wire.Status { title: tile.status_line(d.name) })) }
+
+priv fn Document.asked(mut d: Document, call: tile.Call) -> Result<wire.Opaque, tile.No> {
+    if call.method == WRITE { return d.write(call.args) }
+    if call.method == TEXT { return d.text(call.args) }
+    tile.refused("a document has no ${call.method}")
+}
+
+priv fn Document.write(mut d: Document, given: wire.Opaque) -> Result<wire.Opaque, tile.No> {
+    let content = tile.content(given, FORMATS) catch { no => return tile.refused(no.why) }
+    d.says.push(.Keep(tile.kept(content)))
+    d.content = .Some(content)
+    d.rows = .None
+    d.is_new = true
+    .Ok(tile.answer("{}"))
+}
+
+/// The text as it was given. What a picture shows nobody can read.
+priv fn Document.text(mut d: Document, args: wire.Opaque) -> Result<wire.Opaque, tile.No> {
+    let up = { let given = tile.fields(args, ["up", "then"])?; let _ = tile.count_of(given, "then")?; tile.count_of(given, "up")? } catch { no => return tile.refused(no.why) }
+    if d.rows is .None { d.rows = .Some(tile.Rows.of(if d.content is .Some(c) { if c.format.starts_with("image/") { "" } else { std.text.from_utf8_lossy(c.bytes) } } else { "" })) }
+    .Ok(if d.rows is .Some(rows) { rows.part(up) } else { tile.answer("{}") })
+}
+
+/// Gives the server the newest, once it has the one before.
+priv fn Document.show(mut d: Document) {
+    if !d.is_new || d.is_busy { return }
+    let .Some(content) = d.content else { return }
+    d.is_new = false
+    d.is_busy = true
+    d.says.push(.Picture(tile.Picture { output: CONTENT, format: content.format.clone(), body: content.bytes.clone() }))
+}

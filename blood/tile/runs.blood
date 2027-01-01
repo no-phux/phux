@@ -1,0 +1,199 @@
+/// The programs of the blocks, one for each. They lead a group of their own, and nothing of it outlasts its block.
+namespace tile
+
+/// So much is read at a time, so that one that never stops writing holds up nobody.
+priv const READS: u64 = 1024 * 1024
+/// A pipe with a name in the folder of each block. Only this program has it open to write, so whoever reads there hears when
+/// this one is gone, however that went.
+pub const ALIVE: str = "alive"
+/// How often somebody looks where the system does not say that something is over.
+priv const PEEKS_NS: u64 = 50 * MS
+
+/// What the system is needed for.
+pub bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Signals, std.sys.Stdio, std.sys.Process, terminal.Sys, Session }
+
+priv linear struct Run {
+    n: u64,
+    home: str,
+    /// Nothing when none was started for it.
+    p: Option<terminal.Program> = .None,
+    /// Where it reads, and where to read what it writes.
+    input: Option<std.os.Fd> = .None,
+    out: Option<std.os.Fd> = .None,
+    /// This end of `ALIVE`.
+    alive: Option<std.os.Fd> = .None,
+    tx: std.bytes.Bytes,
+    wants: bool = false,
+    /// It reads no more once it has all that.
+    is_last: bool = false,
+    /// The system said that its program has ended.
+    has_ended: bool = false,
+    kills_at: u64 = NEVER,
+    /// It is over, and its folder goes as soon as nothing writes there, or at this time.
+    tidies_by: Option<u64> = .None,
+}
+
+pub linear struct Runs { all: Vec<Run> = [] }
+
+pub enum News { Wrote(u64, std.bytes.Bytes), Ended { n: u64, code: Option<i32>, never: Option<str>, log: str }, Tidied(u64) }
+
+priv fn token(n: u64, what: u64) -> std.sys.Token { std.sys.Token { raw: n * 4 + what } }
+
+priv fn Runs.at(r: Runs, n: u64) -> Option<u64> { r.all.find_index { one => one.n == n } }
+
+pub fn Runs.does(mut r: Runs, mut poll: std.sys.Poller, move what: Do, now: u64) -> Option<News> needs { Io } {
+    match move what {
+        .Run { n, home, argv, files } => match move (try begin(n, home, argv, files)) {
+            .Ok(one) => { one.watch(mut poll); r.all.push(move one) },
+            .Err(no) => { r.all.push(Run { n, home, tx: std.bytes.Bytes.new() }); return .Some(.Ended { n, code: .None, never: .Some(no.why), log: "" }) },
+        },
+        .Write(n, bytes) => if r.at(n) is .Some(i) { r.all[i].tx.push_bytes(bytes.view_of()); r.all[i].write(mut poll) },
+        .Last(n, bytes) => if r.at(n) is .Some(i) { r.all[i].tx.push_bytes(bytes.view_of()); r.all[i].is_last = true; r.all[i].write(mut poll) },
+        .Kill(n, at) => if r.at(n) is .Some(i) { r.all[i].kills_at = std.num.min(r.all[i].kills_at, at) },
+        // The loop does that.
+        .Lines(_, _) | .Clock(_, _) => {},
+        .Tidy(n, home) => {
+            let i = r.at(n) ?? { return .Some(.Tidied(n)) }
+            r.all[i].kill()
+            r.all[i].tidies_by = .Some(now + LEAVES_NS)
+        },
+    }
+    .None
+}
+
+/// Open for as long as this program is there.
+priv fn alive_in(home: str) -> std.os.Fd needs { Io } fails { std.os.Errno } {
+    let (at, rest) = ("$home/$ALIVE", std.os.O_NONBLOCK | std.os.O_CLOEXEC)
+    provide { std.mem.Arena } { let _ = Session.mkfifo(std.ffi.CStr.from_str(at) ?? { fail std.os.Errno { code: std.os.EINVAL } }, 0o600)? }
+    // It opens to write, without waiting, only while somebody reads.
+    let reads = std.os.open(at, std.os.O_RDONLY | rest, 0)?
+    let writes = try std.os.open(at, std.os.O_WRONLY | rest, 0)
+    std.os.close_quiet(move reads)
+    (move writes)?
+}
+
+priv fn begin(n: u64, home: str, argv: Vec<str>, files: Vec<(str, str)>) -> Run needs { Io } fails { NotRun } {
+    std.sys.Fs.create_dir_mode(home, 0o700) ?? {}
+    for (name, text) in files {
+        let path = "$home/$name"
+        std.sys.Fs.make_dir_all(path[..path.rfind("/") ?? 0]) ?? {}
+        std.sys.Fs.write(path, std.bytes.of_str(text)) catch { why => fail NotRun { why: "no folder for its profile: $why" } }
+    }
+    let alive = alive_in(home) catch { why => fail NotRun { why: "no folder for its profile: $why" } }
+    let log = log_in(home) catch { why => { std.os.close_quiet(move alive); fail NotRun { why: "$why" } } }
+    let (out, to_out) = terminal.pipe() catch { no => { std.os.close_quiet(move alive); std.os.close_quiet(move log); fail NotRun { why: "$no" } } }
+    let (its, input) = terminal.pipe_to() catch { no => { std.os.close_quiet(move alive); std.os.close_quiet(move log); std.os.close_quiet(move out); std.os.close_quiet(move to_out); fail NotRun { why: "$no" } } }
+    let started = try terminal.Program.start(terminal.Errand { argv: argv.clone(), env: std.sys.Env.snapshot() }, .Some(to_out.borrow()), .Some(log.borrow()), .Some(its.borrow()))
+    std.os.close_quiet(move log)
+    std.os.close_quiet(move to_out)
+    std.os.close_quiet(move its)
+    match move started {
+        .Ok(p) => { p.goes(); Run { n, home: home.clone(), p: .Some(move p), input: .Some(move input), out: .Some(move out), alive: .Some(move alive), tx: std.bytes.Bytes.new() } },
+        .Err(no) => { std.os.close_quiet(move alive); std.os.close_quiet(move out); std.os.close_quiet(move input); fail NotRun { why: "it does not start: ${no.stage}, error ${no.errno}" } },
+    }
+}
+
+priv fn Run.watch(mut r: Run, mut poll: std.sys.Poller) needs { Io } {
+    let read = std.sys.Interest.of(.Readable)
+    if r.p is .Some(p) { if p.ends is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd.borrow(), token(r.n, 1), read) ?? {} } }
+    if r.out is .Some(fd) { std.sys.Poll.register_fd(mut poll, fd.borrow(), token(r.n, 2), read) ?? {} }
+}
+
+priv fn Run.write(mut r: Run, mut poll: std.sys.Poller) needs { Io } {
+    let .Some(fd) = r.input else { r.tx.clear(); return }
+    while !r.tx.is_empty() {
+        let sent = match try std.os.Libc.write(fd.borrow().raw_fd(), r.tx.view_of()) { .Ok(n) => n.to_u64(), .Err(e) => if e.code == std.os.EINTR { continue } else { if e.code != std.os.EAGAIN { r.tx.clear() }; break } }
+        r.tx.consume(sent)
+    }
+    if r.tx.is_empty() && r.is_last { return r.reads_no_more(mut poll) }
+    if r.tx.is_empty() == !r.wants { return }
+    r.wants = !r.wants
+    if r.wants { std.sys.Poll.register_fd(mut poll, fd.borrow(), token(r.n, 3), std.sys.Interest.of(.Writable)) ?? {} } else { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {} }
+}
+
+priv fn Run.reads_no_more(mut r: Run, mut poll: std.sys.Poller) needs { Io } {
+    if move std.mem.take(mut r.input) is .Some(fd) { if r.wants { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {} }; std.os.close_quiet(move fd) }
+    r.wants = false
+}
+
+/// Its number may be another's once it was let go of, and until then it is not.
+priv fn Run.kill(mut r: Run) needs { Io } { r.kills_at = NEVER; if r.p is .Some(p) { p.signal(std.sys.SIGKILL) } }
+
+/// When somebody has to look though nothing is heard.
+pub fn Runs.due(r: Runs, now: u64) -> u64 {
+    let at = NEVER
+    for one in r.all {
+        at = std.num.min(at, one.kills_at)
+        if one.tidies_by is .Some(_) { at = std.num.min(at, now + PEEKS_NS) } else if one.p is .Some(p) { if p.ends is .None { at = std.num.min(at, now + PEEKS_NS) } }
+    }
+    at
+}
+
+/// The system says that something is there.
+pub fn Runs.ready(mut r: Runs, mut poll: std.sys.Poller, token: u64) -> Option<News> needs { Io } {
+    let i = r.at(token / 4)?
+    if token % 4 == 3 { r.all[i].write(mut poll) }
+    if token % 4 == 1 { r.all[i].has_ended = true }
+    if token % 4 != 2 { return .None }
+    let heard = std.bytes.Bytes.new()
+    let is_over = {
+        let fd = r.all[i].out?
+        match try heard.read_from_fd_upto(fd, READS) { .Ok(n) => n == 0, .Err(e) => e.code != std.os.EAGAIN && e.code != std.os.EINTR }
+    }
+    // What came before the end is told first.
+    if is_over && heard.is_empty() { r.all[i].hears_no_more(mut poll) }
+    if heard.is_empty() && !is_over { .None } else { .Some(.Wrote(r.all[i].n, move heard)) }
+}
+
+priv fn Run.hears_no_more(mut r: Run, mut poll: std.sys.Poller) needs { Io } {
+    if move std.mem.take(mut r.out) is .Some(fd) { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {}; std.os.close_quiet(move fd) }
+}
+
+/// Ends what has to end, and says what is over.
+pub fn Runs.look(mut r: Runs, mut poll: std.sys.Poller, now: u64) -> Vec<News> needs { Io } {
+    let (out, i): (Vec<News>, u64) = ([], 0)
+    while i < r.all.len() {
+        if r.all[i].kills_at <= now { r.all[i].kill() }
+        if r.all[i].ends(mut poll) is .Some(code) { out.push(.Ended { n: r.all[i].n, code, never: .None, log: complaints(r.all[i].home) }) }
+        let is_tidy = if r.all[i].tidies_by is .Some(by) { r.all[i].p is .None && (now >= by || is_left(r.all[i].home)) } else { false }
+        if !is_tidy { i += 1; continue }
+        let Run { n, home, p, input, out: from, alive, .. } = r.all.remove(i) ?? { continue }
+        if move p is .Some(p) { (move p).close() }
+        if move input is .Some(fd) { std.os.close_quiet(move fd) }
+        if move from is .Some(fd) { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {}; std.os.close_quiet(move fd) }
+        if move alive is .Some(fd) { std.os.close_quiet(move fd) }
+        std.sys.Fs.remove_tree(home) ?? {}
+        out.push(.Tidied(n))
+    }
+    out
+}
+
+/// How it ended, once it has. The rest of its group ends with it.
+priv fn Run.ends(mut r: Run, mut poll: std.sys.Poller) -> Option<Option<i32>> needs { Io } {
+    let how = {
+        let .Some(p) = r.p else { return .None }
+        // Before it is let go of: its number may be another one's then.
+        if r.has_ended { p.signal(std.sys.SIGKILL) } else if p.ends is .Some(_) { return .None }
+        p.ended()?
+    }
+    if move std.mem.take(mut r.p) is .Some(p) {
+        if p.ends is .Some(fd) { std.sys.Poll.deregister_fd(mut poll, fd.borrow()) ?? {} }
+        (move p).close()
+    }
+    r.reads_no_more(mut poll)
+    .Some(match how { .Ok(.Exited(code)) => .Some(code), _ => .None })
+}
+
+/// What they complain of stays small.
+pub fn Runs.trims(r: Runs) needs { Io } { for one in r.all { trim(one.home) } }
+
+pub fn Runs.close(move r: Runs) needs { Io } {
+    let Runs { all } = move r
+    for one in move all {
+        let Run { p, input, out, alive, .. } = move one
+        if move p is .Some(p) { p.signal(std.sys.SIGKILL); (move p).close() }
+        if move input is .Some(fd) { std.os.close_quiet(move fd) }
+        if move out is .Some(fd) { std.os.close_quiet(move fd) }
+        if move alive is .Some(fd) { std.os.close_quiet(move fd) }
+    }
+}
