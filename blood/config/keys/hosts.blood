@@ -1,0 +1,149 @@
+/// Other computers.
+namespace config
+
+/// A satellite declared in `config.toml`.
+@derive(Setting)
+pub struct SatelliteConfigEntry {
+    /// Hub-local satellite name, used in `ResourceId::Satellite.host`.
+    pub name: str,
+    /// Transport endpoint URI for the satellite server.
+    pub endpoint: str,
+    /// Whether this satellite is active for hub routing.
+    pub enabled: bool = true,
+    /// Path to the pairing token file `phux pair` minted; the
+    /// token itself never appears in `config.toml`.
+    pub token_file: Option<str> = .None,
+    /// SHA-256 pin of the satellite's TLS leaf certificate.
+    pub cert_fingerprint: Option<str> = .None,
+    /// Enrolled client certificate PEM the hub presents when the satellite
+    /// runs in `paired` mode. Set together with
+    /// [`Self::client_key`]; the same pair `[[remote]]` records.
+    pub client_cert: Option<str> = .None,
+    /// The private key for [`Self::client_cert`]: an owner-only file whose
+    /// path is recorded here and whose bytes never are.
+    pub client_key: Option<str> = .None,
+    /// Positive full-join marker. Only `Some(Full)` grants implicit share
+    /// access. Absent, unreadable, or any other link means no share: a
+    /// mail-only satellite is not registered here at all.
+    pub link: Option<UplinkLink> = .None,
+}
+
+/// How this server is linked to a hub (`phux host join`).
+///
+/// Only [`UplinkLink::Full`] is dialed. Mail-only and share-only entries
+/// never dial `phux-satellite/1`, so the hub gains no terminal on this machine.
+@derive(Copy, std.Eq, Setting)
+pub enum UplinkLink {
+    /// Dial the hub and serve its terminal streams.
+    Full,
+    /// Mail and claims only. The server does not dial the hub.
+    MailOnly,
+    /// The share channel only. The server does not dial the hub.
+    ShareOnly,
+}
+
+/// One relay endpoint this server dials outbound.
+@derive(Setting)
+pub struct ConnectorConfigEntry {
+    /// Relay endpoint as `HOST:PORT`.
+    pub relay: str,
+    /// Path to the relay-enrollment token. The file contains one hex token and
+    /// is re-read on every dial so rotation does not require a server restart.
+    pub token_file: Option<str> = .None,
+    /// SHA-256 fingerprint of the relay TLS leaf certificate. Required for a
+    /// non-loopback relay; optional on loopback for local development.
+    pub cert_fingerprint: Option<str> = .None,
+}
+
+/// A hub this server dials out to and serves as a satellite, written by
+/// `phux host join`.
+///
+/// `mail-only = true` is the v0.114 spelling. It still loads as
+/// [`UplinkLink::MailOnly`]. Combining it with `link = "full"` is refused.
+@derive(Setting)
+pub struct UplinkConfigEntry {
+    /// The satellite name the hub enrolled this server as: its
+    /// `ResourceId::Satellite.host` on the hub.
+    pub name: str,
+    /// The hub's QUIC listener as `HOST:PORT`.
+    pub hub: str,
+    /// The TLS server name offered to the hub, when it is not `hub`'s host.
+    pub server_name: Option<str> = .None,
+    /// `sha256:` fingerprint of the hub's workload CA: the only trust the
+    /// uplink extends to the hub's certificate.
+    pub ca_fingerprint: str,
+    /// The enrolled satellite certificate chain (PEM, leaf then CA).
+    pub client_cert: str,
+    /// Its private key: an owner-only file, never inline.
+    pub client_key: str,
+    /// Whether the server keeps this uplink up.
+    pub enabled: bool = true,
+    /// `full` dials the hub. `mail-only` and `share-only` do not, so the hub
+    /// reaches no terminal here. Absent means `full`.
+    pub link: UplinkLink = .Full,
+    /// v0.114 spelling of a mail-only uplink. `true` loads as `link = "mail-only"` and cannot be combined with another link.
+    pub mail_only: Option<bool> = .None,
+}
+
+/// A remote phux server declared in `config.toml`.
+@derive(Setting)
+pub struct RemoteConfigEntry {
+    /// Local label `phux attach <name>` resolves (not a routable identity).
+    pub name: str,
+    /// Transport endpoint URI: `quic://HOST:PORT`, `wss://HOST:PORT`, or
+    /// `ssh://HOST` for the stdio bridge.
+    pub endpoint: str,
+    /// Path to the pairing token file `phux pair` minted; the token itself
+    /// never appears in `config.toml`.
+    pub token_file: Option<str> = .None,
+    /// SHA-256 pin of the remote's TLS leaf certificate (required for a
+    /// non-loopback dial).
+    pub cert_fingerprint: Option<str> = .None,
+    /// TLS server name (SNI) a `quic://` or `wss://` dial offers instead of
+    /// the endpoint's host. Set, it names a relay route: the endpoint is
+    /// the relay, the pin is the relay's, and the relay splices the dial
+    /// onto the server enrolled under this route.
+    pub tls_server_name: Option<str> = .None,
+    /// Session to attach on arrival; absent lets the server decide.
+    pub session: Option<str> = .None,
+    /// The ssh destination the entry was enrolled through, used to restart a
+    /// server that does not answer; absent, the name is used.
+    pub ssh: Option<str> = .None,
+    /// The `phux` the host runs over ssh when it is not on a non-interactive
+    /// shell's `PATH` (`--remote-phux`, or where `--install` put it), as one
+    /// word of the remote command line; absent, `phux`.
+    pub remote_phux: Option<str> = .None,
+    /// A paired `quic://` endpoint kept beside an `ssh://` or `wss://` one,
+    /// tried first and promoted to `endpoint` once it answers.
+    pub direct: Option<str> = .None,
+    /// The workload client certificate chain (PEM, leaf first) this client
+    /// presents to the remote over TLS, as `phux host add` enrolled it.
+    /// Set together with [`Self::client_key`].
+    pub client_cert: Option<str> = .None,
+    /// The private key for [`Self::client_cert`]: an owner-only file whose
+    /// path is recorded here and whose bytes never are.
+    pub client_key: Option<str> = .None,
+    /// Theme a client wears while it views this host, named as that client
+    /// lists themes (`[theme] name` in the TUI, a theme id in the desktop app); absent
+    /// keeps the client's own theme.
+    pub theme: Option<str> = .None,
+    /// Paused by `phux host disable`: kept in the registry, but nothing
+    /// dials it until `phux host enable`.
+    pub paused: bool = false,
+    /// Serve this machine's ssh-agent to the host's panes while attached to
+    /// it; each signature is asked first (`docs/ssh.md#ssh-agent`). The host
+    /// must also set `[forward] agent = true`.
+    pub forward_agent: bool = false,
+    /// Fingerprints (`SHA256:...`, as `ssh-add -l` prints them) of the only
+    /// keys the host may list or ask to sign with; absent allows every key
+    /// the agent holds.
+    pub forward_agent_keys: Option<Vec<str>> = .None,
+}
+
+/// `[host]`: settings for this machine as other clients see it.
+@derive(Setting)
+pub struct LocalHostConfig {
+    /// Theme a client on this machine wears for its own panes, named as
+    /// that client lists themes; absent keeps the client's own theme.
+    pub theme: Option<str> = .None,
+}

@@ -1,0 +1,138 @@
+/// `@derive(config.Setting)`: the shape of a table or a choice, and how it is read and written.
+namespace config
+
+priv struct Plan { name: str, key: str, ty: std.meta.Ty, doc: str, needed: bool, rest: bool, attrs: Vec<std.meta.AttrArg> }
+
+/// `BottomLeft` as `bottom-left`, and `agents_share` as `agents-share`.
+pub fn config.internal.kebab(name: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let text: [u8] = name
+    for c in text {
+        if c == '_' { out.push_byte('-') } else if c >= 'A' && c <= 'Z' {
+            if !out.is_empty() { out.push_byte('-') }
+            out.push_byte(c + 32)
+        } else { out.push_byte(c) }
+    }
+    out.into_str() ?? ""
+}
+
+priv fn plans_of(s: std.meta.Schema) -> Vec<Plan> fails { std.meta.Refused } {
+    let out: Vec<Plan> = []
+    for f in s.fields() {
+        let key = std.meta.attr_str(f.attrs, "key", "")?
+        if key.is_empty() { key = internal.kebab(f.name) }
+        out.push(Plan {
+            name: f.name.clone(), key, ty: f.ty, doc: f.doc.clone(),
+            needed: f.default is .Required, rest: std.meta.attr_bool(f.attrs, "rest")?, attrs: f.attrs.clone(),
+        })
+    }
+    out
+}
+
+priv fn table_fns(mut b: std.meta.Builder, s: std.meta.Schema, plans: Vec<Plan>) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
+    let target = s.target
+    let setting = s.trait_def
+    let key_fn = std.meta.declared_use(s, "config.internal.key")?
+    let table_fn = std.meta.declared_use(s, "config.internal.table")?
+    let take = std.meta.declared_use(s, "config.internal.take")?
+    let take_rest = std.meta.declared_use(s, "config.internal.take_rest")?
+    let pair = std.meta.declared_use(s, "config.internal.pair")?
+    let record = std.meta.declared_use(s, "config.internal.spread")?
+    let self_ty = std.meta.push_ty(mut b, .SelfType)
+    let keys: Vec<std.meta.Expr> = []
+    let others: Vec<std.meta.Expr> = []
+    let names: Vec<std.meta.Expr> = []
+    let inits: Vec<std.meta.FieldInit> = []
+    let puts: Vec<std.meta.Expr> = []
+    let blank = quote { $setting.start::<$self_ty>() }
+    let value = std.meta.param(mut b, 0)
+    for p in plans {
+        let name = p.name
+        if p.needed { inits.push(std.meta.FieldInit { name: name.clone(), value: quote { $setting.start::<$(p.ty)>() } }) }
+        if p.rest {
+            others.push(quote { $setting.shape::<$(p.ty)>() })
+            puts.push(quote { $pair("", $setting.write($value.$name)) })
+        } else {
+            let (key, doc, needed) = (p.key.clone(), p.doc.clone(), p.needed)
+            let summary = std.meta.attr_str(p.attrs, "summary", "")?
+            let detail = std.meta.attr_str(p.attrs, "detail", "")?
+            let applies = std.meta.attr_str(p.attrs, "applies", "")?
+            let kind = std.meta.attr_str(p.attrs, "kind", "")?
+            let unset = std.meta.attr_str(p.attrs, "unset", "")?
+            let moment = if std.meta.attr_bool(p.attrs, "at_start")? { "start" } else { "" }
+            let low = std.meta.attr_int(p.attrs, "low", 0)?.to_u64()
+            let high = std.meta.attr_int(p.attrs, "high", 0)?.to_u64()
+            keys.push(quote { $key_fn::<$(p.ty)>($key, $doc, $needed, $blank.$name, [$summary, $detail, $applies, $kind, $unset, $moment], $low, $high) })
+            names.push(quote { $key })
+            puts.push(quote { $pair($key, $setting.write($value.$name)) })
+        }
+    }
+    let info = std.meta.def_info(s, target)
+    let (name, doc) = (info.name, info.doc)
+    let steps: Vec<std.meta.Expr> = []
+    let out = std.meta.local(mut b, "out")
+    for p in plans {
+        let (field, key) = (p.name.clone(), p.key.clone())
+        steps.push(if p.rest {
+            quote { $take_rest::<$(p.ty)>(mut $out.$field, $value, [..$names]) }
+        } else {
+            quote { $take::<$(p.ty)>(mut $out.$field, $value, $key) }
+        })
+    }
+    let held = std.meta.block_tail(mut b, steps, out)
+    let read = std.meta.let_expr(mut b, "out", self_ty, blank, held)
+    let start = quote { $target { ..$inits } }
+    [
+        std.meta.ImplFn { name: "shape", overflow: .Default, body: quote { $table_fn($name, $doc, [..$keys], [..$others]) } },
+        std.meta.ImplFn { name: "start", overflow: .Default, body: start },
+        std.meta.ImplFn { name: "read", overflow: .Default, body: read },
+        std.meta.ImplFn { name: "write", overflow: .Default, body: quote { $record([..$puts]) } },
+    ]
+}
+
+priv fn choice_fns(mut b: std.meta.Builder, s: std.meta.Schema, variants: Vec<std.meta.Variant>) -> Vec<std.meta.ImplFn> fails { std.meta.Refused } {
+    let target = s.target
+    let choice = std.meta.declared_use(s, "config.internal.choice")?
+    let word_fn = std.meta.declared_use(s, "config.internal.word")?
+    let said = std.meta.declared_use(s, "config.internal.said")?
+    let text = std.meta.declared_use(s, "config.internal.text")?
+    let words: Vec<std.meta.Expr> = []
+    let reads: Vec<std.meta.MatchArm> = []
+    let writes: Vec<std.meta.MatchArm> = []
+    let value = std.meta.param(mut b, 0)
+    if variants.is_empty() { fail std.meta.Refused { field: "", reason: "a choice needs a word" } }
+    for v in variants {
+        if v.fields.len() != 0 { fail std.meta.Refused { field: v.name.clone(), reason: "a word of a choice holds nothing" } }
+        let word = std.meta.attr_str(v.attrs, "key", "")?
+        if word.is_empty() { word = internal.kebab(v.name) }
+        let doc = v.doc
+        let name = v.name
+        words.push(quote { $word_fn($word, $doc) })
+        let at = std.meta.str_pat(mut b, word)
+        reads.push(std.meta.arm(mut b, at, quote { $target.$name {} }))
+        let of = std.meta.push_pat(mut b, .Variant { ty: target, variant: name.clone(), fields: [] })
+        writes.push(std.meta.arm(mut b, of, quote { $text($word) }))
+    }
+    let first = variants[0].name
+    let any = std.meta.wild_pat(mut b)
+    reads.push(std.meta.arm(mut b, any, quote { $target.$first {} }))
+    let info = std.meta.def_info(s, target)
+    let (name, doc) = (info.name, info.doc)
+    [
+        std.meta.ImplFn { name: "shape", overflow: .Default, body: quote { $choice($name, $doc, [..$words]) } },
+        std.meta.ImplFn { name: "start", overflow: .Default, body: quote { $target.$first {} } },
+        std.meta.ImplFn { name: "read", overflow: .Default, body: quote { match $said($value) { ..$reads } } },
+        std.meta.ImplFn { name: "write", overflow: .Default, body: quote { match $value { ..$writes } } },
+    ]
+}
+
+@budget(max_steps: 8000000)
+pub fn derive_setting(s: std.meta.Schema) -> std.meta.DerivePlan fails { std.meta.Refused } {
+    let b = std.meta.builder(s)
+    let fns = match std.meta.def_info(s, s.target).shape {
+        .Struct { linear: false, .. } => table_fns(mut b, s, plans_of(s)?)?,
+        .Enum { linear: false, variants } => choice_fns(mut b, s, variants)?,
+        _ => fail std.meta.Refused { field: "", reason: "a setting is a table or a choice of words" },
+    }
+    std.meta.emit(b, fns)
+}

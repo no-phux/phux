@@ -1,0 +1,85 @@
+/// docs/reference/config.md, from the same types as the check.
+namespace config
+
+pub fn reference_page() -> str {
+    let .Table { table: root } = Setting.shape<Config>() else { return "" }
+    let sections: Vec<str> = []
+    let values: Vec<str> = []
+    for key in root.keys {
+        sections.push("| `${header(key)}` | ${if key.help is .Some(help) { help.summary } else { "" }} |\n")
+        value_lines(key, key.name, mut values)
+    }
+    for lab in LABS { values.push(value_line("labs.${lab.id}", "unset — ${lab.unset}")) }
+    // By the key, which ends at the mark.
+    values.sort_by_key({ line => line.split("` |")[0].clone() })
+    let gone = std.text.join(["| `${r.key}` | ${r.instead} |\n" for r in RETIRED], "")
+    "${HEAD}${std.text.join(sections, "")}${VALUES}${std.text.join(values, "")}${GONE}${gone}${ANNOTATED}${shipped()}```\n"
+}
+
+/// How the table begins in a file.
+priv fn header(key: Key) -> str {
+    match key.shape {
+        .Many { .. } => "[[${key.name}]]",
+        .Named { of } => if of[0] is .Many { .. } { "[[${key.name}.<event>]]" } else { "[${key.name}]" },
+        _ => "[${key.name}]",
+    }
+}
+
+/// Every single value that a table begins with. Lists and what a person names are in the annotated config.
+priv fn value_lines(key: Key, path: str, mut out: Vec<str>) {
+    if key.shape is .Table { table } {
+        for k in table.keys { value_lines(k, "${path}.${k.name}", mut out) }
+        return
+    }
+    match key.default {
+        .Null => if !key.unset.is_empty() { out.push(value_line(path, "unset — ${key.unset}")) },
+        .List { .. } | .Object { .. } => (),
+        _ => out.push(value_line(path, "`${key.default.encode()}`")),
+    }
+}
+
+priv fn value_line(path: str, said: str) -> str { "| `${path}` | ${said} |\n" }
+
+priv const HEAD: str = r#"# Config settings
+
+Every `config.toml` section and setting, with the shipped defaults.
+
+<!--
+GENERATED FILE - do not edit. A unit test byte-compares this page
+against `phux gen-reference-docs` output and fails on any drift, so
+hand edits do not survive. Regenerate with `just docs-gen`.
+-->
+
+The configuration surface of `~/.config/phux/config.toml`. The loader layers your file on top of the annotated defaults shown at the bottom of this page: every key you set wins, everything you omit keeps tracking the shipped default. Scaffold a starter file with `phux config init`, validate yours with `phux config check`, and inspect the effective merged result with `phux config show`.
+
+## Sections
+
+| Section | Contents |
+|---|---|
+"#
+
+priv const VALUES: str = r#"
+## Scalar keys
+
+Every scalar knob with its shipped default, serialized from the schema itself, plus the tri-state knobs whose shipped state is *unset* and whose unset meaning is spelled out in place of a value. Keys that are simply absent by default (`defaults.shell`, `defaults.spawn-on-attach`) and composite keys — widget lists, binding tables, hook and registry arrays — do not appear here; the annotated config below documents them in place.
+
+| Key | Default |
+|---|---|
+"#
+
+priv const GONE: str = r#"
+## What a 2.0 server does nothing with
+
+A phux 2.0 server and its terminal UI load these and do nothing with them. `phux config check`, `phux config set` and the server's log name those that you set.
+
+| Key | Instead |
+|---|---|
+"#
+
+priv const ANNOTATED: str = r#"
+## The annotated default config
+
+The base layer embedded in the binary (the files under `blood/config/shipped/`, joined in order), verbatim. `phux config init` writes a fully-commented projection of it, and `phux config show --default` prints it.
+
+```toml
+"#

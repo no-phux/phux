@@ -1,0 +1,26 @@
+namespace config
+
+test "settings that were left for the next server are the same there" {
+    provide { std.sys.SystemFs } {
+        for text in ["", """
+            [defaults]
+            shell = "/bin/sh"
+            attach-session = 'a "work"'
+            [[plugins]]
+            manifest = "/p"
+            enabled = true
+            [builtin-plugins]
+            browser = false
+            [[hooks.pane-exit]]
+            when = { exit-code = 0, session = "*" }
+            action = { kind = "run", command = ["say", "1.5"] }
+            [policy]
+            mode = "paired"
+            """] {
+            let had = load_text(text, "config.toml", Limits {})?.config
+            let now = from_left(had.left())?
+            assert now.left() == had.left() && reread(had, had, now).changed.is_empty()
+        }
+        assert (try from_left("{\"defaults\":{\"shell\":3}}")).is_err() && (try from_left("{")).is_err()
+    }
+}

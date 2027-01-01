@@ -1,0 +1,123 @@
+/// Keys as Rex writes them: `cmd+shift+d`, one after the other as `ctrl+b>c`, and of a mode as `resize/h`. Neither case
+/// nor the order of the modifiers means anything, so each has one form here.
+namespace lua
+
+@derive(Eq)
+pub struct Chord { pub ctrl: bool = false, pub alt: bool = false, pub shift: bool = false, pub cmd: bool = false, pub key: str }
+
+@derive(Eq)
+pub struct Key { pub mode: Option<str> = .None, pub chords: Vec<Chord> = [] }
+
+/// By the name that phux has for them, with what else people write.
+priv const NAMED: [(str, str, str); 15] = [
+    ("enter", "Enter", "return"), ("escape", "Esc", "esc"), ("tab", "Tab", ""), ("space", "Space", ""), ("backspace", "Backspace", ""),
+    ("delete", "Delete", "del"), ("left", "Left", "arrowleft"), ("right", "Right", "arrowright"), ("up", "Up", "arrowup"), ("down", "Down", "arrowdown"),
+    ("home", "Home", ""), ("end", "End", ""), ("pageup", "PageUp", "page_up"), ("pagedown", "PageDown", "page_down"), ("insert", "Insert", ""),
+]
+
+/// `[BracketLeft]`: a place on the keyboard.
+priv const PLACES: [(str, str); 11] = [
+    ("Minus", "-"), ("Equal", "="), ("BracketLeft", "["), ("BracketRight", "]"), ("Backslash", "\\"), ("Semicolon", ";"), ("Quote", "'"),
+    ("Backquote", "`"), ("Comma", ","), ("Period", "."), ("Slash", "/"),
+]
+
+priv const MODIFIERS: [(str, u64); 11] = [
+    ("ctrl", 0), ("control", 0), ("alt", 1), ("opt", 1), ("option", 1), ("shift", 2), ("cmd", 3), ("command", 3), ("super", 3), ("meta", 3), ("win", 3),
+]
+
+pub fn Chord.read(text: str) -> Option<Chord> {
+    // The key itself may be a plus.
+    let (held, key) = if text.ends_with("++") { (text[..text.len() - 2].clone(), "+") } else {
+        match try text.rfind("+") { .Ok(at) => (text[..at].clone(), text[at + 1..].clone()), .Err(_) => ("", text.clone()) }
+    }
+    let on = [false, false, false, false]
+    for word in held.split("+") {
+        if word.is_empty() { continue }
+        on[(MODIFIERS.find({ m => m.0 == word.lower() })?).1] = true
+    }
+    .Some(Chord { ctrl: on[0], alt: on[1], shift: on[2], cmd: on[3], key: key_name(key)? })
+}
+
+priv fn key_name(key: str) -> Option<str> {
+    if key.starts_with("[") && key.ends_with("]") && key.len() > 2 { return at_place(key[1..key.len() - 1].clone()) }
+    let low = key.lower()
+    if std.text.char_count(key) == 1 { return if key.trim().is_empty() || std.bytes.of_str(key)[0] < 32 || key == "\u{7f}" { .None } else { .Some(low) } }
+    for (name, _, also) in NAMED { if low == name || (low == also && !also.is_empty()) { return .Some(name.clone()) } }
+    function_key(low)
+}
+
+/// `f1` to `f24`.
+priv fn function_key(low: str) -> Option<str> {
+    if !low.starts_with("f") { return .None }
+    let n = std.num.parse_u64(low[1..]) ?? { return .None }
+    if n >= 1 && n <= 24 && low == "f$n" { .Some(low.clone()) } else { .None }
+}
+
+priv fn at_place(code: str) -> Option<str> {
+    if code.len() == 4 && code.starts_with("Key") { return .Some(code[3..].lower()) }
+    for before in ["Digit", "Numpad"] {
+        if code.len() == before.len() + 1 && code.starts_with(before) { let n = std.num.parse_u64(code[before.len()..]) ?? { return .None }; return .Some("$n") }
+    }
+    for (place, key) in PLACES { if place == code { return .Some(key.clone()) } }
+    let name = key_name(code)?
+    // By its whole name, and not by what people call it.
+    if name.len() == 1 || NAMED.any({ n => n.2 == code.lower() && !n.2.starts_with("arrow") && !n.2.is_empty() }) { .None } else { .Some(name) }
+}
+
+pub fn Chord.text(c: Chord) -> str { "${if c.ctrl { "ctrl+" } else { "" }}${if c.alt { "alt+" } else { "" }}${if c.shift { "shift+" } else { "" }}${if c.cmd { "cmd+" } else { "" }}${c.key}" }
+
+/// As the settings of phux write it: `C-M-Left`.
+pub fn Chord.in_phux(c: Chord) -> str {
+    let key = if NAMED.find({ n => n.0 == c.key }) is .Some(named) { named.1.clone() } else if function_key(c.key) is .Some(f) { f.upper() } else { c.key.clone() }
+    "${if c.ctrl { "C-" } else { "" }}${if c.alt { "M-" } else { "" }}${if c.shift { "S-" } else { "" }}${if c.cmd { "D-" } else { "" }}$key"
+}
+
+pub fn Key.read(text: str) -> Option<Key> {
+    let (mode, keys): (Option<str>, str) = (.None, text.clone())
+    if (try text.find("/")) is .Ok(at) {
+        // `ctrl+/` is a key.
+        if at + 1 < text.len() && !text[..at].ends_with("+") {
+            let name = text[..at].clone()
+            if name.is_empty() || !std.bytes.of_str(name).all({ b => std.text.is_ascii_alnum(b) || b == '_' || b == '-' }) { return .None }
+            mode = .Some(name)
+            keys = text[at + 1..].clone()
+        }
+    }
+    let chords: Vec<Chord> = []
+    for one in one_by_one(keys) { chords.push(Chord.read(one)?) }
+    .Some(Key { mode, chords })
+}
+
+/// Parts at each `>` that is no key itself.
+priv fn one_by_one(text: str) -> Vec<str> {
+    let (out, from, all): (Vec<str>, u64, Vec<u8>) = ([], 0, std.bytes.of_str(text))
+    for i in 0..all.len() {
+        if all[i] == '>' && i != from && all[i - 1] != '+' { out.push(text[from..i].clone()); from = i + 1 }
+    }
+    out.push(text[from..].clone())
+    out
+}
+
+/// Without its mode.
+pub fn Key.chord_text(k: Key) -> str { std.text.join([c.text() for c in k.chords], ">") }
+pub fn Key.text(k: Key) -> str { if k.mode is .Some(mode) { "$mode/${k.chord_text()}" } else { k.chord_text() } }
+pub fn Key.in_phux(k: Key) -> str { std.text.join([c.in_phux() for c in k.chords], " ") }
+
+priv const SENT: [(str, str); 14] = [
+    ("enter", "\r"), ("escape", "\u{1b}"), ("tab", "\t"), ("space", " "), ("backspace", "\u{7f}"), ("delete", "\u{1b}[3~"), ("up", "\u{1b}[A"), ("down", "\u{1b}[B"),
+    ("right", "\u{1b}[C"), ("left", "\u{1b}[D"), ("home", "\u{1b}[H"), ("end", "\u{1b}[F"), ("pageup", "\u{1b}[5~"), ("pagedown", "\u{1b}[6~"),
+]
+
+/// What a terminal sends for it. Not all have something.
+pub fn Chord.typed(c: Chord) -> Option<str> {
+    if c.cmd { return .None }
+    let plain = if c.key == "tab" && c.shift { "\u{1b}[Z" } else if c.key == "space" && c.ctrl { "\u{0}" } else if SENT.find({ s => s.0 == c.key }) is .Some(sent) { sent.1.clone() } else { c.typed_letter()? }
+    .Some(if c.alt { "\u{1b}$plain" } else { plain })
+}
+
+priv fn Chord.typed_letter(c: Chord) -> Option<str> {
+    if std.text.char_count(c.key) != 1 { return .None }
+    if !c.ctrl { return .Some(if c.shift { c.key.upper() } else { c.key.clone() }) }
+    let b = std.bytes.of_str(c.key.upper())[0]
+    if b >= 64 && b < 96 { .Some(std.text.from_utf8_lossy([b & 31])) } else { .None }
+}

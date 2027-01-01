@@ -1,0 +1,30 @@
+/// What those who manage this computer say about phux (docs/machine-policy.md).
+namespace place
+
+/// A file, and what a profile says on a Mac that is managed from afar.
+pub const POLICIES: [str; 2] = ["/etc/phux/policy.toml", "/Library/Managed Preferences/sh.phux.policy.plist"]
+
+/// The policy that is there, or that may be. Who can't read it has to take it for one that forbids everything.
+pub fn machine_policy() -> Option<str> needs { std.sys.Fs } {
+    for path in POLICIES { if may_rule(path) { return .Some(path.clone()) } }
+    .None
+}
+
+/// Whether there can be a policy at `path`: its folder is there, or nobody can tell. Only the edge says whether the folder can
+/// be trusted and has the file, so an empty one is asked about too. A link counts, also one that leads nowhere just now.
+pub fn may_rule(path: str) -> bool needs { std.sys.Fs } {
+    match try std.sys.Fs.lstat(path[..path.rfind("/") ?? 0]) { .Ok(_) => true, .Err(why) => !(why.kind is .NotFound) }
+}
+
+test "there may be a policy where there is a folder for it, also one that leads nowhere just now" {
+    provide { std.sys.Host } {
+        let root = std.r#test.TempDir.with_prefix("phux-policy")?
+        defer { root.close_quiet() }
+        let dir = "${root.path()}/phux"
+        assert !may_rule("$dir/policy.toml")
+        std.sys.Fs.symlink("${root.path()}/not-mounted", dir)?
+        assert may_rule("$dir/policy.toml")
+        std.sys.Fs.make_dir_all("${root.path()}/not-mounted")?
+        assert may_rule("$dir/policy.toml") && may_rule("${root.path()}/not-mounted/policy.toml")
+    }
+}

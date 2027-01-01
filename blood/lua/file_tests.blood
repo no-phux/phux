@@ -1,0 +1,178 @@
+namespace lua
+
+test "filters that are wrong select no binding" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = file_says(r#"
+rex.bind("ctrl+h", function() end)
+rex.bind("pick/ctrl+h", "pane.split", {direction="down"})
+assert(#rex.bindings({key="control+h"}) == 2)
+local rows = rex.bindings({key="ctrl+h", mode="pick", action="pane.split"})
+assert(#rows == 1 and rows[1].args.direction == "down")
+for _,key in ipairs({"", "ctrl+", "pick/ctrl+h"}) do
+    for _,row in ipairs(rex.bindings({key=key})) do rex.unbind(row) end
+end
+assert(#rex.modes() == 1)
+"#)?
+        assert e.error() == ""
+        assert len_of(e, "bindings") == 2 && len_of(e, "modes") == 1 && len_of(e, "notes") == 3
+    }
+}
+
+test "bindings say their key and the line that made them" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = file_says(r#"
+rex.bind("Cmd+Shift+D", "pane.split", { direction = "down" })
+rex.bind("ctrl+b>c", "client.tab.new")
+rex.bind("resize/h", "pane.resize", { direction = "left" })
+rex.unbind("ctrl+b>c")
+"#)?
+        assert e.error() == ""
+        let all = items_in(e.value, "bindings")
+        assert all.len() == 2 && len_of(e, "unbound") == 1
+        assert part(all[0], "key") == json(r#"{"key":"shift+cmd+d","text":"shift+cmd+d"}"#) || text_in(part(all[0], "key"), "key") == Option.Some("shift+cmd+d")
+        assert text_in(all[0], "action") == Option.Some("pane.split") && text_in(all[0], "source") == Option.Some("init.lua:2")
+        assert part(all[0], "args") == json(r#"{"direction":"down"}"#)
+        assert text_in(part(all[1], "key"), "mode") == Option.Some("resize")
+    }
+}
+
+test "bindings can be looked at and taken away" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = file_says(r#"
+rex.bind("ctrl+b>c", "a")
+rex.bind("ctrl+b>d", "b")
+rex.bind("ctrl+x", "c")
+for _, b in ipairs(rex.bindings()) do
+  if b.key:find("ctrl+b>", 1, true) == 1 then rex.unbind(b) end
+end
+assert(#rex.bindings{ action = "c" } == 1)
+"#)?
+        assert e.error() == "" && len_of(e, "bindings") == 1
+    }
+}
+
+test "an action that is refused leaves the one that was there" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let rt = move Runtime.open(Options {})?
+        defer (move rt).close()
+        let e = file_runs(mut rt, r#"
+rex.action{name="go", title="Good", run=function() return 5 end}
+assert(not pcall(rex.action, {name="go", title="Bad", category={}, run=function() end}))
+"#)
+        assert e.error() == "" && len_of(e, "notes") == 0
+        rt.run_action("go", object([]), here())
+        assert pump(mut rt).result() == json("5")
+    }
+}
+
+test "an action gets where it runs, and asks for what the client does when it is over" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let rt = move Runtime.open(Options {})?
+        defer (move rt).close()
+        let _ = file_runs(mut rt, r#"
+rex.action{
+  name = "focus_mode", title = "Focus", args = { n = "number?" },
+  run = function(ctx, args)
+    rex.client.queue("pane.zoom")
+    return { session = ctx.session_id, block = ctx.block_id, origin = ctx.origin, n = args.n }
+  end,
+}
+rex.action{ name = "x", title = "X", run = function() rex.client.queue("pane.zoom") error("no", 0) end }
+"#)
+        rt.run_action("focus_mode", json(r#"{"n":2}"#), here())
+        let e = pump(mut rt)
+        assert e.result() == json(r#"{"block":"block:7","n":2,"origin":"key","session":"session:work"}"#)
+        assert e.fake.performed.len() == 1 && e.fake.performed[0].0 == "pane.zoom"
+        rt.run_action("focus_mode", json(r#"{"bogus":1}"#), here())
+        assert pump(mut rt).error().contains("no argument named \"bogus\"; the action takes n?")
+        // One that fails takes back what it asked for.
+        rt.run_action("x", object([]), here())
+        let failed = pump(mut rt)
+        assert failed.error() == "no" && failed.fake.performed.is_empty()
+    }
+}
+
+test "calls know the session, and a failure is a second value" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let rt = move Runtime.open(Options {})?
+        defer (move rt).close()
+        let _ = file_runs(mut rt, r#"
+rex.action{ name = "v", title = "V", run = function(ctx)
+  local view = rex.session.view{}
+  local r, err = rex.call("nope.method")
+  local p = rex.block.call("com.superlogical.terminal", "process", {})
+  return { id = view.session_id, err = err, p = p == nil }
+end }
+"#)
+        rt.run_action("v", object([]), here())
+        let e = pump(mut rt)
+        assert e.at("id") == "session:work" && e.at("err") == "no nope.method (code=not_found)"
+        assert e.fake.calls[2].0 == "com.superlogical.terminal.process"
+        assert e.fake.calls[2].1 == json(r#"{"block_id":"block:7","session_id":"session:work"}"#)
+    }
+}
+
+test "what a file may do while it loads is what Rex says" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let rt = move Runtime.open(Options {})?
+        defer (move rt).close()
+        assert file_runs(mut rt, "local v, err = rex.session.view{} assert(v == nil and err)").error() == ""
+        assert file_runs(mut rt, "assert(rex.sleep == nil and rex.after == nil and rex.args == nil)").error() == ""
+        assert file_runs(mut rt, "rex.action{ name = 'later', title = 'L', run = function() rex.action{ name = 'x', title = 'x', run = print } end }").error() == ""
+        rt.run_action("later", object([]), here())
+        assert pump(mut rt).error().contains("cannot be added while it runs")
+        assert file_runs(mut rt, "rex.action{ name = 'Bad', title = 'b', run = print }").error() != ""
+        assert file_runs(mut rt, "assert(not pcall(io.popen, 'ls') and not pcall(os.execute, 'ls'))").error() == ""
+    }
+}
+
+test "a list to pick from has no holes and an end" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        assert file_says(r#"
+local ok, err = pcall(rex.ui.pick, { title = "Sparse", items = { "first", [9999999] = "lost" } })
+assert(not ok and tostring(err):find("items[9999999]", 1, true), tostring(err))
+local bad = setmetatable({}, { __index = function() error("unexpected field read") end })
+local items = {}
+for i = 1, 2001 do items[i] = bad end
+local ok, err = pcall(rex.ui.pick, { title = "Large", items = items })
+assert(not ok and tostring(err):find("2001 entries"), tostring(err))
+"#)?.error() == ""
+    }
+}
+
+test "modules are found beside the file" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let dir = std.r#test.TempDir.with_prefix("lua")?
+        defer { dir.close_quiet() }
+        std.sys.Fs.make_dir_all("${dir.path()}/extensions/thing")?
+        std.sys.Fs.write("${dir.path()}/extensions/thing/init.lua", std.bytes.of_str("return { here = debug.getinfo(1, 'S').source }"))?
+        std.sys.Fs.write("${dir.path()}/init.lua", std.bytes.of_str("error(require('extensions.thing').here, 0)"))?
+        let rt = move Runtime.open(Options {})?
+        defer (move rt).close()
+        rt.load("${dir.path()}/init.lua", 30.0)
+        let why = pump(mut rt).error()
+        assert why.contains("@") && why.ends_with("extensions/thing/init.lua")
+    }
+}
+
+test "functions of a key are asked until one says that it did it" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let rt = move Runtime.open(Options {})?
+        defer (move rt).close()
+        let _ = file_runs(mut rt, r#"
+seen = {}
+rex.bind("ctrl+g", function(ctx, ev) seen[#seen + 1] = "old " .. ev.keybinding return true end)
+local function once()
+    seen[#seen + 1] = "new"
+    rex.unbind("ctrl+g", once)
+    return false
+end
+rex.bind("ctrl+g", once)
+rex.action{ name = "seen", title = "S", run = function() return seen end }
+"#)
+        rt.press("ctrl+g", here())
+        assert pump(mut rt).result() == json("true")
+        rt.run_action("seen", object([]), here())
+        assert pump(mut rt).result() == json(r#"["new","old ctrl+g"]"#)
+    }
+}
