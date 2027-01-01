@@ -1,5 +1,5 @@
 #if targetEnvironment(simulator)
-import QuartzCore
+import UIKit
 
 /// The check's timing of `turn()`, simulator builds only. A turn's parts are noted each time, and a turn over 100 ms is
 /// noted with the last two events before it, so a run shows what the tap met. A pane that has just come up is an event:
@@ -57,7 +57,32 @@ extension HandSurface {
         return "trace over \(lines) lines: \(parts.joined(separator: ", ")), drops \(drops)"
     }
 
+    /// The turns that were done and when the last one ended, those that `turn()` refused, and the display link's last call.
+    @MainActor static var turns = (done: 0, last: 0.0, refused: 0, ticked: 0.0)
+
+    /// How the view and its connections stand, for a check that failed: whether turns still come, whether pictures do,
+    /// and whether anything comes from the server. Counts and states only.
+    @MainActor var standing: String {
+        func ago(_ at: TimeInterval) -> String { at == 0 ? "never" : "\(Int((CACurrentMediaTime() - at) * 1000)) ms ago" }
+        let turns = HandSurface.turns
+        let size = (layer as? CAMetalLayer)?.drawableSize ?? .zero
+        let drops = renderer.map { "\(ui_metal_dropped_frames($0))" } ?? "no renderer"
+        let rests = phux_native_rests(handle)
+        var bytes = [UInt8](repeating: 0, count: 512)
+        let count = Int(phux_native_stands(handle, &bytes, bytes.count))
+        return [
+            "active \(active), app \(UIApplication.shared.applicationState.rawValue), on a window \(window != nil)",
+            "turns \(turns.done), last \(ago(turns.last)), refused \(turns.refused), next \(rests == .max ? "on news" : "in \(rests / 1_000_000) ms")",
+            "link paused \(link.map { "\($0.isPaused)" } ?? "none"), ticked \(ago(turns.ticked))",
+            "picture \(Int(size.width))x\(Int(size.height)) \(ago(drawnAt)), owed \(owesFrame), dropped \(drops)",
+            "connections \(tookCount), relay \(QualificationRelay.passed)",
+            String(decoding: bytes.prefix(count), as: UTF8.self),
+        ].joined(separator: "; ")
+    }
+
     @MainActor func noteTurn(_ marks: LandingClock, begun: TimeInterval) {
+        HandSurface.turns.done += 1
+        HandSurface.turns.last = CACurrentMediaTime()
         let draw = HandSurface.lastDraw.isEmpty ? "no draw" : HandSurface.lastDraw
         HandSurface.lastDraw = ""
         HandSurface.lastTurn = (marks.steps + HandSurface.slowOrders.map { "order " + $0 }).joined(separator: ", ")

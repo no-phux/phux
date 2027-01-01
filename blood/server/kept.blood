@@ -8,6 +8,8 @@ pub struct Job { pub number: u64, pub job: store.Job, pub at: wire.Stamp }
 /// What goes on with an answer of the store.
 priv enum After {
     Starts { block: wire.BlockKey, run: wire.RunId },
+    /// How a run was started that began before this server.
+    Began { block: wire.BlockKey, run: wire.RunId },
     Reviews { block: wire.BlockKey, review: Review },
     Reads { client: u32, request_id: u32, key: str },
     Writes { client: u32, request_id: u32, at: wire.DataAt, key: str, is_there: bool },
@@ -263,6 +265,7 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
     let after = h.kept.after.remove(number) ?? { return }
     match after {
         .Starts { block, run } => h.start_with(block, run, answer),
+        .Began { block, run } => if answer is .Payload(.Some(p)) { h.began(block, run, p.options) },
         .Reviews { block, review } => h.review_with(block, review, answer),
         .Reads { client, request_id, key } => h.say_values(client, request_id, key, answer),
         .Writes { client, request_id, at, key, is_there } => h.say_written(client, request_id, at, key, is_there, answer),
@@ -333,6 +336,7 @@ pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
     match what {
         .Left(block, _) => {
             h.sizes.forget(block)
+            let _ = h.begun.remove(block)
             h.leases.forget(block)
             h.left_home(block)
             h.end_views(block, .None, .BlockGone)

@@ -9,7 +9,7 @@ priv const TAKES_NS: u64 = 5_000_000_000
 
 /// What a creator says of an input.
 @derive(Eq)
-priv struct Said { verdict: wire.InputVerdict, why: Option<str> = .None }
+pub struct Said { verdict: wire.InputVerdict, why: Option<str> = .None }
 
 priv struct One {
     operation: wire.OperationId,
@@ -36,19 +36,35 @@ pub fn Sent.texts(s: Sent) -> Vec<str> {
     let out: Vec<str> = []
     for one in s.all {
         let said = one.said.clone() ?? Said { verdict: .Unknown }
-        out.push("{\"operation\":${text_of(one.operation)},\"by\":${text_of(one.by)},\"block\":${text_of(one.block)},\"verdict\":\"${snake("${said.verdict}")}\",\"why\":${std.json.encode(said.why)}}")
+        out.push("{\"operation\":${text_of(one.operation)},\"by\":${text_of(one.by)},\"block\":${text_of(one.block)},\"verdict\":${said.for_next()}}")
     }
     out
+}
+
+/// As the server in Rust writes it, which has no `held` and does not go on from a word that it does not know.
+pub fn Said.for_next(s: Said) -> str {
+    match s.verdict {
+        .Taken => "\"taken\"",
+        .Refused => "{\"refused\":{\"why\":${std.json.encode(s.why.clone() ?? "")}}}",
+        .NoReader => "{\"no_reader\":{\"name\":${std.json.encode(s.why.clone() ?? "")}}}",
+        .NotTaken | .Held => "\"not_taken\"",
+        _ => "\"unknown\"",
+    }
+}
+
+pub fn said_before(was: std.json.Value) -> Option<Said> {
+    if was.get_view("refused") is .Some(no) { return .Some(Said { verdict: .Refused, why: word(no, "why") }) }
+    if was.get_view("no_reader") is .Some(no) { return .Some(Said { verdict: .NoReader, why: word(no, "name") }) }
+    match was.as_str()? { "taken" => .Some(Said { verdict: .Taken }), "not_taken" => .Some(Said { verdict: .NotTaken }), "unknown" => .Some(Said { verdict: .Unknown }), _ => .None }
 }
 
 priv fn part_in(v: std.json.Value, name: str) -> str { if v.get_view(name) is .Some(part) { part.encode() } else { "null" } }
 
 pub fn Sent.know(mut s: Sent, one: std.json.Value) {
-    let was = word(one, "verdict") ?? { return }
-    let verdict = [wire.InputVerdict.Taken, .NotTaken, .Refused, .NoReader, .Held, .Unknown].find({ v => snake("$v") == was }) ?? { return }
+    let said = said_before(one.get_view("verdict").cloned() ?? { return }) ?? { return }
     s.all.push(One {
         operation: wire.part_from<wire.OperationId>(part_in(one, "operation")) ?? { return }, by: wire.part_from<wire.PrincipalId>(part_in(one, "by")) ?? { return },
-        block: wire.part_from<wire.BlockKey>(part_in(one, "block")) ?? { return }, waiting: [], said: .Some(Said { verdict, why: word(one, "why") }),
+        block: wire.part_from<wire.BlockKey>(part_in(one, "block")) ?? { return }, waiting: [], said: .Some(said),
     })
 }
 

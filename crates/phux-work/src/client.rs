@@ -10,8 +10,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::endpoint::Endpoint;
 use crate::error::Error;
-use crate::service::Endpoint;
 use crate::wire::{BUILD, Envelope, Fault, Request, Response};
 
 // Each call names the only reply it accepts, even when variants share a payload type.

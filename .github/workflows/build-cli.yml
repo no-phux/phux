@@ -59,6 +59,7 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       hosts: ${{ inputs.hosts }}
+      channel: ${{ inputs.channel }}
 
   # Ubuntu 22.04's newest clang cannot compile what Blood emits. So a newer one has the clang, and takes the headers
   # and libraries of 22.04. `mac` makes its own: one job less waits for a Mac.
@@ -203,9 +204,12 @@ jobs:
         if: ${{ !inputs.built }}
         env:
           GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
         run: |
           chmod +x target/release/phux
-          bun tools/main.ts blood-edge take "$TARGET" "$RUNNER_TEMP/phux-edge"
+          bun tools/main.ts blood-edge take "$TARGET" "$RUNNER_TEMP/phux-edge" "$CHANNEL"
+          # It installs phux of the same channel on other computers.
+          [[ $CHANNEL == stable ]] || bun tools/main.ts build-name "$RUNNER_TEMP/phux-edge" "$CHANNEL" HEAD
           bun tools/main.ts blood-carried put edge target/release/phux "$RUNNER_TEMP/phux-edge"
           bun tools/main.ts blood-carried put page target/release/phux target/page/phux.page
       # A numbered release goes by its version alone. A server of a release goes on only as another one.
@@ -232,9 +236,18 @@ jobs:
         name: Package
         run: bash packaging/pack-release.sh --id "$ID" --target "$TARGET" --bin-dir target/release --out-dir . --smoke
 
+      - &asked
+        name: Ask the edge in the archive which build it is
+        run: |
+          tar -xzOf "phux-$ID-$TARGET.tar.gz" "phux-$ID-$TARGET/phux" > "$RUNNER_TEMP/packed"
+          bun tools/main.ts blood-carried take edge "$RUNNER_TEMP/packed" "$RUNNER_TEMP/packed-edge"
+          chmod +x "$RUNNER_TEMP/packed"
+          said="$("$RUNNER_TEMP/packed" --version)"
+          test "$("$RUNNER_TEMP/packed-edge" --version)" = "phux-edge ${said#phux }"
+
       - &size
         name: Compare the size with the build that is out
-        if: inputs.channel == 'blood' && hashFiles('tools/src/blood/size.ts') != ''
+        if: inputs.channel != 'stable' && hashFiles('tools/src/blood/size.ts') != ''
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun tools/main.ts blood-size "phux-$ID-$TARGET.tar.gz"
@@ -243,41 +256,23 @@ jobs:
       - &attach
         name: Attach with the packed Blood UI
         if: hashFiles('tools/src/blood/packed.ts') != ''
-        run: bun tools/main.ts blood-packed "phux-$ID-$TARGET.tar.gz"
+        # A release is tried with main's checks, so that a mend of one reaches a tag that is not out.
+        run: |
+          if [ "$CHANNEL" = stable ]; then git checkout "$GITHUB_SHA" -- tools; fi
+          bun tools/main.ts blood-packed "phux-$ID-$TARGET.tar.gz"
+        env:
+          CHANNEL: ${{ inputs.channel }}
 
-      # As phux update does it, from the build that is out. It never goes back, so that one must be earlier.
+      # From the channel's own build that is out, and from stable, as any of them may come here.
       # It runs a downloaded program, so never in a job that has Apple's keys: after signing, `mac-upgrade` does it.
       - &upgrades
         name: Upgrade the servers that people have
         if: >-
-          inputs.channel != 'next' && env.TARGET != 'aarch64-unknown-linux-gnu' &&
+          env.TARGET != 'aarch64-unknown-linux-gnu' &&
           (!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''
         env:
           CHANNEL: ${{ inputs.channel }}
-        run: |
-          set -euo pipefail
-          own=target/release/phux out="$PWD/.people/bin/phux"
-          # GitHub may not answer once, and the build would be lost.
-          again() {
-            for pause in 5 15 40; do
-              "$@" && return
-              echo "::warning::$1 failed, once more in $pause s"; sleep "$pause"
-            done
-            "$@"
-          }
-          mkdir .people
-          HOME="$PWD/.people" again sh scripts/install.sh --channel "$CHANNEL" --no-service --no-repo --no-modify-path --install-dir "${out%/*}"
-          build="$("$out" --version)"
-          if [[ $CHANNEL != stable ]]; then
-            # BLOOD was the channel's branch before main, and all of its builds come before main's.
-            again git fetch -q --no-tags --depth=513 origin main +refs/heads/BLOOD:refs/remotes/origin/BLOOD
-            has() { git merge-base --is-ancestor "${build##*.}" "$1"; }
-            if ! git cat-file -e "${build##*.}^{commit}"; then echo "::error::the history here does not reach back to $build"; exit 1; fi
-            if ! has HEAD~1 && { has HEAD || ! has origin/BLOOD; }; then echo "::notice::$build is not of an earlier commit: no upgrade from it is shown"; exit 0; fi
-          fi
-          if [[ $build != "phux 2."* ]]; then echo "::error::$build is out, and no 2.0"; exit 1; fi
-          bun tools/main.ts blood-upgrades 2.0 "$out" "$own"
-          bun tools/main.ts blood-upgrades all "$out" "$own"
+        run: bash packaging/upgrade-published.sh target/release/phux "$CHANNEL" stable
 
       - &keep
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -293,7 +288,7 @@ jobs:
       # A landing takes what a candidate has passed here.
       - name: Compare how soon a typed letter is seen
         if: >-
-          inputs.channel == 'blood' && !inputs.built && env.TARGET == 'x86_64-unknown-linux-gnu' &&
+          inputs.channel != 'stable' && !inputs.built && env.TARGET == 'x86_64-unknown-linux-gnu' &&
           hashFiles('tools/src/blood/echo.ts') != ''
         env:
           GH_TOKEN: ${{ github.token }}
@@ -383,6 +378,7 @@ jobs:
           cmp "$RUNNER_TEMP/phux-edge" "$RUNNER_TEMP/carried-edge"
           codesign --verify --strict "$RUNNER_TEMP/carried-edge"
       - *pack
+      - *asked
       - *size
       - *attach
       - *upgrades
@@ -409,7 +405,7 @@ jobs:
   mac-upgrade:
     name: upgrade aarch64-apple-darwin
     needs: mac
-    if: inputs.channel != 'next' && inputs.sign && !inputs.built
+    if: inputs.sign && !inputs.built
     runs-on: xcode-27
     defaults: *bash
     timeout-minutes: 10

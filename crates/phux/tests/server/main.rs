@@ -53,6 +53,7 @@ mod data;
 mod devices;
 mod dialogs;
 mod door;
+mod edge_again;
 mod enrolled;
 mod far_tiles;
 mod files;
@@ -135,6 +136,7 @@ mod upgrade;
 mod verbs;
 mod waited_for;
 mod watch;
+mod way_back;
 mod ways;
 mod web;
 #[cfg(target_os = "linux")]

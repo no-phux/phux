@@ -31,7 +31,14 @@ runs:
         GH_TOKEN: ${{ inputs.github-token }}
         TARGETS: ${{ inputs.unit-targets }}
         E2E: ${{ inputs.e2e }}
-      run: bun tools/main.ts blood-same-rust tests "$RUNNER_ARCH" "$RUNNER_TEMP/phux-tests.tar.zst" "$TARGETS" "$E2E"
+        # As for the compiler in blood-engine: a run that publishes nothing and leaves nothing for one that does.
+        TRIAL: >-
+          ${{ github.ref != 'refs/heads/main' &&
+          (github.event_name == 'pull_request' || github.event.inputs.only != '') }}
+      run: |
+        trial=()
+        if [ "$TRIAL" = true ]; then trial=(--trial); fi
+        bun tools/main.ts blood-same-rust tests "$RUNNER_ARCH" "$RUNNER_TEMP/phux-tests.tar.zst" "$TARGETS" "$E2E" ${trial[@]+"${trial[@]}"}
     - uses: ./.github/actions/blood-engine
       if: steps.same.outputs.run == ''
       with:
@@ -41,7 +48,8 @@ runs:
       if: steps.same.outputs.run == ''
       with:
         cachix-auth-token: ${{ inputs.cachix-auth-token }}
-        cache-lane: test
+        # Not ci.yml's, which links libghostty: one day has one entry, and the other engine finds nothing in it.
+        cache-lane: blood-test
     - if: steps.same.outputs.run == ''
       shell: bash
       env:
@@ -52,6 +60,8 @@ runs:
         # Said here, as this file counts for which tests are the same and blood.yml does not.
         CARGO_INCREMENTAL: "0"
         CARGO_PROFILE_DEV_DEBUG: "0"
+        # As in ci.yml: smaller to keep and to hand to the test jobs.
+        CARGO_PROFILE_DEV_STRIP: symbols
       run: nix develop -c just test-archive
     - name: Every chosen test is in it
       shell: bash

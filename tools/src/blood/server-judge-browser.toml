@@ -31,6 +31,7 @@ judges = [
   "server::page::show::html_is_a_page_without_network",
   "server::page::the_command_line_has_pages_by_the_same_words",
   "server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front",
+  "server::way_back::pages::a_page_is_there_again_by_itself",
   "server::window::a_program_that_ends_says_how",
   "server::window::a_program_with_windows_is_a_tile_like_any_other",
   "server::window::a_terminal_can_have_a_screen",

@@ -29,6 +29,9 @@ enum QualificationRelay {
         return blood
     }
 
+    /// How much the latest connection has passed on, to the app and from it.
+    static var passed: String { latest?.passed() ?? "none" }
+
     /// Connections from now on are slow until `speedUp()`.
     static func slowDown() { isFast = false }
 
@@ -71,6 +74,7 @@ enum QualificationRelay {
                 let piece = slow ? min(256, count - sent) : count - sent
                 guard writeAll(to, buffer, from: sent, count: piece) else { return ends.stop() }
                 sent += piece
+                ends.passes(piece, toApp: shaped)
                 if slow { usleep(20_000) }
             }
         }
@@ -106,6 +110,7 @@ private final class Ends: @unchecked Sendable {
     private var stops = 0
     private var fast = false
     private var silent = false
+    private var toApp = 0, fromApp = 0
     private let first: Int32, second: Int32
 
     init(_ first: Int32, _ second: Int32) {
@@ -123,6 +128,18 @@ private final class Ends: @unchecked Sendable {
             close(first)
             close(second)
         }
+    }
+
+    func passes(_ count: Int, toApp: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        if toApp { self.toApp += count } else { fromApp += count }
+    }
+
+    func passed() -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return "\(toApp) bytes to the app, \(fromApp) from it\(stops > 0 ? ", ended" : "")"
     }
 
     func speedUp() {
