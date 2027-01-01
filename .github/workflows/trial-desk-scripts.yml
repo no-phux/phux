@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        try: [all1, all2, all3, all4]
+        try: [before, pairs, all1, all2]
     runs-on: macos-26
     timeout-minutes: 25
     env:
@@ -47,11 +47,15 @@ jobs:
           log="$RUNNER_TEMP/proof/said" sys="$RUNNER_TEMP/proof/system"
           : >"$log"
           perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' .github/watch-mac.sh </dev/null >/dev/null 2>&1 &
-          near=(blood/desktop/scripts/{drag-tabs,drag,drop-far,early-commands,ended,find-agent,find-elsewhere,find-far,find-long,find,finder,first,folds,glass}.desk)
+          # As it was: the server in the group of whoever started the scripts.
+          if [ "$TRY" = before ]; then sed -i '' '/detached: true/d' tools/src/blood/rig.ts; fi
           every=(blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk)
           (
             code=0
-            case "$TRY" in near*) times=12 list=("${near[@]}") ;; *) times=2 list=("${every[@]}") ;; esac
+            case "$TRY" in before | pairs)
+                times=1 list=()
+                for _ in $(seq 40); do list+=(blood/desktop/scripts/{crash,early-commands}.desk); done
+                ;; *) times=2 list=("${every[@]}") ;; esac
             for time in $(seq "$times"); do
               echo "$time" >"$RUNNER_TEMP/proof/time"
               bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" "${list[@]}" || code=1
