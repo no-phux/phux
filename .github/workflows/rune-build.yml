@@ -10,6 +10,10 @@ on:
       hosts:
         type: string
         required: true
+      # See rune-macos.yml.
+      reopens:
+        type: string
+        default: "0"
 
 permissions:
   actions: read
@@ -188,13 +192,16 @@ jobs:
           chmod +x "$RUNNER_TEMP/ios-qualify-bundle/phux" "$RUNNER_TEMP/ios-qualify-bundle/xtask"
       - name: Qualify Blood over both transports
         shell: bash
+        env:
+          REOPENS: ${{ inputs.reopens }}
         run: |
           bundle="$RUNNER_TEMP/ios-qualify-bundle"
           app="$(find "$RUNNER_TEMP/ios-simulator" -maxdepth 1 -name 'Phux*.app' -print -quit)"
           status=0
           for lane in quic wss; do
+            if [[ "$REOPENS" != 0 && "$lane" == quic ]]; then continue; fi
             "$bundle/xtask" ios qualify \
-              --app "$app" --phux "$bundle/phux" --transport "$lane" \
+              --app "$app" --phux "$bundle/phux" --transport "$lane" --reopens "$REOPENS" \
               --out "$RUNNER_TEMP/ios-qualification/$lane" || status=1
           done
           exit "$status"
