@@ -1,6 +1,9 @@
 //! Reloading the local hub after a registry change, and reporting it.
 
-use super::super::service;
+use std::path::Path;
+
+use super::super::enroll::ClientIdentityFiles;
+use super::super::{satellite, service};
 
 /// What telling the running local server about a `[[satellites]]` edit did.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +72,34 @@ pub(super) fn reload_local_hub() -> HubReload {
         Err(ReloadRingError::Unconfirmed(refusal) | ReloadRingError::Refused(refusal)) => {
             HubReload::Failed(refusal)
         }
+    }
+}
+
+/// The hub here may present the pair of a remote, too. Give it the `fresh` one
+/// before that of `old` is removed, or its link ends with it.
+pub(super) fn give_hub(old: Option<&Path>, fresh: &ClientIdentityFiles) {
+    let (cert, key) = (&fresh.certificate, &fresh.private_key);
+    let Some(old) = old.filter(|old| old != cert) else {
+        return;
+    };
+    let config = phux_config::loader::config_path();
+    match satellite::replace_identity_at(&config, old, cert, key) {
+        Ok(false) => {}
+        Ok(true) => {
+            let reload = reload_local_hub();
+            if reload.requires_restart() {
+                warn!(
+                    "the hub link has the new certificate: {}",
+                    reload.describe()
+                );
+            }
+        }
+        Err(why) => warn!(
+            "a [[satellites]] entry still names the replaced certificate ({why}); set its \
+             client-cert to {} and its client-key to {}",
+            cert.display(),
+            key.display()
+        ),
     }
 }
 

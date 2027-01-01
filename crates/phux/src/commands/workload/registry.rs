@@ -308,6 +308,7 @@ fn grant_meaning(grant: &ScopeGrant) -> String {
         .collect();
     let control = grant.verbs.contains(Verb::Input);
     let watch = grant.verbs.contains(Verb::Observe);
+    let opens = grant.verbs.contains(Verb::Create);
     let reach = match &grant.selector {
         Selector::Control(class, host) => {
             let place = host.as_ref().map_or_else(
@@ -315,7 +316,7 @@ fn grant_meaning(grant: &ScopeGrant) -> String {
                 |h| format!("satellite {}", h.as_str()),
             );
             let what = match class {
-                ControlClass::Page => "every mirrored browser page",
+                ControlClass::Page => "every browser page",
                 ControlClass::Window => "every mirrored application window",
                 ControlClass::Display => {
                     "every mirrored display (a display shows every application on that screen)"
@@ -335,13 +336,21 @@ fn grant_meaning(grant: &ScopeGrant) -> String {
             } else {
                 ""
             };
-            format!("{what} on {place}{and}{relay}")
+            // Whoever types in a page chooses where it goes.
+            let network = if *class == ControlClass::Page && (control || opens) {
+                "; a page reaches what that machine reaches, also its own localhost and the \
+                 router and other devices of its network"
+            } else {
+                ""
+            };
+            format!("{what} on {place}{and}{network}{relay}")
         }
         Selector::Resource(key) => format!(
             "the one resource {key}{}",
             match (watch, control) {
                 (_, true) =>
-                    ", and watch or control it if it is a mirrored page, window or display",
+                    ", and watch or control it if it is a page, window or display; a page reaches \
+                     what this machine reaches, also its own localhost and network",
                 (true, false) => ", and watch it if it is a mirrored window or display",
                 (false, false) => "",
             }
@@ -398,10 +407,14 @@ pub(super) fn revoke(paths: &WorkloadPaths, credential_id: &str) -> Result<Repor
 /// Withdraw an unspent enrollment ticket (`t-…`): it is refused from now on,
 /// like a consumed one.
 fn revoke_ticket(paths: &WorkloadPaths, ticket_id: &str) -> Result<Report, CliError> {
-    let newly_revoked = workload::tickets::revoke_ticket(
-        &workload::tickets::tickets_path(&paths.registry),
-        ticket_id,
-    )
+    let registry = &paths.registry;
+    let path = workload::tickets::tickets_path(registry);
+    let newly_revoked = match workload::tickets::revoke_ticket(&path, ticket_id) {
+        Err(workload::WorkloadError::NotFound(_)) => {
+            workload::tickets::end_guest(registry, &crate::commands::pair::tokens_path(), ticket_id)
+        }
+        revoked => revoked,
+    }
     .map_err(|error| cli_error(&error))?;
     let prose = vec![if newly_revoked {
         format!("Revoked enrollment ticket {ticket_id}; nothing can enroll with it now.")
@@ -467,4 +480,20 @@ pub(super) fn sync_managed(
         )],
         payload: None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ScopeGrant, grant_meaning};
+
+    #[test]
+    fn a_grant_of_pages_says_that_they_reach_the_network() {
+        let means = |scope: &str| ScopeGrant::parse(scope).map(|grant| grant_meaning(&grant));
+        for scope in ["input@page", "create@page"] {
+            assert!(means(scope).is_ok_and(|means| means.contains("its own localhost")));
+        }
+        for scope in ["observe@page", "input@window"] {
+            assert!(means(scope).is_ok_and(|means| !means.contains("localhost")));
+        }
+    }
 }

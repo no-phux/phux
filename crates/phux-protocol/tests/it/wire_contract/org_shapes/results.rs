@@ -7,8 +7,8 @@ use super::{
 use phux_protocol::ids::{ActivationId, AuthorityId, ServerInstance, SessionId};
 use phux_protocol::kinds::Verb;
 use phux_protocol::wire::frame::{
-    ActivationInfo, ArrangementValue, CommandResult, CommandValue, Committed, Delegation,
-    ExitPolicy, OrganizationPage, Refusal, ResourceRecord, SessionRecord,
+    ActivationInfo, ArrangementValue, CommandResult, CommandValue, Committed, ExitPolicy,
+    OrganizationPage, Refusal, ResourceRecord, SessionRecord,
 };
 use proptest::prelude::*;
 
@@ -136,23 +136,11 @@ pub(super) fn org_result() -> impl Strategy<Value = CommandResult> {
             k, o, r, d,
         ))))
     });
-    let delegation = (
-        session_key(),
-        "[a-z0-9:]{1,64}",
-        "/[a-z0-9/._-]{0,80}",
-        any::<u64>(),
-    )
-        .prop_map(|(session, id, path, expires)| {
-            CommandResult::OkWith(CommandValue::Delegation(Box::new(Delegation::new(
-                id, session, path, expires,
-            ))))
-        });
     prop_oneof![
         refusal().prop_map(CommandResult::Refused),
         op().prop_map(|operation| CommandResult::Accepted { operation }),
         page,
         committed,
         arrangement,
-        delegation,
     ]
 }

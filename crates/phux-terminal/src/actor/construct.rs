@@ -4,12 +4,11 @@
 use super::hangup::HangupPolicy;
 use super::process_facet::ChildFacts;
 use super::{
-    CancellationToken, CanonicalTerminal, Cell, CommandBuilder, ConsumerAckRequest,
-    ConsumerAttachRequest, ConsumerDetachRequest, DEFAULT_CELL_PX, DEFAULT_INPUT_MAILBOX,
-    DEFAULT_SCROLLBACK, EncodedInputRequest, GhosttyTerminal, InputEncoderSnapshot,
-    NativeRequestReceivers, PerTerminalFocusEncoder, PerTerminalKeyEncoder,
-    PerTerminalMouseEncoder, PerTerminalPasteEncoder, PtyEvent, PtyOwned, PtySource, Rc, RefCell,
-    ResourceCore, ResourceKind, ResourceLifecycle, SizeReportSize, SnapshotSynthesizer,
+    CancellationToken, CanonicalTerminal, Cell, CommandBuilder, DEFAULT_CELL_PX,
+    DEFAULT_INPUT_MAILBOX, DEFAULT_SCROLLBACK, EncodedInputRequest, GhosttyTerminal,
+    InputEncoderSnapshot, PerTerminalFocusEncoder, PerTerminalKeyEncoder, PerTerminalMouseEncoder,
+    PerTerminalPasteEncoder, PtyEvent, PtyOwned, PtySource, Rc, RefCell, ResourceCore,
+    ResourceHandle, ResourceKind, ResourceLifecycle, SizeReportSize, SnapshotSynthesizer,
     TerminalActor, TerminalActorBundle, TerminalActorError, TerminalHandle, adopt_pty, effects,
     mpsc, spawn_pty, watch,
 };
@@ -91,8 +90,7 @@ impl TerminalActor {
     }
 
     /// Rebuild an actor around a PTY master fd and child pid inherited across
-    /// a graceful-upgrade exec, replaying `seed` so the grid
-    /// matches the old image.
+    /// a graceful-upgrade exec, and go on from `state`.
     pub fn new_with_adopted_pty(
         master_fd: std::os::fd::RawFd,
         child_pid: i32,
@@ -100,7 +98,7 @@ impl TerminalActor {
         rows: u16,
         scrollback: ScrollbackLimits,
         token: CancellationToken,
-        seed: &[u8],
+        state: &phux_terminal_api::handoff::EngineState,
     ) -> Result<TerminalActorBundle, TerminalActorError> {
         let mut bundle = Self::build(
             cols,
@@ -114,7 +112,7 @@ impl TerminalActor {
             None,
             HangupPolicy::default(),
         )?;
-        bundle.actor.seed_before_run(seed);
+        bundle.actor.go_on_from(state, scrollback)?;
         Ok(bundle)
     }
 
@@ -141,14 +139,9 @@ impl TerminalActor {
                 u32::from(DEFAULT_CELL_PX.0),
                 u32::from(DEFAULT_CELL_PX.1),
             )?;
-            terminal.set_scrollback_max_lines(Some(scrollback.lines as usize))?;
             terminal
         };
-        // Install the byte limit too: libghostty applies whichever bound is
-        // hit first, and its constructor default would otherwise decide.
-        terminal.set_scrollback_max_bytes(Some(scrollback.bytes as usize))?;
-        terminal.set_continuation_max_bytes(64 * 1024 * 1024)?;
-        phux_vt::kitty_replay::configure_terminal_for_kitty_graphics(&mut terminal)?;
+        super::goes_on::prepare(&mut terminal, scrollback)?;
         if let Some(colors) = default_colors {
             Self::install_default_colors(&mut terminal, colors)?;
         }
@@ -171,36 +164,18 @@ impl TerminalActor {
         let (encoded_input_tx, encoded_input_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (input_snapshot_tx, input_snapshot_rx) = watch::channel(initial_input_snapshot);
         let (snapshot_tx, snapshot_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let (native_bootstrap_tx, native_bootstrap_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let (native_publication_tx, native_publication_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let (native_history_tx, native_history_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let (native_release_tx, native_release_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let native_requests = NativeRequestReceivers {
-            bootstrap: native_bootstrap_rx,
-            publication: native_publication_rx,
-            history: native_history_rx,
-            release: native_release_rx,
-        };
         let (set_default_colors_tx, set_default_colors_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (screen_tx, screen_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
+        let (text_tx, text_rx) = mpsc::channel(1);
         let (upgrade_tx, upgrade_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (control_tx, control_rx) = mpsc::channel(super::CONTROL_MAILBOX);
         let (agent_parent_tx, agent_parent_rx) =
             mpsc::channel(phux_agent_session::parent::AGENT_PARENT_MAILBOX);
-        let (pwd_tx, pwd_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
         let (process_tx, process_rx) = mpsc::channel(DEFAULT_INPUT_MAILBOX);
-        let (resize_tx, resize_rx) = super::ResizeSender::channel(DEFAULT_INPUT_MAILBOX);
-        let (consumer_attach_tx, consumer_attach_rx) =
-            mpsc::channel::<ConsumerAttachRequest>(DEFAULT_INPUT_MAILBOX);
-        let (consumer_detach_tx, consumer_detach_rx) =
-            mpsc::channel::<ConsumerDetachRequest>(DEFAULT_INPUT_MAILBOX);
-        let (consumer_ack_tx, consumer_ack_rx) =
-            mpsc::channel::<ConsumerAckRequest>(DEFAULT_INPUT_MAILBOX);
+        let (resize_tx, resize_rx) = super::ResizeSender::channel();
         let bundle_token = token.clone();
-        // A Terminal is a root resource: it has no parent in this program.
         let (core, core_channels) = ResourceCore::new(
             ResourceKind::Terminal,
-            None,
             token,
             phux_resource::output_broadcast_capacity(),
         );
@@ -227,9 +202,8 @@ impl TerminalActor {
 
         let actor = Self {
             terminal: RefCell::new(CanonicalTerminal::Plain(Some(terminal))),
+            copied: Cell::new(false),
             synth: RefCell::new(synth),
-            // Initial content may exist; start dirty so the first tick emits.
-            terminal_dirty_since_tick: true,
             core,
             process: super::process::TerminalProcess {
                 key_enc: RefCell::new(key_enc),
@@ -248,26 +222,21 @@ impl TerminalActor {
                 resize_pending: false,
                 prompt: effects::PromptTracker::default(),
                 child_start_ms: child_facts.start_ms,
-                released_child_pid: None,
                 exit: None,
                 lifecycle: ResourceLifecycle::Running,
             },
             snapshot_rx,
-            native_requests,
-            publication: super::publication::PublicationOwner::default(),
             set_default_colors_rx,
             screen_rx,
+            text_rx,
             upgrade_rx,
             leave: super::leave::Leave::default(),
             unfinished: super::unfinished::Unfinished::default(),
             control_rx,
             agent_parent_rx,
-            pwd_rx,
             process_rx,
             resize_rx,
-            consumer_attach_rx,
-            consumer_detach_rx,
-            consumer_ack_rx,
+            resized_at: None,
             pty_burst: Vec::new(),
             event_sink: None,
             last_title: String::new(),
@@ -280,13 +249,15 @@ impl TerminalActor {
             icon_owed: None,
             program_note_sink: None,
             keep: None,
+            packing: super::pack::Packing::default(),
             agent_detect: None,
             agent_state_sink: None,
             live_session_probe: None,
-            agent_session_append: None,
             agent_dirty_since_detect: false,
             occupant_sampled: false,
             agent_start: None,
+            typed: super::typed::Typed::default(),
+            row_count: crate::grid::RowCount::default(),
             last_ask: None,
             ask_retry_owed: false,
             in_output_burst: false,
@@ -301,12 +272,6 @@ impl TerminalActor {
             size_report,
         };
         let facet = TerminalHandle {
-            presentation: phux_terminal_api::TerminalEngineFactory::presentation(
-                &crate::TerminalEngine,
-            ),
-            consumer_attach: consumer_attach_tx,
-            consumer_detach: consumer_detach_tx,
-            consumer_ack: consumer_ack_tx,
             upgrade: upgrade_tx,
             control: control_tx,
             input: input_tx,
@@ -319,24 +284,20 @@ impl TerminalActor {
                     fast: fast_pty.as_ref().map(std::sync::Arc::downgrade),
                 },
             ),
-            native_bootstrap: native_bootstrap_tx,
-            native_publication: native_publication_tx,
-            native_history: native_history_tx,
-            native_release: native_release_tx,
             snapshot: snapshot_tx,
             set_default_colors: set_default_colors_tx,
             screen: screen_tx,
-            pwd: pwd_tx,
+            text: text_tx,
             process: process_tx,
             resize: resize_tx,
             cols,
             rows,
         };
-        let handle = facet
-            .into_resource(actor.core.parent(), core_channels.output)
-            .with_companion(phux_agent_session::parent::AgentParent {
+        let handle = ResourceHandle::new(core_channels.output, facet).with_companion(
+            phux_agent_session::parent::AgentParent {
                 mailbox: agent_parent_tx,
-            });
+            },
+        );
         Ok(TerminalActorBundle {
             actor,
             handle,
@@ -346,22 +307,40 @@ impl TerminalActor {
         })
     }
 
+    /// Set the colours that OSC 10 and 11 answer. A program that asked to
+    /// hear of a new theme (mode 2031) is told when they change.
     pub(super) fn install_default_colors(
         terminal: &mut GhosttyTerminal<'static>,
         colors: phux_protocol::caps::TerminalDefaultColors,
     ) -> Result<(), TerminalActorError> {
-        use libghostty_vt::color::Rgb as RgbColor;
-
-        terminal.set_default_fg_color(Some(RgbColor {
-            r: colors.foreground.r,
-            g: colors.foreground.g,
-            b: colors.foreground.b,
-        }))?;
-        terminal.set_default_bg_color(Some(RgbColor {
-            r: colors.background.r,
-            g: colors.background.g,
-            b: colors.background.b,
-        }))?;
+        let rgb = |c: phux_protocol::caps::TerminalColor| {
+            Some(libghostty_vt::color::Rgb {
+                r: c.r,
+                g: c.g,
+                b: c.b,
+            })
+        };
+        let (foreground, background) = (rgb(colors.foreground), rgb(colors.background));
+        if terminal.default_fg_color()? == foreground && terminal.default_bg_color()? == background
+        {
+            return Ok(());
+        }
+        terminal.set_default_fg_color(foreground)?;
+        terminal.set_default_bg_color(background)?;
+        if terminal.mode(libghostty_vt::mode::Mode::COLOR_SCHEME_REPORT)?
+            && let Some(scheme) = effects::color_scheme(terminal)
+        {
+            // Spelled out here: Blood's engine has no encoder for it.
+            let report: &[u8] = match scheme {
+                libghostty_vt::report::ColorScheme::Dark => b"\x1b[?997;1n",
+                libghostty_vt::report::ColorScheme::Light => b"\x1b[?997;2n",
+            };
+            if let Ok(handlers) = terminal.effect_handler_mut::<phux_vt::effects::EffectHandlers>()
+                && let Some(write) = &mut handlers.pty_write
+            {
+                write(report);
+            }
+        }
         Ok(())
     }
 
@@ -377,6 +356,7 @@ impl TerminalActor {
         phux_vt::effects::update(terminal, |h| {
             let size_report = Rc::clone(size_report);
             h.size = Some(Box::new(move || Some(size_report.get())));
+            h.color_scheme = Some(Box::new(effects::color_scheme));
         })?;
         effects::install(terminal, pending)?;
         Ok(())
@@ -429,8 +409,11 @@ impl TerminalActor {
 
     /// Restore engine-owned state before reports and the actor loop start.
     pub(crate) fn seed_before_run(&mut self, bytes: &[u8]) {
-        self.terminal.borrow_mut().vt_write(bytes);
+        self.changing().vt_write(bytes);
         self.unfinished.wrote(bytes);
+        if let Some(terminal) = self.terminal.borrow().try_terminal() {
+            self.typed.starts_below(terminal);
+        }
         self.restore_program_status();
         self.refresh_title();
         self.publish_input_snapshot();

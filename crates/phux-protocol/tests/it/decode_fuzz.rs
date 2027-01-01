@@ -17,7 +17,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use phux_protocol::caps::BootstrapLimits;
 use phux_protocol::scope::{EffectiveScopeSet, Selector, TerminalScopeSet};
 use phux_protocol::wire::decode::Decoder;
-use phux_protocol::wire::frame::{FrameKind, decode_session_keep_empty, decode_session_rename};
+use phux_protocol::wire::frame::{FrameKind, decode_session_keep_empty};
 use phux_protocol::wire::listeners::RemoteListenersReport;
 use phux_protocol::wire::{compress, ssh_origin, stream_bind};
 
@@ -182,7 +182,6 @@ fn decode_fragments(bytes: &[u8]) {
     let _ = TerminalScopeSet::decode(bytes);
     let _ = EffectiveScopeSet::decode(bytes);
     let _ = stream_bind::decode(bytes);
-    let _ = decode_session_rename(bytes);
     let _ = decode_session_keep_empty(bytes);
     let _ = compress::inflate(bytes, bytes.len().saturating_mul(3).min(1 << 16));
     if let Ok(text) = std::str::from_utf8(bytes) {

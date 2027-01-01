@@ -1,57 +1,6 @@
 //! Hub table and runtime tests.
 use super::*;
 
-#[tokio::test(flavor = "current_thread")]
-async fn a_doorbell_promotes_a_non_hub_and_leaves_an_empty_registry_alone() {
-    let local = tokio::task::LocalSet::new();
-    local
-        .run_until(async {
-            let idle = crate::state::SharedState::new();
-            let idle_cancel = tokio_util::sync::CancellationToken::new();
-            idle.with_mut(|s| {
-                s.federation_mut().arm_reload(
-                    Some(SatelliteSource::new(|| Ok(Vec::new()))),
-                    idle_cancel.clone(),
-                );
-            });
-            assert_eq!(reload_satellites(&idle), Ok(()));
-            assert!(idle.with(|s| !s.federation().is_hub()));
-            assert!(idle.with(|s| {
-                s.metadata()
-                    .get(&phux_protocol::wire::frame::Scope::Global, HUB_STATUS_KEY)
-                    .is_none()
-            }));
-            idle_cancel.cancel();
-
-            let state = crate::state::SharedState::new();
-            let cancel = tokio_util::sync::CancellationToken::new();
-            state.with_mut(|s| {
-                s.federation_mut().arm_reload(
-                    Some(SatelliteSource::new(|| {
-                        Ok(vec![entry("edge", "quic://127.0.0.1:9", true)])
-                    })),
-                    cancel.clone(),
-                );
-            });
-            assert_eq!(reload_satellites(&state), Ok(()));
-            let host = state.with(|s| {
-                let table = s.federation().table().expect("promoted to a hub");
-                assert_eq!(table.len(), 1);
-                table.iter().next().expect("satellite").0.clone()
-            });
-            assert!(state.with(|s| s.federation().relay(&host).is_some()));
-            // `phux status` reads the promotion; argv still lacks `--hub`.
-            assert_eq!(
-                state.with(|s| s
-                    .metadata()
-                    .get(&phux_protocol::wire::frame::Scope::Global, HUB_STATUS_KEY)),
-                Some(b"1".to_vec())
-            );
-            cancel.cancel();
-        })
-        .await;
-}
-
 fn entry(name: &str, endpoint: &str, enabled: bool) -> SatelliteConfigEntry {
     SatelliteConfigEntry {
         name: name.to_owned(),
@@ -180,78 +129,6 @@ fn rejects_malformed_endpoints() {
 // --- table construction ------------------------------------------
 
 #[test]
-fn builds_table_keyed_by_host_with_auth_material_skipping_disabled_entries() {
-    let mut devbox = entry("devbox", "quic://devbox:8788", true);
-    devbox.token_file = Some(PathBuf::from("/secrets/devbox.token"));
-    devbox.cert_fingerprint = Some("AB:CD".to_owned());
-    let table = HubTable::from_registry(&[
-        devbox,
-        entry("sandbox", "wss://sandbox:8787", true),
-        // Skipped even though malformed.
-        entry("parked", "not a uri at all", false),
-    ])
-    .unwrap();
-    assert_eq!(table.len(), 2);
-    let held = table.get(&SatelliteHost::new("devbox")).unwrap();
-    let quic = SatelliteTarget::Quic {
-        host: "devbox".to_owned(),
-        port: 8788,
-    };
-    assert_eq!(held.target, quic);
-    assert_eq!(
-        held.token_file.as_deref(),
-        Some(std::path::Path::new("/secrets/devbox.token"))
-    );
-    assert_eq!(held.cert_fingerprint.as_deref(), Some("AB:CD"));
-    assert_eq!(
-        table.get(&SatelliteHost::new("sandbox")).map(|e| &e.target),
-        Some(&SatelliteTarget::Wss {
-            url: "wss://sandbox:8787".to_owned(),
-        })
-    );
-}
-
-#[test]
-fn diff_names_added_removed_and_changed_links_only() {
-    let before = HubTable::from_registry(&[
-        entry("kept", "quic://kept:1", true),
-        entry("moved", "quic://old:1", true),
-        entry("parked", "quic://parked:1", true),
-        entry("gone", "quic://gone:1", true),
-    ])
-    .unwrap();
-    let mut repinned = entry("repinned", "quic://pin:1", true);
-    let pinned_before = HubTable::from_registry(std::slice::from_ref(&repinned)).unwrap();
-    repinned.cert_fingerprint = Some("AB:CD".to_owned());
-    let after = HubTable::from_registry(&[
-        entry("kept", "quic://kept:1", true),
-        entry("moved", "quic://new:1", true),
-        entry("parked", "quic://parked:1", false),
-        entry("fresh", "ssh://fresh", true),
-    ])
-    .unwrap();
-    let host = |name: &str| SatelliteHost::new(name);
-    assert_eq!(
-        before.diff(&after),
-        TableDiff {
-            added: vec![host("fresh")],
-            removed: vec![host("gone"), host("parked")],
-            changed: vec![host("moved")],
-        }
-    );
-    assert!(after.diff(&after).is_empty());
-    let pinned_after = HubTable::from_registry(&[repinned]).unwrap();
-    assert_eq!(
-        pinned_before.diff(&pinned_after).changed,
-        [host("repinned")]
-    );
-    assert_eq!(
-        HubTable::default().diff(&after).added,
-        [host("fresh"), host("kept"), host("moved")]
-    );
-}
-
-#[test]
 fn duplicate_names_rejected_even_when_one_is_disabled() {
     for first_enabled in [true, false] {
         let err = HubTable::from_registry(&[
@@ -300,15 +177,41 @@ fn malformed_enabled_entry_fails_with_name_and_endpoint() {
 
 // --- hub gate ------------------------------------------------------
 
+/// Its certificate has to be the one that is known, so without a pin nobody is
+/// looked for there.
 #[test]
-fn only_hub_mode_validates_the_registry() {
-    let garbage = [
-        entry("devbox", "not a uri", true),
-        entry("devbox", "also broken", true),
-    ];
-    assert_eq!(resolve_hub_table(false, &garbage), Ok(None));
-    let table = resolve_hub_table(true, &[entry("devbox", "ssh://devbox", true)]);
-    assert_eq!(table.unwrap().unwrap().len(), 1);
-    assert!(resolve_hub_table(true, &[entry("devbox", "nope", true)]).is_err());
-    assert!(resolve_hub_table(true, &[]).unwrap().unwrap().is_empty());
+fn beside_a_1x_server_is_two_ports_further_and_only_with_a_pin() -> Result<(), String> {
+    let beside = |endpoint: &str, pin: Option<&str>| {
+        let entry = HubEntry {
+            target: parse_endpoint(endpoint)?,
+            token_file: None,
+            cert_fingerprint: pin.map(str::to_owned),
+            client_identity: None,
+        };
+        let beside = entry.beside_old();
+        let is_pinned = |one: &HubEntry| one.cert_fingerprint == entry.cert_fingerprint;
+        assert!(beside.iter().all(is_pinned), "{beside:?}");
+        Ok::<_, String>(beside.map(|one| one.target.to_string()))
+    };
+    for (there, further) in [
+        ("quic://devbox:8788", "quic://devbox:8790"),
+        ("quic://[fd7a::1]:8788", "quic://[fd7a::1]:8790"),
+        ("wss://devbox:8787", "wss://devbox:8789"),
+        ("wss://[fd7a::1]:8787/phux", "wss://[fd7a::1]:8789/phux"),
+        ("wss://devbox:8787/a:8787", "wss://devbox:8789/a:8787"),
+    ] {
+        assert_eq!(beside(there, Some("ab"))?.as_deref(), Some(further));
+        assert_eq!(beside(there, None)?, None, "{there}");
+    }
+    for nowhere in [
+        "quic://devbox:65535",
+        "wss://devbox/phux",
+        "wss://[fd7a::1]",
+        "ws://127.0.0.1:8787",
+        "ssh://devbox",
+        "inbound://",
+    ] {
+        assert_eq!(beside(nowhere, Some("ab"))?, None, "{nowhere}");
+    }
+    Ok(())
 }

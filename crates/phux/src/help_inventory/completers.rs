@@ -20,7 +20,7 @@ fn completed(names: &[&str]) -> bool {
 }
 
 /// Every visible command below `meta`, with its path.
-fn walk<'a>(
+pub(crate) fn walk<'a>(
     meta: &'a usage::spec::CommandMeta<'a>,
     path: &str,
     out: &mut Vec<(String, &'a usage::spec::CommandMeta<'a>)>,

@@ -16,6 +16,13 @@ const RUNTIME_WRAPPERS: [&str; 14] = [
     "node", "nodejs", "bun", "deno", "python", "python3", "sh", "bash", "zsh", "fish", "env",
     "npx", "uv", "uvx",
 ];
+/// A longer file name than this is not worth the room on the wire.
+const MAX_SCRIPT_NAME: usize = 64;
+/// What a script's file name ends in, where nothing else tells it from a
+/// flag's value.
+const SCRIPT_FILES: [&str; 9] = [
+    ".sh", ".py", ".js", ".mjs", ".cjs", ".ts", ".mts", ".tsx", ".jsx",
+];
 const PANE_SHELLS: [&str; 4] = ["sh", "bash", "zsh", "fish"];
 
 /// Suffixes stripped from a script name before matching (`cli.js` -> `cli`).
@@ -129,6 +136,9 @@ pub(crate) fn foreground_observation(
     // idle panes if that ever shows in the detector's perf budget.
     pane_occupant.background =
         proc_query::background_descendant(pane_child_pid.unwrap_or(pgid), pgid);
+    if !pane_occupant.is_pane_shell {
+        pane_occupant.since = proc_query::process_start_ms(pgid).map(|ms| ms / 1000);
+    }
     let occupancy = kind.map_or(Occupancy::Vacant { pgid }, |kind| {
         Occupancy::Agent {
             kind,
@@ -151,21 +161,114 @@ fn pane_occupant(
 ) -> PaneOccupant {
     let leader = argv.first().map_or("", String::as_str);
     let leader = basename(leader).trim_start_matches('-');
-    let is_pane_shell = pane_child_pid == Some(pgid)
-        && PANE_SHELLS.contains(&leader)
-        && argv.iter().skip(1).all(|arg| interactive_flag(arg));
+    let is_pane_shell = pane_child_pid == Some(pgid) && is_interactive_shell(argv);
     let foreground = kind
         .filter(|_| is_runtime_wrapper(leader))
         .unwrap_or(leader);
     PaneOccupant {
         is_pane_shell,
         foreground: foreground.to_owned(),
-        background: false,
-        password: false,
-        line_mode: false,
-        icon: None,
+        script: (kind.is_none() && !is_pane_shell)
+            .then(|| script_name(argv))
+            .flatten(),
         host: !is_pane_shell && is_runtime_wrapper(leader),
         group: pgid,
+        ..PaneOccupant::default()
+    }
+}
+
+/// The file name of the script an interpreter was started with, or the name
+/// after `run` or `-m`. Only that name: folders and arguments may be private,
+/// so where a flag leaves it open which word is the script, there is none.
+/// None also when it runs a string of code or its own input.
+fn script_name(argv: &[String]) -> Option<String> {
+    let leader = basename(argv.first()?).trim_start_matches('-');
+    // `env` becomes the program, and what comes first may be `TOKEN=...`.
+    if !RUNTIME_WRAPPERS.contains(&leader) || leader == "env" {
+        return None;
+    }
+    let mut words = argv.iter().skip(1).map(String::as_str).peekable();
+    if ["bun", "deno", "uv"].contains(&leader) {
+        words.next_if_eq(&"run");
+    }
+    let mut unsure = false;
+    while let Some(flag) = words.next_if(|arg| arg.starts_with(['-', '+'])) {
+        match after_flag(leader, flag)? {
+            AfterFlag::Script => {}
+            AfterFlag::Value => drop(words.next()),
+            AfterFlag::Unsure => unsure = true,
+            AfterFlag::Operand => {
+                unsure = false;
+                break;
+            }
+        }
+    }
+    let word = words.next()?;
+    let name = basename(word);
+    let is_script = !unsure || SCRIPT_FILES.iter().any(|suffix| name.ends_with(suffix));
+    let is_plain =
+        (1..=MAX_SCRIPT_NAME).contains(&name.len()) && !name.chars().any(char::is_control);
+    // An address can carry a password.
+    (is_script && is_plain && !word.contains("://")).then(|| name.to_owned())
+}
+
+/// What the word after an interpreter's flag is.
+enum AfterFlag {
+    /// The script, or another flag.
+    Script,
+    /// The flag's value.
+    Value,
+    /// Either of these.
+    Unsure,
+    /// The script or module, also if it looks like a flag.
+    Operand,
+}
+
+/// None when no script follows at all: code, or the program's own input.
+fn after_flag(leader: &str, flag: &str) -> Option<AfterFlag> {
+    if flag == "-" || runs_a_string(leader, flag) {
+        return None;
+    }
+    if flag == "--" {
+        return Some(AfterFlag::Operand);
+    }
+    if flag.starts_with("--") {
+        return Some(AfterFlag::Unsure);
+    }
+    match leader {
+        "sh" | "bash" | "zsh" if flag.contains('s') => None,
+        "sh" | "bash" | "zsh" if flag.contains(['o', 'O']) => Some(AfterFlag::Value),
+        "sh" | "bash" | "zsh" => Some(AfterFlag::Script),
+        "python" | "python3" => after_python_flag(flag),
+        _ => Some(AfterFlag::Unsure),
+    }
+}
+
+/// `-W` and `-X` take a value and `-m` a module, in the same word or the next.
+fn after_python_flag(flag: &str) -> Option<AfterFlag> {
+    let Some(at) = flag.find(['W', 'X', 'm']) else {
+        return Some(AfterFlag::Script);
+    };
+    let is_last = at + 1 == flag.len();
+    match (flag[at..].starts_with('m'), is_last) {
+        (true, true) => Some(AfterFlag::Operand),
+        (true, false) => None,
+        (false, true) => Some(AfterFlag::Value),
+        (false, false) => Some(AfterFlag::Script),
+    }
+}
+
+/// `bash -lc CODE`, `python -c CODE`, `node -e CODE`, `node --eval=CODE`.
+fn runs_a_string(leader: &str, flag: &str) -> bool {
+    if let Some(long) = flag.strip_prefix("--") {
+        return ["command", "eval", "print"]
+            .iter()
+            .any(|word| long.starts_with(word));
+    }
+    if PANE_SHELLS.contains(&leader) || leader.starts_with("python") {
+        flag.contains('c')
+    } else {
+        flag.contains(['e', 'p'])
     }
 }
 
@@ -177,6 +280,36 @@ fn interactive_flag(arg: &str) -> bool {
         || arg.starts_with('-') && !arg.contains('c'),
         |long| !long.starts_with("command"),
     )
+}
+
+/// Whether `argv` starts a shell that a person types into, not one that runs a
+/// script or a string.
+pub(crate) fn is_interactive_shell(argv: &[String]) -> bool {
+    let leader = argv.first().map_or("", String::as_str);
+    PANE_SHELLS.contains(&basename(leader).trim_start_matches('-'))
+        && argv.iter().skip(1).all(|arg| interactive_flag(arg))
+}
+
+/// Which agent `argv` is for sure, so that a person's answer may be typed for
+/// it. A shell or a console would run it, and may have an agent's name only
+/// from a folder or from a file it reads.
+pub(crate) fn kind_for_sure(argv: &[String], rules: &RuleSet) -> Option<String> {
+    let (first, rest) = argv.split_first()?;
+    if !is_runtime_wrapper(first) {
+        let name = strip_script_suffix(basename(first));
+        return rules.kind_for_binary(name).map(ToOwned::to_owned);
+    }
+    let is_shell = PANE_SHELLS.contains(&basename(first).trim_start_matches('-'));
+    let mut flags = rest.iter().take_while(|arg| arg.starts_with('-'));
+    let is_console =
+        flags.any(|flag| is_shell || !flag.starts_with("--") || flag == "--interactive");
+    // Its own folder says nothing of what it runs.
+    let named = std::iter::once(basename(first).to_owned());
+    let named: Vec<_> = named.chain(rest.iter().cloned()).collect();
+    if is_console {
+        return None;
+    }
+    kind_from_argv(&named, rules)
 }
 
 /// The pure rule-matching core of [`foreground_occupancy`].

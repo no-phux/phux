@@ -3,12 +3,13 @@
 use std::path::Path;
 use std::time::Instant;
 
-use phux_config::socket::{self, SocketState};
+use phux_config::socket::{self, CREATOR_SERVER_ENV, SocketState};
 
 use super::run::open_server_log;
 use super::{
     AUTO_SPAWN_SOCKET_TIMEOUT, EnsureDisposition, SPAWN_LOCK_TIMEOUT, ensure, socket_poll_interval,
 };
+use crate::commands::attach::far::is_way;
 
 /// Environment variable that gives an auto-spawned daemon an idle backstop,
 /// in seconds (`1..=86_400`, as `--exit-after-idle`). Public so the
@@ -65,9 +66,8 @@ pub(crate) fn maybe_auto_spawn_server(
     // The banner names the log; suppressed under `--json`.
     if !quiet {
         info!(
-            "starting server at {} (auto-spawn, session={}; log: {})",
+            "starting the phux server at {} (its log: {})",
             socket_path.display(),
-            session.unwrap_or("none"),
             log_path.display()
         );
     }
@@ -85,10 +85,9 @@ pub(crate) fn maybe_auto_spawn_server(
         .arg("--socket")
         .arg(socket_path)
         .arg("--daemonize")
-        // A `switch-host` successor's hand-off markers describe its own
-        // terminal; the server and every pane it spawns must not inherit them.
-        .env_remove(phux_tui::attach::hosts::ALT_SCREEN_HANDOFF_ENV)
-        .env_remove(phux_tui::attach::hosts::VISITS_HANDOFF_ENV);
+        .env_remove(crate::commands::bootstrap::UNSEEDED_ENV)
+        // A creator's program may need it first, and what it runs is not theirs.
+        .env_remove(CREATOR_SERVER_ENV);
     // A server started from a non-login environment gets the service marker, so
     // its panes run login shells.
     if login_shell {
@@ -249,21 +248,9 @@ fn wait_until_accepting(
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Seed<'a> {
+pub(super) enum Seed {
     Configured,
-    Named(&'a str, Option<&'a str>),
     None,
-}
-
-/// Attach already resolved the seed alongside its target and prediction policy.
-pub(crate) fn ensure_server(
-    socket_path: &Path,
-    session: &str,
-    seed_command: Option<&str>,
-    quiet: bool,
-) -> std::io::Result<EnsureDisposition> {
-    let seed = Seed::Named(session, seed_command);
-    ensure_server_with(socket_path, seed, quiet, false)
 }
 
 /// [`ensure_server`] without a seed session (`phux new --empty`, ADR-0105).
@@ -274,21 +261,36 @@ pub(crate) fn ensure_server_unseeded(
     ensure_server_with(socket_path, Seed::None, quiet, false)
 }
 
-/// [`ensure_server`] for `phux bootstrap` (`phux attach --ssh`, ADR-0120): a
-/// server started here gets the login-shell marker, because ssh ran it
-/// non-interactively.
+/// [`ensure_server_unseeded`] for `phux bootstrap` (`phux attach --ssh`,
+/// ADR-0120): a server started here gets the login-shell marker, because ssh
+/// ran it non-interactively.
 pub(crate) fn ensure_server_for_bootstrap(socket_path: &Path) -> std::io::Result<()> {
-    ensure_server_with(socket_path, Seed::Configured, false, true).map(|_| ())
+    let unseeded = std::env::var_os(crate::commands::bootstrap::UNSEEDED_ENV).is_some();
+    let seed = if unseeded {
+        Seed::None
+    } else {
+        Seed::Configured
+    };
+    ensure_server_with(socket_path, seed, false, true).map(|_| ())
 }
 
 /// A live server costs one probe and no seed lookup or spawn lock.
 pub(super) fn ensure_server_with(
     socket_path: &Path,
-    seed: Seed<'_>,
+    seed: Seed,
     quiet: bool,
     login_shell: bool,
 ) -> std::io::Result<EnsureDisposition> {
-    if socket::probe(socket_path) == SocketState::Live {
+    // The server is on another computer, and nothing here starts or upgrades it.
+    if is_way(socket_path) {
+        return Ok(EnsureDisposition::Reused);
+    }
+    if let Some(what) = socket::not_a_socket(socket_path) {
+        let why = format!("{what}; {}", socket::ANOTHER_PATH);
+        let why = std::io::Error::new(std::io::ErrorKind::AlreadyExists, why);
+        return noting_failure(socket_path, Err(why));
+    }
+    if socket::probe_settled(socket_path) == SocketState::Live {
         // A live socket may be a supervised server login started; retire a
         // leftover `--adopt` marker.
         crate::commands::service::sweep_stale_adoption_marker(socket_path);
@@ -305,7 +307,6 @@ pub(super) fn ensure_server_with(
             configured = crate::commands::attach::configured_seed();
             (Some(configured.0.as_str()), configured.1.as_deref())
         }
-        Seed::Named(name, command) => (Some(name), command),
         Seed::None => (None, None),
     };
 
@@ -314,9 +315,21 @@ pub(super) fn ensure_server_with(
     let guard = SpawnLock::acquire(&socket::spawn_lock_path(socket_path));
 
     // Re-probe under the lock: the previous holder likely spawned it.
-    if socket::probe(socket_path) == SocketState::Live {
+    if socket::probe_settled(socket_path) == SocketState::Live {
         crate::commands::service::sweep_stale_adoption_marker(socket_path);
         return Ok(EnsureDisposition::Joined);
+    }
+
+    // One that was stopped takes its socket away, so this one fell. Its service
+    // would start the next only after a while.
+    let state = socket::probe(socket_path);
+    if state == SocketState::Stale && restarted_by_its_service(socket_path) {
+        let result = wait_for_service(socket_path);
+        drop(guard);
+        return noting_failure(
+            socket_path,
+            result.map(|()| EnsureDisposition::SupervisedStarted),
+        );
     }
 
     // Nothing is accepting; remove a dead server's socket entry.
@@ -346,6 +359,20 @@ pub(super) fn ensure_server_with(
         .map(|()| EnsureDisposition::DaemonStarted);
     drop(guard);
     noting_failure(socket_path, result)
+}
+
+/// Have the init system start the server of this socket, if that is its own.
+fn restarted_by_its_service(socket_path: &Path) -> bool {
+    use crate::commands::service::supervision::{restart_command, run_restart_command, tends};
+
+    let Some(supervision) = tends(socket_path) else {
+        return false;
+    };
+    restart_command(supervision).is_some_and(|command| {
+        run_restart_command(command)
+            .inspect_err(|why| warn!("its service did not start again: {why}"))
+            .is_ok()
+    })
 }
 
 /// Park a failed start for the verb's later JSON `no_server` error, which
@@ -379,8 +406,8 @@ pub(super) fn server_is_older(theirs: &str, ours: &str) -> bool {
 /// manager. A newer server is left alone. Best-effort: on refusal the old
 /// server keeps running.
 fn reconcile_version_skew(socket_path: &Path) {
-    let ours = env!("PHUX_VERSION_LABEL");
-    let Some(theirs) = phux_server::health::running_version() else {
+    let ours = phux_config::build_name::label();
+    let Some(theirs) = crate::commands::upgrade::version_of(socket_path) else {
         return;
     };
     if !server_is_older(&theirs, ours) {

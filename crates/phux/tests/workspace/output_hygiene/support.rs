@@ -1,11 +1,11 @@
 /// A socket path that does not exist, so no verb finds (or spawns) a server.
 fn dead_socket() -> String {
-    format!("/tmp/phux-no-such-server-{}.sock", std::process::id())
+    format!("/tmp/phux-no-such-server-{}/phux2.sock", std::process::id())
 }
 
 /// A socket bound then dropped under `dir`: a clean `ECONNREFUSED`.
 fn abandoned_socket(dir: &std::path::Path) -> String {
-    let sock_file = dir.join("dead.sock");
+    let sock_file = dir.join("phux2.sock");
     drop(std::os::unix::net::UnixListener::bind(&sock_file).expect("bind then abandon socket"));
     assert!(sock_file.exists(), "the abandoned socket file must persist");
     sock_file.to_str().expect("utf-8 temp path").to_owned()

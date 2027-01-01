@@ -6,12 +6,10 @@ use super::action_flags::{
     SendKeysFlags, SetFlags, StartFlags, UsageFlags,
 };
 use super::resource_session;
+use crate::commands::Refused;
 
 #[derive(Debug, usage::Subcommands)]
 pub(crate) enum AgentAction {
-    /// Internal durable SDK guardian, bootstrapped by the native spawn transaction.
-    #[usage(hide)]
-    Host,
     /// Send a typed SDK intent to the exact `AgentSession` and activation
     ///
     /// This never pastes, sends keys, takes another viewer's lease, or
@@ -29,21 +27,12 @@ pub(crate) enum AgentAction {
         #[usage(complete = crate::commands::completers::targets)]
         target: String,
     },
-    /// Respond to an exact structured question as a human; never types into a pane
-    RespondQuestion {
-        /// JSON with the returned question reference, decimal-string `operation_id` and response.
-        #[usage(long)]
-        request_json: String,
-    },
-    /// Read a previously submitted response receipt without resending
-    QuestionReceipt {
-        /// Original exact question reference as JSON.
-        #[usage(long, value_name = "JSON")]
-        question_json: String,
-        /// Original nonzero decimal operation ID.
-        #[usage(long, value_name = "ID")]
-        operation_id: String,
-    },
+    /// JSON requests of phux 1.x
+    #[usage(hide)]
+    RespondQuestion(Refused),
+    /// JSON requests of phux 1.x
+    #[usage(hide)]
+    QuestionReceipt(Refused),
     /// List every pane's detected or declared agent and current state
     ///
     /// The third column is the pane's `%name` (`opencode`, `opencode-2`),
@@ -57,8 +46,8 @@ pub(crate) enum AgentAction {
     },
     /// Show inferred state for one pane
     Show {
-        /// Target selector (resolves to one pane). Omit for the focused
-        /// pane.
+        /// Target selector (resolves to one pane). `.` or none: the
+        /// pane this runs in, else the focused pane.
         #[usage(complete = crate::commands::completers::targets)]
         target: Option<String>,
         /// Print JSON instead of text (`phux help json`).
@@ -82,8 +71,8 @@ pub(crate) enum AgentAction {
     /// kind when `--kind` is omitted, then reads it back. Exits 1
     /// (`agent_record_unconfirmed`) when the read-back does not confirm it.
     Set {
-        /// Target selector (resolves to one pane). Omit for the focused
-        /// pane.
+        /// Target selector (resolves to one pane). `.` or none: the
+        /// pane this runs in, else the focused pane.
         #[usage(complete = crate::commands::completers::targets)]
         target: Option<String>,
         #[usage(flatten)]
@@ -205,6 +194,7 @@ pub(crate) enum AgentAction {
         /// Split the original pane side-by-side (the default). A pane that
         /// is not in its session's shown layout forks into a new tab.
         #[usage(long, conflicts("--tab"))]
+        #[expect(dead_code, reason = "it names the default")]
         split: bool,
         /// Open the fork in a new tab of the original's session.
         #[usage(long)]
@@ -219,8 +209,8 @@ pub(crate) enum AgentAction {
     /// (`agent_record_unconfirmed`) when a record is still there or the
     /// server refused the read.
     Clear {
-        /// Target selector (resolves to one pane). Omit for the focused
-        /// pane.
+        /// Target selector (resolves to one pane). `.` or none: the
+        /// pane this runs in, else the focused pane.
         #[usage(complete = crate::commands::completers::targets)]
         target: Option<String>,
         /// Print JSON instead of text (`phux help json`).
@@ -256,15 +246,9 @@ pub(crate) enum AgentAction {
         #[usage(subcommand)]
         action: super::tree::SurfaceAction,
     },
-    /// Read, follow, and produce a pane's typed document
-    ///
-    /// A typed document is a pane's child resource that a producer feeds
-    /// with whole documents of the content type it was opened with
-    /// (Markdown, SVG, CSV, JSON, PNG...). Needs `TYPED_DOCUMENT`.
-    Doc {
-        #[usage(subcommand)]
-        action: super::tree::DocAction,
-    },
+    /// Documents that a program of yours writes
+    #[usage(hide)]
+    Doc(Refused),
     /// Mirror and drive a browser page over the Chrome debugging protocol
     ///
     /// A browser page over the Chrome debugging protocol (CDP), as a tree (its
@@ -282,15 +266,9 @@ pub(crate) enum AgentAction {
         #[usage(subcommand)]
         action: super::tree::AppAction,
     },
-    /// Give a command a private display that starts when a GUI app connects
-    ///
-    /// Linux only. GUI apps the command starts open on a headless sway of
-    /// their own, mirrored from this pane, never on your screen.
-    /// `phux spawn --display` is the short form.
-    Display {
-        #[usage(subcommand)]
-        action: super::tree::DisplayAction,
-    },
+    /// A display of its own for a command
+    #[usage(hide)]
+    Display(Refused),
     /// Append one record to a pane's agent session
     ///
     /// The record is one `AgentEventsJsonlV1` line: `--type` from the closed
@@ -381,12 +359,7 @@ pub(crate) enum AgentAction {
     /// Called by the generated shim and the Claude and Grok plugins.
     #[usage(name = "hook-transcript", hide)]
     HookTranscript,
-    /// Internal: read one Claude Code `Stop` payload from stdin and write
-    /// TARGET's `phux.recap/v1`: the turn's last message and the changes in
-    /// its git working directory. Hidden because only the hooks call it.
+    /// Internal: hooks of phux 1.x call it. It wrote what a turn had done.
     #[usage(name = "hook-recap", hide)]
-    HookRecap {
-        /// The pane the turn ran in.
-        target: String,
-    },
+    HookRecap(Refused),
 }

@@ -84,7 +84,9 @@ impl From<DialError> for SessionError {
             DialError::Io(error) => Self::Io(error),
             DialError::Connect(detail) => Self::Connect(detail),
             // The host refused the token: re-pair, not an overlay loss.
-            DialError::AuthRefused(detail) => Self::Connect(format!("{TOKEN_REFUSED} ({detail})")),
+            DialError::AuthRefused(detail) => Self::Connect(format!(
+                "{TOKEN_REFUSED}, or this device's certificate ({detail})"
+            )),
             DialError::Unreachable(detail) => Self::Unreachable(detail),
             // Carries the AUTHORITY_CHANGED phrase, so it stays fatal.
             DialError::AuthorityChanged(change) => Self::Connect(change.to_string()),
@@ -102,6 +104,8 @@ impl From<DialFailure> for SessionError {
     fn from(failure: DialFailure) -> Self {
         match failure {
             DialFailure::Uds { error, .. } | DialFailure::Ssh(error) => Self::Io(error),
+            #[cfg(unix)]
+            DialFailure::Linked(why) => Self::Unreachable(why),
             #[cfg(windows)]
             DialFailure::Wsl(error) => Self::Io(error),
             DialFailure::Remote(error) => Self::from(error),

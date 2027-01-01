@@ -42,9 +42,20 @@ pub enum Dial {
         destination: String,
         /// The `phux` to run on the host.
         remote_phux: String,
+        /// What to do when no server runs there.
+        no_server: NoServer,
         /// [`Target::ssh_askpass`](crate::connection::Target::ssh_askpass):
         /// how a login this lane makes itself asks.
         askpass: Option<PathBuf>,
+    },
+    /// A computer that the server has linked. The server passes the
+    /// connection on to it.
+    #[cfg(unix)]
+    Linked {
+        /// The way to that server.
+        through: Box<Self>,
+        /// What the server calls the computer.
+        computer: String,
     },
     /// Dial a QUIC listener; the plan owns its bearer token.
     Quic(QuicDial),
@@ -55,7 +66,26 @@ pub enum Dial {
     Iroh(phux_dial::iroh::IrohDial),
 }
 
+/// What a dial over ssh does on a computer where no phux server runs. No
+/// other way to one can start it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoServer {
+    /// Start it: a person wants to be there.
+    Start,
+    /// Only say so. Somebody may have stopped it on purpose.
+    Say,
+}
+
 impl Dial {
+    /// The same way, with what happens when no server runs there.
+    #[must_use]
+    pub const fn without_a_server(mut self, wanted: NoServer) -> Self {
+        if let Self::Ssh { no_server, .. } = &mut self {
+            *no_server = wanted;
+        }
+        self
+    }
+
     /// A [`Dial::Uds`] for `path`.
     #[must_use]
     pub fn uds(path: &Path) -> Self {
@@ -70,6 +100,8 @@ impl Dial {
             #[cfg(windows)]
             Self::Wsl { socket, .. } => socket.display().to_string(),
             Self::Ssh { destination, .. } => destination.clone(),
+            #[cfg(unix)]
+            Self::Linked { computer, .. } => computer.clone(),
             Self::Quic(quic) => quic.addr.to_string(),
             Self::Ws(ws) => ws.url.clone(),
             #[cfg(feature = "iroh")]
@@ -77,8 +109,8 @@ impl Dial {
         }
     }
 
-    /// The transport's name: `uds`, `wsl`, `ssh`, `quic`, `websocket`, or
-    /// `iroh`.
+    /// The transport's name: `uds`, `wsl`, `ssh`, `linked`, `quic`,
+    /// `websocket`, or `iroh`.
     #[must_use]
     pub const fn transport_name(&self) -> &'static str {
         match self {
@@ -86,6 +118,8 @@ impl Dial {
             #[cfg(windows)]
             Self::Wsl { .. } => "wsl",
             Self::Ssh { .. } => "ssh",
+            #[cfg(unix)]
+            Self::Linked { .. } => "linked",
             Self::Quic(_) => "quic",
             Self::Ws(_) => "websocket",
             #[cfg(feature = "iroh")]
@@ -188,66 +222,9 @@ pub(crate) fn plan_iroh_with_token(
     }
 }
 
-/// The certificate authority the phux server at `authority` (`HOST:PORT`)
-/// presents, to pin before dialing a machine on your tailnet that was never
-/// paired (`docs/config.md#tailnet-owner-devices`).
-///
-/// Only a name that resolves to a tailnet address is probed: the tailnet
-/// already vouches for the address, as `phux host add
-/// --accept-new-host-key` relies on, and the pin then guards every later
-/// dial. Nothing is sent: the handshake is refused on a pin no authority
-/// matches, and the refusal names the presented one.
-///
-/// # Errors
-///
-/// A name off the tailnet, an unreachable server, or one presenting no
-/// authority.
-pub async fn tailnet_authority(authority: &str) -> Result<String, String> {
-    let (bare, resolved) = resolve_quic_addr(authority, authority).await?;
-    let addr = resolved.addr;
-    if !phux_config_core::remote::is_tailnet(addr.ip()) {
-        return Err(format!(
-            "{bare} is not on your tailnet; pair it with phux pair instead"
-        ));
-    }
-    let dial = QuicDial {
-        addr,
-        alternates: Vec::new(),
-        server_name: quic_server_name(bare),
-        token: None,
-        trust: CertTrust::Authority {
-            ca: format!("sha256:{}", "0".repeat(64)),
-        },
-        inner: None,
-        identity: Some(phux_dial::TlsClientIdentity::None),
-    };
-    let probe = phux_dial::quic::connect_with_alpn(&dial, phux_protocol::policy::QUIC_ALPN);
-    match tokio::time::timeout(DIAL_TIMEOUT, probe).await {
-        Ok(Err(DialError::AuthorityChanged(change))) => change.presented.ok_or_else(|| {
-            format!("{bare} presents no certificate authority; pair it with phux pair instead")
-        }),
-        Ok(Err(err)) => Err(format!("{bare}: {err}")),
-        Ok(Ok(_)) => Err(format!("{bare}: the probe was not refused")),
-        Err(_) => Err(format!("{bare} did not answer; is phux running there?")),
-    }
-}
-
-/// [`tailnet_authority`] on a runtime of its own, for an embedder's thread.
-///
-/// # Errors
-///
-/// As [`tailnet_authority`], or no runtime.
-pub fn tailnet_authority_blocking(authority: &str) -> Result<String, String> {
-    tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|err| format!("probe runtime: {err}"))?
-        .block_on(tailnet_authority(authority))
-}
-
 /// Why a relay route without the server's CA is not dialed, and the fix.
 ///
-/// Transport-neutral: native embedders (phux-mobile through the FFI) get
+/// Transport-neutral: native embedders get
 /// this text too, so it names no CLI command; the CLI appends its own.
 #[must_use]
 pub fn unpinned_relay_route(name: &str, route: &str) -> String {
@@ -372,11 +349,14 @@ pub fn unpinned(name: &str) -> String {
     format!("{name} has no certificate pin in the registry; re-pair it with `phux host add {name}`")
 }
 
+/// What to do about a host that may be down or out of reach.
+pub(crate) const CHECK_HOST: &str = "; check that it is up and its network is connected";
+
 /// A dial that outlasted `timeout`.
 #[must_use]
 pub fn timed_out(name: &str, timeout: Duration) -> String {
     format!(
-        "{name} did not answer within {}s; check that it is up and its network is connected",
+        "{name} did not answer within {}s{CHECK_HOST}",
         timeout.as_secs_f64()
     )
 }
@@ -386,12 +366,12 @@ pub fn timed_out(name: &str, timeout: Duration) -> String {
 #[must_use]
 pub fn dial_message(name: &str, err: &DialError) -> String {
     match err {
-        DialError::Unreachable(detail) => format!(
-            "{name} did not answer ({detail}); check that it is up and its network is connected"
-        ),
+        DialError::Unreachable(detail) => {
+            format!("{name} did not answer ({detail}){CHECK_HOST}")
+        }
         DialError::Connect(detail) => format!("{name}: {detail}"),
         DialError::AuthRefused(detail) => format!(
-            "{name} {HOST_REFUSED_TOKEN} ({detail}); re-pair it with `phux host add {name}`"
+            "{name} {HOST_REFUSED_TOKEN} or this device's certificate ({detail}); re-pair it with `phux host add {name}`"
         ),
         DialError::Io(detail) => format!("{name}: {detail}"),
         DialError::Stalled(detail) => format!("{name} stopped answering ({detail})"),

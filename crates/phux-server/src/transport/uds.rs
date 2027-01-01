@@ -2,15 +2,14 @@
 
 use std::io;
 
-use bytes::{BufMut, BytesMut};
+use bytes::BytesMut;
 use phux_protocol::policy::{PeerIdentity, TransportType};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::UnixListener;
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::unix::OwnedWriteHalf;
 
 use phux_protocol::wire::framing::{self, LENGTH_PREFIX_LEN as LENGTH_PREFIX};
 
-use super::{FrameReader, FrameWriter, Incoming};
+use super::FrameWriter;
 
 // ── Unix domain socket ───────────────────────────────────────────────────────
 
@@ -74,12 +73,6 @@ impl FrameAssembler {
             }
         }
     }
-
-    /// Whether a whole frame is already buffered (see
-    /// [`FrameReader::frame_waiting`]).
-    pub(crate) fn frame_waiting(&self) -> bool {
-        frame_complete(&self.buf, phux_protocol::wire::frame::MAX_FRAME_LEN).unwrap_or(false)
-    }
 }
 
 /// Whether `buf` starts with one whole frame within `max_len`; a bad length
@@ -91,53 +84,15 @@ fn frame_complete(buf: &[u8], max_len: u32) -> Result<bool, framing::FramingErro
     Ok(buf.len() >= LENGTH_PREFIX + framing::decode_length_bounded(*header, max_len)?)
 }
 
-/// UDS read half: reassembles length-prefixed frames off the byte stream.
-pub(crate) struct UdsReader {
-    pub(super) reader: OwnedReadHalf,
-    pub(super) frames: FrameAssembler,
-}
-
-impl UdsReader {
-    pub(super) async fn read_ahead(&mut self) {
-        let buf = &mut self.frames.buf;
-        while buf.len() < READ_CHUNK {
-            let room = READ_CHUNK - buf.len();
-            buf.reserve(room);
-            let mut limited = (&mut *buf).limit(room);
-            if !matches!(self.reader.read_buf(&mut limited).await, Ok(1..)) {
-                return;
-            }
-        }
-    }
-}
-
-impl FrameReader for UdsReader {
-    async fn during_dispatch<T>(&mut self, request: impl Future<Output = T>) -> T {
-        // macOS local sockets can fill in both directions at just 8 KiB:
-        // Rune flushes requests before reading, while publication waits for
-        // the writer to drain. Allow one normal read chunk of lookahead.
-        tokio::pin!(request);
-        tokio::select! {
-            biased;
-            result = &mut request => result,
-            () = self.read_ahead() => request.await,
-        }
-    }
-
-    async fn read_frame_capped(&mut self, max_len: u32) -> io::Result<Option<BytesMut>> {
-        self.frames
-            .read_frame_capped(&mut self.reader, max_len)
-            .await
-    }
-
-    fn frame_waiting(&self) -> bool {
-        self.frames.frame_waiting()
-    }
-}
-
 /// UDS write half.
 pub(crate) struct UdsWriter {
     writer: OwnedWriteHalf,
+}
+
+impl From<OwnedWriteHalf> for UdsWriter {
+    fn from(writer: OwnedWriteHalf) -> Self {
+        Self { writer }
+    }
 }
 
 impl FrameWriter for UdsWriter {
@@ -152,50 +107,6 @@ impl FrameWriter for UdsWriter {
 
     async fn close(&mut self) -> io::Result<()> {
         self.writer.shutdown().await
-    }
-}
-
-/// UDS listener (a newtype so `Incoming::accept` does not shadow
-/// `UnixListener::accept`).
-pub(crate) struct UdsListener(UnixListener);
-
-impl UdsListener {
-    pub(crate) const fn new(listener: UnixListener) -> Self {
-        Self(listener)
-    }
-
-    /// The listening descriptor, inherited across a graceful upgrade
-    /// (ADR-0032).
-    pub(crate) fn as_raw_fd(&self) -> std::os::fd::RawFd {
-        use std::os::fd::AsRawFd;
-        self.0.as_raw_fd()
-    }
-}
-
-impl Incoming for UdsListener {
-    type Reader = UdsReader;
-    type Writer = UdsWriter;
-
-    fn transport_type(&self) -> TransportType {
-        TransportType::UnixSocket
-    }
-
-    async fn accept(&self) -> io::Result<(UdsReader, UdsWriter, crate::auth::ConnectionIdentity)> {
-        let (stream, _addr) = self.0.accept().await?;
-        let peer_identity = peer_identity_from_uds(&stream)?;
-        let (reader, writer) = stream.into_split();
-        Ok((
-            UdsReader {
-                reader,
-                frames: FrameAssembler::default(),
-            },
-            UdsWriter { writer },
-            peer_identity.into(),
-        ))
-    }
-
-    fn kind(&self) -> &'static str {
-        "uds"
     }
 }
 
@@ -215,7 +126,7 @@ pub(super) fn peer_identity_from_credentials(
 
 /// Extract peer identity from a Unix domain socket.
 #[cfg(target_os = "linux")]
-pub(super) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
+pub(crate) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
     peer_identity_from_credentials(stream.peer_cred().map(|cred| {
         (
             cred.uid(),
@@ -226,7 +137,7 @@ pub(super) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Res
 
 /// Extract peer identity from a Unix domain socket on Darwin.
 #[cfg(target_os = "macos")]
-pub(super) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
+pub(crate) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
     use std::os::fd::AsRawFd as _;
 
     let mut uid: libc::uid_t = 0;
@@ -268,7 +179,7 @@ pub(super) fn peer_identity_from_uds(stream: &tokio::net::UnixStream) -> io::Res
 
 /// Reject UDS transports on targets without an authenticated peer credential API.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub(super) fn peer_identity_from_uds(_stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
+pub(crate) fn peer_identity_from_uds(_stream: &tokio::net::UnixStream) -> io::Result<PeerIdentity> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "authenticated Unix peer credentials are unavailable",

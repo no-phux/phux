@@ -5,9 +5,9 @@ use phux_protocol::caps::CompressionSet;
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2::client::{
     AgentRegister, Apply, AskAnswer, BlockCall, BlockRead, CallerAttach, CallerDetach,
-    CreatorsRead, DataRead, DataWrite, Detach, FlavorsRead, HostRead, Input, LeaseClaim, Ping,
-    ReceiptRead, Resize, Resolve, Seen, SendInput, SessionRead, Show, Showing, SizeClaim,
-    Subscribe, ViewClose, ViewOpen, ViewUp,
+    CreatorsRead, DataRead, DataWrite, Detach, DetachClients, FlavorsRead, HostRead, Input,
+    LeaseClaim, Ping, ReceiptRead, Resize, Resolve, Seen, SendInput, SessionRead, Show, Showing,
+    SizeClaim, Subscribe, To, ViewClose, ViewOpen, ViewShown, ViewUp,
 };
 use phux_protocol::v2::{
     Act, Attribution, Data, FromClient, Hello, Hold, Kept, LogId, Opaque, Open, RunId, Secret,
@@ -52,6 +52,8 @@ fn hello() -> Hello {
         shared: Some(true),
         features: Some(vec!["show".to_owned()]),
         max_chunk_bytes: Some(65536),
+        only_looks: Some(true),
+        within: Some(vec!["observe@global".to_owned()]),
         ..Hello::new("tui")
     }
 }
@@ -59,6 +61,7 @@ fn hello() -> Hello {
 pub(super) fn messages() -> Vec<FromClient> {
     let mut all = asks();
     all.extend(views());
+    all.extend(hands());
     all.extend(calls());
     all
 }
@@ -66,6 +69,11 @@ pub(super) fn messages() -> Vec<FromClient> {
 fn asks() -> Vec<FromClient> {
     vec![
         hello().into(),
+        To {
+            request_id: 24,
+            computer: "box".to_owned(),
+        }
+        .into(),
         Ping { nonce: 42 }.into(),
         Detach {}.into(),
         Apply {
@@ -95,6 +103,7 @@ fn asks() -> Vec<FromClient> {
             caller: Some(2),
             session: session(1),
             host: Some(FAR),
+            name: Some("work".to_owned()),
             asked_by: Some(asked_by().into()),
         }
         .into(),
@@ -144,10 +153,24 @@ fn views() -> Vec<FromClient> {
             after_run: Some(RunId(2)),
             after: Some(30),
             only_looks: Some(true),
+            up: Some(data()),
+            answers: Some(true),
+            scale: Some(200),
+            gives_way: Some(true),
             asked_by: Some(asked_by().into()),
         }
         .into(),
+        ViewShown {
+            stream: stream(),
+            cut: 6,
+        }
+        .into(),
         ViewClose { stream: stream() }.into(),
+    ]
+}
+
+fn hands() -> Vec<FromClient> {
+    vec![
         Input {
             stream: stream(),
             seq: 11,
@@ -159,6 +182,7 @@ fn views() -> Vec<FromClient> {
         Resize {
             stream: stream(),
             size: SIZE,
+            scale: Some(200),
         }
         .into(),
         ViewUp {
@@ -174,6 +198,8 @@ fn views() -> Vec<FromClient> {
             act: Act::Program,
             input: opaque(),
             quiet_ms: Some(1000),
+            for_reader: Some("claude".to_owned()),
+            run: Some(RunId(2)),
             asked_by: Some(asked_by().into()),
         }
         .into(),
@@ -209,11 +235,10 @@ fn views() -> Vec<FromClient> {
             asked_by: Some(asked_by().into()),
         }
         .into(),
-        Show {
-            request_id: 13,
+        DetachClients {
+            request_id: 23,
             caller: Some(2),
-            client: 4,
-            block: here(1),
+            session: Some(session(1)),
             asked_by: Some(asked_by().into()),
         }
         .into(),
@@ -222,6 +247,14 @@ fn views() -> Vec<FromClient> {
 
 fn calls() -> Vec<FromClient> {
     vec![
+        Show {
+            request_id: 13,
+            caller: Some(2),
+            client: 4,
+            block: here(1),
+            asked_by: Some(asked_by().into()),
+        }
+        .into(),
         BlockRead {
             request_id: 14,
             caller: Some(2),

@@ -11,6 +11,8 @@ use crate::common;
 
 pub const READY_DEADLINE: Duration = Duration::from_secs(30);
 
+pub const SOCKET: &str = "phux2.sock";
+
 pub const NO_ENV: &[(&str, &Path)] = &[];
 
 pub type Server = common::ServerProcess;
@@ -82,7 +84,7 @@ pub fn server_command(dir: &Path, extra: &[&str], env: &[(&str, &str)]) -> Comma
         .current_dir(dir)
         .arg("server")
         .arg("--socket")
-        .arg(dir.join("s.sock"))
+        .arg(dir.join(SOCKET))
         .args(extra)
         .stdin(Stdio::null());
     command
@@ -99,7 +101,7 @@ pub fn start_server(dir: &Path, extra: &[&str], env: &[(&str, &str)]) -> Server 
         .expect("spawn phux server");
     // A first command like `new` can otherwise auto-spawn a second server
     // before this one binds. Only the child below belongs to the guard.
-    let socket = dir.join("s.sock");
+    let socket = dir.join(SOCKET);
     let server = Server::from_child(child, socket.clone());
     assert!(
         common::wait_until_accepting(&socket),

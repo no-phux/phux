@@ -7,8 +7,7 @@ use bytes::{Bytes, BytesMut};
 use phux_protocol::ids::StreamId;
 use phux_protocol::v2::client::{Input, Resize, ViewUp};
 use phux_protocol::v2::creator::{BlockInput, BlockResize, SnapshotOutput, StreamOutput};
-use phux_protocol::v2::relay::{Numbers, Passing};
-use phux_protocol::v2::server::{CutChunk, LogRecord, Output, Snapshot, ViewDown};
+use phux_protocol::v2::server::{CutChunk, LogRecord, Output, ViewDown};
 use phux_protocol::v2::{
     Act, BlockKey, CreatorGeneration, Data, FromClient, FromCreator, FromServer, Open, RunId, Size,
     SizeUnit, Stamp, ToClient, ToCreator, ToServer,
@@ -85,7 +84,12 @@ fn hot() -> Vec<(bool, Bytes, Encode)> {
             bytes: bytes.clone(),
         }
         .into(),
-        Resize { stream, size: SIZE }.into(),
+        Resize {
+            stream,
+            size: SIZE,
+            scale: None,
+        }
+        .into(),
         ViewUp {
             stream,
             bytes: bytes.clone(),
@@ -123,6 +127,7 @@ fn hot() -> Vec<(bool, Bytes, Encode)> {
             bytes: bytes.clone(),
             operation: None,
             quiet_ms: None,
+            for_reader: None,
         }
         .into(),
         BlockResize {
@@ -130,6 +135,7 @@ fn hot() -> Vec<(bool, Bytes, Encode)> {
             block,
             run,
             size: SIZE,
+            scale: None,
         }
         .into(),
     ];
@@ -149,7 +155,7 @@ fn hot() -> Vec<(bool, Bytes, Encode)> {
     all
 }
 
-fn down(stream: StreamId, bytes: &Data) -> [ToClient; 5] {
+fn down(stream: StreamId, bytes: &Data) -> [ToClient; 4] {
     let bytes = || bytes.clone();
     [
         Output {
@@ -175,14 +181,6 @@ fn down(stream: StreamId, bytes: &Data) -> [ToClient; 5] {
             withheld: None,
             source_seq: Some(1),
             by: None,
-            body: bytes(),
-        }
-        .into(),
-        Snapshot {
-            stream,
-            version: 1,
-            size: Some(SIZE),
-            format: "acme.a/1".into(),
             body: bytes(),
         }
         .into(),
@@ -261,7 +259,6 @@ impl Carries for FromServer {
             Self::Client(ToClient::Output(m)) => Some(&m.bytes),
             Self::Client(ToClient::CutChunk(m)) => Some(&m.bytes),
             Self::Client(ToClient::LogRecord(m)) => Some(&m.body),
-            Self::Client(ToClient::Snapshot(m)) => Some(&m.body),
             Self::Client(ToClient::ViewDown(m)) => Some(&m.bytes),
             Self::Creator(ToCreator::BlockInput(m)) => Some(&m.bytes),
             _ => None,
@@ -271,41 +268,4 @@ impl Carries for FromServer {
 
 fn body_of(message: &impl Carries) -> Option<*const u8> {
     message.body().map(|data| data.0.as_ptr())
-}
-
-/// What a hub does to each: read it whole, and write it again under the
-/// view's number on the next connection.
-#[test]
-fn a_hub_passes_hot_messages_on_without_allocating() {
-    let next = Numbers {
-        request_id: None,
-        stream: StreamId::new(9),
-    };
-    let mut out = BytesMut::with_capacity(64 * 1024);
-    let mut passed = 0;
-    for (up, frame, _) in hot() {
-        let take = |frame: &Bytes| {
-            if up {
-                Passing::from_client(frame)
-            } else {
-                Passing::from_server(frame)
-            }
-        };
-        if take(&frame).is_err() {
-            continue;
-        }
-        let count = allocations(|| {
-            for _ in 0..64 {
-                out.clear();
-                take(&frame).unwrap().pass(next, None, &mut out).unwrap();
-            }
-        });
-        assert_eq!(count, 0, "type {:#04x}", frame[4]);
-        let there = take(&out.split().freeze()).unwrap();
-        assert_eq!(there.numbers(), next);
-        out.reserve(64 * 1024);
-        passed += 1;
-    }
-    // Every one but the four between a creator and its own server.
-    assert_eq!(passed, 8);
 }

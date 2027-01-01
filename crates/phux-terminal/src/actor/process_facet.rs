@@ -7,11 +7,16 @@
 //! argv0 basename leaves the server.
 
 use phux_core::process::{
-    ExitOutcome, ForegroundProcess, ProcessExit, ProcessIdentity, TerminalProcessState,
+    AgentInFront, ExitOutcome, ForegroundProcess, ProcessExit, ProcessIdentity,
+    TerminalProcessState,
 };
+
+use phux_resource::proc_query;
 
 use super::process::TerminalProcess;
 use super::{ProcessFacetRequest, PtyOwned, TerminalActor};
+use crate::agent_detect::identify::{is_interactive_shell, kind_for_sure};
+use crate::agent_detect::rules;
 
 /// Facts about the PTY child captured once, right after it is spawned or
 /// adopted, when its pid certainly still names it.
@@ -34,7 +39,7 @@ impl ChildFacts {
         Self {
             start_ms: i32::try_from(pid)
                 .ok()
-                .and_then(phux_resource::proc_query::process_start_ms),
+                .and_then(proc_query::process_start_ms),
             cwd: phux_resource::cwd_query::process_cwd(pid)
                 .map_or_default(|path| path.to_string_lossy().into_owned()),
         }
@@ -48,7 +53,32 @@ impl TerminalActor {
     }
 
     pub(super) fn process_facet(&self) -> TerminalProcessState {
-        self.process.process_facet()
+        let mut facet = self.process.process_facet();
+        let child = facet.child.as_ref().map(|child| child.pid);
+        let front = facet.foreground.as_ref().map(|group| group.pgid);
+        let argv = front.and_then(proc_query::process_argv);
+        // An agent may be the pane's own child, and reads keys as a shell does.
+        facet.shell_in_front = argv.as_deref().is_some_and(is_interactive_shell);
+        facet.at_prompt = child.is_some()
+            && front == child
+            && facet.shell_in_front
+            && self.line_modes().is_some_and(|modes| !modes.line);
+        let rules = rules::global();
+        let kind = argv.and_then(|argv| kind_for_sure(&argv, &rules));
+        if let Some(kind) = kind {
+            facet.agent = front.and_then(|front| self.agent_in_front(front));
+            facet.agent_name = Some(rules.name_of(&kind));
+        }
+        facet
+    }
+
+    fn agent_in_front(&self, pgid: i32) -> Option<AgentInFront> {
+        let modes = self.master_fd().and_then(proc_query::line_modes)?;
+        Some(AgentInFront {
+            pgid,
+            started: proc_query::process_start_time(pgid)?,
+            reads_keys: !modes.line,
+        })
     }
 }
 
@@ -64,6 +94,10 @@ impl TerminalProcess {
             cwd: live.then(|| self.child_cwd()).flatten(),
             prompt: self.prompt.facet(),
             exit: self.exit.clone(),
+            at_prompt: false,
+            agent: None,
+            shell_in_front: false,
+            agent_name: None,
         }
     }
 
@@ -73,10 +107,7 @@ impl TerminalProcess {
     }
 
     fn child_pid(&self) -> Option<i32> {
-        let Some(pty) = self.pty.as_ref() else {
-            return self.released_child_pid;
-        };
-        i32::try_from(pty.child.process_id()?).ok()
+        i32::try_from(self.pty.as_ref()?.child.process_id()?).ok()
     }
 
     fn child_identity(&self) -> Option<ProcessIdentity> {
@@ -94,14 +125,13 @@ impl TerminalProcess {
     /// another's name, so a pgid that moved during the read is no answer.
     fn foreground_process(&self) -> Option<ForegroundProcess> {
         let master_fd = self.pty.as_ref()?.master.lock().ok()?.as_raw_fd()?;
-        let pgid = phux_resource::proc_query::foreground_pgid(master_fd)?;
+        let pgid = proc_query::foreground_pgid(master_fd)?;
         let foreground = ForegroundProcess {
             pgid,
             start_ms: self.group_leader_start_ms(pgid),
-            name: phux_resource::proc_query::process_argv(pgid)
-                .and_then(|argv| phux_resource::proc_query::argv0_name(&argv)),
+            name: proc_query::process_argv(pgid).and_then(|argv| proc_query::argv0_name(&argv)),
         };
-        let unchanged = phux_resource::proc_query::foreground_pgid(master_fd) == Some(pgid);
+        let unchanged = proc_query::foreground_pgid(master_fd) == Some(pgid);
         unchanged.then_some(foreground)
     }
 
@@ -112,7 +142,7 @@ impl TerminalProcess {
         if self.child_pid() == Some(pgid) {
             return self.child_start_ms;
         }
-        phux_resource::proc_query::process_start_ms(pgid)
+        proc_query::process_start_ms(pgid)
     }
 
     fn child_cwd(&self) -> Option<String> {

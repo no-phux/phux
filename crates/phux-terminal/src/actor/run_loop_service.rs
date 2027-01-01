@@ -1,16 +1,13 @@
 //! Bounded service opportunities between ingress bursts. The ordinary select
 //! arms still park/wake the idle actor; this walk never awaits or drains a queue.
-//! Rotation prevents a busy snapshot client from starving ACKs or timers, while
-//! the outer select retains cancellation/input/resize/bootstrap precedence.
-
-use std::pin::Pin;
+//! Rotation prevents a busy snapshot client from starving timers, while the
+//! outer select retains cancellation/input/resize precedence.
 
 use futures_util::FutureExt;
-use tokio::time::Sleep;
 
-use super::{RunLoopState, TerminalActor};
+use super::{RunLoopState, TerminalActor, sleep_until};
 
-const SERVICE_SLOTS: usize = 15;
+const SERVICE_SLOTS: usize = 12;
 
 #[derive(Default)]
 pub(super) struct ServiceRotation {
@@ -21,34 +18,14 @@ pub(super) struct ServiceRotation {
 }
 
 impl TerminalActor {
-    pub(super) fn service_pending_turn(
-        &mut self,
-        state: &mut RunLoopState,
-        mut resync_deadline: Pin<&mut Sleep>,
-    ) {
+    pub(super) fn service_pending_turn(&mut self, state: &mut RunLoopState) {
         state.service.due = false;
-        let bootstrap_pending = self.native_bootstrap_pending();
         for offset in 0..SERVICE_SLOTS {
             let slot = (state.service.next + offset) % SERVICE_SLOTS;
-            let served = match slot {
-                0..6 => !bootstrap_pending && self.try_snapshot_service(slot, state),
-                6..11 => self.try_control_service(slot, state),
-                14 => self
-                    .publication
-                    .next_cancelled()
-                    .now_or_never()
-                    .flatten()
-                    .map(|((), interest)| {
-                        self.service_cancelled_consumer(
-                            &interest,
-                            &mut state.tick,
-                            &mut state.tick_interval,
-                        );
-                    })
-                    .is_some(),
-                _ => {
-                    self.try_timer_service(slot, state, resync_deadline.as_mut(), bootstrap_pending)
-                }
+            let served = if slot < 7 {
+                self.try_request(slot)
+            } else {
+                self.try_timer(slot, state)
             };
             if served {
                 state.service.next = (slot + 1) % SERVICE_SLOTS;
@@ -57,9 +34,7 @@ impl TerminalActor {
         }
     }
 
-    /// These requests access the canonical grid or its generation; a frozen
-    /// native capture keeps the entire class gated, just like the idle select.
-    fn try_snapshot_service(&mut self, slot: usize, state: &mut RunLoopState) -> bool {
+    fn try_request(&mut self, slot: usize) -> bool {
         match slot {
             0 => self
                 .snapshot_rx
@@ -71,104 +46,63 @@ impl TerminalActor {
                 .try_recv()
                 .map(|r| self.install_client_default_colors(r))
                 .is_ok(),
-            2 => self
-                .screen_rx
-                .try_recv()
-                .map(|r| self.reply_screen_state(r))
-                .is_ok(),
+            2 => {
+                let screen = self.screen_rx.try_recv();
+                let served = screen.map(|r| self.reply_screen_state(r)).is_ok();
+                served || {
+                    let text = self.text_rx.try_recv();
+                    text.map(|r| self.reply_text_block(r)).is_ok()
+                }
+            }
             3 => self.upgrade_rx.try_recv().map(|r| self.leave(r)).is_ok(),
             4 => self
-                .consumer_attach_rx
-                .try_recv()
-                .map(|r| self.handle_consumer_attach(r))
-                .is_ok(),
-            5 => self
-                .consumer_ack_rx
-                .try_recv()
-                .map(|r| self.service_frame_ack(&r, &mut state.tick, &mut state.tick_interval))
-                .is_ok(),
-            _ => unreachable!("snapshot service slot"),
-        }
-    }
-
-    /// Metadata and supervisory requests remain usable during native capture.
-    fn try_control_service(&mut self, slot: usize, state: &mut RunLoopState) -> bool {
-        match slot {
-            6 => self
-                .pwd_rx
-                .try_recv()
-                .map(|r| self.reply_pane_cwd(r))
-                .is_ok(),
-            7 => self
                 .process_rx
                 .try_recv()
                 .map(|r| self.reply_process_facet(r))
                 .is_ok(),
-            8 => self
-                .consumer_detach_rx
-                .try_recv()
-                .map(|r| self.service_consumer_detach(r, &mut state.tick, &mut state.tick_interval))
-                .is_ok(),
-            9 => self
+            5 => self
                 .control_rx
                 .try_recv()
                 .map(|r| self.handle_control_request(r))
                 .is_ok(),
-            10 => self
+            6 => self
                 .agent_parent_rx
                 .try_recv()
                 .map(|r| self.handle_agent_parent_request(r))
                 .is_ok(),
-            _ => unreachable!("control service slot"),
+            _ => unreachable!("request slot"),
         }
     }
 
-    fn try_timer_service(
-        &mut self,
-        slot: usize,
-        state: &mut RunLoopState,
-        deadline: Pin<&mut Sleep>,
-        bootstrap_pending: bool,
-    ) -> bool {
-        if bootstrap_pending {
-            return false;
-        }
+    fn try_timer(&mut self, slot: usize, state: &mut RunLoopState) -> bool {
         match slot {
-            11 if state.resync.is_owed() => deadline
+            7 => sleep_until(self.resized_at)
                 .now_or_never()
-                .map(|()| self.fire_owed_resync(&mut state.resync))
+                .map(|()| self.tell_resized())
                 .is_some(),
-            12 if self.state_tick_armed() => state
-                .tick
+            8 if self.in_output_burst => state
+                .idle_tick
                 .tick()
                 .now_or_never()
-                .map(|_| self.service_state_tick())
+                .map(|_| self.maybe_emit_idle())
                 .is_some(),
-            13 if self.detector_tick_armed(false) => state
+            9 if self.agent_detect.is_some() => state
                 .detect_tick
                 .tick()
                 .now_or_never()
-                .map(|scheduled| self.service_detector_deadline(scheduled, state))
+                .map(|scheduled| self.service_detect_tick(scheduled, state))
                 .is_some(),
-            14 if self.keep_owed() => state
+            10 if self.keep_owed() => state
                 .keep_tick
                 .tick()
                 .now_or_never()
                 .map(|_| self.service_keep())
                 .is_some(),
+            11 => sleep_until(self.packing_at())
+                .now_or_never()
+                .map(|()| self.service_packing())
+                .is_some(),
             _ => false,
         }
-    }
-
-    pub(super) fn service_detector_deadline(
-        &mut self,
-        scheduled: tokio::time::Instant,
-        state: &mut RunLoopState,
-    ) {
-        if state.detect_deadline_valid {
-            crate::perf::RUNTIME_DETECT_TICK_LATE.record_duration(scheduled.elapsed());
-        }
-        state.detect_deadline_valid = true;
-        self.service_detect_tick(&mut state.detect_tick, &mut state.detect_interval);
     }
 }

@@ -2,18 +2,15 @@
 //!
 //! Everything that knows what a terminal *is* lives here: the engine actor
 //! ([`actor`]), the canonical grid and its replay ([`grid`]), input encoding
-//! ([`input`]), native checkpoints ([`native_state`]), and agent detection
-//! over the screen ([`agent_detect`]). The crate depends on the kind-neutral
+//! ([`input`]), and agent detection over the screen ([`agent_detect`]). The crate depends on the kind-neutral
 //! [`phux_resource`] substrate and never on the server that hosts it.
 
 pub mod actor;
 pub mod agent_detect;
-pub mod downsample;
 mod engine;
 pub mod grid;
 pub mod input;
 pub use phux_terminal_api::mailbox;
-pub mod native_state;
 mod ordered_input;
 pub mod perf;
 pub use engine::TerminalEngine;
@@ -54,4 +51,3 @@ pub use actor::{
     SnapshotRequest, TerminalActor, TerminalActorBundle, TerminalActorError, TerminalHandle,
 };
 pub use mailbox::{ControlRequest, TerminalInput};
-pub use phux_resource::mailbox::Outbound;

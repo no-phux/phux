@@ -1,14 +1,12 @@
 //! `phux mail` and `phux claim`: agent coordination in the work store.
 //!
-//! Both talk to the work store's keeper, which `phux mission` also uses and
-//! starts on demand. `mail send` only stores the message. Nothing is ever
+//! Both talk to the work store's keeper, started on demand. `mail send` only stores the message. Nothing is ever
 //! typed into a recipient's terminal: its harness takes the mail with
 //! `mail wait` or `mail hook-context` and puts it in the agent's
 //! conversation through the harness's own API ([`delivery`]).
 //!
 //! Who you are: `--as`, else `$PHUX_AGENT_ADDRESS`, else the pane this
-//! process is confirmed to run in, else `$USER`. Mail alone defaults to the
-//! validated `$PHUX_CHAT_RECORD` inbox before the generic process identity.
+//! process is confirmed to run in, else `$USER`.
 //!
 //! On a host joined to a hub with `phux host join`, both use the hub's store
 //! instead, in this host's name ([`phux_client::hub_mail`]).
@@ -329,11 +327,19 @@ fn run_claim(action: &ClaimAction) -> Result<ExitCode, ExitCode> {
     })
 }
 
+/// The same store as [`store`], for one who has no command line to answer.
+pub(crate) fn open_store() -> Result<phux_work::Client, String> {
+    phux_client::hub_mail::hub_link()?.map_or_else(
+        || super::store::client().map_err(|why| why.to_string()),
+        |link| Ok(phux_work::Client::remote(std::sync::Arc::new(link))),
+    )
+}
+
 /// The hub's store when this host joined one, else this host's.
 fn store(json: bool) -> Result<phux_work::Client, ExitCode> {
     match phux_client::hub_mail::hub_link() {
         Ok(Some(link)) => Ok(phux_work::Client::remote(std::sync::Arc::new(link))),
-        Ok(None) => super::mission::client(json),
+        Ok(None) => super::store::client().map_err(|err| super::store::report(json, &err, SCHEMA)),
         Err(message) => Err(json_err::Refusal::new(
             codes::INVALID_CONFIG,
             message,
@@ -342,35 +348,6 @@ fn store(json: bool) -> Result<phux_work::Client, ExitCode> {
         )
         .emit(json)),
     }
-}
-
-/// A launched chat redirects mail only, never this process's path claims.
-fn mail_store(json: bool) -> Result<phux_work::Client, ExitCode> {
-    let Some(chat) = mail_conversation(json)? else {
-        return store(json);
-    };
-    chat.hub_link()
-        .map(|link| phux_work::Client::remote(std::sync::Arc::new(link)))
-        .map_err(|message| mail_config_error(json, message))
-}
-
-fn mail_conversation(
-    json: bool,
-) -> Result<Option<phux_client::conversation::Conversation>, ExitCode> {
-    std::env::var_os(phux_client::conversation::CONTEXT_ENV)
-        .map(|record| phux_client::conversation::load_path(std::path::Path::new(&record)))
-        .transpose()
-        .map_err(|message| mail_config_error(json, message))
-}
-
-fn mail_config_error(json: bool, message: String) -> ExitCode {
-    json_err::Refusal::new(
-        codes::INVALID_CONFIG,
-        message,
-        "fix the exact PHUX_CHAT_RECORD conversation; mail was not redirected to another store",
-        crate::exit_codes::EXIT_USAGE,
-    )
-    .emit(json)
 }
 
 fn emit(document: &impl serde::Serialize) {
@@ -463,7 +440,7 @@ fn take(
         note: note.unwrap_or_default().to_owned(),
     }) {
         Ok(outcome) => outcome,
-        Err(err) => return super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => return super::store::report(json, &err, SCHEMA),
     };
     if json {
         emit(&phux_work::ClaimTakeDocument {
@@ -514,7 +491,7 @@ fn renew(fence: u64, ttl: Option<u64>, me: &str, json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(err) => super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => super::store::report(json, &err, SCHEMA),
     }
 }
 fn release(fence: u64, me: &str, json: bool) -> ExitCode {
@@ -538,7 +515,7 @@ fn release(fence: u64, me: &str, json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(err) => super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => super::store::report(json, &err, SCHEMA),
     }
 }
 
@@ -565,7 +542,7 @@ fn list(path: Option<&str>, holder: Option<String>, json: bool) -> ExitCode {
             }
             ExitCode::SUCCESS
         }
-        Err(err) => super::mission::report_as(json, &err, SCHEMA),
+        Err(err) => super::store::report(json, &err, SCHEMA),
     }
 }
 

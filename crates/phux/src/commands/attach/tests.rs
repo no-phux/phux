@@ -1,125 +1,29 @@
-//! Attach lookup, ending and transport-shape contracts.
+//! Attach lookup and transport-shape contracts.
 
-use std::time::{Duration, Instant};
-
-use phux_client_runtime::reconnect::Ladder;
+use phux_client::attach::{AttachError, Dial};
 use phux_dial::{CertTrust, QuicDial, WsDial};
-use phux_protocol::wire::frame::DetachReason;
 
 use super::native::{OVERLAY_REACHABILITY_HINT, reachability_hint};
-use super::reconnect::{
-    ProbeAttempt, ReconnectOutcome, ReconnectPolicy, UDS_RECONNECT, reconnect_failure_lines,
-    reconnect_policy, reconnect_progress_line, ssh_probe_failure, wait_until_connectable,
-};
-use super::remote::remote_repair;
-use super::*;
 
 mod broken_link;
-mod reconnect;
-mod ws_hello;
 
-/// Only a pane attaching to its own server is refused, and the override
-/// or a different socket lets it through.
+/// The overlay hint fires only for a reachability failure on a
+/// non-loopback target — never for pin/auth failures (a host that
+/// answered) and never for loopback (no overlay involved).
 #[test]
-fn nested_attach_is_refused_only_against_the_panes_own_server() {
-    let own = Path::new("/tmp/phux-nested-test/phux.sock");
-    let other = Path::new("/tmp/phux-nested-test/other.sock");
-    assert!(is_nested_attach(own, true, Some(own), false));
-    assert!(!is_nested_attach(own, true, Some(own), true), "override");
-    assert!(
-        !is_nested_attach(other, true, Some(own), false),
-        "other server"
-    );
-    assert!(
-        !is_nested_attach(own, false, Some(own), false),
-        "not in a pane"
-    );
-    assert!(!is_nested_attach(own, true, None, false), "no pane socket");
-}
-
-fn quic_dial(addr: &str) -> Dial {
-    Dial::Quic(QuicDial {
-        addr: addr.parse().expect("addr"),
-        alternates: Vec::new(),
-        server_name: "localhost".to_owned(),
-        token: None,
-        trust: CertTrust::SkipVerify,
-        identity: None,
-        inner: None,
-    })
-}
-
-fn ws_dial(url: &str) -> Dial {
-    Dial::Ws(WsDial {
-        url: url.to_owned(),
-        token: None,
-        trust: CertTrust::SkipVerify,
-        tls_server_name: None,
-        identity: None,
-    })
-}
-/// `phux attach X` against a live server that has no `X` used to print
-/// only the server's refusal. Attach stays lookup-only (tmux's `attach -t`
-/// refuses the same way), so the miss names the verb that creates it.
-#[test]
-fn a_missing_session_names_the_create_and_list_verbs() {
-    let session = |name: &str| {
-        phux_protocol::wire::info::SessionInfo::new(phux_protocol::ids::SessionId::new(1), name)
-    };
-    let snapshot = phux_protocol::wire::info::SessionSnapshot::new(
-        phux_protocol::ids::SessionId::new(1),
-        phux_protocol::ids::WindowId::new(1),
-        phux_protocol::ids::ResourceId::local(1),
-    )
-    .with_sessions(vec![session("main")]);
-    assert!(session_is_missing(&snapshot, "work"));
-    assert!(!session_is_missing(&snapshot, "main"));
-
+fn reachability_hint_gates_on_variant_and_loopback() {
+    let unreachable = AttachError::Unreachable("x".to_owned());
     assert_eq!(
-        missing_session_lines("work"),
-        vec![
-            "no session named 'work' on this server".to_owned(),
-            "create it with `phux new work`, or run `phux ls` to list sessions".to_owned(),
-        ]
+        reachability_hint(&unreachable, false),
+        Some(OVERLAY_REACHABILITY_HINT)
     );
-    assert!(missing_session_lines("my work")[1].contains("`phux new 'my work'`"));
-}
+    assert_eq!(reachability_hint(&unreachable, true), None);
 
-#[test]
-fn attach_end_explanation_covers_all_shapes() {
-    let detached = |reason| AttachEnd::Detached { reason };
-    let closed = |exit_status| AttachEnd::LastPaneClosed { exit_status };
-    for (end, expected) in [
-        (detached(None), None),
-        (detached(Some(DetachReason::Requested)), None),
-        (
-            detached(Some(DetachReason::ServerShutdown)),
-            Some("phux: detached: the server is shutting down"),
-        ),
-        (
-            detached(Some(DetachReason::Replaced)),
-            Some("phux: detached: another client took over this attach"),
-        ),
-        (
-            closed(Some(0)),
-            Some("phux: session ended: the last pane exited 0"),
-        ),
-        (
-            closed(Some(137)),
-            Some("phux: session ended: the last pane exited 137"),
-        ),
-        (
-            closed(None),
-            Some("phux: session ended: the last pane was killed"),
-        ),
-    ] {
-        assert_eq!(end.explanation().as_deref(), expected);
-    }
-}
-/// The UDS policy with a test-length deadline; cadence untouched.
-fn with_deadline(deadline: Duration) -> ReconnectPolicy {
-    ReconnectPolicy {
-        deadline,
-        ..UDS_RECONNECT
-    }
+    let pin_mismatch = AttachError::Connect(
+        "server certificate fingerprint mismatch (pinned AA, got BB)".to_owned(),
+    );
+    assert_eq!(reachability_hint(&pin_mismatch, false), None);
+
+    let io = AttachError::Io(std::io::Error::from(std::io::ErrorKind::BrokenPipe));
+    assert_eq!(reachability_hint(&io, false), None);
 }

@@ -181,7 +181,7 @@ mod tests {
     #[tokio::test]
     async fn a_bridge_that_carried_frames_then_closed_is_a_clean_disconnect() {
         let ping =
-            crate::control::encode(&phux_protocol::wire::frame::FrameKind::Ping { nonce: 7 });
+            crate::handshake::encode(&phux_protocol::wire::frame::FrameKind::Ping { nonce: 7 });
         let mut command = Command::new("sh");
         // Echo one frame, then exit as ssh does when its connection drops.
         command.args(["-c", &format!("head -c {}; exit 255", ping.len())]);

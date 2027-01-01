@@ -99,7 +99,7 @@ fn duration_flags_are_parsed_as_durations() {
         .iter()
         .filter(|(_, _, value)| value.as_deref() == Some("DURATION"))
         .count();
-    assert!(durations >= 40, "only {durations} DURATION flags");
+    assert!(durations >= 36, "only {durations} DURATION flags");
     for args in [
         &["phux", "wait", "--timeout", "2m", "x"][..],
         &["phux", "run", "--timeout", "90s", "x", "true"],

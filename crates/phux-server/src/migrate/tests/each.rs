@@ -443,3 +443,59 @@ fn a_report_with_nothing_to_do_says_so() -> Checked {
     assert!(!text.contains(friendly), "{text}");
     Ok(())
 }
+
+#[test]
+fn a_panes_tags_come_along() -> Checked {
+    let mut world = World::new();
+    world.add(ResourceKind::Terminal, 1, None).launch = Some(terminal(&["cat"], Some(7)));
+    world.tab(1, &[0]);
+    let live = Live {
+        numbers: std::collections::BTreeMap::from([(key(0), 7)]),
+        tags: std::collections::BTreeMap::from([(7, br#"["build","ci"]"#.to_vec())]),
+        ..Live::default()
+    };
+    let new = convert(
+        &Old::of(&world.org()?, 1, live, source("live")),
+        &standing(),
+    )?;
+    let block = new.seed.rows.blocks.iter().find(|block| block.alias.0 == 7);
+    let tags: Vec<_> = block
+        .ok_or("no block has the number")?
+        .tags
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(tags, ["build", "ci"]);
+    Ok(())
+}
+
+/// 1.x took them, and nobody could say one to a command.
+#[test]
+fn a_name_that_means_something_else_is_changed_and_told() -> Checked {
+    for (old, new) in [
+        ("a:1", "a-1"),
+        ("@7", "7"),
+        ("#x", "x"),
+        ("box/@7", "box/7"),
+        ("^", "unnamed"),
+        ("=", "unnamed"),
+        ("right", "right-2"),
+        ("@right", "right-2"),
+        ("//@@7", "//7"),
+        // One is called that already.
+        ("%intake", "intake-2"),
+    ] {
+        let mut world = World::new();
+        world.names[1] = old;
+        world.add(ResourceKind::Terminal, 1, None);
+        world.tab(1, &[0]);
+        let made = world.convert()?;
+        let mut sessions = made.seed.rows.sessions.iter();
+        assert!(sessions.any(|session| session.name == new), "{old:?}");
+        let told = made.report.notes.iter().any(|note| {
+            matches!(note, Note::RenamedSession { session, to } if session.name == old && to == new)
+        });
+        assert!(told, "{old:?}");
+    }
+    Ok(())
+}

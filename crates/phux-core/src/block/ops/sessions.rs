@@ -11,13 +11,20 @@ use crate::block::open::Extra;
 use crate::block::request::{NewTab, Op};
 use crate::block::rule::Record;
 use crate::block::run::CloseTarget;
-use crate::block::session::Session;
+use crate::block::session::{RANK_STEP, Session, rank_between};
 use crate::keys::{Revision, SessionKey};
 use crate::session::Attrs;
+use crate::session_name::check_is_no_selector;
 
 /// Words that mean a block by where it is, or by who started what. A session
 /// with one of these names could never be told from them.
-const RESERVED: [&str; 6] = ["self", "right", "left", "above", "below", "starter"];
+pub const RESERVED: [&str; 6] = ["self", "right", "left", "above", "below", "starter"];
+
+/// Whether a command would take that name for something else than a session.
+#[must_use]
+pub fn means_something_else(name: &str) -> bool {
+    RESERVED.contains(&name) || check_is_no_selector(name).is_err()
+}
 
 impl Work<'_> {
     pub(super) fn session_op(&mut self, op: &Op) -> Result<(), Refusal> {
@@ -37,12 +44,13 @@ impl Work<'_> {
                 attrs,
                 tabs,
             } => {
-                self.may(Verb::Create, Record::Host)?;
+                // Finding one changes nothing.
                 if let Some(there) = self.named(name) {
                     self.not_closing(CloseTarget::Session(there))?;
                     self.reply.session = Some(there);
                     return Ok(());
                 }
+                self.may(Verb::Create, Record::Host)?;
                 self.make_session(name, *lifetime, attrs, tabs)
             }
             Op::SessionRename { session, name } => {
@@ -70,6 +78,7 @@ impl Work<'_> {
                 session.attrs.project_link.clone_from(project);
                 Ok(())
             }
+            Op::SessionMove { session, before } => self.move_session(*session, *before),
             Op::SessionAccept { session, expected } => {
                 self.may_edit(Record::Session(*session))?;
                 let current = self.session(*session)?.revision;
@@ -79,22 +88,39 @@ impl Work<'_> {
                 self.session_mut(*session)?.awaiting = false;
                 Ok(())
             }
-            Op::SessionAwait { session } => {
-                if !self.given.line1 {
-                    return Err(Refusal::Invalid("only for clients older than 2.0"));
-                }
-                self.may_edit(Record::Session(*session))?;
-                self.session_mut(*session)?.awaiting = true;
-                Ok(())
-            }
-            Op::SessionArrange {
-                session,
-                seen,
-                tabs,
-                remote,
-            } => self.arrange(*session, seen, tabs, remote),
             _ => Ok(()),
         }
+    }
+
+    fn move_session(&mut self, key: SessionKey, before: Option<SessionKey>) -> Result<(), Refusal> {
+        self.may(Verb::Organize, Record::Host)?;
+        self.may_edit(Record::Session(key))?;
+        self.session(key)?;
+        if let Some(before) = before {
+            self.session(before)?;
+        }
+        let mut order: Vec<_> = self.model.sessions().map(Session::standing).collect();
+        order.sort_unstable();
+        let follows = order.iter().skip_while(|(_, other)| *other != key).nth(1);
+        if before == Some(key) || follows.map(|(_, other)| *other) == before {
+            return Ok(());
+        }
+        order.retain(|(_, other)| *other != key);
+        let at = order.iter().position(|(_, other)| Some(*other) == before);
+        let (ahead, behind) = order.split_at(at.unwrap_or(order.len()));
+        let ahead = ahead.last().map(|(rank, _)| *rank);
+        let mut last = rank_between(ahead, behind.first().map(|(rank, _)| *rank));
+        self.session_mut(key)?.place = Some(last);
+        // Where no number was left in the middle, those behind make room.
+        for (rank, other) in behind {
+            if *rank > last {
+                break;
+            }
+            last = last.saturating_add(RANK_STEP);
+            self.may_edit(Record::Session(*other))?;
+            self.session_mut(*other)?.place = Some(last);
+        }
+        Ok(())
     }
 
     fn named(&self, name: &str) -> Option<SessionKey> {
@@ -105,7 +131,7 @@ impl Work<'_> {
         if own.is_some_and(|own| self.named(name) == Some(own)) {
             return Ok(());
         }
-        if RESERVED.contains(&name) && !self.given.line1 {
+        if means_something_else(name) {
             return Err(Refusal::NameReserved(name.to_owned()));
         }
         let taken = self.named(name);
@@ -126,6 +152,7 @@ impl Work<'_> {
             name: name.to_owned(),
             lifetime,
             awaiting: false,
+            place: None,
             tabs: Vec::new(),
             view: 0,
             attrs: attrs.clone().into(),

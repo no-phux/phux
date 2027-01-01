@@ -17,9 +17,13 @@ pub(crate) enum UpdateError {
     InvalidTag(String),
     /// This OS/architecture has no published release artifact.
     UnsupportedPlatform(String),
+    /// The channel's builds are not for this version of the system.
+    OldSystem(String),
     /// The release manifest was unreachable or invalid, or an artifact could
     /// not be downloaded.
     Fetch(String),
+    /// The channel is in the middle of a publish: what it serves does not belong together yet.
+    Publishing(String),
     /// The `.sha256` sidecar was unusable, or the download could not be
     /// hashed. Distinct from a mismatch: nothing disagreed, something was
     /// unreadable.
@@ -57,7 +61,9 @@ impl std::fmt::Display for UpdateError {
         match self {
             Self::InvalidTag(message)
             | Self::UnsupportedPlatform(message)
+            | Self::OldSystem(message)
             | Self::Fetch(message)
+            | Self::Publishing(message)
             | Self::Checksum(message)
             | Self::Signature(message)
             | Self::Downgrade(message)
@@ -82,8 +88,8 @@ impl UpdateError {
     pub(super) const fn code(&self) -> &'static str {
         match self {
             Self::InvalidTag(_) => codes::UPDATE_INVALID_TAG,
-            Self::UnsupportedPlatform(_) => codes::UPDATE_UNSUPPORTED_PLATFORM,
-            Self::Fetch(_) => codes::UPDATE_FETCH_FAILED,
+            Self::UnsupportedPlatform(_) | Self::OldSystem(_) => codes::UPDATE_UNSUPPORTED_PLATFORM,
+            Self::Fetch(_) | Self::Publishing(_) => codes::UPDATE_FETCH_FAILED,
             Self::Checksum(_) => codes::UPDATE_CHECKSUM_INVALID,
             Self::Signature(_) => codes::UPDATE_SIGNATURE_INVALID,
             Self::Downgrade(_) => codes::UPDATE_DOWNGRADE_REFUSED,
@@ -97,8 +103,18 @@ impl UpdateError {
     /// Usage-class failures exit 2; everything else exits 1.
     pub(super) const fn exit_code(&self) -> u8 {
         match self {
-            Self::InvalidTag(_) | Self::UnsupportedPlatform(_) => EXIT_USAGE,
+            Self::InvalidTag(_) | Self::UnsupportedPlatform(_) | Self::OldSystem(_) => EXIT_USAGE,
             _ => EXIT_FAILURE,
+        }
+    }
+
+    /// With what is `here` told as well, when what is published can't be read.
+    pub(super) fn beside(self, here: &str) -> Self {
+        match self {
+            Self::Fetch(why) => Self::Fetch(format!("{why}; {here}")),
+            Self::Publishing(why) => Self::Publishing(format!("{why}; {here}")),
+            Self::Signature(why) => Self::Signature(format!("{why}; {here}")),
+            other => other,
         }
     }
 
@@ -113,10 +129,12 @@ impl UpdateError {
                 "build from source: see https://docs.phux.sh/installation#build-from-source"
                     .to_owned()
             }
+            Self::OldSystem(_) => "update macOS first; the phux that is here stays".to_owned(),
             Self::Fetch(_) => "check network access to github.com, then retry; \
                  `phux update --check` re-reads the release manifest, and \
                  `--version vX.Y.Z` installs a pinned release without it"
                 .to_owned(),
+            Self::Publishing(_) => "run `phux update` again in a minute".to_owned(),
             Self::Checksum(_) | Self::ChecksumMismatch { .. } => {
                 "nothing was installed. Re-run to download again; if it \
                  mismatches a second time, do not install this artifact by \
@@ -176,7 +194,7 @@ pub(crate) struct UpdateOpts {
     /// Follow the saved channel, or this build's channel if none is saved.
     /// `stable` (also `latest`) selects numbered releases
     /// (`vX.Y.Z`). `next` tracks green `main` via the moving prerelease,
-    /// and `blood` the same for phux on the Blood terminal engine.
+    /// and `blood` the same for phux on the Blood terminal engine and UI.
     /// `lts` follows the promoted long-term-support release.
     #[usage(long, value_enum, value_name = "CHANNEL", conflicts("--rollback"))]
     pub(crate) channel: Option<ChannelArg>,
@@ -191,11 +209,19 @@ pub(crate) struct UpdateOpts {
     #[usage(long)]
     pub(crate) no_restart: bool,
 
-    /// When the running server is too old to hand off while agent sessions
-    /// exist, close them and retry without asking (see `phux upgrade
-    /// --close-agent-sessions`). Panes and agent processes keep running.
-    #[usage(long, conflicts("--check", "--dry-run", "--no-restart"))]
+    /// Nothing: closing them was for a 1.x server.
+    #[usage(long, hide, conflicts("--check", "--dry-run", "--no-restart"))]
     pub(crate) close_agent_sessions: bool,
+
+    /// Say what a person should know now that this build is installed. An
+    /// update asks the build that it installed.
+    #[usage(long, hide)]
+    pub(crate) after: bool,
+
+    /// Say in one line that a newer phux is out, if anybody may look and it
+    /// was not said before. The terminal UI asks this.
+    #[usage(long, hide)]
+    pub(crate) notice: bool,
 
     /// Print JSON instead of text (`phux help json`).
     #[usage(long)]
@@ -223,6 +249,8 @@ pub(crate) struct Plan {
     pub(crate) restored_version: Option<Version>,
     /// How the target relates to what is installed.
     pub(crate) change: VersionChange,
+    /// The newest desktop app of the channel, when it has one.
+    pub(crate) app: Option<Build>,
     /// The release target triple for this host.
     pub(crate) host_target: &'static str,
 }
@@ -262,6 +290,12 @@ impl Plan {
         self.change == VersionChange::Upgrade
     }
 
+    /// Whether the target is a numbered release of phux 1.x.
+    pub(crate) fn goes_to_one(&self) -> bool {
+        let two = Version::parse("2.0.0");
+        matches!(&self.target, Build::Stable(version) if Some(*version) < two)
+    }
+
     /// The manifest entry for the target, when the manifest names it. A pin
     /// to any other release is verified against its own sidecar.
     pub(super) fn vouched(&self) -> Option<&Entry> {
@@ -276,6 +310,14 @@ impl Plan {
             .as_ref()
             .map_or(&self.target, |latest| &latest.build)
             .tag()
+    }
+
+    /// The target as people read it.
+    pub(super) fn target_label(&self) -> String {
+        let version = self
+            .restored_version
+            .or_else(|| self.vouched().map(|entry| entry.version));
+        super::outcome::published_label(&self.target, version)
     }
 
     /// The commit at the head of next or blood, when following it.

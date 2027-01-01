@@ -19,12 +19,13 @@
 
 mod code;
 mod quic_upgrade;
+mod stopped;
 
 pub(crate) use code::pair_from_code;
 
 use std::process::ExitCode;
 
-use super::attach;
+use super::confirm::{NOT_CONFIRMED, confirmed};
 use super::enroll;
 use super::host;
 use super::json_err::CliError;
@@ -36,6 +37,7 @@ pub(crate) use phux_client_runtime::target::{
 };
 use quic_upgrade::promote_direct_route;
 pub(crate) use quic_upgrade::{QuicUpgrade, upgrade_to_quic};
+pub(crate) use stopped::Stopped;
 
 /// Parse a `--remote` target: `host`, `user@host`, `host:port`,
 /// `user@host:port`, and bracketed IPv6. The grammar is the runtime's (one
@@ -130,8 +132,12 @@ pub(crate) struct RemoteAttach<'a> {
 /// `phux attach NAME` for a registered `NAME`: the same ladder as
 /// `phux --remote NAME`, entered from the entry the registry already
 /// resolved.
-pub(crate) fn run_registered(name: &str, entry: RemoteEntry, rec: Option<&RecordSpec>) -> ExitCode {
-    if let Err(paused) = refuse_paused(&entry) {
+pub(crate) fn run_registered(
+    name: &str,
+    entry: &RemoteEntry,
+    rec: Option<&RecordSpec>,
+) -> ExitCode {
+    if let Err(paused) = refuse_paused(entry) {
         crate::output::error_block(paused.lines());
         return ExitCode::FAILURE;
     }
@@ -142,16 +148,14 @@ pub(crate) fn run_registered(name: &str, entry: RemoteEntry, rec: Option<&Record
         host: name.to_owned(),
         port: None,
     });
-    attach_registered(
-        &RemoteAttach {
-            target,
-            session: None,
-            code: None,
-            bootstrap: Bootstrap::Auto,
-            rec,
-        },
-        entry,
-    )
+    let args = RemoteAttach {
+        target,
+        session: None,
+        code: None,
+        bootstrap: Bootstrap::Auto,
+        rec,
+    };
+    attach_to(&args, entry, true)
 }
 
 /// A paused host is kept but never dialed (`phux host disable`).
@@ -166,7 +170,7 @@ fn refuse_paused(entry: &RemoteEntry) -> Result<(), String> {
 }
 
 /// Resolve a `--remote` target to a registered host and attach to it.
-pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
+pub(crate) fn run(args: &RemoteAttach<'_>) -> ExitCode {
     let was_registered = args.code.is_none() && find_entry(&args.target).is_some();
     let entry = match resolve(&args.target, args.code, args.bootstrap) {
         Ok(entry) => entry,
@@ -176,7 +180,7 @@ pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
         }
     };
     if was_registered {
-        return attach_registered(&args, entry);
+        return attach_to(args, &entry, args.bootstrap == Bootstrap::Auto);
     }
     // A pasted code registers its `wss://` url with the link's QUIC route
     // beside it; move onto QUIC now if it answers. The ssh rung already
@@ -186,97 +190,18 @@ pub(crate) fn run(args: RemoteAttach<'_>) -> ExitCode {
     } else {
         entry
     };
-    // Just paired: the dial is the proof, and a failure now is reported
-    // as itself rather than repaired against credentials seconds old.
-    attach::run_attach_remote(&entry, args.session, args.rec)
+    // Just paired, so the dial is the proof.
+    attach_to(args, &entry, false)
 }
 
-/// Attach through a registered entry, repairing it over ssh on an early
-/// failure: dial the saved route (a kept `direct` first); if nobody answered,
-/// start the server over ssh and redial; if still refused, re-pair and redial;
-/// if ssh itself failed, report both. `--no-enroll` stops after the first dial.
-fn attach_registered(args: &RemoteAttach<'_>, entry: RemoteEntry) -> ExitCode {
-    // A typed `:PORT` overrides this dial only; it is not the place to
-    // rewrite the entry's route.
-    let entry = if args.target.port.is_some() {
-        entry
-    } else {
-        promote_direct_route(entry)
-    };
-    let outcome = attach::run_attach_remote_outcome(&entry, args.session.clone(), args.rec);
-    if args.bootstrap == Bootstrap::Never {
-        return outcome.code;
-    }
-    let name = entry.name.clone();
-    // The destination the entry was set up through; failing that, the
-    // `user@host` the operator typed (an ssh alias with a user survives),
-    // and only then the entry's own reading of itself.
-    let ssh_host = entry.ssh.clone().unwrap_or_else(|| {
-        if args.target.user.is_some() {
-            args.target.registry_name()
-        } else {
-            entry.ssh_destination()
-        }
-    });
-    // Only a `quic://` endpoint names the QUIC port; a `wss://` one names
-    // the WebSocket listener's.
-    let quic_port = Some(entry.endpoint.as_str())
-        .filter(|endpoint| endpoint.starts_with("quic://"))
-        .and_then(endpoint_port)
-        .unwrap_or(DEFAULT_QUIC_PORT);
-    match outcome.repair {
-        attach::Repair::None => return outcome.code,
-        attach::Repair::Start => {
-            info!(
-                "{name} is not answering at {}; starting its server over ssh ({ssh_host})...",
-                entry.endpoint
-            );
-            match enroll::ensure_remote_server(
-                &ssh_host,
-                entry.remote_phux(),
-                quic_port,
-                enroll::ServicePolicy::Install,
-            ) {
-                Ok(supervision) => {
-                    crate::output::diagnostic(
-                        supervision.severity(),
-                        format_args!("{name}: {}", supervision.describe()),
-                    );
-                    let again =
-                        attach::run_attach_remote_outcome(&entry, args.session.clone(), args.rec);
-                    if again.repair == attach::Repair::None {
-                        return again.code;
-                    }
-                    info!(
-                        "{name} still does not answer with the saved credentials; re-pairing over ssh..."
-                    );
-                }
-                Err(failure) => {
-                    error!("{name}: could not start it over ssh: {}", failure.detail());
-                    hint!(
-                        "check `ssh {ssh_host}` from this machine, then `phux attach {name}` again; \
-                         or, if the server should be up, run `phux doctor` on {name}"
-                    );
-                    return ExitCode::from(failure.exit_code());
-                }
-            }
-        }
-        attach::Repair::RePair => {
-            info!(
-                "{name} refused the saved route ({}); re-pairing over ssh ({ssh_host})...",
-                entry.endpoint
-            );
-        }
-    }
-    let entry = match register_over_ssh(&args.target, &ssh_host, Some(&entry)) {
-        Ok(entry) => entry,
-        Err(err) => {
-            error!("{name}: {}", err.message);
-            hint!("{}", err.remedy);
-            return ExitCode::FAILURE;
-        }
-    };
-    attach::run_attach_remote(&entry, args.session.clone(), args.rec)
+/// Attach by the way that every verb takes. A typed `:PORT` goes along. Its
+/// server is started over ssh if it is stopped and `may_start`.
+fn attach_to(args: &RemoteAttach<'_>, entry: &RemoteEntry, may_start: bool) -> ExitCode {
+    let name = &entry.name;
+    let computer = (args.target.port).map_or_else(|| name.clone(), |port| format!("{name}:{port}"));
+    let session = args.session.clone().or_else(|| entry.session.clone());
+    let stopped = may_start.then(|| Stopped::new(&args.target, entry));
+    crate::commands::verbs::attach_there(&computer, session, stopped.as_ref(), args.rec)
 }
 
 /// Why a target did not resolve, and the exit code that says so.
@@ -320,6 +245,7 @@ pub(crate) fn resolve(
     if bootstrap == Bootstrap::Never {
         return Err(unregistered_message(target, None).into());
     }
+    agreed(target)?;
     // `ssh` takes the typed `user@host` spelling as its destination.
     register_over_ssh(target, &target.registry_name(), None).map_err(|err| Unresolved {
         exit: if err.message.starts_with("cannot reach ") {
@@ -328,6 +254,25 @@ pub(crate) fn resolve(
             crate::exit_codes::EXIT_FAILURE
         },
         report: unregistered_message(target, Some(&format!("{}\n{}", err.message, err.remedy))),
+    })
+}
+
+/// Nobody expects a service on a computer whose name they only typed. So it is
+/// asked first where there is a 2.0 server, and in a script it takes the
+/// command that is there for it.
+fn agreed(target: &RemoteTarget) -> Result<(), Unresolved> {
+    use std::io::IsTerminal as _;
+
+    let action = format!(
+        "start phux and its service on {} over ssh, and pair with it",
+        target.registry_name()
+    );
+    if std::io::stdin().is_terminal() && confirmed(false, &action).is_ok() {
+        return Ok(());
+    }
+    Err(Unresolved {
+        report: unregistered_message(target, None),
+        exit: NOT_CONFIRMED,
     })
 }
 
@@ -352,7 +297,7 @@ fn register_over_ssh(
         ssh_host,
         remote_phux: existing.map_or("phux", RemoteEntry::remote_phux),
         endpoint_override: endpoint_override.as_deref(),
-        quic_port: target.port.unwrap_or(DEFAULT_QUIC_PORT),
+        quic_port: target.port,
         service: enroll::ServicePolicy::Install,
         previous_token: previous.token.as_deref(),
         previous_fingerprint: previous.fingerprint.as_deref(),

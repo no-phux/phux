@@ -11,38 +11,15 @@ use crate::agent_detect::DetectedState;
 use phux_agent_session::asked::AskedPayload;
 
 impl TerminalActor {
-    /// Wire the agent-event sink; the runtime drains it into the
-    /// event journal. Set before `spawn_local`.
-    pub fn set_event_sink(&mut self, sink: impl Into<phux_resource::event_sink::EventSink>) {
-        self.event_sink = Some(sink.into());
+    /// Wire the agent-event sink, before the actor runs.
+    pub fn set_event_sink(&mut self, sink: mpsc::Sender<AgentEvent>) {
+        self.event_sink = Some(sink);
     }
 
-    /// Emit one agent event without blocking. A full sink drops and counts,
-    /// journaled as a `source_gap`.
+    /// Emit one agent event without blocking. A full sink drops it.
     pub(super) fn emit_event(&self, event: AgentEvent) {
         if let Some(sink) = self.event_sink.as_ref() {
-            sink.emit(event);
-        }
-    }
-
-    /// Emit a signal's `terminal_control`, attributed to the client that
-    /// sent it and to its `operation_id` when keyed.
-    pub(super) fn emit_signal_control(
-        &self,
-        action: ControlAction,
-        input_holder: Option<phux_protocol::ClientId>,
-        by: phux_protocol::ClientId,
-        operation_id: Option<phux_protocol::ids::IdempotencyKey>,
-    ) {
-        let event = AgentEvent::TerminalControl {
-            lifecycle: self.process.lifecycle,
-            exit_status: None,
-            input_holder,
-            action,
-            actor: Some(by),
-        };
-        if let Some(sink) = self.event_sink.as_ref() {
-            sink.emit_keyed(event, operation_id);
+            let _ = sink.try_send(event);
         }
     }
 
@@ -134,15 +111,6 @@ impl TerminalActor {
         self.live_session_probe = Some(probe);
     }
 
-    /// Bind the producer channel of the `AgentSession` child just spawned
-    /// under this Terminal. The latest session wins.
-    pub(crate) fn bind_agent_session(
-        &mut self,
-        append: mpsc::Sender<phux_agent_session::session::AppendRequest>,
-    ) {
-        self.agent_session_append = Some(append);
-    }
-
     /// Best-effort detector emission; dropping is safe because the detector
     /// re-derives every tick.
     pub(super) fn emit_agent_state(&self, event: AgentDetectEvent) {
@@ -193,7 +161,7 @@ impl TerminalActor {
     /// The engine's OSC 0/2 title, or `None` when unset. Read from the
     /// engine rather than `last_title`, which only syncs on PTY output (a
     /// seeded or freshly resumed pane has an engine title before any chunk);
-    /// falls back to `last_title` while the terminal is on loan.
+    /// falls back to `last_title` without a terminal.
     pub(super) fn live_osc_title(&self) -> Option<String> {
         let engine = self.terminal.borrow().try_terminal().and_then(|terminal| {
             terminal
@@ -209,7 +177,6 @@ impl TerminalActor {
     pub(super) fn refresh_title(&mut self) -> bool {
         let next: Option<String> = {
             let canonical = self.terminal.borrow();
-            // On loan: the title cannot have changed without a deferred write.
             let current = canonical
                 .try_terminal()
                 .and_then(|terminal| terminal.title().ok())
@@ -227,9 +194,6 @@ impl TerminalActor {
     }
 
     /// Right-trimmed live-viewport rows: the detector's only grid read.
-    /// Reads through the state-sync tick's pooled render state without
-    /// clearing its dirty flags, so an agent pane's next tick stays
-    /// incremental.
     pub(super) fn viewport_lines(&self) -> Option<Vec<String>> {
         let canonical = self.terminal.borrow();
         let terminal = canonical.try_terminal()?;
@@ -245,7 +209,7 @@ impl TerminalActor {
     }
 
     /// The PTY master's fd, while the actor has one.
-    fn master_fd(&self) -> Option<std::os::fd::RawFd> {
+    pub(super) fn master_fd(&self) -> Option<std::os::fd::RawFd> {
         let pty = self.process.pty.as_ref()?;
         pty.master.lock().ok()?.as_raw_fd()
     }
@@ -265,9 +229,7 @@ impl TerminalActor {
         let Some(mut detector) = self.agent_detect.take() else {
             return;
         };
-        let reading = self
-            .master_fd()
-            .and_then(phux_resource::proc_query::line_modes);
+        let reading = self.line_modes();
         detector.observe_line_modes(reading);
         self.send_edge(&mut detector.occupant, AgentDetectEvent::Occupant);
         self.agent_detect = Some(detector);
@@ -280,8 +242,7 @@ impl TerminalActor {
         let mut detector = self.agent_detect.take()?;
         let _timer = crate::perf::AGENT_DETECT.timer();
         let now = std::time::Instant::now();
-        // The detector's own dirty flag (the tick's is cleared far more
-        // often). Consumed only by a scan that happened: an unidentified pane
+        // Consumed only by a scan that happened: an unidentified pane
         // skips scans, and eating the flag then lost the mutation that
         // painted the dialog. A failed projection keeps it set too.
         let dirty = self.agent_dirty_since_detect;
@@ -308,7 +269,7 @@ impl TerminalActor {
             &self.last_progress,
             screen.as_deref(),
         );
-        detector.observe_line_modes(master_fd.and_then(phux_resource::proc_query::line_modes));
+        detector.observe_line_modes(self.line_modes());
         let next = detector.interval();
         self.flush_icon();
         self.send_edge(&mut detector.occupant, AgentDetectEvent::Occupant);
@@ -400,6 +361,7 @@ impl TerminalActor {
     /// Fold effects in stream order; a prompt only expires active records.
     /// A full reset reaches the records as a root clear.
     fn observe_effects(&mut self, effects: &[effects::Effect]) {
+        self.observe_command(effects);
         let mut changed = false;
         for effect in effects {
             self.process.prompt.observe(effect);
@@ -423,7 +385,6 @@ impl TerminalActor {
             }
         }
         self.flush_icon();
-        // A native cut can replay the child's last bytes after EOF was observed.
         if self.process.exit.is_some() {
             changed |= self.program_status.expire_active();
         }
@@ -484,8 +445,9 @@ impl TerminalActor {
         let Some(cwd) = cwd else {
             return;
         };
+        self.emit_agent_state(AgentDetectEvent::Settled(cwd.clone()));
         let cwd = cwd.to_string_lossy().into_owned();
-        // First observation always announces (late consumers need it).
+        // First observation always announces (whoever comes late needs it).
         let first_observation = !self.cwd_announced.replace(true);
         if !first_observation && *self.last_known_cwd.borrow() == cwd {
             return;

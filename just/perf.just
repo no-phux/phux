@@ -93,10 +93,10 @@ bloat *ARGS:
 # `--update` rewrites the baseline; see docs/development.md#performance before
 # committing that file.
 #
-# Builds phux-server's `icount` and phux-terminal's `terminal_icount` benches
-# with the `icount` profile and runs them under callgrind, then compares their
-# combined Ir to the baseline. Valgrind comes from the flake's nixpkgs so its
-# libc matches the devshell that built the bench.
+# Builds the benches `icount` of phux-server and
+# `terminal_icount` of phux-terminal with the `icount` profile, runs them under
+# callgrind, and compares their combined Ir to the baseline. Valgrind comes from
+# the flake's nixpkgs so its libc matches the devshell that built the bench.
 [group('perf')]
 [doc('Callgrind instruction counts against benchmarks/icount-baseline.json.')]
 [positional-arguments]
@@ -136,6 +136,7 @@ perf-icount *ARGS:
     # 1.100, build/<package>/<hash>/out/ since) is not ours to guess.
     executables="$(
       cargo build --locked --profile icount --message-format=json-render-diagnostics \
+        --features phux-server/testing \
         -p phux-server --bench icount -p phux-terminal --bench terminal_icount \
         | jq -r 'select(.reason == "compiler-artifact" and .executable != null) | "\(.target.name)\t\(.executable)"'
     )"

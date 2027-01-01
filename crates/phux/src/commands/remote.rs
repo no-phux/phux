@@ -26,6 +26,7 @@ use toml_edit::{TableLike, value};
 use super::toml_registry;
 
 mod endpoint;
+mod new_key;
 
 pub(crate) use endpoint::Endpoint;
 
@@ -123,10 +124,28 @@ impl RemoteEntry {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(self.name.clone());
         if first {
-            warn!(
-                "{}: the workload client certificate {detail}; renew it with `phux host renew {}`",
-                self.name, self.name
-            );
+            let (name, hint) = (&self.name, self.new_key());
+            warn!("{name}: the workload client certificate {detail}; {hint}");
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn of_test(name: &str, endpoint: &str, ssh: Option<&str>) -> Self {
+        Self {
+            index: 0,
+            name: name.to_owned(),
+            endpoint: endpoint.to_owned(),
+            token_file: None,
+            cert_fingerprint: None,
+            tls_server_name: None,
+            session: None,
+            ssh: ssh.map(str::to_owned),
+            direct: None,
+            remote_phux: None,
+            client_cert: None,
+            client_key: None,
+            color: None,
+            paused: false,
         }
     }
 

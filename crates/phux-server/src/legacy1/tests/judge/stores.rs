@@ -6,13 +6,12 @@ use std::path::{Path, PathBuf};
 
 use phux_core::block::read_row;
 use phux_core::org::Authority;
-use phux_core::{AuthorityId, InstanceId, Org, SessionKey};
+use phux_core::{Arrangement, AuthorityId, InstanceId, Org, Resource, Session, SessionKey};
 use rusqlite::{Connection, OpenFlags};
 use serde::de::DeserializeOwned;
 
 use super::histories::read;
 use super::judge;
-use crate::upgrade::blob::OrgBlob;
 
 fn fixtures(folder: &str) -> Result<Vec<PathBuf>, String> {
     let root = std::env::var("CARGO_MANIFEST_DIR").map_err(|why| why.to_string())?;
@@ -28,9 +27,8 @@ fn fixtures(folder: &str) -> Result<Vec<PathBuf>, String> {
 
 /// Judge one server's records. What it says has no name in it.
 fn check(org: &Org) -> Result<String, String> {
-    let kept = read(org).map_err(|rules| format!("no model: {rules}"))?;
-    let model = kept.model().map_err(|_| "no model")?;
-    let report = judge(org, model);
+    let model = read(org).map_err(|rules| format!("no model: {rules}"))?;
+    let report = judge(org, &model);
     let size = format!(
         "{} sessions, {} panes, {} tabs",
         org.sessions().count(),
@@ -43,7 +41,14 @@ fn check(org: &Org) -> Result<String, String> {
     Err(format!("{size}: {report}"))
 }
 
-fn restore(stored: OrgBlob) -> Result<Org, String> {
+struct Records {
+    authority: Authority,
+    sessions: Vec<Session>,
+    resources: Vec<Resource>,
+    arrangements: Vec<Arrangement>,
+}
+
+fn restore(stored: Records) -> Result<Org, String> {
     let restored = Org::restore(
         stored.authority,
         InstanceId::from_bytes([1; 16]),
@@ -54,29 +59,6 @@ fn restore(stored: OrgBlob) -> Result<Org, String> {
     );
     // What is wrong would name it.
     restored.map_err(|_| "1.x would not open these records".to_owned())
-}
-
-/// What a running server hands to the one that takes over from it.
-#[test]
-fn every_frozen_handoff_is_what_it_means() -> Result<(), String> {
-    let mut judged = 0;
-    for file in fixtures("upgrade-blob")? {
-        let text = std::fs::read_to_string(&file).map_err(|why| why.to_string())?;
-        let mut blob: serde_json::Value =
-            serde_json::from_str(&text).map_err(|why| why.to_string())?;
-        // The oldest had no records to hand over.
-        let org = blob["org"].take();
-        if org.is_null() {
-            continue;
-        }
-        let stored = serde_json::from_value(org).map_err(|why| format!("{file:?}: {why}"))?;
-        check(&restore(stored)?).map_err(|why| format!("{file:?}: {why}"))?;
-        judged += 1;
-    }
-    if judged == 0 {
-        return Err("no sample holds any records".to_owned());
-    }
-    Ok(())
 }
 
 #[test]
@@ -105,7 +87,7 @@ fn rows<T: DeserializeOwned>(store: &Connection, table: &str) -> Result<Vec<T>, 
     .collect()
 }
 
-fn stored(store: &Connection) -> Result<OrgBlob, String> {
+fn stored(store: &Connection) -> Result<Records, String> {
     let key = |name: &str| -> Result<[u8; 16], String> {
         let sql = "SELECT v FROM meta WHERE k = ?1";
         let bytes: Vec<u8> = store
@@ -113,7 +95,7 @@ fn stored(store: &Connection) -> Result<OrgBlob, String> {
             .map_err(|_| format!("no {name}"))?;
         bytes.try_into().map_err(|_| format!("{name} is no key"))
     };
-    Ok(OrgBlob {
+    Ok(Records {
         authority: Authority {
             id: AuthorityId::from_bytes(key("authority")?),
             inbox_session: SessionKey::from_bytes(key("inbox_session")?),

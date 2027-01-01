@@ -1,6 +1,6 @@
 //! The network link transport and its connection handles.
 
-use super::{AbortOnDrop, Arc, FramingError, Mutex, NegotiatedBootstrap, SatelliteHost, info};
+use super::{AbortOnDrop, Arc, Mutex, SatelliteHost, info};
 
 /// The production [`LinkTransport`]: `phux-dial` QUIC/WS plus SSH-stdio.
 #[derive(Debug, Clone)]
@@ -9,8 +9,6 @@ pub(crate) struct NetLinkTransport {
     pub(super) ssh_program: std::ffi::OsString,
     /// Where `inbound://` satellites' connections arrive (ADR-0182).
     pub(super) adopter: crate::hub::adopt::SatelliteAdopter,
-    /// The hub's own Terminal bootstrap offer, repeated in every link HELLO.
-    pub(super) bootstrap: phux_protocol::caps::BootstrapCapabilities,
 }
 
 impl NetLinkTransport {
@@ -25,18 +23,7 @@ impl NetLinkTransport {
         Self {
             ssh_program,
             adopter,
-            bootstrap: phux_protocol::caps::BootstrapCapabilities::new(),
         }
-    }
-
-    /// Offer satellites the hub's own Terminal profiles (see
-    /// [`super::negotiate::hub_link_capabilities`]).
-    pub(crate) const fn with_bootstrap(
-        mut self,
-        bootstrap: phux_protocol::caps::BootstrapCapabilities,
-    ) -> Self {
-        self.bootstrap = bootstrap;
-        self
     }
 }
 
@@ -55,8 +42,6 @@ pub(crate) enum NetLinkConn {
         recv: quinn::RecvStream,
         /// Cancel-safe reassembly buffer.
         buf: bytes::BytesMut,
-        /// Exact selection installed once before `connect` returns.
-        negotiated: Option<NegotiatedBootstrap>,
     },
     /// WebSocket connection: one binary message is one complete frame.
     Ws {
@@ -64,8 +49,6 @@ pub(crate) enum NetLinkConn {
         ws: Box<phux_dial::ws::Ws>,
         /// Last inbound activity, feeding the WS idle limit.
         last_inbound: std::time::Instant,
-        /// Exact selection installed once before `connect` returns.
-        negotiated: Option<NegotiatedBootstrap>,
     },
     /// SSH-stdio child whose stdin/stdout carry the UDS framing verbatim;
     /// `kill_on_drop` reaps it on teardown.
@@ -82,29 +65,25 @@ pub(crate) enum NetLinkConn {
         stderr_reader: AbortOnDrop<Vec<u8>>,
         /// Cancel-safe reassembly buffer.
         buf: bytes::BytesMut,
-        /// Exact selection installed once before `connect` returns.
-        negotiated: Option<NegotiatedBootstrap>,
     },
 }
 
 pub(crate) enum NetLinkReader {
     Quic {
         _endpoint: quinn::Endpoint,
+        connection: quinn::Connection,
         recv: quinn::RecvStream,
         buf: bytes::BytesMut,
-        framing_violation: Option<FramingError>,
     },
     Ws {
         stream: futures_util::stream::SplitStream<phux_dial::ws::Ws>,
         last_inbound: Arc<Mutex<std::time::Instant>>,
-        framing_violation: Option<FramingError>,
     },
     Ssh {
         child: tokio::process::Child,
         stdout: tokio::process::ChildStdout,
         stderr_reader: AbortOnDrop<Vec<u8>>,
         buf: bytes::BytesMut,
-        framing_violation: Option<FramingError>,
     },
 }
 
@@ -125,33 +104,6 @@ pub(crate) enum NetLinkWriter {
     },
 }
 
-impl NetLinkConn {
-    pub(super) fn install_negotiated(
-        &mut self,
-        selection: NegotiatedBootstrap,
-    ) -> Result<(), String> {
-        let slot = match self {
-            Self::Quic { negotiated, .. }
-            | Self::Ws { negotiated, .. }
-            | Self::Ssh { negotiated, .. } => negotiated,
-        };
-        if slot.replace(selection).is_some() {
-            return Err("satellite HELLO negotiation completed twice".to_owned());
-        }
-        Ok(())
-    }
-
-    pub(super) fn negotiated(&self) -> Result<NegotiatedBootstrap, String> {
-        match self {
-            Self::Quic { negotiated, .. }
-            | Self::Ws { negotiated, .. }
-            | Self::Ssh { negotiated, .. } => negotiated.ok_or_else(|| {
-                "satellite connection returned before HELLO negotiation completed".to_owned()
-            }),
-        }
-    }
-}
-
 impl NetLinkTransport {
     /// Take `host`'s next inbound connection and open the link's stream on
     /// it: the hub is the phux client, so it opens the stream and sends HELLO
@@ -167,6 +119,17 @@ impl NetLinkTransport {
             credential = %adopted.credential,
             "adopting the satellite's inbound connection as its link"
         );
+        Self::stream_on(adopted).await
+    }
+
+    /// One more stream on the connection that `host` has here.
+    pub(super) async fn open_inbound(&self, host: &SatelliteHost) -> Result<NetLinkConn, String> {
+        let adopted = self.adopter.current(host);
+        let adopted = adopted.ok_or_else(|| "it has not connected to this computer".to_owned())?;
+        Self::stream_on(adopted).await
+    }
+
+    async fn stream_on(adopted: crate::hub::adopt::Adopted) -> Result<NetLinkConn, String> {
         let (send, recv) = adopted
             .connection
             .open_bi()
@@ -178,7 +141,6 @@ impl NetLinkTransport {
             send,
             recv,
             buf: bytes::BytesMut::with_capacity(8192),
-            negotiated: None,
         })
     }
 }

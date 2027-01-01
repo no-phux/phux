@@ -167,6 +167,34 @@ impl Store {
     pub fn creator(&self, name: &CreatorName) -> Result<Option<Creator>, Error> {
         known_in(&self.conn, &self.shape, name.as_str())
     }
+
+    /// Every creator that was ever here, by name. One that never registered
+    /// has no declaration.
+    ///
+    /// # Errors
+    ///
+    /// [`Error`] when the store can't be read.
+    pub fn creators(&self) -> Result<Vec<(CreatorName, Creator)>, Error> {
+        let mut found = Vec::new();
+        self.shape.each(&self.conn, table::CREATORS, |raw| {
+            let Some(name) =
+                text(Some(raw.get("name"))).and_then(|name| name.parse::<CreatorName>().ok())
+            else {
+                return Ok(());
+            };
+            found.push((
+                name,
+                Creator {
+                    generation: generation(number(Some(raw.get("generation"))).unwrap_or_default()),
+                    seen_at: stamp(number(Some(raw.get("seen_at"))).unwrap_or_default()),
+                    declaration: text(Some(raw.get("declaration"))).map(str::to_owned),
+                },
+            ));
+            Ok(())
+        })?;
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(found)
+    }
 }
 
 /// Lines nothing depends on whose newest proof is kept all the same, for each

@@ -2,14 +2,18 @@
 
 pub mod actions;
 pub mod builtin;
+mod creators;
 mod invocation;
 mod lint;
+pub use creators::PluginManifestCreator;
 pub use invocation::{ActionProtocol, Capability};
 mod loader;
 mod lua;
 pub use lua::{PluginLuaCapabilities, PluginLuaGrant, PluginManifestLuaScript};
 mod newer;
 mod profile;
+mod talks;
+pub use talks::PluginManifestTalk;
 mod ui;
 mod validate;
 pub(crate) mod version;
@@ -81,6 +85,14 @@ pub struct PluginManifest {
     /// Long-running sidecars the server supervises (`[[startup]]`).
     #[serde(default)]
     pub startup: Vec<PluginManifestStartup>,
+    /// Programs that make tiles, started when one is asked for
+    /// (`[[creators]]`).
+    #[serde(default)]
+    pub creators: Vec<PluginManifestCreator>,
+    /// Programs that read the conversations of agents, started while someone
+    /// looks at one (`[[talks]]`).
+    #[serde(default)]
+    pub talks: Vec<PluginManifestTalk>,
     /// In-app UI scripts a desktop client may run (`[ui]`).
     #[serde(default)]
     pub ui: Option<PluginManifestUi>,

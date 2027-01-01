@@ -9,14 +9,6 @@ use super::Command;
 macro_rules! organization_commands {
     ($next:ident!($($rest:tt)*) $($done:tt)*) => {
         $next!($($rest)* $($done)*
-    /// Read a retained placed-creation receipt without repeating any effect.
-    /// Requires `API_DESCRIPTION` and inventory on the original destination session.
-    GetCreation {
-        /// Retry identity of the original creation.
-        operation: OperationId,
-        /// Original durable destination, not the resource's current session.
-        session: SessionKey,
-    },
     /// Read one bounded page of the organization (`docs/organization.md`):
     /// the records the caller inventories, with revisions, live handles,
     /// totals, and the journal cursor to subscribe after. Answered
@@ -66,28 +58,6 @@ macro_rules! organization_commands {
         session: SessionKey,
         /// The new name; at most 256 bytes.
         name: String,
-    },
-    /// Link a session into a named project, or clear the link with `None`;
-    /// a label change only, last writer wins. Gated on
-    /// `features_ext.SESSION_PROJECT`.
-    SessionSetProject {
-        /// Caller-generated operation id.
-        operation: OperationId,
-        /// The session.
-        session: SessionKey,
-        /// The project link (session attribute `project.link`), at most 256
-        /// bytes with no surrounding whitespace; `None` clears it.
-        project: Option<String>,
-    },
-    /// Change a session's lifetime; `Ephemeral` on an empty session deletes
-    /// it, and needs `TERMINATE` as well as `ORGANIZE`, empty or not.
-    SessionSetLifetime {
-        /// Caller-generated operation id.
-        operation: OperationId,
-        /// The session.
-        session: SessionKey,
-        /// The new lifetime.
-        lifetime: SessionLifetime,
     },
     /// Delete an empty session; refused `NotEmpty` while it has members.
     SessionDelete {
@@ -172,19 +142,6 @@ macro_rules! organization_commands {
         /// The destination's expected revision.
         to_expected: Revision,
     },
-    /// Move a fixed set of resources into one session atomically: one
-    /// refused item refuses the whole batch. At most
-    /// [`MAX_ORG_BATCH`](super::MAX_ORG_BATCH) items.
-    ResourceMoveMany {
-        /// Caller-generated operation id.
-        operation: OperationId,
-        /// The resources, each with its source session and revision.
-        items: Vec<MoveItem>,
-        /// The destination session.
-        to: SessionKey,
-        /// The destination's expected revision.
-        to_expected: Revision,
-    },
     /// Rename a resource; `None` clears the name.
     ResourceRename {
         /// Caller-generated operation id.
@@ -224,17 +181,6 @@ macro_rules! organization_commands {
         /// Its expected revision.
         expected: Revision,
     },
-    /// Clear an imported session's intake mark; members and execution are
-    /// untouched. Legacy public/serialized variant name; prefer
-    /// [`Command::intake_resolve`] when constructing this command.
-    InboxResolve {
-        /// Caller-generated operation id.
-        operation: OperationId,
-        /// The imported session.
-        session: SessionKey,
-        /// Its expected revision.
-        expected: Revision,
-    },
     /// Apply a committed organization edit's inverse when every recorded
     /// resulting revision still holds. Never reverses execution.
     OrganizationUndo {
@@ -268,30 +214,6 @@ macro_rules! organization_commands {
         /// doesn't know tabs leaves it unset, and the server keeps each
         /// slot's tabs as they stand.
         slot_tabs: bool,
-    },
-    /// Mint a delegated agent credential on `session`:
-    /// `INVENTORY`, `OBSERVE`, `INPUT`, and `BIND` on that session only, on behalf
-    /// of the sender, through an owner-only socket of its own. Owner socket
-    /// only; answered `OkWith(Delegation)`. A repeat of `operation` answers
-    /// the credential it minted.
-    DelegateAgent {
-        /// Caller-generated operation id.
-        operation: OperationId,
-        /// The session the agent may act on.
-        session: SessionKey,
-        /// Requested lifetime in seconds; `0` asks for the server default.
-        /// The server clamps it to its maximum.
-        ttl_secs: u32,
-    },
-    /// Withdraw a delegated agent credential: its socket closes and every
-    /// connection acting as it is revoked. Owner socket only; answered `Ok`,
-    /// also when the credential is already gone.
-    RevokeDelegation {
-        /// Caller-generated operation id.
-        operation: OperationId,
-        /// The credential, as [`Delegation::credential_id`](super::Delegation::credential_id)
-        /// named it; at most 256 bytes.
-        credential_id: String,
     },
         );
     };

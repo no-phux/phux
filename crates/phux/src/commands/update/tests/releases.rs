@@ -186,7 +186,7 @@ fn rollback_restores_the_previous_release_and_hands_off_again() {
     assert_eq!(fs::read(bin.join("phux-mcp")).unwrap(), b"old phux-mcp");
     assert_eq!(outcome.document()["action"], "rolled-back");
     // `--no-restart` leaves the server alone on the way back too.
-    assert_eq!(outcome.handoff, Some(Handoff::Skipped));
+    assert_eq!(outcome.handoff(), Some(&Handoff::Skipped));
     assert_eq!(outcome.document()["server_handoff"]["result"], "skipped");
 
     // Without it, the rollback hands the live server back.
@@ -201,7 +201,7 @@ fn rollback_restores_the_previous_release_and_hands_off_again() {
         },
     )
     .unwrap();
-    assert_eq!(outcome.handoff, Some(Handoff::Upgrading));
+    assert_eq!(outcome.handoff(), Some(&Handoff::Upgrading));
 
     // Nothing left to restore.
     let err = run(
@@ -309,6 +309,16 @@ fn next_rejects_a_known_ancestor_but_accepts_an_unseen_commit() -> Result<(), Up
     Ok(())
 }
 
+/// The app is often of an older commit than the CLI, so its own place counts.
+#[test]
+fn an_older_commit_is_known_by_its_place_on_the_branch() {
+    let older =
+        |present, target| outcome::known_older("cli", "app\nbefore\nfirst", present, target);
+    assert!(older("cli", "app") && older("app", "before") && older("app", "first"));
+    assert!(!older("before", "app") && !older("app", "cli") && !older("app", "app"));
+    assert!(!older("app", "unseen") && !older("unseen", "app"));
+}
+
 #[test]
 fn a_next_plan_is_up_to_date_only_on_the_same_sha() {
     let plan = |sha: &str| {
@@ -345,7 +355,14 @@ fn handoff_tokens_are_stable() {
     assert_eq!(Handoff::Skipped.as_str(), "skipped");
     assert_eq!(Handoff::Refused(String::new()).as_str(), "refused");
     assert_eq!(Handoff::Failed(String::new()).as_str(), "failed");
-    assert_eq!(Handoff::Refused("why".to_owned()).detail(), Some("why"));
+    assert_eq!(Handoff::Current.as_str(), "current");
+    assert_eq!(Handoff::Behind(String::new()).as_str(), "behind");
+    assert_eq!(
+        Handoff::Elsewhere(Some("/opt/phux".into())).as_str(),
+        "other_installation"
+    );
+    let why = Handoff::Refused("why".to_owned());
+    assert_eq!(why.detail().as_deref(), Some("why"));
     assert_eq!(Handoff::Upgrading.detail(), None);
 }
 

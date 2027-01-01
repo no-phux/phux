@@ -1,32 +1,13 @@
-//! Organization commands, their refusals, and what applying one yields.
-//!
-//! These are core-local types (R02): the server maps wire commands onto
-//! [`Command`] and [`Refusal`] back onto the wire. Reads (`GetOrganization`,
-//! `ArrangementGet`) are not commands here; the server answers them from
-//! [`crate::Org`] directly.
+//! What 1.x was asked to do and what it answered, as its receipts keep it.
 
 use serde::{Deserialize, Serialize};
-use thiserror::Error;
 
 use crate::activation::{ExecState, ExitPolicy, Outcome, ProcIdentity, SessionLifetime};
-use crate::actor::Verb;
 use crate::arrangement::{ArrangementOwner, Group, SplitDir};
 use crate::keys::{ActivationId, ArrangementKey, OperationId, ResourceKey, Revision, SessionKey};
-use crate::org::{RevisionPin, Transition};
+use crate::org::RevisionPin;
 use crate::resource::{LaunchSpec, ResourceKind};
 use crate::session::Attrs;
-
-/// Most resources one [`Op::ResourceMoveMany`] may move.
-pub const MAX_MOVE_BATCH: usize = 256;
-
-/// A command: the caller's operation id plus what to do.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct Command {
-    /// Caller-generated; a retry reuses it.
-    pub operation: OperationId,
-    /// What to do.
-    pub op: Op,
-}
 
 /// A resource to create inside [`Op::SessionCreate`] or [`Op::ResourceCreate`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,7 +194,7 @@ pub enum Op {
     /// Move a fixed set of resources into one session, atomically, each with
     /// everything bound to it.
     ResourceMoveMany {
-        /// The resources, at most [`MAX_MOVE_BATCH`], no duplicates.
+        /// The resources, at most 256, no duplicates.
         resources: Vec<ResourceKey>,
         /// Every session a resource currently belongs to, with its observed
         /// revision.
@@ -360,107 +341,6 @@ impl Op {
     }
 }
 
-/// Why a command was refused. Nothing was changed.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum Refusal {
-    /// The actor lacks the verb.
-    #[error("unauthorized: needs {verb:?}")]
-    Unauthorized {
-        /// The verb required.
-        verb: Verb,
-    },
-    /// A named record does not exist.
-    #[error("not found")]
-    NotFound,
-    /// An expected revision is not current.
-    #[error("conflict: current revision {current}")]
-    Conflict {
-        /// The current revision of the first mismatched record.
-        current: Revision,
-    },
-    /// The named activation is not the current one, or not in a state the
-    /// command acts on.
-    #[error("stale activation")]
-    Stale {
-        /// The current activation, if any.
-        current: Option<ActivationId>,
-    },
-    /// The session still has members.
-    #[error("session has {members} members")]
-    NotEmpty {
-        /// How many.
-        members: u32,
-    },
-    /// The command is not supported in this form.
-    #[error("unsupported: {capability}")]
-    Unsupported {
-        /// What is missing.
-        capability: String,
-    },
-    /// An argument is invalid.
-    #[error("invalid {field}: {reason}")]
-    InvalidArgument {
-        /// Which argument.
-        field: &'static str,
-        /// Why.
-        reason: String,
-    },
-    /// The name is already used by a live session.
-    #[error("name taken")]
-    NameTaken,
-    /// A lost activation blocks removal or relaunch.
-    #[error("execution uncertain: activation is lost")]
-    ExecutionUncertain,
-    /// The same operation id arrived with a different payload.
-    #[error("duplicate operation id with a different payload")]
-    DuplicateOperation,
-    /// The durable organization store could not commit the transition, so
-    /// nothing changed. Retrying the same operation may succeed.
-    #[error("the organization store failed: {reason}")]
-    StoreFailure {
-        /// What the store reported.
-        reason: String,
-    },
-}
-
-impl Refusal {
-    pub(crate) fn invalid(field: &'static str, reason: impl Into<String>) -> Self {
-        Self::InvalidArgument {
-            field,
-            reason: reason.into(),
-        }
-    }
-}
-
-/// Work the server must perform after committing a transition.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Effect {
-    /// Start `activation` of `resource` from `spec`; report back with
-    /// [`Op::ActivationStarted`] or [`Op::ActivationEnded`].
-    Launch {
-        /// Target.
-        resource: ResourceKey,
-        /// The new activation, recorded as `Starting`.
-        activation: ActivationId,
-        /// How to start it.
-        spec: LaunchSpec,
-    },
-    /// End `activation` of `resource`; report back with
-    /// [`Op::ActivationEnded`].
-    Terminate {
-        /// Target.
-        resource: ResourceKey,
-        /// The activation to end.
-        activation: ActivationId,
-        /// Delivery.
-        mode: TerminateMode,
-        /// The recorded host process, for an orphan the executor holds no
-        /// handle to.
-        proc: Option<ProcIdentity>,
-    },
-}
-
 /// Keys a command created.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Created {
@@ -503,22 +383,4 @@ pub enum Reply {
         /// Keys created.
         created: Created,
     },
-}
-
-/// A successfully applied command: the transition to commit, the effects to
-/// run after it commits, and the reply.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Applied {
-    /// The command's operation id.
-    pub operation: OperationId,
-    /// Records to write, events to publish, and the receipt to store.
-    /// Empty when `replayed`.
-    pub transition: Transition,
-    /// Execution work, in order. Empty when `replayed`.
-    pub effects: Vec<Effect>,
-    /// What the caller gets back.
-    pub reply: Reply,
-    /// The operation id matched a stored receipt with the same payload;
-    /// nothing was re-applied.
-    pub replayed: bool,
 }

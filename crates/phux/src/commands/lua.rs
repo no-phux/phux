@@ -15,6 +15,7 @@ use crate::commands::{LuaAction, LuaArgs};
 use crate::human::Table;
 
 mod plugin_script;
+mod serve;
 mod types;
 
 /// The verb `phux lua <action>` names when it needs no server socket.
@@ -24,7 +25,7 @@ pub(crate) const fn socketless(action: &LuaAction) -> Option<&'static str> {
         LuaAction::Actions { .. } => Some("lua actions"),
         LuaAction::Keymap { .. } => Some("lua keymap"),
         LuaAction::Types { .. } => Some("lua types"),
-        LuaAction::Do { .. } | LuaAction::Script { .. } => None,
+        LuaAction::Do { .. } | LuaAction::Script { .. } | LuaAction::Serve { .. } => None,
     }
 }
 
@@ -35,6 +36,7 @@ pub(crate) fn run(args: LuaArgs, socket: Option<PathBuf>) -> ExitCode {
         LuaAction::Actions { config, json } => inspect(config, json, Some(actions)),
         LuaAction::Keymap { config, json } => inspect(config, json, Some(keymap)),
         LuaAction::Types { check } => types::run(check.as_deref()),
+        LuaAction::Serve { host } => serve::run(host.as_deref(), socket),
         LuaAction::Script { path, capabilities } => {
             plugin_script::run(&path, capabilities.as_deref(), socket)
         }
@@ -355,11 +357,11 @@ fn rex_id(kind: &str, text: &str) -> String {
     format!("{kind}:{}", text.trim_start_matches('@'))
 }
 
-/// The CLI's host: the server through [`phux_lua::PhuxHost`]; config
+/// The CLI's host: the server that [`server`] opens; config
 /// actions for a script's `rex.invoke`; no client.
 struct CliHost {
     json: bool,
-    server: Rc<phux_lua::PhuxHost>,
+    server: Rc<dyn Host>,
     config: Option<PathBuf>,
     loaded: RefCell<Option<Runtime>>,
 }
@@ -398,9 +400,8 @@ impl Host for CliHost {
     }
 }
 
-/// A [`phux_lua::PhuxHost`] behind an `Rc`, for the configuration runtime a
-/// script invokes actions in.
-struct Forward(Rc<phux_lua::PhuxHost>);
+/// The server, for the configuration runtime a script invokes actions in.
+struct Forward(Rc<dyn Host>);
 
 impl Host for Forward {
     fn call(&self, method: &str, args: Args) -> Result<Value, ApiError> {
@@ -420,11 +421,24 @@ fn print_log(level: Level, message: &str) {
     }
 }
 
+/// The host of the server on `socket`, which is connected on first use.
+fn server(socket: &Path) -> Result<Rc<dyn Host>, ApiError> {
+    Ok(Rc::new(phux_lua::BlocksHost::deferred(socket)?))
+}
+
+/// The id of the session that holds a block.
+fn session_of_block(server: &dyn Host, block: &str) -> Option<String> {
+    let mut args = Args::new();
+    args.insert("block_id".to_owned(), block.into());
+    let view = server.call("session.view", args).ok()?;
+    Some(view.get("session_id")?.as_str()?.to_owned())
+}
+
 fn do_inner(work: Work, request: &DoRequest, socket: Option<PathBuf>) -> Result<ScriptEnd, String> {
     let socket = socket
         .or_else(phux_lua::default_socket)
         .ok_or_else(|| "no phux server socket".to_owned())?;
-    let server = phux_lua::PhuxHost::deferred(&socket).map_err(|e| e.to_string())?;
+    let server = server(&socket).map_err(|e| e.to_string())?;
     let mut scope = Scope::new(Origin::Cli);
     scope.block_id = request
         .block
@@ -439,11 +453,11 @@ fn do_inner(work: Work, request: &DoRequest, socket: Option<PathBuf>) -> Result<
             scope
                 .block_id
                 .as_deref()
-                .and_then(|b| server.session_of_block(b))
+                .and_then(|b| session_of_block(&*server, b))
         });
     let host = Rc::new(CliHost {
         json: request.json,
-        server: Rc::new(server),
+        server,
         config: request.config.clone(),
         loaded: RefCell::new(None),
     });

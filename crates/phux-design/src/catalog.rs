@@ -16,6 +16,9 @@ pub struct CatalogTheme {
     pub fg: Rgb8,
     pub cursor: Rgb8,
     pub accent: Option<Rgb8>,
+    /// Optional chrome overrides for positive status and subdued text.
+    pub good: Option<Rgb8>,
+    pub quiet: Option<Rgb8>,
     pub selection_bg: Option<Rgb8>,
     pub dark: bool,
     pub ansi: [Rgb8; 16],

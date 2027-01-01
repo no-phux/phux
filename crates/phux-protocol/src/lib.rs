@@ -14,8 +14,6 @@
 //! - libghostty glue (render pool, SGR and Kitty replay, conversions to
 //!   libghostty's input atoms) lives in the workspace's `phux-vt` crate, so
 //!   this crate never links a VT engine.
-//! - `line2` adds the unfinished protocol 2.0 in `v2`. It changes nothing
-//!   about the 1.x wire.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
@@ -31,6 +29,7 @@ pub mod wire;
 
 pub mod agent_endpoint;
 pub mod api;
+pub mod approvals;
 pub mod caps;
 pub mod checkout;
 pub mod clipboard;
@@ -44,10 +43,10 @@ pub mod note;
 pub mod open_url;
 pub mod policy;
 pub mod scope;
+pub mod search;
 pub mod share;
 pub mod snapshot_framing;
 pub mod text;
-#[cfg(feature = "line2")]
 pub mod v2;
 
 pub use caps::{
@@ -62,13 +61,12 @@ pub use caps::{
     select_bootstrap_profile,
 };
 pub use ids::{
-    ApprovalId, BootstrapId, ClientId, FileUploadId, FrameId, GroupId, IdempotencyKey,
-    InputOperationId, ResourceId, ResourceKind, SatelliteHost, ServerInstance, SessionId, StreamId,
-    WindowId,
+    ApprovalId, BootstrapId, ClientId, FileUploadId, GroupId, IdempotencyKey, InputOperationId,
+    ResourceId, ResourceKind, SatelliteHost, ServerInstance, SessionId, StreamId, WindowId,
 };
 pub use wire::frame::{
-    CloseReason, MAX_APPEND_BYTES, MAX_APPLY_INPUT_COMMAND_BODY, MAX_APPLY_INPUT_EVENTS,
-    MAX_FILE_UPLOAD_CHUNK, MAX_FILE_UPLOAD_SIZE, MAX_HISTORY_CURSOR_BYTES, MAX_HISTORY_PAGE_ROWS,
+    CloseReason, MAX_APPLY_INPUT_COMMAND_BODY, MAX_APPLY_INPUT_EVENTS, MAX_FILE_UPLOAD_CHUNK,
+    MAX_FILE_UPLOAD_SIZE, MAX_HISTORY_CURSOR_BYTES, MAX_HISTORY_PAGE_ROWS,
     MAX_INPUT_TERMINAL_REPLY_BYTES, MAX_RESOURCE_NATIVE_ID_BYTES, MAX_RESOURCE_PROVIDER_BYTES,
     SpawnResource, UPLOAD_CHUNK_RETRY_TEXT,
 };

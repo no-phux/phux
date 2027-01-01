@@ -1,6 +1,6 @@
 //! Keyed supervisory commands (`docs/protocol.md#receipts-retries-and-backpressure`): the optional
-//! `operation_id: bytes16` on `KILL_RESOURCE`, `KILL_RESOURCE_IF`,
-//! `KILL_RESOURCES`, and `SIGNAL_TERMINAL`, the `KEYED_SIGNAL` bit, and
+//! `operation_id: bytes16` on `KILL_RESOURCE`,
+//! `KILL_RESOURCES` and `SIGNAL_TERMINAL`, the `KEYED_SIGNAL` bit, and
 //! `INCARNATION_CHANGED`.
 //!
 //! The goldens are built by hand from the spec layout, not from the encoder.
@@ -11,9 +11,7 @@
 use phux_protocol::caps::{KEYED_SIGNAL, ServerFeature, ServerFeatureSet};
 use phux_protocol::ids::{IdempotencyKey, ResourceId};
 use phux_protocol::wire::DecodeError;
-use phux_protocol::wire::frame::{
-    Command, CommandResult, ErrorCode, FrameKind, KillPrecondition, TerminalSignal,
-};
+use phux_protocol::wire::frame::{Command, CommandResult, ErrorCode, FrameKind, TerminalSignal};
 
 use crate::common::{decode, encode, framed_tlv, tlv_field};
 
@@ -50,16 +48,6 @@ fn unkeyed_goldens() -> Vec<(Command, Vec<u8>)> {
             vec![0x03, 0x00, 0, 0, 0, 7],
         ),
         (
-            Command::KillResourceIf {
-                terminal_id: ResourceId::local(7),
-                precondition: KillPrecondition::default(),
-                operation_id: None,
-            },
-            // tag, id, then the precondition record: `u32` length 2,
-            // `instance: None`, `conditions: 0`
-            vec![0x1b, 0x00, 0, 0, 0, 7, 0, 0, 0, 2, 0x00, 0x00],
-        ),
-        (
             Command::KillResources {
                 ids: vec![ResourceId::local(1), ResourceId::local(2)],
                 operation_id: None,
@@ -82,7 +70,6 @@ fn keyed(command: &Command) -> Command {
     let mut keyed = command.clone();
     match &mut keyed {
         Command::KillResource { operation_id, .. }
-        | Command::KillResourceIf { operation_id, .. }
         | Command::KillResources { operation_id, .. }
         | Command::SignalTerminal { operation_id, .. } => *operation_id = Some(key()),
         other => panic!("not a keyed supervisory command: {other:?}"),

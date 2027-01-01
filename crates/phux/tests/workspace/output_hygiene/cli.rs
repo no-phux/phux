@@ -1,5 +1,5 @@
 /// Never dialed: the verbs below refuse `--socket` before any connect.
-const SOCKETLESS_SOCKET: &str = "/tmp/phux-output-hygiene-never-dialed.sock";
+const SOCKETLESS_SOCKET: &str = "/tmp/phux-output-hygiene-never-dialed/phux2.sock";
 
 /// Usage refusals: each `args` exits 2 with empty stdout and every needle
 /// on stderr.
@@ -53,7 +53,7 @@ fn usage_refusals_exit_2_with_their_teaching_message() {
 fn redirected_interactive_invocations_do_not_spawn_or_emit_terminal_bytes() {
     for args in [&[][..], &["attach"][..], &["new", "redirected"][..]] {
         let dir = tempfile::tempdir().expect("tempdir");
-        let socket = dir.path().join("phux.sock");
+        let socket = dir.path().join("phux2.sock");
         let state = dir.path().join("state");
         let out = phux()
             .args(args)
@@ -179,7 +179,7 @@ fn capabilities_are_clean_machine_readable_and_socketless() {
     assert_eq!(code, 0, "stderr={stderr}");
     assert!(stderr.is_empty());
     let doc: serde_json::Value = serde_json::from_str(&stdout).unwrap();
-    assert_eq!(doc["schema_version"], 1);
+    assert_eq!(doc["schema_version"], 2);
     assert_eq!(doc["binary"]["name"], "phux");
     assert_eq!(
         doc["skill"]["scopes"],

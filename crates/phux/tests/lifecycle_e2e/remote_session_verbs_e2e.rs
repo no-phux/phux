@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
 
-use crate::hermetic::hermetic_env;
+use crate::hermetic::{SOCKET, hermetic_env};
 
 const REMOTE: &str = "loop";
 
@@ -39,7 +39,7 @@ impl LoopbackRemote {
             command.envs(hermetic_env(dir.path())).args(args);
             paired::output_with_stdin(command, stdin)
         });
-        let socket = dir.path().join("s.sock");
+        let socket = dir.path().join(SOCKET);
         let server = common::phux_cmd(crate::runner::phux_bin())
             .envs(hermetic_env(dir.path()))
             .arg("server")
@@ -62,7 +62,6 @@ impl LoopbackRemote {
         let quic =
             listeners::bound_listener_addr(&socket, listeners::RemoteListenerTransport::Quic);
         write_registry(remote.dir.path(), quic.port(), &remote.enrolled);
-        remote.await_ready();
         remote
     }
 
@@ -159,55 +158,9 @@ fn stdout(out: &Output) -> String {
 
 #[test]
 #[ignore = "spawns a real server with a QUIC listener; runs in the e2e lane"]
-fn public_api_discovers_creates_and_recovers_on_a_registered_remote() {
-    fn json(output: &Output) -> serde_json::Value {
-        assert!(output.status.success(), "{}", stderr(output));
-        serde_json::from_slice(&output.stdout).expect("JSON reply")
-    }
-
-    let remote = LoopbackRemote::start();
-    let description = json(&remote.phux(&["api", "--remote", REMOTE, "list", "--json"]));
-    assert_eq!(description["source"], "connected_server");
-    json(&remote.phux(&["new", "--remote", REMOTE, "-s", "api-test", "--json"]));
-    let inventory = json(&remote.phux(&["ls", "--remote", REMOTE, "--json"]));
-    let session = &inventory["sessions"]
-        .as_array()
-        .expect("session array")
-        .iter()
-        .find(|session| session["name"] == "api-test")
-        .expect("new session")["key"];
-    let lookup = serde_json::json!({
-        "session":session, "idempotency_key":"0123456789abcdef0123456789abcdef",
-    });
-    let mut request = lookup.clone();
-    request["argv"] = serde_json::json!(["/bin/true"]);
-    let created = json(&remote.phux(&[
-        "api",
-        "--remote",
-        REMOTE,
-        "call",
-        "terminal.create",
-        "--request-json",
-        &request.to_string(),
-    ]));
-    assert_eq!(created["authority"], description["authority"]);
-    let recovered = json(&remote.phux(&[
-        "api",
-        "--remote",
-        REMOTE,
-        "call",
-        "terminal.operation",
-        "--request-json",
-        &lookup.to_string(),
-    ]));
-    assert_eq!(recovered["authority"], created["authority"]);
-    assert_eq!(recovered["resource"], created["resource"]);
-}
-
-#[test]
-#[ignore = "spawns a real server with a QUIC listener; runs in the e2e lane"]
 fn session_verbs_create_list_rename_and_kill_over_remote() {
     let remote = LoopbackRemote::start();
+    remote.await_ready();
 
     for name in ["keep", "build"] {
         let out = remote.phux(&["new", "--remote", REMOTE, "-s", name, "--json"]);

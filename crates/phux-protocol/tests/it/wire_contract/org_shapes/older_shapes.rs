@@ -8,10 +8,7 @@ use phux_protocol::ids::{
     SessionKey, WindowId,
 };
 use phux_protocol::wire::frame::{AgentEvent, ArrangementDoc, Command, FrameKind, SessionLifetime};
-use phux_protocol::wire::info::{
-    ResourceInfo, SessionInfo, SessionSnapshot, TUI_LAYOUT_KEY_PREFIX, tui_layout_key,
-    tui_layout_key_session,
-};
+use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot};
 
 // -----------------------------------------------------------------------------
 // Older shapes stay byte-identical.
@@ -247,23 +244,4 @@ fn keys_have_one_text_form() {
     let json = serde_json::to_string(&key).unwrap();
     assert_eq!(json, format!("\"{text}\""));
     assert_eq!(serde_json::from_str::<SessionKey>(&json).unwrap(), key);
-}
-
-#[test]
-fn tui_layout_key_names_one_session() {
-    assert_eq!(TUI_LAYOUT_KEY_PREFIX, "phux.tui.layout/v1/");
-    assert_eq!(tui_layout_key(SessionId::new(7)), "phux.tui.layout/v1/7");
-    assert_eq!(
-        tui_layout_key_session("phux.tui.layout/v1/7"),
-        Some(SessionId::new(7))
-    );
-    for other in [
-        "phux.tui.layout/v1/",
-        "phux.tui.layout/v1/07",
-        "phux.tui.layout/v1/x",
-        "phux.tui.layout/v12",
-        "work.layout/v1/1",
-    ] {
-        assert_eq!(tui_layout_key_session(other), None, "{other}");
-    }
 }

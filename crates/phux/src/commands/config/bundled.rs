@@ -1,6 +1,7 @@
 //! Compiled first-party files are materialized by the existing package store.
 //! Only the built-in selector advances; old absolute paths remain immutable.
 use phux_config::distro::resolve_distro_in;
+use phux_protocol::v2::host::open::Opens;
 use std::path::{Path, PathBuf};
 
 const MARKER: &str = ".phux-bundled";
@@ -10,7 +11,7 @@ pub(super) fn ensure(dirs: &[PathBuf]) -> Result<(), String> {
     let Some(root) = phux_config::data_root() else {
         return Ok(());
     };
-    ensure_in(&root, dirs, env!("PHUX_VERSION_LABEL")).map(|_| ())
+    ensure_in(&root, dirs, phux_config::build_name::label()).map(|_| ())
 }
 
 /// Materialize the bundle when `[builtin-plugins]` switches any plugin on,
@@ -62,11 +63,13 @@ fn publish_builtins(config: &phux_config::Config, held: bool) -> Result<bool, St
     if phux_config::plugin::builtin::enabled(config).is_empty() {
         return Ok(false);
     }
-    let Some(root) = phux_config::data_root() else {
+    let Some(root) = phux_config::plugin::builtin::root() else {
         return Ok(false);
     };
+    // The fence is that of the installed packages.
+    let held = held && phux_config::data_root().as_ref() == Some(&root);
     let before = phux_config::distro::bundled_snapshot(&root).ok().flatten();
-    let version = env!("PHUX_VERSION_LABEL");
+    let version = phux_config::build_name::label();
     let after = if held {
         phux_config::production::refuse_dev_on_production_state(&root.join("plugins"))?;
         materialize_held(&root, FILES, version)?
@@ -84,6 +87,32 @@ fn ensure_in(root: &Path, dirs: &[PathBuf], version: &str) -> Result<Option<Path
         return Ok(None);
     }
     crate::commands::plugin::install::bundled::materialize(root, FILES, version).map(Some)
+}
+
+/// The built-in plugin that opens something, going by its manifest here.
+pub(crate) fn builtin_that_opens(is_it: impl Fn(&Opens) -> bool) -> Option<&'static str> {
+    #[derive(serde::Deserialize)]
+    struct Manifest {
+        #[serde(default)]
+        creators: Vec<Creator>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Creator {
+        #[serde(default)]
+        opens: Vec<Opens>,
+    }
+    let mut names = phux_config::plugin::builtin::BUILTIN_PLUGINS
+        .iter()
+        .copied();
+    names.find(|name| {
+        let path = format!("plugins/{name}/phux-plugin.toml");
+        let manifest = FILES.iter().find(|(file, _)| *file == path);
+        let read = manifest.and_then(|(_, text)| toml::from_str::<Manifest>(text).ok());
+        let creators = read.into_iter().flat_map(|read| read.creators);
+        creators
+            .flat_map(|creator| creator.opens)
+            .any(|opens| is_it(&opens))
+    })
 }
 
 #[cfg(test)]

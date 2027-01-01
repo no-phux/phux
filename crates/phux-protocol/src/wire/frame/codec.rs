@@ -30,8 +30,7 @@ pub(in crate::wire) use input::{
 };
 
 pub(in crate::wire) use results::{
-    decode_move_result, decode_server_instance, decode_spawn_result, encode_move_result,
-    encode_server_instance, encode_spawn_result,
+    decode_server_instance, decode_spawn_result, encode_server_instance, encode_spawn_result,
 };
 
 pub(in crate::wire) fn decode_stream_id(dec: &mut Decoder<'_>) -> Result<StreamId, DecodeError> {

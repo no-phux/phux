@@ -13,11 +13,12 @@
 //!   be changed gets the session's key added.
 //! - Run zero is the first.
 
+use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
 use phux_core::block::{
     ActsFor, Alias, Block, BlockKey, BlockRef, CreatorName, Detached, EndsWith, Extra, Facts,
-    FlavorRef, Home, Kept, OnEnd, Reach, Rows, RunId, Session, Tab, TabKey, Why,
+    FlavorRef, Home, Kept, OnEnd, Open, Reach, Rows, RunId, Session, Tab, TabKey, Why,
 };
 use phux_core::{
     ActivationId, ExitPolicy, LaunchSpec, Org, Resource, ResourceKey, ResourceKind, SessionKey,
@@ -29,19 +30,6 @@ use super::given::unknown;
 
 mod layout;
 mod run;
-
-pub(super) use layout::{Layout, share};
-pub(super) use run::outcome;
-
-/// Every 1.x kind.
-pub(super) const KINDS: [ResourceKind; 6] = [
-    ResourceKind::Terminal,
-    ResourceKind::AgentSession,
-    ResourceKind::AccessibilityTree,
-    ResourceKind::PixelSurface,
-    ResourceKind::Document,
-    ResourceKind::Process,
-];
 
 /// The whole model the 1.x records describe.
 pub(crate) fn take(org: &Org) -> Rows {
@@ -121,6 +109,8 @@ impl Reader<'_> {
             facts: self.facts(old).into(),
             made_by: made_by(old),
             name: old.name.as_deref().and_then(name),
+            tags: BTreeSet::new(),
+            notices: Open::default(),
             detached: Some(detached(why(old.kind))),
             bound_to: self.org.bound_to(old).map(block_key),
             runs_in: runs_in.map(|key| BlockRef {
@@ -150,6 +140,7 @@ impl Reader<'_> {
             name: session_name(key, &old.name),
             lifetime: old.lifetime,
             awaiting: old.awaiting_organization,
+            place: None,
             tabs: tabs.iter().map(|tab| tab.key).collect(),
             view: 0,
             attrs: old.attrs.clone().into(),
@@ -289,6 +280,30 @@ pub(super) fn name(old: &str) -> Option<String> {
     let mut name: String = old.chars().filter(|c| !c.is_control()).collect();
     name.truncate(name.floor_char_boundary(phux_core::session::MAX_NAME_BYTES));
     (!name.trim().is_empty()).then_some(name)
+}
+
+/// Put a pane's 1.x tags on the block that kept its number. A value that is
+/// not the JSON array 1.x stores, or a name that is not a tag, is left out.
+pub(crate) fn give_tags(rows: &mut Rows, tags: &BTreeMap<u32, Vec<u8>>) {
+    if tags.is_empty() {
+        return;
+    }
+    for block in &mut rows.blocks {
+        let Some(bytes) = tags.get(&block.alias.0) else {
+            continue;
+        };
+        block.tags = read_tags(bytes);
+    }
+}
+
+fn read_tags(bytes: &[u8]) -> BTreeSet<phux_core::block::TagName> {
+    let Ok(names) = serde_json::from_slice::<Vec<String>>(bytes) else {
+        return BTreeSet::new();
+    };
+    names
+        .into_iter()
+        .filter_map(|text| phux_core::block::TagName::new(text).ok())
+        .collect()
 }
 
 fn session_name(key: SessionKey, old: &str) -> String {

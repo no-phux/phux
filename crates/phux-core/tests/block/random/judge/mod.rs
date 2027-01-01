@@ -11,7 +11,6 @@ use phux_core::{InstanceId, OperationId, SessionKey, Stamp};
 use super::machine::{Ask, Creators, Done};
 use view::View;
 
-mod arranged;
 mod closing;
 mod edits;
 mod follow;
@@ -202,7 +201,6 @@ pub fn accepted(case: &Case<'_>, out: &mut Faults) {
     );
     edits::check(case, out);
     places::check(case, out);
-    arranged::check(case, out);
     held::check(case, out);
     closing::check(case, out);
     undoing::check(case, out);

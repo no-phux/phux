@@ -1,13 +1,11 @@
-//! The `RESOURCE_SPAWNED` and `RESOURCE_MOVED` result codecs.
+//! The `RESOURCE_SPAWNED` result codec.
 
 use super::super::{
-    MOVE_ERROR_TAG_MOVE_FAILED, MOVE_ERROR_TAG_UNSUPPORTED_SATELLITE_ROUTE, MOVE_RESULT_ERR,
-    MOVE_RESULT_OK, MoveError, MoveResult, SPAWN_ERROR_TAG_GROUP_NOT_FOUND,
-    SPAWN_ERROR_TAG_IDEMPOTENCY_CONFLICT, SPAWN_ERROR_TAG_PARENT_KIND_MISMATCH,
-    SPAWN_ERROR_TAG_PARENT_NOT_FOUND, SPAWN_ERROR_TAG_SATELLITE_UNREACHABLE,
-    SPAWN_ERROR_TAG_SPAWN_FAILED, SPAWN_ERROR_TAG_UNSUPPORTED_KIND,
-    SPAWN_ERROR_TAG_UNSUPPORTED_SATELLITE_ROUTE, SPAWN_RESULT_ERR, SPAWN_RESULT_OK, SpawnError,
-    SpawnResult,
+    SPAWN_ERROR_TAG_GROUP_NOT_FOUND, SPAWN_ERROR_TAG_IDEMPOTENCY_CONFLICT,
+    SPAWN_ERROR_TAG_PARENT_KIND_MISMATCH, SPAWN_ERROR_TAG_PARENT_NOT_FOUND,
+    SPAWN_ERROR_TAG_SATELLITE_UNREACHABLE, SPAWN_ERROR_TAG_SPAWN_FAILED,
+    SPAWN_ERROR_TAG_UNSUPPORTED_KIND, SPAWN_ERROR_TAG_UNSUPPORTED_SATELLITE_ROUTE,
+    SPAWN_RESULT_ERR, SPAWN_RESULT_OK, SpawnError, SpawnResult,
 };
 use super::{decode_terminal_id, encode_terminal_id};
 use crate::wire::UnreadableResult;
@@ -23,8 +21,8 @@ use crate::wire::error::DecodeError;
 // decodes as `Unknown` with its bytes kept for diagnostics. `Unknown` always
 // encodes as the reserved result tag `RESULT_TAG_UNKNOWN`, never those bytes.
 
-/// The result tag reserved for "outcome not stated" in `RESOURCE_SPAWNED`
-/// and `RESOURCE_MOVED`: never allocated to a result, so every build decodes
+/// The result tag reserved for "outcome not stated" in `RESOURCE_SPAWNED`:
+/// never allocated to a result, so every build decodes
 /// it as `Unknown`.
 pub(in crate::wire) const RESULT_TAG_UNKNOWN: u8 = 0xFF;
 
@@ -119,50 +117,6 @@ fn decode_spawn_error(dec: &mut Decoder<'_>) -> Result<SpawnError, DecodeError> 
         SPAWN_ERROR_TAG_PARENT_KIND_MISMATCH => Ok(SpawnError::ParentKindMismatch),
         SPAWN_ERROR_TAG_IDEMPOTENCY_CONFLICT => Ok(SpawnError::IdempotencyConflict),
         other => Err(DecodeError::unknown_enum("SpawnError", other)),
-    }
-}
-
-pub(in crate::wire) fn encode_move_result(result: &MoveResult, enc: &mut Encoder<'_>) {
-    match result {
-        MoveResult::Err(MoveError::Unknown(_)) => enc.write_u8(RESULT_TAG_UNKNOWN),
-        MoveResult::Ok(terminal_id) => {
-            enc.write_u8(MOVE_RESULT_OK);
-            encode_terminal_id(terminal_id, enc);
-        }
-        MoveResult::Err(err) => {
-            enc.write_u8(MOVE_RESULT_ERR);
-            match err {
-                MoveError::MoveFailed(msg) => {
-                    enc.write_u8(MOVE_ERROR_TAG_MOVE_FAILED);
-                    enc.write_str(msg);
-                }
-                MoveError::UnsupportedSatelliteRoute => {
-                    enc.write_u8(MOVE_ERROR_TAG_UNSUPPORTED_SATELLITE_ROUTE);
-                }
-                // Written as the reserved tag by the first arm.
-                MoveError::Unknown(_) => {}
-            }
-        }
-    }
-}
-
-pub(in crate::wire) fn decode_move_result(
-    dec: &mut Decoder<'_>,
-) -> Result<MoveResult, DecodeError> {
-    let raw = dec.remaining();
-    let decoded = match dec.read_u8()? {
-        MOVE_RESULT_OK => decode_terminal_id(dec).map(MoveResult::Ok),
-        MOVE_RESULT_ERR => decode_move_error(dec).map(MoveResult::Err),
-        other => Err(DecodeError::unknown_enum("MoveResult", other)),
-    };
-    or_unreadable(decoded, raw, |raw| MoveResult::Err(MoveError::Unknown(raw)))
-}
-
-fn decode_move_error(dec: &mut Decoder<'_>) -> Result<MoveError, DecodeError> {
-    match dec.read_u8()? {
-        MOVE_ERROR_TAG_MOVE_FAILED => Ok(MoveError::MoveFailed(dec.read_str()?.to_owned())),
-        MOVE_ERROR_TAG_UNSUPPORTED_SATELLITE_ROUTE => Ok(MoveError::UnsupportedSatelliteRoute),
-        other => Err(DecodeError::unknown_enum("MoveError", other)),
     }
 }
 

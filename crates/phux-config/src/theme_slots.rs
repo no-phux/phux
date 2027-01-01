@@ -3,8 +3,7 @@
 //!
 //! `[theme]` is free-form in the schema (a `slot -> color` map), so the
 //! vocabulary lives here: the settings page lists [`SLOT_SPECS`], `phux
-//! config check` flags names outside it and colours [`is_color`] rejects, and
-//! phux-tui's `Theme` is pinned to both by agreement tests.
+//! config check` flags names outside it and colours [`is_color`] rejects.
 
 use crate::settings::{Applies, SettingKind, SettingSection, SettingSpec};
 
@@ -26,14 +25,13 @@ pub fn slot_names() -> Vec<&'static str> {
 /// Whether the renderer can parse `spec` as a slot colour.
 ///
 /// Accepts a named colour (`cyan`, `light-red`, `bright_blue`, `grey`,
-/// `reset`, ...), an indexed colour (`0` to `255`), or `#rrggbb`. Mirrors
-/// ratatui's `Color::from_str`; phux-tui pins the agreement with a test.
+/// `reset`, ...), an indexed colour (`0` to `255`), or `#rrggbb`.
 #[must_use]
 pub fn is_color(spec: &str) -> bool {
     is_named_color(spec) || spec.parse::<u8>().is_ok() || is_hex_color(spec)
 }
 
-/// The same normalization and name table as ratatui's `Color::from_str`.
+/// The names people write a colour with, in any of their spellings.
 fn is_named_color(spec: &str) -> bool {
     let normalized = spec
         .to_lowercase()
@@ -66,7 +64,7 @@ fn is_named_color(spec: &str) -> bool {
     )
 }
 
-/// `#rrggbb`, parsed the way ratatui parses it.
+/// `#rrggbb`.
 fn is_hex_color(spec: &str) -> bool {
     if !spec.starts_with('#') || spec.len() != 7 {
         return false;

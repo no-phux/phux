@@ -5,20 +5,17 @@ use super::*;
 #[test]
 fn negotiation_records_the_server_and_refuses_a_second_round() {
     let caps = phux_protocol::caps::ServerCapabilities::new().with_features(
-        phux_protocol::caps::ServerFeatureSet::with(&[ServerFeature::AttachRoles]),
+        phux_protocol::caps::ServerFeatureSet::with(&[
+            phux_protocol::caps::ServerFeature::AttachRoles,
+        ]),
     );
     let (mut client, negotiated) = negotiate_against(move |offer| {
-        assert!(
-            !offer.quic_streams,
-            "a Unix socket never offers QUIC streams"
-        );
+        assert!(!offer.quic_streams, "one stream carries it all");
         hello_ok(offer, caps)
     });
     negotiated.expect("negotiated");
     assert_eq!(client.server_id(), Some(&b"incarnation-1"[..]));
     assert!(client.negotiated_bootstrap().is_some());
-    assert_eq!(client.observer_role_policy(), Some(RolePolicy::VIEWER));
-    assert!(!client.multistream_enabled(), "UDS is single-stream");
     let again = block_on(client.negotiate("probe".to_owned(), control_caps()));
     assert!(matches!(again, Err(SessionError::Protocol(_))), "{again:?}");
 }

@@ -31,11 +31,6 @@ pub fn check(case: &Case<'_>, out: &mut Faults) {
     });
     let mut moved: BTreeSet<_> = gone.union(&new).copied().collect();
     moved.extend(placed(case));
-    if matches!(case.op, Op::SessionArrange { .. }) {
-        // Which tabs it makes and drops is the request itself.
-        rows(case, &moved, out);
-        return;
-    }
     let undone = case
         .undone
         .map_or_else(BTreeSet::new, |undone| undone.tabs());
@@ -63,6 +58,7 @@ fn rows(case: &Case<'_>, moved: &BTreeSet<BlockKey>, out: &mut Faults) {
             block(case, was, is, out);
         }
     }
+    order(case, out);
     for was in case.before.sessions.values() {
         match case.after.sessions.get(&was.key) {
             Some(is) => session(case, was, is, out),
@@ -71,39 +67,17 @@ fn rows(case: &Case<'_>, moved: &BTreeSet<BlockKey>, out: &mut Faults) {
     }
 }
 
-/// Whether the request lays out this tab anew; judged where it says how.
-fn arranged(case: &Case<'_>, tab: &Tab) -> bool {
-    matches!(case.op, Op::SessionArrange { session, .. } if *session == tab.session)
-}
-
 fn tab_gone(case: &Case<'_>, was: &Tab, moved: &BTreeSet<BlockKey>, out: &mut Faults) {
     let undone = case
         .undone
         .is_some_and(|undone| undone.tabs().contains(&was.key));
     let emptied = case.before.inside(was.key).is_subset(moved);
-    let arranged = arranged(case, was);
-    hold(out, undone || emptied || arranged, ONLY, || {
+    hold(out, undone || emptied, ONLY, || {
         format!("{was:?} went, though not all in it did")
     });
 }
 
-/// An old layout is also the only place its unmatched blocks exist.
 fn may_go(case: &Case<'_>) -> BTreeSet<BlockKey> {
-    let mut all = may_go_if_closed(case);
-    if let Op::SessionArrange {
-        session, remote, ..
-    } = case.op
-    {
-        let ours = case.before.blocks.values().filter(|block| {
-            block.session == *session && matches!(block.home, Home::Unmatched { .. })
-        });
-        let listed = |key| remote.iter().any(|entry| entry.key == key);
-        all.extend(ours.map(|block| block.key).filter(|key| !listed(*key)));
-    }
-    all
-}
-
-fn may_go_if_closed(case: &Case<'_>) -> BTreeSet<BlockKey> {
     if let Some(target) = case.landing() {
         return case.before.taken_by(target);
     }
@@ -134,8 +108,6 @@ fn asked_for(op: &Op) -> usize {
         Op::SessionCreate { tabs, .. } | Op::SessionEnsure { tabs, .. } => {
             tabs.iter().map(within).sum()
         }
-        // Entries it knows and this host does not.
-        Op::SessionArrange { remote, .. } => remote.len(),
         _ => 0,
     }
 }
@@ -154,14 +126,6 @@ fn placed(case: &Case<'_>) -> Vec<BlockKey> {
     match case.op {
         Op::Place { block, .. } => vec![*block],
         Op::Swap { a, b } => vec![*a, *b],
-        // What the new layout leaves out, or takes in again.
-        Op::SessionArrange { .. } => {
-            let blocks = case.before.blocks.keys().copied();
-            let placed = |view: &View, key| view.spots.contains_key(&key);
-            blocks
-                .filter(|key| placed(case.before, *key) != placed(case.after, *key))
-                .collect()
-        }
         _ => Vec::new(),
     }
 }
@@ -187,9 +151,6 @@ fn tab(case: &Case<'_>, was: &Tab, is: &Tab, moved: &BTreeSet<BlockKey>, out: &m
         if let (Some(then), Some(left)) = (then.get(&was.key), left.get(&was.key)) {
             undoing::give_tab(then, left, &mut want);
         }
-    } else if arranged(case, was) {
-        want.name.clone_from(&is.name);
-        want.layout = is.layout.clone();
     } else if was.layout != is.layout {
         layout(case, was, is, moved, out);
         want.layout = is.layout.clone();
@@ -284,12 +245,7 @@ fn named(case: &Case<'_>, want: &mut Block, is: &Block) {
                 }
             }
         }
-        // An old client may point its entry at something else.
-        Op::SessionArrange { remote, .. } if remote.iter().any(|entry| entry.key == key) => {
-            want.home = is.home.clone();
-            want.detached.clone_from(&is.detached);
-        }
-        Op::BlockRename { block, name } if *block == key => {
+        Op::BlockRename { block, name, .. } if *block == key => {
             // Its creator only suggests; what someone chose stays.
             if !(speaks && want.chosen.name) {
                 want.name.clone_from(name);
@@ -328,9 +284,7 @@ fn named(case: &Case<'_>, want: &mut Block, is: &Block) {
         {
             want.run.clone_from(&is.run);
         }
-        Op::Place { .. } | Op::Swap { .. } | Op::SessionArrange { .. }
-            if placed(case).contains(&key) =>
-        {
+        Op::Place { .. } | Op::Swap { .. } if placed(case).contains(&key) => {
             want.detached.clone_from(&is.detached);
             want.session = is.session;
         }
@@ -402,6 +356,28 @@ fn follows(case: &Case<'_>, is: &Block) -> bool {
     tied(case.before, movers, up).contains(&is.key)
 }
 
+/// A move takes one session out of the list and puts it where it was asked.
+fn order(case: &Case<'_>, out: &mut Faults) {
+    let Op::SessionMove { session, before } = case.op else {
+        return;
+    };
+    let listed = |view: &View| {
+        let mut all: Vec<_> = view.sessions.values().map(Session::standing).collect();
+        all.sort_unstable();
+        all.into_iter().map(|(_, key)| key).collect::<Vec<_>>()
+    };
+    let mut want = listed(case.before);
+    if *before != Some(*session) {
+        want.retain(|key| key != session);
+        let at = want.iter().position(|key| Some(*key) == *before);
+        want.insert(at.unwrap_or(want.len()), *session);
+    }
+    let is = listed(case.after);
+    hold(out, is == want, "a session stands where it was put", || {
+        format!("{is:?} instead of {want:?}")
+    });
+}
+
 fn session(case: &Case<'_>, was: &Session, is: &Session, out: &mut Faults) {
     let mut want = was.clone();
     let names = |key: &SessionKey| *key == was.key;
@@ -414,6 +390,8 @@ fn session(case: &Case<'_>, was: &Session, is: &Session, out: &mut Faults) {
             want.attrs.project_link.clone_from(project);
         }
         Op::SessionAccept { session, .. } if names(session) => want.awaiting = false,
+        // Those behind may make room; `order` says where all of them stand.
+        Op::SessionMove { .. } => want.place = is.place,
         _ => {}
     }
     let undone = case.undone;
@@ -423,7 +401,7 @@ fn session(case: &Case<'_>, was: &Session, is: &Session, out: &mut Faults) {
         if let Some(left) = left.get(&was.key) {
             undoing::give_session(&then[&was.key], left, &mut want);
         }
-    } else if !matches!(case.op, Op::SessionArrange { session, .. } if names(session)) {
+    } else {
         // Tabs come and go; the rest stay in their order.
         let elsewhere = |view: &View, key: &TabKey| view.tabs.get(key).map(|tab| tab.session);
         let moved = |key: &TabKey| matches!(case.op, Op::TabMove { tab, .. } if tab == key);

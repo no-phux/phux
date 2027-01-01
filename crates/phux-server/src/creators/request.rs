@@ -100,10 +100,9 @@ impl<K: Keep, A: Around> Registry<K, A> {
     fn fill(&self, new: &NewBlock, caller: &Caller) -> Result<Filled, Failed> {
         let started_by = caller.attribution();
         let made_by = &new.made_by;
-        let declared = self.newest(&made_by.creator).and_then(|(_, at)| {
-            let base = made_by.base.as_ref().unwrap_or(&made_by.flavor);
-            at.declaration.flavor(base)
-        });
+        let declared = self
+            .newest(&made_by.creator)
+            .and_then(|(_, at)| at.declaration.flavor(made_by.stands_on()));
         let Some(flavor) = declared else {
             if self.newest(&made_by.creator).is_some() {
                 return Err(Failed::Not(format!("no flavor {}", made_by.flavor)));
@@ -139,7 +138,7 @@ pub(super) fn options_of(applied: &Applied, options: &[Opaque]) -> BTreeMap<Bloc
 }
 
 /// Every new block in a request, in the order it lists them.
-pub(super) fn new_blocks(op: &Op) -> Vec<&NewBlock> {
+pub(crate) fn new_blocks(op: &Op) -> Vec<&NewBlock> {
     match op {
         Op::Open { block, .. } => vec![block],
         Op::TabOpen { tab, .. } => blocks_of(tab).collect(),

@@ -10,6 +10,9 @@ use std::path::Path;
 
 use phux_config::plugin::{self, MAX_STARTUP_ENTRIES, PluginConfigEntry, PluginManifest};
 
+use super::spawn::Owner;
+use crate::server::{Maker, Talker};
+
 /// One sidecar the supervisor knows how to start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartupSpec {
@@ -31,10 +34,20 @@ pub struct StartupSpec {
 }
 
 impl StartupSpec {
+    /// The plugin that names it.
+    pub(super) fn owner(&self) -> Owner {
+        Owner {
+            id: self.plugin_id.clone(),
+            name: self.plugin_name.clone(),
+            version: self.plugin_version.clone(),
+            root: self.plugin_root.clone(),
+        }
+    }
+
     /// Identity used for cap-skip logging: plugin, startup id, and normalized manifest.
     /// Reconciliation compares the complete spec, including its package root.
     #[must_use]
-    pub fn key(&self) -> StartupKey {
+    pub(crate) fn key(&self) -> StartupKey {
         StartupKey {
             plugin_id: self.plugin_id.clone(),
             startup_id: self.startup_id.clone(),
@@ -45,7 +58,7 @@ impl StartupSpec {
 
 /// Identity used to deduplicate cap-skip logs.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct StartupKey {
+pub(crate) struct StartupKey {
     /// Manifest `id`.
     pub plugin_id: String,
     /// `[[startup]]` id.
@@ -62,6 +75,11 @@ pub struct StartupCatalog {
     /// Entries past the global cap, in the same order. Each is logged
     /// `skipped: cap` and not started.
     pub skipped_cap: Vec<StartupSpec>,
+    /// Programs that are started when a tile of theirs is asked for, in the
+    /// same order.
+    pub creators: Vec<Maker>,
+    /// Programs that read the conversations of agents, in the same order.
+    pub(crate) talkers: Vec<Talker>,
     /// Exact shared validated source; no second manifest-byte read.
     pub snapshot: Option<phux_plugin::catalog::CatalogSnapshot>,
     /// Event-hook owner replacement prepared from the same source.
@@ -140,6 +158,8 @@ fn from_snapshot(snapshot: phux_plugin::catalog::CatalogSnapshot) -> StartupCata
         // Hash the already parsed declaration, never re-open a mutable manifest.
         let bytes = serde_json::to_vec(manifest).unwrap_or_default();
         push_manifest(&mut catalog, manifest, hash_bytes(&bytes));
+        catalog.creators.extend(creators_of(manifest));
+        catalog.talkers.extend(talkers_of(manifest));
     }
     catalog.snapshot = Some(snapshot);
     catalog
@@ -171,6 +191,46 @@ fn push_manifest(catalog: &mut StartupCatalog, manifest: &PluginManifest, hash: 
             catalog.skipped_cap.push(spec);
         }
     }
+}
+
+/// Whether a part of it, which names `platforms`, is for this system.
+fn is_for_here(manifest: &PluginManifest, platforms: Option<&[plugin::PluginPlatform]>) -> bool {
+    plugin::platforms_allow(manifest.platforms.as_deref()) && plugin::platforms_allow(platforms)
+}
+
+fn owner_of(manifest: &PluginManifest) -> Owner {
+    Owner {
+        id: manifest.id.clone(),
+        name: manifest.name.clone(),
+        version: manifest.version.clone(),
+        root: manifest.plugin_root.clone(),
+    }
+}
+
+/// The readers of conversations that it names, for this system.
+fn talkers_of(manifest: &PluginManifest) -> impl Iterator<Item = Talker> {
+    let talks = manifest.talks.iter();
+    let talks = talks.filter(|talk| is_for_here(manifest, talk.platforms.as_deref()));
+    talks.map(|talk| Talker {
+        provider: talk.provider.clone(),
+        command: talk.command.iter().map(Into::into).collect(),
+        env: talk.env.clone(),
+        owner: owner_of(manifest),
+    })
+}
+
+/// The creators that it names, for this system.
+fn creators_of(manifest: &PluginManifest) -> impl Iterator<Item = Maker> {
+    let creators = manifest.creators.iter();
+    let creators = creators.filter(|one| is_for_here(manifest, one.platforms.as_deref()));
+    creators.filter_map(|creator| {
+        let command = creator.command.iter().map(Into::into).collect();
+        Some(Maker {
+            opens: creator.opens.clone(),
+            owner: Some(owner_of(manifest)),
+            ..Maker::new(creator.name.parse().ok()?, command)
+        })
+    })
 }
 
 /// The entry's argv. A `[[lua.scripts]]` entry runs on this server's own

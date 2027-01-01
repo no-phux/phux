@@ -7,19 +7,28 @@
 //! The same gate as the CLI applies: a release key signed the digest and
 //! the bytes match it.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use phux_client_runtime::release::{self as shared, Asset, Build};
 use phux_config::server_bundle::APP_NAME;
+use phux_config::socket::default_socket_path;
+use phux_resource::proc_query::running_programs;
 
 use super::apply::{self, Staging};
 use super::{ReleaseSource, UpdateError};
+use crate::commands::own_program::{self, TimeUp};
 
 /// The server bundle asset beside the CLI asset `cli`.
 pub(crate) fn asset_beside(cli: &Asset) -> Asset {
-    let rename = |name: &str| name.replacen("phux-", "phux-server-", 1);
+    beside(cli, "phux-server-")
+}
+
+/// The asset published beside `cli` whose name starts with `prefix` in
+/// place of `phux-`.
+pub(super) fn beside(cli: &Asset, prefix: &str) -> Asset {
+    let rename = |name: &str| name.replacen("phux-", prefix, 1);
     let url = cli.url.rsplit_once('/').map_or_else(
         || rename(&cli.url),
         |(base, _)| format!("{base}/{}", rename(&cli.name)),
@@ -58,12 +67,33 @@ pub(super) fn install(
     })?;
     // Under the root, so the final rename stays on one filesystem.
     let staging = Staging::create(root)?;
-    let archive = staging.path().join(&asset.name);
+    let app = unpack(releases, release_keys, &asset, staging.path(), APP_NAME)?;
+    if !app.join("Contents/MacOS/phux").is_file() {
+        return Err(UpdateError::Archive(format!(
+            "{} has no Contents/MacOS/phux",
+            asset.name
+        )));
+    }
+    let stands_in = own_program::stand_in(&default_socket_path());
+    publish(root, &app, &release, stands_in)
+        .map_err(|err| UpdateError::Install(format!("could not install {APP_NAME}: {err}")))
+}
+
+/// Download `asset` into `staging`, verify it, and unpack the one directory
+/// `name` it holds, which may contain only directories and regular files.
+pub(super) fn unpack(
+    releases: &dyn ReleaseSource,
+    release_keys: &[&str],
+    asset: &Asset,
+    staging: &Path,
+    name: &str,
+) -> Result<PathBuf, UpdateError> {
+    let archive = staging.join(&asset.name);
     releases.download(&asset.url, &archive)?;
-    let expected = super::signed_digest(releases, release_keys, &asset, staging.path())?;
+    let expected = super::signed_digest(releases, release_keys, asset, staging)?;
     apply::verify_digest(&archive, &expected, &asset.name)?;
     let listing = apply::tar(&["-tzf", &archive.to_string_lossy()])?;
-    let prefix = format!("{}/{APP_NAME}/", asset.stem);
+    let prefix = format!("{}/{name}/", asset.stem);
     for member in listing.lines().map(str::trim).filter(|m| !m.is_empty()) {
         let inside = member == asset.stem
             || member == format!("{}/", asset.stem)
@@ -81,18 +111,11 @@ pub(super) fn install(
         "-xzf",
         &archive.to_string_lossy(),
         "-C",
-        &staging.path().to_string_lossy(),
+        &staging.to_string_lossy(),
     ])?;
-    let app = staging.path().join(&asset.stem).join(APP_NAME);
+    let app = staging.join(&asset.stem).join(name);
     refuse_links(&app)?;
-    if !app.join("Contents/MacOS/phux").is_file() {
-        return Err(UpdateError::Archive(format!(
-            "{} has no Contents/MacOS/phux",
-            asset.name
-        )));
-    }
-    publish(root, &app, &release)
-        .map_err(|err| UpdateError::Install(format!("could not install {APP_NAME}: {err}")))
+    Ok(app)
 }
 
 /// A bundle from a release archive holds only directories and regular files.
@@ -121,23 +144,44 @@ fn refuse_links(dir: &Path) -> Result<(), UpdateError> {
 }
 
 /// Move `app` to `root/Versions/<release>/phux Server.app`, point `Current`
-/// at it, and prune every other version but the one `Current` named before.
+/// at it, and prune every other version but the one `Current` named before and
+/// those that something still runs: a 1.x server is reached only by its own
+/// program, or by the one that `stands_in` for it. When nobody can tell which one
+/// does, all stay until the next update.
 /// A release already present is kept as it is: a running server may be
 /// executing it.
-pub(crate) fn publish(root: &Path, app: &Path, release: &str) -> std::io::Result<()> {
+fn publish(
+    root: &Path,
+    app: &Path,
+    release: &str,
+    stands_in: Result<Option<PathBuf>, TimeUp>,
+) -> std::io::Result<()> {
     let version = root.join("Versions").join(release);
     if !version.join(APP_NAME).exists() {
         fs::create_dir_all(&version)?;
         fs::rename(app, version.join(APP_NAME))?;
     }
     let previous = point_current(root, release)?;
+    let Ok(stands_in) = stands_in else {
+        return Ok(());
+    };
     let mut keep = vec![
         OsStr::new("Current").to_owned(),
         OsStr::new(release).to_owned(),
     ];
     keep.extend(previous);
+    let programs = running_programs().into_iter().chain(stands_in);
+    keep.extend(programs.filter_map(|program| version_of(root, &program)));
     prune(root, &keep);
     Ok(())
+}
+
+/// The entry of `root/Versions` that `program` is in.
+pub(crate) fn version_of(root: &Path, program: &Path) -> Option<OsString> {
+    // The system names a program without the links on the way to it.
+    let versions = root.join("Versions").canonicalize().ok()?;
+    let inside = program.strip_prefix(versions).ok()?;
+    Some(inside.iter().next()?.to_owned())
 }
 
 /// Atomically point `root/Versions/Current` at `release`, returning what
@@ -188,7 +232,7 @@ mod tests {
         let root = tmp.path().join("Server");
         for release in ["v1.0.0", "v1.1.0", "v1.2.0"] {
             let incoming = tmp.path().join(format!("in-{release}"));
-            publish(&root, &app_in(&incoming, release), release).unwrap();
+            publish(&root, &app_in(&incoming, release), release, Ok(None)).unwrap();
             assert_eq!(
                 fs::read_link(root.join("Versions/Current")).unwrap(),
                 Path::new(release)
@@ -207,6 +251,84 @@ mod tests {
         point_current(&root, "v1.1.0").unwrap();
         let exe = phux_config::server_bundle::current_executable(&root);
         assert_eq!(fs::read_to_string(exe).unwrap(), "v1.1.0");
+    }
+
+    /// What the next test runs as a server would run: from inside a version.
+    #[test]
+    fn waits_for_the_end_of_its_input() {
+        if std::env::var_os("PHUX_TEST_WAITS").is_some() {
+            let _ = std::io::stdin().read_line(&mut String::new());
+        }
+    }
+
+    #[test]
+    fn a_version_that_still_runs_outlives_two_updates() {
+        let tmp = tempfile::tempdir().unwrap();
+        // The way to it goes over a link, as in a home on another volume.
+        fs::create_dir(tmp.path().join("real")).unwrap();
+        let root = tmp.path().join("Server");
+        std::os::unix::fs::symlink(tmp.path().join("real"), &root).unwrap();
+        let update = |release: &str| {
+            let app = app_in(&tmp.path().join(release), release);
+            publish(&root, &app, release, Ok(None)).unwrap();
+        };
+        update("v1.0.0");
+        let program = root.join("Versions/v1.0.0/phux Server.app/Contents/MacOS/phux");
+        fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        let mut server = std::process::Command::new(&program)
+            .args([
+                "--exact",
+                "commands::update::server_bundle::tests::waits_for_the_end_of_its_input",
+            ])
+            .env("PHUX_TEST_WAITS", "1")
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        update("v1.1.0");
+        update("v1.2.0");
+        assert!(program.is_file(), "deleted under the server that runs it");
+        assert!(matches!(server.try_wait(), Ok(None)), "still running");
+        drop(server.stdin.take());
+        assert!(server.wait().unwrap().success());
+        update("v1.3.0");
+        assert!(!program.exists(), "kept for nobody");
+    }
+
+    #[test]
+    fn what_stands_in_for_a_program_that_is_gone_is_kept() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().canonicalize()?.join("Server");
+        let program = root.join("Versions/v1.0.0/phux Server.app/Contents/MacOS/phux");
+        for release in ["v1.0.0", "v1.1.0", "v1.2.0"] {
+            let app = app_in(&tmp.path().join(release), release);
+            publish(&root, &app, release, Ok(Some(program.clone())))?;
+        }
+        assert!(program.is_file());
+        Ok(())
+    }
+
+    /// One that hangs may have been asked before the one that answers.
+    #[test]
+    fn nothing_goes_while_nobody_can_tell_what_stands_in() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path().join("Server");
+        let update = |release: &str, stands_in| {
+            publish(
+                &root,
+                &app_in(&tmp.path().join(release), release),
+                release,
+                stands_in,
+            )
+        };
+        update("v1.0.0", Ok(None))?;
+        update("v1.1.0", Err(TimeUp::Timeout))?;
+        update("v1.2.0", Err(TimeUp::Timeout))?;
+        let first = root.join("Versions/v1.0.0");
+        assert!(first.is_dir());
+        update("v1.3.0", Ok(None))?;
+        assert!(!first.exists());
+        Ok(())
     }
 
     #[test]

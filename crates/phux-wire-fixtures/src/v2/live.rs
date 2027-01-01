@@ -13,6 +13,7 @@ pub(super) fn status(activity: &str) -> Value {
     json!({
         "title": "t", "activity": activity, "directory": "/work",
         "progress": {"done": 1, "total": 2}, "note": "n",
+        "detail": {"made up": [1, {"by": "its creator"}]},
     })
 }
 
@@ -65,6 +66,7 @@ pub(super) fn asks() -> Vec<Value> {
         ask(&json!({"text": {"multiline": true}}), "person"),
         ask(&json!({"several": {"items": items}}), "person"),
         ask(&json!({"fields": {"schema": "{}"}}), "person"),
+        ask(&json!("open_link"), "person"),
     ]
 }
 
@@ -109,7 +111,7 @@ fn session_view() -> Value {
     json!({
         "host": HOST, "server": SERVER, "view": 40, "live": 9, "session": a_session(),
         "tabs": [a_tab()], "blocks": block_views(), "closes": closes(),
-        "left": left(),
+        "left": left(), "last_shown": {"tab": tab(1), "block": block(1)},
     })
 }
 
@@ -120,7 +122,7 @@ fn host_line(link: &str) -> Value {
 fn client_line() -> Value {
     json!({
         "client": client(1), "platform": "macos", "session": session(1), "tab": tab(1),
-        "block": here(1), "zoomed": true,
+        "block": here(1), "zoomed": true, "features": ["open_link"],
     })
 }
 
@@ -128,11 +130,12 @@ fn creator_line() -> Value {
     json!({
         "name": "acme.board", "declared": declaration(), "down": down("creator_away"),
         "blocks": 2,
+        "opens": [{"flavor": "board", "schemes": ["https"], "formats": ["text/plain"]}],
     })
 }
 
 fn session_line() -> Value {
-    json!({"host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1, "unseen": 2})
+    json!({"host": HOST, "session": a_session(), "blocks": 4, "needs_you": 1, "unseen": 2, "shown_at": 8})
 }
 
 fn changes() -> Vec<Value> {
@@ -187,7 +190,7 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
         (
             "HostView",
             vec![json!({
-                "host": HOST, "server": SERVER, "name": "studio", "intake": session(9), "live": 3,
+                "host": HOST, "server": SERVER, "name": "studio", "intake": session(9), "opens": "work", "live": 3,
                 "sessions": [session_line()], "hosts": links.map(host_line), "clients": [client_line()], "owed": [owed()], "stops": [stop()],
             })],
         ),
@@ -206,6 +209,7 @@ pub(super) fn records() -> Vec<(&'static str, Vec<Value>)> {
                 "blocks": [{"block": here(1), "alias": 7, "run": 1}], "tabs": [tab(1)],
                 "session": session(1), "views": [{"session": session(1), "view": 41}],
                 "closing": {"close": OPERATION, "until": 9},
+                "is_close": true,
             })],
         ),
         (

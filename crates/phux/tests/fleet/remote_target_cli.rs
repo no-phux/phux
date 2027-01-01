@@ -25,6 +25,7 @@ fn run_with_config(config: Option<&str>, args: &[&str]) -> (i32, String, String)
     let mut cmd = crate::common::phux_cmd(crate::runner::phux_bin());
     cmd.env("XDG_CONFIG_HOME", dir.path().join("config"))
         .env("XDG_STATE_HOME", dir.path().join("state"))
+        .env("XDG_RUNTIME_DIR", dir.path())
         .env("PHUX_PROFILE", "default")
         // A path that does not exist: any ssh attempt fails the run loudly
         // instead of silently reaching a real host.
@@ -76,10 +77,8 @@ fn an_unregistered_host_is_refused_with_the_ladder_remedies() {
     let (code, stderr) = run(&["kill", "--yes", "--remote", "me@mini", "x"]);
     assert_eq!(code, 1, "stderr={stderr}");
     assert!(
-        stderr.contains("not a registered host")
-            && stderr.contains("--code")
-            && stderr.contains("phux host add"),
-        "the refusal must name both remedies; got: {stderr}"
+        stderr.contains("not a registered host") && stderr.contains("phux host add me@mini"),
+        "the refusal must name the remedy; got: {stderr}"
     );
 
     let (code, stdout, stderr) = run_with_config(None, &["ls", "--remote", "me@mini", "--json"]);
@@ -93,12 +92,12 @@ fn an_unregistered_host_is_refused_with_the_ladder_remedies() {
 }
 
 #[test]
-fn an_ssh_entry_is_refused_for_session_verbs() {
+fn an_ssh_entry_that_is_not_reached_is_named_for_session_verbs() {
     let config = "[[remote]]\nname = \"mini\"\nendpoint = \"ssh://mini\"\n";
     let (code, _stdout, stderr) = run_with_config(Some(config), &["ls", "--remote", "mini"]);
     assert_eq!(code, 1, "stderr={stderr}");
     assert!(
-        stderr.contains("ssh://") && stderr.contains("phux host add mini"),
+        stderr.contains("'mini' is not reached") && stderr.contains("`ssh mini`"),
         "got: {stderr}"
     );
 }
@@ -142,7 +141,7 @@ fn an_unpinned_routable_entry_is_one_json_line_under_json() {
         run_with_config(Some(config), &["ls", "--remote", "bare", "--json"]);
     assert_eq!(code, 1, "stderr={stderr}");
     let doc = sole_json_error(&stdout, &stderr);
-    assert_eq!(doc["error"]["code"], "remote_unresolved", "{doc}");
+    assert_eq!(doc["error"]["code"], "transport", "{doc}");
     assert!(
         doc["remedy"]
             .as_str()
@@ -269,16 +268,15 @@ fn reading_an_unregistered_host_never_runs_ssh() {
         cmd.env("HOME", dir.path())
             .env("XDG_CONFIG_HOME", dir.path().join("config"))
             .env("XDG_STATE_HOME", dir.path().join("state"))
+            .env("XDG_RUNTIME_DIR", dir.path())
             .env("PHUX_PROFILE", "default")
             .env("PHUX_SSH", &ssh)
             .args([verb, "--remote", "me@mini"]);
         let (code, _stdout, stderr) = crate::common::Out::of(&mut cmd).without_dhat().into_parts();
         assert_eq!(code, 1, "{verb}: {stderr}");
         assert!(
-            stderr.contains("not a registered host")
-                && stderr.contains("--code")
-                && stderr.contains("phux host add"),
-            "{verb}: the refusal must name both remedies; got: {stderr}"
+            stderr.contains("not a registered host") && stderr.contains("phux host add me@mini"),
+            "{verb}: the refusal must name the remedy; got: {stderr}"
         );
         assert!(!ran.exists(), "{verb} ran ssh: {stderr}");
     }
@@ -293,16 +291,21 @@ fn an_ssh_host_that_never_answers_is_exit_four() {
     ] {
         let dir = TempDir::new().expect("tempdir");
         let ssh = dir.path().join("ssh");
+        let config = dir.path().join("config/phux");
+        std::fs::create_dir_all(&config).expect("config dir");
+        let knows = "[[remote]]\nname = \"box\"\nendpoint = \"ssh://box\"\n";
+        std::fs::write(config.join("config.toml"), knows).expect("write config");
         crate::common::write_executable(&ssh, format!("#!/bin/sh\necho '{said}' >&2\nexit 255\n"));
         for args in [
             &["host", "add", "me@mini"][..],
             &["host", "add", "me@mini", "--install", "--json"],
-            &["kill", "--yes", "--remote", "me@mini", "x"],
+            &["kill", "--yes", "--remote", "box", "x"],
         ] {
             let mut cmd = crate::common::phux_cmd(crate::runner::phux_bin());
             cmd.env("HOME", dir.path())
                 .env("XDG_CONFIG_HOME", dir.path().join("config"))
                 .env("XDG_STATE_HOME", dir.path().join("state"))
+                .env("XDG_RUNTIME_DIR", dir.path())
                 .env("PHUX_PROFILE", "default")
                 .env("PHUX_SSH", &ssh)
                 .args(args);

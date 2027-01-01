@@ -22,7 +22,7 @@ use proptest::prelude::*;
 
 use crate::common::assert_round_trip;
 
-use commands::{delegation_command, org_command};
+use commands::org_command;
 use events::org_event;
 use results::org_result;
 
@@ -196,12 +196,6 @@ proptest! {
         if !matches!(command, Command::GetOrganization { .. } | Command::ArrangementGet { .. }) {
             prop_assert!(command.idempotency_key().is_some());
         }
-        assert_round_trip(&FrameKind::Command { request_id, command });
-    }
-
-    #[test]
-    fn delegation_commands_round_trip(request_id in any::<u32>(), command in delegation_command()) {
-        prop_assert!(!command.is_organization());
         assert_round_trip(&FrameKind::Command { request_id, command });
     }
 

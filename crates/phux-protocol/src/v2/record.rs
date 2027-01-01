@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::facts::Facts;
 use super::keys::{Alias, BlockKey, BlockRef, HostKey, Revision, SessionKey, Stamp};
-use super::names::{ExternalId, FlavorRef};
+use super::names::{ExternalId, FlavorRef, TagName};
 use super::open::{Extra, Kept, Open};
 use super::party::{ActsFor, Attribution, Reach};
 use super::run::Run;
@@ -15,6 +15,9 @@ use super::run::Run;
 /// Most blocks from one to the last it is bound to in the end, both counted.
 /// A server refuses a longer chain.
 pub const MAX_BOUND_DEPTH: usize = 64;
+
+/// Most tags on one block.
+pub const MAX_TAGS: usize = 32;
 
 /// Most bytes of options a block may be made with.
 pub const MAX_OPTIONS_BYTES: usize = 256 * 1024;
@@ -49,6 +52,14 @@ pub struct Block {
     pub made_by: Kept<FlavorRef>,
     /// Its name, if someone gave it one.
     pub name: Option<String>,
+    /// Tags people and programs find it by. Empty is left out. At most
+    /// [`MAX_TAGS`].
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub tags: BTreeSet<TagName>,
+    /// What a person hears of it, whoever made it. Left out while nobody
+    /// changed it.
+    #[serde(default, skip_serializing_if = "Notices::are_on")]
+    pub notices: Open<Notices>,
     /// Set exactly when no tab holds it. Where it *is* placed is written
     /// only in the tab, so the two can't disagree.
     pub detached: Option<Kept<Detached>>,
@@ -86,6 +97,27 @@ pub struct Block {
     /// Fields this build does not know.
     #[serde(flatten)]
     pub extra: Extra,
+}
+
+/// What a person hears of a block. What it does and asks is not changed by
+/// that, and an approval that waits for the person is always told.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Notices {
+    /// As the person's settings say.
+    #[default]
+    On,
+    /// It is marked and counted, and nothing more: no toast, no sound and no
+    /// notice of the system.
+    UnreadOnly,
+    /// Not even counted.
+    Off,
+}
+
+impl Notices {
+    fn are_on(of: &Open<Self>) -> bool {
+        *of == Open::Known(Self::On)
+    }
 }
 
 /// Which of the things a creator says about a block someone else decided.

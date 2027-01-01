@@ -520,51 +520,6 @@ format = "{index}:{window} exit {exit}"
     Ok(())
 }
 
-#[test]
-fn merge_widget_contributions_appends_after_user_widgets_and_drops_invalid()
--> Result<(), Box<dyn std::error::Error>> {
-    use phux_config::{StatusCfg, Widget};
-
-    let dir = TempDir::new()?;
-    let loaded = load(
-        dir.path(),
-        "example.mixed",
-        r#"
-[[widgets]]
-id = "ok"
-slot = "left"
-kind = "exec"
-command = "ok.sh"
-
-[[widgets]]
-id = "bad-kind"
-kind = "no-such-widget"
-
-[[widgets]]
-id = "bad-opts"
-kind = "exec"
-interval = "30s"
-"#,
-    )?;
-
-    let mut status = StatusCfg {
-        left: vec![Widget::Bare("session-name".to_owned())],
-        ..StatusCfg::default()
-    };
-    phux_config::widget::merge_widget_contributions(&mut status, std::slice::from_ref(&loaded));
-
-    // The valid contribution appended AFTER the user's widget; the unknown
-    // kind and the command-less exec were both dropped.
-    assert_eq!(status.left.len(), 2);
-    assert!(matches!(&status.left[0], Widget::Bare(k) if k == "session-name"));
-    match &status.left[1] {
-        Widget::Spec(spec) => assert_eq!(spec.kind, "exec"),
-        other @ Widget::Bare(_) => panic!("expected contributed spec, got {other:?}"),
-    }
-    assert!(status.center.is_empty() && status.right.is_empty());
-    Ok(())
-}
-
 // ---------------------------------------------------------------------------
 // The `min_phux_version` gate
 // ---------------------------------------------------------------------------

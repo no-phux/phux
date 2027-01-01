@@ -68,6 +68,10 @@ impl TerminalActor {
     /// Save now if one is owed. The alternate screen reports nothing, which
     /// leaves the last save of the primary one standing.
     pub(super) fn keep_now(&mut self) {
+        if !self.keep_owed() {
+            return;
+        }
+        self.terminal.borrow_mut().fill();
         let Some(keep) = &mut self.keep else { return };
         let canonical = self.terminal.borrow();
         let Some(terminal) = canonical.try_terminal() else {

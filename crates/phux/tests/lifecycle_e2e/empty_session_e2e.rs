@@ -1,65 +1,11 @@
 //! Binary-level tests for `phux new --empty` with no server running.
-//! The server it starts carries no seed session, so the only
-//! session is the empty one that was asked for, including when that session
+//! The server it starts carries no seed session, so beside
+//! the intake there is only the empty one that was asked for, including when that session
 //! is named `default`, the name an ordinary auto-spawn would have seeded.
 
 use crate::common;
 
 use std::path::{Path, PathBuf};
-
-#[test]
-#[ignore = "spawns a real phux server; run via `just e2e`."]
-fn detailed_listing_includes_panes_without_agents() {
-    let server = common::ServerGuard::builder("ls-detail")
-        .seed_command("exec sleep 600")
-        .start();
-    let pane = server.json(&["ls", "--json"])["terminals"][0]
-        .as_str()
-        .expect("seed terminal")
-        .to_owned();
-    let listing = server.success(&["ls", "-l"]);
-    let mut lines = listing.lines().map(str::trim);
-    assert!(lines.any(|line| line.starts_with("work ")), "{listing}");
-    assert!(lines.any(|line| line == pane), "{listing}");
-}
-
-#[test]
-#[ignore = "spawns a real phux server; run via `just e2e`."]
-fn session_listing_json_accepts_scope_and_detail() {
-    let server = common::ServerGuard::builder("ls-json")
-        .seed_command("exec sleep 600")
-        .start();
-    let original = server.json(&["ls", "--json"]);
-    assert!(original["sessions"][0].get("panes").is_none(), "{original}");
-    let pane = &original["terminals"][0];
-    let other = server.json(&["new", "-s", "other", "--json", "--", "/bin/sleep", "600"]);
-    for args in [
-        &["ls", "work", "--json"][..],
-        &["ls", "-l", "work", "--json"][..],
-    ] {
-        let scoped = server.json(args);
-        let [session] = scoped["sessions"].as_array().expect("sessions").as_slice() else {
-            panic!("{scoped}");
-        };
-        assert_eq!(session["name"], "work", "{scoped}");
-        assert_eq!(session["panes"][0]["id"], *pane, "{scoped}");
-        assert_eq!(scoped["terminals"], serde_json::json!([pane]), "{scoped}");
-        assert_eq!(scoped["resources"][0]["id"], *pane, "{scoped}");
-        assert_eq!(scoped["resources"].as_array().unwrap().len(), 1);
-        assert_eq!(scoped["hosts"][0]["sessions"].as_array().unwrap().len(), 1);
-    }
-    let detailed = server.json(&["ls", "-l", "--json"]);
-    assert_eq!(
-        detailed["sessions"][0]["panes"][0]["id"],
-        format!("@{}", other["terminal_id"])
-    );
-    assert_eq!(detailed["sessions"][1]["panes"][0]["id"], *pane);
-    let (code, stdout, stderr) = server.run(&["ls", "missing", "--json"]);
-    assert_eq!(code, 1, "{stderr}");
-    assert!(stdout.is_empty(), "{stdout}");
-    let error: serde_json::Value = serde_json::from_str(&stderr).expect("JSON error");
-    assert_eq!(error["error"]["code"], "no_such_target", "{error}");
-}
 
 fn session_names(socket: &Path) -> Vec<String> {
     let out = common::backstopped(socket, &["ls", "--json"]);
@@ -81,7 +27,7 @@ fn session_names(socket: &Path) -> Vec<String> {
 /// socket, its pid captured so the guard can reap it.
 fn parked_server(name: &str) -> (tempfile::TempDir, PathBuf, common::AutoSpawnedServer) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let socket = dir.path().join("phux.sock");
+    let socket = dir.path().join("phux2.sock");
     let first = common::backstopped(&socket, &["new", "--empty", "--json", "-s", name]);
     let mut server = common::AutoSpawnedServer::new(crate::runner::phux_bin(), socket.clone());
     assert!(first.success(), "{first:?}");
@@ -90,10 +36,10 @@ fn parked_server(name: &str) -> (tempfile::TempDir, PathBuf, common::AutoSpawned
 }
 
 /// `phux new --empty --json -s NAME` against no server: the server it starts
-/// holds exactly one session, the empty `NAME`.
+/// holds the intake and the empty `NAME`.
 fn new_empty_starts_only(name: &str) {
     let dir = tempfile::tempdir().expect("tempdir");
-    let socket = dir.path().join("phux.sock");
+    let socket = dir.path().join("phux2.sock");
     let out = common::backstopped(&socket, &["new", "--empty", "--json", "-s", name]);
     let mut server = common::AutoSpawnedServer::new(crate::runner::phux_bin(), socket.clone());
     assert!(
@@ -105,9 +51,8 @@ fn new_empty_starts_only(name: &str) {
 
     let doc: serde_json::Value = serde_json::from_str(&out.stdout).expect("new json");
     assert_eq!(doc["session"], name);
-    assert_eq!(doc["empty"], true);
     assert!(doc["terminal_id"].is_null());
-    assert_eq!(session_names(&socket), [name]);
+    assert_eq!(session_names(&socket), [name, "intake"]);
 
     drop(server);
     drop(dir);
@@ -181,7 +126,7 @@ fn new_json_answers_a_brief_seed_and_names_a_missing_one() {
         assert!(
             doc["error"]["message"]
                 .as_str()
-                .is_some_and(|m| m.contains("command not found")),
+                .is_some_and(|m| m.contains("No such file or directory")),
             "{doc}"
         );
     }

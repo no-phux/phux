@@ -10,8 +10,10 @@ crates/phux-record/assets/spleen-8x16.hex text eol=lf linguist-vendored=true
 docs/spec/wire-schema.json linguist-generated=true
 docs/spec/wire-schema-2.json linguist-generated=true
 crates/phux-wire-fixtures/tests/v2/frames.txt linguist-generated=true
+crates/phux-wire-fixtures/tests/v2/published.txt linguist-generated=true
 docs/spec/config.schema.json linguist-generated=true
 docs/spec/plugin.schema.json linguist-generated=true
+crates/phux-mcp/src/cli_inputs.json linguist-generated=true
 # Design-token exports written by `just design-gen`. JSON carries no
 # @generated header, so the size gate exempts every token JSON export.
 crates/phux-design/tokens/derive-vectors.subset.json linguist-generated=true
@@ -23,4 +25,6 @@ crates/phux-design/tokens/src/themes.json linguist-vendored=true
 crates/phux-design/tokens/src/phux.tokens.schema.json linguist-vendored=true
 
 crates/phux-mcp/tests/golden/catalog.json linguist-generated=true
-crates/phux/lua/rex.d.lua linguist-generated=true
+
+# Written by `git format-patch` from commits on Blood: phux's changes to its window kit.
+blood/desktop/patches/*.patch linguist-generated=true

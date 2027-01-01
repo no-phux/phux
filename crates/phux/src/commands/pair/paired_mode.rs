@@ -178,6 +178,14 @@ pub(super) fn bound_remote_listener(
         &mut StdinModePrompt,
         &mut LiveListenerSetup { socket },
     )
+    .inspect(|_| {
+        if !json {
+            warn!(
+                "this computer runs phux 2.0; an app that speaks 1.x can pair, and is then told \
+                 to update"
+            );
+        }
+    })
     .map_err(|refusal| refuse(json, &refusal))
 }
 

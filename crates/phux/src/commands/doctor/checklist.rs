@@ -8,9 +8,14 @@ use std::path::Path;
 
 use phux_protocol::wire::{ListenerDisabledReason, RemoteListenersReport};
 
-use super::{Check, Status, cli_runtime, render};
+use super::{Check, Status, render};
 use crate::commands::service::supervision::Supervision;
 use crate::skill::setup::Integration;
+
+mod server;
+
+pub(super) use server::ServerInputs;
+use server::ask;
 
 /// Version of the `checklist` document. Adding an item or a field is not a
 /// bump; renaming or removing one is.
@@ -49,11 +54,6 @@ pub(super) struct Item {
     reason: String,
     /// What to run on this host, one command per line.
     fix_command: Option<String>,
-    /// What a client can do in one tap instead (`enable_notifications`).
-    fix_action: Option<&'static str>,
-    /// The notifications item only: the device ids holding a push grant,
-    /// so a phone can tell whether it is one of them.
-    push_devices: Option<Vec<String>>,
 }
 
 impl Item {
@@ -69,8 +69,6 @@ impl Item {
             verdict,
             reason: reason.into(),
             fix_command: None,
-            fix_action: None,
-            push_devices: None,
         }
     }
 
@@ -89,44 +87,21 @@ pub(super) struct Inputs {
     pub(super) reachable: Option<Check>,
     /// `None` when no server answered.
     pub(super) server: Option<ServerInputs>,
+    /// Whether the doctor's own look at the server went well.
+    pub(super) is_up: bool,
     pub(super) supervision: Supervision,
-}
-
-/// What the running server said.
-#[derive(Debug)]
-pub(super) struct ServerInputs {
-    pub(super) listeners: Option<RemoteListenersReport>,
-    pub(super) push_devices: Option<Vec<String>>,
-    pub(super) file_download: bool,
 }
 
 /// Probe the server on `socket_path`; `checks` is the doctor run's own.
 pub(super) fn gather(socket_path: &Path, checks: &[Check]) -> Inputs {
     let find = |name: &str| checks.iter().find(|check| check.name == name).cloned();
-    let server = socket_path
-        .exists()
-        .then(cli_runtime)
-        .and_then(Result::ok)
-        .and_then(|rt| {
-            let facts = rt
-                .block_on(phux_client::checklist::host_facts(socket_path))
-                .ok()?;
-            let listeners = rt
-                .block_on(phux_client::state::get_state(socket_path))
-                .ok()
-                .and_then(|view| view.snapshot().listeners().cloned());
-            Some(ServerInputs {
-                listeners,
-                push_devices: facts.push_devices,
-                file_download: facts.file_download,
-            })
-        });
     Inputs {
         integrations: crate::skill::setup::agent_integrations(),
         shim: find("agent-shim"),
         skill: find("skill"),
         reachable: find("remote-reachable"),
-        server,
+        server: ask(socket_path),
+        is_up: find("server").is_some_and(|check| check.status == Status::Pass),
         supervision: crate::commands::service::supervision::supervision(socket_path),
     }
 }
@@ -151,14 +126,26 @@ pub(super) fn respect_policy(
 
 /// The checklist, in display order.
 pub(super) fn items(inputs: &Inputs) -> Vec<Item> {
+    let server = inputs.server.as_ref();
+    let is_silent = inputs.is_up && server.is_none();
+    let of_server = |item| of_server(item, is_silent);
     vec![
         agent_status(&inputs.integrations, inputs.shim.as_ref()),
-        notifications(inputs.server.as_ref()),
-        remote_reach(inputs.server.as_ref(), inputs.reachable.as_ref()),
-        file_transfer(inputs.server.as_ref()),
-        restore(inputs.supervision, inputs.server.is_some()),
+        of_server(notifications(server)),
+        of_server(remote_reach(server, inputs.reachable.as_ref())),
+        of_server(file_transfer(server)),
+        restore(inputs.supervision, server.is_some() || inputs.is_up),
         skill(inputs.skill.as_ref()),
     ]
+}
+
+/// A server that runs is not missing when it does not say this.
+fn of_server(item: Item, is_silent: bool) -> Item {
+    if !is_silent {
+        return item;
+    }
+    let why = "the server did not say";
+    Item::new(item.id, item.title, Verdict::Unknown, why)
 }
 
 const NO_SERVER: &str = "no server is running on this host";
@@ -224,44 +211,11 @@ fn agent_status(integrations: &Result<Vec<Integration>, String>, shim: Option<&C
 fn notifications(server: Option<&ServerInputs>) -> Item {
     const ID: &str = "notifications";
     const TITLE: &str = "Asks and notifications";
-    let Some(server) = server else {
+    if server.is_none() {
         return Item::new(ID, TITLE, Verdict::Unknown, NO_SERVER).fix(START_SERVER);
-    };
-    let Some(devices) = server.push_devices.clone() else {
-        return Item::new(
-            ID,
-            TITLE,
-            Verdict::Unknown,
-            "the server would not list which phones it notifies",
-        );
-    };
-    let item = match devices.len() {
-        0 => Item {
-            fix_action: Some("enable_notifications"),
-            ..Item::new(
-                ID,
-                TITLE,
-                Verdict::Off,
-                "no phone has turned on notifications for this host",
-            )
-        },
-        1 => Item::new(
-            ID,
-            TITLE,
-            Verdict::Ok,
-            "1 phone gets notifications from this host",
-        ),
-        n => Item::new(
-            ID,
-            TITLE,
-            Verdict::Ok,
-            format!("{n} phones get notifications from this host"),
-        ),
-    };
-    Item {
-        push_devices: Some(devices),
-        ..item
     }
+    let why = "the server notifies no phones yet";
+    Item::new(ID, TITLE, Verdict::Unknown, why)
 }
 
 fn remote_reach(server: Option<&ServerInputs>, reachable: Option<&Check>) -> Item {
@@ -318,6 +272,7 @@ fn remote_reach(server: Option<&ServerInputs>, reachable: Option<&Check>) -> Ite
                 format!("{} listener not bound: {words}", slot.transport)
             })
             .collect();
+        let reasons: Vec<_> = reasons.into_iter().chain(report.stand_ins()).collect();
         let item = Item::new(ID, TITLE, verdict, reasons.join("; "));
         return match fix {
             Some(command) => item.fix(command),
@@ -406,19 +361,12 @@ fn file_transfer(server: Option<&ServerInputs>) -> Item {
     const TITLE: &str = "File transfer";
     match server {
         None => Item::new(ID, TITLE, Verdict::Unknown, NO_SERVER).fix(START_SERVER),
-        Some(server) if server.file_download => Item::new(
+        Some(_) => Item::new(
             ID,
             TITLE,
             Verdict::Ok,
             "files can be sent to this host and fetched from it",
         ),
-        Some(_) => Item::new(
-            ID,
-            TITLE,
-            Verdict::Off,
-            "this host's server is too old to send files",
-        )
-        .fix("phux upgrade"),
     }
 }
 
@@ -511,11 +459,10 @@ pub(super) fn to_json(items: &[Item]) -> serde_json::Value {
                 "status": item.verdict.as_str(),
                 "reason": item.reason,
                 "fix_command": item.fix_command,
-                "fix_action": item.fix_action,
+                "fix_action": null,
             });
             if item.id == "notifications" {
-                row["push_devices"] =
-                    serde_json::json!(item.push_devices.clone().unwrap_or_default());
+                row["push_devices"] = serde_json::json!([]);
             }
             row
         })

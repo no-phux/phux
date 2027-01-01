@@ -1,4 +1,4 @@
-use super::run::{broken_config_message, build_server_config, open_server_log, select_connectors};
+use super::run::{broken_config_message, open_server_log, select_connectors};
 use super::spawn::{SpawnLock, parse_auto_spawn_idle, server_is_older};
 use super::*;
 
@@ -36,12 +36,13 @@ fn only_an_older_server_is_handed_over() {
 #[test]
 fn ensure_document_is_an_availability_result_not_a_handshake_claim() {
     let socket = Path::new("/tmp/phux-contract.sock");
-    let doc = ensure_document(socket, EnsureDisposition::SupervisedStarted);
+    let doc = ensure_document(socket, EnsureDisposition::SupervisedStarted, true);
     assert_eq!(doc["schema_version"], u64::from(ENSURE_SCHEMA_VERSION));
     assert_eq!(doc["running"], true);
     assert_eq!(doc["socket"], socket.display().to_string());
     assert_eq!(doc["disposition"], "supervised_started");
-    assert_eq!(doc["cli_version"], env!("PHUX_VERSION_LABEL"));
+    assert_eq!(doc["near"], true);
+    assert_eq!(doc["cli_version"], phux_config::build_name::label());
     assert!(doc["server_log"].is_string());
     assert!(doc.get("protocol").is_none());
     assert!(doc.get("server_version").is_none());
@@ -49,15 +50,14 @@ fn ensure_document_is_an_availability_result_not_a_handshake_claim() {
 
 /// A umask of 002 (the default where each user has a private group) must
 /// not leave the runtime directory group-writable: the server refuses to
-/// put its socket in one.
+/// put its socket in one. The mode does not come from the usual 022 either, so
+/// the test sets no umask: that would change the files of other tests too.
 #[test]
-fn spawn_lock_makes_a_private_runtime_dir_under_a_group_writable_umask() {
+fn spawn_lock_makes_a_private_runtime_dir() {
     use std::os::unix::fs::PermissionsExt as _;
     let dir = tempfile::tempdir().expect("tempdir");
     let runtime = dir.path().join("run");
-    let before = rustix::process::umask(rustix::fs::Mode::from_raw_mode(0o002));
     let lock = SpawnLock::acquire(&runtime.join("spawn.lock"));
-    rustix::process::umask(before);
     assert!(lock.is_some());
     let mode = std::fs::metadata(&runtime)
         .expect("runtime dir")
@@ -122,33 +122,6 @@ fn the_auto_spawn_idle_backstop_accepts_what_the_flag_accepts() {
     assert_eq!(parse_auto_spawn_idle("1.5"), None);
     assert_eq!(parse_auto_spawn_idle("-1"), None);
     assert_eq!(parse_auto_spawn_idle("forever"), None);
-}
-
-#[test]
-fn metadata_value_bytes_is_clamped_to_the_agent_session_record_floor() {
-    let floor = u32::try_from(phux_protocol::wire::frame::MAX_AGENT_SESSION_RECORD_BYTES).unwrap();
-    for (configured, expected) in [
-        (0, floor),
-        (
-            phux_config::DEFAULT_METADATA_VALUE_BYTES,
-            phux_config::DEFAULT_METADATA_VALUE_BYTES,
-        ),
-    ] {
-        let cfg = build_server_config(
-            None,
-            Path::new("/tmp/phux-test.sock"),
-            phux_config::DefaultsCfg::default(),
-            phux_config::VoiceCfg::default(),
-            &phux_config::LimitsCfg {
-                metadata_value_bytes: configured,
-            },
-            phux_server::hooks::HookCatalog::default(),
-            None,
-            None,
-            None,
-        );
-        assert_eq!(cfg.metadata_value_bytes, expected);
-    }
 }
 
 #[test]

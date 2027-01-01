@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::actor::INPUT_CREDITS;
-use crate::actor::run_loop::ResyncDebounce;
 use crate::actor::typing_fixture::letter;
 use phux_terminal_api::actor::Turn;
 use phux_terminal_api::input::DirectWrite;
@@ -41,12 +40,10 @@ impl Waiting {
     /// What the actor does when it wakes up to input, before anything else:
     /// input comes first in its loop.
     fn wakes(&mut self) -> Result<bool, Failed> {
-        let mut resync = ResyncDebounce::idle();
-        let mut deadline = std::pin::pin!(tokio::time::sleep(std::time::Duration::ZERO));
         let actor = &mut self.bundle.actor;
         let request = actor.process.encoded_input_rx.try_recv()?;
-        actor.service_encoded_input_batch(request, &mut resync, deadline.as_mut());
-        Ok(resync.is_owed())
+        actor.service_encoded_input_batch(request);
+        Ok(actor.resized_at.is_some())
     }
 
     /// Offer a plain letter the way that goes past the actor.
@@ -71,7 +68,7 @@ impl Waiting {
 async fn a_size_is_there_before_the_keys_that_came_after_it() -> Result<(), Failed> {
     on_local!(async {
         let mut actor = Waiting::new()?;
-        resize(&actor.bundle.handle, grid_resize(100, 40)).await;
+        resize(&actor.bundle.handle, grid_resize(100, 40));
         actor.types()?;
         // What a new size owes everyone who looks is owed all the same.
         assert!(actor.wakes()?);
@@ -87,7 +84,7 @@ async fn keys_that_came_first_see_the_old_size() -> Result<(), Failed> {
     on_local!(async {
         let mut actor = Waiting::new()?;
         actor.types()?;
-        resize(&actor.bundle.handle, grid_resize(100, 40)).await;
+        resize(&actor.bundle.handle, grid_resize(100, 40));
         assert!(!actor.wakes()?);
         assert_eq!(actor.size(), (80, 24));
         // The size is next, and needs no more keys.
@@ -109,13 +106,13 @@ async fn a_direct_key_does_not_pass_a_size() -> Result<(), Failed> {
     on_local!(async {
         let mut actor = Waiting::new()?;
         assert_eq!(actor.types_direct()?, DirectWrite::Wrote);
-        resize(&actor.bundle.handle, grid_resize(100, 40)).await;
+        resize(&actor.bundle.handle, grid_resize(100, 40));
         assert_eq!(actor.types_direct()?, DirectWrite::Busy);
         // Taken is not applied, and another may come while it is.
         let size = actor.bundle.actor.resize_rx.try_recv()?;
         assert_eq!(actor.types_direct()?, DirectWrite::Busy);
-        resize(&actor.bundle.handle, grid_resize(120, 40)).await;
-        drop(actor.bundle.actor.apply_resize_request(size));
+        resize(&actor.bundle.handle, grid_resize(120, 40));
+        actor.bundle.actor.service_resize_request(size);
         assert_eq!(actor.size(), (100, 40));
         assert_eq!(actor.types_direct()?, DirectWrite::Busy);
         // The key goes to the actor instead, which knows the order.
@@ -135,7 +132,7 @@ async fn keys_that_waited_see_the_size_of_when_they_came() -> Result<(), Failed>
     on_local!(async {
         let mut actor = Waiting::new()?;
         let came = Turn::now();
-        resize(&actor.bundle.handle, grid_resize(100, 40)).await;
+        resize(&actor.bundle.handle, grid_resize(100, 40));
         actor.types_at(came)?;
         assert!(!actor.wakes()?);
         assert_eq!(actor.size(), (80, 24));
@@ -164,7 +161,7 @@ async fn many_sizes_do_not_hold_up_a_key() -> Result<(), Failed> {
     on_local!(async {
         let mut actor = Waiting::new()?;
         for cols in 81..=1080 {
-            resize(&actor.bundle.handle, grid_resize(cols, 40)).await;
+            resize(&actor.bundle.handle, grid_resize(cols, 40));
         }
         actor.types()?;
         assert!(actor.wakes()?);
@@ -190,7 +187,7 @@ async fn many_keys_do_not_hold_up_a_size() -> Result<(), Failed> {
     on_local!(async {
         let mut actor = Waiting::new()?;
         actor.types()?;
-        resize(&actor.bundle.handle, grid_resize(100, 40)).await;
+        resize(&actor.bundle.handle, grid_resize(100, 40));
         for _ in 1..INPUT_CREDITS {
             actor.types()?;
         }

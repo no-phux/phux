@@ -17,21 +17,19 @@ const OWNER_ONLY: &str = "umask 077;";
 /// already runs.
 const SERVICE_ALREADY_RUNNING: &str = "phux service already running";
 
-/// Make sure a server is running on `ssh_host` and, under
-/// [`ServicePolicy::Install`], that it keeps running. Confirms `phux` first so a
-/// lost install is reported as that.
-pub(crate) fn ensure_remote_server(
-    ssh_host: &str,
-    remote_phux: &str,
-    quic_port: u16,
-    policy: ServicePolicy,
-) -> Result<Supervision, EnrollFailure> {
+/// Start the server on `ssh_host` the way it is set up there, which changes
+/// nothing of that.
+pub(crate) fn start_remote_server(ssh_host: &str, remote_phux: &str) -> Result<(), EnrollFailure> {
     remote_phux_version(ssh_host, remote_phux)?;
-    ensure_remote_server_after_version(ssh_host, remote_phux, quic_port, policy)
-        .map_err(EnrollFailure::Pair)
+    let started = ssh_run(ssh_host, &[OWNER_ONLY, remote_phux, "service", "start"])
+        .map_err(EnrollFailure::SshUnreachable)?;
+    if started.status.success() {
+        return Ok(());
+    }
+    Err(EnrollFailure::NotListening(started.failure_detail()))
 }
 
-/// [`ensure_remote_server`] once `phux` is known to be there. Under
+/// Make sure a server runs on `ssh_host`, where `phux` is known to be. Under
 /// [`ServicePolicy::Install`], `phux service install --quic` covers every state:
 /// no unit (written and started), a stopped unit (reloaded), or a live server
 /// holding the socket (refused, then answered with `--adopt`). Anything else
@@ -118,6 +116,7 @@ pub(super) fn ensure_remote_server_after_version(
 /// direct route accepts it.
 pub(super) fn try_reuse_previous_credential(
     req: &EnrollRequest<'_>,
+    quic_port: u16,
     on_event: &mut dyn FnMut(EnrollEvent),
 ) -> Option<PairReport> {
     let token = req.previous_token?;
@@ -135,12 +134,8 @@ pub(super) fn try_reuse_previous_credential(
     };
     let presented = req.previous_identity.map(ClientIdentityFiles::tls);
     let ssh_target_host = ssh_hostname(req.ssh_host);
-    let candidates = candidate_endpoints(
-        &ssh_target_host,
-        &report,
-        req.endpoint_override,
-        req.quic_port,
-    );
+    let candidates =
+        candidate_endpoints(&ssh_target_host, &report, req.endpoint_override, quic_port);
     for candidate in &candidates {
         let Some(target) = candidate.strip_prefix("quic://") else {
             // A `wss://` override cannot be probed here; keep the previous

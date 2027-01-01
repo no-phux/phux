@@ -127,6 +127,7 @@ fn what_a_newer_build_wrote_survives_a_change_by_this_one() {
         Op::BlockRename {
             block: a,
             name: Some("renamed".to_owned()),
+            apart: None,
         },
     ] {
         seq += 1;

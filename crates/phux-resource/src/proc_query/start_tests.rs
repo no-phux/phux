@@ -1,7 +1,7 @@
 //! Start-time, btime, and parent queries: the `/proc` parsers everywhere
 //! and the live queries against this process.
 
-use super::start::{parse_btime, parse_stat_starttime, ticks_since_boot_to_unix_ms};
+use super::start::{is_over, parse_btime, parse_stat_starttime, ticks_since_boot_to_unix_ms};
 use super::{process_parent, process_start_ms, process_start_time};
 
 /// A real `/proc/<pid>/stat` prefix, truncated after `starttime`.
@@ -22,6 +22,15 @@ fn reads_field_22_of_proc_stat() {
         parse_stat_starttime(&stat_line("claude", 4_242_424)),
         Some(4_242_424),
     );
+}
+
+#[test]
+fn a_zombie_is_over_whatever_it_is_called() {
+    assert!(is_over("1234 (sh) Z 1 2 3"));
+    assert!(is_over("1234 (a) S (b) Z 1 2 3"));
+    assert!(!is_over("1234 (a) Z 1) S 1 2 3"));
+    assert!(!is_over(&stat_line("sh", 77)));
+    assert!(!is_over(""));
 }
 
 /// `comm` with spaces and parentheses parses correctly.

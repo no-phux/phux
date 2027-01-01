@@ -7,11 +7,13 @@ use phux_core::block::{Attribution, BlockKey, CreatorName, FlavorName, Opaque, R
 use phux_core::{OperationId, Stamp};
 use phux_resource::creator::{
     Answer, AnswerBy, AnswerVerdict, Asked, Call, CallFailed, Cut, Effect, FromCreator, Input,
-    InputVerdict, OpenView, Refused, Review, RunAt, Size, StartFailed, Tag, ToCreator, ViewFailed,
+    InputVerdict, NamedBlock, OpenView, Refused, Review, RunAt, Size, StartFailed, Tag, ToCreator,
+    ViewFailed,
 };
 use tokio::sync::oneshot::{self, Receiver, Sender};
 
 use super::registry::{ConnId, Registry, base_of};
+use super::ties::Binding;
 use super::{Around, Keep};
 
 /// Someone who waits for an answer. Dropping one says that none will come.
@@ -19,7 +21,7 @@ use super::{Around, Keep};
 pub(super) enum Wait {
     Start(BlockKey, RunId, Sender<Result<(), StartFailed>>),
     Review(u32, Sender<Result<Review, Refused>>),
-    Result(u32, Sender<Result<Opaque, CallFailed>>),
+    Result(u32, Sender<Result<Opaque, CallFailed>>, Option<Binding>),
     Cut(u32, Sender<Result<Cut, ViewFailed>>),
     Saved(u32, Sender<Result<Option<Opaque>, Refused>>),
     Answer(OperationId, Sender<AnswerVerdict>),
@@ -40,7 +42,7 @@ impl Wait {
         match self {
             Self::Start(block, run, _) => To::Start(*block, *run),
             Self::Review(request, _)
-            | Self::Result(request, _)
+            | Self::Result(request, ..)
             | Self::Cut(request, _)
             | Self::Saved(request, _) => To::Request(*request),
             Self::Answer(operation, _) => To::Answer(*operation),
@@ -52,7 +54,7 @@ impl Wait {
         match self {
             Self::Start(_, _, send) => send.is_closed(),
             Self::Review(_, send) => send.is_closed(),
-            Self::Result(_, send) => send.is_closed(),
+            Self::Result(_, send, _) => send.is_closed(),
             Self::Cut(_, send) => send.is_closed(),
             Self::Saved(_, send) => send.is_closed(),
             Self::Answer(_, send) => send.is_closed(),
@@ -87,6 +89,31 @@ impl Waits {
             self.swept = self.all.len();
         }
         self.all.insert((id, wait.to()), wait);
+    }
+
+    /// The tie of these two that somebody waits for. A creator may make it once,
+    /// before it answers the call.
+    pub(super) fn binding(
+        &mut self,
+        id: ConnId,
+        at: RunAt,
+        parent: BlockKey,
+    ) -> Option<&mut Binding> {
+        let mut waits = self.all.iter_mut();
+        waits.find_map(|((asked, _), wait)| match wait {
+            Wait::Result(_, send, Some(binding)) if *asked == id && !send.is_closed() => {
+                binding.matches(at, parent).then_some(binding)
+            }
+            _ => None,
+        })
+    }
+
+    /// The tie that this call was for.
+    pub(super) fn binding_of(&self, id: ConnId, request: u32) -> Option<&Binding> {
+        match self.all.get(&(id, To::Request(request)))? {
+            Wait::Result(_, _, binding) => binding.as_ref(),
+            _ => None,
+        }
     }
 
     pub(super) fn drop_of(&mut self, id: ConnId) {
@@ -144,7 +171,7 @@ impl Waits {
             (Some(Wait::Review(_, send)), FromCreator::StartReview { answer, .. }) => {
                 drop(send.send(answer.into()));
             }
-            (Some(Wait::Result(_, send)), FromCreator::BlockResult { answer, .. }) => {
+            (Some(Wait::Result(_, send, _)), FromCreator::BlockResult { answer, .. }) => {
                 let result: Result<_, _> = answer.into();
                 drop(send.send(result.map(|text: phux_resource::creator::OpaqueText| text.0)));
             }
@@ -173,6 +200,8 @@ pub struct Method {
     pub name: Tag,
     /// Its arguments.
     pub args: Opaque,
+    /// The block that they name. Whoever asks may do there what was declared.
+    pub names: Option<NamedBlock>,
     /// Who asks, as the server knows them.
     pub from: Attribution,
     /// Names a call. Absent for a read.
@@ -183,7 +212,8 @@ pub struct Method {
 /// that was asked is gone. How long to wait is the caller's to say: dropping
 /// the receiver gives up.
 impl<K: Keep, A: Around> Registry<K, A> {
-    /// Ask what saved options would run.
+    /// Ask what a block with these options would run, which an earlier run of
+    /// kept this.
     ///
     /// # Errors
     ///
@@ -193,6 +223,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         creator: &CreatorName,
         flavor: &FlavorName,
         saved: Opaque,
+        kept: Option<Opaque>,
     ) -> Result<Receiver<Result<Review, Refused>>, Refused> {
         let asked = self.newest(creator).map(|(id, _)| id);
         let id = asked.ok_or_else(away)?;
@@ -206,9 +237,29 @@ impl<K: Keep, A: Around> Registry<K, A> {
                 request,
                 flavor,
                 saved,
+                kept,
             },
         );
         Ok(recv)
+    }
+
+    /// Ask what a block would run if it were started now.
+    ///
+    /// # Errors
+    ///
+    /// Its creator is away, or how to start it is not on record.
+    pub fn review_block(
+        &mut self,
+        block: BlockKey,
+    ) -> Result<Receiver<Result<Review, Refused>>, Refused> {
+        let gone = || Refused::new("how to start it is not on record");
+        let payload = self.keep.payload(block);
+        let payload = payload.map_err(|error| Refused::new(error.to_string()))?;
+        let payload = payload.ok_or_else(gone)?;
+        let of = self.model.block(block).ok_or_else(gone)?;
+        let (creator, flavor) = (of.made_by.creator.clone(), base_of(of).clone());
+        let payload = self.around.starts_with(block, payload);
+        self.review(&creator, &flavor, payload.options, payload.saved)
     }
 
     /// Use a method of a block.
@@ -258,6 +309,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
             let why = "a method that changes nothing is read, and every other is called";
             return Err(Refused::new(why).into());
         }
+        if spec.names.is_some() != method.names.is_some() {
+            return Err(Refused::new("nobody looked up the block that it names").into());
+        }
+        let binding = Binding::authorized(spec, of, method.names);
         let within_ms = spec.timeout_ms;
         let request = self.waits.request();
         let asked = Asked {
@@ -266,13 +321,14 @@ impl<K: Keep, A: Around> Registry<K, A> {
             call: Call {
                 method: method.name,
                 args: method.args,
+                names: method.names,
                 from: method.from,
                 operation: method.operation,
                 within_ms,
             },
         };
         let (send, recv) = oneshot::channel();
-        self.waits.add(id, Wait::Result(request, send));
+        self.waits.add(id, Wait::Result(request, send, binding));
         self.say(
             id,
             if reads {
@@ -285,7 +341,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
     }
 
     /// Answer a question. The creator decides, and the first answer it takes
-    /// closes the question.
+    /// closes the question. `as_person`: whether it is from the person whom some
+    /// questions are for, or why not.
     ///
     /// # Errors
     ///
@@ -294,6 +351,7 @@ impl<K: Keep, A: Around> Registry<K, A> {
         &mut self,
         block: BlockKey,
         answer: Answer,
+        as_person: Result<(), String>,
         now: Stamp,
     ) -> Result<Receiver<AnswerVerdict>, AnswerVerdict> {
         let refused = |why: String| AnswerVerdict::Refused { why };
@@ -302,8 +360,8 @@ impl<K: Keep, A: Around> Registry<K, A> {
         let live = self.live.get(&block);
         let ask = live.and_then(|live| live.asks.get(&answer.ask));
         let ask = ask.ok_or(AnswerVerdict::TooLate)?;
-        if ask.answer_by == AnswerBy::Person && !is_a_person(&answer.by) {
-            return Err(refused("only a person may answer".to_owned()));
+        if ask.answer_by == AnswerBy::Person {
+            as_person.map_err(refused)?;
         }
         ask.accepts(&answer, now)
             .map_err(|error| refused(error.why))?;
@@ -344,6 +402,19 @@ impl<K: Keep, A: Around> Registry<K, A> {
         if told { Ok(()) } else { Err(away()) }
     }
 
+    /// Say whether anyone looks at an output of a run, if that is the one the
+    /// block has.
+    pub fn watched(&mut self, block: BlockKey, run: RunId, output: &Tag, watched: bool) {
+        if self.owner(block).is_some_and(|(_, at)| at.run == run) {
+            let output = output.clone();
+            self.tell(block, |at| ToCreator::BlockWatched {
+                at,
+                output,
+                watched,
+            });
+        }
+    }
+
     /// Ask for a stream's picture.
     ///
     /// # Errors
@@ -382,13 +453,4 @@ impl<K: Keep, A: Around> Registry<K, A> {
 
 fn away() -> Refused {
     Refused::new("its creator is away")
-}
-
-/// Whether core has evidence that `who` is a person. An outside creator's
-/// word for it is not evidence.
-fn is_a_person(who: &Attribution) -> bool {
-    use phux_core::PrincipalId;
-    use phux_core::block::{Evidence, Party};
-    let owner = Party::Principal(PrincipalId::Owner.into());
-    who.party.known() == Some(&owner) && who.evidence.known() == Some(&Evidence::Issued)
 }

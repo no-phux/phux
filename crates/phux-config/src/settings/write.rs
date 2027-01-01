@@ -370,6 +370,7 @@ fn validate(text: &str, keys: &[&str], path: &Path) -> Result<(), ConfigError> {
     if let Some(finding) = report
         .findings
         .iter()
+        .filter(|f| f.fault != crate::Fault::NoEffect)
         .find(|f| keys.contains(&f.path.as_str()))
     {
         return Err(edit_error(

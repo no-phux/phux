@@ -17,11 +17,15 @@ tokio::task_local! {
 }
 
 impl AttemptTrace {
-    pub(crate) fn connection() -> u64 {
+    /// The number of one more computer that is looked for.
+    #[must_use]
+    pub fn connection() -> u64 {
         NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed)
     }
 
-    pub(crate) fn new(connection: u64, attempt: u32) -> Self {
+    /// Its clock starts now.
+    #[must_use]
+    pub fn new(connection: u64, attempt: u32) -> Self {
         Self {
             connection,
             attempt,
@@ -29,7 +33,8 @@ impl AttemptTrace {
         }
     }
 
-    pub(super) async fn scope<F: Future>(&self, future: F) -> F::Output {
+    /// Every [`phase`] that `future` passes is one of this attempt.
+    pub async fn scope<F: Future>(&self, future: F) -> F::Output {
         let current = Self {
             connection: self.connection,
             attempt: self.attempt,
@@ -39,11 +44,13 @@ impl AttemptTrace {
     }
 
     /// The attempt this task is recording for, if any.
-    pub(crate) fn current() -> Option<Self> {
+    #[must_use]
+    pub fn current() -> Option<Self> {
         CURRENT.try_with(|current| *current).ok()
     }
 
-    pub(crate) fn record(&self, phase: &'static str) {
+    /// Write down that it is there now.
+    pub fn record(&self, phase: &'static str) {
         let _order = ORDER.lock().unwrap_or_else(PoisonError::into_inner);
         tracing::debug!(
             target: "phux_client_runtime::connection_diagnostics",
@@ -56,7 +63,7 @@ impl AttemptTrace {
 }
 
 /// Only static phase names enter this target: never errors, addresses or frames.
-pub(crate) fn phase(phase: &'static str) {
+pub fn phase(phase: &'static str) {
     let _ = CURRENT.try_with(|current| current.record(phase));
 }
 

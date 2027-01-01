@@ -1,5 +1,7 @@
 //! Undoing a request that only organized things.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use super::answer::Refusal;
@@ -9,9 +11,10 @@ use crate::activation::SessionLifetime;
 use crate::actor::Verb;
 use crate::block::layout::{LayoutNode, Stack};
 use crate::block::model::Model;
-use crate::block::open::Kept;
+use crate::block::names::TagName;
+use crate::block::open::{Kept, Open};
 use crate::block::party::Reach;
-use crate::block::record::{Block, Chosen, Detached};
+use crate::block::record::{Block, Chosen, Detached, Notices};
 use crate::block::request::Op;
 use crate::block::rule::{Record, Rule};
 use crate::block::run::CloseTarget;
@@ -109,6 +112,7 @@ changed! {
         name: String = |s: &Session| s.name.clone();
         lifetime: SessionLifetime = |s: &Session| s.lifetime;
         awaiting: bool = |s: &Session| s.awaiting;
+        place: Option<u64> = |s: &Session| s.place;
         project: Option<String> = |s: &Session| s.attrs.project_link.clone();
         tabs: Vec<TabKey> = |s: &Session| s.tabs.clone();
     }
@@ -129,6 +133,8 @@ changed! {
     BlockChange of BlockKey {
         place: Place = |b: &Block| (b.session, b.detached.clone());
         name: Option<String> = |b: &Block| b.name.clone();
+        tags: BTreeSet<TagName> = |b: &Block| b.tags.clone();
+        notices: Open<Notices> = |b: &Block| b.notices.clone();
         reach: Reach = |b: &Block| b.reach;
         chosen: Kept<Chosen> = |b: &Block| b.chosen.clone();
     }
@@ -152,6 +158,7 @@ const fn can_undo(op: &Op) -> bool {
         Op::SessionRename { .. }
             | Op::SessionSetLifetime { .. }
             | Op::SessionSetProject { .. }
+            | Op::SessionMove { .. }
             | Op::SessionAccept { .. }
             | Op::TabRename { .. }
             | Op::TabLock { .. }
@@ -161,6 +168,8 @@ const fn can_undo(op: &Op) -> bool {
             | Op::SetDivider { .. }
             | Op::SetFront { .. }
             | Op::BlockRename { .. }
+            | Op::BlockTag { .. }
+            | Op::BlockNotices { .. }
             | Op::SetReach { .. }
             | Op::Undo { .. }
     )
@@ -284,6 +293,9 @@ impl Work<'_> {
     fn undo_session(&mut self, mut change: SessionChange) -> Result<(), Refusal> {
         let (key, record) = (change.key, Record::Session(change.key));
         self.may_edit(record.clone())?;
+        if change.place.is_some() {
+            self.may(Verb::Organize, Record::Host)?;
+        }
         self.not_closing(CloseTarget::Session(key))?;
         let session = self.session(key)?;
         if let Some(tabs) = change.tabs.take() {
@@ -301,6 +313,7 @@ impl Work<'_> {
         set(change.name, &mut session.name);
         set(change.lifetime, &mut session.lifetime);
         set(change.awaiting, &mut session.awaiting);
+        set(change.place, &mut session.place);
         set(change.project, &mut session.attrs.project_link);
         Ok(())
     }
@@ -364,11 +377,17 @@ impl Work<'_> {
             self.may(Verb::Organize, session)?;
             self.not_closing(CloseTarget::Session(before.0))?;
         }
+        if change.notices.is_some() {
+            let session = self.block(key)?.session;
+            self.may(Verb::Organize, Record::Session(session))?;
+        }
         let mut block = self.block_mut(key)?;
         if let Some(Pair { before, .. }) = change.place {
             (block.session, block.detached) = before;
         }
         set(change.name, &mut block.name);
+        set(change.tags, &mut block.tags);
+        set(change.notices, &mut block.notices);
         set(change.reach, &mut block.reach);
         set(change.chosen, &mut block.chosen);
         Ok(())

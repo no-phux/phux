@@ -102,6 +102,8 @@ pub(super) struct HumanSecret<'a> {
     pub(super) surface: SecretSurface,
     pub(super) hide_bearer: bool,
     pub(super) after: AfterMint,
+    /// Who is invited to one block with it, and to nothing else.
+    pub(super) guest: Option<&'a super::guest::Whom>,
 }
 
 /// What `phux pair` does once the mint is shown.
@@ -141,6 +143,7 @@ impl<'a> HumanSecret<'a> {
             } else {
                 AfterMint::Exit
             },
+            guest: output.guest,
         }
     }
 }
@@ -228,13 +231,19 @@ fn print_token_block(token: &str) {
 }
 
 fn print_facts(secret: &HumanSecret<'_>) {
+    if let Some(whom) = secret.guest {
+        print_fact("Opens", &super::guest::opens(whom));
+        for (n, line) in super::guest::runs(whom).iter().enumerate() {
+            print_fact(if n == 0 { "Runs" } else { "" }, line);
+        }
+    }
     print_fact("Expires", &expiry_text(secret));
+    // A guest is one thing in `pair ls`: the ticket, and all that came of it.
+    let ticket = secret.ticket.filter(|_| secret.guest.is_some());
+    let id = ticket.map_or(secret.credential_id, |ticket| ticket.id.as_str());
     print_fact(
         "Revoke",
-        &format!(
-            "phux pair revoke {} (a paired device works until then)",
-            secret.credential_id
-        ),
+        &format!("phux pair revoke {id} (a paired device works until then)"),
     );
     if let Some(ticket) = secret.ticket {
         print_fact("Ticket", &ticket_text(secret, ticket));
@@ -291,7 +300,7 @@ fn ticket_text(secret: &HumanSecret<'_>, ticket: &MintedTicket) -> String {
 /// spelling an app build without Universal Links opens.
 fn print_notes(secret: &HumanSecret<'_>) {
     let mut notes = Vec::new();
-    if secret.first_use_by.is_some() {
+    if secret.first_use_by.is_some() && secret.guest.is_none() {
         notes.push("`--reusable` or `--expires DURATION` mints a link any device can use.");
     }
     if secret.link.and_then(legacy_connect_link).is_some() {

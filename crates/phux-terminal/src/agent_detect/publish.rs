@@ -7,8 +7,8 @@ use std::time::Instant;
 use tracing::trace;
 
 use super::{
-    AgentDetector, DetectOutcome, DetectedState, IDLE_CONFIRMATIONS, IDLE_HOLD_CAP, Identified,
-    PendingIdle, VACANT_CONFIRMATIONS, identify,
+    AgentDetector, DetectOutcome, DetectedState, HOOK_IDENTITY_GRACE, Held, IDLE_CONFIRMATIONS,
+    IDLE_HOLD_CAP, Identified, PendingIdle, VACANT_CONFIRMATIONS, identify,
 };
 
 impl AgentDetector {
@@ -32,6 +32,7 @@ impl AgentDetector {
         self.pending_idle = None;
         self.current = None;
         self.pending_hook = None;
+        self.held = Held::No;
         self.vacant_streak = 0;
         // Gate on having had an identity, not on `published`, which may be
         // briefly `None` after any metadata write.
@@ -83,8 +84,29 @@ impl AgentDetector {
         if !replaced {
             return None;
         }
+        self.held = Held::No;
         let name = self.manifest_name(&kind);
         Some(DetectOutcome::Reidentified { kind, name })
+    }
+
+    /// What a hook said before identity resolved, unless it said it too long
+    /// ago.
+    pub(super) fn take_pending_hook(&mut self, now: Instant) -> Option<DetectedState> {
+        let (state, reported_at) = self.pending_hook.take()?;
+        if now.saturating_duration_since(reported_at) <= HOOK_IDENTITY_GRACE {
+            return Some(state);
+        }
+        self.held = Held::No;
+        None
+    }
+
+    /// Publish nothing. An idle hold is dropped, since its exits live in
+    /// `settle_idle`, which this skips, and `current` is what was published, so
+    /// that a later skipped scan holds it.
+    pub(super) fn stay(&mut self) -> DetectOutcome {
+        self.pending_idle = None;
+        self.current = self.published.as_ref().map(|r| r.state);
+        DetectOutcome::Quiet
     }
 
     /// The `working -> idle` hold. Returns whether `Idle` may be published now.
@@ -115,12 +137,6 @@ impl AgentDetector {
         settled
     }
 
-    /// Test seam: the state this detector last published.
-    #[cfg(test)]
-    pub(crate) fn published_state(&self) -> Option<DetectedState> {
-        self.published.as_ref().map(|report| report.state)
-    }
-    #[cfg(test)]
     /// Test seam: force an identity without a live PTY.
     #[cfg(test)]
     pub(crate) fn force_identity(&mut self, kind: &str, now: Instant) {

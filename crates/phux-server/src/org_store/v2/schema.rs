@@ -3,7 +3,8 @@
 
 use std::fs::{File, OpenOptions};
 use std::io::Read as _;
-use std::os::unix::fs::OpenOptionsExt as _;
+use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
 use rusqlite::config::DbConfig;
@@ -149,6 +150,27 @@ CREATE TABLE quarantine (
 );
 ";
 
+/// The plugin-data table, added after the first 2.0 stores. An older file
+/// still opens: this is created if it is missing, and an older build that
+/// does not know the table leaves it alone.
+pub(super) const DATA_TABLE: &str = "
+CREATE TABLE IF NOT EXISTS data (
+    at_kind TEXT NOT NULL,
+    at_key BLOB NOT NULL,
+    key TEXT NOT NULL,
+    value BLOB NOT NULL,
+    revision INTEGER NOT NULL,
+    sum BLOB NOT NULL,
+    PRIMARY KEY (at_kind, at_key, key)
+);
+";
+
+/// Make the data table if this file was written before it existed.
+pub(super) fn ensure_data(conn: &Connection) -> Result<(), Error> {
+    conn.execute_batch(DATA_TABLE)?;
+    Ok(())
+}
+
 /// How long a write waits for a reader from outside.
 pub(super) const BUSY: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -225,9 +247,14 @@ impl Drop for Lock {
     }
 }
 
+impl AsRawFd for Lock {
+    fn as_raw_fd(&self) -> RawFd {
+        self.file.as_raw_fd()
+    }
+}
+
 impl Lock {
     pub(super) fn take(path: &Path) -> Result<Self, Error> {
-        use rustix::fs::{FlockOperation, flock};
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -235,6 +262,24 @@ impl Lock {
             .truncate(false)
             .mode(0o600)
             .open(beside(path, ".lock"))?;
+        Self::hold(file, path)
+    }
+
+    /// The lock of the server that this process was until now, which left it
+    /// open. It was never free, so whatever else has a copy is in nobody's way.
+    pub(super) fn go_on(path: &Path, held: OwnedFd) -> Result<Self, Error> {
+        let held = File::from(held);
+        let (own, there) = (held.metadata()?, beside(path, ".lock").symlink_metadata());
+        if !there.is_ok_and(|there| (there.dev(), there.ino()) == (own.dev(), own.ino())) {
+            // Whoever comes next would lock the one that is there now.
+            return Self::take(path);
+        }
+        Self::hold(held, path)
+    }
+
+    /// Nothing changes for a file that has the lock already.
+    fn hold(file: File, path: &Path) -> Result<Self, Error> {
+        use rustix::fs::{FlockOperation, flock};
         match flock(&file, FlockOperation::NonBlockingLockExclusive) {
             Ok(()) => Ok(Self { file }),
             Err(rustix::io::Errno::WOULDBLOCK) => Err(Error::InUse(path.to_path_buf())),
@@ -279,14 +324,21 @@ pub(super) fn connect(path: &Path) -> Result<Connection, Error> {
 /// reader that is there already puts this off until the next start. Whether
 /// this turned it on.
 pub(super) fn write_ahead(conn: &Connection) -> Result<bool, Error> {
-    let mode = |sql| conn.query_row(sql, [], |row| row.get::<_, String>(0));
-    if mode("PRAGMA journal_mode")? == "wal" {
+    if is_write_ahead(conn)? {
         return Ok(false);
     }
-    match mode("PRAGMA journal_mode = WAL") {
+    match journal_mode(conn, "PRAGMA journal_mode = WAL") {
         Err(error) if error.sqlite_error_code() == Some(ErrorCode::DatabaseBusy) => Ok(false),
         turned => Ok(turned? == "wal"),
     }
+}
+
+pub(super) fn is_write_ahead(conn: &Connection) -> Result<bool, Error> {
+    Ok(journal_mode(conn, "PRAGMA journal_mode")? == "wal")
+}
+
+fn journal_mode(conn: &Connection, sql: &str) -> rusqlite::Result<String> {
+    conn.query_row(sql, [], |row| row.get(0))
 }
 
 /// Whether closing leaves the write-ahead file alone, as a refusal must.

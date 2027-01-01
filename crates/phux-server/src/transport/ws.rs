@@ -13,6 +13,7 @@ use tokio_tungstenite::tungstenite::{Error as WebSocketError, Message};
 
 use phux_protocol::wire::framing::{self, LENGTH_PREFIX_LEN as LENGTH_PREFIX};
 
+use super::tls::Browsers;
 use super::{
     ANONYMOUS_MAX_CONNECTIONS, AcceptErrorDisposition, Admission, Admissions, AllowedOrigins,
     FrameReader, FrameWriter, Incoming, RefusalWarnings, WsPeerRejection, ws_admit,
@@ -47,6 +48,8 @@ impl Listener {
 pub(crate) struct WsListener {
     tcp: Listener,
     tls: Option<tokio_rustls::TlsAcceptor>,
+    /// The certificate that browsers get instead of the one in `tls`.
+    browsers: Option<std::sync::Arc<Browsers>>,
     tokens: Option<std::sync::Arc<crate::auth::ReloadingTokenStore>>,
     /// Present only with a workload CA; every admission maps the client
     /// certificate through it, as QUIC does.
@@ -73,6 +76,7 @@ impl WsListener {
         Self {
             tcp,
             tls,
+            browsers: None,
             tokens,
             workload,
             rejection_warnings: RefusalWarnings::new(),
@@ -82,10 +86,9 @@ impl WsListener {
         }
     }
 
-    /// This listener with its live-connection cap at `cap` (tests).
-    #[cfg(test)]
-    pub(crate) const fn with_connection_cap(mut self, cap: usize) -> Self {
-        self.connection_cap = Some(cap);
+    /// This listener with a certificate of their own for browsers.
+    pub(crate) fn with_browsers(mut self, browsers: Option<Browsers>) -> Self {
+        self.browsers = browsers.map(std::sync::Arc::new);
         self
     }
 
@@ -109,6 +112,17 @@ impl WsListener {
             Some(tokens),
             None,
         ))
+    }
+
+    /// The same, which also asks for a record as `[policy] mode = "paired"` does.
+    #[cfg(test)]
+    pub(crate) async fn loopback_with_records(
+        tokens: std::sync::Arc<crate::auth::ReloadingTokenStore>,
+        records: std::sync::Arc<crate::workload::ReloadingWorkloadRegistry>,
+    ) -> io::Result<Self> {
+        let tcp = TcpListener::bind("127.0.0.1:0").await?;
+        let tcp = Listener::Direct(tcp);
+        Ok(Self::from_parts(tcp, None, Some(tokens), Some(records)))
     }
 
     /// Bind a plaintext, unauthenticated listener (loopback browser client)
@@ -254,7 +268,7 @@ impl Incoming for WsListener {
                 let admission = ws_admit(
                     tcp,
                     peer,
-                    self.tls.clone(),
+                    self.tls.clone().map(|tls| (tls, self.browsers.clone())),
                     self.tokens.clone(),
                     self.workload.clone(),
                     std::sync::Arc::clone(&self.origins),
@@ -277,10 +291,6 @@ impl Incoming for WsListener {
             source_ip: rejection.source_ip,
             warn_suppressed: self.rejection_warnings.due(),
         }
-    }
-
-    fn max_connections(&self) -> Option<usize> {
-        self.connection_cap
     }
 
     fn kind(&self) -> &'static str {

@@ -18,6 +18,18 @@
 # [policy]
 # mode = "paired"
 
+# A certificate that browsers trust, beside the one that paired devices know
+# (`docs/remote-reference.md#a-certificate-that-browsers-trust`). Read at server
+# start; the certificate itself is read again when it is renewed.
+#
+# "tailscale" has Tailscale get one for this machine's name in the tailnet,
+# which puts that name into public logs for good. Or name two PEM files.
+#
+# [browser]
+# certificate = "tailscale"
+# certificate = "/home/ana/certs/box.pem"
+# key = "/home/ana/certs/box.key"
+
 # Signed audit log (`docs/security.md#audit-log`). Read at server start.
 #
 # `summary` (default) folds local owner reads (`GET_*`, `ARRANGEMENT_GET`,

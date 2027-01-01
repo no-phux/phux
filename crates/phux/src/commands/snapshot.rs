@@ -1,26 +1,14 @@
-use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use base64::Engine as _;
-use phux_client::attach::AttachError;
-use phux_client::read::{Route, Verb};
 use phux_client::snapshot::ScreenState;
-use phux_config::socket::default_socket_path;
-use phux_protocol::wire::frame::AttachTarget;
-use phux_tui::attach::run_headless_rendered;
 
 mod text;
 
-use text::{
-    clip_viewport, print_rendered_box, print_rendered_rows, print_screen_box, print_screen_rows,
-    trim_below_cursor,
-};
+use text::{clip_viewport, print_screen_box, print_screen_rows, trim_below_cursor};
 
-use crate::commands::{
-    SnapshotFormat, cli_runtime, json_err, parse_selector, read_kind, resolve_resource,
-    resolve_target,
-};
+use crate::commands::SnapshotFormat;
 
 /// Options for the structured pane read.
 pub(crate) struct ReadOpts {
@@ -46,162 +34,49 @@ pub(crate) struct ReadOpts {
     pub out: Option<PathBuf>,
 }
 
-/// Options for the composited `--rendered` view (`phux-l5xa`). Bundled so the
-/// `run_snapshot` arg list stays readable.
-pub(crate) struct RenderedOpts {
-    /// Emit the client's composited multi-pane frame instead of a per-pane
-    /// grid read.
-    pub rendered: bool,
-    /// Composite viewport width (no TTY to measure).
-    pub cols: u16,
-    /// Composite viewport height.
-    pub rows: u16,
-}
-
-/// `phux snapshot [TARGET]` — read a pane as structured data via
-/// the side-effect-free `GET_SCREEN`, emitting JSON or a boxed text view.
-pub(crate) fn run_snapshot(
-    session: Option<&str>,
-    json: bool,
-    read: &ReadOpts,
-    rendered: &RenderedOpts,
-    socket: Option<PathBuf>,
-) -> ExitCode {
-    let socket_path = socket.unwrap_or_else(default_socket_path);
-    let rt = match cli_runtime() {
-        Ok(rt) => rt,
-        Err(code) => return code,
-    };
-
-    if rendered.rendered {
-        return run_rendered(session, json, rendered, &socket_path, &rt);
-    }
-
-    let selector = match parse_selector(session, json) {
-        Ok(sel) => sel,
-        Err(code) => return code,
-    };
-
-    let since_agent = read.since_agent;
+/// The history to ask the server for, and how it is to render the screen as
+/// well: through libghostty's Formatter, `--unwrap` on the byte's high bit.
+pub(crate) fn asked(read: &ReadOpts) -> (Option<u32>, u8) {
     // Since the agent started means all of it unless a window bounds it.
-    let request_scrollback = history_request(read).or_else(|| since_agent.then_some(0));
-    let cells = read.cells;
-    let unwrap = read.unwrap;
-    let to_cursor = read.to_cursor.to_cursor;
-    let tail = read.tail;
-    let format = rendered_format(read);
-
-    rt.block_on(async move {
-        let terminal_id = match terminal_or_document(&socket_path, &selector, read, json).await {
-            ControlFlow::Continue(id) => id,
-            ControlFlow::Break(code) => return code,
-        };
-
-        if since_agent && let Some(code) = refuse_old_server(&socket_path, json).await {
-            return code;
-        }
-        // `scrollback` maps onto the wire request; `format` asks the server to
-        // render through libghostty's Formatter, `--unwrap` on its high bit.
-        let mut format_byte = format.map_or(0, |f| {
-            let mut byte = f.wire_byte();
-            if unwrap {
-                byte |= phux_client::snapshot::SCREEN_FORMAT_UNWRAP;
-            }
-            byte
-        });
-        if since_agent {
-            format_byte |= phux_protocol::wire::frame::GET_SCREEN_SINCE_AGENT;
-        }
-        let screen = match phux_client::snapshot::get_screen_scrollback_format(
-            &socket_path,
-            terminal_id,
-            request_scrollback,
-            cells,
-            format_byte,
-        )
-        .await
-        {
-            Ok(screen) => screen,
-            Err(err @ AttachError::Io(_)) => {
-                return json_err::report_no_server(json, &err, &socket_path, "snapshot");
-            }
-            Err(AttachError::FormatUnsupported(message)) => {
-                return json_err::Refusal::new(
-                    json_err::codes::FORMAT_UNSUPPORTED,
-                    message,
-                    "retry without --format, or upgrade the phux server",
-                    2,
-                )
-                .emit(json);
-            }
-            Err(AttachError::Refused(message)) if since_agent => {
-                return json_err::Refusal::new(
-                    json_err::codes::NO_AGENT_RECORD,
-                    message,
-                    "read the pane without --since-agent only if what it printed before \
-                     the agent is safe to see",
-                    2,
-                )
-                .emit(json);
-            }
-            Err(err) => {
-                error!("snapshot failed: {err}");
-                return ExitCode::FAILURE;
-            }
-        };
-        // Before unwrapping: the cursor's row indexes the grid.
-        let screen = if to_cursor {
-            trim_below_cursor(screen)
+    let history = history_request(read).or_else(|| read.since_agent.then_some(0));
+    let mut format = rendered_format(read).map_or(0, |format| {
+        let unwrap = if read.unwrap {
+            phux_client::snapshot::SCREEN_FORMAT_UNWRAP
         } else {
-            screen
+            0
         };
-        // ADR-0077's client-side projections, shared with MCP `phux_snapshot`.
-        let screen = phux_client::snapshot::project(screen, unwrap, tail);
-
-        if json {
-            crate::output::json(&screen)
-        } else if format.is_some() {
-            print_rendered_capture(&screen)
-        } else {
-            let screen = clip_viewport(screen, tail);
-            let terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
-            if terminal && !unwrap {
-                print_screen_box(&screen);
-            } else {
-                print_screen_rows(&screen, terminal);
-            }
-            ExitCode::SUCCESS
-        }
-    })
+        format.wire_byte() | unwrap
+    });
+    if read.since_agent {
+        format |= phux_protocol::wire::frame::GET_SCREEN_SINCE_AGENT;
+    }
+    (history, format)
 }
 
-/// Refuse `--since-agent` against a server that cannot cut the screen at the
-/// agent's start; `None` when it can.
-async fn refuse_old_server(socket_path: &std::path::Path, json: bool) -> Option<ExitCode> {
-    use phux_protocol::caps::ServerFeatureExt2;
-    match phux_client::attach::connection::Connection::connect(socket_path).await {
-        Ok(conn)
-            if conn
-                .server_features_ext2()
-                .contains(ServerFeatureExt2::ScreenSinceAgent) =>
-        {
-            None
+/// Print a screen as it was asked for.
+pub(crate) fn show(screen: ScreenState, read: &ReadOpts, json: bool) -> ExitCode {
+    // Before unwrapping: the cursor's row indexes the grid.
+    let screen = if read.to_cursor.to_cursor {
+        trim_below_cursor(screen)
+    } else {
+        screen
+    };
+    // ADR-0077's client-side projections, shared with MCP `phux_snapshot`.
+    let screen = phux_client::snapshot::project(screen, read.unwrap, read.tail);
+
+    if json {
+        crate::output::json(&screen)
+    } else if rendered_format(read).is_some() {
+        print_rendered_capture(&screen)
+    } else {
+        let screen = clip_viewport(screen, read.tail);
+        let terminal = std::io::IsTerminal::is_terminal(&std::io::stdout());
+        if terminal && !read.unwrap {
+            print_screen_box(&screen);
+        } else {
+            print_screen_rows(&screen, terminal);
         }
-        Ok(_) => Some(
-            json_err::Refusal::new(
-                json_err::codes::SERVER_TOO_OLD,
-                "this server can't tell what a pane printed since its agent started",
-                "upgrade the phux server",
-                2,
-            )
-            .emit(json),
-        ),
-        Err(err) => Some(json_err::report_no_server(
-            json,
-            &err,
-            socket_path,
-            "snapshot",
-        )),
+        ExitCode::SUCCESS
     }
 }
 
@@ -210,24 +85,9 @@ fn rendered_format(read: &ReadOpts) -> Option<SnapshotFormat> {
     read.format.filter(|format| *format != SnapshotFormat::Text)
 }
 
-/// Resolve the target and dispatch on its kind ([`phux_client::read`]):
-/// `Continue` with a Terminal to read as a screen, or `Break` once a
-/// document is read or the target is refused.
-async fn terminal_or_document(
-    socket_path: &std::path::Path,
-    selector: &phux_client::selector::Selector,
-    read: &ReadOpts,
-    json: bool,
-) -> ControlFlow<ExitCode, phux_protocol::ids::ResourceId> {
-    let resolved = match resolve_resource(socket_path, selector, "snapshot", false).await {
-        Ok(resolved) => resolved,
-        Err(refusal) => return ControlFlow::Break(refusal.emit(json)),
-    };
-    let route = match phux_client::read::route(Verb::Snapshot, &resolved) {
-        Ok(route) => route,
-        Err(err) => return ControlFlow::Break(read_kind::wrong_kind(json, &err)),
-    };
-    let terminal_flags = [
+/// The flags that read a screen, and whether each was given.
+pub(crate) fn screen_flags(read: &ReadOpts) -> [(&'static str, bool); 7] {
+    [
         ("--scrollback", read.scrollback.is_some()),
         ("--cells", read.cells),
         ("--tail", read.tail.is_some()),
@@ -235,20 +95,7 @@ async fn terminal_or_document(
         ("--to-cursor", read.to_cursor.to_cursor),
         ("--format", rendered_format(read).is_some()),
         ("--since-agent", read.since_agent),
-    ];
-    if let Err(err) = phux_client::read::terminal_only(&resolved, route, &terminal_flags) {
-        return ControlFlow::Break(read_kind::terminal_only(json, &err));
-    }
-    let out = read.out.as_deref();
-    match (route, out) {
-        (Route::Document(kind), _) => ControlFlow::Break(
-            read_kind::snapshot_document(socket_path, &resolved, kind, out, json).await,
-        ),
-        (Route::Terminal, Some(_)) => {
-            ControlFlow::Break(read_kind::out_on_terminal(json, &resolved))
-        }
-        (Route::Terminal, None) => ControlFlow::Continue(resolved.id),
-    }
+    ]
 }
 
 /// `--format html|vt`: write the rendered capture straight to stdout (no
@@ -276,163 +123,24 @@ const fn history_request(read: &ReadOpts) -> Option<u32> {
     phux_client::snapshot::history_request(read.scrollback, read.tail)
 }
 
-/// `--rendered`: attach headless, compose the client's multi-pane frame, and
-/// emit it as JSON ([`phux_client::snapshot::RenderedFrame`]) or a boxed text view (`phux-l5xa`).
-fn run_rendered(
-    session: Option<&str>,
-    json: bool,
-    opts: &RenderedOpts,
-    socket_path: &std::path::Path,
-    rt: &tokio::runtime::Runtime,
-) -> ExitCode {
-    rt.block_on(async move {
-        let target = match rendered_attach_target(session, socket_path, json).await {
-            Ok(target) => target,
-            Err(code) => return code,
-        };
-        let frame = match run_headless_rendered(socket_path, target, opts.cols, opts.rows).await {
-            Ok(frame) => frame,
-            Err(err @ AttachError::Io(_)) => {
-                return json_err::report_no_server(json, &err, socket_path, "snapshot");
-            }
-            Err(err) => {
-                error!("rendered snapshot failed: {err}");
-                return ExitCode::FAILURE;
-            }
-        };
-        if json {
-            crate::output::json(&frame)
-        } else {
-            // Like the plain read: the box and footer are for a person.
-            if std::io::IsTerminal::is_terminal(&std::io::stdout()) {
-                print_rendered_box(&frame);
-            } else {
-                print_rendered_rows(&frame);
-            }
-            ExitCode::SUCCESS
+impl From<crate::commands::SnapshotArgs> for ReadOpts {
+    fn from(args: crate::commands::SnapshotArgs) -> Self {
+        Self {
+            scrollback: args.scrollback,
+            cells: args.cells,
+            tail: args.tail,
+            unwrap: args.unwrap,
+            to_cursor: args.to_cursor,
+            since_agent: args.since.since_agent,
+            format: args.format,
+            out: args.out,
         }
-    })
-}
-
-/// The session a `--rendered` view attaches to. A bare session name (or no
-/// TARGET) attaches as written; any other selector (`@N`, `name:N.M`, `.`)
-/// resolves to its pane first and attaches that pane's session, instead of
-/// asking the server for a session literally named `@1`.
-async fn rendered_attach_target(
-    session: Option<&str>,
-    socket_path: &std::path::Path,
-    json: bool,
-) -> Result<AttachTarget, ExitCode> {
-    use phux_client::selector::Selector;
-    let Some(raw) = session else {
-        return Ok(AttachTarget::Last);
-    };
-    let selector = parse_selector(Some(raw), json)?;
-    if let Selector::Session(name) = selector {
-        return Ok(AttachTarget::ByName(name));
     }
-    let pane = resolve_target(socket_path, &selector, "snapshot")
-        .await
-        .map_err(|refusal| refusal.emit(json))?;
-    let snapshot = phux_client::state::get_state(socket_path)
-        .await
-        .map_err(|err| json_err::report_no_server(json, &err, socket_path, "snapshot"))?
-        // Only sessions and windows are read: they never aggregate.
-        .into_snapshot_ignoring_degradation();
-    phux_client::spawn::session_name_for_terminal(&snapshot, &pane).map_or_else(
-        || {
-            error!("{raw} is not in a local session that can be attached");
-            Err(ExitCode::FAILURE)
-        },
-        |name| Ok(AttachTarget::ByName(name)),
-    )
-}
-
-/// Run `phux snapshot` as parsed.
-pub(crate) fn run(args: crate::commands::SnapshotArgs, socket: Option<PathBuf>) -> ExitCode {
-    let crate::commands::SnapshotArgs {
-        session,
-        json,
-        scrollback,
-        cells,
-        tail,
-        unwrap,
-        to_cursor,
-        since,
-        rendered,
-        format,
-        out,
-        cols,
-        rows,
-    } = args;
-    run_snapshot(
-        session.as_deref(),
-        json.json,
-        &ReadOpts {
-            scrollback,
-            cells,
-            tail,
-            unwrap,
-            to_cursor,
-            since_agent: since.since_agent,
-            format,
-            out,
-        },
-        &RenderedOpts {
-            rendered,
-            cols,
-            rows,
-        },
-        socket,
-    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// `phux snapshot @1 --rendered` asked the server to attach a session
-    /// named "@1". A pane selector attaches the pane's own session; a bare
-    /// name is still taken as written, with no lookup.
-    #[tokio::test]
-    async fn rendered_view_attaches_the_session_that_holds_the_pane() {
-        use phux_protocol::ids::{ResourceId, SessionId, WindowId};
-        use phux_protocol::wire::info::{ResourceInfo, SessionInfo, SessionSnapshot, WindowInfo};
-
-        let (work, play) = (SessionId::new(1), SessionId::new(2));
-        let snapshot = SessionSnapshot::new(work, WindowId::new(1), ResourceId::local(1))
-            .with_sessions(vec![
-                SessionInfo::new(work, "work"),
-                SessionInfo::new(play, "play"),
-            ])
-            .with_windows(vec![
-                WindowInfo::new(WindowId::new(1), work, "w"),
-                WindowInfo::new(WindowId::new(2), play, "p"),
-            ])
-            .with_resources(vec![
-                ResourceInfo::new(ResourceId::local(1), WindowId::new(1), 80, 24),
-                ResourceInfo::new(ResourceId::local(7), WindowId::new(2), 80, 24),
-            ]);
-        assert_eq!(
-            phux_client::spawn::session_name_for_terminal(&snapshot, &ResourceId::local(7))
-                .as_deref(),
-            Some("play")
-        );
-        assert_eq!(
-            phux_client::spawn::session_name_for_terminal(&snapshot, &ResourceId::local(9)),
-            None
-        );
-
-        let unused = std::path::Path::new("/nonexistent/phux-rendered.sock");
-        assert_eq!(
-            rendered_attach_target(Some("work"), unused, false).await,
-            Ok(AttachTarget::ByName("work".to_owned()))
-        );
-        assert_eq!(
-            rendered_attach_target(None, unused, false).await,
-            Ok(AttachTarget::Last)
-        );
-    }
 
     /// The CLI flags reach the library's history rule unchanged: `--tail N`
     /// asks for `N` history rows, and an explicit `--scrollback` wins. The
@@ -455,7 +163,7 @@ mod tests {
         assert_eq!(history_request(&opts(Some(5), Some(80))), Some(5));
     }
 
-    /// `--out` names where a document's content goes; the composited view
+    /// `--out` names where a document's content goes; a whole session
     /// has none, so the two are refused together at the parser.
     #[test]
     fn out_parses_and_conflicts_with_rendered() {

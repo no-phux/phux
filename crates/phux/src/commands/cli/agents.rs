@@ -1,9 +1,6 @@
 //! The `Agents` verbs.
 
-use crate::commands::{
-    JsonOpt, NoteLevelArg, NotifyModeArg, SignalArg, SpawnSplit, agent, coord,
-    mission::MissionAction,
-};
+use crate::commands::{JsonOpt, NoteLevelArg, NotifyModeArg, SignalArg, SpawnSplit, agent, coord};
 use usage::Args;
 
 /// Start an agent integration in a new pane
@@ -16,7 +13,7 @@ use usage::Args;
 #[usage(
     example = "phux launch --list",
     example = "phux launch codex -- --model o3",
-    example = "phux launch --target work:1.0 --split vertical codex"
+    example = "phux launch --target @7 --split vertical codex"
 )]
 pub(crate) struct LaunchArgs {
     /// Integration id to launch (from `phux launch --list`).
@@ -68,7 +65,7 @@ pub(crate) struct LaunchArgs {
     pub(crate) cwd: Option<std::path::PathBuf>,
 
     /// Extra arguments appended to the agent command, after `--`.
-    #[usage(trailing_var_arg)]
+    #[usage(double_dash = "required")]
     pub(crate) extra: Vec<String>,
 }
 
@@ -82,7 +79,7 @@ pub(crate) struct LaunchArgs {
 /// key.
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux take --ttl 10m work:1.0",
+    example = "phux take --ttl 10m @7",
     example = "phux take --ttl 300 @7",
     after_help = "See also: `phux give` hands control back, and `phux claim` reserves file paths rather than a pane."
 )]
@@ -112,7 +109,7 @@ pub(crate) struct TakeArgs {
 /// the pane. TARGET is a selector.
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux give work:1.0",
+    example = "phux give @7",
     example = "phux give --json @7",
     after_help = "See also: `phux take` takes control, and `phux claim` reserves file paths rather than a pane."
 )]
@@ -169,11 +166,13 @@ pub(crate) struct NotifyArgs {
 #[usage(
     about = "Mute or unmute a pane's notifications",
     long_about = "Mute or unmute a pane's notifications\n\n\
-            `unread-only` keeps the pane's state, badges and counts but raises \
-            no toast, sound or system notification. `off` also leaves it out \
-            of counts. `on` restores notifications. The server keeps the mode \
-            across restarts. A session, tab or tag target sets every pane \
-            it holds now.",
+            `unread-only` keeps the pane's marks and counts but raises no toast, \
+            sound or system notification, and tells no phone that is away. \
+            `off` also leaves it out of counts. \
+            `on` restores notifications. It is for every client and stays over \
+            restarts; `phux ls` shows it. A session, tab or tag target sets every \
+            pane it holds now. An approval that waits for you is always told; \
+            a question that the program asks in its pane is muted with it.",
     example = "phux notify-mode @4 off",
     example = "phux notify-mode '#watchers' on"
 )]
@@ -197,9 +196,9 @@ pub(crate) struct NotifyModeArgs {
     long_about = "Mark a pane seen on every client\n\n\
             Clears the pane's unseen mark. \
             The server marks a pane when it prints, rings its bell, or its \
-            agent finishes while no client shows it; `phux ls --json` lists \
-            the mark as `unseen`. A session, tab or tag target clears every \
-            pane it holds now.",
+            agent finishes while no client shows it; `unseen` in `phux ls \
+            --json` counts those that finished or rang. A session, tab or \
+            tag target clears every pane it holds now.",
     example = "phux seen @4",
     example = "phux seen work"
 )]
@@ -248,25 +247,6 @@ pub(crate) struct SignalArgs {
     pub(crate) json: JsonOpt,
 }
 
-/// Track tasks in the local work store
-///
-/// A background process, started on demand, writes each bound agent's
-/// state into its task. `start` and `add --start` dial the phux server to
-/// create the worktree session and launch the agent.
-///
-/// Exit status: 0 success; 1 the task or store refused; 2 the command
-/// line was refused, or a failed start left its worktree.
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux mission add \"fix the login redirect\"",
-    example = "phux mission list",
-    example = "phux mission start --expected-revision 1 phux/3"
-)]
-pub(crate) struct MissionArgs {
-    #[usage(subcommand)]
-    pub(crate) action: Option<MissionAction>,
-}
-
 /// Send, read, and acknowledge mail between agents
 ///
 /// Mail lives in this host's work store and survives restarts; on a host
@@ -283,8 +263,7 @@ pub(crate) struct MissionArgs {
 #[usage(
     example = "phux mail send @749 -t login -m \"tests pass on main\"",
     example = "phux mail read --peek",
-    example = "phux mail wait --json",
-    after_help = "See also: `phux chat` holds a conversation with a person or another agent."
+    example = "phux mail wait --json"
 )]
 pub(crate) struct MailArgs {
     #[usage(subcommand)]
@@ -366,8 +345,15 @@ pub(crate) struct DenyArgs {
     long_about = "Report that an agent is waiting on a human\n\n\
             Emits the same `asked` event as the `phux-ask` title sentinel \
             without writing escape sequences into the pane. The command \
-            neither attaches nor resizes the pane.",
-    example = "phux ask work:1.0 --id deploy --suggest Yes --suggest No \"Deploy?\"",
+            neither attaches nor resizes the pane.\n\n\
+            On a 2.0 server the answer is never typed into the pane: \
+            `--wait` waits for it and prints it on stdout, and without it \
+            the answer is kept for `phux ask --result ID TARGET`. A question \
+            that was taken back exits 1, and `--timeout` running out 124; the \
+            question stays open then. With `--for-program` it is told, and \
+            answered only in the pane, where the agent shows its dialog.",
+    example = "phux ask --wait --suggest yes --suggest no . \"Deploy?\"",
+    example = "phux ask @7 --id deploy --suggest Yes --suggest No \"Deploy?\"",
     example = "phux ask @3 --json \"Need approval\"",
     example = "phux ask @3 --surface @7 --suggest Done \"Sign in to GitHub on this screen\""
 )]
@@ -397,11 +383,33 @@ pub(crate) struct AskArgs {
     #[usage(long, value_name = "ID")]
     pub(crate) surface: Option<String>,
 
+    /// Wait for the answer and print it. Ctrl-C takes the question back.
+    #[usage(long)]
+    pub(crate) wait: bool,
+
+    /// How long to wait at most. A bare number is seconds.
+    #[usage(long, value_name = "DURATION", requires("--wait"))]
+    pub(crate) timeout: Option<crate::commands::duration::DurationArg>,
+
+    /// Print the answer to the last question of this id, and ask nothing.
+    /// With `--wait`, wait for it.
+    #[usage(
+        long,
+        value_name = "ID",
+        conflicts("--id", "--suggest", "--elapsed-seconds", "--surface", "--for-program")
+    )]
+    pub(crate) result: Option<String>,
+
+    /// The agent in the pane shows a dialog of its own, which is answered there
+    /// and nowhere else. For hooks.
+    #[usage(long, conflicts("--wait", "--suggest"))]
+    pub(crate) for_program: bool,
+
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
 
-    /// Human-facing question text.
-    pub(crate) question: String,
+    /// Human-facing question text. Required unless `--result` is given.
+    pub(crate) question: Option<String>,
 }
 
 /// Offer a list in the attached client and print the choice.

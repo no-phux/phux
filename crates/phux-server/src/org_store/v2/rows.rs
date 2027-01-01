@@ -1,7 +1,7 @@
 //! How each record sits in its table: its key, the columns beside its text,
 //! and what those columns can still say when the text is gone.
 
-use phux_core::block::{ActsFor, Attribution, Kept};
+use phux_core::block::{ActsFor, Attribution, Kept, Open};
 use phux_core::block::{
     Alias, Block, BlockKey, CreatorGeneration, CreatorName, Evidence, External, ExternalId, Extra,
     Facts, FlavorRef, Home, HostKey, OnEnd, Owed, Party, PendingClose, PendingStop, Reach, Record,
@@ -201,6 +201,7 @@ pub(super) fn plain_session(key: SessionKey, now: Stamp) -> Session {
         name: format!("recovered {key}"),
         lifetime: SessionLifetime::Persistent,
         awaiting: false,
+        place: None,
         tabs: Vec::new(),
         view: PAST_ANY,
         attrs: Attrs::default().into(),
@@ -278,6 +279,8 @@ impl Row for Block {
             facts: Facts::UNSEEN.into(),
             made_by: made_by.into(),
             name: None,
+            tags: std::collections::BTreeSet::new(),
+            notices: Open::default(),
             detached: None,
             bound_to: None,
             runs_in: None,
@@ -307,6 +310,7 @@ const fn lost_run(now: Stamp) -> Run {
         outcome: None,
         proc: None,
         stop: None,
+        why: None,
     }
 }
 

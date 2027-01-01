@@ -1,11 +1,8 @@
-//! [`Org`]: one authority's organization records, and the [`Transition`]
-//! that [`crate::apply::apply`] produces against it.
-//!
-//! The server owns persistence: it commits a transition to its store, then
-//! calls [`Org::commit`] (through [`crate::Registry::commit`]) to mirror it
-//! in memory, then publishes the transition's events.
+//! [`Org`]: one authority's organization records as 1.x stored them, and the
+//! [`Transition`]s that changed them. A server reads them once, to make
+//! [`crate::block`]s of them.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -288,8 +285,7 @@ impl Transition {
 #[error("organization invariant violated: {0}")]
 pub struct InvariantViolation(pub String);
 
-/// One authority's organization records: an IO-free snapshot that
-/// [`crate::apply::apply`] reads and [`Org::commit`] updates.
+/// One authority's organization records: an IO-free snapshot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Org {
     authority: Authority,
@@ -298,9 +294,6 @@ pub struct Org {
     resources: BTreeMap<ResourceKey, Resource>,
     arrangements: BTreeMap<ArrangementKey, Arrangement>,
     receipts: BTreeMap<OperationId, Receipt>,
-    /// `receipts` ordered oldest first, so pruning touches only what it
-    /// drops.
-    receipts_by_age: BTreeSet<(Stamp, OperationId)>,
 }
 
 impl Org {
@@ -335,7 +328,6 @@ impl Org {
             resources: BTreeMap::new(),
             arrangements: BTreeMap::new(),
             receipts: BTreeMap::new(),
-            receipts_by_age: BTreeSet::new(),
         }
     }
 
@@ -360,7 +352,6 @@ impl Org {
             sessions: sessions.into_iter().map(|s| (s.key, s)).collect(),
             resources: resources.into_iter().map(|r| (r.key, r)).collect(),
             arrangements: arrangements.into_iter().map(|a| (a.key, a)).collect(),
-            receipts_by_age: receipts.values().map(|r| (r.at, r.operation)).collect(),
             receipts,
         };
         org.check_invariants()?;
@@ -379,11 +370,6 @@ impl Org {
         self.instance
     }
 
-    /// Set the current server run, at startup.
-    pub const fn set_instance(&mut self, instance: InstanceId) {
-        self.instance = instance;
-    }
-
     /// A session by key.
     #[must_use]
     pub fn session(&self, key: &SessionKey) -> Option<&Session> {
@@ -393,12 +379,6 @@ impl Org {
     /// Every session, in key order.
     pub fn sessions(&self) -> impl Iterator<Item = &Session> + '_ {
         self.sessions.values()
-    }
-
-    /// The live session named `name`.
-    #[must_use]
-    pub fn session_by_name(&self, name: &str) -> Option<&Session> {
-        self.sessions.values().find(|s| s.name == name)
     }
 
     /// A resource by key.
@@ -446,8 +426,7 @@ impl Org {
 
     /// Give every session that has none an empty arrangement at revision 1,
     /// with keys from `fresh`: a first start's Intake and an imported tree,
-    /// before the records reach a store. A session [`crate::apply()`] creates
-    /// already has one.
+    /// before the records reach a store.
     pub fn ensure_arrangements(&mut self, fresh: &mut dyn FreshKeys) {
         let unarranged: Vec<SessionKey> = self
             .sessions
@@ -497,39 +476,8 @@ impl Org {
             }
         }
         if let Some(receipt) = &transition.receipt {
-            if let Some(old) = self.receipts.insert(receipt.operation, receipt.clone()) {
-                self.receipts_by_age.remove(&(old.at, old.operation));
-            }
-            self.receipts_by_age.insert((receipt.at, receipt.operation));
+            self.receipts.insert(receipt.operation, receipt.clone());
         }
-    }
-
-    /// Set a session's advisory [`Session::recent`]. Unversioned. Returns
-    /// `false` when the session is unknown or `resource` is not a member.
-    pub fn set_recent(&mut self, session: &SessionKey, resource: Option<ResourceKey>) -> bool {
-        let Some(s) = self.sessions.get_mut(session) else {
-            return false;
-        };
-        if resource.is_some_and(|r| !s.members.contains(&r)) {
-            return false;
-        }
-        s.recent = resource;
-        true
-    }
-
-    /// Drop receipts older than `before`, then the oldest beyond
-    /// `keep_at_most`. Returns the dropped operation ids.
-    pub fn prune_receipts(&mut self, before: Stamp, keep_at_most: usize) -> Vec<OperationId> {
-        let mut dropped = Vec::new();
-        while let Some(&(at, op)) = self.receipts_by_age.first() {
-            if at >= before && self.receipts_by_age.len() <= keep_at_most {
-                break;
-            }
-            self.receipts_by_age.pop_first();
-            self.receipts.remove(&op);
-            dropped.push(op);
-        }
-        dropped
     }
 
     /// Check every organization invariant.

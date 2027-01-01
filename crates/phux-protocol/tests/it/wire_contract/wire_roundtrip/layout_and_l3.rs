@@ -4,11 +4,10 @@ use crate::common::Spawn;
 use proptest::prelude::*;
 
 use super::{
-    CloseReason, Command, DirectoryEntry, DirectoryErrorCode, DirectoryListing,
-    DirectoryListingError, DirectoryListingResult, FrameKind, GroupId, Layer, LayerSet,
-    MAX_RESOURCE_NATIVE_ID_BYTES, MAX_RESOURCE_PROVIDER_BYTES, MoveError, MoveResult, ResourceId,
-    ResourceKind, Scope, SpawnError, SpawnResource, SpawnResult, arb_terminal_id,
-    assert_round_trip, framed_tlv, record, tlv_field,
+    CloseReason, DirectoryEntry, DirectoryErrorCode, DirectoryListing, DirectoryListingError,
+    DirectoryListingResult, FrameKind, GroupId, Layer, LayerSet, MAX_RESOURCE_NATIVE_ID_BYTES,
+    MAX_RESOURCE_PROVIDER_BYTES, ResourceId, ResourceKind, Scope, SpawnError, SpawnResource,
+    SpawnResult, arb_terminal_id, assert_round_trip, framed_tlv, record, tlv_field,
 };
 
 pub(super) fn encode_split_with_ratio(ratio: f32) -> Vec<u8> {
@@ -179,14 +178,6 @@ pub(super) fn arb_spawn_result() -> impl Strategy<Value = SpawnResult> {
     ]
 }
 
-pub(super) fn arb_move_result() -> impl Strategy<Value = MoveResult> {
-    prop_oneof![
-        arb_terminal_id().prop_map(MoveResult::Ok),
-        ".{0,64}".prop_map(|msg| MoveResult::Err(MoveError::MoveFailed(msg))),
-        Just(MoveResult::Err(MoveError::UnsupportedSatelliteRoute)),
-    ]
-}
-
 proptest! {
     /// An `AgentSession` spawn carries fields 11-14 and none of the PTY
     /// shape; `parent` and `provider` are required, `native_id` optional,
@@ -226,28 +217,6 @@ proptest! {
                 bind_instance: false, idempotency_key: None, retain_secs: None, control: None,
             })), ..Spawn::default() }.frame());
     }
-
-    /// KILL_RESOURCE_IF: every instance presence and every
-    /// condition byte round-trips, unknown bits included, so a server can
-    /// refuse a condition it does not know instead of dropping it.
-    /// Condition bits are not in `arb_frame_kind`.
-    #[test]
-    fn roundtrip_command_kill_resource_if(
-        request_id in any::<u32>(),
-        terminal_id in arb_terminal_id(),
-        instance in proptest::option::of(any::<[u8; 16]>()),
-        bits in any::<u8>(),
-    ) {
-        let precondition = phux_protocol::wire::frame::KillPrecondition {
-            instance: instance.map(phux_protocol::ids::ServerInstance::new),
-            conditions: phux_protocol::wire::frame::KillConditions::from_bits(bits),
-        };
-        assert_round_trip(&FrameKind::Command {
-            request_id,
-            command: Command::KillResourceIf { terminal_id, precondition, operation_id: None },
-        });
-    }
-
 }
 
 fn spawn_document(resource: SpawnResource) -> FrameKind {

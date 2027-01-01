@@ -1,4 +1,4 @@
-//! Cross-surface layout and cell projection conformance tests.
+//! Cell projection conformance tests.
 
 #![allow(
     clippy::expect_used,
@@ -11,4 +11,3 @@
 mod runner;
 
 mod cell_projection_conformance;
-mod layout_conformance;

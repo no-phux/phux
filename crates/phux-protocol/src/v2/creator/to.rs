@@ -8,7 +8,7 @@ use crate::v2::message::messages;
 use crate::v2::names::{AskId, ExternalId, FlavorName};
 use crate::v2::open::{Kept, Open};
 use crate::v2::party::Attribution;
-use crate::v2::status::Size;
+use crate::v2::status::{Scale, Size};
 use crate::v2::value::{Data, Opaque, Private, Secret, Text};
 
 messages! {
@@ -68,6 +68,8 @@ messages! {
             socket: Option<Data> = 14,
             /// What proves the caller on a socket others use too.
             token: Option<Secret> = 16,
+            /// The display's density.
+            scale: Scale = 17,
         }
         /// What an announcement came to.
         Announcement = 0xB6 "BLOCK_ANNOUNCED" {
@@ -155,6 +157,8 @@ messages! {
             operation: Option<OperationId> = 11,
             /// Only if nobody typed for this long.
             quiet_ms: Option<u32> = 12,
+            /// Only while the program of this name reads there.
+            for_reader: Option<String> = 13,
         }
         /// A block is drawn at another size.
         BlockResize = 0xB8 "BLOCK_RESIZE" {
@@ -166,6 +170,21 @@ messages! {
             run: RunId = 6,
             /// The size.
             size: Size = 7,
+            /// The display's density.
+            scale: Scale = 8,
+        }
+        /// Whether anyone looks at an output.
+        OutputWatched = 0xC9 "BLOCK_WATCHED" {
+            /// The creator's generation.
+            generation: CreatorGeneration = 4,
+            /// The block.
+            block: BlockKey = 5,
+            /// Its run.
+            run: RunId = 6,
+            /// The output's declared name.
+            output: String = 7,
+            /// Whether.
+            watched: bool = 8,
         }
         /// Run a method that only reads.
         MethodRead = 0xB9 "BLOCK_READ" => "BLOCK_RESULT" {
@@ -281,8 +300,11 @@ messages! {
             generation: CreatorGeneration = 4,
             /// The preset.
             flavor: FlavorName = 7,
-            /// The saved options.
+            /// How it is started.
             options: Opaque = 8,
+            /// What an earlier run of it left with `BLOCK_KEEP`. It may say how to
+            /// go on.
+            saved: Option<Box<Opaque>> = 9,
         }
     }
 }

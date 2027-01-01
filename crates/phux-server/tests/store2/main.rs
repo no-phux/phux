@@ -14,6 +14,7 @@ mod cost;
 mod crash;
 mod creators;
 mod damage;
+mod data;
 mod fuzz;
 // The host that core's own tests hold to its rules.
 #[path = "../../../phux-core/tests/block/ops/host.rs"]

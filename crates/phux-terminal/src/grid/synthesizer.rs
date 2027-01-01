@@ -2,8 +2,7 @@
 //!
 //! The replay is a self-contained VT sequence that
 //! reproduces the grid on a fresh terminal of the same size. Order: reset, rows with SGR
-//! deltas (wide-cell tails skipped, soft wraps preserved), then cursor and
-//! mode bits. OSC 8 hyperlinks are not re-emitted.
+//! deltas and OSC 8 links (soft wraps preserved), then cursor and mode bits.
 
 use std::cell::Cell;
 
@@ -15,40 +14,31 @@ use phux_core::screen::{
 use phux_vt::{
     kitty_replay,
     render_pool::{RenderPool, RenderWalk, TerminalGeneration},
-    sgr::write_reset_and_sgr_unresolved,
 };
 
 use libghostty_vt::{
     RenderState, Terminal as GhosttyTerminal,
-    color::Rgb as RgbColor,
     fmt::{Extras, Format},
     grid_ref::GridRef,
     mode::Mode,
     point::{Coordinate as PointCoordinate, Point},
-    render::{CellIteration, CellIterator, Dirty, RowIteration, RowIterator, Snapshot},
+    render::{CellIteration, CellIterator, RowIteration, RowIterator, Snapshot},
     screen::{CellSemanticContent, CellWide, Screen},
     selection::Selection,
-    style::Style,
     terminal::CursorStyle as CursorVisualStyle,
 };
 
-use super::reference::{ConsumerReference, ReferenceCursorMode};
-
 mod encoding;
-mod incremental;
 mod projection;
 mod rendered;
 mod snapshot;
+mod text_block;
 
-use encoding::{
-    assemble_diff, emit_cell, emit_cell_bounded, emit_epilogue, emit_screen_mode,
-    encode_graphemes_bounded, write_cup,
-};
+pub use text_block::{RowCount, text_block};
+
+use encoding::{emit_epilogue, emit_screen_mode};
 use projection::history_window_start;
-use snapshot::{
-    full_paint_hint, paint_all_rows_bounded, replay_kitty_graphics_bounded,
-    write_full_paint_prologue,
-};
+use snapshot::{paint_rows, replay_kitty_graphics_bounded, write_full_paint_prologue};
 
 /// `Some(0)` scrollback request sentinel: "all retained history".
 pub const SCROLLBACK_ALL: u32 = 0;
@@ -69,9 +59,6 @@ struct ScrollbackWindow {
     truncated: bool,
 }
 
-/// Inline grapheme-cluster buffer; deeper clusters retry on the heap.
-pub const GRAPHEME_INLINE: usize = 8;
-
 /// Errors that can occur while synthesising a snapshot.
 #[derive(Debug, thiserror::Error)]
 pub enum SynthesisError {
@@ -90,9 +77,8 @@ pub enum SynthesisError {
     /// Host allocation failed while reserving bounded synthesis storage.
     #[error("snapshot allocation failed")]
     OutOfMemory,
-    /// The canonical terminal is on loan to a snapshot capture. Transient;
-    /// the resync after the capture repaints whatever this read skipped.
-    #[error("canonical terminal is on loan to a snapshot capture")]
+    /// The engine could not make or size a terminal.
+    #[error("there is no terminal")]
     TerminalUnavailable,
     /// A since-agent `GET_SCREEN` found no record of where the agent
     /// started.
@@ -116,12 +102,11 @@ struct BoundedSnapshotBytes {
 }
 
 impl BoundedSnapshotBytes {
-    fn with_capacity(max_bytes: usize, requested: usize) -> Result<Self, SynthesisError> {
-        let mut bytes = Vec::new();
-        bytes
-            .try_reserve_exact(requested.min(max_bytes))
-            .map_err(|_| SynthesisError::OutOfMemory)?;
-        Ok(Self { bytes, max_bytes })
+    const fn new(max_bytes: usize) -> Self {
+        Self {
+            bytes: Vec::new(),
+            max_bytes,
+        }
     }
 
     const fn check(&self) -> Result<(), SynthesisError> {
@@ -131,8 +116,36 @@ impl BoundedSnapshotBytes {
             Err(SynthesisError::LimitExceeded)
         }
     }
-    const fn remaining(&self) -> usize {
-        self.max_bytes.saturating_sub(self.bytes.len())
+
+    /// Append what `write` puts in a buffer of about `guess` bytes. When that
+    /// is too small, it names the size it needs and runs once more.
+    fn append_with(
+        &mut self,
+        guess: usize,
+        mut write: impl FnMut(&mut [u8]) -> Result<usize, libghostty_vt::Error>,
+    ) -> Result<(), SynthesisError> {
+        let start = self.bytes.len();
+        let mut room = guess.min(self.max_bytes.saturating_sub(start));
+        loop {
+            self.bytes.truncate(start);
+            self.bytes
+                .try_reserve_exact(room)
+                .map_err(|_| SynthesisError::OutOfMemory)?;
+            self.bytes.resize(start + room, 0);
+            match write(&mut self.bytes[start..]) {
+                Ok(written) => {
+                    self.bytes.truncate(start + written);
+                    return Ok(());
+                }
+                Err(libghostty_vt::Error::OutOfSpace { required }) if required > room => {
+                    room = required;
+                }
+                Err(error) => return Err(error.into()),
+            }
+            if start + room > self.max_bytes {
+                return Err(SynthesisError::LimitExceeded);
+            }
+        }
     }
 
     fn into_inner(self) -> Vec<u8> {
@@ -163,16 +176,11 @@ impl std::io::Write for BoundedSnapshotBytes {
 
 /// Pooled per-pane snapshot scaffolding over a [`RenderPool`].
 ///
-/// The free [`synthesize`] function is the one-shot wrapper. Per-tick diffs compare
-/// rendered rows against per-consumer references rather than libghostty's
-/// shared dirty bits.
+/// The free [`synthesize`] function is the one-shot wrapper.
 ///
-/// `prepare_tick` re-renders only the rows the pooled render state
-/// rebuilt since the previous tick (its per-row dirty flags, which this type
-/// alone clears), so a tick costs in proportion to damage. Any walk of the
-/// same terminal through another render state drains the terminal's dirty
-/// bits and would leave the pooled rows stale, so every such walk here marks
-/// the pool for a rebuild (`note_foreign_walk`).
+/// Any walk of the same terminal through another render state drains the
+/// terminal's dirty bits and would leave the pooled rows stale, so every such
+/// walk here marks the pool for a rebuild (`note_foreign_walk`).
 #[derive(Debug)]
 pub struct SnapshotSynthesizer<'alloc> {
     /// Pooled render state + row/cell iterators, rebuilt by
@@ -183,31 +191,8 @@ pub struct SnapshotSynthesizer<'alloc> {
     /// after a foreign render state consumed the terminal's dirty bits.
     pool_generation: TerminalGeneration,
     /// Set by any walk of a terminal through a render state other than
-    /// [`Self::pool`]; the next [`Self::prepare_tick`] rebuilds the pool.
+    /// [`Self::pool`]; the next walk of the pool rebuilds it.
     foreign_walk: Cell<bool>,
-    /// Whether [`Self::tick_rows`] holds every row of the pool's current
-    /// render state, so clean rows may be kept. Cleared while a render is
-    /// in flight so a failed tick falls back to a full render.
-    tick_rows_valid: bool,
-    /// Width [`Self::tick_rows`] was rendered at.
-    tick_cols: u16,
-    /// Monotonic counter bumped whenever the terminal undergoes a full-screen
-    /// invalidation (resize, screen switch, reset) so consumers repaint even if
-    /// dimensions or alt-screen return to their prior values before the next tick.
-    full_redraw_epoch: u64,
-    /// Rows the last [`Self::prepare_tick`] rendered (test observability).
-    #[cfg(test)]
-    last_rendered_rows: usize,
-    /// Per-tick rendered row bodies, rendered by [`Self::prepare_tick`]
-    /// (dirty rows only) and shared by every consumer's diff.
-    tick_rows: Vec<Vec<u8>>,
-    /// Each row's [`RowTail`], kept with [`Self::tick_rows`].
-    tick_tails: Vec<RowTail>,
-    /// Cursor/mode epilogue for the current tick (consumer-independent).
-    tick_epilogue: Vec<u8>,
-    /// Alt-screen select bytes for the current tick; emitted only to a
-    /// consumer whose reference disagrees with the live screen.
-    tick_screen_toggle: Vec<u8>,
 }
 
 impl<'alloc> SnapshotSynthesizer<'alloc> {
@@ -217,15 +202,6 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
             pool: RenderPool::new()?,
             pool_generation: 0,
             foreign_walk: Cell::new(false),
-            tick_rows_valid: false,
-            tick_cols: 0,
-            full_redraw_epoch: 0,
-            #[cfg(test)]
-            last_rendered_rows: 0,
-            tick_rows: Vec::new(),
-            tick_tails: Vec::new(),
-            tick_epilogue: Vec::new(),
-            tick_screen_toggle: Vec::new(),
         })
     }
 
@@ -233,7 +209,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     /// terminal, plus the queried `(cols, rows)`.
     ///
     /// A full snapshot builds a fresh render state each call, so
-    /// it marks the tick's pool for a rebuild.
+    /// it marks the pool for a rebuild.
     pub fn synthesize(
         &self,
         terminal: &GhosttyTerminal<'alloc>,
@@ -252,27 +228,21 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         max_bytes: usize,
         image_protocols: phux_protocol::caps::ImageProtocolSet,
     ) -> Result<SnapshotBytes, SynthesisError> {
-        // A full snapshot must see the whole live grid, so it uses a fresh
-        // render state rather than the pooled one.
-        let (mut render_state, mut rows, mut cells) = fresh_render_trio()?;
-
-        let snapshot = render_state.update(terminal)?;
-        let (cols, rows_n) = grid_dims(&snapshot)?;
-        let mut out = BoundedSnapshotBytes::with_capacity(
-            max_bytes,
-            full_paint_hint(cols, rows_n, max_bytes),
-        )?;
-
+        let (cols, rows) = (terminal.cols()?, terminal.rows()?);
+        let mut out = BoundedSnapshotBytes::new(max_bytes);
         write_full_paint_prologue(&mut out, terminal)?;
-        paint_all_rows_bounded(&mut rows, &mut cells, &snapshot, rows_n, &mut out)?;
-
+        paint_rows(terminal, Point::Viewport, (0, usize::from(rows)), &mut out)?;
         replay_kitty_graphics_bounded(terminal, &mut out, image_protocols)?;
-        emit_epilogue(&mut out.bytes, &snapshot, terminal)?;
+        emit_epilogue(
+            &mut out.bytes,
+            &RenderState::new()?.update(terminal)?,
+            terminal,
+        )?;
         out.check()?;
 
         Ok(SnapshotBytes {
             cols,
-            rows: rows_n,
+            rows,
             bytes: out.into_inner(),
             scrollback: Vec::new(),
             leaves_out: false,
@@ -325,8 +295,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
     }
 }
 
-/// One-shot synthesis; per-pane hot loops should reuse a
-/// [`SnapshotSynthesizer`].
+/// One-shot synthesis; a pane keeps a [`SnapshotSynthesizer`].
 pub fn synthesize(terminal: &GhosttyTerminal<'_>) -> Result<SnapshotBytes, SynthesisError> {
     SnapshotSynthesizer::new()?.synthesize(terminal)
 }
@@ -347,16 +316,6 @@ impl From<SynthesisError> for phux_terminal_api::grid::CaptureError {
     }
 }
 
-impl From<SynthesisError> for phux_terminal_api::actor::ConsumerAttachError {
-    fn from(error: SynthesisError) -> Self {
-        Self::Synth(error.into())
-    }
-}
-
-/// The active SGR pen: style plus resolved fg/bg. Colors are part of the key
-/// so color-only changes between adjacent cells still emit an SGR delta.
-type Pen = (Style, Option<RgbColor>, Option<RgbColor>);
-
 /// The viewport half of a [`ScreenState`] projection.
 struct ViewportProjection {
     /// Grid width in cells at the moment of the walk.
@@ -373,30 +332,13 @@ struct ViewportProjection {
     cells: Option<Vec<CellInfo>>,
 }
 
-/// A fresh, unpooled render trio, for walks that must observe the whole
-/// live grid (a pooled state can serve pre-resize rows).
-fn fresh_render_trio<'alloc>() -> Result<
-    (
-        RenderState<'alloc>,
-        RowIterator<'alloc>,
-        CellIterator<'alloc>,
-    ),
-    SynthesisError,
-> {
-    Ok((
-        RenderState::new()?,
-        RowIterator::new()?,
-        CellIterator::new()?,
-    ))
-}
-
 /// The snapshot's `(cols, rows)` as one read.
 fn grid_dims(snapshot: &Snapshot<'_, '_>) -> Result<(u16, u16), SynthesisError> {
     Ok((snapshot.cols()?, snapshot.rows()?))
 }
 
 /// Walk viewport rows top-down, stopping at the snapshot's reported height
-/// (the size every consumer's mirror is built to).
+/// (the size it is shown at).
 fn walk_viewport_rows<'alloc, F>(
     rows: &mut RowIterator<'alloc>,
     snapshot: &Snapshot<'alloc, '_>,
@@ -423,63 +365,7 @@ fn viewport_row_is_wrapped(row: &RowIteration<'_, '_>) -> Result<bool, Synthesis
     Ok(row.raw_row()?.is_wrapped()?)
 }
 
-/// What a row hands the row below it: whether it soft-wraps, and its last
-/// glyph (pen included) with that glyph's column.
-#[derive(Debug, Default, Clone)]
-struct RowTail {
-    wrapped: bool,
-    col: u16,
-    glyph: Vec<u8>,
-}
-
-/// `EL 0` at column 0: blanks the row and clears its soft-wrap bit.
-const ERASE_ROW: &[u8] = b"\x1b[K";
-
-/// Render one row into `body`, which a diff places after `CUP` to the row's
-/// first column and a pen reset. Each row's cells start from a fresh pen, so
-/// its bytes compare across ticks.
-///
-/// A cursor move cannot mark a soft wrap, so the client's bits are set the
-/// way a terminal sets them: an unwrapped row first erases itself, clearing a
-/// stale bit, and a row below a wrapped one first replays that row's last
-/// glyph, whose pending wrap carries the row's own first glyph over the edge.
-/// The row's bytes thus depend on `above`: a row whose wrap or last glyph
-/// changes re-renders the row below.
-fn render_row_body<'alloc>(
-    cells: &mut CellIterator<'alloc>,
-    row: &RowIteration<'alloc, '_>,
-    (row_index, cols): (u16, u16),
-    above: Option<&RowTail>,
-    body: &mut Vec<u8>,
-    tail: &mut RowTail,
-) -> Result<(), SynthesisError> {
-    tail.wrapped = viewport_row_is_wrapped(row)?;
-    if !tail.wrapped {
-        body.extend_from_slice(ERASE_ROW);
-    }
-    if let Some(above) = above.filter(|above| above.wrapped && row_index > 0) {
-        write_cup(body, row_index - 1, above.col);
-        body.extend_from_slice(&above.glyph);
-    }
-    let mut prev_style: Option<Pen> = None;
-    let mut cell_iter = cells.update(row)?;
-    let mut x: u16 = 0;
-    while let Some(cell) = cell_iter.next() {
-        // The last glyph: the final column's, or a wide glyph's ending there.
-        if x.saturating_add(2) >= cols && !matches!(cell.raw_cell()?.wide()?, CellWide::SpacerTail)
-        {
-            tail.glyph.clear();
-            emit_cell(cell, &mut tail.glyph, &mut None)?;
-            tail.col = x;
-        }
-        emit_cell(cell, body, &mut prev_style)?;
-        x = x.saturating_add(1);
-    }
-    Ok(())
-}
-
-/// Mouse DEC modes the epilogue replays. [`ReferenceCursorMode`] captures
-/// the same list by index; keep them in step.
+/// Mouse DEC modes the epilogue replays.
 pub(crate) const MOUSE_MODES: [(Mode, &[u8]); 9] = [
     // Tracking level: which events the program asked to receive.
     (Mode::X10_MOUSE, b"9"),
@@ -499,4 +385,4 @@ pub(crate) const MOUSE_MODES: [(Mode, &[u8]); 9] = [
 mod tests;
 
 #[cfg(test)]
-mod differential_tests;
+mod random_vt;

@@ -39,8 +39,6 @@ pub struct Host {
     /// What the caller's grant refuses.
     pub forbidden: Vec<(Verb, Record)>,
     pub facts: Facts,
-    /// The caller speaks 1.x.
-    pub line1: bool,
     keys: SequentialKeys,
     operations: u128,
 }
@@ -157,7 +155,6 @@ impl Host {
             server: SERVER,
             forbidden: Vec::new(),
             facts: FACTS,
-            line1: false,
             keys: SequentialKeys::new(*b"blockkey"),
             operations: 0,
         }
@@ -211,7 +208,6 @@ impl Host {
             server: self.server,
             creators: &self.creators,
             filled: &filled,
-            line1: self.line1,
             may: &|verb, record| !self.forbidden.contains(&(verb, record.clone())),
         };
         let now = Stamp(self.now);
@@ -289,6 +285,7 @@ impl Host {
             block,
             run,
             outcome,
+            why: None,
         })
     }
 

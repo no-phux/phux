@@ -3,7 +3,7 @@
 
 use std::io::Read as _;
 
-use super::{Fixture, assert_success, bounded_output};
+use super::{Fixture, STARTED, assert_success, bounded_output};
 
 #[test]
 fn concurrent_ensures_elect_one_spawner() {
@@ -27,11 +27,7 @@ fn concurrent_ensures_elect_one_spawner() {
     fixture.server.capture_pid();
     let log = std::fs::read_to_string(fixture.dir.path().join("phux-ensure/server.log"))
         .expect("daemon log");
-    assert_eq!(
-        log.matches("phux: info: server listening on").count(),
-        1,
-        "{log}"
-    );
+    assert_eq!(log.matches(STARTED).count(), 1, "{log}");
     fixture.assert_cleaned_up();
 }
 

@@ -66,7 +66,7 @@ pub(super) fn render(sources: &[Source], ctx: &Context<'_>) -> String {
 /// The action list, from the dispatcher's own registry.
 pub(super) fn reference() -> String {
     let mut out = String::new();
-    for spec in phux_tui::attach::action_registry::ACTIONS {
+    for spec in crate::actions::ACTIONS {
         if spec.params.is_empty() {
             let _ = writeln!(out, "- `{}`: {}", spec.name, spec.description);
         } else {

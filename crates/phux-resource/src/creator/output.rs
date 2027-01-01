@@ -162,7 +162,8 @@ pub struct Cut {
 pub enum CutWhy {
     /// Its size changed.
     Resized,
-    /// The run is over and this is the last picture.
+    /// The run is over and this is the last picture. Who has everything that
+    /// is in it already may not get it.
     Final,
     /// The creator lost its place.
     Restarted,

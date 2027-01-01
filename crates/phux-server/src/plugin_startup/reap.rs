@@ -10,10 +10,11 @@
 //! pidfile is removed and the group is not signaled.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use phux_plugin::startup_log;
 use serde::{Deserialize, Serialize};
+use tokio::time::Instant;
 
 use super::stop::STOP_GRACE;
 

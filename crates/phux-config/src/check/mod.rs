@@ -52,6 +52,8 @@ pub enum Fault {
     /// A hook action that can never execute server-side (only `run` does);
     /// a match still consumes the event under first-match-wins.
     DeadAction,
+    /// A key that a 2.0 server does nothing with ([`crate::unused`]).
+    NoEffect,
 }
 
 impl Fault {
@@ -64,6 +66,7 @@ impl Fault {
             Self::BadChord => "bad chord",
             Self::UnknownName => "unknown name",
             Self::DeadAction => "dead action",
+            Self::NoEffect => "no effect",
         }
     }
 }
@@ -202,6 +205,17 @@ pub fn check(user_input: &str, path: &Path) -> Result<CheckReport, ConfigError> 
             ));
         }
         semantic_pass(&config, path, &provenance, &mut findings);
+        findings.extend(shares_again(&config.share, &provenance));
+        let unused = crate::unused::set_in(&merged, &provenance);
+        for (unused, source) in unused {
+            // What is wrong with it was said, and that is to be mended first.
+            if findings.iter().all(|finding| finding.path != unused.key) {
+                findings.push(Finding {
+                    fault: Fault::NoEffect,
+                    ..Finding::warning(unused.key, unused.message(), Some(source.clone()))
+                });
+            }
+        }
         if findings.len() > MAX_FINDINGS {
             findings.truncate(MAX_FINDINGS);
             truncated = true;
@@ -212,6 +226,48 @@ pub fn check(user_input: &str, path: &Path) -> Result<CheckReport, ConfigError> 
         findings,
         truncated,
     })
+}
+
+/// How to share a folder of 1.x again. It is not done by itself: whoever saw it
+/// there may not be who should see it now.
+fn shares_again<'a>(
+    share: &'a crate::ShareCfg,
+    provenance: &'a ConfigProvenance,
+) -> impl Iterator<Item = Finding> + 'a {
+    // An entry without a path is told of as what it is.
+    let is_shared = move |entry: &crate::ShareEntry| share.enabled && !entry.path.is_empty();
+    let entries = share.entries.iter().enumerate();
+    let entries = entries.filter(move |(_, entry)| is_shared(entry));
+    entries.map(move |(index, entry)| {
+        let own = crate::ShareCfg::default().excludes;
+        let more = share.excludes.iter().filter(|name| !own.contains(name));
+        let more = more.map(|name| format!(" --leave-out {}", shell_word(name)));
+        let command = format!(
+            "phux share create {} --name {}{}",
+            shell_word(&entry.path),
+            shell_word(&entry.name),
+            more.collect::<String>()
+        );
+        let at = format!("share.entries[{index}]");
+        let source = array_entry_source(provenance, "share.entries", index);
+        let message = format!("not shared by a phux 2.0 server; to share it again: {command}");
+        Finding {
+            fault: Fault::NoEffect,
+            ..Finding::warning(&at, message, source)
+        }
+    })
+}
+
+/// `word` as a shell reads it back. A `~/` at its start still means the home.
+fn shell_word(word: &str) -> String {
+    let is_plain = |c: char| c.is_ascii_alphanumeric() || "/._-+:@%".contains(c);
+    let (home, rest) = word
+        .strip_prefix("~/")
+        .map_or(("", word), |rest| ("~/", rest));
+    if !rest.is_empty() && rest.chars().all(is_plain) {
+        return word.to_owned();
+    }
+    format!("{home}'{}'", rest.replace('\'', r"'\''"))
 }
 
 /// `" (did you mean `x`?)"`, or empty when nothing is close.

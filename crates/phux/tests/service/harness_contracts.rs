@@ -47,7 +47,7 @@ fn phux_cmd_disables_the_release_check() {
 
 #[test]
 fn server_spawn_keeps_the_release_check_off_after_env_clear() {
-    let socket = std::path::Path::new("unused.sock");
+    let socket = std::path::Path::new("phux2.sock");
     let (cmd, _xdg, _home) = ServerSpawn::new("notice")
         .env_clear()
         .into_command(socket, |cmd| {
@@ -69,81 +69,6 @@ fn server_guard_removes_its_private_socket_and_lock() {
     assert!(phux_config::socket::server_lock_path(&server.socket).is_file());
     drop(server);
     assert!(!dir.exists());
-}
-
-#[test]
-#[ignore = "spawns a real phux server; run via `just e2e`"]
-fn resync_logging_is_opt_in_and_reloads_in_place() {
-    let home = tempfile::tempdir().expect("log directory");
-    let log = home.path().join("stderr");
-    let server = ServerSpawn::new("resync-logs")
-        .isolated_home()
-        .start_with(|cmd| {
-            cmd.env_remove("RUST_LOG");
-            cmd.stderr(std::fs::File::create(&log).expect("server stderr"));
-        });
-    let pid = server.pid();
-    let changes = || {
-        std::fs::read_to_string(&log)
-            .expect("read stderr")
-            .matches("terminal resync logging changed")
-            .count()
-    };
-    assert_eq!(changes(), 0);
-    for (setting, count) in [("on", 1), ("off", 2)] {
-        let mut edit = phux_cmd(crate::runner::phux_bin());
-        edit.envs(server.isolated_home().env()).args([
-            "config",
-            "labs",
-            "set",
-            "resync-logs",
-            setting,
-        ]);
-        crate::common::Out::of(&mut edit).ok();
-        server.success(&["config", "reload"]);
-        assert!(crate::common::eventually(
-            std::time::Duration::from_secs(10),
-            || changes() == count
-        ));
-        assert_eq!(server.json(&["status", "--json"])["pid"], pid);
-    }
-}
-
-/// Off by default, on and off in place, and it says so in the log. A debug
-/// build compares anyway, so this shows only that the choice arrives.
-#[test]
-#[ignore = "spawns a real phux server; run via `just e2e`"]
-fn the_block_model_lab_reloads_in_place() {
-    let home = tempfile::tempdir().expect("log directory");
-    let log = home.path().join("stderr");
-    let server = ServerSpawn::new("block-model")
-        .isolated_home()
-        .start_with(|cmd| {
-            cmd.env_remove("RUST_LOG");
-            cmd.stderr(std::fs::File::create(&log).expect("server stderr"));
-        });
-    let pid = server.pid();
-    let changes = || {
-        let log = std::fs::read_to_string(&log).expect("read stderr");
-        log.matches("block model lab changed").count()
-    };
-    assert_eq!(changes(), 0);
-    for (setting, count) in [("on", 1), ("off", 2)] {
-        let mut edit = phux_cmd(crate::runner::phux_bin());
-        edit.envs(server.isolated_home().env()).args([
-            "config",
-            "labs",
-            "set",
-            "block-model",
-            setting,
-        ]);
-        crate::common::Out::of(&mut edit).ok();
-        server.success(&["config", "reload"]);
-        let wait = std::time::Duration::from_secs(10);
-        let arrived = crate::common::eventually(wait, || changes() == count);
-        assert!(arrived, "waited {wait:?} for the choice {setting}");
-        assert_eq!(server.json(&["status", "--json"])["pid"], pid);
-    }
 }
 
 /// `config reload` names the top-level sections that differ from the

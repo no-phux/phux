@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use phux_client::archive::{
     FailedRestore, RestoreSummary, RestoreWarning, WorkspaceAgentSession, WorkspaceArchive,
-    WorkspaceLayoutNode, WorkspacePane, WorkspaceSession, WorkspaceSplitDir, WorkspaceWindow,
+    WorkspacePane, WorkspaceSession, WorkspaceWindow,
 };
 
 pub(crate) const ARCHIVE_SCHEMA_VERSION: u8 = 3;

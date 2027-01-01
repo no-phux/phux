@@ -31,7 +31,6 @@ impl FrameKind {
             Self::ClipboardReply { .. } => field::clipboard_reply::encode(self, enc),
             Self::FrameAck { .. } => field::frame_ack::encode(self, enc),
             Self::ViewportResize { .. } => field::viewport_resize::encode(self, enc),
-            Self::ViewportColors { .. } => field::viewport_colors::encode(self, enc),
             Self::Attached { .. } => field::attached::encode(self, enc),
             Self::AttachReady { .. } => field::attach_ready::encode(self, enc),
             Self::BootstrapBegin { .. }
@@ -75,8 +74,6 @@ impl FrameKind {
             | Self::ResizeTerminal { .. }
             | Self::Command { .. }
             | Self::Event { .. } => self.encode_resource_payload(enc),
-            Self::MoveResource { .. } => field::move_terminal::encode(self, enc),
-            Self::ResourceMoved { .. } => field::terminal_moved::encode(self, enc),
             Self::CommandResult { .. } => field::command_result::encode(self, enc),
             Self::SubscribeEvents { .. } => field::subscribe_events::encode(self, enc),
         }

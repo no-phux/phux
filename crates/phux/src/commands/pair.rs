@@ -18,24 +18,29 @@ use std::process::ExitCode;
 use phux_client_runtime::pairing::{CONNECT_URI_PREFIX, LEGACY_CONNECT_URI_PREFIX};
 pub(crate) use phux_client_runtime::pairing::{ConnectLink, parse_connect_link};
 
+mod browser;
 mod card;
 mod confirm;
 mod connector;
 mod door;
 #[cfg(test)]
 mod endpoint_tests;
+mod guest;
 mod iroh_door;
 mod link_name;
 mod mint;
 pub(crate) use confirm::spaced_code;
 use door::LINK_SECONDS;
 pub(crate) use door::{Door, Lifetime, RelayRoute};
-pub(crate) use mint::{PairHost, run};
+pub(crate) use guest::MayArg;
+use mint::mint_pairing_bundle;
+pub(crate) use mint::{PairHost, run, tokens_path};
 #[cfg(test)]
 mod link_tests;
 use card::{HumanSecret, finish_human_mint, listener_pins, relay_pins};
 use connector::relay_connector;
-use link_name::{link_name, percent_encode};
+use link_name::link_name;
+pub(crate) use link_name::percent_encode;
 mod manage;
 mod paired_mode;
 mod rebind;
@@ -77,14 +82,17 @@ pub(crate) enum PairAction {
         #[usage(long, default = "5m", value_name = "DURATION")]
         overlap_seconds: DurationArg<Secs, 0, { DAY_MS }>,
     },
-    /// Revoke every generation of a credential for new connections
+    /// Revoke a credential: new connections are refused and live ones end
+    ///
+    /// Every generation of it ends, and no restart is needed.
     ///
     /// A `sha256:` id names an enrolled workload client certificate (the id
     /// `phux host add` and `phux workload add-key` print); it is revoked in
     /// the workload registry, exactly as `phux workload revoke` would.
     Revoke {
         /// Stable credential ID printed when the credential was minted, or
-        /// an enrolled certificate's `sha256:` credential id.
+        /// an enrolled certificate's `sha256:` credential id, or the `t-` id
+        /// of a guest.
         #[usage(value_name = "CREDENTIAL_ID")]
         credential_id: String,
     },
@@ -254,9 +262,7 @@ fn resolve_quic_endpoint(
 }
 
 mod listener_endpoint;
-pub(crate) use listener_endpoint::{
-    advertised_quic_endpoint, advertised_wss_url, bound_quic_listener,
-};
+pub(crate) use listener_endpoint::{Advertised, advertised_quic_endpoint, advertised_wss_url};
 
 /// The words of the refusal when the server has no remote listener bound.
 /// `phux host add` recognizes them to restart a server that disabled its
@@ -264,10 +270,8 @@ pub(crate) use listener_endpoint::{
 pub(crate) const NO_BOUND_LISTENER: &str = "has no remote listener bound";
 
 mod live;
-#[cfg(test)]
-use live::live_listeners;
 use live::{
-    ListenerQueryError, LiveListeners, no_live_server, query_listeners_with, query_live_listeners,
+    ListenerQueryError, LiveListeners, live_listeners, no_live_server, query_live_listeners,
 };
 
 /// Refuse, before anything is minted, a link or QR that cannot work: `--host`
@@ -495,6 +499,9 @@ fn add_pins_to_document(
         document["enrollment_ticket_id"] = serde_json::json!(ticket.id);
         document["enrollment_expires_at"] = serde_json::json!(ticket.expires_at);
     }
+    if let Some(whom) = output.guest {
+        document["only"] = guest::document(whom);
+    }
 }
 
 /// How a mint presents its link.
@@ -524,6 +531,8 @@ struct LinkOutput<'a> {
     no_enroll: bool,
     /// `--confirm`: hold the claim until the person approves its code.
     confirm: bool,
+    /// `--only`: who is invited, and to which block.
+    guest: Option<&'a guest::Whom>,
 }
 
 /// Mint a credential that reaches this server through a relay route, and
@@ -616,13 +625,13 @@ fn mint_relay_link(
     finish_human_mint(&secret, tokens)
 }
 
-/// Ask the server on `socket` for its state, only to learn that it answers:
+/// Ask the server on `socket` something, only to learn that it answers:
 /// a relay link minted for a server that is not running reaches nothing.
 fn server_answers(socket: &Path) -> Result<(), String> {
     let runtime = crate::commands::build_cli_runtime()
         .map_err(|err| format!("could not build a runtime to ask the server: {err}"))?;
     runtime
-        .block_on(phux_client::state::get_state(socket))
+        .block_on(super::listening::listening(socket))
         .map(|_| ())
         .map_err(|err| no_live_server(socket, &err))
 }
@@ -744,49 +753,6 @@ fn provision_pairing_certificate(certificate: &CertificatePaths, advertised: &[S
     ) {
         warn!("pair: could not provision certificate: {err}");
     }
-}
-
-/// Mint the ticket before touching the credential store. A failed ticket write
-/// must not leave a live bearer or revoke the predecessor of `replace_token`.
-/// If credential mint fails, withdraw the unexposed ticket best-effort.
-fn mint_pairing_bundle(
-    tokens: &Path,
-    replace_token: Option<&str>,
-    output: LinkOutput<'_>,
-    enroll: bool,
-) -> Option<(
-    phux_server::auth::MintedCredential,
-    Option<phux_server::workload::tickets::MintedTicket>,
-)> {
-    use phux_server::workload::{WorkloadPaths, tickets};
-    let ticket = if enroll {
-        Some(mint_enrollment_ticket()?)
-    } else {
-        None
-    };
-    let Some(credential) = mint_pairing_credential(tokens, replace_token, output) else {
-        if let Some(ticket) = ticket.as_ref() {
-            let path = tickets::tickets_path(&WorkloadPaths::from_env().registry);
-            if let Err(err) = tickets::revoke_ticket(&path, &ticket.id) {
-                warn!("pair: could not withdraw unused enrollment ticket: {err}");
-            }
-        }
-        return None;
-    };
-    // `--confirm`: neither is shown yet, so holding them now leaves no
-    // window in which the link pairs unapproved.
-    if output.confirm {
-        let held = ticket
-            .as_ref()
-            .ok_or_else(|| "--confirm needs the link to carry an enrollment ticket".to_owned())
-            .and_then(|ticket| confirm::hold(tokens, &ticket.id, &credential.id));
-        if let Err(err) = held {
-            error!("pair: could not hold the link for confirmation: {err}");
-            let _ = phux_server::auth::revoke_credential(tokens, &credential.id);
-            return None;
-        }
-    }
-    Some((credential, ticket))
 }
 
 /// Mint a credential, reporting failures on stderr (`None` means exit with
@@ -1026,10 +992,7 @@ mod tests {
     use std::path::Path;
 
     fn live(wss: Option<&str>, quic: Option<&str>) -> LiveListeners {
-        LiveListeners {
-            wss: wss.map(str::to_owned),
-            quic: quic.map(str::to_owned),
-        }
+        LiveListeners::at(wss, quic)
     }
 
     fn addr(text: &str) -> Option<SocketAddr> {
@@ -1358,6 +1321,7 @@ mod tests {
                 first_use_by: None,
                 no_enroll,
                 confirm: false,
+                guest: None,
             };
             assert_eq!(
                 phone_enrollment_requested(enroll, output, has_link),
@@ -1534,6 +1498,7 @@ mod tests {
             surface: super::SecretSurface::QrAndFile,
             hide_bearer: true,
             after: super::card::AfterMint::Exit,
+            guest: None,
         };
         let body = super::card::secret_file_body(&secret);
         assert!(body.contains(&format!("token={token}")));

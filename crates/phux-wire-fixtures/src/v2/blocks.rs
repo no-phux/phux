@@ -86,6 +86,7 @@ fn row(n: usize) -> Value {
         "id": 2, "server": SERVER, "generation": 4, "state": state, "started": 3,
         "ended": 4, "outcome": pick(outcomes()), "proc": proc(),
         "stop": (["asking", "force"][n % 2]),
+        "why": "there is no browser here",
     });
     let homes = vec![
         json!("here"),
@@ -103,7 +104,8 @@ fn row(n: usize) -> Value {
         "reach": (["owner_only", "granted"][n % 2]), "created": 3,
         "chosen": {"name": true, "reach": true},
         "on_end": (["remove", "keep"][n % 2]), "run": run, "external": "their id",
-        "needs": ["later"], "revision": 12,
+        "needs": ["later"], "revision": 12, "tags": ["build", "ci"],
+        "notices": (["unread_only", "off"][n % 2]),
     })
 }
 
@@ -116,7 +118,7 @@ pub(super) fn blocks() -> Vec<Value> {
 pub(super) fn a_session() -> Value {
     json!({
         "key": session(1), "name": "work", "lifetime": "persistent", "awaiting": true,
-        "tabs": [tab(1), tab(2)], "view": 40, "created": 1, "needs": ["later"], "revision": 6,
+        "place": 4096, "tabs": [tab(1), tab(2)], "view": 40, "created": 1, "needs": ["later"], "revision": 6,
         "attrs": {
             "project": "p", "directory": "/work", "host_label": "studio",
             "repository": {
@@ -217,6 +219,7 @@ fn ops() -> Vec<Value> {
         json!({"session_rename": {"session": session(1), "name": "n"}}),
         json!({"session_set_lifetime": {"session": session(1), "lifetime": "persistent"}}),
         json!({"session_set_project": {"session": session(1), "project": "p"}}),
+        json!({"session_move": {"session": session(1), "before": session(2)}}),
         json!({"session_accept": {"session": session(1), "expected": 2}}),
         json!({"tab_open": {"session": session(1), "index": 1, "tab": new_tab()}}),
         json!({"tab_rename": {"tab": tab(1), "name": "n"}}),
@@ -227,6 +230,9 @@ fn ops() -> Vec<Value> {
         json!({"set_divider": {"between": [block(1), block(2)], "share": 3333}}),
         json!({"set_front": {"block": block(1)}}),
         json!({"block_rename": {"block": block(1), "name": "n"}}),
+        json!({"block_rename": {"block": block(1), "name": "n", "apart": {"had": "o"}}}),
+        json!({"block_tag": {"block": block(1), "add": ["build"], "remove": ["old"]}}),
+        json!({"block_notices": {"block": block(1), "notices": "on"}}),
         json!({"set_reach": {"block": block(1), "reach": "owner_only"}}),
         json!({"set_acts_for": {"block": block(1), "acts_for": "shared"}}),
         json!({"rebind": {"block": block(1), "bound_to": block(2), "runs_in": here(2)}}),

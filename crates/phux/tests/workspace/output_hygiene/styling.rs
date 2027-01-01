@@ -82,7 +82,7 @@ fn json_usage_errors_are_one_unstyled_line_even_when_color_is_forced() {
 #[test]
 fn human_info_label_and_the_doctor_report_render_unstyled() {
     let dir = tempfile::tempdir().unwrap();
-    let socket = dir.path().join("absent.sock");
+    let socket = dir.path().join("phux2.sock");
     let stopped = phux()
         .args(["kill", "--server", "--socket"])
         .arg(&socket)

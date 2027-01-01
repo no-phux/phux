@@ -8,13 +8,13 @@
 //! value, ends its field too, so the rest is skipped and the request settles
 //! as an [`ErrorCode::UNREADABLE_REPLY`] error.
 
-use phux_protocol::ids::{IdempotencyKey, ResourceId};
+use phux_protocol::ids::ResourceId;
 use phux_protocol::input::InputEvent;
 use phux_protocol::input::focus::FocusEvent;
 use phux_protocol::wire::decode::Decoder;
 use phux_protocol::wire::frame::{
     Command, CommandResult, ControlClass, ControlClasses, DocumentInput, DocumentKey, ErrorCode,
-    FrameKind, KillPrecondition, OnBehalfOf,
+    FrameKind, OnBehalfOf,
 };
 
 use crate::common::{decode, encode, framed_tlv, record, tlv_field};
@@ -81,21 +81,6 @@ fn a_checkout_command_without_its_contract_byte_reads_as_contract_one() {
     let mut body = field(&encode(&older), 2);
     assert_eq!(body.pop(), Some(1));
     assert_eq!(decode(&frame(TYPE_COMMAND, 3, &body)).unwrap(), older);
-}
-
-#[test]
-fn a_grown_kill_precondition_keeps_the_trailing_key_in_place() {
-    let kill = FrameKind::Command {
-        request_id: 4,
-        command: Command::KillResourceIf {
-            terminal_id: ResourceId::local(7),
-            precondition: KillPrecondition::default(),
-            operation_id: IdempotencyKey::new([0x5a; 16]),
-        },
-    };
-    let body = field(&encode(&kill), 2);
-    let grown = grow_record(&body, 1 + LOCAL_ID_LEN, &[1, 2, 3, 4]);
-    assert_eq!(decode(&frame(TYPE_COMMAND, 4, &grown)).unwrap(), kill);
 }
 
 #[test]

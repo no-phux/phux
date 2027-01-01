@@ -204,7 +204,7 @@ pub struct IrohListen {
     pub discovery: Discovery,
     /// The IPv4 socket to bind, or `None` for any.
     pub bind: Option<SocketAddr>,
-    /// The key file; `None` uses [`secret_path`] under the state directory.
+    /// The key file; `None` uses the usual one under the state directory.
     pub secret: Option<PathBuf>,
     /// The relays it uses in place of n0's public ones (`[iroh] relays`);
     /// empty for n0's.
@@ -242,7 +242,7 @@ pub fn relay_urls(relays: &[String]) -> Result<Vec<RelayUrl>, String> {
 
 /// Where the server keeps its iroh key, under its state directory.
 #[must_use]
-pub fn secret_path(state_dir: &Path) -> PathBuf {
+pub(crate) fn secret_path(state_dir: &Path) -> PathBuf {
     state_dir.join("iroh").join("secret.key")
 }
 
@@ -253,7 +253,7 @@ pub fn secret_path(state_dir: &Path) -> PathBuf {
 ///
 /// The file cannot be read or written, another account could read or
 /// replace it, or it does not hold a key.
-pub fn load_or_create_secret(path: &Path) -> Result<SecretKey, String> {
+pub(crate) fn load_or_create_secret(path: &Path) -> Result<SecretKey, String> {
     match std::fs::read_to_string(path) {
         Ok(text) => {
             phux_dial::secret_file::check(
@@ -272,21 +272,6 @@ pub fn load_or_create_secret(path: &Path) -> Result<SecretKey, String> {
         }
         Err(error) => Err(format!("read iroh key {}: {error}", path.display())),
     }
-}
-
-/// The endpoint id of the key at `path`, without creating one.
-///
-/// # Errors
-///
-/// As [`load_or_create_secret`], or no key yet.
-pub fn endpoint_id(path: &Path) -> Result<EndpointId, String> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|error| format!("read iroh key {}: {error}", path.display()))?;
-    let secret: SecretKey = text
-        .trim()
-        .parse()
-        .map_err(|_| format!("iroh key {} does not hold a key", path.display()))?;
-    Ok(secret.public())
 }
 
 fn write_secret(path: &Path, secret: &SecretKey) -> Result<(), String> {

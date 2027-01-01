@@ -43,8 +43,7 @@ fn play_json_pins_the_contract_shape() {
         idle_limit: Some(2.0),
     };
     let spec = args(file, Some(1), Some(2.0));
-    let pane = ResourceId::local(7);
-    let doc = play_json(&pane, file, &loaded, &spec, 17_198);
+    let doc = play_json(7, file, &loaded, &spec, 17_198);
     assert_eq!(doc["schema_version"], 1);
     assert_eq!(doc["terminal_id"], 7);
     assert_eq!(doc["path"], "/home/me/demo.cast");

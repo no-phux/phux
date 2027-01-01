@@ -23,10 +23,12 @@ fn what_is_taken_back_leaves_no_name_behind() {
     host.ok(Op::BlockRename {
         block: talk,
         name: Some(format!("{secret}, again")),
+        apart: None,
     });
     host.ok(Op::BlockRename {
         block: talk,
         name: Some("plain".to_owned()),
+        apart: None,
     });
     let caller = phux_core::block::Caller {
         label: Some(secret.to_owned()),
@@ -106,6 +108,7 @@ fn only_what_is_no_longer_shared_loses_its_name() {
         let rename = Op::BlockRename {
             block: talk,
             name: Some("secret plan".to_owned()),
+            apart: None,
         };
         host.ok(rename);
         let withdraw = Op::Withdraw {
@@ -228,6 +231,7 @@ fn nothing_stored_names_a_block_that_is_not_shared() {
     let rename = |name: &str| Op::BlockRename {
         block: talk,
         name: Some(name.to_owned()),
+        apart: None,
     };
     host.ok(rename("plain"));
     let back = host.ok(rename(secret)).operation;

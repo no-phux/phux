@@ -1,5 +1,5 @@
 use super::*;
-use libghostty_vt::Terminal as GhosttyTerminal;
+use libghostty_vt::{Terminal as GhosttyTerminal, color::Rgb as RgbColor, style::Style};
 
 fn fresh(cols: u16, rows: u16) -> GhosttyTerminal<'static> {
     {
@@ -17,9 +17,10 @@ fn render_grid(t: &GhosttyTerminal<'_>) -> Vec<String> {
     synth.screen_state(t, 0).expect("screen_state").lines
 }
 
-mod incremental;
+mod blanks;
 mod kitty;
 mod modes;
+mod pool;
 mod rendered;
 mod screen_state;
 mod scrollback;

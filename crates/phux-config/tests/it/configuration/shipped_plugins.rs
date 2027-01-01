@@ -46,6 +46,19 @@ fn first_party_plugins_hook_real_server_events() -> Result<(), Box<dyn std::erro
     Ok(())
 }
 
+/// host-stats samples from a startup sidecar, not a hook: hooks die after 30 s.
+#[test]
+fn host_stats_plugin_runs_its_sampler_as_a_sidecar() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = repo_manifest("plugins/host-stats/phux-plugin.toml")?;
+    let loaded = plugin::load_plugin_manifest(&manifest)?;
+    assert_eq!(loaded.id, "com.phux.host-stats");
+    assert!(loaded.events.is_empty());
+    assert_eq!(loaded.startup.len(), 1);
+    assert_eq!(loaded.startup[0].command, ["sh", "scripts/run.sh"]);
+    assert!(loaded.plugin_root.join("scripts/run.sh").is_file());
+    Ok(())
+}
+
 #[test]
 fn agent_panes_plugin_hooks_real_server_events() -> Result<(), Box<dyn std::error::Error>> {
     let manifest = std::path::PathBuf::from(
@@ -57,5 +70,18 @@ fn agent_panes_plugin_hooks_real_server_events() -> Result<(), Box<dyn std::erro
     assert_eq!(loaded.events[0].on, "agent-state-changed");
     assert!(phux_config::vocab::HOOK_EVENTS.contains(&loaded.events[0].on.as_str()));
     assert!(loaded.plugin_root.join("agents.py").is_file());
+    Ok(())
+}
+
+#[test]
+fn claude_talk_plugin_only_reads() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest = repo_manifest("plugins/claude-talk/phux-plugin.toml")?;
+    let loaded = plugin::load_plugin_manifest(&manifest)?;
+    assert_eq!(loaded.id, "com.phux.claude-talk");
+    assert_eq!(loaded.talks.len(), 1);
+    assert_eq!(loaded.talks[0].provider, "claude");
+    assert_eq!(loaded.talks[0].command, ["bin/claude-talk"]);
+    assert_eq!(loaded.build[0].command, ["sh", "get.sh"]);
+    assert!(loaded.plugin_root.join("get.sh").is_file());
     Ok(())
 }

@@ -6,9 +6,8 @@ use serde_json::{Value, json};
 
 /// Source files whose `&str` constants are `--json` error codes: the one
 /// closed vocabulary in `phux_client::contract::codes`.
-const SOURCES: [&str; 3] = [
+const SOURCES: [&str; 2] = [
     include_str!("../../../phux-client/src/contract/codes.rs"),
-    include_str!("../../../phux-client/src/contract/codes/spatial.rs"),
     include_str!("../../../phux-client/src/contract/codes/preview.rs"),
 ];
 
@@ -83,18 +82,6 @@ mod tests {
         let mut codes: Vec<_> = entries.iter().map(|e| e["code"].clone()).collect();
         codes.dedup();
         assert_eq!(codes.len(), entries.len(), "codes are unique");
-    }
-
-    #[test]
-    fn spatial_codes_are_included() {
-        let catalogue = catalogue();
-        assert!(
-            catalogue
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|entry| entry["code"] == "selector_miss")
-        );
     }
 
     #[test]

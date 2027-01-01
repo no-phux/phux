@@ -1,10 +1,9 @@
 //! `COMMAND` variants, `GET_SCREEN` compatibility, and input routing.
 
 use super::{
-    BytesMut, Command, DecodeError, FileUploadId, FocusEvent, FrameKind, InputEvent, InputMode,
-    KeyAction, KeyEvent, ListenerTransport, ModSet, MouseAction, MouseButton, MouseEvent,
-    PasteEvent, PasteTrust, PerfOp, PhysicalKey, ReportedAgentState, ResourceId, StateScope,
-    TerminalSignal, assert_round_trip, framed_tlv, tlv_field,
+    BytesMut, Command, DecodeError, FocusEvent, FrameKind, InputEvent, InputMode, KeyAction,
+    KeyEvent, ModSet, MouseAction, MouseButton, MouseEvent, PasteEvent, PasteTrust, PhysicalKey,
+    ResourceId, StateScope, TerminalSignal, assert_round_trip, framed_tlv, tlv_field,
 };
 
 /// Command verbs share one wire shape (tag + positional body); one table
@@ -81,16 +80,11 @@ fn command_variants_round_trip() {
     for ids in id_lists() {
         commands.push(Command::CloseTabResources { ids });
     }
-    for session in [None, Some("work".to_owned()), Some(String::new())] {
-        commands.push(Command::DetachClients { session });
-    }
     commands.extend([
         Command::GetState {
             scope: StateScope::Server,
         },
         Command::Upgrade,
-        Command::Shutdown,
-        Command::PrivacyStatus,
         Command::HostChecklist,
         Command::ReleaseInput {
             terminal_id: ResourceId::local(7),
@@ -102,45 +96,6 @@ fn command_variants_round_trip() {
             suggestions: vec!["Yes".to_owned(), "No".to_owned(), "Hold".to_owned()],
             elapsed_seconds: Some(9),
             resource: Some(ResourceId::local(8)),
-        },
-        Command::ReportAgentState {
-            terminal_id: ResourceId::local(7),
-            state: ReportedAgentState::Done,
-        },
-        Command::GetPerf { reset: false },
-        Command::GetPerf { reset: true },
-        Command::PerfControl {
-            op: PerfOp::TraceStart,
-        },
-        Command::PerfControl {
-            op: PerfOp::TraceStop,
-        },
-        Command::PerfControl {
-            op: PerfOp::AllocOn,
-        },
-        Command::PerfControl {
-            op: PerfOp::AllocOff,
-        },
-        Command::OpenListener {
-            transport: ListenerTransport::Quic,
-            port_range: None,
-            linger_secs: 0,
-        },
-        Command::OpenListener {
-            transport: ListenerTransport::Quic,
-            port_range: Some((60000, 61000)),
-            linger_secs: 120,
-        },
-        // An inverted range still round-trips: refusing it is the server's
-        // job, with a message.
-        Command::OpenListener {
-            transport: ListenerTransport::Quic,
-            port_range: Some((9, 3)),
-            linger_secs: u32::MAX,
-        },
-        Command::Transcribe {
-            upload_id: FileUploadId::new([9; 16]).expect("non-zero upload id"),
-            terminal_id: ResourceId::local(7),
         },
     ]);
     for command in commands {

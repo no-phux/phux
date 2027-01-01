@@ -1,6 +1,6 @@
 //! The `Panes` verbs that place, move, and label panes.
 
-use crate::commands::{JsonOpt, SpawnSplit, resize};
+use crate::commands::{JsonOpt, Refused, SpawnSplit, resize};
 use usage::{Args, Subcommands};
 
 /// Create a pane without attaching
@@ -16,7 +16,7 @@ use usage::{Args, Subcommands};
 #[usage(
     example = "phux spawn -- htop",
     example = "phux spawn --session work -- htop",
-    example = "phux spawn --target work:1.0 --split vertical -- npm run dev",
+    example = "phux spawn --target @7 --split vertical -- npm run dev",
     example = "phux spawn --json -c /tmp"
 )]
 pub(crate) struct SpawnArgs {
@@ -76,14 +76,24 @@ pub(crate) struct SpawnArgs {
     #[usage(long, value_name = "PANE", conflicts("--satellite"))]
     pub(crate) parent: Option<String>,
 
-    /// Run an application in the new pane instead of a command, mirrored
-    /// into documents under the pane and quit when the pane is killed (as
-    /// `phux agent app run NAME`). With `--satellite`, on that machine.
+    /// Open a desktop app as a tile; its arguments follow `--`. On Linux it
+    /// has a screen of its own, on a Mac it is also on yours.
     #[usage(long, value_name = "NAME")]
     pub(crate) app: Option<String>,
 
-    /// With `--app`, launch that browser on URL (default `about:blank`) with
-    /// a fresh profile and mirror the page.
+    /// Show and use what is on the screen of that computer already: `screen`,
+    /// or `screen:DP-1` for one of several. On a Mac use `screen:NUMBER`, counting from 1,
+    /// or `PROGRAM` or `PROGRAM:TITLE` for what one program shows there, as `Safari:Docs`.
+    /// A notice there says when somebody begins to look, and while it is used.
+    #[usage(
+        long,
+        value_name = "SCREEN|PROGRAM[:TITLE]",
+        conflicts("--app", "--display")
+    )]
+    pub(crate) window: Option<String>,
+
+    /// With `--app`, open the web page at URL (default `about:blank`) in that
+    /// browser, with a fresh profile.
     #[usage(
         long,
         value_name = "URL",
@@ -93,14 +103,12 @@ pub(crate) struct SpawnArgs {
     )]
     pub(crate) browser: Option<String>,
 
-    /// With `--app`, keep it off your screen: a browser draws
-    /// nothing on screen; on Linux any other app gets its own headless display.
+    /// With `--app`, keep it off your screen. On Linux it always is.
     #[usage(long, requires("--app"))]
     pub(crate) headless: bool,
 
-    /// Give the pane a private display (Linux): GUI apps its command starts
-    /// open on a headless sway mirrored from the pane, not on your screen.
-    /// The display starts only when an app connects.
+    /// Put a screen of its own beside the new terminal (Linux): desktop apps that
+    /// are started in it open there, not on your screen.
     #[usage(long, conflicts("--app"))]
     pub(crate) display: bool,
 
@@ -120,7 +128,7 @@ pub(crate) struct SpawnArgs {
 /// `phux spawn`, then insert it. Omitted direction defaults horizontal.
 #[derive(Debug, Args)]
 #[usage(
-    example = "phux insert-pane work:1.0 @9",
+    example = "phux insert-pane @7 @9",
     example = "phux insert-pane --split vertical --ratio 0.3 @7 @9"
 )]
 pub(crate) struct InsertPaneArgs {
@@ -156,7 +164,7 @@ pub(crate) struct InsertPaneArgs {
 #[derive(Debug, Args)]
 #[usage(
     example = "phux mv @7 review",
-    example = "phux mv --split vertical @7 work:0.1"
+    example = "phux mv --split vertical @7 @9"
 )]
 pub(crate) struct MvArgs {
     /// Pane to move.
@@ -187,10 +195,7 @@ pub(crate) struct MvArgs {
 /// Both selectors must each resolve to exactly one local pane. Split
 /// geometry is preserved and attached clients retain their local focus.
 #[derive(Debug, Args)]
-#[usage(
-    example = "phux swap-pane work:0.0 work:0.1",
-    example = "phux swap-pane @7 @9"
-)]
+#[usage(example = "phux swap-pane @7 @9")]
 pub(crate) struct SwapPaneArgs {
     /// First pane selector.
     pub(crate) first: String,
@@ -229,137 +234,6 @@ pub(crate) struct ResizeArgs {
 
     #[usage(flatten)]
     pub(crate) json: JsonOpt,
-}
-
-/// Create and place panes from JSON; read creation receipts
-///
-/// Always returns versioned JSON. Creation commits the pane's session,
-/// placement, and launch together; a receipt is not process or task
-/// completion.
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux terminal run --session work -- cargo test",
-    example = "phux terminal run --session work --timeout 60 -- make check"
-)]
-pub(crate) struct TerminalArgs {
-    #[usage(subcommand)]
-    pub(crate) action: TerminalAction,
-}
-
-/// Discover and call this server's public operations
-///
-/// Results are JSON, except `list`, which prints a table unless `--json`.
-/// Select a registered server with `--remote`, or use the local socket. This
-/// does not start a server or enroll a new host. Discovery can display
-/// operations this CLI does not yet know how to call.
-#[derive(Debug, Args)]
-#[usage(
-    example = "phux api list",
-    example = "phux api list --json",
-    example = "phux api describe terminal.create",
-    example = "phux api --remote mini list"
-)]
-pub(crate) struct ApiArgs {
-    /// Registered phux host to connect to instead of the local server.
-    #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
-    pub(crate) remote: Option<String>,
-    #[usage(subcommand)]
-    pub(crate) action: ApiAction,
-}
-
-#[derive(Debug, Subcommands)]
-pub(crate) enum ApiAction {
-    /// List the connected server's public operations
-    ///
-    /// Prints each operation's name and a one-line summary. `phux api
-    /// describe NAME` prints one operation's full contract; `--json` prints
-    /// every contract.
-    List {
-        /// Print only operation names, one per line.
-        #[usage(short = 'q', long, conflicts("--json"))]
-        quiet: bool,
-        #[usage(flatten)]
-        json: JsonOpt,
-    },
-    /// Read the full input, output, authorization, and recovery contract for one operation
-    Describe {
-        /// Public operation name.
-        #[usage(value_name = "OPERATION")]
-        operation: String,
-    },
-    /// Call a typed public operation without resolving names or changing focus
-    Call {
-        /// Public operation name.
-        #[usage(value_name = "OPERATION")]
-        operation: String,
-        /// UTF-8 JSON input, up to 1 MiB. Use `-` to read from standard input.
-        #[usage(long = "request-json", value_name = "JSON")]
-        request_json: String,
-    },
-}
-
-/// `phux terminal <action>` — the complete-intention terminal workflow.
-#[derive(Debug, Subcommands)]
-pub(crate) enum TerminalAction {
-    /// Start argv directly in a new pane and wait for that exact execution
-    Run(TerminalRunArgs),
-    /// Recover a retained creation receipt without executing or retrying anything
-    ///
-    /// A missing receipt means unknown, not that the original request was refused.
-    Operation {
-        /// Original full durable destination session key.
-        #[usage(long, value_name = "KEY")]
-        session: String,
-        /// Same key supplied to terminal create.
-        #[usage(long = "idempotency-key", value_name = "HEX32")]
-        idempotency_key: String,
-        /// Read the receipt on a registered remote owner.
-        #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
-        remote: Option<String>,
-    },
-    /// Create, place, and start a pane from one strict JSON intention
-    ///
-    /// Use `api describe terminal.create` for the complete nested request schema.
-    /// Argv runs in a new process, never by typing into an existing shell.
-    /// The pane and its finished execution remain until it is removed.
-    Create {
-        /// JSON intention containing `idempotency_key`, session and optional argv/cwd/env/name/placement.
-        #[usage(long = "request-json", value_name = "JSON")]
-        request_json: String,
-    },
-}
-
-/// Start argv directly in a new pane and wait for that exact execution
-///
-/// No shell input and no focus selection. Waits by default. Prints a JSON result, then returns the child's exit status
-/// (128 plus signal if signaled). The JSON result distinguishes a child exit
-/// from a phux timeout, failed launch, or unknown outcome.
-#[derive(Debug, Args)]
-pub(crate) struct TerminalRunArgs {
-    /// Full durable session key (with optional ^), or an exact session name.
-    #[usage(long, value_name = "KEY_OR_NAME")]
-    pub(crate) session: String,
-
-    /// Use a registered remote owner instead of the local socket.
-    #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
-    pub(crate) remote: Option<String>,
-
-    /// Absolute directory on the owner. Defaults to the session's recorded directory.
-    #[usage(long, short = 'c', value_name = "DIR")]
-    pub(crate) cwd: Option<String>,
-
-    /// Bound the wait after the creation receipt, from 1s to 1h. A bare
-    /// number is seconds.
-    #[usage(long, value_name = "DURATION", default = "10m")]
-    pub(crate) timeout: crate::commands::duration::SecondToHour,
-
-    /// Caller-generated operation key, or one generated and returned by phux.
-    #[usage(long, value_name = "HEX32")]
-    pub(crate) idempotency_key: Option<String>,
-
-    /// Program and literal arguments. Use `--` before the program.
-    #[usage(value_name = "ARGV", trailing_var_arg = true)]
-    pub(crate) argv: Vec<String>,
 }
 
 /// Inspect a resource or wait for its process to exit
@@ -406,15 +280,9 @@ pub(crate) enum ResourceAction {
         #[usage(long, value_name = "KEY")]
         session: String,
     },
-    /// Read or wait for one exact durable execution; outputs JSON
-    Execution {
-        /// Exact execution identity and optional `timeout_secs` as a JSON object.
-        #[usage(long, value_name = "JSON")]
-        request_json: String,
-        /// Read from a registered remote host instead of the local socket.
-        #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
-        remote: Option<String>,
-    },
+    /// JSON requests of phux 1.x
+    #[usage(hide)]
+    Execution(Refused),
 
     /// Show one resource: kind, lifecycle, exit, process, tags, agent
     ///
@@ -515,3 +383,6 @@ pub(crate) enum TagAction {
         json: JsonOpt,
     },
 }
+
+#[cfg(test)]
+mod tests;

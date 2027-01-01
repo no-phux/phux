@@ -69,9 +69,9 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "update.check",
         section: SettingSection::Update,
         kind: SettingKind::Bool,
-        summary: "Look for a newer phux in the background when you attach",
-        detail: "At most every six hours, the terminal UI asks GitHub for the latest \
-                 release on your channel and toasts a newer one. false sends nothing; \
+        summary: "Look for a newer phux in the background",
+        detail: "The terminal UI every six hours, and the desktop app once a day, ask \
+                 GitHub for the latest release on your channel and tell you of a newer one. false sends nothing; \
                  `phux update` still checks when you run it.",
         applies: Applies::NextAttach,
     },
@@ -172,20 +172,16 @@ pub(super) const ROWS: &[SettingSpec] = &[
         key: "labs.resync-logs",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,
-        summary: "Log routine terminal backpressure recovery",
-        detail: "Unset and false keep routine resyncs quiet; true logs each full terminal \
-                 output queue that triggers a resync. Failed recoveries still warn. \
-                 Apply with phux config reload.",
+        summary: "What a 1.x server logged of full output queues",
+        detail: "Does nothing since phux 2.0.",
         applies: Applies::LiveReload,
     },
     SettingSpec {
         key: "labs.block-model",
         section: SettingSection::Labs,
         kind: SettingKind::OptionalBool,
-        summary: "Check every change against the coming 2.0 model",
-        detail: "Unset and false do nothing. True keeps a copy of sessions, tabs and panes in \
-                 the form phux 2.0 will use, repeats each change in it and logs any \
-                 difference. Nothing uses the copy. Apply with phux config reload.",
+        summary: "What a 1.x server tried of the model of 2.0",
+        detail: "Does nothing since phux 2.0.",
         applies: Applies::LiveReload,
     },
 ];

@@ -18,7 +18,7 @@ use super::mend::{self, Aside};
 use super::read::{self, Meta};
 use super::rows::PAST_ANY;
 use super::schema::{self, FORMAT, Found, Lock, MIN_READER};
-use super::table::Shape;
+use super::table::{self, Shape};
 use super::write::Db;
 use super::{Opened, Seed, Store, backups, begin, count, data_version};
 
@@ -120,6 +120,7 @@ impl Store {
         let data_version = data_version(&conn)?;
         let tx = begin(&mut conn, data_version, path)?;
         tx.execute_batch(schema::TABLES)?;
+        schema::ensure_data(&tx)?;
         let shape = Shape::default();
         let db = Db {
             tx: &tx,
@@ -131,7 +132,7 @@ impl Store {
         let mut store = Self {
             conn,
             path: path.to_path_buf(),
-            _lock: lock,
+            lock,
             receipts,
             shape,
             fold_at: FOLD_BYTES,
@@ -147,15 +148,17 @@ impl Store {
 
     /// [`Self::open`], without the offer of a backup.
     pub(super) fn read(path: &Path, now: Stamp) -> Result<Opened, Error> {
-        Self::read_as(path, now, None)
+        Self::read_as(path, now, None, None)
     }
 
     /// [`Self::read`]. With `behind` it is a backup, and does not know what was
-    /// given out since, as after a lost write-ahead file.
+    /// given out since, as after a lost write-ahead file. The lock is taken,
+    /// unless it is `held`.
     pub(super) fn read_as(
         path: &Path,
         now: Stamp,
         behind: Option<&Behind>,
+        held: Option<Lock>,
     ) -> Result<Opened, Error> {
         schema::check_place(path)?;
         let none = |empty: fn(PathBuf) -> Error| {
@@ -167,7 +170,7 @@ impl Store {
             look(path, log::read(path)?)?;
             return Err(none(Error::Missing));
         }
-        let lock = Lock::take(path)?;
+        let lock = held.map_or_else(|| Lock::take(path), Ok)?;
         let log = log::read(path)?;
         let traces = Traces::watch(path, log);
         let mut conn = match look(path, log)? {
@@ -175,8 +178,11 @@ impl Store {
             There::Unfinished => return Err(none(Error::Unfinished)),
             There::Store(conn) => conn,
         };
+        // Nothing is written before it is known that this build may.
+        let of_meta = Shape::of(&conn, &[table::META])?;
+        Meta::read(&conn, &of_meta)?.check_reader()?;
+        schema::ensure_data(&conn)?;
         let shape = Shape::read(&conn)?;
-        Meta::read(&conn, &shape)?.check_reader()?;
         let data_version = data_version(&conn)?;
 
         let tx = begin(&mut conn, data_version, path)?;
@@ -223,15 +229,14 @@ impl Store {
             // Turning it on looks like somebody else's commit, and would hide
             // a real one. So all of it is read again.
             drop(conn);
-            drop(lock);
-            let again = Self::read(path, now)?;
+            let again = Self::read_as(path, now, None, Some(lock))?;
             let mended = mended || again.mended;
             return Ok(Opened { mended, ..again });
         }
         let mut store = Self {
             conn,
             path: path.to_path_buf(),
-            _lock: lock,
+            lock,
             receipts,
             shape,
             fold_at: FOLD_BYTES,

@@ -20,27 +20,6 @@ pub struct AttachSize {
     pub cell_px: Option<(u16, u16)>,
 }
 
-wire_enum! { to_u8 / from_u8;
-/// Event class filter for [`Command::SubscribeResourceEvents`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ResourceEventType {
-    /// Shell state transition (awaiting input → running → idle).
-    ShellStateChanged = 0,
-    /// Command started (OSC-133 B marker or equivalent).
-    CommandStarted = 1,
-    /// Command exited with exit code (OSC-133 D marker).
-    CommandEnded = 2,
-    /// Output arrived on terminal (PTY bytes detected).
-    OutputReceived = 3,
-    /// Shell prompt ready for input (no output + OSC-133 C or heuristic).
-    PromptReady = 4,
-    /// Grid mutated (scroll, output, cursor, clear).
-    GridChanged = 5,
-    /// Working directory changed.
-    CwdChanged = 6,
-}
-}
-
 /// Scope argument for [`Command::GetState`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
@@ -110,120 +89,6 @@ pub const GET_SCREEN_SINCE_AGENT: u8 = 0x40;
 /// Ignored when the selector is `0`.
 pub const GET_SCREEN_FORMAT_UNWRAP: u8 = 0x80;
 
-open_wire_enum! { u8; to_u8 / from_u8;
-/// The transport a [`Command::OpenListener`] asks for (`u8` on the wire).
-///
-/// Only [`Self::Quic`] is defined. The command decoder refuses any other
-/// value with a correlated `UNSUPPORTED`; a server that holds one built in
-/// process refuses it by name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ListenerTransport {
-    /// A value this build does not define. The decoder refuses it as
-    /// `UNSUPPORTED`.
-    Unknown(u8),
-    /// QUIC over TLS 1.3, admitting a listener-scoped bearer token.
-    Quic = 0,
-}
-}
-
-open_wire_enum! { u8; to_u8 / from_u8;
-/// The operation a [`Command::PerfControl`] asks for (`u8` on the wire).
-///
-/// The command decoder refuses an undefined op with a correlated
-/// `UNSUPPORTED`; a server that holds one built in process refuses it too.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum PerfOp {
-    /// A value this build does not define. The decoder refuses it as
-    /// `UNSUPPORTED`.
-    Unknown(u8),
-    /// Start recording a span trace.
-    TraceStart = 0,
-    /// Stop the trace and write it to a file.
-    TraceStop = 1,
-    /// Turn heap accounting on.
-    AllocOn = 2,
-    /// Turn heap accounting off.
-    AllocOff = 3,
-}
-}
-
-/// The preconditions a [`Command::KillResourceIf`] carries.
-///
-/// Wire body, after the tagged `ResourceId`: an `Option` tag (`0`/`1`), the
-/// 16 instance bytes when it is `1`, then the condition bits as one `u8`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct KillPrecondition {
-    /// When `Some`, the server's current instance token must equal it: the
-    /// id is meaningful only in the id space the caller learned it from.
-    pub instance: Option<crate::ids::ServerInstance>,
-    /// Further conditions, as a bitset.
-    pub conditions: KillConditions,
-}
-
-impl KillPrecondition {
-    /// The precondition for a late kill of a resource this client spawned
-    /// and bound to `instance`: the id space must be unchanged, and no other
-    /// connection may have attached or used it since.
-    #[must_use]
-    pub const fn spawned_and_unattached(instance: crate::ids::ServerInstance) -> Self {
-        Self {
-            instance: Some(instance),
-            conditions: KillConditions::UNATTACHED_SINCE_SPAWN,
-        }
-    }
-}
-
-/// Condition bits of a [`KillPrecondition`] (`u8` on the wire).
-///
-/// A decoder keeps bits it does not know, and a server that receives one
-/// refuses the kill with `PRECONDITION_FAILED`: an unknown condition can never
-/// be ignored into an unconditional kill.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-pub struct KillConditions(u8);
-
-impl KillConditions {
-    /// No condition beyond the instance token.
-    pub const NONE: Self = Self(0);
-    /// No connection other than the one that spawned the resource has
-    /// attached or used it since it was spawned, and it has no child
-    /// resource. Requires [`KillPrecondition::instance`]; a server refuses the
-    /// bit without it (`docs/protocol.md#receipts-retries-and-backpressure` defines it exactly).
-    pub const UNATTACHED_SINCE_SPAWN: Self = Self(0x01);
-    /// Every bit this build assigns a meaning to.
-    const KNOWN: u8 = Self::UNATTACHED_SINCE_SPAWN.0;
-
-    /// Wrap raw wire bits, keeping unknown ones.
-    #[must_use]
-    pub const fn from_bits(bits: u8) -> Self {
-        Self(bits)
-    }
-
-    /// The raw wire bits.
-    #[must_use]
-    pub const fn bits(self) -> u8 {
-        self.0
-    }
-
-    /// `true` iff every bit of `other` is set here.
-    #[must_use]
-    pub const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
-    }
-
-    /// The set with `other`'s bits added.
-    #[must_use]
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
-
-    /// The bits this build does not know; nonzero means the server must
-    /// refuse.
-    #[must_use]
-    pub const fn unknown_bits(self) -> u8 {
-        self.0 & !Self::KNOWN
-    }
-}
-
 /// Acknowledgement for one [`Command::PutFile`] chunk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileUploadAck {
@@ -233,7 +98,7 @@ pub struct FileUploadAck {
     pub path: Option<String>,
 }
 
-/// One [`Command::GetFile`] reply.
+/// One piece of a file read from a host.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileChunk {
     /// The file's length when this chunk was read.

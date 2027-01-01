@@ -50,15 +50,6 @@ pub fn enter() -> KeyEvent {
     press(PhysicalKey::Enter, ModSet::empty(), None, '\r')
 }
 
-/// Ctrl-W: always queued.
-#[must_use]
-pub fn ctrl_w() -> KeyEvent {
-    press(PhysicalKey::W, ModSet::CTRL, None, 'w')
-}
-
-/// What a program prints to turn on the Kitty keyboard protocol.
-pub const KITTY_KEYS_ON: &[u8] = b"\x1b[>1u";
-
 /// A pane whose stages the caller runs.
 #[derive(Debug)]
 pub struct TypingPane {

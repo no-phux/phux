@@ -10,6 +10,8 @@ mod common;
 #[path = "common/runner.rs"]
 mod runner;
 
+use std::time::Duration;
+
 use common::ServerGuard;
 use serde_json::Value;
 
@@ -65,7 +67,13 @@ fn download_pulls_multichunk_files_verifies_them_and_respects_force() {
     std::fs::write(&source, &data).unwrap();
     let dest = dir.path().join("landed");
     std::fs::create_dir(&dest).unwrap();
-    let before: Value = serde_json::from_str(&server.success(&["ls", "--json"])).unwrap();
+    // The server sees a moment later that the shell became this program.
+    let before = common::until(Duration::from_secs(10), || {
+        let listed = server.success(&["ls", "--json"]);
+        let is_seen = listed.contains(r#""sleep""#);
+        is_seen.then(|| serde_json::from_str::<Value>(&listed).unwrap())
+    })
+    .expect("sleep is seen");
 
     // Into a directory: the remote file name is kept.
     let output = server.success(&[
@@ -131,17 +139,16 @@ fn download_pulls_multichunk_files_verifies_them_and_respects_force() {
     );
     assert!(!missing_dest.exists());
 
-    // A host prefix on a server that is not a hub is refused, not read locally.
-    let (status, output, warning) = server.run(&[
+    // A computer nobody knows is refused, and nothing is read here for it.
+    let (status, output, refusal) = server.run(&[
         "download",
         &format!("mini:{}", source.display()),
         dir.path().join("hub-only").to_str().unwrap(),
         "--json",
     ]);
-    assert_eq!(status, 1, "{warning}");
-    let doc: Value = serde_json::from_str(&output).unwrap();
-    assert_eq!(doc["receipt"]["outcome"], "refused");
-    assert_eq!(doc["receipt"]["host"], "mini");
+    assert_eq!((status, output.as_str()), (1, ""), "{refusal}");
+    let doc: Value = serde_json::from_str(&refusal).unwrap();
+    assert_eq!(doc["error"]["code"], "no_such_target", "{doc}");
     assert!(!dir.path().join("hub-only").exists());
 
     let after: Value = serde_json::from_str(&server.success(&["ls", "--json"])).unwrap();

@@ -28,13 +28,6 @@ impl Ladder {
         ceiling: Duration::from_secs(8),
     };
 
-    /// The agent-verb lane (a caller blocking on a cheap local reconnect):
-    /// 50 ms doubling to 1 s.
-    pub const AGENT_VERB: Self = Self {
-        floor: Duration::from_millis(50),
-        ceiling: Duration::from_secs(1),
-    };
-
     /// The local-upgrade lane (the ADR-0032 re-exec blink on a still-bound
     /// Unix socket): a flat 100 ms poll.
     pub const LOCAL_UPGRADE: Self = Self::flat(Duration::from_millis(100));
@@ -66,25 +59,6 @@ pub fn is_fatal_refusal(error: &DialError) -> bool {
         DialError::Connect(detail) => is_fatal_refusal_detail(detail),
         DialError::Io(_) | DialError::Unreachable(_) | DialError::Stalled(_) => false,
     }
-}
-
-/// A Unix socket left on the interactive default polls like a local upgrade.
-/// Callers that picked a ladder, including the agent-verb one, keep it.
-#[must_use]
-pub(crate) fn ladder_for(local_socket: bool, ladder: Ladder) -> Ladder {
-    if local_socket && ladder == Ladder::INTERACTIVE {
-        Ladder::LOCAL_UPGRADE
-    } else {
-        ladder
-    }
-}
-
-/// One immediate redial after a session that was up long enough to be real.
-/// A flap that dies inside a second still pays the floor, so a crash loop
-/// cannot dial with no delay forever.
-#[must_use]
-pub(crate) fn earned_immediate(was_attached: bool, elapsed: Duration) -> bool {
-    was_attached && elapsed >= Duration::from_secs(1)
 }
 
 /// The phrase a consumer uses when it flattens [`DialError::AuthRefused`]
@@ -120,6 +94,16 @@ pub fn is_fatal_refusal_detail(detail: &str) -> bool {
     ]
     .iter()
     .any(|phrase| detail.contains(phrase))
+}
+
+/// Whether `detail` says that the host takes the key of this computer no more:
+/// it was taken back, has run out, or was never let in. What is wrong is not the
+/// address, and not the host's own certificate.
+#[must_use]
+pub fn is_refused_key_detail(detail: &str) -> bool {
+    ["HTTP error: 401", TOKEN_REFUSED, HOST_REFUSED_TOKEN]
+        .iter()
+        .any(|phrase| detail.contains(phrase))
 }
 
 #[cfg(test)]
@@ -239,27 +223,5 @@ mod tests {
         ] {
             assert!(!is_fatal_refusal_detail(detail), "{detail}");
         }
-    }
-
-    #[test]
-    fn a_local_socket_on_the_default_ladder_polls_like_an_upgrade() {
-        assert_eq!(ladder_for(true, Ladder::INTERACTIVE), Ladder::LOCAL_UPGRADE);
-        assert_eq!(ladder_for(true, Ladder::AGENT_VERB), Ladder::AGENT_VERB);
-        assert_eq!(
-            ladder_for(true, Ladder::LOCAL_UPGRADE),
-            Ladder::LOCAL_UPGRADE
-        );
-        assert_eq!(ladder_for(false, Ladder::INTERACTIVE), Ladder::INTERACTIVE);
-        let flat = Ladder::flat(Duration::from_millis(7));
-        assert_eq!(ladder_for(true, flat), flat);
-    }
-
-    #[test]
-    fn a_settled_session_redials_before_sleeping() {
-        assert!(earned_immediate(true, Duration::from_secs(1)));
-        assert!(earned_immediate(true, Duration::from_secs(30)));
-        assert!(!earned_immediate(true, Duration::from_millis(999)));
-        assert!(!earned_immediate(false, Duration::from_secs(30)));
-        assert!(!earned_immediate(false, Duration::ZERO));
     }
 }

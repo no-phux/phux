@@ -1,23 +1,48 @@
 //! The requests that change a [`super::Model`]. Each names only what it
 //! changes. The rules that apply them live elsewhere; this is vocabulary.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use super::facts::Facts;
 use super::ids::{BlockRef, HostKey};
 use super::layout::Share;
+use super::names::TagName;
 use super::open::Open;
 use super::party::{Reach, Role};
+use super::record::Notices;
 use super::run::{CloseTarget, Outcome};
 use crate::activation::{ProcIdentity, SessionLifetime};
 use crate::keys::{BlockKey, CreatorGeneration, OperationId, Revision, RunId, SessionKey, TabKey};
 use crate::session::Attrs;
 
-mod arranged;
 mod new;
 
-pub use arranged::{ArrangedTab, RemoteEntry};
 pub use new::{Filled, NewBlock, NewStack, NewTab, PlaceAt, StartNow};
+
+/// How a block gets a name that no other block has ([`Op::BlockRename`]):
+/// with `-2` or the next free number behind it. It keeps the one it has if
+/// that is one of these.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Apart {
+    /// The name that the sender gave it before. A block with any other one
+    /// keeps it: somebody chose that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub had: Option<String>,
+}
+
+impl Apart {
+    /// Whether `name` is one that it makes of `base`: that, or that with a
+    /// number behind it.
+    #[must_use]
+    pub fn makes(base: &str, name: &str) -> bool {
+        let is_base = |head: &str| head.eq_ignore_ascii_case(base);
+        let is_number = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+        let numbered = name.rsplit_once('-');
+        is_base(name) || numbered.is_some_and(|(head, n)| is_base(head) && is_number(n))
+    }
+}
 
 /// Why a creator takes something back ([`Op::Withdraw`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -83,37 +108,21 @@ pub enum Op {
         /// The project.
         project: Option<String>,
     },
+    /// Put a session in front of another of this host, or last.
+    ///
+    /// The order is everyone's, so it takes the right to organize the host.
+    SessionMove {
+        /// The session.
+        session: SessionKey,
+        /// The one it goes in front of; last if left out.
+        before: Option<SessionKey>,
+    },
     /// Accept an imported session ([`super::Session::awaiting`]).
     SessionAccept {
         /// The session.
         session: SessionKey,
         /// The revision the caller saw.
         expected: Revision,
-    },
-    /// Have an imported session wait to be accepted again. Only for a client
-    /// older than 2.0 ([`super::Given::line1`]), whose undo of an accept says
-    /// no more than this. Every other undo is [`Self::Undo`].
-    SessionAwait {
-        /// The session.
-        session: SessionKey,
-    },
-    /// Replace every tab of a session. Only for a client older than 2.0
-    /// ([`super::Given::line1`]), which sends no smaller request and chooses
-    /// the tab keys itself.
-    ///
-    /// A block left out stays in the session, in no tab. A tab that keeps its
-    /// key keeps its lock, and one left out must not be locked. The unmatched
-    /// blocks of the session are exactly the entries listed: missing ones are
-    /// made, and others go. Nothing is sent to their hosts.
-    SessionArrange {
-        /// The session.
-        session: SessionKey,
-        /// Its tabs in order, with their revisions, as the caller saw them.
-        seen: Vec<(TabKey, Revision)>,
-        /// Its new tabs, in order.
-        tabs: Vec<ArrangedTab>,
-        /// Every entry in them that is from another host.
-        remote: Vec<RemoteEntry>,
     },
     /// Open several blocks and their layout, all or nothing.
     TabOpen {
@@ -202,6 +211,29 @@ pub enum Op {
         block: BlockKey,
         /// Its new name.
         name: Option<String>,
+        /// Name it apart from all others.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        apart: Option<Apart>,
+    },
+    /// Add tags to a block, and take tags off it. Needs Organize. An
+    /// unchanged set is no change. At most [`super::MAX_TAGS`] after it.
+    BlockTag {
+        /// The block.
+        block: BlockKey,
+        /// Tags to add. One already there stays.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        add: BTreeSet<TagName>,
+        /// Tags to take off. One that is not there is no change.
+        #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+        remove: BTreeSet<TagName>,
+    },
+    /// Change what a person hears of a block. Whoever may arrange nothing
+    /// but this block may not.
+    BlockNotices {
+        /// The block.
+        block: BlockKey,
+        /// What is heard now.
+        notices: Notices,
     },
     /// Change who may see that a block exists.
     SetReach {
@@ -297,7 +329,8 @@ pub enum Op {
         block: BlockKey,
         /// The revision the caller saw.
         expected: Revision,
-        /// SHA-256 of new options; absent keeps the stored ones.
+        /// SHA-256 of new options; absent keeps the stored ones. They take the
+        /// right to open such a block there, whatever was given on this one.
         #[serde(default, with = "super::digest")]
         options_digest: Option<[u8; 32]>,
     },
@@ -388,6 +421,9 @@ pub enum Op {
         run: RunId,
         /// How it ended.
         outcome: Outcome,
+        /// Why it never started, for a person ([`super::Run::why`]).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
     },
     /// A run's handle is gone. Only from the server or the owning creator.
     RunLost {

@@ -1,4 +1,4 @@
-//! The 2.0 model: everything on a screen or behind it is a [`Block`].
+//! The model: everything on a screen or behind it is a [`Block`].
 //!
 //! A creator makes a block; core knows who made it, where it is and how it
 //! ended, and never what it is. The records here are the stored shape and
@@ -6,9 +6,9 @@
 //! ([`Op`]) that change them. [`Model`] holds one host's records and answers
 //! where a block is; [`Model::check`] names every record that breaks a rule.
 //!
-//! Nothing outside this module uses it yet. It stands beside the 1.x records
-//! ([`crate::org`]) until the server moves over, so names that exist in both
-//! are reached through this module and not re-exported from the crate root.
+//! The records of 1.x ([`crate::org`]) are here to be read once, so names that
+//! exist in both are reached through this module and not re-exported from the
+//! crate root.
 //!
 //! # What survives a build that does not understand it
 //!
@@ -66,20 +66,18 @@ pub use layout::{
     StackError,
 };
 pub use model::{External, FORGET_IDS_AFTER_MS, Model, NoPosition, Rows};
-pub use names::{CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId};
+pub use names::{CreatorName, ExternalId, FlavorName, FlavorRef, NameError, PluginId, TagName};
 pub use open::{Extra, Kept, Opaque, Open};
 pub use ops::{
-    Applied, Caller, Closing, Command, Delta, Effect, Event, Fate, Given, Gone, Opened, Receipt,
-    Refusal, Registered, Reply, Transition, Undo, apply,
+    Applied, Caller, Closing, Command, Delta, Effect, Event, Fate, Given, Gone, Opened, RESERVED,
+    Receipt, Refusal, Registered, Reply, Transition, Undo, answered, apply, means_something_else,
 };
 pub use party::{ActsFor, Attribution, Claim, Evidence, OutsideKind, Party, Reach, Role};
 pub use record::{
-    Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, OnEnd,
-    Payload, Place, Why, unknown_needs,
+    Block, Chosen, Detached, Home, MAX_BOUND_DEPTH, MAX_OPTIONS_BYTES, MAX_SAVED_BYTES, MAX_TAGS,
+    Notices, OnEnd, Payload, Place, Why, unknown_needs,
 };
-pub use request::{
-    ArrangedTab, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, RemoteEntry, StartNow, Withdrawn,
-};
+pub use request::{Apart, Filled, NewBlock, NewStack, NewTab, Op, PlaceAt, StartNow, Withdrawn};
 pub use rule::{Broken, Record, Rule};
 pub use run::{CloseTarget, Outcome, Owed, PendingClose, PendingStop, Run, RunState, StopBy};
 pub use session::{Session, Tab};

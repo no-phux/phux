@@ -183,6 +183,13 @@ async fn a_connected_enrollment_peer_without_a_stream_keeps_the_admission_deadli
         tokio::select! {
             closed = peer => closed,
             _ = listener.accept() => panic!("a silent enrollment is never a consumer"),
+            () = async {
+                while capture.rows().last().is_none_or(|row| row["fields"]["phase"] != "StreamWaiting") {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                crate::test_support::skip(super::super::ADMISSION_DEADLINE).await;
+                std::future::pending::<()>().await;
+            } => unreachable!(),
         }
     })
     .with_subscriber(capture.dispatch())

@@ -25,7 +25,8 @@ pub(crate) struct StatusArgs {
 #[usage(
     about = "Download and install a phux release",
     long_about = "Download and install a phux release\n\n\
-            Updates phux on the selected channel, not the desktop app. \
+            Updates phux on the selected channel, and on `blood` the Phux Blood app \
+            that was installed with it. No other desktop app is touched. \
             Downloads the release archive for this platform, verifies its \
             published checksum, replaces the binaries atomically, and asks a \
             running server to re-exec so live panes survive. Use `phux version` \
@@ -54,7 +55,7 @@ pub(crate) struct UpdateArgs {
     long_about = "Show or switch the release channel\n\n\
             Bare `phux channel` reports the rail this install follows and what \
             is published there. `phux channel next` follows green `main`; \
-            `phux channel blood` the same phux on the Blood terminal engine; \
+            `phux channel blood` has the newest of phux, with its desktop app; \
             `phux channel latest` (also `stable`) the numbered releases. \
             Switching persists the choice and updates as `phux update \
             --channel` does.",
@@ -79,14 +80,17 @@ pub(crate) struct ChannelArgs {
 #[derive(Debug, Args)]
 #[usage(
     example = "phux upgrade",
-    example = "phux upgrade --close-agent-sessions",
     after_help = "See also: `phux update` downloads a new release and upgrades the server for you."
 )]
 pub(crate) struct UpgradeArgs {
-    /// When an older server refuses because agent sessions exist, close
-    /// them and retry without asking. Panes and agent processes keep
-    /// running.
+    /// Upgrade every server of yours that runs from this installation, of each
+    /// profile. One on a socket elsewhere is
+    /// found only when `--socket` names it.
     #[usage(long)]
+    pub(crate) all: bool,
+
+    /// Nothing: closing them was for a 1.x server.
+    #[usage(long, hide)]
     pub(crate) close_agent_sessions: bool,
 
     #[usage(flatten)]
@@ -207,7 +211,6 @@ pub(crate) struct AuditArgs {
 /// here, from private copies it removes again, and says what would become of
 /// each. A running server is not asked and not touched. Exits 0 when there is
 /// nothing to look at, 10 when there is, and 1 when nothing can be said.
-#[cfg(feature = "line2")]
 #[derive(Debug, Args)]
 #[usage(
     example = "phux preview-upgrade",

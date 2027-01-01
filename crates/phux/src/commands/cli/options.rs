@@ -3,8 +3,6 @@
 use phux_protocol::wire::frame::TerminalSignal;
 use usage::{Args, ValueEnum};
 
-use crate::commands::server_target;
-
 /// CLI signal names for `phux signal TARGET SIGNAL`, mapped to the
 /// wire [`TerminalSignal`]. The POSIX spellings a `kill(1)` user types
 /// (`TERM`, `SIGTERM`, `INT`, ...) are accepted as hidden aliases, in any
@@ -158,26 +156,12 @@ pub(crate) struct JsonOpt {
     pub(crate) json: bool,
 }
 
-/// The `--remote` target the headless session verbs share. Resolution
-/// lives in [`server_target`].
+/// The `--remote` target the headless session verbs share.
 #[derive(Debug, Args)]
 pub(crate) struct RemoteOpt {
     /// Use the server on another machine (`phux help remote`).
     #[usage(long, value_name = "HOST", complete = crate::commands::completers::hosts)]
     pub(crate) remote: Option<String>,
-}
-
-impl RemoteOpt {
-    /// Pair this verb's `--remote` with the global `--socket`.
-    pub(crate) fn with_socket(
-        self,
-        socket: Option<std::path::PathBuf>,
-    ) -> server_target::ServerSpec {
-        server_target::ServerSpec {
-            socket,
-            remote: self.remote,
-        }
-    }
 }
 
 /// Parse one environment assignment without imposing shell-variable naming
@@ -227,8 +211,16 @@ pub(crate) enum NoteLevelArg {
 pub(crate) enum NotifyModeArg {
     /// Notifications as configured.
     On,
-    /// Badges and counts only: no toast, sound, or system notification.
+    /// Marks and counts only: no toast, sound, or system notification.
     UnreadOnly,
     /// Like `unread-only`, and left out of counts such as the Dock's.
     Off,
+}
+
+/// What follows a command that no server has. It is refused in words, whatever
+/// it was given.
+#[derive(Debug, usage::Args)]
+pub(crate) struct Refused {
+    #[usage(value_name = "ARGS", trailing_var_arg, allow_hyphen_values, hide)]
+    words: Vec<String>,
 }

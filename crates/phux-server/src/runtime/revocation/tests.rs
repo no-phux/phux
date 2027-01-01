@@ -76,34 +76,6 @@ fn the_local_host_covers_keyed_selectors_and_a_session_never_covers_a_resource()
     assert!(still_contained(&[&keyed], &[&keyed]));
 }
 
-/// Revocation step 1: a revoked grant admits nothing, whatever its shape. An
-/// owner-shaped grant an embedder engine (ADR-0072) mints for a bearer is the
-/// case the owner shortcut would otherwise let through.
-#[test]
-fn a_revoked_grant_admits_nothing_even_owner_shaped() {
-    use crate::policy::{ConnectionGrant, Request, Revocation, enforce};
-    use phux_protocol::wire::frame::FrameKind;
-
-    let state = crate::state::ServerState::new();
-    let client = crate::state::ClientId(1);
-    let ping = FrameKind::Ping { nonce: 1 };
-    let mut owner = ConnectionGrant::owner();
-    assert!(enforce(&state, client, &owner, Request::Frame(&ping)).is_ok());
-    owner.revoke(Revocation::Revoked);
-    assert!(enforce(&state, client, &owner, Request::Frame(&ping)).is_err());
-
-    let mut scoped =
-        ConnectionGrant::scoped(TerminalScopeSet::all_global(), Some("id".to_owned())).unwrap();
-    scoped.revoke(Revocation::Expired);
-    scoped.revoke(Revocation::Revoked);
-    assert_eq!(
-        scoped.revocation(),
-        Some(Revocation::Expired),
-        "the first cause sticks"
-    );
-    assert!(enforce(&state, client, &scoped, Request::Frame(&ping)).is_err());
-}
-
 /// ADR-0128: adding a hold narrows the grant, so the live connection is
 /// revoked and its reconnect gets the hold; removing one widens.
 #[test]

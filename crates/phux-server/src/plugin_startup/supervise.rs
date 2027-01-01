@@ -16,7 +16,7 @@ use super::backoff::{AfterExit, Policy};
 use super::plan::{StartupCatalog, StartupKey, StartupSpec};
 use super::rotate::CHECK_INTERVAL;
 use super::spawn::{self, GroupChild};
-use super::stop::stop_children;
+use super::stop::{STOP_GRACE, stop_children};
 use super::{PluginStartupConfig, PluginStartupSource};
 
 mod health;
@@ -25,10 +25,11 @@ mod health;
 pub(super) enum Cmd {
     /// Re-read the plugin registry and reconcile.
     Reload,
-    /// Stop every sidecar and reply once they are gone. Used before upgrade
+    /// Stop every sidecar, killing what is left after so long, and reply once
+    /// they are gone. Used before upgrade
     /// `exec`. A later [`Cmd::Resume`] starts them again if exec does not
     /// happen.
-    Pause(oneshot::Sender<()>),
+    Pause(Duration, oneshot::Sender<()>),
     /// Start the current catalog after a [`Cmd::Pause`].
     Resume,
 }
@@ -55,11 +56,13 @@ struct Supervisor {
     root: CancellationToken,
     socket: PathBuf,
     state_dir: PathBuf,
+    profile: PathBuf,
     run_log: PathBuf,
     reload: Option<PluginStartupSource>,
     catalog: StartupCatalog,
     observation: Option<super::observation::SharedObservation>,
     hooks: Option<crate::hooks::HookDispatcher>,
+    offer: super::Offer,
     report_at: Instant,
     retired: Vec<phux_plugin::activation::EntryObservation>,
     slots: Vec<Slot>,
@@ -79,6 +82,7 @@ pub(super) async fn run(
     root: CancellationToken,
     observation: super::observation::SharedObservation,
     hooks: Option<crate::hooks::HookDispatcher>,
+    offer: super::Offer,
 ) {
     let blocked = phux_config::production::refuse_dev_on_production_state(&cfg.state_dir).is_err();
     if blocked {
@@ -102,12 +106,14 @@ pub(super) async fn run(
     let mut supervisor = Supervisor {
         root,
         socket,
-        run_log: cfg.state_dir.join(run_log::RUN_LOG_FILE),
+        run_log: cfg.profile.join(run_log::RUN_LOG_FILE),
         state_dir: cfg.state_dir,
+        profile: cfg.profile,
         reload: cfg.reload,
         catalog: StartupCatalog::default(),
         observation: Some(observation),
         hooks,
+        offer,
         report_at: Instant::now(),
         retired: Vec::new(),
         slots: Vec::new(),
@@ -126,7 +132,7 @@ impl Supervisor {
     async fn serve(&mut self, rx: &mut mpsc::UnboundedReceiver<Cmd>) {
         loop {
             if self.root.is_cancelled() {
-                self.stop_all().await;
+                self.stop_all(STOP_GRACE).await;
                 break;
             }
             // No deadline and no child: wait for shutdown or a command.
@@ -137,13 +143,13 @@ impl Supervisor {
             tokio::select! {
                 biased;
                 () = root.cancelled() => {
-                    self.stop_all().await;
+                    self.stop_all(STOP_GRACE).await;
                     break;
                 }
                 cmd = rx.recv() => {
                     match cmd {
                         None => {
-                            self.stop_all().await;
+                            self.stop_all(STOP_GRACE).await;
                             break;
                         }
                         Some(cmd) => self.command(cmd).await,
@@ -198,8 +204,8 @@ impl Supervisor {
     async fn command(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::Reload => self.reload().await,
-            Cmd::Pause(reply) => {
-                self.pause().await;
+            Cmd::Pause(grace, reply) => {
+                self.pause(grace).await;
                 let _ = reply.send(());
             }
             Cmd::Resume => self.resume().await,
@@ -231,9 +237,9 @@ impl Supervisor {
         self.apply(catalog).await;
     }
 
-    async fn pause(&mut self) {
+    async fn pause(&mut self, grace: Duration) {
         self.paused = true;
-        self.stop_all().await;
+        self.stop_all(grace).await;
         self.slots.clear();
     }
 
@@ -245,7 +251,7 @@ impl Supervisor {
         self.apply(self.catalog.clone()).await;
     }
 
-    async fn stop_all(&mut self) {
+    async fn stop_all(&mut self, grace: Duration) {
         self.paused = true;
         let specs: Vec<StartupSpec> = self
             .slots
@@ -262,14 +268,14 @@ impl Supervisor {
                 children.push(child);
             }
         }
-        stop_children(&mut children).await;
+        stop_children(&mut children, grace).await;
         for slot in &mut self.slots {
             slot.phase = Phase::CleanExit;
             slot.reason = "server stopped or paused".into();
         }
         if let Some(hooks) = &self.hooks {
             hooks
-                .replace(crate::hooks::HookCatalog::default(), &self.state_dir)
+                .replace(crate::hooks::HookCatalog::default(), &self.profile)
                 .await;
         }
         self.publish_observation();
@@ -290,6 +296,7 @@ impl Supervisor {
         self.retire_changed(&desired).await;
         self.replace_hooks(&catalog).await;
         self.catalog = catalog;
+        (self.offer)(&self.catalog);
         if let Some(observation) = &self.observation {
             observation.lock().reconciled(&self.catalog);
         }
@@ -301,10 +308,8 @@ impl Supervisor {
         if self.blocked {
             return Err("development server refused production state".into());
         }
-        if let Some(observation) = &self.observation {
-            observation.lock().prepare(catalog)?;
-        }
-        Ok(())
+        // Bounds and state destinations, *before* a working owner retires.
+        super::observation::prepare_catalog(catalog, &self.profile)
     }
 
     async fn replace_hooks(&self, catalog: &StartupCatalog) {
@@ -319,10 +324,10 @@ impl Supervisor {
         // Initial seed hooks already use this exact prepared source. Thereafter
         // every accepted generation retires old hook continuations, even if the
         // hook declaration itself is unchanged.
-        if self.catalog.hooks.is_none() && owner.matches(&replacement, &self.state_dir) {
+        if self.catalog.hooks.is_none() && owner.matches(&replacement, &self.profile) {
             return;
         }
-        owner.replace(replacement, &self.state_dir).await;
+        owner.replace(replacement, &self.profile).await;
     }
 
     fn start_missing(&mut self, desired: Vec<StartupSpec>) {
@@ -365,7 +370,7 @@ impl Supervisor {
         for spec in &stopped {
             self.lifecycle(spec, "stopped");
         }
-        stop_children(&mut retiring).await;
+        stop_children(&mut retiring, STOP_GRACE).await;
     }
 
     fn note_skips(&mut self, skipped: &[StartupSpec]) {
@@ -458,7 +463,8 @@ impl Supervisor {
             return;
         }
         let spec = self.slots[index].spec.clone();
-        match spawn::spawn_child(&spec, &self.socket, &self.state_dir, &self.notify) {
+        let (own, plugins) = (&self.state_dir, &self.profile);
+        match spawn::spawn_child(&spec, &self.socket, own, plugins, &self.notify) {
             Ok(child) => {
                 self.slots[index].child = Some(child);
                 self.slots[index].started = Some(Instant::now());

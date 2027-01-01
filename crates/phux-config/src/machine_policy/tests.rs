@@ -391,3 +391,29 @@ fn audit_reads_policy_requires_full_when_set_or_untrusted() {
         Some(AuditReads::Full)
     );
 }
+
+#[test]
+fn browser_guests_type_where_every_policy_that_is_there_says_so() {
+    let said = |text| read(text).allows_browser_guests_to_type();
+    assert_eq!(said(""), Some(false), "a policy is enough to say no");
+    assert_eq!(said("allow-browser-guests-type = false\n"), Some(false));
+    assert_eq!(said("allow-browser-guests-type = true\n"), Some(true));
+    let newer = "min-version = \"9999.0.0\"\nallow-browser-guests-type = true\n";
+    assert_eq!(said(newer), Some(false));
+
+    let (_dir_a, says_so, owner) = policy_dir("allow-browser-guests-type = true\n");
+    let (_dir_b, does_not, _) = policy_dir("");
+    let absent = says_so.with_file_name("absent.toml");
+    for (second, allowed) in [(&does_not, false), (&says_so, true), (&absent, true)] {
+        let policy = MachinePolicy {
+            file: super::Source::read_file(&says_so, owner),
+            profile: Some(super::Source::read_file(second, owner)),
+        };
+        assert_eq!(policy.allows_browser_guests_to_type(), Some(allowed));
+    }
+    let none = MachinePolicy::read_from(&absent, owner);
+    assert_eq!(none.allows_browser_guests_to_type(), None);
+    chmod(&says_so, 0o666);
+    let untrusted = MachinePolicy::read_from(&says_so, owner);
+    assert_eq!(untrusted.allows_browser_guests_to_type(), Some(false));
+}

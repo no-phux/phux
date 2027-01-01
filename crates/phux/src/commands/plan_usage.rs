@@ -4,16 +4,15 @@
 //! [`phux_usage`]; this verb only adds state, the refresh hint, and the
 //! write. It never starts a server.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use phux_client::attach::AttachError;
-use phux_client::global_metadata::{self, WriteError};
 use phux_config::socket::default_socket_path;
 use phux_usage::{MAX_DOCUMENT_BYTES, Plan, REFRESH_KEY, Snapshot, USAGE_KEY};
 
 use crate::commands::json_err::{self, CliError, codes};
-use crate::commands::server_target::ServerTarget;
+use crate::commands::published::{self, NotKept};
 
 /// Rewrite an unchanged document this often, so `observed_at_ms` keeps
 /// telling clients the publisher is alive.
@@ -62,11 +61,11 @@ pub(crate) fn run_usage(
         info!("usage: published moments ago; nothing to do (pass --refresh to force)");
         return ExitCode::SUCCESS;
     }
-    let target = ServerTarget::local(&socket.unwrap_or_else(default_socket_path));
+    let socket = socket.unwrap_or_else(default_socket_path);
     let published = if publish {
-        match rt.block_on(read_published(&target)) {
+        match rt.block_on(read_published(&socket)) {
             Ok(published) => published,
-            Err(err) => return target.report_unreachable(json, &err, "usage"),
+            Err(err) => return json_err::report_no_server(json, &err, &socket, "usage"),
         }
     } else {
         Published::default()
@@ -80,9 +79,9 @@ pub(crate) fn run_usage(
             Ok(bytes) => bytes,
             Err(err) => return json_err::emit(json, &err, 1),
         };
-        match rt.block_on(write(&target, bytes)) {
+        match rt.block_on(published::write(&socket, USAGE_KEY, bytes)) {
             Ok(()) => {}
-            Err(WriteError::Refused(refusal)) => {
+            Err(NotKept::Refused(refusal)) => {
                 let err = CliError::new(
                     codes::TRANSPORT,
                     format!("the server refused {USAGE_KEY}: {refusal}"),
@@ -90,7 +89,9 @@ pub(crate) fn run_usage(
                 );
                 return json_err::emit(json, &err, 1);
             }
-            Err(WriteError::Attach(err)) => return target.report_unreachable(json, &err, "usage"),
+            Err(NotKept::Unreachable(err)) => {
+                return json_err::report_no_server(json, &err, &socket, "usage");
+            }
         }
     }
     drop(store);
@@ -175,11 +176,9 @@ fn encode(snapshot: &Snapshot) -> Result<Vec<u8>, CliError> {
     Ok(bytes)
 }
 
-async fn read_published(target: &ServerTarget) -> Result<Published, AttachError> {
-    let mut conn = target.connect().await?;
-    let mut values = global_metadata::read(&mut conn, &[REFRESH_KEY, USAGE_KEY])
-        .await?
-        .into_iter();
+async fn read_published(socket: &Path) -> Result<Published, AttachError> {
+    let keys = [REFRESH_KEY, USAGE_KEY];
+    let mut values = published::read(socket, &keys).await?.into_iter();
     let refresh = values
         .next()
         .flatten()
@@ -189,11 +188,6 @@ async fn read_published(target: &ServerTarget) -> Result<Published, AttachError>
         .flatten()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok());
     Ok(Published { refresh, current })
-}
-
-async fn write(target: &ServerTarget, value: Vec<u8>) -> Result<(), WriteError> {
-    let mut conn = target.connect().await?;
-    global_metadata::write(&mut conn, USAGE_KEY, value).await
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 //! Fixed, payload-free enrollment boundaries for isolated native qualification.
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Instant;
+
+use tokio::time::Instant;
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 

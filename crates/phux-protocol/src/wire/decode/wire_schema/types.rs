@@ -3,9 +3,9 @@
 use super::{
     Decoder, decode_actor_ref, decode_agent_event, decode_attach_target, decode_bootstrap_codec,
     decode_bootstrap_profile, decode_client_capabilities, decode_command, decode_command_result,
-    decode_env, decode_key_event, decode_mouse_event, decode_move_result, decode_paste_event,
-    decode_scope, decode_server_capabilities, decode_session_snapshot, decode_spawn_result,
-    decode_ssh_origin, decode_string_list, decode_terminal_id, decode_viewport_info,
+    decode_env, decode_key_event, decode_mouse_event, decode_paste_event, decode_scope,
+    decode_server_capabilities, decode_session_snapshot, decode_spawn_result, decode_ssh_origin,
+    decode_string_list, decode_terminal_id, decode_viewport_info,
 };
 
 /// Whether `value` decodes as `ty` and nothing is left over; `None` for a
@@ -18,7 +18,6 @@ pub(super) fn type_matches(ty: &str, value: &[u8]) -> Option<bool> {
         "u16" => fixed(2),
         "u32" | "i32" | "GridSize" => fixed(4),
         "u64" => fixed(8),
-        "DefaultColors" => fixed(6),
         "bytes16" => fixed(16),
         "str" => std::str::from_utf8(value).is_ok(),
         "bytes" => true,
@@ -47,7 +46,6 @@ pub(super) fn positional_matches(ty: &str, value: &[u8]) -> Option<bool> {
         "BootstrapCodec" => whole(value, decode_bootstrap_codec),
         "SessionSnapshot" => whole(value, decode_session_snapshot),
         "SpawnResult" => whole(value, decode_spawn_result),
-        "MoveResult" => whole(value, decode_move_result),
         "Command" => whole(value, decode_command),
         "CommandResult" => whole(value, decode_command_result),
         "AgentEvent" => whole(value, decode_agent_event),
@@ -64,7 +62,6 @@ pub(super) const KNOWN_TYPES: &[&str] = &[
     "i32",
     "GridSize",
     "u64",
-    "DefaultColors",
     "bytes16",
     "str",
     "bytes",
@@ -87,7 +84,6 @@ pub(super) const KNOWN_TYPES: &[&str] = &[
     "BootstrapCodec",
     "SessionSnapshot",
     "SpawnResult",
-    "MoveResult",
     "Command",
     "CommandResult",
     "AgentEvent",

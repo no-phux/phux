@@ -42,6 +42,11 @@ pub struct Config {
     /// entry to `plugins` for each one switched on.
     #[serde(rename = "builtin-plugins")]
     pub builtin_plugins: BTreeMap<String, bool>,
+    /// `[plugin-settings."<plugin id>"]`: what each plugin wants to know from
+    /// the person. Only the plugin reads its table.
+    #[serde(rename = "plugin-settings")]
+    #[schemars(with = "BTreeMap<String, BTreeMap<String, serde_json::Value>>")]
+    pub plugin_settings: BTreeMap<String, toml::Table>,
     /// Hub-and-spoke federation satellites declared for this host.
     pub satellites: Vec<SatelliteConfigEntry>,
     /// Outbound relay links this server supervises.
@@ -57,7 +62,8 @@ pub struct Config {
     #[serde(default, deserialize_with = "share::deserialize_share")]
     #[schemars(schema_with = "share::share_config_schema")]
     pub share: ShareCfg,
-    /// Displays and windows the server keeps mirrored (`[[mirrors]]`).
+    /// Displays and windows a 1.x server keeps mirrored (`[[mirrors]]`). In
+    /// 2.0 it is `phux spawn --window screen`.
     pub mirrors: Vec<MirrorConfigEntry>,
     /// Commands the server keeps running as document producers
     /// (`[[producers]]`).
@@ -84,6 +90,8 @@ pub struct Config {
     /// `[policy]`: the server's authorization posture
     /// (`docs/remote.md#who-can-connect`).
     pub policy: PolicyCfg,
+    /// `[browser]`: the certificate that browsers get.
+    pub browser: BrowserCfg,
     /// `[audit]`: the server's signed audit log (`docs/security.md#audit-log`).
     pub audit: AuditCfg,
     /// `[voice]`: the server-side transcriber behind `TRANSCRIBE`.
@@ -108,16 +116,20 @@ pub struct Config {
     pub lua: phux_config_core::LuaCfg,
 }
 
+mod browser;
 mod defaults;
 mod forward;
 mod keybindings;
+mod policy;
 mod restore;
 mod share;
 mod voice;
 
+pub use browser::*;
 pub use defaults::*;
 pub use forward::*;
 pub use keybindings::*;
+pub use policy::*;
 pub use restore::*;
 pub use share::*;
 pub use voice::*;
@@ -435,32 +447,6 @@ pub use phux_config_core::{DeveloperCfg, ExperimentalCfg, LabsCfg};
 pub struct ThemeCfg {
     /// Slot to color string (e.g. `"fg" -> "#cdd6f4"`).
     pub slots: BTreeMap<String, String>,
-}
-
-/// `[policy]`: the server's authorization posture
-/// (`docs/remote.md#who-can-connect`). Read once at start.
-#[derive(
-    Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema,
-)]
-#[serde(default, rename_all = "kebab-case", deny_unknown_fields)]
-pub struct PolicyCfg {
-    /// Unset is `local`, and a configured remote entry point or workload
-    /// authority location then refuses to start.
-    pub mode: Option<PolicyMode>,
-    /// Under `paired`, admit this machine's owner's own tailnet devices over
-    /// the tailnet QUIC listener with no token or certificate, on the local
-    /// Tailscale client's word (`docs/config.md#tailnet-owner-devices`).
-    pub tailnet_owner: bool,
-}
-
-/// The two closed policy modes (`docs/remote.md#who-can-connect`).
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, schemars::JsonSchema)]
-#[serde(rename_all = "kebab-case")]
-pub enum PolicyMode {
-    /// Owner's Unix socket only; a configured remote listener refuses start.
-    Local,
-    /// Every TLS connection must present an enrolled workload certificate.
-    Paired,
 }
 
 /// `[audit]`: how the server writes its signed audit log
