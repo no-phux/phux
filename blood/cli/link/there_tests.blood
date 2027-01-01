@@ -26,3 +26,10 @@ test "a name from the settings stays one word of a command to copy" {
     let e = config.RemoteConfigEntry { name: "a;id", endpoint: "ssh://me@box" }
     assert add_command(e) == "phux host add me@box --name 'a;id'"
 }
+
+test "a computer whose name ssh would take for an option is refused" {
+    for typed in ["-oProxyCommand=x", "-o@box", "me@-x"] {
+        let no = (try read(typed, "--remote")).err() ?? { assert false; return }
+        assert no.exit == 2 && no.message.starts_with("--remote needs [USER@]HOST[:PORT], got ")
+    }
+}

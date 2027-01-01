@@ -140,11 +140,17 @@ priv fn turned_away(name: str, why: str, mut out: phux.Out) needs { phux.Io } {
     out.hint("its key for this computer is no longer accepted; add it again with `phux host add ${phux.shell_word(name)}`, and attach again")
 }
 
+/// What attaches there. A session is no option, whatever its name begins with.
+pub fn words_to(at: Vec<str>, session: str) -> Vec<str> {
+    let words: Vec<str> = ["phux", "attach"]
+    words.append_cloned(at)
+    if !session.is_empty() { words.append_cloned(["--", session.clone()]) }
+    words
+}
+
 /// Becomes the attach to where the person went from the client. `local` is this computer.
 priv fn go_to(computer: str, session: str, mut out: phux.Out) -> u8 needs { phux.Io } {
-    let words: Vec<str> = ["phux", "attach"]
-    words.append_cloned(if computer == "local" { ["--socket", place.socket()] } else { ["--remote", computer.clone()] })
-    if !session.is_empty() { words.push(session.clone()) }
+    let words = words_to(if computer == "local" { ["--socket", place.socket()] } else { ["--remote", computer.clone()] }, session)
     let own = program()
     let gone = provide { std.sys.ProcSys } { try std.sys.exec_replace(own, words, std.sys.Env.snapshot()) }
     out.say(.Error, "could not go to ${session} on ${computer}: ${match gone { .Err(e) => "${e}", .Ok(_) => "" }}")

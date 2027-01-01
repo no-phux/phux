@@ -80,21 +80,26 @@ pub fn Attach.over_ssh(c: Attach, to: str, what: phux.tui.What, mut out: phux.Ou
     out.say(.Warn, o.why)
     out.say(.Warn, "attaching through ssh instead; it does not roam between networks")
     let way = phux.there.Route { name: to.clone(), words: ["--ssh", to.clone(), "--remote-phux", c.remote_phux.clone()] }
-    match try phux.link.at_route(way, DIALS_WITHIN) {
+    match try phux.link.at_route(first_time(way, what.role), DIALS_WITHIN) {
         .Ok(l) => l.present_at(c.session, what.led(way, "ssh"), mut out)?,
-        .Err(why) => c.by_its_client(to, why, mut out)?,
+        .Err(why) => c.by_its_client(to, why, what, mut out)?,
     }
 }
 
+/// A server that does not run there is started for who wants to be there, and not for who only looks. Later, when the
+/// connection is made again, nothing is started.
+pub fn first_time(way: phux.there.Route, role: phux.tui.Role) -> phux.there.Route {
+    let w = way.clone()
+    if !(role is .Viewer) { w.words.push("--start") }
+    w
+}
+
 /// Shows the client of that computer.
-priv fn Attach.by_its_client(c: Attach, to: str, why: phux.line.Trouble, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+priv fn Attach.by_its_client(c: Attach, to: str, why: phux.line.Trouble, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     out.say(.Warn, "the ssh bridge did not attach: ${reason_of(why)}")
     out.say(.Warn, "falling back to `ssh -t ${to} ${c.remote_phux} attach` (no local rendering)")
     if c.rec is .Some(_) { out.say(.Warn, "--rec does not carry over ssh; run `phux --rec` on the host to record") }
-    let argv: Vec<str> = [std.sys.Env.var_non_empty("PHUX_SSH") ?? "ssh", "-t", to.clone(), c.remote_phux.clone(), "attach"]
-    if c.viewer { argv.push("--viewer") }
-    if c.session is .Some(name) { argv.push(phux.shell_word(name)) }
-    phux.there.on_terminal(argv)?
+    its_client(to, c.remote_phux, c.session, what)?
 }
 
 /// `60000-61000`, or one port.
