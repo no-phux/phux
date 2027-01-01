@@ -78,6 +78,15 @@ test("a call that GitHub refuses once, done or not, is asked again", () => {
   }
 });
 
+test("an answer that broke off is asked again too", () => {
+  // Run 53192029239: the name was perhaps changed, and the app was not published.
+  for (const how of ["before", "after"] as const) {
+    const there = github((call) => (call === 3 ? how : "no"), "unexpected end of JSON input");
+    replaceAssets(there.api, PATHS);
+    expect([how, there.has(), there.unseen]).toEqual([how, both("new"), []]);
+  }
+});
+
 test("when GitHub refuses for good, the old file or the new one is still there, and the next try mends it", () => {
   for (let from = 0; from < 8; from += 1) {
     let down = true;
