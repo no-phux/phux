@@ -6,7 +6,6 @@
 use std::process::ExitCode;
 
 use super::checklist;
-use crate::commands::json_err::Refusal;
 use crate::commands::host::fix_from_here;
 
 /// Exit 0 when the list came back (an item that is off is not a failure, as
@@ -37,13 +36,5 @@ fn show(json: bool, host: &str, doc: &serde_json::Value) -> ExitCode {
     ExitCode::SUCCESS
 }
 
-/// For `host add`: what works on the new host. Bounded.
-pub(crate) fn checklist_for_add(host: &str) -> Result<serde_json::Value, Refusal> {
-    crate::commands::verbs::checklist_of(host, ASK_TIMEOUT)
-}
-
 /// How long all the checks there may take: its server gives them 30 s.
 const CHECKS_TAKE: std::time::Duration = std::time::Duration::from_secs(35);
-
-/// How long `host add` waits for the new host's checklist.
-const ASK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
