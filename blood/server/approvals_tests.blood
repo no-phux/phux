@@ -228,6 +228,30 @@ test "what runs again is read first, and that runs" {
     assert state.may_be_running(row)
 }
 
+/// A program that runs it again asked the owner. Before they say yes, its creator is gone and another one came, which
+/// would say something else.
+test "a yes of the owner starts what they were shown, whoever makes it by then" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+    let .Some(asked) = b.again(guest, block) else { assert false; return }
+    let shown = json_of("{\"n\":1}")
+    b.h.reviewed(creator.Reviewed { request_id: asked.request_id, generation: asked.generation, options: shown.clone(), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: false })
+    assert b.waiting().len() == 1 && b.waiting()[0].sent == Option.Some("vi")
+    b.h.makers[0].told = []
+    b.h.makers[0].generation = .Some(wire.CreatorGeneration { n: 2 })
+    let (operation, request_id) = b.next()
+    let yes = json_of("{\"id\":\"${b.waiting()[0].id}\",\"approve\":true}")
+    b.h.ask(owner, .BlockCall(client.BlockCall { request_id, to: .Host, method: "host.approve", args: yes, operation }))
+    let started: Vec<wire.Opaque> = []
+    for one in b.h.take_jobs() {
+        if one.job is .Commit(t) { for (_, options) in t.options { started.push(options.clone()) } }
+        b.h.stored(one.number, .Done)
+    }
+    assert started == [shown] && b.is_running(block)
+    assert !b.h.makers[0].told.any({ what => what is .Review(_) })
+}
+
 test "the owner has run what they read, and nothing else" {
     let b = new_bench()?
     let block = b.block(b.ours)?
@@ -254,7 +278,7 @@ test "the owner has run what they read, and nothing else" {
         b.changes(owner, .RunAgain(wire.OpRunAgain { block, expected: row.revision, options_digest: .Some(wanted) }))
         b.settle()
         assert !b.h.makers[0].told.any({ t => t is .Review(_) })
-        std.test.assert_eq("why", b.reason(owner)?, no)
+        assert b.reason(owner)? == no
         assert b.is_running(block) == no.is_empty()
     }
 }
