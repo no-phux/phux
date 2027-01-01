@@ -65,7 +65,7 @@ pub fn Link.tries(mut l: Link) -> Again needs { phux.Io } {
     l.line.patience = std.num.max(l.line.patience, DIALS)
     if !l.far.is_empty() { return l.tries_far() }
     match try l.dialed() {
-        .Ok(line) => { l.line = line; .Back },
+        .Ok(line) => { l.goes_on(line); .Back },
         .Err(no) => if no.code == "unsupported_server" { .Never(no) } else { .Later(if l.through.is_empty() { "" } else { no.message.clone() }) },
     }
 }
@@ -73,7 +73,7 @@ pub fn Link.tries(mut l: Link) -> Again needs { phux.Io } {
 /// Only `lost` may come back: the edge says so (crates/phux-edge/src/pipe.rs).
 priv fn Link.tries_far(mut l: Link) -> Again needs { phux.Io } {
     match try l.by_edge() {
-        .Ok(line) => { l.line = line; .Back },
+        .Ok(line) => { l.goes_on(line); .Back },
         .Err(why) => {
             let no = phux.there.judged(l.far, why)
             let is_final = match why { .Away(said) => !said.starts_with("lost "), .Old | .Newer | .NotLetIn(_) => true, _ => false }

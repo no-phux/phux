@@ -152,14 +152,15 @@ pub fn There.present(t: There, what: phux.tui.What, mut out: phux.Out) -> u8 nee
 
 priv fn There.by_ssh(t: There, what: phux.tui.What, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let .Some(e) = t.entry else { fail phux.failed("nobody can sign in to ${t.far.name} from here") }
-    let to = (e.ssh ?? (e.endpoint.strip_prefix("ssh://") ?? e.name)).clone()
+    let to = phux.there.ssh_name(e)
     out.say(.Info, "ssh keeps no login here, so this shows the client of ${t.far.name}${if what.rec is .Some(_) { ", and nothing is recorded" } else { "" }}")
     its_client(to, e.remote_phux ?? "phux", t.session, what)?
 }
 
 /// Shows the client of that computer, which draws there.
 pub fn its_client(to: str, program: str, session: Option<str>, what: phux.tui.What) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    // ssh would take it for an option.
+    // ssh would take it for an option. With that refused there is no `--` before it, which the ssh that a person has of
+    // their own may not know.
     if to.starts_with("-") { fail phux.refused("usage_error", "${phux.quoted(to)} is no destination for ssh", "", 2) }
     phux.there.on_terminal([std.sys.Env.var_non_empty("PHUX_SSH") ?? "ssh", "-t", to.clone(), line_there(program, session, what)])?
 }

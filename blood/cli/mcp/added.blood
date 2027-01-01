@@ -45,6 +45,21 @@ priv const RECEIPT: str = r##"{"type":"object","required":["schema_version","ope
 "status_tool":{"type":"string"},"approval_check":{"type":"object"},
 "request":{"type":"object","required":["tool"],"properties":{"tool":{"type":"string"}},"additionalProperties":false}}}"##
 
+priv const WHICH: str = r#"{"type":"string","description":"Exact reusable resource ID, when this result identifies one resource."}"#
+priv const WHERE: str = r#"{"type":"string","description":"The computer that the target is on, when that is another one."}"#
+
+/// What `heard` in answer.blood puts to a document that is as `answer` says. `has_target` is that it may be one of
+/// another computer.
+pub fn with_place(answer: std.json.Value, has_target: bool) -> std.json.Value {
+    let either = phux.values.items_of(phux.values.at(answer, "anyOf"))
+    if !either.is_empty() { return phux.values.with(answer, "anyOf", phux.values.list([with_place(one, has_target) for one in either])) }
+    let fields = phux.values.at(answer, "properties")
+    if !(fields is .Object { .. }) { return answer.clone() }
+    for key in SAYS_WHICH { if phux.values.has(fields, key) { fields = phux.values.with(fields, "resource_id", phux.values.of(WHICH)); break } }
+    if has_target { fields = phux.values.with(fields, "computer", phux.values.of(WHERE)) }
+    phux.values.with(answer, "properties", fields)
+}
+
 /// What a tool answers, or the receipt of a call in the background.
 pub fn or_receipt(answer: std.json.Value) -> std.json.Value {
     let either = phux.values.record([("type", phux.values.word("object")), ("anyOf", phux.values.list([phux.values.without(answer, "$$defs"), phux.values.of(RECEIPT)]))])

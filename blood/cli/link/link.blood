@@ -75,23 +75,39 @@ pub fn Link.goes_on(mut l: Link, move line: phux.line.Line) needs { phux.Io } {
     l.line = line
 }
 
+/// How long a server that is replaced or started again may stay away.
+pub const BACK_WITHIN: u64 = 10 * phux.SECOND
+pub const LOOK_AGAIN: u64 = 100 * phux.MS
+
+/// Goes on with the server in the place of the one that has gone, and follows what was followed. That one may be replaced
+/// too before it has said what there is.
 pub fn Link.again(mut l: Link) needs { phux.Io } fails { phux.Refusal } {
-    l.goes_on(l.dialed()?)
-    l.seen = .None
-    if l.watched is .Some(session) { try { l.subscribe(session)? } catch { why => fail refusal(why) } }
-}
-
-/// Reads, and once more if the connection broke.
-pub fn Link.twice<T>(mut l: Link, read: |mut Link| -> Result<T, phux.line.Trouble> from {}) -> T from {} needs { phux.Io } fails { phux.Refusal } {
-    match read(mut l) {
-        .Ok(t) => return t,
-        .Err(why) => if !why.is_lost() || !l.comes_back() { fail refusal(why) },
+    let until = std.sys.Clock.now() + BACK_WITHIN
+    loop {
+        l.goes_on(l.dialed()?)
+        l.seen = .None
+        let .Some(session) = l.watched else { return }
+        match try l.subscribe(session) {
+            .Ok(_) => return,
+            .Err(why) => if !why.is_lost() || std.sys.Clock.now() >= until { fail refusal(why) },
+        }
+        std.sys.Clock.sleep(std.time.nanos(LOOK_AGAIN))
     }
-    l.again()?
-    match read(mut l) { .Ok(t) => t, .Err(why) => fail refusal(why) }
 }
 
-pub fn Link.host(mut l: Link) -> wire.HostView needs { phux.Io } fails { phux.Refusal } { l.twice({ l => try l.read_host() })? }
+/// Reads, and again for as long as servers are replaced before they have answered. Only for what changes nothing.
+pub fn Link.reads<T>(mut l: Link, read: |mut Link| -> Result<T, phux.line.Trouble> from {}) -> T from {} needs { phux.Io } fails { phux.Refusal } {
+    let until = std.sys.Clock.now() + BACK_WITHIN
+    loop {
+        match read(mut l) {
+            .Ok(t) => return t,
+            .Err(why) => if !why.is_lost() || !l.comes_back() || std.sys.Clock.now() >= until { fail refusal(why) },
+        }
+        l.again()?
+    }
+}
+
+pub fn Link.host(mut l: Link) -> wire.HostView needs { phux.Io } fails { phux.Refusal } { l.reads({ l => try l.read_host() })? }
 
 pub fn Link.read_host(mut l: Link) -> wire.HostView needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
@@ -117,7 +133,7 @@ pub fn Link.read_host(mut l: Link) -> wire.HostView needs { phux.Io } fails { ph
 /// The blocks that a target names, which may be none or several.
 pub fn Link.find(mut l: Link, said: phux.words.Target) -> Vec<wire.Match> needs { phux.Io } fails { phux.Refusal } {
     let words = said.text()
-    l.twice({ l => try l.resolve(words) })?
+    l.reads({ l => try l.resolve(words) })?
 }
 
 pub fn Link.resolve(mut l: Link, words: str) -> Vec<wire.Match> needs { phux.Io } fails { phux.line.Trouble } {
@@ -134,7 +150,7 @@ pub fn Link.resolve(mut l: Link, words: str) -> Vec<wire.Match> needs { phux.Io 
 
 /// A whole session as it is now.
 pub fn Link.session(mut l: Link, key: wire.SessionKey) -> wire.SessionView needs { phux.Io } fails { phux.Refusal } {
-    l.twice({ l => try l.read_session(key) })?
+    l.reads({ l => try l.read_session(key) })?
 }
 
 pub fn Link.read_session(mut l: Link, session: wire.SessionKey) -> wire.SessionView needs { phux.Io } fails { phux.line.Trouble } {
@@ -174,7 +190,7 @@ pub fn Link.sessions(mut l: Link) -> Vec<wire.SessionView> needs { phux.Io } fai
 pub fn Link.watch(mut l: Link, session: wire.SessionKey) needs { phux.Io } fails { phux.Refusal } {
     if l.watched == .Some(session) && l.seen is .Some(_) { return }
     l.watched = .Some(session)
-    l.twice({ l => try l.subscribe(session) })?
+    l.reads({ l => try l.subscribe(session) })?
 }
 
 priv fn Link.subscribe(mut l: Link, session: wire.SessionKey) needs { phux.Io } fails { phux.line.Trouble } {
@@ -215,16 +231,14 @@ pub fn Link.news(mut l: Link, until: Option<u64>) -> bool needs { phux.Io } fail
 
 /// What a block answers to a question that changes nothing.
 pub fn Link.read(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
-    l.twice({ l => try l.ask_block(.Block(block), method, args) })?
+    l.reads({ l => try l.ask_block(.Block(block), method, args) })?
 }
 
 /// The same of the server itself, in JSON. `.Err` when it does not answer that to this client.
 pub fn Link.read_host_json(mut l: Link, method: str, args: str = "{}") -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
-    match try l.ask_block(.Host, method, wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(args) }) {
-        .Ok(answer) => .Ok(std.text.from_utf8(answer.bytes) ?? { fail refusal(.Nonsense("it is not text")) }),
-        .Err(.Refused(no)) => .Err(no),
-        .Err(why) => fail refusal(why),
-    }
+    let asked = wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(args) }
+    let said: Result<wire.Opaque, server.Failed> = l.reads({ l => match try l.ask_block(.Host, method, asked) { .Ok(answer) => .Ok(.Ok(answer)), .Err(.Refused(no)) => .Ok(.Err(no)), .Err(why) => .Err(why) } })?
+    match said { .Ok(answer) => .Ok(std.text.from_utf8(answer.bytes) ?? { fail refusal(.Nonsense("it is not text")) }), .Err(no) => .Err(no) }
 }
 
 pub fn Link.ask_block(mut l: Link, move to: wire.Target, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
@@ -285,7 +299,12 @@ pub fn Link.call_once(mut l: Link, block: wire.BlockRef, method: str, args: wire
 
 /// The same under a name of the caller's: a second one answers what the first did.
 pub fn Link.call_as(mut l: Link, operation: wire.OperationId, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
-    l.twice({ l => try l.calls(operation, .Block(block), method, args, false) })?
+    match try l.calls(operation, .Block(block), method, args, false) {
+        .Ok(answer) => return answer,
+        .Err(why) => if !why.is_lost() || !l.comes_back() { fail refusal(why) },
+    }
+    l.again()?
+    match try l.calls(operation, .Block(block), method, args, false) { .Ok(answer) => answer, .Err(why) => fail refusal(why) }
 }
 
 /// Lets the server itself do something. It is asked in JSON.

@@ -31,7 +31,6 @@ rust = [
   "relay",
   "stdio-bridge",
   "target-pipe",
-  "terminfo host",
   "web",
   "workload",
 ]
@@ -45,40 +44,17 @@ rust = [
 # - ffmpeg and `talks::claude` (Claude Code in CLAUDE): no CI job runs them.
 # - `soak::nothing_rises` (SOAK_MINUTES): soak.yml runs it each night.
 # That CI has the Rust command line. Before `phux` is the one in Blood, it has
-# to run them with this one: till then nobody has seen them pass with it.
+# to run them with this one. With CHROME and CHROME_ARGS=--no-sandbox those with
+# the browser passed with it on 2027-01-01.
 [fails]
-"lifecycle_e2e::added_computer_e2e::a_copy_that_is_stopped_takes_its_way_along" = "the way in Rust: it looks for the socket of the bridge, and Blood has none"
-"lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::host_add_e2e::a_stopped_server_comes_back_with_its_websocket" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::remote_target_e2e::a_bad_code_registers_nothing" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::remote_target_e2e::a_computer_that_ssh_does_not_reach_either_is_refused_with_both_reasons" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::remote_target_e2e::an_older_phux_there_is_named_with_the_way_out" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::remote_target_e2e::code_rung_keeps_the_links_quic_route_for_promotion" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::remote_target_e2e::code_rung_registers_from_a_connect_link_without_ssh" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::remote_target_e2e::registered_but_unreachable_host_is_started_and_nothing_of_it_is_changed" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::remote_target_e2e::ssh_rung_registers_a_pinned_entry_under_the_typed_name" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::ssh_bootstrap_e2e::a_server_with_nothing_open_gets_a_shell_for_who_goes_there_and_none_for_who_only_looks" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_falls_back_when_the_host_cannot_bootstrap" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_reports_an_unreachable_host_without_falling_back" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_rides_the_stdio_bridge_when_udp_does_not_connect" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::ssh_bootstrap_e2e::attach_over_ssh_skips_the_probe_for_a_host_udp_left_unanswered" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::ssh_bootstrap_e2e::who_only_looks_does_so_through_the_fallback_too" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::workload_e2e::a_connect_code_with_a_ticket_enrolls_once_and_reaches_a_paired_server" = "edge: sign-in, start and ways by address"
 "mcp::coord::mail_and_claims_reach_the_store_without_the_cli" = "plugins: mail, claims and missions"
 "mcp::coord::mail_unknown_reply_keeps_durable_identity_across_cached_failure_and_adapter_restart" = "plugins: mail, claims and missions"
-"mcp::discovery::schema_matches_the_catalog_golden" = "plugins: mail, claims and missions"
+"mcp::discovery::schema_matches_the_catalog_golden" = "until the catalog is written by this phux: it lacks mail and claims, which go to plugins, and says what it answers, where the catalog has the phux_ls of 1.x"
 "mcp::parity::every_tool_names_its_verb_or_is_automation_only" = "plugins: mail, claims and missions"
-"server::box_there::attach_goes_over_ssh_when_told_so" = "edge: sign-in, start and ways by address"
-"server::browser_cert::browsers_get_their_own_and_devices_the_one_that_they_know" = "edge: `phux-edge share-link`"
-"server::by_address::tabs_that_were_made_there_stay" = "edge: sign-in, start and ways by address"
-"server::by_address::what_is_left_after_a_block_ended_has_all_the_room" = "edge: sign-in, start and ways by address"
-"server::cut::a_server_is_shown_by_its_address" = "edge: sign-in, start and ways by address"
 "server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
 "server::mcp::a_tool_gives_what_its_verb_does" = "plugins: mail, claims and missions"
 "server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
 "server::mission::a_kill_names_the_open_tasks" = "plugins: mail, claims and missions"
-"server::no_server::a_computer_nobody_added_is_not_set_up_without_a_word" = "edge: sign-in, start and ways by address"
 "server::page::a_page_goes_where_it_is_told" = "here: needs a browser that may make its sandbox"
 "server::page::a_page_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
 "server::page::ends::a_page_starts_where_its_owner_read" = "here: needs a browser that may make its sandbox"
@@ -102,8 +78,6 @@ rust = [
 "server::page::show::an_svg_is_a_picture_and_no_program" = "here: needs a browser that may make its sandbox"
 "server::page::show::html_is_a_page_without_network" = "here: needs a browser that may make its sandbox"
 "server::page::the_command_line_has_pages_by_the_same_words" = "here: needs a browser that may make its sandbox"
-"server::revoked::a_link_that_is_open_ends" = "edge: `phux-edge share-link`"
-"server::share::a_link_ends_with_its_share" = "edge: `phux-edge share-link`"
 "server::soak::nothing_rises" = "here: needs a variable that names what to run"
 "server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs a variable that names what to run"
 "server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"

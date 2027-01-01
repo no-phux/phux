@@ -283,6 +283,36 @@ pub fn out_of_environment(name: &str) -> Option<String> {
     value.filter(|value| !value.is_empty())
 }
 
+/// The secret that whoever started this left on descriptor 3, which nothing that
+/// this process starts has.
+///
+/// Only for the beginning of a program, before it opens anything itself.
+///
+/// # Errors
+///
+/// There is none, or more than anybody means, in words for a person.
+#[expect(unsafe_code, reason = "a descriptor by its number")]
+pub fn handed() -> Result<String, String> {
+    use std::io::Read as _;
+    use std::os::fd::{BorrowedFd, FromRawFd as _};
+    // SAFETY: it is only asked about, and this process has not opened one yet.
+    let there = unsafe { BorrowedFd::borrow_raw(HANDED) };
+    rustix::io::fcntl_getfd(there).map_err(|_| "there is nothing on descriptor 3".to_owned())?;
+    // SAFETY: it is open, and nothing else here has it.
+    let from = unsafe { std::fs::File::from_raw_fd(HANDED) };
+    let mut secret = String::new();
+    from.take(MOST_HANDED + 1)
+        .read_to_string(&mut secret)
+        .map_err(|why| format!("descriptor 3 can't be read: {why}"))?;
+    if secret.len() as u64 > MOST_HANDED {
+        return Err("what is on descriptor 3 is too long".to_owned());
+    }
+    Ok(secret.trim().to_owned())
+}
+
+const HANDED: std::os::fd::RawFd = 3;
+const MOST_HANDED: u64 = 64 * 1024;
+
 /// To whoever started this, as there is no log.
 fn complain(why: &str) {
     drop(writeln!(io::stderr(), "{why}"));

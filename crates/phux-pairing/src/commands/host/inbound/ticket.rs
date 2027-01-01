@@ -44,6 +44,42 @@ pub(super) fn mint(
     mint_in(name, hub, minutes, &HubFiles::from_env(), true, mode)
 }
 
+/// A ticket that no entry points at yet.
+pub(crate) struct Ticketed {
+    pub(super) ticket: tickets::MintedTicket,
+    pub(super) code: JoinCode,
+    /// What the registry gets for a full link.
+    entry: satellite_registry::NewSatellite,
+    enabled: bool,
+}
+
+impl Ticketed {
+    /// For a command line that writes the entry. The code is a secret until it is
+    /// used.
+    pub(crate) fn to_json(&self) -> serde_json::Value {
+        serde_json::json!({
+            "name": self.code.name,
+            "ticket_id": self.ticket.id,
+            "expires_at": super::rfc3339(self.ticket.expires_at),
+            "hub": self.code.hub,
+            "ca_fingerprint": self.code.ca,
+            "join_code": self.code.to_link(),
+            "link": self.code.link.as_str(),
+            "enabled": self.enabled,
+        })
+    }
+}
+
+/// A ticket for `name` that lasts `seconds`, and no entry.
+pub(crate) fn ticket(
+    name: &str,
+    hub: Option<&str>,
+    seconds: i64,
+    mode: &TicketMode,
+) -> Result<Ticketed, CliError> {
+    ticket_in(name, hub, seconds, &HubFiles::from_env(), true, mode)
+}
+
 pub(super) fn mint_in(
     name: &str,
     hub: Option<&str>,
@@ -52,9 +88,65 @@ pub(super) fn mint_in(
     adopt_inbound: bool,
     mode: &TicketMode,
 ) -> Result<Minted, CliError> {
-    if let TicketMode::Invalid(why) = mode {
-        return Err(why.clone());
+    let ticketed = ticket_in(
+        name,
+        hub,
+        minutes.saturating_mul(60),
+        files,
+        adopt_inbound,
+        mode,
+    )?;
+    let registered = match mode {
+        TicketMode::MailOnly => {
+            satellite_registry::clear_full_join_marker_at(&files.config, &ticketed.code.name)
+                .map(drop)
+        }
+        _ => satellite_registry::add_or_update_at(&files.config, &ticketed.entry).map(drop),
+    };
+    let Ticketed {
+        ticket,
+        code,
+        enabled,
+        ..
+    } = ticketed;
+    if let Err(err) = registered {
+        // Nothing points at the ticket yet; withdraw it rather than leave a
+        // live secret for an entry that was never written.
+        let tickets_path = tickets::tickets_path(&files.workload.registry);
+        if let Err(revoke) = tickets::revoke_ticket(&tickets_path, &ticket.id) {
+            tracing::warn!(
+                "could not withdraw ticket {} ({revoke}); revoke it with `phux workload revoke {}`",
+                ticket.id,
+                ticket.id
+            );
+        }
+        return Err(registry_failure(err));
     }
+    Ok(Minted {
+        name: code.name.clone(),
+        link: code.link,
+        ticket,
+        code,
+        enabled,
+        reload: reload_local_hub(),
+    })
+}
+
+/// Validate everything, then mint the ticket: a bad argument or an entry in the
+/// way leaves the store untouched.
+fn ticket_in(
+    name: &str,
+    hub: Option<&str>,
+    seconds: i64,
+    files: &HubFiles,
+    adopt_inbound: bool,
+    mode: &TicketMode,
+) -> Result<Ticketed, CliError> {
+    let link = match mode {
+        TicketMode::Invalid(why) => return Err(why.clone()),
+        TicketMode::MailOnly => UplinkLink::MailOnly,
+        TicketMode::Full => UplinkLink::Full,
+    };
     let name = satellite_registry::registry_name(name).map_err(reject)?;
     phux_edge::workload::validate_satellite_name(&name).map_err(|err| reject(err.to_string()))?;
     require_paired(&files.config)?;
@@ -80,12 +172,11 @@ pub(super) fn mint_in(
     )
     .map_err(reject)?;
     let tickets_path = tickets::tickets_path(&files.workload.registry);
-    let ticket_seconds = minutes.saturating_mul(60);
     let minted_ticket = tickets::mint_satellite_ticket(
         &tickets_path,
         &name,
         tickets::DEFAULT_CREDENTIAL_SECONDS,
-        ticket_seconds,
+        seconds,
     );
     let ticket = minted_ticket.map_err(|err| {
         CliError::new(
@@ -94,44 +185,19 @@ pub(super) fn mint_in(
             "check the state directory's permissions, then rerun",
         )
     })?;
-    let link = match mode {
-        TicketMode::MailOnly => UplinkLink::MailOnly,
-        TicketMode::Full | TicketMode::Invalid(_) => UplinkLink::Full,
-    };
-    let registered = if matches!(mode, TicketMode::Full) {
-        satellite_registry::add_or_update_at(&files.config, &entry).map(drop)
-    } else if matches!(mode, TicketMode::MailOnly) {
-        satellite_registry::clear_full_join_marker_at(&files.config, &name).map(drop)
-    } else {
-        Ok(())
-    };
-    if let Err(err) = registered {
-        // Nothing points at the ticket yet; withdraw it rather than leave a
-        // live secret for an entry that was never written.
-        if let Err(revoke) = tickets::revoke_ticket(&tickets_path, &ticket.id) {
-            tracing::warn!(
-                "could not withdraw ticket {} ({revoke}); revoke it with `phux workload revoke {}`",
-                ticket.id,
-                ticket.id
-            );
-        }
-        return Err(registry_failure(err));
-    }
     let code = JoinCode {
         hub,
         server_name: None,
         ca,
-        name: name.clone(),
+        name,
         ticket: ticket.secret_hex.clone(),
         link,
     };
-    Ok(Minted {
-        name,
+    Ok(Ticketed {
         ticket,
         code,
+        entry,
         enabled,
-        link,
-        reload: reload_local_hub(),
     })
 }
 

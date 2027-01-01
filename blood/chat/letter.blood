@@ -1,0 +1,44 @@
+/// What the agents in a chat get of it: a letter for each thing that somebody else says.
+namespace chat
+
+/// Most bytes of a letter's body, as much as the store of letters takes.
+pub const MOST_LETTER: u64 = 64 * 1024
+
+/// How one is sent: `phux mail send`, which reads the body.
+pub fn sends(phux: str, chat: str, post: ToPost) -> tile.Say {
+    let argv: Vec<str> = [phux.clone(), "mail", "send"]
+    argv.append_cloned(post.to)
+    // Which letter it is, also when it is sent again after a restart. Whoever says something chooses the operation and
+    // may use one twice, so the time is in it too.
+    argv.append_move(["--as", chat.clone(), "-t", "chat", "-m", "-", "--operation-id", letter_id("${post.operation} ${post.line.at}"), "--letter-only", "--json"])
+    .Errand { argv, input: letter(chat, post.line) }
+}
+
+/// Who said it, as the server knows them, and what. Only the first line begins at the margin, so nobody writes a line
+/// that looks like another one's.
+pub fn letter(chat: str, line: Line) -> str {
+    let body = "${line.by}: ${std.text.join((line.said ?? "").trim_end().split("\n"), "\n    ")}"
+    if body.len() <= MOST_LETTER { return body }
+    let rest = "\n[cut here; read it whole with `phux chat read $chat --after ${line.seq - 1}`]"
+    "${body[..body.floor_char_boundary(MOST_LETTER - rest.len())]}$rest"
+}
+
+/// Another letter by the same id is this one, as the chat wrote it before it had another number or phux another version.
+pub fn is_there(why: str) -> bool { why.contains("\"mission_operation_conflict\"") }
+
+/// The same for the same words in every version of phux.
+pub fn letter_id(words: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for seed in [0xcbf2_9ce4_8422_2325u64, 0x8422_2325_cbf2_9ce4] {
+        let hash = mixed(seed, words)
+        for i in 0..8 { out.push_str(std.text.fmt_hex_u64((hash >> (i * 8)) & 0xff, 2)) }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+@overflow(wrap)
+priv fn mixed(seed: u64, words: str) -> u64 {
+    let hash = seed
+    for byte in std.bytes.of_str(words) { hash = (hash ^ byte.to_u64()) * 0x0000_0100_0000_01b3 }
+    hash
+}

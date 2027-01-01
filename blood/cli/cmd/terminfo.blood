@@ -70,7 +70,7 @@ fi
 
 pub fn run(c: Terminfo, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     match c {
-        .Host(one) => host(one.destination)?,
+        .Host(one) => host(one.destination, mut out)?,
         .Setup(_) => setup(mut out)?,
         .Show(_) => out.write(place.terminfo.SOURCE),
         .Status(_) => status(mut out),
@@ -129,10 +129,16 @@ priv const MOST_SAID: u64 = 65536
 
 priv fn no(message: str) -> phux.Refusal { phux.refused("cli_error", message, "install ncurses' `tic`, or keep `defaults.term = \"xterm-256color\"`", 1) }
 
-/// Waits for the part that dials: that one knows what the administrator of this computer forbids, and asks for a password once.
-priv fn host(destination: str) fails { phux.Refusal } {
+/// For the shell there, with the source on stdin.
+priv const COMPILES: str = "mkdir -p \"$$HOME/.terminfo\" && tic -x -o \"$$HOME/.terminfo\" -"
+
+priv fn host(destination: str, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
     if destination.is_empty() || destination.starts_with("-") {
         fail phux.refused("usage_error", "expected a machine name or ssh destination, got ${phux.quoted(destination)}", "name a machine from `phux host ls`, or user@host", 2)
     }
-    fail phux.not_here("`phux terminfo host`")
+    let to = if phux.there.entry_of(destination) is .Some(e) { phux.there.ssh_name(e) } else { destination.clone() }
+    let ran = phux.there.run_there(to, COMPILES, place.terminfo.SOURCE)?
+    if ran.why() is .Some(why) { fail phux.refused("transport", "could not install ${place.terminfo.NAME} on ${to}: ${why}", "check `ssh HOST` works and that the host has `tic` (ncurses)", phux.there.exit_for(why)) }
+    if out.json { out.answer(OnHost { host: to, installed: place.terminfo.NAME }); return }
+    out.say(.Ok, "installed ${place.terminfo.NAME} on ${to}")
 }

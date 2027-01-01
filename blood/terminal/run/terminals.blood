@@ -197,6 +197,15 @@ pub fn Terminals.text_block(mut ts: Terminals, n: u64, up: u64, then: u64) -> Op
     .Some(ts.left[at].screen.text_block(up, then))
 }
 
+/// A program begins there that somebody may want to read alone (`since`).
+pub fn Terminals.begins_here(mut ts: Terminals, n: u64) { if ts.find(n) is .Some(i) { ts.all[i].t.fill(); ts.all[i].t.screen.begins_here() } }
+
+pub fn Terminals.since(mut ts: Terminals, n: u64) -> Option<Since> {
+    if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return ts.all[i].t.screen.since() }
+    let at = (ts.left.find_index { one => one.n == n })?
+    ts.left[at].screen.since()
+}
+
 /// The same row by row, with how the cells look if that is asked for.
 pub fn Terminals.state(mut ts: Terminals, n: u64, lines: u64, cells: bool) -> Option<State> {
     if ts.find(n) is .Some(i) { ts.all[i].t.fill(); return .Some(ts.all[i].t.screen.state(lines, cells)) }
