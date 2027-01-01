@@ -1,0 +1,21 @@
+/// Which keys another computer may use, as its entry in the settings says.
+namespace phux.lend
+
+/// The fingerprints that the computer `typed` may use, or `.None` for every key. The entry has to be the one by which
+/// `phux-edge` goes there. When nobody can tell which that is, nothing is lent: no limit would be every key.
+pub fn keys_for(c: config.Config, typed: str) -> Option<Vec<str>> fails { phux.Refusal } {
+    let place = phux.there.read(typed, "--remote")?
+    let name = typed.trim().clone()
+    if phux.far.twice([r.name.clone() for r in c.remote]) is .Some(double) { fail unclear(name, "the settings have ${phux.quoted(double)} twice") }
+    if phux.attach.named(c.remote, place) is .Some(entry) { return entry.forward_agent_keys.clone() }
+    let all = phux.attach.at_address(c.remote, place)
+    if all.len() > 1 { fail unclear(name, "${phux.quoted(all[0].name)} and ${phux.quoted(all[1].name)} are both at that address") }
+    if all.len() == 1 { return all[0].forward_agent_keys.clone() }
+    // A linked one has no entry with a limit.
+    if phux.far.linked(c).contains(name) { return .None }
+    fail unclear(name, "the settings have no such computer")
+}
+
+priv fn unclear(name: str, why: str) -> phux.Refusal {
+    phux.refused("usage_error", "cannot tell which keys '${phux.plain(name)}' may use: ${why}", "`phux host ls` lists the computers; give the name of one", 2)
+}

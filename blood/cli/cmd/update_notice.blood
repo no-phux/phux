@@ -1,0 +1,67 @@
+/// The one line that the terminal UI shows of a newer phux. It asks this program now and then, and this one decides whether
+/// anybody may look, whether it is time to, and whether it was said before.
+namespace phux.update
+
+/// All the terminal UIs of a person together look no more often.
+pub const LOOKS_EVERY: u64 = 6 * 60 * 60
+
+/// When it was last looked, by which phux, and what was said then.
+@derive(std.Json)
+priv struct Looked { checked_at: u64 = 0, current: str = "", notified: Option<str> = .None }
+
+/// A newer phux, and the command that installs it.
+pub struct Newer { pub version: str, pub command: str }
+
+/// Nobody asked, so nothing is said of a failure.
+priv fn say_notice(mut out: phux.Out) -> u8 needs { phux.Io } {
+    if may_look() && news("${place.state_dir()}/update-check.json", std.sys.Clock.wall().ns.to_u64() / phux.SECOND, look) is .Some(line) { out.line(line) }
+    0
+}
+
+/// The policy of this computer may say no as well. It is asked last, as that starts a program.
+priv fn may_look() -> bool needs { phux.Io } {
+    if std.sys.Env.var_non_empty("PHUX_NO_UPDATE_CHECK") is .Some(_) || place.is_dev() { return false }
+    let path = config.config_path()
+    // Settings that are there and can't be read say nothing, so nobody knows that they allow it.
+    (!there(path) || allows(std.sys.Fs.read_text(path) ?? { return false })) && phux.policy.may_look()
+}
+
+/// Whether settings let phux look: they can be read, and `check` under `update` is not switched off. Other files under
+/// them may say no too, and those are not read here.
+pub fn allows(text: str) -> bool {
+    let all = config.parse(text, "") ?? { return false }
+    if all.get("extends") is .Some(_) { return false }
+    let .Some(update) = all.get("update") else { return true }
+    if !(update is .Table(_)) { return false }
+    let .Some(check) = update.get("check") else { return true }
+    check is .Bool(true)
+}
+
+priv fn look() -> Option<Newer> needs { phux.Io } {
+    let install = detect(probed() ?? { return .None })
+    let command = install.native()
+    // A build in some folder is replaced by who built it.
+    if command is .None && left_to_others(install) is .Some(_) { return .None }
+    let way = Way.of(true, phux.upgrade.Asking {})
+    let p = provide { Net(way) } { planned(Wish { check: true }, Here { install, keys: release_keys() }) ?? { return .None } }
+    if !(p.change is .Upgrade) { return .None }
+    // `phux update` prints a way of several steps.
+    let one_step = if command is .Some(text) && !text.contains("\n") { text.clone() } else { "phux update" }
+    .Some(Newer { version: p.target_label(), command: one_step })
+}
+
+/// The line for what `look` finds, when it is time to look and that version was not spoken of. A look that failed counts.
+pub fn news(path: str, now: u64, look: || -> Option<Newer>) -> Option<str> needs { std.sys.Fs } {
+    let had = std.json.decode<Looked>(std.sys.Fs.read_text(path) ?? "") ?? Looked {}
+    // A clock that was set back does not keep it from looking.
+    if had.current == phux.VERSION && now >= had.checked_at && now - had.checked_at < LOOKS_EVERY { return .None }
+    let found = look()
+    let told: Option<str> = if found is .Some(n) { .Some(n.version.clone()) } else { .None }
+    let is_news = told is .Some(_) && told != had.notified
+    let note = Looked { checked_at: now, current: phux.VERSION, notified: if told is .Some(_) { told } else { had.notified.clone() } }
+    // Without a note of it, it would be said and asked for each time.
+    let noted = try std.sys.Fs.write_atomic(path, std.bytes.of_str(std.json.encode(note)))
+    if noted is .Err(_) || !is_news { return .None }
+    let .Some(newer) = found else { return .None }
+    .Some("phux ${newer.version} is out: ${newer.command}")
+}

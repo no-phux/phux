@@ -1,0 +1,76 @@
+/// `phux plugin log`: how the last actions and hooks went, or what a program that keeps running said.
+namespace phux.plugins
+
+priv const SHOWN_RUNS: u64 = 20
+priv const SHOWN_LINES: u64 = 200
+/// What is shown of what a run that failed said.
+priv const LAST_WORDS: u64 = 5
+
+priv fn log(c: Log, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    if c.startup is .Some(said) { let id = if said == "*" { "" } else { said.clone() }; return startup_logs(id, if c.limit is .Some(n) { n.to_u64() } else { SHOWN_LINES }, mut out)? }
+    let state = place.state_dir()
+    let path = std.path.join(state, plugin.RUNS)
+    let all = plugin.runs(state) catch { e => fail plugin.trouble("could not read plugin run log ${path}: ${e.text()}") }
+    if c.failed { all = [r.clone() for r in all if has_failed(r)] }
+    let most = if c.limit is .Some(n) { n.to_u64() } else { SHOWN_RUNS }
+    let shown = [all[i].clone() for i in all.len() - std.num.min(all.len(), most)..all.len()]
+    if out.json { out.answer(Runs { path: .Some(path), runs: .Some([phux.values.of(r.json()) for r in shown]) }); return }
+    if shown.is_empty() { out.line("No plugin runs recorded.") }
+    for r in shown { print(r, mut out) }
+}
+
+/// What the server wrote of a program that it keeps running has a note, and no exit code.
+pub fn has_failed(r: plugin.RunRecord) -> bool {
+    if r.has_only_started() { return false }
+    if r.kind != "startup" || r.error is .Some(_) { return !r.is_good() }
+    !["started", "stopped", "exited 0 (not restarting)"].any({ fine => r.note == .Some(fine.clone()) })
+}
+
+priv fn print(r: plugin.RunRecord, mut out: phux.Out) needs { phux.Io } {
+    let name = if r.kind != "hook" && r.plugin_id is .Some(id) { "${id}/${r.name}" } else { r.name.clone() }
+    let start = "${when(r.at_unix_ms)}  ${r.kind}${" ".repeat(6 - std.num.min(6, r.kind.len()))}  ${name}"
+    if r.kind == "startup" { out.line("${start}  ${r.note ?? ""}"); return }
+    if r.has_only_started() { out.line("${start}  started"); return }
+    out.line("${start}  ${how(r)}  ${r.duration_ms}ms")
+    if r.is_good() { return }
+    if r.error is .Some(why) { out.line("    ${why}"); return }
+    let said = plugin.lines_of((if r.stderr.trim().is_empty() { r.stdout } else { r.stderr }).trim_end())
+    for i in said.len() - std.num.min(said.len(), LAST_WORDS)..said.len() { out.line("    ${said[i]}") }
+}
+
+/// The time here, as `2027-01-31 08:15:00`.
+priv fn when(at_ms: u64) -> str needs { std.sys.Clock } {
+    let at = std.time.Timestamp { ns: at_ms.to_i64() * 1000000 }
+    let zone = std.sys.Clock.zone_offset(at) ?? 0
+    let t = std.time.format_rfc3339(std.time.Timestamp { ns: at.ns + zone * 1000000000 })
+    "${t[..10]} ${t[11..19]}"
+}
+
+priv fn how(r: plugin.RunRecord) -> str {
+    if r.outcome is .None { return "error" }
+    if r.outcome == .Some("timed_out") { return "timed out" }
+    match r.exit_code { .Some(0) => "ok", .Some(code) => "exit ${code}", .None => "killed by signal" }
+}
+
+priv fn startup_logs(id: str, most: u64, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let state = place.store(if out.socket.is_empty() { place.socket() } else { out.socket.clone() })
+    let found: Vec<LogOne> = []
+    for l in plugin.logs(state) catch { e => fail plugin.trouble("could not read startup logs under ${state}: ${e.text()}") } {
+        if !is_meant(l, id) { continue }
+        let tail = l.tail(most) catch { e => fail plugin.trouble("could not read ${e.text()}") }
+        found.push(LogOne { plugin_id: l.plugin.clone(), startup_id: l.startup.clone(), path: l.path.clone(), tail: std.text.join(tail, "\n") })
+    }
+    if found.is_empty() && !id.is_empty() { fail plugin.trouble("no startup log matches ${phux.quoted(id)}") }
+    if out.json { out.answer(Runs { logs: .Some(found) }); return }
+    if found.is_empty() { out.line("No startup logs.") }
+    for l in found {
+        out.line("== ${l.plugin_id}/${l.startup_id} ${l.path}")
+        out.line(if l.tail.is_empty() { "(empty)" } else { l.tail })
+    }
+}
+
+/// `id` is a plugin, one of its programs, or both with a slash between them.
+priv fn is_meant(l: plugin.Log, id: str) -> bool {
+    if id.contains("/") { return id == "${l.plugin}/${l.startup}" }
+    id.is_empty() || l.plugin == id || l.startup == id
+}

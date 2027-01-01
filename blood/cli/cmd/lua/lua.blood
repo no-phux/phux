@@ -1,0 +1,81 @@
+/// `phux lua`: what a person wrote in Lua, and programs that they write in it. The package `lua` runs it, in this process.
+namespace phux.rex
+
+/// Run Lua configuration, plugins, and scripts
+///
+/// phux runs Lua: an `init.lua` that binds keys and defines actions, the plugins it loads, and scripts. Lua written for Rex
+/// runs here as it is. Attached clients load `init.lua` beside `config.toml` by default. Set `[lua] init` in `config.toml`
+/// to choose another file. Relative paths start in that directory. `--config FILE` overrides both for one command.
+@derive(phux.Family)
+@phux.Family(name: "lua", heading: "Maintain", order: 124, examples: "phux lua check\nphux lua actions\nphux lua do dev_layout file=app.log")
+pub enum Lua { Types(Types), Check(Check), Do(Do), Script(Script), Serve(Serve), Actions(Actions), Keymap(Keymap) }
+
+pub fn run(c: Lua, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } fails { phux.Refusal } {
+    match c {
+        .Actions(one) => look(one.config, .Actions, mut out),
+        .Check(one) => check(one, mut out),
+        .Keymap(one) => look(one.config, .Keys, mut out),
+        .Types(one) => types(one, mut out)?,
+        .Do(one) => do(one, mut out)?,
+        .Script(one) => script(one, out),
+        .Serve(one) => serve(one, mut out),
+    }
+}
+
+/// Load the Lua configuration and report what it found
+///
+/// Counts declarations and reports warnings and errors. Exits 1 if the file has errors. For lists, run `phux lua actions`
+/// and `phux lua keymap`.
+@derive(phux.Verb)
+@phux.Verb(name: "check", alone: true)
+pub struct Check {
+    /// The file to load instead of the configured one.
+    @phux.Verb(flag: "--config", value: "FILE", complete: "files")
+    pub config: Option<str>,
+    /// Print JSON instead of text (`phux help json`).
+    @phux.Verb(flag: "--json")
+    pub json: bool,
+}
+
+/// List the actions the Lua configuration defines
+@derive(phux.Verb)
+@phux.Verb(name: "actions", alone: true)
+pub struct Actions {
+    /// The file to load instead of the configured one.
+    @phux.Verb(flag: "--config", value: "FILE", complete: "files")
+    pub config: Option<str>,
+    /// Print JSON instead of text (`phux help json`).
+    @phux.Verb(flag: "--json")
+    pub json: bool,
+}
+
+/// List the keys the Lua configuration binds, and how phux binds them
+@derive(phux.Verb)
+@phux.Verb(name: "keymap", alone: true)
+pub struct Keymap {
+    /// The file to load instead of the configured one.
+    @phux.Verb(flag: "--config", value: "FILE", complete: "files")
+    pub config: Option<str>,
+    /// Print JSON instead of text (`phux help json`).
+    @phux.Verb(flag: "--json")
+    pub json: bool,
+}
+
+/// Print Lua Language Server definitions for Rex and the phux API
+///
+/// Run `phux lua types > rex.d.lua` in your Lua workspace. This command works without a server or Lua configuration.
+@derive(phux.Verb)
+@phux.Verb(name: "types", alone: true)
+pub struct Types {
+    /// Check the file against current definitions. Exits 1 on drift.
+    @phux.Verb(flag: "--check", value: "FILE", complete: "files")
+    pub check: Option<str>,
+}
+
+priv fn types(c: Types, mut out: phux.Out) -> u8 needs { phux.Io, lua.Library } fails { phux.Refusal } {
+    let now = lua.types()
+    let path = c.check ?? { out.write(now); return 0 }
+    let had = try { std.sys.Fs.read(path)? } catch { e => fail phux.failed("cannot read ${path}: ${config.io_reason(e)}") }
+    if had == std.bytes.of_str(now) { return 0 }
+    fail phux.failed("${path} is stale; regenerate it with `phux lua types`")
+}

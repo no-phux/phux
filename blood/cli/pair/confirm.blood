@@ -1,0 +1,93 @@
+/// `phux pair --confirm`: the device waits until the person has compared the code on both screens
+/// (docs/remote.md#confirming-a-pairing). Until then the bearer opens nothing.
+namespace phux.pair
+
+/// The server waits two minutes for the answer, and it has to land before that.
+priv const ANSWERED_WITHIN: i64 = 115
+
+/// A device that opened the link.
+pub struct Claim { pub ticket: str, pub code: str, pub bearer: str, pub at: i64, pub approved: Option<bool> }
+
+pub fn claims_in(said: std.json.Value) -> Vec<Claim> {
+    [Claim {
+        ticket: phux.values.text(c, "ticket") ?? "", code: phux.values.text(c, "code") ?? "", bearer: phux.values.text(c, "bearer") ?? "",
+        at: phux.values.at(c, "claimed_at").as_i64() ?? 0, approved: phux.values.at(c, "approved").as_bool(),
+    } for c in phux.values.items_of(phux.values.at(said, "claims"))]
+}
+
+pub fn Claim.is_open(c: Claim, now: i64) -> bool { c.approved is .None && now - c.at < ANSWERED_WITHIN }
+
+priv fn seconds() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / phux.SECOND.to_i64() }
+
+/// The device that opened this link. Without an edge nobody would ever come.
+pub fn claim_of(mut e: Edge, t: Ticket) -> Option<Claim> needs { phux.Io } fails { phux.Refusal } {
+    let said = e.ask("claims", .Null) catch { no => fail phux.refused(no.code, "pair: ${no.message}, so this can't wait for the device", "the link still works, and `phux pair confirm CODE` answers the device that opens it; `phux doctor` checks the install", 1) }
+    for c in claims_in(said) { if c.ticket == t.id { return .Some(c.clone()) } }
+    .None
+}
+
+/// False when somebody answered before.
+priv fn answers(mut e: Edge, c: Claim, yes: bool) -> bool needs { phux.Io } fails { phux.Refusal } {
+    is_on(e.ask_store("answer", [("ticket", phux.values.word(c.ticket)), ("approve", phux.values.flag(yes))])?, "answered")
+}
+
+/// Another terminal may answer too.
+priv fn wait_and_ask(mut e: Edge, t: Ticket, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    out.line("Waiting for a device to open the link (Ctrl-C stops waiting; `phux pair confirm CODE` still answers)...")
+    let claim = loop {
+        if claim_of(mut e, t)? is .Some(c) { break c }
+        if seconds() >= t.expires_at { out.line("No device claimed the link before it expired."); return 1 }
+        pause(250)
+    }
+    out.line("\nA device is pairing. Its screen shows:  ${spaced(claim.code)}")
+    // What was typed before was no answer to this.
+    if out.asks { phux.drops_typed(); out.write("Does the device show the same code? [y/N] ") }
+    let asks = out.asks
+    loop {
+        let .Some(now) = claim_of(mut e, t)? else {
+            out.line("\nThe claim is gone, so there is nothing to answer. `phux pair ls` shows what was paired.")
+            return 1
+        }
+        if now.approved is .Some(yes) { return told(yes, mut out) }
+        if !now.is_open(seconds()) {
+            // The server says no by itself then. This makes sure of it.
+            let _ = answers(mut e, now, false) ?? false
+            out.line("\nNo answer in time: the claim was refused. Run `phux pair --confirm` again.")
+            return 1
+        }
+        if !asks { pause(250); continue }
+        if !has_typed(250) { continue }
+        asks = false
+        let said = phux.answer().trim().lower()
+        let yes = said == "y" || said == "yes"
+        if answers(mut e, now, yes) catch { no => fail phux.failed("pair: ${no.message}") } { return told(yes, mut out) }
+    }
+}
+
+/// Whether the person typed a line, within `ms`.
+priv fn has_typed(ms: i32) -> bool needs { phux.Io } { std.os.term_poll(0, std.os.POLLIN, ms) != 0 }
+
+priv fn told(yes: bool, mut out: phux.Out) -> u8 needs { phux.Io } {
+    out.line(if yes { "Approved: the device is paired." } else { "Refused: nothing was paired, and the link is spent." })
+    if yes { 0 } else { 1 }
+}
+
+/// As both screens show it.
+pub fn spaced(code: str) -> str { if code.len() > 3 { "${code[..3]} ${code[3..]}" } else { code.clone() } }
+
+/// `phux pair confirm CODE` and `phux pair reject CODE`.
+priv fn decide(s: Store, typed: str, yes: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let e = edge(s.path())?
+    defer e.close()
+    if yes { may_pair(mut e)? }
+    let code = std.text.join(typed.split_whitespace(), "")
+    let all = claims_in(e.ask("claims", .Null) catch { no => fail refuse(no.message) })
+    let i = all.find_index({ c => c.code == code && c.is_open(seconds()) }) ?? { fail refuse("no device is waiting with code ${code}") }
+    if !(answers(mut e, all[i], yes) catch { no => fail refuse(no.message) }) { fail refuse("that claim was already answered") }
+    if !out.json { let _ = told(yes, mut out); return 0 }
+    out.answer(phux.values.record([
+        ("schema_version", phux.values.of("1")), ("operation", phux.values.word(if yes { "confirm" } else { "reject" })),
+        ("ticket", phux.values.word(all[i].ticket)), ("credential_id", phux.values.word(all[i].bearer)),
+    ]))
+    0
+}

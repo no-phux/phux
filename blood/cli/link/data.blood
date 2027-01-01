@@ -1,0 +1,59 @@
+/// What programs keep with a session, a tab, a block or the host: bytes under a name.
+namespace phux.link
+
+pub fn Link.data_read(mut l: Link, at: wire.DataAt, key: str) -> Option<Vec<u8>> needs { phux.Io } fails { phux.Refusal } {
+    l.reads({ l => try l.value_of(at, key) })?
+}
+
+priv fn Link.value_of(mut l: Link, at: wire.DataAt, key: str) -> Option<Vec<u8>> needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.send(client.DataRead { request_id: id, at, key: key.clone() })?
+    loop { if l.answer(id)? is .DataValue(v) && v.request_id == id { return v.value } }
+}
+
+/// Says whether whoever asks may write there.
+pub fn Link.data_write(mut l: Link, at: wire.DataAt, key: str, value: Vec<u8>) -> bool needs { phux.Io } fails { phux.Refusal } {
+    match try l.keep_value(at, key, .Some(value.clone())) {
+        .Ok(_) => true,
+        .Err(.Refused(no)) if no.code is .PermissionDenied => false,
+        .Err(why) => fail refusal(why),
+    }
+}
+
+/// Writes it, or with `.None` takes it away.
+pub fn Link.data_set(mut l: Link, at: wire.DataAt, key: str, value: Option<Vec<u8>>) needs { phux.Io } fails { phux.Refusal } {
+    let did = try l.keep_value(at, key, value)
+    if did is .Err(why) { fail refusal(why) }
+}
+
+priv fn Link.keep_value(mut l: Link, at: wire.DataAt, key: str, value: Option<Vec<u8>>, expected: Option<u64> = .None) needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.send(client.DataWrite { request_id: id, at, key: key.clone(), value: value.clone(), expected })?
+    loop { if l.answer(id)? is .Done(d) && d.request_id == id { return } }
+}
+
+/// A value with its name, and how often it was written.
+pub struct Row { pub key: str, pub value: Vec<u8>, pub revision: u64 }
+
+/// The value called `key`, or with `is_start` all whose names begin so.
+pub fn Link.data_rows(mut l: Link, at: wire.DataAt, key: str, is_start: bool) -> Vec<Row> needs { phux.Io } fails { phux.Refusal } {
+    l.reads({ l => try l.rows_of(at, key, is_start) })?
+}
+
+priv fn Link.rows_of(mut l: Link, at: wire.DataAt, key: str, is_start: bool) -> Vec<Row> needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.send(client.DataRead { request_id: id, at, key: key.clone(), prefix: if is_start { .Some(true) } else { .None } })?
+    let all: Vec<Row> = []
+    loop {
+        let .DataValue(v) = l.answer(id)? else { continue }
+        if v.request_id != id { continue }
+        if v.value is .Some(value) { all.push(Row { key: v.key ?? key.clone(), value: value.clone(), revision: v.revision ?? 0 }) }
+        if v.more != .Some(true) { return all }
+    }
+}
+
+/// Writes or takes away a value that was written `expected` times and no more.
+pub fn Link.data_change(mut l: Link, at: wire.DataAt, key: str, value: Option<Vec<u8>>, expected: Option<u64>) needs { phux.Io } fails { phux.Refusal } {
+    let did = try l.keep_value(at, key, value, expected)
+    if did is .Err(why) { fail refusal(why) }
+}

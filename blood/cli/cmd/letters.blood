@@ -1,0 +1,187 @@
+/// `phux mail`: letters in the work store. What an agent is told of them is in `letters_told.blood`, and who sends one is in
+/// `link/who.blood`.
+namespace phux.letters
+
+/// Send, read, and acknowledge mail between agents
+///
+/// Mail lives in this host's work store and survives restarts; on a host joined to a hub, in the hub's. An agent is
+/// addressed by its pane (`@749`, `pi@749`, `hub/@749`); anything outside a pane uses a name. `send` stores mail. Without
+/// an inbox integration, the recipient must read it explicitly. Reply in the same thread to confirm receipt. You speak as
+/// `--as`, else `$PHUX_AGENT_ADDRESS`, else the pane you run in (`phux whoami` shows it), else `$USER`.
+///
+/// Exit status: 0 success; 1 the message is unknown or the store failed; 2 the command line was refused.
+@derive(phux.Family)
+@phux.Family(name: "mail", heading: "Agents", order: 66, examples: "phux mail send @749 -t login -m \"tests pass on main\"\nphux mail read --peek\nphux mail wait --json")
+pub enum Mail { Send(Send), Read(Read), Ack(Ack), Wait(Wait), Release(Release), Settle(Settle), HookContext(HookContext) }
+
+/// Store a message for each recipient
+@derive(phux.Verb)
+@phux.Verb(name: "send", alone: true, tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null},"required":["to","thread","message"]}"#,
+    says: "Send a message to other agents on this host, or across its hub. Mail is stored in the host's work store, the hub's when this host joined one, and survives restarts. Nothing is typed into a recipient's terminal: its harness integration puts the mail in the agent's conversation, at once for Pi, OMP and OpenCode, at the agent's next hook for Claude Code and Grok. Address agents by pane (`@749`) or labelled pane (`pi@749`), led by `hub/` or a satellite name such as `min-api/` for one on another host; find them with phux_agent_list. You speak as your own pane. Reply in the same `thread`. Result: `{schema: \"phux.coord/v1\", mail: {id, thread, from, to, body, created_at}, operation_id, scope, replayed}`. Supply operation_id for durable identical retries in this work store. It is separate from idempotency_key, which owns only this adapter invocation. After an uncertain result, a new adapter key may observe an explicit replay with the same mail operation_id and identical sender/recipients/thread/body; never silently mint a new durable id.")
+pub struct Send {
+    /// Recipients: a pane (`@749`), a labelled pane (`pi@749`), or a name, led by `SATELLITE/` or `hub/` for one on another host.
+    @phux.Verb(value: "TO", required: true, tool: "to", says: "Recipients, each an address as `as` takes.", schema: r#"{"maxItems":32,"minItems":1,"items":{"minLength":1,"maxLength":128}}"#)
+    pub to: Vec<str>,
+    /// The message. `-` reads it from stdin.
+    @phux.Verb(flag: "-m, --message", value: "TEXT", tool: "message", says: "The message text.", schema: r#"{"maxLength":65536,"minLength":1}"#)
+    pub message: str,
+    /// Thread slug, such as the branch or task the message is about.
+    @phux.Verb(flag: "-t, --thread", value: "SLUG", tool: "thread", says: "Thread slug: the branch, PR or task the message is about.", schema: r#"{"maxLength":64,"minLength":1,"pattern":"^[A-Za-z0-9._-]+$"}"#)
+    pub thread: str,
+    /// Durable retry identity: nonzero 32-hex. Reuse only with identical sender, recipients, thread and body in the same work store.
+    @phux.Verb(flag: "--operation-id", value: "KEY", tool: "operation_id", says: "Durable mail operation identity in this work store; reuse only with identical semantic arguments. If omitted, generated once and returned on success or uncertain failure. Not the MCP adapter `idempotency_key`.",
+        schema: r#"{"maxLength":32,"minLength":32,"not":{"const":"00000000000000000000000000000000"},"pattern":"^[0-9a-fA-F]{32}$"}"#)
+    pub operation_id: Option<str>,
+    /// Only store it, and say it in no chat among the recipients.
+    @phux.Verb(flag: "--letter-only")
+    pub letter_only: bool,
+    @phux.Verb(with: true)
+    pub me: phux.speaker.As,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sent>,
+}
+
+/// Read your unread mail and mark it read
+@derive(phux.Verb)
+@phux.Verb(name: "read", alone: true, tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null}}"#,
+    says: "Read your mail, oldest first, and mark it read. By default only unread messages sent to you; `thread` narrows to one thread and then also shows what you sent there; `all` includes messages already read; `peek` leaves them unread. Result: `{schema: \"phux.coord/v1\", reader, mail: [{id, thread, from, to, body, created_at, read_at, acked_at}]}`. To confirm receipt to the sender, reply with phux_mail_send in the same thread.")
+pub struct Read {
+    /// Only this thread, including what you sent in it.
+    @phux.Verb(flag: "-t, --thread", value: "SLUG", tool: "thread", says: "Thread slug: the branch, PR or task the message is about.", schema: r#"{"maxLength":64,"minLength":1,"pattern":"^[A-Za-z0-9._-]+$"}"#)
+    pub thread: Option<str>,
+    /// Include messages already read.
+    @phux.Verb(flag: "--all", tool: "all")
+    pub all: bool,
+    /// Do not mark what is shown as read.
+    @phux.Verb(flag: "--peek", tool: "peek", says: "Leave the messages unread.")
+    pub peek: bool,
+    @phux.Verb(with: true)
+    pub me: phux.speaker.As,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Inbox>,
+}
+
+/// Mark a message read and handled in your inbox
+///
+/// To notify the sender, reply with `phux mail send` in the same thread.
+@derive(phux.Verb)
+@phux.Verb(name: "ack", alone: true, tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null}}"#,
+    says: "Mark a message read and handled in your inbox without notifying the sender. Repeating is harmless. Fails with `mail_not_found` when the message was not sent to you.")
+pub struct Ack {
+    /// Message id, as `read` prints it.
+    @phux.Verb(value: "ID", tool: "id", says: "Message id from `phux_mail_read`.", schema: r#"{"maxLength":32,"minLength":32,"pattern":"^[0-9a-f]{32}$"}"#)
+    pub id: str,
+    @phux.Verb(with: true)
+    pub me: phux.speaker.As,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Acked>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Sent {
+    pub schema: str = phux.work.SCHEMA,
+    pub mail: mail.Letter,
+    /// What a second try is known by.
+    pub operation_id: str,
+    pub scope: Scope = Scope {},
+    /// It was sent before, and nothing was sent now.
+    pub replayed: bool,
+    /// Only for a tool: what is not sure about who the caller is.
+    @std.Json(omit_empty: true)
+    pub identity_note: Option<str> = .None,
+    pub schema_version: u8 = 1,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Scope { pub kind: str = "work_store" }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Inbox {
+    pub schema: str = phux.work.SCHEMA,
+    pub reader: str,
+    pub mail: Vec<mail.Letter>,
+    @std.Json(omit_empty: true)
+    pub identity_note: Option<str> = .None,
+    pub schema_version: u8 = 1,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Acked {
+    pub schema: str = phux.work.SCHEMA,
+    pub mail: mail.Letter,
+    @std.Json(omit_empty: true)
+    pub identity_note: Option<str> = .None,
+    pub schema_version: u8 = 1,
+}
+
+pub fn run(c: Mail, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Send(one) => send(one, mut out)?,
+        .Read(one) => read(one, mut out)?,
+        .Ack(one) => ack(one, mut out)?,
+        .Wait(one) => return wait(one, mut out)?,
+        .Release(one) => release(one, mut out)?,
+        .Settle(one) => settle(one, mut out)?,
+        .HookContext(one) => return hook(one, mut out)?,
+    }
+    0
+}
+
+/// What the store says. A fault comes back as a refusal.
+pub fn asked(r: mail.Request) -> mail.Reply needs { phux.Io } fails { phux.Refusal } {
+    phux.work.asks(r, mail.Patience {}) catch { wrong => fail wrong.refusal }
+}
+
+pub fn unfit(what: str) -> phux.Refusal { phux.work.of_fault(.Keeper { message: "the store answered something else than ${what}" }).refusal }
+
+priv fn send(c: Send, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let me = phux.who.meant(c.me.name)
+    let from = c.me.speaks(me, mut out)
+    let id = match try { if c.operation_id is .Some(typed) { mail.operation(typed)? } else { mail.new_id()? } } { .Ok(id) => id, .Err(why) => fail phux.work.of_fault(why).refusal }
+    // To a tool `-` is a message like any other.
+    let body = if c.message == "-" && !c.me.for_tool { typed()? } else { c.message.clone() }
+    // The letter is kept all the same, and a repeated one is said only once.
+    if !c.letter_only { phux.chat.said_there(c.to, body, id)? }
+    let request = mail.Request.SendMail { thread: c.thread.clone(), from, to: c.to.clone(), body, operation_id: id.clone() }
+    let reply = phux.work.asks(request, mail.Patience {}) catch { wrong => fail wrong.of_send(id, out.json) }
+    let .Sent(sent) = reply else { fail unfit("a letter") }
+    if out.json { out.line(std.json.encode(Sent { mail: sent.mail.clone(), operation_id: id, replayed: sent.idempotent_replay, identity_note: c.me.note(me) })) }
+    else { out.line("sent ${sent.mail.id} to ${std.text.join(sent.mail.to, ", ")} (operation ${id})") }
+}
+
+priv fn read(c: Read, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let me = phux.who.checked(c.me.name)?
+    let reader = c.me.speaks(me, mut out)
+    let .Mail(all) = asked(.ReadMail { reader: reader.clone(), thread: c.thread.clone(), all: c.all, mark_read: !c.peek, limit: 0 })? else { fail unfit("letters") }
+    if out.json { out.line(std.json.encode(Inbox { reader, mail: all.clone(), identity_note: c.me.note(me) })); return }
+    if all.is_empty() { out.line("no mail for ${reader}") }
+    for one in all {
+        out.line("${one.created_at}  ${one.id}  ${one.from} -> ${std.text.join(one.to, ", ")}  [${one.thread}]${if one.acked_at is .Some(_) { "  acked" } else { "" }}")
+        for line in lines_of(one.body) { out.line("    ${line}") }
+    }
+}
+
+priv fn ack(c: Ack, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let me = phux.who.checked(c.me.name)?
+    let reader = c.me.speaks(me, mut out)
+    if !is_id(c.id) { fail phux.refused("usage_error", "not a message id: ${c.id}", "use the 32 hex digits `phux mail read` prints", 2) }
+    let .Acked(one) = asked(.AckMail { reader, id: c.id.clone() })? else { fail unfit("a letter") }
+    if out.json { out.line(std.json.encode(Acked { mail: one.clone(), identity_note: c.me.note(me) })) } else { out.line("acknowledged ${one.id} from ${one.from}") }
+}
+
+priv fn typed() -> str needs { phux.Io } fails { phux.Refusal } {
+    let why = match try std.sys.Stdio.read_all_bytes(std.u64.MAX) {
+        .Ok(all) => match try std.text.from_utf8(all.view_of().to_vec()) { .Ok(text) => return text, .Err(_) => "stream did not contain valid UTF-8" },
+        .Err(e) => phux.line.in_words(e),
+    }
+    fail phux.refused("usage_error", "could not read stdin: ${why}", "pass -m TEXT", 2)
+}
+
+pub fn is_id(text: str) -> bool { (try mail.operation(text)) is .Ok(_) }
+
+/// What somebody wrote, without what acts on a screen, line by line.
+pub fn lines_of(body: str) -> Vec<str> {
+    let text = tile.plain(body)
+    let all = [l.clone() for l in (text.strip_suffix("\n") ?? text).split("\n")]
+    if text.is_empty() { [] } else { all }
+}

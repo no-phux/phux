@@ -1,0 +1,106 @@
+/// `phux chat read`: what was said, and who came and went.
+namespace phux.chat
+
+/// What `--json` answers: the lines, oldest first.
+@derive(std.Json, std.JsonSchema)
+pub struct Lines {
+    pub schema_version: u32 = 1,
+    pub chat: str,
+    pub lines: Vec<Line>,
+    /// The number of the last line that the chat has. There may be more to read before that.
+    pub last: u64,
+    /// The agents that get what is said.
+    pub members: Vec<Member>,
+}
+
+@derive(std.Json)
+priv struct Page { lines: Vec<Line>, last: u64, members: Vec<Member> }
+
+/// One thing that happened in a chat: something was said, or an agent came or went.
+@derive(std.Json, std.JsonSchema)
+pub struct Line {
+    pub seq: u64,
+    pub at: str,
+    /// Who, by the name that the server knows them by.
+    pub by: str,
+    @std.Json(omit_empty: true)
+    pub said: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub added: Option<Member> = .None,
+    @std.Json(omit_empty: true)
+    pub removed: Option<Member> = .None,
+}
+
+/// An agent that gets what is said. `at` is where its mail goes: `@12`.
+@derive(std.Json, std.JsonSchema)
+pub struct Member { pub block: str, pub at: str }
+
+@derive(std.Json, Copy)
+priv struct After { after: Option<u64> }
+
+priv fn read(c: Read, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let until: Option<u64> = if c.timeout is .Some(t) { .Some(std.sys.Clock.now() + t.up() * phux.SECOND) } else { .None }
+    let (l, target) = phux.link.of_read(mut out, c.chat)?
+    let chat = chat_of(mut l, target)?
+    // Before the first read, so that nothing falls between the two.
+    if c.wait { l.watch(chat.session)? }
+    let page = lines_of(mut l, chat.block, c.after)?
+    if c.wait && (c.after is .None || page.lines.is_empty()) { page = more_of(mut l, chat, c.after ?? page.last, until)? }
+    if out.json { out.answer(Lines { chat: chat.at.text(), lines: page.lines, last: page.last, members: page.members }); return }
+    for line in page.lines { print(line, chat.at.text(), mut out) }
+}
+
+/// The lines after that one, as soon as there is one.
+priv fn more_of(mut l: phux.link.Link, chat: phux.link.Found, after: u64, until: Option<u64>) -> Page needs { phux.Io } fails { phux.Refusal } {
+    loop {
+        // What is heard from here on is news.
+        let _ = l.current()?
+        let page = lines_of(mut l, chat.block, .Some(after))?
+        if !page.lines.is_empty() { return page }
+        if !l.news(until)? { fail phux.refused("timeout", "nobody said anything in ${chat.at.text()}", "", 1) }
+    }
+}
+
+/// The newest, or all of them after the one that was named.
+priv fn lines_of(mut l: phux.link.Link, chat: wire.BlockRef, after: Option<u64>) -> Page needs { phux.Io } fails { phux.Refusal } {
+    let page = part_of(mut l, chat, after)?
+    while after is .Some(_) && !page.lines.is_empty() && page.lines[page.lines.len() - 1].seq < page.last {
+        let more = part_of(mut l, chat, .Some(page.lines[page.lines.len() - 1].seq))?
+        page.last = more.last
+        if more.lines.is_empty() { break }
+        page.lines.append_cloned(more.lines)
+    }
+    page
+}
+
+priv fn part_of(mut l: phux.link.Link, chat: wire.BlockRef, after: Option<u64>) -> Page needs { phux.Io } fails { phux.Refusal } {
+    let answer = l.read(chat, "read", written("chat.read/1", After { after }))?
+    std.json.decode<Page>(std.text.from_utf8_lossy(answer.bytes)) ?? { fail phux.link.refusal(.Nonsense("what was said can't be read")) }
+}
+
+/// Who takes out an agent when it is not on record that whoever added it may type to it.
+priv const NOT_KNOWING: str = "phux, not knowing who added it,"
+
+/// The lines of a text after the first stand in, so that none passes for a line of somebody else.
+priv fn print(l: Line, chat: str, mut out: phux.Out) needs { phux.Io } {
+    let start = "${when(l.at)} ${phux.printable(l.by)}"
+    if l.added is .Some(m) { out.line("${start} added ${phux.printable(m.at)}") }
+    if l.removed is .Some(m) {
+        out.line("${start} took ${phux.printable(m.at)} out")
+        // Its number is what somebody once wrote, and is no command unless it is one.
+        if l.by == NOT_KNOWING && m.at.starts_with("@") && number(m.at[1..]) is .Some(n) { out.line("    `phux chat add ${chat} @${n}` adds it again.") }
+    }
+    let .Some(said) = l.said else { return }
+    let lines = plugin.lines_of(said.trim_end())
+    out.line("${start}: ${if lines.is_empty() { "" } else { phux.printable(lines[0]) }}")
+    for i in 1..std.num.max(1, lines.len()) { out.line("    ${phux.printable(lines[i])}") }
+}
+
+/// The time here, as `2027-01-31 08:15`.
+priv fn when(at: str) -> str needs { std.sys.Clock } {
+    let t = std.time.parse_rfc3339(at) ?? { return phux.printable(at) }
+    let here = std.time.format_rfc3339(std.time.Timestamp { ns: t.ns + (std.sys.Clock.zone_offset(t) ?? 0) * 1000000000 })
+    "${here[..10]} ${here[11..16]}"
+}
+
+priv fn number(digits: str) -> Option<u64> { let n = std.text.parse_u64(digits) ?? { return .None }; .Some(n) }

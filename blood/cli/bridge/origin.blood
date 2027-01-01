@@ -1,0 +1,32 @@
+/// Where sshd says that this command was started from.
+namespace phux.bridge
+
+/// From `SSH_CONNECTION`, or the older `SSH_CLIENT`, which does not say where sshd was reached. `.None` outside ssh.
+pub fn origin(connection: Option<str>, client: Option<str>) -> Option<wire.SshOrigin> {
+    if connection is .Some(text) { if of_connection(text) is .Some(o) { return .Some(o) } }
+    of_client(client?)
+}
+
+priv fn of_connection(text: str) -> Option<wire.SshOrigin> {
+    let all = words(text)
+    if all.len() != 4 { return .None }
+    .Some(wire.SshOrigin { client: end(all[0], all[1])?, server: end(all[2], all[3]) })
+}
+
+priv fn of_client(text: str) -> Option<wire.SshOrigin> {
+    let all = words(text)
+    if all.len() != 3 { return .None }
+    .Some(wire.SshOrigin { client: end(all[0], all[1])? })
+}
+
+priv fn words(text: str) -> Vec<str> { [w.clone() for w in text.split(" ") if !w.is_empty()] }
+
+/// Without the `%zone` of a link-local address, which says nothing to another computer.
+priv fn end(ip: str, port: str) -> Option<wire.End> {
+    let number: Option<u64> = try std.num.parse_u64(port)
+    let n = number?
+    if n > 65535 { return .None }
+    let bare = ip.split("%")[0].clone()
+    let addr: Option<std.sys.SocketAddr> = try std.sys.SocketAddr.parse_ip(bare, n.to_u16())
+    .Some(wire.End { address: addr?.ip().text(), port: n.to_u16() })
+}

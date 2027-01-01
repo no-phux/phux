@@ -1,0 +1,223 @@
+/// From what a person typed to the block or the session that is meant.
+namespace phux.link
+
+/// One block that was found. `at` is how it is written here, with its computer if that is another one.
+pub struct Found {
+    pub at: phux.address.Address,
+    pub block: wire.BlockRef,
+    pub session: wire.SessionKey,
+    pub name: Option<str>,
+    pub made_by: wire.FlavorRef,
+}
+
+/// A block of a session that was read.
+pub fn Link.found(l: Link, s: wire.SessionView, b: wire.BlockView) -> Found {
+    Found { at: l.address(b.block.alias), block: wire.BlockRef { host: s.host, block: b.block.key }, session: b.block.session, name: b.block.name.clone(), made_by: b.block.made_by.clone() }
+}
+
+pub fn read(typed: str) -> phux.words.Target fails { phux.Refusal } {
+    try { phux.words.read(typed)? } catch { no => fail caused(phux.refused("invalid_selector", no.why, LIST, 2), no.reason) }
+}
+
+priv fn caused(r: phux.Refusal, cause: str) -> phux.Refusal {
+    let out = r.clone()
+    out.cause = cause.clone()
+    out
+}
+
+priv fn Link.named(mut l: Link, m: wire.Match) -> Found needs { phux.Io } fails { phux.Refusal } {
+    let home = l.home_of(m.block.host)?
+    Found { at: phux.address.Address.of(m.alias, home), block: m.block, session: m.session, name: m.name.clone(), made_by: m.made_by.clone() }
+}
+
+/// Numbers of a linked computer come through this server too.
+priv fn Link.home_of(mut l: Link, host: wire.HostKey) -> phux.address.Home needs { phux.Io } fails { phux.Refusal } {
+    if host == l.line.hello.host { return l.home.clone() }
+    for h in l.host()?.hosts { if h.host == host { return .On(h.name.clone()) } }
+    .On(host.text())
+}
+
+/// The block that this program runs in. `.None` when the server knows of none.
+pub fn Link.own(mut l: Link) -> Option<Found> needs { phux.Io } fails { phux.Refusal } {
+    if !(l.asker() is .Block) { return .None }
+    .Some(l.block("self")?)
+}
+
+/// Why this is not in the pane that its environment names, when that is sure. A program that left its pane still has the
+/// variable, and a hook of it is not to report for the pane.
+pub fn Link.pane_problem(mut l: Link) -> Option<str> needs { phux.Io } fails { phux.Refusal } {
+    let named = std.sys.Env.var("PHUX_TERMINAL_ID") ?? ""
+    let of = std.sys.Env.var("PHUX_TERMINAL_SERVER") ?? (std.sys.Env.var("PHUX_SOCKET") ?? "")
+    if named.is_empty() || !of.is_empty() && !phux.repo.same_place(of, l.socket) { return .None }
+    let id = std.num.parse_u32(named.strip_prefix("@") ?? named) ?? { return .Some("PHUX_TERMINAL_ID names pane ${named}, but that is not a pane id") }
+    if !l.host_has(id)? { return .Some("PHUX_TERMINAL_ID names pane @${id}, but its server has no such pane") }
+    let own = l.own()?
+    if l.asker() is .Unconfirmed || own is .Some(f) && f.at.number == id { return .None }
+    .Some("PHUX_TERMINAL_ID names pane @${id}, but this process is not running in it: it left the pane, inherited the variable elsewhere, or is a hook told which pane its event is about")
+}
+
+priv fn Link.host_has(mut l: Link, id: u32) -> bool needs { phux.Io } fails { phux.Refusal } {
+    match try l.block("@${id}") { .Ok(_) => true, .Err(no) => if no.code == "no_such_target" { false } else { fail no } }
+}
+
+/// What the server knows of who asks.
+@derive(Eq, Show)
+pub enum Asker { Block, NoBlock(str), Unconfirmed }
+
+pub fn Link.asker(l: Link) -> Asker {
+    let .Some(you) = l.line.hello.you.clone() else { return .Unconfirmed }
+    let sure = match you.evidence { .Known(.Issued) | .Known(.Vouched(_)) | .Known(.SameSession) => true, _ => false }
+    if !sure { return .Unconfirmed }
+    match you.party {
+        .Known(.Block(_)) => .Block,
+        .Known(.Principal(_)) | .Known(.Outside(_)) => .NoBlock((you.label ?? "this client").clone()),
+        _ => .Unconfirmed,
+    }
+}
+
+/// `right` and `self` need a block that asks.
+pub fn Link.check(l: Link, said: phux.words.Target) fails { phux.Refusal } {
+    if !said.is_about_the_asker() { return }
+    let (why, cause): (str, str) = match l.asker() {
+        .Block => return,
+        .Unconfirmed => ("phux can't confirm which that is; name a block, such as `@7`", "caller_unconfirmed"),
+        .NoBlock(name) => ("phux knows of none that ${name} runs in; name a block, such as `@7`", "caller_has_no_block"),
+    }
+    fail caused(phux.refused("caller_unknown", "`${said.text()}` depends on the block you run in, and ${why}", LIST, 2), cause)
+}
+
+/// The one block that `typed` names. The name of a session stands for the block somebody types in there.
+pub fn Link.block(mut l: Link, typed: str) -> Found needs { phux.Io } fails { phux.Refusal } {
+    let said = read(typed)?
+    l.check(said)?
+    if said is .Named(name) { if l.session_called(name)? is .Some(line) { return l.main_block(said, line)? } }
+    let found = l.find(said)?
+    l.one(said, found)?
+}
+
+/// The blocks these words mean, which may be none. A session or a tab of the same name is not meant.
+pub fn Link.called(mut l: Link, name: str) -> Vec<wire.Match> needs { phux.Io } fails { phux.Refusal } {
+    let said = read(name)?
+    l.check(said)?
+    let no = match try l.resolve(said.text()) {
+        .Ok(found) => return found,
+        .Err(.Refused(no)) => no.clone(),
+        .Err(why) => { if why.is_lost() { return l.find(said)? } else { fail refusal(why) } },
+    }
+    if no.code is .NotFound { return [] }
+    let meant = no.refusal ?? { fail refusal(.Refused(no)) }
+    if meant.reason != "not_one_block" && meant.reason != "several_match" { fail refusal(.Refused(no)) }
+    let all: Vec<wire.Match> = []
+    for b in meant.blocks { all.append_cloned(l.find(read("^${b.block.text()}")?)?) }
+    all
+}
+
+pub fn Link.one(mut l: Link, said: phux.words.Target, found: Vec<wire.Match>) -> Found needs { phux.Io } fails { phux.Refusal } {
+    if found.len() == 1 { return l.named(found[0])? }
+    if found.is_empty() { fail phux.refused("no_such_target", "`${said.text()}` names no block${said.hint()}", LIST, 1) }
+    let all: Vec<str> = []
+    for m in found {
+        let f = l.named(m)?
+        all.push("${f.at.there()} ${phux.plain(f.name ?? f.made_by.flavor.text())}")
+    }
+    fail phux.refused("ambiguous_target", "`${said.text()}` could mean ${found.len()} blocks: ${std.text.join(all, ", ")}; name one of them", "", 2)
+}
+
+/// Every block that `typed` names: several for a tag, else one.
+pub fn Link.blocks(mut l: Link, typed: str) -> Vec<Found> needs { phux.Io } fails { phux.Refusal } {
+    let said = read(typed)?
+    l.check(said)?
+    if !(said is .Tag(_)) { return [l.block(typed)?] }
+    let found = l.find(said)?
+    if found.is_empty() { fail phux.refused("no_such_target", "nothing here is called `${typed}`", LIST, 1) }
+    let all: Vec<Found> = []
+    for m in found { all.push(l.named(m)?) }
+    all
+}
+
+/// The block to read: the named one, the one that somebody looks at, or the only one there is.
+pub fn Link.block_to_read(mut l: Link, typed: Option<str>, mut out: phux.Out) -> Found needs { phux.Io } fails { phux.Refusal } {
+    if typed is .Some(t) { return l.block(t)? }
+    if l.in_front()? is .Some(f) { return f }
+    let own = l.own_session()?
+    let host = l.host()?
+    let filled: Vec<wire.SessionLine> = [s.clone() for s in host.sessions if s.blocks > 0 && (own is .None || own == .Some(s.session.key))]
+    if filled.is_empty() { fail phux.refused("no_such_target", "there is no block here", "`phux new` makes a session", 1) }
+    if filled.len() > 1 || filled[0].blocks != 1 { if l.left_at(host, own, mut out)? is .Some(f) { return f } }
+    if filled.len() == 1 { return l.block(filled[0].session.name)? }
+    fail phux.refused("ambiguous_target", "no client shows a block now, so say which you mean", LIST, 2)
+}
+
+/// The block to change: the named one, or the one that this was typed in. Never a guess.
+pub fn Link.block_to_change(mut l: Link, typed: Option<str>) -> Found needs { phux.Io } fails { phux.Refusal } {
+    if typed is .Some(t) { return l.block(t)? }
+    l.own()? ?? { fail phux.refused("ambiguous_target", "this changes a block and was typed in none, so say which you mean", LIST, 2) }
+}
+
+/// The block that has the keyboard of the client that came last. In a block, of its own session.
+pub fn Link.in_front(mut l: Link) -> Option<Found> needs { phux.Io } fails { phux.Refusal } {
+    let own = l.own_session()?
+    let .Some(b) = last_shown(l.host()?, own) else { return .None }
+    .Some(l.block("^${b.block.text()}")?)
+}
+
+pub fn Link.own_session(mut l: Link) -> Option<wire.SessionKey> needs { phux.Io } fails { phux.Refusal } {
+    if l.own()? is .Some(f) { .Some(f.session) } else { .None }
+}
+
+/// Where somebody was before they left.
+priv fn Link.left_at(mut l: Link, host: wire.HostView, own: Option<wire.SessionKey>, mut out: phux.Out) -> Option<Found> needs { phux.Io } fails { phux.Refusal } {
+    let last: Option<wire.SessionLine> = .None
+    let when: u64 = 0
+    for s in host.sessions {
+        if s.host != host.host || own is .Some(_) && own != .Some(s.session.key) { continue }
+        let .Some(at) = s.shown_at else { continue }
+        if last is .None || at.n >= when { last = .Some(s.clone()); when = at.n }
+    }
+    let .Some(line) = last else { return .None }
+    let .Some(shown) = l.session(line.session.key)?.last_shown else { return .None }
+    let .Some(block) = shown.block else { return .None }
+    let f = l.block("^${block.text()}")?
+    if !out.json { out.say(.Info, "nobody is attached; this is ${f.at.text()} in ${line.session.name}, where you were last") }
+    .Some(f)
+}
+
+/// What the newest client shows, or the newest in `session`.
+pub fn last_shown(host: wire.HostView, session: Option<wire.SessionKey>) -> Option<wire.BlockRef> {
+    let newest: Option<wire.BlockRef> = .None
+    let id: u32 = 0
+    for c in host.clients {
+        if c.block is .None || session is .Some(_) && c.session != session || newest is .Some(_) && c.client.id < id { continue }
+        newest = c.block
+        id = c.client.id
+    }
+    newest
+}
+
+/// The session of that name, or of that whole key after `^`.
+pub fn Link.session_called(mut l: Link, name: str) -> Option<wire.SessionLine> needs { phux.Io } fails { phux.Refusal } {
+    let host = l.host()?
+    for s in host.sessions {
+        let is_meant = if name.starts_with("^") { s.session.key.text() == name[1..] } else { s.session.name == name }
+        if s.host == host.host && is_meant { return .Some(s.clone()) }
+    }
+    .None
+}
+
+pub fn Link.known_session(mut l: Link, name: str) -> wire.SessionLine needs { phux.Io } fails { phux.Refusal } {
+    l.session_called(name)? ?? { fail phux.refused("no_such_target", "there is no session called `${name}`", LIST, 1) }
+}
+
+priv fn Link.main_block(mut l: Link, said: phux.words.Target, line: wire.SessionLine) -> Found needs { phux.Io } fails { phux.Refusal } {
+    let typed_in = last_shown(l.host()?, .Some(line.session.key))
+    let s = l.session(line.session.key)?
+    let all: Vec<wire.Match> = []
+    for b in s.blocks {
+        if !b.block.facts.placeable { continue }
+        let m = wire.Match { block: wire.BlockRef { host: s.host, block: b.block.key }, alias: b.block.alias, name: b.block.name.clone(), session: b.block.session, made_by: b.block.made_by.clone() }
+        if typed_in == .Some(m.block) { return l.named(m)? }
+        all.push(m)
+    }
+    if all.is_empty() { fail phux.refused("no_such_target", "there is nothing in `${said.text()}`", "", 1) }
+    l.one(said, all)?
+}

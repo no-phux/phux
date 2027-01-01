@@ -1,0 +1,246 @@
+/// `.phux/project.toml`: what is in it, and whether it can be made. Everything is checked before a program starts. A
+/// command is a list of words that no shell reads, apart from our own line that leaves a prompt behind.
+namespace phux.project
+
+priv const MOST_PANES: u64 = 64
+/// What `ps` shows of the shell around a command.
+priv const AROUND: str = "phux-project"
+priv const THEN_A_SHELL: str = "\"$@\"; exec \"$${SHELL:-/bin/sh}\""
+
+/// What `phux project init` writes.
+pub const STARTER: str = r#"# phux project recipe. `phux project open` builds this session
+# the first time; reopening a live session never reruns it. Commands run
+# only after you approve these exact bytes (`phux project trust`).
+
+[[tabs]]
+name = "code"
+panes = [
+  { id = "editor", command = ["sh", "-c", "exec ${EDITOR:-vi} ."] },
+  { split = { target = "editor", direction = "right", ratio = 0.6 } },
+]
+
+[[tabs]]
+name = "shell"
+"#
+
+/// An unknown key is refused, so that a typo does not quietly leave something out.
+@derive(config.Setting)
+pub struct Recipe {
+    /// For every pane. What a tab and a pane say comes over it.
+    pub env: config.Named<str> = config.Named { all: [] },
+    /// `TAB.PANE`, by their ids.
+    pub focus: Option<str> = .None,
+    /// Older recipes say `windows`.
+    pub tabs: Vec<RecipeTab> = [],
+}
+
+@derive(config.Setting)
+pub struct RecipeTab {
+    /// Only `focus` says it.
+    pub id: Option<str> = .None,
+    pub name: Option<str> = .None,
+    pub cwd: Option<str> = .None,
+    pub env: config.Named<str> = config.Named { all: [] },
+    pub panes: Vec<RecipePane> = [],
+}
+
+@derive(config.Setting)
+pub struct RecipePane {
+    /// Only `focus` and `target` say it.
+    pub id: Option<str> = .None,
+    /// Without one it is the person's shell.
+    pub command: Option<Vec<str>> = .None,
+    /// Something that `phux launch` can start.
+    pub integration: Option<str> = .None,
+    /// A block that is no terminal: `FLAVOR` or `CREATOR/FLAVOR`.
+    pub block: Option<str> = .None,
+    /// What its creator is told.
+    pub options: Option<toml.Value> = .None,
+    /// The pane closes when the command ends. No shell comes after it.
+    pub exec: bool = false,
+    pub cwd: Option<str> = .None,
+    pub env: config.Named<str> = config.Named { all: [] },
+    /// Every pane but the first of its tab has one.
+    pub split: Option<RecipeSplit> = .None,
+}
+
+@derive(config.Setting)
+pub struct RecipeSplit {
+    /// The id of an earlier pane of the tab.
+    pub target: str,
+    pub direction: Direction,
+    /// The part that the target keeps.
+    pub ratio: Option<f64> = .None,
+}
+
+@derive(Copy, std.Eq, config.Setting)
+pub enum Direction { Right, Down }
+
+/// A tab to make. The numbers in the layout count `panes`.
+pub struct Tab { pub name: str, pub layout: phux.archive.Layout, pub panes: Vec<Pane> }
+
+/// `label` is how a person finds it in the recipe.
+pub struct Pane { pub label: str, pub cwd: str, pub env: Vec<phux.Assignment>, pub what: What }
+
+pub enum What { Program(Vec<str>), Integration(str), Block { flavor: str, options: Option<toml.Value> } }
+
+pub fn recipe_in(text: str) -> Recipe fails { phux.repo.Unfit } {
+    let value = config.parse(text, "") catch { e => fail no("invalid project recipe: line ${e.line}, column ${e.col}: ${e.message}") }
+    if value is .Table(entries) {
+        if value.get("windows") is .Some(_) && value.get("tabs") is .Some(_) { fail no("use [[tabs]] or [[windows]], not both") }
+        value = .Table([toml.Entry { key: if e.key == "windows" { "tabs" } else { e.key.clone() }, value: e.value.clone() } for e in entries])
+    }
+    fits(value, config.Setting.shape<Recipe>()) catch { e => fail no("invalid project recipe: ${e.why}") }
+    config.Setting.read<Recipe>(value)
+}
+
+/// What the recipe makes in the checkout `root`. One that names no tab is one shell.
+pub fn tabs_in(r: Recipe, root: str) -> Vec<Tab> needs { std.sys.Fs } fails { phux.repo.Unfit } {
+    check_env(r.env, "the recipe")?
+    let focus = focus_of(r.focus)?
+    let out: Vec<Tab> = []
+    let ids: Vec<str> = []
+    let (panes, found) = (0u64, false)
+    for i in 0..r.tabs.len() {
+        let t = r.tabs[i]
+        let label = "tab ${if t.id is .Some(id) { phux.quoted(id) } else if t.name is .Some(name) { phux.quoted(name) } else { "${i + 1}" }}"
+        if t.id is .Some(id) {
+            check_id(id, label)?
+            if ids.contains(id) { fail no("${label}: duplicate tab id ${phux.quoted(id)}") }
+            ids.push(id.clone())
+        }
+        check_env(t.env, label)?
+        let wanted: Option<str> = if focus is .Some((tab, pane)) && t.id == .Some(tab.clone()) { .Some(pane.clone()) } else { .None }
+        out.push(tab_in(r, t, label, root, wanted)?)
+        panes += out[i].panes.len()
+        found = found || wanted is .Some(_)
+    }
+    if focus is .Some((tab, pane)) && !found { fail no("focus ${phux.quoted("${tab}.${pane}")} names no tab and pane with those ids") }
+    if out.is_empty() {
+        let label = "the default pane"
+        return [Tab { name: "shell", layout: .Pane { pane: 0 }, panes: [Pane { label, cwd: folder_at(root, "", label)?, env: together([r.env.clone()]), what: .Program([]) }] }]
+    }
+    if panes > MOST_PANES { fail no("the recipe starts ${panes} panes; the limit is ${MOST_PANES}") }
+    out
+}
+
+priv fn tab_in(r: Recipe, t: RecipeTab, label: str, root: str, focus: Option<str>) -> Tab needs { std.sys.Fs } fails { phux.repo.Unfit } {
+    let panes: Vec<RecipePane> = t.panes.clone()
+    if panes.is_empty() { panes.push(RecipePane {}) }
+    let layout: phux.archive.Layout = .Pane { pane: 0 }
+    let ids: Vec<(str, u64)> = []
+    let out: Vec<Pane> = []
+    for i in 0..panes.len() {
+        let p = panes[i]
+        let own = "${label} pane ${if p.id is .Some(id) { phux.quoted(id) } else { "${i + 1}" }}"
+        check_env(p.env, own)?
+        layout = with_pane(layout, ids, p, i, own)?
+        if p.id is .Some(id) {
+            check_id(id, own)?
+            if ids.any({ had => had.0 == id }) { fail no("${label}: duplicate pane id ${phux.quoted(id)}") }
+            ids.push((id.clone(), i))
+        }
+        out.push(Pane { label: own, cwd: folder_at(root, p.cwd ?? (t.cwd ?? ""), own)?, env: together([r.env.clone(), t.env.clone(), p.env.clone()]), what: what_in(p, own)? })
+    }
+    if focus is .Some(id) && !ids.any({ had => had.0 == id }) { fail no("focus names pane ${phux.quoted(id)}, which ${label} does not have") }
+    Tab { name: t.name.clone() ?? (t.id.clone() ?? called_after(panes[0])), layout, panes: out }
+}
+
+priv fn called_after(p: RecipePane) -> str {
+    let .Some(words) = p.command else { return "shell" }
+    let name = if words.is_empty() { "" } else { place.leaf(words[0]) }
+    if name.is_empty() { "shell" } else { name }
+}
+
+priv fn what_in(p: RecipePane, label: str) -> What fails { phux.repo.Unfit } {
+    let runs = p.command is .Some(_) || p.exec
+    if p.block is .Some(flavor) {
+        if runs || p.integration is .Some(_) || p.cwd is .Some(_) || !p.env.all.is_empty() { fail no("${label}: a `block` takes `options` and nothing to run") }
+        return .Block { flavor: flavor.clone(), options: p.options.clone() }
+    }
+    if p.options is .Some(_) { fail no("${label}: `options` needs a `block`") }
+    let .Some(name) = p.integration else { return .Program(words_in(p, label)?) }
+    if runs { fail no("${label}: `integration` cannot be combined with `command` or `exec`") }
+    if name.is_empty() || name.contains("\0") { fail no("${label}: `integration` must name a declared integration") }
+    .Integration(name.clone())
+}
+
+/// None for the person's shell.
+priv fn words_in(p: RecipePane, label: str) -> Vec<str> fails { phux.repo.Unfit } {
+    let .Some(words) = p.command else {
+        if p.exec { fail no("${label}: `exec = true` needs a `command`") }
+        return []
+    }
+    if words.is_empty() || words[0].is_empty() { fail no("${label}: `command` must name a program") }
+    if words.any({ w => w.contains("\0") }) { fail no("${label}: `command` contains a NUL byte") }
+    if p.exec { return words.clone() }
+    let out: Vec<str> = ["/bin/sh", "-c", THEN_A_SHELL, AROUND]
+    out.append_cloned(words)
+    out
+}
+
+/// The layout with pane `index` beside the one that it splits. The first one has nothing to split.
+priv fn with_pane(layout: phux.archive.Layout, ids: Vec<(str, u64)>, p: RecipePane, index: u64, label: str) -> phux.archive.Layout fails { phux.repo.Unfit } {
+    let .Some(s) = p.split else {
+        if index > 0 { fail no("${label}: every pane after the first needs `split = { target, direction }`") }
+        return layout.clone()
+    }
+    if index == 0 { fail no("${label}: the first pane in a tab has nothing to split; remove `split`") }
+    let ratio = s.ratio ?? 0.5
+    for (id, target) in ids {
+        if id != s.target { continue }
+        if !(ratio > 0.0 && ratio < 1.0) { fail no("${label}: split ratio ${said(ratio)} must be strictly between 0 and 1") }
+        return beside(layout, target, .Split { dir: if s.direction is .Right { .Horizontal } else { .Vertical }, ratio: ratio.to_f32(), left: .Pane { pane: target }, right: .Pane { pane: index } })
+    }
+    fail no("${label}: split target ${phux.quoted(s.target)} is not an earlier pane in this tab")
+}
+
+priv fn beside(layout: phux.archive.Layout, target: u64, new: phux.archive.Layout) -> phux.archive.Layout {
+    match layout {
+        .Pane { pane } => if pane == target { new.clone() } else { layout.clone() },
+        .Split { dir, ratio, left, right } => .Split { dir, ratio, left: beside(left, target, new), right: beside(right, target, new) },
+    }
+}
+
+priv fn said(ratio: f64) -> str { let text = config.float_text(ratio); if text.ends_with(".0") { text[..text.len() - 2].clone() } else { text } }
+
+/// The later ones come over the earlier ones.
+priv fn together(all: Vec<config.Named<str>>) -> Vec<phux.Assignment> {
+    let out: Vec<phux.Assignment> = []
+    for one in all { for (key, value) in one.all {
+        out = [had.clone() for had in out if had.key != key]
+        out.push(phux.Assignment { key: key.clone(), value: value.clone() })
+    } }
+    out
+}
+
+/// Below the checkout, or anywhere when it is a whole path.
+priv fn folder_at(root: str, cwd: str, label: str) -> str needs { std.sys.Fs } fails { phux.repo.Unfit } {
+    let path = if cwd.is_empty() { root.clone() } else { std.path.join(root, cwd) }
+    let real = std.sys.Fs.resolve(path) catch { e => fail no("${label}: working directory ${path}: ${config.io_reason(e)}") }
+    let is = place.at_end(real) catch { e => fail no("${label}: working directory ${path}: ${config.io_reason(e)}") }
+    if !(is.kind is .Dir) { fail no("${label}: working directory ${real} is not a directory") }
+    real
+}
+
+priv fn check_id(id: str, label: str) fails { phux.repo.Unfit } {
+    let plain = id.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' })
+    if id.is_empty() || plain != id.len() { fail no("${label}: id ${phux.quoted(id)} must be non-empty ASCII letters, digits, `-`, or `_`") }
+}
+
+/// A recipe may not send `phux` in a pane to another server.
+priv fn check_env(env: config.Named<str>, label: str) fails { phux.repo.Unfit } {
+    for (key, value) in env.all {
+        if key.is_empty() || key.contains("=") || key.contains("\0") || value.contains("\0") { fail no("${label}: invalid environment variable ${phux.quoted(key)}") }
+        if key.starts_with("PHUX_") { fail no("${label}: ${key} is reserved for phux and cannot be set by a recipe") }
+    }
+}
+
+priv fn focus_of(said: Option<str>) -> Option<(str, str)> fails { phux.repo.Unfit } {
+    let .Some(focus) = said else { return .None }
+    let dot = focus.find(".") ?? { fail no("focus ${phux.quoted(focus)} must be TAB.PANE ids") }
+    let (tab, pane) = (focus[..dot].clone(), focus[dot + 1..].clone())
+    check_id(tab, "focus")?
+    check_id(pane, "focus")?
+    .Some((tab, pane))
+}

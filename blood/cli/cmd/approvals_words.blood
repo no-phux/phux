@@ -1,0 +1,111 @@
+/// A held action in words that a person decides on: `Close pane @4`, and not the name and the list that a program goes by.
+namespace phux.approvals
+
+/// What would happen, its asker and the time that is left. What a credential request says stands below its row.
+priv fn table(all: Vec<Approval>, now_ms: u64) -> phux.Table {
+    let t = phux.Table.of(["ID", "ACTION", "REQUESTER", "EXPIRES"])
+    for a in all {
+        let by = if a.requester.credential_id is .Some(c) { " (${c})" } else { "" }
+        let left = if a.expires_at_ms > now_ms { (a.expires_at_ms - now_ms) / 1000 } else { 0 }
+        t.row([a.id.clone(), if a.credential is .Some(_) { "1Password credential request" } else { words(a) }, "client ${a.requester.client}${by}", "in ${left}s"])
+        for line in credential(a) { t.line("  ${line}") }
+    }
+    t
+}
+
+/// The row, and then everything exactly as the server will run it: the row may count panes, and whoever agrees sees each.
+priv fn question(a: Approval, now_ms: u64) -> str {
+    let out = "approve held action:\n${std.text.join(table([a.clone()], now_ms).lines(), "\n")}"
+    if a.credential is .Some(_) { return out }
+    out.push("\n  Method: ${phux.quoted(a.method)}")
+    out.push("\n  Signal: ${if a.signal is .Some(s) { phux.quoted(s) } else { "none" }}")
+    out.push("\n  Subjects: ${if a.subjects.is_empty() { "none" } else { std.text.join([phux.quoted(s) for s in a.subjects], ", ") }}")
+    if a.sent is .Some(sent) {
+        out.push("\n  Sent with it (whoever asks wrote this):")
+        for line in phux.plain(sent).split("\n") { out.push("\n    ${line}") }
+    }
+    out
+}
+
+/// Nothing secret is in it.
+priv fn credential(a: Approval) -> Vec<str> {
+    let .Some(c) = a.credential else { return [] }
+    let out = [
+        "Purpose (untrusted requester text): ${phux.quoted(c.request.purpose)}",
+        "Provider label (not identity): ${phux.quoted(c.request.provider)}",
+        "Bound provider: client ${c.provider.client} (${c.provider.credential_id ?? "local connection; no workload credential"})",
+        "Announced name (not identity): ${if c.provider.client_name is .Some(n) { phux.quoted(n) } else { "none" }}",
+    ]
+    for r in c.request.references { out.push("Reference: ${phux.quoted(r)}") }
+    out.push("The provider desktop must unlock 1Password locally; no secret values are shown.")
+    out
+}
+
+priv fn words(a: Approval) -> str {
+    if a.says is .Some(says) { return phux.printable(says) }
+    let sessions = [s.clone() for s in a.subjects if s.starts_with("session:")]
+    // A close that ends a session also lists the panes in it.
+    let what = objects(if a.method == "HOLD_CLOSE" && !sessions.is_empty() { sessions } else { a.subjects.clone() })
+    let verb = match a.method {
+        "KILL_RESOURCE" | "KILL_RESOURCES" | "KILL_RESOURCE_IF" | "SESSION_KILL" | "HOLD_CLOSE" => "Close",
+        "SESSION_DELETE" => "Delete",
+        "RESOURCE_REMOVE" => "Remove",
+        "DETACH_CLIENTS" => "Detach everyone from",
+        "SHUTDOWN" => return "Shut down the server",
+        "SIGNAL_TERMINAL" => signal(a.signal),
+        method => without_kind(sentence(method), what),
+    }
+    if what.is_empty() { verb } else { "${verb} ${what}" }
+}
+
+/// `Rename session` before `session 'work'` says session once.
+priv fn without_kind(words: str, what: str) -> str {
+    let kind = what.split(" ")[0]
+    if !kind.is_empty() && words.ends_with(" ${kind}") { words[..words.len() - kind.len() - 1].clone() } else { words.clone() }
+}
+
+/// `KILL_RESOURCE` is `Kill resource`.
+priv fn sentence(method: str) -> str {
+    let text = phux.printable(method).replace("_", " ").lower()
+    if text.is_empty() { return text }
+    let first = text.next_grapheme(0)
+    "${text[..first].upper()}${text[first..]}"
+}
+
+priv fn signal(name: Option<str>) -> str {
+    let .Some(said) = name else { return "Signal" }
+    match said.lower() {
+        "interrupt" | "int" | "sigint" => "Interrupt",
+        "freeze" | "stop" | "sigstop" => "Pause",
+        "resume" | "cont" | "sigcont" => "Resume",
+        "terminate" => "Ask to quit",
+        "kill" | "sigkill" => "Force-quit",
+        _ => "Send ${phux.printable(said)} to",
+    }
+}
+
+/// More than three panes are counted.
+priv fn objects(all: Vec<str>) -> str {
+    if all.len() > 3 && !all.any({ s => !s.starts_with("terminal:") }) { return "${all.len()} panes" }
+    std.text.join([object(s) for s in all], ", ")
+}
+
+priv fn object(subject: str) -> str {
+    let at = subject.find(":") ?? { return if subject == "global" { "everything on this server" } else { phux.quoted(subject) } }
+    let name = subject[at + 1..].clone()
+    match subject[..at] {
+        "terminal" => {
+            let cut = name.rfind("/") ?? { return "pane @${name}" }
+            let computer = name[..cut].clone()
+            "pane ${host(computer)}/@${name[cut + 1..]}"
+        },
+        "session" => "session ${phux.quoted(name)}",
+        "resource" => "resource ${phux.quoted(name)}",
+        _ => phux.quoted(subject),
+    }
+}
+
+priv fn host(name: str) -> str {
+    let is_plain = name.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '_' || b == '.' }) == name.len()
+    if is_plain { name.clone() } else { phux.quoted(name) }
+}

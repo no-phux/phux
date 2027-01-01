@@ -1,0 +1,18 @@
+namespace phux.theme
+
+test "a theme is named after where it comes from" {
+    for (from, name) in [("https://x.y/a/Omarchy-Neon-theme.git/", "neon"), ("me@box:phux-sea", "sea"), ("./a:b/c", "c"), ("plain", "plain")] { assert name_from(from) == .Some(name.clone()) }
+    for none in ["", "https://x.y/-a", "a b", "x/.hidden"] { assert name_from(none) is .None }
+}
+
+test "a folder around the themes is no theme" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let themes = "${dir.path()}/data/themes"
+        for folder in ["${themes}/a", "${dir.path()}/data/themes-more"] { std.sys.Fs.make_dir_all(folder)? }
+        std.sys.Fs.symlink("${dir.path()}/data", "${dir.path()}/link")?
+        for around in ["${dir.path()}/data", "${dir.path()}/link", themes.clone(), "${themes}/", "/"] { assert is_around(around, themes) }
+        for other in ["${themes}/a", "${dir.path()}/data/themes-more", "${dir.path()}/none"] { assert !is_around(other, themes) }
+    }
+}

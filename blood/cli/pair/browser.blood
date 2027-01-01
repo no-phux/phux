@@ -1,0 +1,97 @@
+/// `phux pair --only BLOCK --browser`: a link that one person opens in a browser, with no phux of their own
+/// (docs/security.md#guests-in-a-browser).
+namespace phux.pair
+
+/// For so long they can come back in the same tab.
+priv const TAB_SECONDS: u64 = 86400
+/// The page that shows what a link gives.
+priv const PAGE: str = "https://link.phux.computer/"
+
+/// Nothing is made before all is settled.
+priv fn in_browser(mut e: Edge, c: Mint, whom: Whom, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let _ = e.ask("may_in_browser", phux.values.word(whom.may.word())) catch { no => fail refuse(no.message) }
+    let lasts = if c.expires is .Some(t) { t.ns / phux.SECOND } else { TAB_SECONDS }
+    if lasts > TAB_SECONDS { fail refuse("a guest in a browser comes for a day at most: `--expires 24h` or less") }
+    let at = match web_address(mut e, socket_of(out), c.host)? {
+        .Some(at) if at.url.starts_with("wss://") => at,
+        _ => fail refuse("the server listens nowhere that a browser of another computer reaches; start it with `--listen ADDRESS:PORT`, or name its wss:// address with `--host`"),
+    }
+    whom.may_type(c.yes, mut out)?
+    let t = whom.ticket(mut e, true, .Some(lasts)) catch { no => fail refuse(no.message) }
+    let ends = std.sys.Clock.wall().ns / phux.SECOND.to_i64() + lasts.to_i64()
+    let text = link_to(at.url, "ticket", t.secret)
+    if out.json {
+        out.answer(phux.values.record([
+            ("schema_version", phux.values.of("1")), ("link", phux.values.word(text)), ("guest_id", phux.values.word(t.id)), ("only", whom.document(.None)),
+            ("link_expires_at", phux.values.word(day_of(t.expires_at))), ("expires_at", phux.values.word(day_of(ends))),
+        ]))
+        return 0
+    }
+    out.line(text)
+    says_how_it_opens(mut e, at, c.host is .None, "make this link again with `--host HOST`", mut out)?
+    let does = if !(whom.may is .Type) { "" } else if whom.is_chat { " and writes in it" } else { " and types into it, as you do" }
+    out.say(.Info, "whoever opens it first sees ${whom.called}${does}; it opens once, in one tab, until ${day_of(t.expires_at)}")
+    out.say(.Info, "they can come back in that tab until ${day_of(ends)}; `phux pair revoke ${t.id}` ends it before")
+    0
+}
+
+/// Where a browser gets to the server, and what its listener is open at.
+pub struct WebAddress { pub url: str, pub bound: str }
+
+/// None when there is no such listener, or one for this computer alone and the person names no `host`.
+pub fn web_address(mut e: Edge, socket: str, host: Option<Dialed>) -> Option<WebAddress> needs { phux.Io } fails { phux.Refusal } {
+    let live = match live(heard(socket)?.all) { .Ok(l) => l, .Err(closed) => fail unbound(socket, closed) }
+    let .Some(bound) = live.wss.clone() else { return .None }
+    let .Some(url) = addresses(mut e, host, live)?.url else { return .None }
+    .Some(WebAddress { url, bound })
+}
+
+/// The secret goes after the `#`, which a browser sends to nobody. `kind` says to the page what it is.
+pub fn link_to(url: str, kind: str, secret: str) -> str { "${PAGE}?url=${url}#${kind}=${secret}" }
+
+/// Says what keeps a browser from opening a link there, and what helps. `again` is how to make it with another address,
+/// which takes the place of `HOST` in it. Who named an address has something of their own there.
+pub fn says_how_it_opens(mut e: Edge, at: WebAddress, ours: bool, again: str, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let said = e.ask("opens", phux.values.record([("url", phux.values.word(at.url))]))?
+    let opens = phux.values.text(said, "opens") ?? ""
+    let why = match opens {
+        "yes" => "",
+        "untrusted" | "unknown_issuer" => "browsers refuse this link as it is: they don't trust the certificate there",
+        "where_known" => "only browsers that trust the issuer of your certificate open this link, such as those that your company set up",
+        "asks_for_one" => "browsers refuse this link as it is: what answers there asks for a certificate of theirs",
+        _ => "whether a browser opens this link can't be seen from here: ${phux.values.text(said, "why") ?? ""}",
+    }
+    if !why.is_empty() {
+        out.say(.Warn, why)
+        // One of a public authority without the rest of its chain looks like a company's.
+        let all: Vec<str> = if opens == "where_known" { ["if a public authority issued it, its file lacks the rest of the chain"] } else { helps(said, at, ours, again) }
+        for help in all { out.say(.Info, help) }
+    }
+    if !ours && parted(at.bound) is .Some((ip, _)) && is_own(ip) {
+        out.say(.Warn, "phux listens on ${at.bound} alone, where it may let in whoever comes, without a link: let nothing pass others on to it, but have phux listen on another address")
+    }
+    out.say(.Info, "their browser may ask whether link.phux.computer may reach devices on their network: without a yes it does not get here")
+}
+
+priv fn helps(said: std.json.Value, at: WebAddress, ours: bool, again: str) -> Vec<str> {
+    let (_, port) = parted(at.bound) ?? ("", "")
+    match phux.values.text(said, "certificate") ?? "" {
+        "off" => if ours {
+            ["have Tailscale get a certificate that they trust: put `certificate = \"tailscale\"` under `[browser]` in config.toml, then run `phux upgrade`. That writes the names of this computer and its tailnet into public logs for good", in_front(at, port, again)]
+        } else { [] },
+        "trouble" => ["the certificate of `[browser]`: ${phux.values.text(said, "certificate_why") ?? ""}"],
+        _ => {
+            if phux.values.text(said, "name") is .Some(name) && !at.url.contains("//${name}:") { return ["the certificate is for ${name}: ${again.replace("HOST", "${name}:${port}")}"] }
+            ["the server may not have the certificate of `[browser]` yet: `phux upgrade` has it read the settings, and panes are kept"]
+        },
+    }
+}
+
+/// A listener for this computer alone asks nobody who they are, so this is for others.
+priv fn in_front(at: WebAddress, port: str, again: str) -> str {
+    let (ip, _) = parted(at.bound) ?? ("", "")
+    let to = if is_any(ip) { "localhost:${port}" } else { at.bound.clone() }
+    let host = name_in(at.url) ?? ""
+    let name = if host.ends_with(".ts.net") { host } else { "COMPUTER.TAILNET.ts.net" }
+    "or have something in front that has one. With Tailscale, run `tailscale serve --bg --https=443 https+insecure://${to}`, then ${again.replace("HOST", "${name}:443")}; whoever is on your tailnet can open that"
+}

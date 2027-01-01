@@ -1,0 +1,68 @@
+/// Claude Code: asks for the usage with the token that it keeps in the Keychain of a Mac or in `.credentials.json`. The
+/// token is only read: when it has expired, nothing is known until Claude Code runs again.
+namespace phux.usage.claude
+
+priv const URL: str = "https://api.anthropic.com/api/oauth/usage"
+/// How long the Keychain is left alone after it had nothing.
+priv const COOLDOWN: i64 = 900000
+
+/// Where it keeps its files.
+pub struct Files { pub dir: str, pub account: str, pub keychain: bool }
+
+pub struct SignIn { pub token: str, pub expires_at_ms: Option<i64>, pub plan: Option<str>, pub tier: Option<str> }
+
+pub fn looks(f: Files, mut s: phux.usage.Source, now: i64, eager: bool) -> phux.usage.Look needs { std.sys.Fs, phux.usage.Keychain } {
+    // Who never ran Claude Code is not asked for the Keychain.
+    let is_there = match try place.at_end(f.dir) { .Ok(at) => at.kind is .Dir, .Err(_) => false }
+    if !is_there { return .Nothing }
+    if !s.is_due(now, eager) { return if s.identity is .Some(who) { .Known(s.last(who, now)) } else { .Nothing } }
+    let .Some(has) = sign_in(f, mut s, now) else { return .Nothing }
+    let account = phux.usage.text(phux.values.at(phux.usage.file(f.account) ?? .Null, "oauthAccount"), "accountUuid")
+    let who = phux.usage.Plan { provider: "claude", harness: "claude-code", plan: has.plan.clone(), label: label(has), account: phux.usage.mark_of(account), source: "oauth" }
+    if has.expires_at_ms is .Some(at) && at <= now {
+        // It counts as an attempt, so the next look waits too.
+        s.last_attempt_ms = now
+        s.identity = .Some(who.clone())
+        s.fails_with("sign-in expired; run claude to refresh it", true)
+        return .Known(s.last(who, now))
+    }
+    s.asks(who, phux.usage.Ask { url: URL.clone(), headers: [("Authorization", "Bearer ${has.token}"), ("anthropic-beta", "oauth-2025-04-20"), phux.usage.agent(), phux.usage.JSON] }, now, eager)
+}
+
+priv fn sign_in(f: Files, mut s: phux.usage.Source, now: i64) -> Option<SignIn> needs { std.sys.Fs, phux.usage.Keychain } {
+    if f.keychain && (now >= s.credentials_retry_at_ms || s.credentials_retry_at_ms - now > COOLDOWN) {
+        if phux.usage.Keychain.secret("Claude Code-credentials") is .Some(text) && sign_in_of(phux.values.of(text)) is .Some(has) { return .Some(has) }
+        s.credentials_retry_at_ms = now + COOLDOWN
+    }
+    sign_in_of(phux.usage.file("${f.dir}/.credentials.json")?)
+}
+
+pub fn sign_in_of(v: std.json.Value) -> Option<SignIn> {
+    let o = phux.values.at(v, "claudeAiOauth")
+    .Some(SignIn { token: phux.usage.text(o, "accessToken")?, expires_at_ms: phux.usage.whole(o, "expiresAt"), plan: phux.usage.text(o, "subscriptionType"), tier: phux.usage.text(o, "rateLimitTier") })
+}
+
+/// `default_claude_max_20x` is `Max 20x`. Otherwise it is the name of the plan.
+pub fn label(has: SignIn) -> Option<str> {
+    for times in ["20x", "5x"] { if (has.tier ?? "").ends_with("max_${times}") { return .Some("Max ${times}") } }
+    .Some(phux.usage.capital(has.plan?))
+}
+
+/// In the order in which they are shown.
+priv const WINDOWS: [(str, str, str, u32); 4] = [
+    ("five_hour", "5h", "5h", 300),
+    ("seven_day", "7d", "7d", 10080),
+    ("seven_day_opus", "7d_opus", "7d opus", 10080),
+    ("seven_day_sonnet", "7d_sonnet", "7d sonnet", 10080),
+]
+
+pub fn windows(v: std.json.Value) -> Result<Vec<phux.usage.Window>, phux.usage.Trouble> {
+    if v is .Null { return .Err(.Failed("Claude usage reply was not JSON")) }
+    let out: Vec<phux.usage.Window> = []
+    for (field, id, label, minutes) in WINDOWS {
+        let one = phux.values.at(v, field)
+        let .Some(used) = phux.usage.number(one, "utilization") else { continue }
+        out.push(phux.usage.Window { id: id.clone(), label: label.clone(), minutes, used_percent: used, resets_at_ms: phux.usage.moment(one, "resets_at") })
+    }
+    if out.is_empty() { .Err(.Failed("Claude usage reply had no windows")) } else { .Ok(out) }
+}

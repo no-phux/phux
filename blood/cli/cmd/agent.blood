@@ -1,0 +1,60 @@
+/// `phux agent`, and below it what is done in an application that a block shows.
+namespace phux.agent
+
+/// See and drive the agents running in panes
+///
+/// Inference (`list`/`show`/`explain`) reports the agent phux infers is running in each pane. `set`/`clear` write and
+/// delete an explicit per-pane agent identity that overrides inference.
+@derive(phux.Family)
+@phux.Family(name: "agent", heading: "Agents", order: 60,
+    examples: "phux agent list\nphux agent show @7\nphux agent prompt --wait @7 \"run the tests and fix failures\"")
+pub enum Agent {
+    @phux.Family(with: true) Agents(phux.agents.Agents),
+    @phux.Family(with: true) Page(phux.agent.page.Page),
+    @phux.Family(with: true) Surface(phux.agent.surface.Surface),
+    @phux.Family(with: true) Tree(phux.agent.tree.Trees),
+    @phux.Family(with: true) Shims(phux.shims.Shims),
+    @phux.Family(with: true) App(phux.agent.app.App),
+    NativeCommand(phux.agent.app.NativeCommand),
+    @phux.Family(with: true) Hooks(phux.hook.Hooks),
+    @phux.Family(with: true) Gone(phux.gone.Agents),
+}
+
+pub fn run(c: Agent, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Agents(one) => phux.agents.run(one, mut out)?,
+        .Page(one) => phux.agent.page.run(one, mut out)?,
+        .Surface(one) => phux.agent.surface.run(one, mut out)?,
+        .Tree(one) => phux.agent.tree.run(one, mut out)?,
+        .Shims(one) => phux.shims.run(one, mut out)?,
+        .App(one) => phux.agent.app.run(one, mut out)?,
+        .NativeCommand(one) => fail phux.agent.app.native(one),
+        .Hooks(one) => phux.hook.run(one, mut out),
+        .Gone(one) => phux.gone.agents(one)?,
+    }
+}
+
+/// What was asked of 1.x and no server has. `instead` is what does it now.
+pub fn gone(what: str, instead: str) -> phux.Refusal { phux.refused("unsupported_server", "`phux agent ${what}` is gone in phux 2.0", instead, 2) }
+
+pub fn only_in_one(what: str) -> phux.Refusal {
+    phux.only_in_one("`phux agent ${what}`", "")
+}
+
+/// Why an agent is started on this computer alone.
+pub const STARTS_HERE: str = "this starts an agent with the programs, settings and conversations of this computer"
+pub const CREATES: str = "`phux creator run --help` says how a program shows blocks of its own"
+
+priv const JSON: str = "application/json"
+
+/// What a block answers now: its `look`, `tree` or `copy`. It is made for this question, so there is no other of it.
+pub fn read(mut l: phux.link.Link, block: wire.BlockRef, method: str) -> phux.document.Document needs { phux.Io } fails { phux.Refusal } {
+    phux.document.Document { bytes: l.read(block, method, asks("{}"))?.bytes.clone() }
+}
+
+/// Lets a block do what its creator calls `method`.
+pub fn act(mut l: phux.link.Link, block: wire.BlockRef, method: str, args: str) needs { phux.Io } fails { phux.Refusal } {
+    let _ = l.call(block, method, asks(args))?
+}
+
+priv fn asks(args: str) -> wire.Opaque { wire.Opaque { format: JSON, bytes: std.bytes.of_str(args) } }

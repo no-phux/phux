@@ -1,0 +1,177 @@
+/// Writes a computer into its list, just as it was typed, and says what can be done with it.
+namespace phux.host
+
+/// It takes the place of the one with its name, with every key, so none is left that belongs to another address. A colour
+/// and a theme stay.
+priv fn write_down(c: Add, name: str, endpoint: str, by: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let fields = if c.role is .Satellite { c.as_linked(name, endpoint)? } else { c.as_remote(name, endpoint)? }
+    put(c.role, name, fields)?
+    if by is .Some(authority) { vouched(name, iroh_key(endpoint) ?? (c.cert_fingerprint.clone() ?? ""), c.tls_server_name, authority, mut out) }
+    let r = found(name.trim(), .Some(c.role), "show")?
+    let how = if r.enabled == .Some(false) { "disabled" } else if r.endpoint.starts_with("ssh://") { "rides your ssh trust" } else { "credentials as given" }
+    registered(r, how, mut out)
+}
+
+priv fn over_ssh(c: Add, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let there = phux.there.read(c.target, "host add") catch { no => fail phux.refused("registry", no.message, "name the machine as you would after `ssh`: `phux host add me@mini`", 2) }
+    if c.ssh_only { over_ssh_only(c, there, mut out)? } else { set_up(c, there, mut out)? }
+}
+
+/// Only ssh is asked who may come in. Nobody is on that computer for it.
+priv fn over_ssh_only(c: Add, there: phux.there.Place, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let to = if there.user.is_empty() { there.host.clone() } else { "${there.user}@${there.host}" }
+    let endpoint = "ssh://${to}"
+    let name = c.name ?? name_at(c.role, there.host, there.port)
+    let how = "rides your ssh trust; nothing on the host was touched"
+    if c.role is .Satellite {
+        put(.Satellite, name, Add { disabled: false, token_file: .None, cert_fingerprint: .None, ..c.clone() }.as_linked(name, endpoint)?)?
+        let hub = phux.service.be_hub(mut out)
+        return registered(found(name.trim(), .Some(.Satellite), "show")?, how, mut out, Registered { hub: .Some(hub) })
+    }
+    let _ = is_paired_way(endpoint)?
+    if !is_remote_name(name.trim()) { fail misfit(BAD_REMOTE_NAME, 1) }
+    put(.Remote, name, remote_fields(endpoint, c.session, .Some(to), .Some(c.remote_phux.clone())))?
+    registered(found(name.trim(), .Some(.Remote), "show")?, how, mut out)
+}
+
+priv fn put(role: Role, name: str, fields: Vec<(str, Option<toml.Value>)>) needs { phux.Io } fails { phux.Refusal } {
+    try { config.registry.put(config.config_path(), role.list(), name.trim(), fields)? } catch { e => fail registry_failure(e.message) }
+}
+
+priv fn word_of(text: Option<str>) -> Option<toml.Value> {
+    let bare = (text ?? "").trim()
+    if bare.is_empty() { .None } else { .Some(.Str(bare.clone())) }
+}
+
+/// Each key that one can have, without those that only pairing gives.
+priv fn remote_fields(endpoint: str, session: Option<str>, ssh: Option<str>, program: Option<str>) -> Vec<(str, Option<toml.Value>)> {
+    let none: Option<toml.Value> = .None
+    [
+        ("endpoint", word_of(.Some(endpoint.clone()))), ("token-file", none.clone()), ("cert-fingerprint", none.clone()), ("tls-server-name", none.clone()), ("session", word_of(session)),
+        ("ssh", word_of(ssh)), ("direct", none.clone()), ("remote-phux", if program == .Some("phux") { .None } else { word_of(program) }), ("client-cert", none.clone()), ("client-key", none),
+    ]
+}
+
+priv fn Add.as_remote(c: Add, name: str, endpoint: str) -> Vec<(str, Option<toml.Value>)> fails { phux.Refusal } {
+    let needs_pin = is_paired_way(endpoint)?
+    c.fits("remote")?
+    if needs_pin && c.cert_fingerprint is .None {
+        fail misfit("${without_secret(endpoint)} needs --cert-fingerprint (run `phux pair` on the remote host, or let `phux host add HOST` fetch it over ssh)", 1)
+    }
+    if !is_remote_name(name.trim()) { fail misfit(BAD_REMOTE_NAME, 1) }
+    c.fits_token("remote")?
+    let route = (c.tls_server_name ?? "").trim()
+    if !route.is_empty() {
+        if endpoint.trim().starts_with("ssh://") { fail misfit("${endpoint.trim()} rides ssh, which offers no TLS server name; register the relay's quic:// endpoint instead", 1) }
+        fits_tls(route)?
+    }
+    let fields = remote_fields(endpoint, c.session, .None, .None)
+    fields[1].1 = word_of(c.token_file)
+    fields[2].1 = word_of(c.cert_fingerprint)
+    fields[3].1 = word_of(c.tls_server_name)
+    fields
+}
+
+priv fn Add.as_linked(c: Add, name: str, endpoint: str) -> Vec<(str, Option<toml.Value>)> fails { phux.Refusal } {
+    if !is_name(name.trim()) { fail misfit(BAD_NAME, 1) }
+    if !endpoint.contains("://") { fail misfit("satellite endpoint must be a URI such as ssh://devbox", 1) }
+    c.fits_token("satellite")?
+    c.fits("satellite")?
+    // `full` says that blocks there can be used from here. One that was only for mail has no such word.
+    [
+        ("endpoint", word_of(.Some(endpoint.clone()))), ("enabled", .Some(.Bool(!c.disabled))), ("token-file", word_of(c.token_file)),
+        ("cert-fingerprint", word_of(c.cert_fingerprint)), ("link", .Some(.Str("full"))), ("mail-only", .None),
+    ]
+}
+
+/// A pin that was cut short is found now and not when nobody gets in.
+priv fn Add.fits(c: Add, what: str) fails { phux.Refusal } {
+    let .Some(pin) = c.cert_fingerprint else { return }
+    if config.authorities.authority(pin) is .None || pin.trim().starts_with("sha256:") {
+        fail misfit("${what} cert-fingerprint must be a SHA-256 fingerprint (64 hex digits, optionally colon-separated) as printed by `phux pair`", 1)
+    }
+}
+
+/// Whoever reads it does so from a folder of its own.
+priv fn Add.fits_token(c: Add, what: str) fails { phux.Refusal } {
+    if c.token_file is .Some(path) { if !path.starts_with("/") { fail misfit("${what} token-file must be an absolute path (got ${path})", 1) } }
+}
+
+/// Without it the computer is known by its pin alone, as before.
+priv fn vouched(name: str, pin: str, route: Option<str>, by: str, mut out: phux.Out) needs { phux.Io } {
+    try { config.authorities.keep(config.authorities.store(), pin, route, by)? } catch { e => out.say(.Warn, "${name}: could not pin its certificate authority (${e.message}); pair it again to pin it") }
+}
+
+/// Of the key that this computer has there.
+@derive(std.Json)
+pub struct Enrollment {
+    status: str, error: Option<str> = .None, credential_id: Option<str> = .None, expires_at: Option<i64> = .None, previous_credential_id: Option<str> = .None,
+    previous_revoked: Option<bool> = .None, warnings: Vec<str> = [],
+}
+
+/// What else there is to say of one that was added.
+pub struct Registered { key: Enrollment = Enrollment { status: "skipped" }, notes: Vec<str> = [], hub: Option<phux.service.Hub> = .None }
+
+priv fn registered(r: Row, how: str, mut out: phux.Out, more: Registered = Registered {}) -> u8 needs { phux.Io } {
+    let told: Option<Told> = if r.role is .Satellite { .Some(tell_server()) } else { .None }
+    if out.json {
+        let all: Vec<(str, std.json.Value)> = [("host", phux.values.of(std.json.encode(r))), ("enrollment", phux.values.of(std.json.encode(more.key)))]
+        if more.hub is .Some(h) { all.push(("hub_service", phux.values.word(h.word()))) }
+        out.answer(with_told(all, told, false))
+        return 0
+    }
+    out.line("Registered ${if r.role is .Satellite { "satellite " } else { "" }}${r.name} -> ${r.endpoint}  (${how})")
+    for note in more.notes { out.line("  ${note}") }
+    if told is .Some(t) {
+        out.line("  ${t.words()}")
+        tell_hub(more.hub, mut out)
+        return 0
+    }
+    out.write(next_steps(r, program_there(r.name), missing_there(r, mut out)))
+    0
+}
+
+priv fn tell_hub(hub: Option<phux.service.Hub>, mut out: phux.Out) needs { phux.Io } {
+    match hub {
+        .Some(.Already) => out.line("  local hub service already runs with --hub"),
+        .Some(.Patched) => out.line("  local hub service: --hub added; existing listeners kept\n  a server already running without --hub dials it after its next restart"),
+        .Some(.Installed) => out.line("  local hub service installed with --hub"),
+        _ => {
+            if hub is .Some(.Skipped(why)) { out.say(.Warn, "host add: could not enable local --hub: ${why}") }
+            out.line("  Hub route ready once this host runs `phux service install --hub`.")
+        },
+    }
+}
+
+/// What lacks there for agents, and how it is mended from here. `.None` where nobody may ask.
+priv fn missing_there(r: Row, mut out: phux.Out) -> Option<Vec<str>> needs { phux.Io } {
+    // ssh alone carries only who sits there.
+    if r.endpoint.starts_with("ssh://") { return .Some([]) }
+    let none: Vec<str> = []
+    let l = phux.link.at(mut out, phux.Remote { remote: .Some(r.name.clone()) }, false) ?? { return .Some(none) }
+    let asked: Option<Result<str, server.Failed>> = try l.read_host_json("host.checklist")
+    let said = match asked { .Some(.Ok(said)) => said, .Some(.Err(_)) => return .None, .None => return .Some(none) }
+    let list = std.json.decode<phux.doctor.Checklist>(said) ?? { return .Some(none) }
+    let .Some(one) = list.items.find({ i => i.id == "agent_status" && i.status == "off" }) else { return .Some(none) }
+    let fixes = one.fix_command ?? ""
+    if fixes.is_empty() { return .Some(none) }
+    let all: Vec<str> = ["On ${r.name}: ${one.reason}. Set it up from here:"]
+    for fix in std.text.lines(fixes) { all.push("  ${phux.doctor.from_here(r.name, fix)}") }
+    .Some(all)
+}
+
+/// The `phux` there, as ssh finds it.
+priv fn program_there(name: str) -> str needs { phux.Io } { let .Some(e) = phux.there.entry_of(name) else { return "phux" }; e.remote_phux ?? "phux" }
+
+priv fn next_steps(r: Row, program: str, missing: Option<Vec<str>>) -> str {
+    let is_ssh = r.endpoint.starts_with("ssh://")
+    let way = if is_ssh { "attach (over ssh)" } else if r.tls_server_name is .Some(_) { "attach (through the relay, no ssh in the path)" } else { "attach (direct, no ssh in the path)" }
+    let all: Vec<(str, str)> = [("phux attach ${r.name}", way.clone()), ("phux ls --remote ${r.name}", "list its sessions")]
+    if missing is .Some(_) { all.push((if is_ssh { "ssh ${phux.shell_word(for_ssh(r.endpoint))} ${phux.shell_word(program)} doctor" } else { "phux doctor --remote ${r.name}" }, "what works there")) }
+    all.push(("phux host ls", "every registered machine"))
+    let wide = all.fold(0u64, { most, row => std.num.max(most, row.0.len()) }) + 2
+    let text = ""
+    for (command, what) in all { text.push("  ${command}${" ".repeat(wide - command.len())}${what}\n") }
+    if missing is .Some(lines) { if !lines.is_empty() { text.push("\n${std.text.join(lines, "\n")}\n") } }
+    text
+}

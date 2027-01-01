@@ -1,0 +1,51 @@
+/// `phux mcp`.
+namespace phux.mcp
+
+/// Serve MCP tools over stdin and stdout
+///
+/// `phux-mcp` is the same. With an argument it only prints: `--skill`, `--schema`, `--help`, and `--version`.
+@derive(phux.Verb)
+@phux.Verb(name: "mcp", heading: "Scripting", order: 141, alone: true, examples: "phux mcp")
+pub struct Mcp {
+    /// One of the arguments above, or none.
+    @phux.Verb(greedy: true, raw: true)
+    pub args: Vec<str>,
+}
+
+priv const HELP: str = """
+    phux-mcp - MCP stdio adapter for phux
+
+    Usage: phux-mcp [OPTION]
+
+    Options:
+          --skill    Print the agent operating guide compiled into this binary
+          --schema   Print the same MCP tool catalog returned by tools/list
+      -h, --help     Print help
+      -V, --version  Print version
+
+    With no arguments, serve MCP over newline-delimited JSON-RPC on stdin/stdout.
+    """
+
+/// Nothing but the protocol goes to stdout, and what people are told is plain: the program that started this reads it.
+pub fn run(c: Mcp, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let key = std.sys.Env.var_bytes("PHUX_SHARE_KEY")
+    // A key was to limit the tools, so without a readable one there are none, and not all.
+    if key is .Some(_) && (std.sys.Env.var("PHUX_SHARE_KEY") ?? "").trim().is_empty() { return wrong("PHUX_SHARE_KEY is empty or no text; refusing to start") }
+    let is_for_share = key is .Some(_)
+    let tools = phux.tool.all(phux.commands())
+    if c.args.is_empty() { return serve(tools, is_for_share, mut out) }
+    match if c.args.len() == 1 { c.args[0].clone() } else { "" } {
+        "--skill" => out.write(guide()),
+        "--schema" => out.answer(list(offered(tools, is_for_share), true)),
+        "--help" | "-h" => out.line(HELP),
+        "--version" | "-V" => out.line("phux-mcp ${phux.VERSION}"),
+        _ => {
+            let code = wrong("expected no arguments or exactly one of --skill, --schema, --help, --version")
+            std.sys.Stdio.eprintln("  hint: Try `phux-mcp --help` for usage.")
+            return code
+        },
+    }
+    0
+}
+
+priv fn wrong(why: str) -> u8 needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: error: mcp: ${why}"); 2 }

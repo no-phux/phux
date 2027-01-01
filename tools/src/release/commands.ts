@@ -1,6 +1,6 @@
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
-import { nameBuild } from "./build-name.ts";
+import { markRelease, nameBuild } from "./build-name.ts";
 import { writeSection } from "./changelog-section.ts";
 import { main as dispatchIntegrations } from "./dispatch-integrations.ts";
 import { isCommitChannel } from "./manifest.ts";
@@ -62,6 +62,14 @@ export const commands: Record<string, Command> = {
         required(channel, "CHANNEL"),
         required(commit, "COMMIT"),
       );
+    },
+  },
+  "build-release": {
+    summary: "Write into a finished phux in Blood that packaging hands it out",
+    usage: "PHUX",
+    run([phux, ...extra]) {
+      if (extra.length > 0) throw new UsageError("expected a program");
+      return markRelease(required(phux, "PHUX"));
     },
   },
   "changelog-section": {

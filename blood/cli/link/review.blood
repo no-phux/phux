@@ -1,0 +1,57 @@
+/// What a block that has ended would run, before it is started again.
+namespace phux.link
+
+/// All text in it is as it was saved: `lines` is what may be shown.
+@derive(std.Json)
+pub struct Reviewed {
+    /// None for a shell, and for what is not a program.
+    pub argv: Vec<str> = [],
+    pub directory: Option<str>,
+    /// The names of the variables that it gets, never their values.
+    pub env_names: Vec<str> = [],
+    pub note: Option<str>,
+    /// What the note leaves out, a line for each thing.
+    pub whole: Option<str>,
+    /// It only runs again when the owner says so.
+    pub needs_owner: bool,
+    /// Whether whoever asked may say so. A program in a block may not.
+    pub may_agree: bool,
+    /// Why not, if the person can do something about it.
+    pub why_not: Option<str> = .None,
+    pub options_digest: str,
+    /// Something of it is too long to be read, so this is not all.
+    pub is_cut: bool = false,
+}
+
+@derive(std.Json)
+priv struct OfBlock { block: str }
+
+pub fn Link.review(mut l: Link, b: wire.BlockView) -> Result<Reviewed, phux.Refusal> needs { phux.Io } fails { phux.Refusal } {
+    match l.read_host_json("host.review", std.json.encode(OfBlock { block: b.block.key.text() }))? {
+        .Ok(text) => .Ok(std.json.decode<Reviewed>(text) ?? { fail refusal(.Nonsense("what it says of the block can't be read")) }),
+        .Err(no) => .Err(refusal(.Refused(no))),
+    }
+}
+
+/// Starting with this starts what was read, and nothing else.
+pub fn Reviewed.digest(r: Reviewed) -> wire.Digest fails { phux.Refusal } {
+    try { wire.Digest.from_text(r.options_digest)? } catch { why => fail refusal(.Nonsense(why.text())) }
+}
+
+/// What a person reads. Nothing in it can act on their terminal.
+pub fn Reviewed.lines(r: Reviewed) -> Vec<str> {
+    let out: Vec<str> = []
+    if !r.argv.is_empty() { out.push(phux.command_line(r.argv)) }
+    if r.directory is .Some(dir) { out.push("in ${phux.command_line([dir.clone()])}") }
+    if !r.env_names.is_empty() { out.push("with these set in its environment: ${phux.command_line(r.env_names)}") }
+    if r.note is .Some(note) { out.push(phux.command_line([note.clone()])) }
+    if r.whole is .Some(whole) { for line in whole.trim_end().split("\n") { out.push(phux.plain(line)) } }
+    if out.is_empty() { out.push("what it was made with, which it does not say") }
+    out
+}
+
+/// How a person reads what a block runs, and says yes to it.
+pub fn how_to_agree(key: str) -> str { "phux relaunch ${key} --approve-raw" }
+
+/// Whether something may be going in it, seen or not.
+pub fn may_run(b: wire.BlockView) -> bool { if b.block.run is .Some(r) { !(r.state is .Ended | .Failed) } else { false } }

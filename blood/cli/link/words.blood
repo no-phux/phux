@@ -1,0 +1,174 @@
+/// What a TARGET says: `@7`, `work`, `work:logs`, `#build`, `^3fga2c`, `box/@7`. The server looks it up; here it is
+/// only read, so that one that means nothing is refused before anything is sent.
+namespace phux.words
+
+@derive(Copy, Eq, Show)
+pub enum Side { Left, Right, Above, Below }
+
+/// A computer stands before a number, a key and a `%name`, and stays with it.
+@derive(Eq, Show)
+pub enum Target {
+    /// The block this runs in, and the one that opened it.
+    Asker,
+    Starter,
+    Beside(Side),
+    Number { on: str, number: u32 },
+    Key { on: str, start: str },
+    Block { on: str, name: str },
+    Tag(str),
+    Tab { session: str, tab: str },
+    Named(str),
+}
+
+/// Why a target can not be read. `reason` is for scripts.
+@derive(Eq, Show)
+pub struct Wrong { pub reason: str, pub why: str }
+
+priv const KEY_MIN: u64 = 6
+priv const KEY_LEN: u64 = 26
+priv const WORDS: str = "self right left above below starter"
+
+/// What a target says, or the link to one.
+pub fn read(said: str) -> Target fails { Wrong } {
+    if !said.starts_with("phux://") { return of_words(said)? }
+    let to = bphux.state.linked_address(said) ?? { fail no_link(said) }
+    let is_pane = said.starts_with("phux://pane/")
+    // A link in a link is none.
+    let meant = of_words(to)?
+    let fits = match meant { .Number { .. } => is_pane, .Named(_) | .Tab { .. } => !is_pane && !to.starts_with("phux://"), _ => false }
+    if !fits { fail no_link(said) }
+    meant
+}
+
+priv fn no_link(said: str) -> Wrong { no("invalid_target", "`${shown(said)}` is not a link to a pane, session or tab") }
+
+/// `.` is the block this runs in, as it always was.
+priv fn of_words(said: str) -> Target fails { Wrong } {
+    match said {
+        "" => fail no("no_target", "name a block, such as `right`, `@7` or `%tests`"),
+        "=" => fail no("retired_target", "`=` is not used any more: name a block, tab or session"),
+        "." | "self" => return .Asker,
+        "starter" => return .Starter,
+        _ => {}
+    }
+    if side(said) is .Some(s) { return .Beside(s) }
+    not_a_word(said)?
+    let (on, rest) = match host_end(said) { .Some(at) => (named(said[..at].clone(), said)?, said[at + 1..].clone()), .None => ("", said.clone()) }
+    if marked(on, rest, said)? is .Some(t) { return t }
+    if said.contains("/#") { fail no("invalid_target", "`${shown(said)}`: a tag is only looked for on this host") }
+    let at = said.find(":") ?? { return .Named(named(said, said)?) }
+    let tab = said[at + 1..].clone()
+    if !tab.is_empty() && tab.byte(0) != '.' && tab.skip_bytes(0, { b => b >= '0' && b <= '9' || b == '.' }) == tab.len() {
+        fail no("retired_target", "`${shown(said)}` counts tabs, which is not done any more: use the tab's name, as in `work:logs`, or its key, as in `^3fga2c`")
+    }
+    .Tab { session: named(said[..at].clone(), said)?, tab: named(tab, said)? }
+}
+
+priv fn no(reason: str, why: str) -> Wrong { Wrong { reason: reason.clone(), why: why.clone() } }
+
+priv fn side(word: str) -> Option<Side> {
+    match word { "left" => .Some(.Left), "right" => .Some(.Right), "above" => .Some(.Above), "below" => .Some(.Below), _ => .None }
+}
+
+priv fn is_mark(b: u8) -> bool { b == '@' || b == '^' || b == '%' }
+
+/// The last `/` with a mark after it ends the name of a computer.
+priv fn host_end(said: str) -> Option<u64> {
+    for i in 1..said.len() {
+        let at = said.len() - 1 - i
+        if said.byte(at) == '/' && is_mark(said.byte(at + 1)) { return .Some(at) }
+    }
+    .None
+}
+
+priv fn marked(on: str, rest: str, said: str) -> Option<Target> fails { Wrong } {
+    if rest.is_empty() { return .None }
+    let more = rest.clone()
+    if is_mark(rest.byte(0)) || rest.byte(0) == '#' { more = rest[1..].clone() }
+    match rest.byte(0) {
+        '@' => {
+            let n = std.num.parse_u64(more) ?? 0x100000000
+            if !phux.is_digits(more) || n > 0xffffffff { fail no("invalid_target", "`${shown(said)}` is not a block's number: write `@7`") }
+            .Some(.Number { on: on.clone(), number: n.to_u32() })
+        },
+        '^' => {
+            if more.len() < KEY_MIN || more.len() > KEY_LEN || !is_key(more) {
+                fail no("invalid_target", "`${shown(said)}` is not the start of a key: that is `^` and 6 to 26 of a-z and 2-7")
+            }
+            .Some(.Key { on: on.clone(), start: std.text.ascii_lower_str(more) })
+        },
+        '%' => .Some(.Block { on: on.clone(), name: named(more, said)? }),
+        '#' => .Some(.Tag(named(more, said)?)),
+        _ => .None,
+    }
+}
+
+pub fn is_key(text: str) -> bool { text.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '2' && b <= '7' }) == text.len() }
+
+/// `RIGHT` and `right of @7` are nearly a word, and never a name.
+priv fn not_a_word(said: str) fails { Wrong } {
+    let parts: Vec<str> = [p.clone() for p in said.split(" ") if !p.trim().is_empty()]
+    if parts.is_empty() { return }
+    let first = std.text.ascii_lower_str(parts[0])
+    if !WORDS.split(" ").contains(first.clone()) { return }
+    if parts.len() == 1 {
+        fail no("invalid_target", "`${shown(said)}` is written `${first}`; if something is called that, name it by its key, as in `^3fga2c`")
+    }
+    let to = if parts[1] == "of" && parts.len() > 2 { parts[2].clone() } else { parts[1].clone() }
+    let is_block = is_mark(to.byte(0)) || to.byte(0) == '#' || host_end(to) is .Some(_) || WORDS.split(" ").contains(to.clone()) || std.text.ascii_lower_str(to) == "of"
+    if side(first) is .Some(_) && is_block {
+        fail no("invalid_target", "`${shown(said)}` says two things: give the side, and the block it starts from as `of`")
+    }
+}
+
+priv fn named(text: str, said: str) -> str fails { Wrong } {
+    let fits = !text.trim().is_empty() && text.len() <= 256 && text.skip_bytes(0, { b => b >= 0x20 && b != 0x7f }) == text.len()
+    if !fits { fail no("invalid_target", "`${shown(said)}` has no usable name: 1 to 256 bytes, without control characters") }
+    text.clone()
+}
+
+priv fn shown(said: str) -> str {
+    let out = ""
+    let n: u64 = 0
+    for c in said.chars() {
+        if n == 60 { out.push("…"); break }
+        out.push_scalar(if std.text.is_term_hazard(c) { ' ' } else { c })
+        n += 1
+    }
+    out
+}
+
+priv fn there(on: str) -> str { if on.is_empty() { "" } else { "${on}/" } }
+
+/// As it is written.
+pub fn Target.text(t: Target) -> str {
+    match t {
+        .Asker => "self",
+        .Starter => "starter",
+        .Beside(s) => match s { .Left => "left", .Right => "right", .Above => "above", .Below => "below" },
+        .Number { on, number } => "${there(on)}@${number}",
+        .Key { on, start } => "${there(on)}^${start}",
+        .Block { on, name } => "${there(on)}%${name}",
+        .Tag(tag) => "#${tag}",
+        .Tab { session, tab } => "${session}:${tab}",
+        .Named(name) => name.clone(),
+    }
+}
+
+/// It depends on the block that this runs in.
+pub fn Target.is_about_the_asker(t: Target) -> bool { t is .Asker || t is .Starter || t is .Beside(_) }
+
+priv fn ends_in_number(tab: str) -> bool {
+    let at = tab.rfind(".") ?? { return false }
+    phux.is_digits(tab[at + 1..])
+}
+
+/// What to say when it names nothing, if it looks like something else.
+pub fn Target.hint(t: Target) -> str {
+    match t {
+        .Named(name) if name == "parent" => "; the block that opened you is `starter`",
+        .Named(name) if name.len() == KEY_LEN && is_key(name) => "; a key is written with `^` before it",
+        .Tab { tab, .. } => if ends_in_number(tab) { "; blocks in a tab are not counted any more: use the block's name or number" } else { "" },
+        _ => "",
+    }
+}

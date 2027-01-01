@@ -1,0 +1,225 @@
+namespace phux.update
+
+test "a full update installs, checks and hands off, and tells each phase" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        seed("${root}/bin", 0o755)?
+        let a = publish_tag(root, "v9.9.9")?
+        let o = went(root, Wish {}, here_at(root))?
+        assert o.action == .Installed && text_of("${root}/bin/phux") == "phux v9.9.9" && text_of("${root}/bin/phux-mcp") == "phux-mcp v9.9.9"
+        let r = o.report(.None)
+        assert r.to == "v9.9.9" && r.target_version == "v9.9.9" && r.from == r.current_label && r.protocol.target == .Some("0.9")
+        assert r.server_handoff is .Some(h) && h.result == "upgrading"
+        assert r.artifact is .Some(x) && x.archive == a.name && x.sha256 is .Some(_) && r.backup is .Some(_)
+        assert noted(root, "log") == [a.url.clone(), a.sidecar(), a.signature()]
+        assert noted(root, "said") == ["checking the stable channel...", "verifying the signature...", "installing...", "handing the server off..."]
+        assert o.exit() == 0
+        o.servers[0].went = .WentBack("the old one")
+        assert o.exit() == 2 && std.text.join(o.lines(), "\n").contains("nothing was lost")
+        let lines = o.lines()
+        assert lines.contains("updated ${r.from} -> v9.9.9: phux-mcp, phux")
+    }
+}
+
+test "a look downloads nothing, and a dry run installs nothing" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        seed("${root}/bin", 0o755)?
+        let _ = publish_tag(root, "v9.9.9")?
+        let looked = went(root, Wish { check: true }, here_at(root))?
+        let r = looked.report(.None)
+        assert r.schema_version == 2 && r.action == "checked" && r.latest_version == "v9.9.9" && r.update_available
+        assert r.artifact is .None && r.server_handoff is .None && r.servers[0].result == "behind"
+        assert r.install.source == "direct-release" && r.install.mutable
+        assert noted(root, "log").is_empty() && noted(root, "said") == ["checking the stable channel..."]
+        let lines = std.text.join(looked.lines(), "\n")
+        assert lines.contains("switch:   `phux channel next`") && lines.contains("`phux channel latest`")
+
+        let here = here_at(root)
+        here.install = Install { source: .Homebrew, program: "/opt/homebrew/Cellar/phux/0.12.1/bin/phux" }
+        let brew = went(root, Wish { check: true }, here)?
+        let row = brew.report(.None).install
+        assert !row.mutable && row.native_command == .Some("brew upgrade no-phux/tap/phux")
+        let told = std.text.join(brew.lines(), "\n")
+        assert told.contains("brew upgrade no-phux/tap/phux") && !told.contains("switch:")
+
+        let dry = went(root, Wish { dry_run: true }, here_at(root))?
+        assert dry.action == .Planned && dry.digest is .Some(_) && dry.programs == ["phux-mcp", "phux"] && is_as_before(root)
+        for e in std.sys.Fs.list("${root}/bin")? { assert !e.name.starts_with(STAGING) }
+    }
+}
+
+/// Why an update of `root` was refused, which must have left everything as it was.
+priv fn refused(root: str) -> str needs { phux.Io } {
+    let said = why(went(root, plain(), here_at(root)))
+    assert is_as_before(root)
+    said
+}
+
+test "what no release key signed is never installed" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        seed("${root}/bin", 0o755)?
+        let a = publish_tag(root, "v9.9.9")?
+        let unsigned_code = "1 update_signature_invalid"
+        let sidecar = served_at(root, a.sidecar()) ?? ""
+        let good = served_at(root, a.signature()) ?? ""
+        std.sys.Fs.remove(file_of(root, a.signature()))?
+        let missing_one = refused(root)
+        assert missing_one.starts_with(unsigned_code) && missing_one.contains("an unsigned release is never installed")
+        sign_release(root, a, sidecar, 99)?
+        let foreign = refused(root)
+        assert foreign.starts_with(unsigned_code) && foreign.contains("does not trust")
+        // The older way of minisign, by the right key.
+        serve(root, a.signature(), TestKey.of(RELEASE_SEED).sign_as(std.bytes.of_str(sidecar), 'd'))?
+        assert refused(root).starts_with(unsigned_code)
+        // Another digest under the signature of the real one.
+        serve(root, a.sidecar(), "${"e".repeat(64)}  ${a.name}\n")?
+        serve(root, a.signature(), good)?
+        let forged = refused(root)
+        assert forged.starts_with(unsigned_code) && forged.contains("does not verify")
+        serve(root, a.sidecar(), sidecar)?
+        // Who changes the manifest alone is found by the signed digest.
+        name_release(root, .Stable, "9.9.9", "c".repeat(40), "f".repeat(64))?
+        let other = refused(root)
+        assert other.starts_with(unsigned_code) && other.contains("but the signed checksum is")
+    }
+}
+
+test "an archive that was changed, cut short or is missing replaces nothing" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        seed("${root}/bin", 0o755)?
+        let a = publish_tag(root, "v9.9.9")?
+        let _ = sh("truncate -s 200 '${file_of(root, a.url)}'")?
+        assert refused(root).starts_with("1 update_checksum_mismatch: checksum mismatch")
+        serve(root, a.url, "other bytes")?
+        assert refused(root).starts_with("1 update_checksum_mismatch")
+        std.sys.Fs.remove(file_of(root, a.url))?
+        assert refused(root).contains("404 for ${a.url}")
+    }
+}
+
+test "an older release needs its tag, and a tag needs no manifest" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        seed("${root}/bin", 0o755)?
+        let _ = publish_tag(root, "v0.0.1")?
+        let no = went(root, plain(), here_at(root))
+        assert why(no).contains("update_downgrade_refused") && why(no).contains("v0.0.1")
+        assert no is .Err(r) && r.remedy.contains("--version")
+        assert is_as_before(root) && noted(root, "log").is_empty()
+
+        let looked = std.text.join(went(root, Wish { tag: .Some("v0.0.1"), check: true }, here_at(root))?.lines(), "\n")
+        assert looked.contains("--channel stable --version v0.0.1") && looked.contains("downgrade") && !looked.contains("already on the latest")
+
+        name_release(root, .Stable, "9.9.9", "c".repeat(40), NO_DIGEST)?
+        let o = went(root, Wish { tag: .Some("v0.0.1"), no_restart: true }, here_at(root))?
+        assert o.action == .Installed && o.report(.None).latest_version == "v9.9.9" && text_of("${root}/bin/phux") == "phux v0.0.1"
+        std.sys.Fs.remove(file_of(root, manifest_url(.Stable)))?
+        let dry = went(root, Wish { tag: .Some("v0.0.1"), dry_run: true }, here_at(root))?
+        assert dry.action == .Planned && dry.report(.None).latest_version == "v0.0.1"
+        assert why(went(root, plain(), here_at(root))).contains("the stable channel can't be read just now")
+        assert why(went(root, Wish { tag: .Some("nightly"), check: true }, here_at(root))).contains("update_invalid_tag")
+        assert why(went(root, Wish { tag: .Some("v0.13.0"), channel: .Some(.Next), check: true }, here_at(root))).contains("update_invalid_tag")
+    }
+}
+
+priv fn is_old_pair(bin: str) -> bool needs { std.sys.Fs } {
+    text_of("${bin}/phux") == "#!/bin/sh\nold phux\n" && text_of("${bin}/phux-mcp") == "#!/bin/sh\nold mcp\n"
+}
+
+test "a way back restores the programs, the channel and the server, once" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let bin = "${root}/bin"
+        seed(bin, 0o755)?
+        persist(bin, .Lts)?
+        let a = publish_commit(root, .Next, NEXT_SHA)?
+        let on = Wish { channel: .Some(.Next), no_restart: true }
+        assert went(root, on, here_at(root))?.action == .Installed
+        assert text_of("${bin}/phux") == "phux ${NEXT_SHA}" && channel_in(bin) == .Some(.Next)
+        assert noted(root, "log") == [a.url.clone(), a.sidecar(), a.signature()]
+        let back = went(root, Wish { rollback: true, no_restart: true }, here_at(root))?
+        let r = back.report(.None)
+        assert back.action == .RolledBack && is_old_pair(bin) && channel_in(bin) == .Some(.Lts) && r.channel == "lts" && r.action == "rolled-back"
+        assert r.server_handoff is .Some(h) && h.result == "skipped"
+        let _ = went(root, on, here_at(root))?
+        let again = went(root, Wish { rollback: true }, here_at(root))?.report(.None)
+        assert again.server_handoff is .Some(h) && h.result == "upgrading"
+        assert why(went(root, Wish { rollback: true }, here_at(root))).contains("update_no_backup")
+    }
+}
+
+test "the channel is kept only when it was chosen for good" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let bin = "${root}/bin"
+        seed(bin, 0o755)?
+        persist(bin, .Lts)?
+        name_release(root, .Stable, current_version()?.text(), "c".repeat(40), NO_DIGEST)?
+        for (check, dry_run) in [(true, false), (false, true), (false, false)] {
+            let o = went(root, Wish { check, dry_run, channel: .Some(.Stable) }, here_at(root))?
+            let for_good = !check && !dry_run
+            assert channel_in(bin) == .Some(if for_good { Channel.Stable } else { Channel.Lts })
+            let was_asked = o.servers[0].went is .Upgrading
+            assert was_asked == for_good
+        }
+        let o = went(root, plain(), here_at(root))?
+        assert o.action == .UpToDate && !o.report(.None).update_available && noted(root, "log").is_empty() && is_as_before(root)
+    }
+}
+
+test "an interrupted update is put right before another, and not by a look" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let bin = "${root}/bin"
+        seed(bin, 0o755)?
+        name_release(root, .Stable, current_version()?.text(), "c".repeat(40), NO_DIGEST)?
+        std.sys.Fs.create_dir("${bin}/${JOURNAL}")?
+        put_file("${bin}/${JOURNAL}/phux", "from before", 0o755)?
+        put_file("${bin}/${JOURNAL}/manifest.json", "{\"schema_version\":1,\"binaries\":[\"phux\"],\"channel\":\"lts\"}", 0o644)?
+        for check in [true, false] {
+            let _ = went(root, Wish { check, dry_run: !check }, here_at(root))?
+            assert there("${bin}/${JOURNAL}")
+        }
+        assert why(went(root, Wish { channel: .Some(.Stable) }, here_at(root))).contains("retry")
+        assert text_of("${bin}/phux") == "from before" && channel_in(bin) == .Some(.Lts) && !there("${bin}/${JOURNAL}")
+    }
+}
+
+test "a commit that comes back has its channel, its number and its whole sha" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        for (built_for, c) in [("", Channel.Next), (",\"built_for\":\"blood\"", .Blood)] {
+            let dir = std.r#test.TempDir.new()?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let root = dir.path()
+            let bin = "${root}/bin"
+            seed(bin, 0o755)?
+            std.sys.Fs.create_dir("${bin}/${BACKUP}")?
+            put_file("${bin}/${BACKUP}/phux", c.name(), 0o755)?
+            put_file("${bin}/${BACKUP}/manifest.json", "{\"schema_version\":1,\"binaries\":[\"phux\"],\"version\":\"0.9.0\",\"sha\":\"${NEXT_SHA}\",\"channel\":\"${c.name()}\"${built_for}}", 0o644)?
+            let o = went(root, Wish { rollback: true, no_restart: true }, here_at(root))?
+            let r = o.report(.None)
+            let label = "0.9.0+${c.name()}.0123456"
+            assert r.target_label == label && r.to == label && r.target_version == "${c.name()}.${NEXT_SHA}" && channel_in(bin) == .Some(c)
+            assert o.action_lines() == ["rolled back ${r.from} -> ${label}: phux"]
+        }
+    }
+}

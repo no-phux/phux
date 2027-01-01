@@ -1,0 +1,252 @@
+/// Reads a command line.
+///
+/// Blood's `cli` has a parser too, and `verb` reads single values with it. The line itself is read here, because
+/// people and scripts know the errors of 1.x by their words, and what may come after `--` is stricter.
+namespace phux
+
+pub struct Line {
+    pub path: Vec<u64> = [],
+    /// What each command of the path got, the root first.
+    pub given: Vec<Given>,
+    /// Why it is not run.
+    pub stop: Option<Misuse> = .None,
+}
+
+priv struct Reader {
+    words: Vec<str>,
+    at: u64 = 0,
+    line: Line,
+    /// Arguments of this command that are filled, and whether any word went to one.
+    filled: u64 = 0,
+    any: bool = false,
+    /// No option is looked for any more, and whether that is because of `--`.
+    plain: bool = false,
+    dashes: bool = false,
+}
+
+/// With `wants_help` the words are those of `phux help tag add`.
+pub fn read(root: Node, words: Vec<str>, wants_help: bool = false) -> Line {
+    let r = Reader { words: words.clone(), line: Line { given: [Given.of(root.spec)] } }
+    try {
+        while r.at < r.words.len() { r.step(root)? }
+        if wants_help { fail Misuse.Help { long: true } }
+        r.line.check(root)?
+    } catch { e => { r.line.stop = .Some(e) } }
+    r.line
+}
+
+/// Where a line that is not finished leads, for what may come next.
+pub struct Reached {
+    pub path: Vec<u64>,
+    /// The option whose value is missing.
+    pub waits: Option<Take> = .None,
+    /// The argument that the next word goes to.
+    pub next: Option<Take> = .None,
+    /// No word has gone to an argument, so the next one may be a command.
+    pub is_first: bool,
+    pub may_be_option: bool,
+    pub dashes: bool,
+}
+
+pub fn reached(root: Node, words: Vec<str>) -> Reached {
+    let r = Reader { words: words.clone(), line: Line { given: [Given.of(root.spec)] } }
+    let waits: Option<Take> = .None
+    while r.at < r.words.len() {
+        match try r.step(root) { .Ok(_) => {}, .Err(.NoValue(t)) => { waits = .Some(t) }, .Err(_) => {} }
+    }
+    let args = r.arguments(root)
+    let next: Option<Take> = if r.filled < args.len() { .Some(args[r.filled].clone()) } else { .None }
+    Reached { path: r.line.path, waits, next, is_first: !r.any && !r.plain, may_be_option: !r.plain, dashes: r.dashes }
+}
+
+priv fn looks_like_option(word: str) -> bool { word.starts_with("-") && word.len() > 1 }
+priv fn is_number(word: str) -> bool { (try std.num.parse_f64(word)) is .Ok(_) }
+
+priv fn Reader.step(mut r: Reader, root: Node) fails { Misuse } {
+    let word = r.words[r.at].clone()
+    r.at += 1
+    if r.plain && (word != "--" || r.dashes) { return r.word(root, word)? }
+    if looks_like_option(word) && r.takes_any(root, word) { return r.word(root, word)? }
+    if word == "--" { return r.after_dashes(root) }
+    if word.starts_with("--") { return r.long(root, word)? }
+    if looks_like_option(word) { return r.short(root, word)? }
+    r.word(root, word)?
+}
+
+priv fn Reader.arguments(r: Reader, root: Node) -> Vec<Take> { [t.clone() for t in root.at(r.line.path).spec.takes if !t.is_option()] }
+
+/// From here on all are words. Those of an argument that waits for `--` begin here.
+priv fn Reader.after_dashes(mut r: Reader, root: Node) {
+    r.plain = true
+    r.dashes = true
+    let args = r.arguments(root)
+    for i in r.filled..args.len() { if args[i].said.dashed { r.filled = i; break } }
+}
+
+priv fn Reader.long(mut r: Reader, root: Node, word: str) fails { Misuse } {
+    let eq = word.find("=") ?? word.len()
+    let name = word[2..eq].clone()
+    let attached: Option<str> = if eq < word.len() { .Some(word[eq + 1..].clone()) } else { .None }
+    for t in root.options(r.line.path) {
+        if t.long != name { continue }
+        if !t.has_value() {
+            // 1.x took `--json=false` as `--json`, and scripts have it. `--yes=false` must not mean yes.
+            if attached is .Some(typed) && t.long != "json" { fail .NotAsked { take: t.clone(), typed } }
+            return r.give(root, t, .None)
+        }
+        let value = if attached is .Some(_) { attached } else { r.next_value(t)? }
+        not_blank(t, value ?? "")?
+        return r.give(root, t, value)
+    }
+    if name == "help" { fail .Help { long: true } }
+    if name == "version" && r.line.path.is_empty() { fail .Version }
+    fail .UnknownOption(word.clone())
+}
+
+/// Whether the next argument takes this word, which looks like an option.
+priv fn Reader.takes_any(r: Reader, root: Node, word: str) -> bool {
+    let args = r.arguments(root)
+    r.filled < args.len() && (args[r.filled].said.raw || args[r.filled].said.signed && is_number(word))
+}
+
+/// One letter, or several of which only the last may take a value: `-ql`, `-cDIR`.
+priv fn Reader.short(mut r: Reader, root: Node, word: str) fails { Misuse } {
+    let options = root.options(r.line.path)
+    let built_in: Vec<str> = if r.line.path.is_empty() { ["h", "V"] } else { ["h"] }
+    for i in 1..word.len() {
+        let letter = word.get_view(i, i + 1)
+        let .Some(l) = letter else { fail .UnknownOption(word.clone()) }
+        let found = options.find_index { o => o.short == l }
+        if found is .None && !built_in.contains(l) {
+            fail .UnknownOption(word.clone())
+        }
+        if found is .Some(at) { if options[at].has_value() { break } }
+    }
+    for i in 1..word.len() {
+        let letter = word[i..i + 1].clone()
+        let .Some(at) = options.find_index { o => o.short == letter } else {
+            if letter == "h" { fail .Help { long: false } }
+            fail .Version
+        }
+        let t = options[at].clone()
+        if !t.has_value() { r.give(root, t, .None); continue }
+        let rest = word[i + 1..].clone()
+        let value: Option<str> = if rest.is_empty() { r.next_value(t)? } else { .Some(rest.strip_prefix("=") ?? rest.clone()) }
+        not_blank(t, value ?? "")?
+        return r.give(root, t, value)
+    }
+}
+
+/// An empty word is what a variable gives that nobody set. It never stands for some block.
+priv fn not_blank(t: Take, word: str) fails { Misuse } {
+    if t.is_name() && word.trim().is_empty() { fail .Bad { take: t.clone(), typed: word.clone(), why: "it is empty, and names nothing" } }
+}
+
+/// The word after an option, when it is a value.
+priv fn Reader.next_value(mut r: Reader, t: Take) -> Option<str> fails { Misuse } {
+    if !t.said.joined && r.at < r.words.len() && !looks_like_option(r.words[r.at]) {
+        r.at += 1
+        return .Some(r.words[r.at - 1].clone())
+    }
+    if t.may_be_bare() { return .Some(t.said.bare.clone()) }
+    fail .NoValue(t.clone())
+}
+
+/// A shared option goes to the command that declared it.
+priv fn Reader.give(mut r: Reader, root: Node, t: Take, value: Option<str>) {
+    let level = r.line.path.len()
+    while level > 0 && !(r.line.given[level].slots.any { s => s.take.name == t.name && s.take.is_option() }) { level -= 1 }
+    for s in mut r.line.given[level].slots {
+        if s.take.name != t.name { continue }
+        s.times += 1
+        s.words.push(if value is .Some(v) { v.clone() } else { "true" })
+    }
+}
+
+/// An option that stood before the last command of the path, and that this one has as well, was meant for it. What
+/// stands before the first command is for `phux` alone.
+priv fn Reader.hands_down(mut r: Reader) {
+    let to = r.line.given.len() - 1
+    if to < 2 { return }
+    for i in 0..r.line.given[to].slots.len() {
+        let name = r.line.given[to].slots[i].take.name.clone()
+        let .Some(n) = r.line.given[to - 1].slots.find_index { s => s.take.name == name && s.take.is_option() && s.times > 0 } else { continue }
+        r.line.given[to].slots[i].times = std.mem.take(mut r.line.given[to - 1].slots[n].times)
+        r.line.given[to].slots[i].words = std.mem.take(mut r.line.given[to - 1].slots[n].words)
+    }
+}
+
+priv fn Reader.word(mut r: Reader, root: Node, word: str) fails { Misuse } {
+    let here = root.at(r.line.path)
+    if !r.any && !r.plain {
+        if here.child(word) is .Some(i) {
+            let mixes = here.spec.said.unmixed && r.line.given[r.line.path.len()].slots.any({ s => s.times > 0 })
+            r.line.path.push(i)
+            if mixes { fail .Mixed(root.at(r.line.path).name()) }
+            r.line.given.push(Given.of(root.at(r.line.path).spec))
+            r.hands_down()
+            r.filled = 0
+            return
+        }
+        if word == "help" && !here.under.is_empty() {
+            while r.at < r.words.len() {
+                let .Some(i) = root.at(r.line.path).child(r.words[r.at]) else { break }
+                r.line.path.push(i)
+                r.at += 1
+            }
+            fail .Help { long: true }
+        }
+    }
+    let args = r.arguments(root)
+    if r.filled >= args.len() { fail .UnknownWord(word.clone()) }
+    let t = args[r.filled].clone()
+    if t.said.dashed && !r.dashes { fail .AfterDashes(t) }
+    not_blank(t, word)?
+    r.any = true
+    if t.said.greedy { r.plain = true }
+    let level = r.line.path.len()
+    for s in mut r.line.given[level].slots {
+        if s.take.name == t.name { s.times += 1; s.words.push(word.clone()) }
+    }
+    if !t.is_list() { r.filled += 1 }
+}
+
+/// What no single word shows: one that is there twice, two that exclude each other, one that is missing.
+priv fn Line.check(l: Line, root: Node) fails { Misuse } {
+    for i in 0..l.given.len() {
+        l.given[i].apart()?
+        l.given[i].whole()?
+    }
+    let here = root.at(l.path)
+    if !here.under.is_empty() && here.leaf is .None && !l.path.is_empty() { fail .NoSubcommand }
+}
+
+/// Two options come before an argument and an option: those are the two that somebody typed.
+priv fn Given.apart(g: Given) fails { Misuse } {
+    let there = [s.take.clone() for s in g.slots if s.times > 0]
+    for option in [true, false] {
+        for t in there {
+            if t.is_option() != option { continue }
+            for word in listed(t.said.conflicts) {
+                for other in there { if other.is_called(word) { fail .Both(t.clone(), other.clone()) } }
+            }
+        }
+    }
+    for i in 0..there.len() {
+        if there[i].said.group.is_empty() { continue }
+        for j in i + 1..there.len() {
+            if there[j].said.group != there[i].said.group { continue }
+            fail .Both(there[j].clone(), there[i].clone())
+        }
+    }
+}
+
+priv fn Given.whole(g: Given) fails { Misuse } {
+    for s in g.slots {
+        if s.times == 0 { continue }
+        for word in listed(s.take.said.needs) {
+            for other in g.slots { if other.times == 0 && other.take.is_called(word) { fail .Missing(other.take.clone()) } }
+        }
+    }
+    for s in g.slots { if s.times == 0 && s.take.must() { fail .Missing(s.take.clone()) } }
+}

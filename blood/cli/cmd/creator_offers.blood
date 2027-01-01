@@ -1,0 +1,13 @@
+/// What `phux creator` offers the server of this phux. Each creator says itself what it is called and what it opens.
+namespace phux.creator
+
+/// Those that the server starts when a block of theirs is needed. Who shows web pages is named by a plugin.
+pub fn offers() -> Vec<phuxd.Offer> {
+    [one.clone() for made in [offer<document.Document>("document"), offer<chat.Chat>("chat"), offer<window.Window>("window")] if made is .Some(one)]
+}
+
+/// `does` is its word behind `phux creator`.
+priv fn offer<T: tile.Tile>(does: str) -> Option<phuxd.Offer> {
+    let declared = phuxd.read_declaration(T.declaration()) ?? { return .None }
+    .Some(phuxd.Offer { name: declared.name, argv: ["phux", "creator", does.clone()], opens: T.opens(), was: T.was() })
+}

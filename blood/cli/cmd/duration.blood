@@ -1,0 +1,96 @@
+/// `DURATION`, as every option that takes a time reads it: `750ms`, `30s`, `1h30m`, `1.5s`.
+namespace phux
+
+pub const MS: u64 = 1000000
+pub const SECOND: u64 = 1000000000
+
+/// A bare number is seconds.
+@derive(Copy, Eq, Show)
+pub struct Seconds { pub ns: u64 }
+/// A bare number is milliseconds.
+@derive(Copy, Eq, Show)
+pub struct Millis { pub ns: u64 }
+
+impl cli.Value for Seconds {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Seconds fails { cli.ValueError } { Seconds { ns: duration(texts[texts.len() - 1], SECOND)? } }
+}
+
+impl cli.Value for Millis {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Millis fails { cli.ValueError } { Millis { ns: duration(texts[texts.len() - 1], MS)? } }
+}
+
+/// A bare number is seconds, and it is from one of them to an hour.
+@derive(Copy, Eq, Show)
+pub struct ToAnHour { pub ns: u64 }
+
+impl cli.Value for ToAnHour {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> ToAnHour fails { cli.ValueError } {
+        let said = texts[texts.len() - 1].clone()
+        let ns = duration(said, SECOND)?
+        if ns < SECOND || ns > 3600 * SECOND { fail unfit(said, "must be between 1s and 1h") }
+        ToAnHour { ns }
+    }
+}
+
+/// Whole seconds, a part of one counted as one.
+pub fn Seconds.up(s: Seconds) -> u64 { s.ns / SECOND + if s.ns % SECOND == 0 { 0 } else { 1 } }
+
+/// In nanoseconds. `bare` is how long a number without a unit takes.
+pub fn duration(typed: str, bare: u64) -> u64 fails { cli.ValueError } {
+    let text = typed.trim()
+    if number(text) is .Some(n) { return scaled(n, bare) ?? { fail no_duration(typed) } }
+    let total: u64 = 0
+    let at: u64 = 0
+    while at < text.len() {
+        let digits = text.skip_bytes(at, { b => is_number_byte(b) })
+        let unit = text.skip_bytes(digits, { b => !is_number_byte(b) })
+        let .Some(n) = number(text[at..digits]) else { fail no_duration(typed) }
+        let .Some(size) = unit_ns(text[digits..unit]) else { fail no_duration(typed) }
+        let more = scaled(n, size) ?? { fail no_duration(typed) }
+        if total > 0xffffffffffffffff - more { fail no_duration(typed) }
+        total += more
+        at = unit
+    }
+    if text.is_empty() { fail no_duration(typed) }
+    total
+}
+
+priv fn is_number_byte(b: u8) -> bool { b >= 48 && b <= 57 || b == 46 }
+
+priv fn no_duration(typed: str) -> cli.ValueError { unfit(typed, "expected a duration such as 30s or 10m, got ${quoted(typed)}") }
+
+priv fn unit_ns(unit: str) -> Option<u64> {
+    match unit { "ms" => .Some(MS), "s" => .Some(SECOND), "m" => .Some(60 * SECOND), "h" => .Some(3600 * SECOND), "d" => .Some(86400 * SECOND), _ => .None }
+}
+
+priv fn number(text: str) -> Option<f64> {
+    if text.is_empty() || text.starts_with(".") || text.ends_with(".") { return .None }
+    if text.skip_bytes(0, { b => is_number_byte(b) }) < text.len() || text.split(".").len() > 2 { return .None }
+    match try std.num.parse_f64(text) { .Ok(n) => .Some(n), .Err(_) => .None }
+}
+
+priv fn scaled(n: f64, size: u64) -> Option<u64> {
+    let ns = n * size.to_f64()
+    if ns >= 18000000000000000000.0 { .None } else { .Some(ns.round().to_u64()) }
+}
+
+/// The same between two lengths.
+pub fn duration_within(typed: str, bare: u64, least: u64, most: u64) -> u64 fails { cli.ValueError } {
+    let ns = duration(typed, bare)?
+    if ns >= least && ns <= most { return ns }
+    fail unfit(typed, if least == 0 { "must be at most ${long(most / MS)}" } else { "must be between ${long(least / MS)} and ${long(most / MS)}" })
+}
+
+/// Milliseconds in the largest unit that leaves no rest.
+pub fn long(ms: u64) -> str {
+    if ms == 0 { return "0s" }
+    let units: [(u64, str); 4] = [(86400000, "d"), (3600000, "h"), (60000, "m"), (1000, "s")]
+    for (size, unit) in units { if ms % size == 0 { return "${ms / size}${unit}" } }
+    "${ms}ms"
+}

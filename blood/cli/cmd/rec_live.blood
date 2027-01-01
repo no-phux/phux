@@ -1,0 +1,94 @@
+/// Recording what goes on.
+namespace phux.rec
+
+/// How often it looks for marks.
+priv const MARKS: u64 = 100 * phux.MS
+/// How often a person reads how far it is.
+priv const TOLD: u64 = 250 * phux.MS
+
+pub enum Heard {
+    /// The screen from here on, and how large it is.
+    Picture((u16, u16), Vec<u8>),
+    Output(Vec<u8>),
+    /// It ended or was closed, with this status if it is known.
+    Ended(Option<i32>),
+    /// There is no more to come.
+    Over,
+}
+
+pub fn captured(c: Record, idle: Option<f64>, mut out: phux.Out) -> phux.cast.Cast needs { phux.Io } fails { phux.Refusal } {
+    let size: (u16, u16) = if c.composited { cells_of(c.size)? } else { (0, 0) }
+    let (l, target) = phux.link.of_read(mut out, c.target ?? "")?
+    let of = if c.composited { whole(l, target, size)? } else { one(l, if c.target is .Some(_) { .Some(target) } else { .None }, mut out)? }
+    let live = Live { counts: !out.json && out.screen_err, tape: phux.cast.started(), marks: phux.cast.inbox() }
+    let done = try live.record(mut of, c.duration)
+    live.marks.close()
+    done?
+    live.tape.cast(idle) ?? { fail phux.refused("cli_error", "the pane's opening snapshot never arrived (server reported a 0x0 grid), so there is nothing playable to write", "", 1) }
+}
+
+priv struct Live {
+    /// A person reads how far it is.
+    counts: bool,
+    tape: phux.cast.Tape,
+    marks: phux.cast.Inbox,
+    /// When the first picture came.
+    start: u64 = 0,
+    counted: u64 = 0,
+}
+
+/// Until it is over, as long as was asked, or until Ctrl-C. It starts with the first picture.
+priv fn Live.record(mut r: Live, mut of: Source, limit: Option<phux.Seconds>) needs { phux.Io } fails { phux.Refusal } {
+    let signals = phux.stop.held()?
+    of.stops_on(signals)
+    let done = try r.follow(mut of, limit)
+    signals.close() ?? {}
+    done?
+}
+
+priv fn Live.follow(mut r: Live, mut of: Source, limit: Option<phux.Seconds>) needs { phux.Io } fails { phux.Refusal } {
+    let .Some(first) = of.next(.None)? else { return }
+    r.start = std.sys.Clock.now()
+    let end: Option<u64> = if limit is .Some(s) { .Some(r.start + s.up() * phux.SECOND) } else { .None }
+    let done: Result<(), phux.Refusal> = if r.hear(first) { try r.listen(mut of, end) } else { .Ok(()) }
+    if r.counted > 0 { std.sys.Stdio.eprintln("") }
+    r.mark()
+    done?
+}
+
+priv fn Live.listen(mut r: Live, mut of: Source, end: Option<u64>) needs { phux.Io } fails { phux.Refusal } {
+    let look = r.start
+    loop {
+        if std.sys.Clock.now() >= look { r.mark(); r.count(); look = std.sys.Clock.now() + MARKS }
+        let until = if end is .Some(at) { std.num.min(at, look) } else { look }
+        match of.next(.Some(until))? {
+            .Some(heard) => if !r.hear(heard) { return },
+            .None => if !phux.poll.past(.Some(until)) { return },
+        }
+        if phux.poll.past(end) { return }
+    }
+}
+
+priv fn Live.at(r: Live) -> u64 needs { std.sys.Clock } { (std.sys.Clock.now() - r.start) / phux.MS }
+
+/// Whether there is more to come.
+priv fn Live.hear(mut r: Live, heard: Heard) -> bool needs { std.sys.Clock } {
+    let at = r.at()
+    match heard {
+        .Picture(size, bytes) => r.tape.picture(size, bytes, at),
+        .Output(bytes) => r.tape.output(bytes, at),
+        .Ended(status) => { r.tape.exit(status, at); return false },
+        .Over => return false,
+    }
+    true
+}
+
+priv fn Live.mark(mut r: Live) needs { phux.Io } { let at = r.at(); r.tape.marks(r.marks.take(), at) }
+
+/// For a person who waits.
+priv fn Live.count(mut r: Live) needs { phux.Io } {
+    let now = std.sys.Clock.now()
+    if !r.counts || r.counted > 0 && now - r.counted < TOLD { return }
+    r.counted = now
+    std.sys.Stdio.write_err_bytes("\rrecording... ${(now - r.start) / phux.SECOND}s (${r.tape.events.len()} events)") ?? {}
+}

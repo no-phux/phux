@@ -1,0 +1,201 @@
+/// `phux claim`: paths that an agent asks others to leave alone. Nothing holds anybody to it, so it is an opinion about how
+/// agents work together, and nothing else of the command line needs it.
+namespace phux.claim
+
+priv const LASTS: u64 = 3600
+
+/// Claim paths so other agents leave them alone
+///
+/// A claim covers its path and everything under it and lapses at its deadline. Every acquisition receives one fence; `renew
+/// FENCE` and `release FENCE` require it. Exclusive claims conflict on overlapping paths; shared holders coexist. Claims are
+/// advisory: nothing stops a write.
+///
+/// Exit status: 0 success; 1 a live acquisition conflicts or the store failed; 2 the command line was refused.
+@derive(phux.Family)
+@phux.Family(name: "claim", alone: true, heading: "Agents", order: 67, examples: "phux claim take src/auth --note \"rewriting login\"\nphux claim list\nphux claim release 42", after: "See also: `phux take` and `phux give` control who types into a pane.")
+pub enum Claim { Take(Take), Renew(Renew), Release(Release), List(List) }
+
+/// Claim paths, all or none; exits 1 naming the holders on a conflict
+@derive(phux.Verb)
+@phux.Verb(name: "take", tool: "writes", any_exit: true, adds: "--for-tool", schema: r#"{"properties":{"socket":null}}"#,
+    says: "Claim absolute paths before working there, so other agents know to leave them alone. A claim covers its path and everything under it. All paths are claimed or none. An exclusive claim (default) conflicts with any overlapping acquisition; `shared` claims coexist. Taking never renews an existing lease, even at the same address. Every path in one acquisition shares its fence. A CONFLICT IS AN ANSWER, NOT AN ERROR: branch on `claim.outcome` (`granted` or `conflict`); a conflict lists the holders, so mail them. Claims are advisory and lapse after `ttl_secs` (default 3600, at most 86400). Result: `{schema: \"phux.coord/v1\", holder, claim: {outcome, claims: [{path, holder, exclusive, fence, note, expires_at}]}}`.")
+pub struct Take {
+    /// Paths to claim. Each covers everything under it.
+    @phux.Verb(value: "PATH", required: true, tool: "paths", says: "Absolute paths to claim.", schema: r#"{"maxItems":64,"items":{"minLength":2,"maxLength":4096,"pattern":"^/"}}"#)
+    pub paths: Vec<str>,
+    /// Share with shared acquisitions; taking never renews a live lease.
+    @phux.Verb(flag: "--shared", tool: "shared", says: "Take a shared claim, which coexists with other shared claims. Default exclusive.")
+    pub shared: bool,
+    /// How long until the claim lapses unless renewed. Default 1h, at most 24h. A bare number is seconds.
+    @phux.Verb(flag: "--ttl", value: "DURATION", tool: "ttl_secs", says: "Lapse after this many seconds. Default 3600, at most 86400.", schema: r#"{"type":"integer","minimum":1,"maximum":86400}"#)
+    pub ttl: Option<phux.Seconds>,
+    /// Why, shown to anyone the claim blocks.
+    @phux.Verb(flag: "--note", value: "TEXT", tool: "note", says: "Why, shown to anyone it blocks.", schema: r#"{"maxLength":512,"minLength":null}"#)
+    pub note: Option<str>,
+    @phux.Verb(with: true)
+    pub me: phux.speaker.As,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Taken>,
+}
+
+/// Renew a live acquisition without changing its paths or sharing mode
+@derive(phux.Verb)
+@phux.Verb(name: "renew", tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null}}"#,
+    says: "Renew precisely the live acquisition at this holder and fence. Paths, sharing mode and note are unchanged; its whole path set renews atomically. An expired, foreign or superseded receipt fails with claim_not_found and never acquires anew. Result: {schema: phux.coord/v1, holder, claims: [...] }.")
+pub struct Renew {
+    /// The fence returned when this acquisition was granted.
+    @phux.Verb(value: "FENCE", tool: "fence", says: "Exact fence returned by the acquisition, shared by all its paths.", schema: r#"{"type":"integer","minimum":1,"maximum":9223372036854775807}"#)
+    pub fence: u64,
+    /// New lifetime from now. Default 1h, at most 24h. A bare number is seconds.
+    @phux.Verb(flag: "--ttl", value: "DURATION", tool: "ttl_secs", says: "Lapse this many seconds from now. Default 3600, at most 86400.", schema: r#"{"type":"integer","minimum":1,"maximum":86400}"#)
+    pub ttl: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub me: phux.speaker.As,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Renewed>,
+}
+
+/// Release precisely one acquisition; repeating stale cleanup is harmless
+@derive(phux.Verb)
+@phux.Verb(name: "release", tool: "writes", adds: "--for-tool", schema: r#"{"properties":{"socket":null}}"#,
+    says: "Release precisely the acquisition at this holder and fence, including every path it acquired. Stale or repeated cleanup returns released=0 and cannot remove a replacement. No name-only, path-only or release-all mutation is supported. Result: {schema: phux.coord/v1, holder, released}.")
+pub struct Release {
+    /// The fence returned when this acquisition was granted.
+    @phux.Verb(value: "FENCE", tool: "fence", says: "Exact fence returned by the acquisition, shared by all its paths.", schema: r#"{"type":"integer","minimum":1,"maximum":9223372036854775807}"#)
+    pub fence: u64,
+    @phux.Verb(with: true)
+    pub me: phux.speaker.As,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Released>,
+}
+
+/// List live claims
+@derive(phux.Verb)
+@phux.Verb(name: "list", tool: "reads", adds: "--for-tool", schema: r#"{"properties":{"socket":null}}"#,
+    says: "List live claims, optionally only those overlapping an absolute `path` or held by `holder`. READ-ONLY. Check before starting work in a shared checkout. Result: `{schema: \"phux.coord/v1\", claims: [...]}`.")
+pub struct List {
+    /// Only claims covering this path or under it.
+    @phux.Verb(flag: "--path", value: "PATH", tool: "path", says: "Only claims overlapping this absolute path.", schema: r#"{"minLength":2,"maxLength":4096,"pattern":"^/"}"#)
+    pub path: Option<str>,
+    /// Only this holder's.
+    @phux.Verb(flag: "--holder", value: "ADDRESS", tool: "holder", says: "Only claims held by this address.", schema: r#"{"minLength":1,"maxLength":128}"#)
+    pub holder: Option<str>,
+    /// Somebody calls a tool, whose folder is not theirs.
+    @phux.Verb(flag: "--for-tool", hidden: true)
+    pub for_tool: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Listed>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Taken {
+    pub schema: str = phux.work.SCHEMA,
+    pub holder: str,
+    pub claim: mail.Outcome,
+    /// Only for a tool: what is not sure about who the caller is.
+    @std.Json(omit_empty: true)
+    pub identity_note: Option<str> = .None,
+    pub schema_version: u8 = 1,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Renewed {
+    pub schema: str = phux.work.SCHEMA,
+    pub holder: str,
+    pub claims: Vec<mail.Claim>,
+    @std.Json(omit_empty: true)
+    pub identity_note: Option<str> = .None,
+    pub schema_version: u8 = 1,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Released {
+    pub schema: str = phux.work.SCHEMA,
+    pub holder: str,
+    pub released: u64,
+    @std.Json(omit_empty: true)
+    pub identity_note: Option<str> = .None,
+    pub schema_version: u8 = 1,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Listed { pub schema: str = phux.work.SCHEMA, pub claims: Vec<mail.Claim>, pub schema_version: u8 = 1 }
+
+pub fn run(c: Claim, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Take(one) => return take(one, mut out)?,
+        .Renew(one) => renew(one, mut out)?,
+        .Release(one) => release(one, mut out)?,
+        .List(one) => list(one, mut out)?,
+    }
+    0
+}
+
+/// A claim outlives the command, so its holder is never a guess.
+priv fn take(c: Take, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let me = phux.who.checked(c.me.name)?
+    let holder = c.me.speaks(me, mut out)
+    let paths: Vec<str> = []
+    for path in c.paths { paths.push(absolute(path, c.me.for_tool)?) }
+    let request = mail.Request.TakeClaim { holder: holder.clone(), paths, exclusive: !c.shared, ttl_secs: lasts(c.ttl), note: (c.note ?? "").clone() }
+    let .Outcome(outcome) = phux.letters.asked(request)? else { fail phux.letters.unfit("a claim") }
+    let is_granted = outcome.outcome == .Granted
+    if out.json { out.line(std.json.encode(Taken { holder, claim: outcome.clone(), identity_note: c.me.note(me) })); return if is_granted { 0 } else { 1 } }
+    if is_granted { shown(mut out, outcome.claims); return 0 }
+    out.say(.Error, "a live acquisition overlaps; nothing was claimed")
+    shown(mut out, outcome.claims)
+    out.hint("ask the holder with `phux mail send HOLDER -t THREAD -m ...`, or wait for it to lapse")
+    1
+}
+
+priv fn lasts(ttl: Option<phux.Seconds>) -> u64 { if ttl is .Some(t) { t.up() } else { LASTS } }
+
+priv fn renew(c: Renew, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let me = phux.who.checked(c.me.name)?
+    let holder = c.me.speaks(me, mut out)
+    let .Claims(claims) = phux.letters.asked(.RenewClaim { holder: holder.clone(), fence: c.fence, ttl_secs: lasts(c.ttl) })? else { fail phux.letters.unfit("claims") }
+    if out.json { out.line(std.json.encode(Renewed { holder, claims: claims.clone(), identity_note: c.me.note(me) })) } else { shown(mut out, claims) }
+}
+
+priv fn release(c: Release, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let me = phux.who.checked(c.me.name)?
+    let holder = c.me.speaks(me, mut out)
+    let n = phux.letters.counted(.ReleaseClaim { holder: holder.clone(), fence: c.fence })?
+    if out.json { out.line(std.json.encode(Released { holder, released: n, identity_note: c.me.note(me) })) } else { out.line("released ${n}") }
+}
+
+priv fn list(c: List, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let path: Option<str> = if c.path is .Some(typed) { .Some(absolute(typed, c.for_tool)?) } else { .None }
+    let .Claims(claims) = phux.letters.asked(.Claims { path, holder: c.holder.clone() })? else { fail phux.letters.unfit("claims") }
+    if out.json { out.line(std.json.encode(Listed { claims: claims.clone() })) } else if claims.is_empty() { out.line("no live claims") } else { shown(mut out, claims) }
+}
+
+priv fn shown(mut out: phux.Out, all: [mail.Claim]) needs { phux.Io } {
+    let now = std.num.max(std.sys.Clock.wall().ns, 0).to_u64() / phux.SECOND
+    for one in all {
+        let minutes = (one.expires_at.saturating_sub(now) + 59) / 60
+        let note = if one.note.is_empty() { "" } else { "  ${one.note}" }
+        out.line("${one.path}  ${one.holder}  ${if one.exclusive { "exclusive" } else { "shared" }} fence ${one.fence}  ${minutes}m left${note}")
+    }
+}
+
+/// A path as the store knows it, without `.` and `..`. No link is followed. A tool runs in another folder than whoever
+/// calls it, so there a path has to say all of it.
+priv fn absolute(path: str, for_tool: bool) -> str needs { phux.Io } fails { phux.Refusal } {
+    if path.starts_with("/") { return straight(path) }
+    if for_tool { fail phux.refused("usage_error", "`${path}` is relative; pass an absolute path, since this adapter's working directory is not yours", "", 2) }
+    let here = std.sys.cwd() catch { why => fail phux.refused("usage_error", "could not read the current directory: ${config.io_reason(why)}", "pass an absolute path", 2) }
+    straight("${here}/${path}")
+}
+
+priv fn straight(path: str) -> str {
+    let parts: Vec<str> = []
+    for part in path.split("/") {
+        if part == ".." { if !parts.is_empty() { let _ = parts.pop() ?? "" } } else if !part.is_empty() && part != "." { parts.push(part.clone()) }
+    }
+    "/${std.text.join(parts, "/")}"
+}
+
+test "a claimed path says where it is from the top" {
+    assert straight("/a/./b/../c/") == "/a/c" && straight("/..") == "/" && straight("/a//b") == "/a/b"
+}

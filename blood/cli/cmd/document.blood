@@ -1,0 +1,138 @@
+/// What a block that has no screen of text shows, as it is printed or written to a file.
+namespace phux.document
+
+pub struct Document {
+    /// Its number. 1 for one that is made for who asks.
+    pub seq: u64 = 1,
+    pub bytes: Vec<u8>,
+    pub content_type: Option<str> = .None,
+}
+
+@derive(Copy, Eq)
+pub enum Kind {
+    /// The elements of an application, as JSON.
+    Tree,
+    /// A picture of it.
+    Surface,
+    /// Anything that says its type.
+    Typed,
+}
+
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum PictureKind { Png, Jpeg }
+
+/// What `phux agent surface snapshot --json` prints, and `phux snapshot --json --out FILE`.
+@derive(std.Json, std.JsonSchema)
+pub struct Written {
+    pub schema_version: u8 = 1,
+    pub seq: u64,
+    pub bytes: u64,
+    pub format: Option<PictureKind>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub content_type: Option<str>,
+    pub out: Option<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+priv struct Shown {
+    schema_version: u8 = 1,
+    seq: u64,
+    bytes: u64,
+    content_type: Option<str>,
+    format: Option<PictureKind>,
+    width: Option<u32>,
+    height: Option<u32>,
+    text: Option<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Tree { pub schema_version: u8 = 1, pub seq: u64, pub document: std.json.Value }
+
+/// The newest of what a block shows, in the format it likes best.
+pub fn read(mut l: phux.link.Link, of: phux.link.Found, flavor: wire.Flavor) -> Document needs { phux.Io } fails { phux.Refusal } {
+    let .Some(o) = flavor.outputs.find({ o => o.delivery is .Known(.Snapshot) }) else {
+        fail phux.refused("wrong_resource_kind", "${of.at.there()} is a ${flavor.name.text()}, which shows nothing that can be read at once", "`phux ls --json` lists what kind each block is", 2)
+    }
+    let v = l.look(of.block, o.name, o.formats)?
+    loop {
+        match try v.next(mut l, .None) {
+            .Ok(.Some(.Picture(p))) => return Document { seq: p.after, bytes: p.bytes, content_type: .Some(p.format) },
+            .Ok(.Some(.Ended(_))) => fail phux.refused("no_such_target", "${of.at.there()} ended before it showed anything", "", 1),
+            .Ok(_) => {},
+            .Err(why) => fail phux.link.refusal(why),
+        }
+    }
+}
+
+/// The text of one that is text.
+pub fn Document.text(d: Document, kind: Kind) -> Option<str> {
+    let is_text = match kind { .Tree => true, .Surface => false, .Typed => if d.content_type is .Some(t) { is_textual(t) } else { false } }
+    if is_text { .Some(std.text.from_utf8_lossy(d.bytes)) } else { .None }
+}
+
+priv fn is_textual(content_type: str) -> bool {
+    let essence = std.text.ascii_lower_str(content_type.split(";")[0].trim())
+    essence.starts_with("text/") || essence == "application/json" || essence.ends_with("+xml") || essence.ends_with("+json")
+}
+
+pub fn Document.as_tree(d: Document) -> Tree {
+    Tree { seq: d.seq, document: std.json.Value.parse(std.text.from_utf8_lossy(d.bytes)) ?? .Null }
+}
+
+/// `phux snapshot` of one: its text, or its size and type when no file is named for it.
+pub fn Document.print(d: Document, file: Option<str>, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    if file is .Some(_) || !out.json && d.text(.Typed) is .Some(_) { d.print_as(.Typed, file, mut out)?; return }
+    let image = phux.image.size(d.bytes)
+    if out.json {
+        out.line(std.json.encode(Shown { seq: d.seq, bytes: d.bytes.len(), content_type: d.content_type.clone(), format: image.format(), width: image.width(), height: image.height(), text: d.text(.Typed) }))
+        return
+    }
+    out.line("${d.bytes.len()} bytes of ${d.content_type ?? "unknown type"} (seq ${d.seq}); pass `--out FILE` to write it")
+}
+
+/// A tree as text or JSON, and anything else as its bytes, with a JSON line about them when that is asked for. Only the
+/// bytes in a file or a pipe are exactly what the block showed.
+pub fn Document.print_as(d: Document, kind: Kind, file: Option<str>, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    if file is .None && out.json && kind is .Tree { out.line(std.json.encode(d.as_tree())); return }
+    if file is .None && !out.json {
+        if d.text(kind) is .Some(text) { out.write(safe(text)); return }
+        if !d.bytes.is_empty() && out.screen {
+            fail phux.refused("usage_error", "the document is ${d.bytes.len()} bytes of binary, which would drive this terminal", "pass `--out FILE`, or redirect stdout to a file", 2)
+        }
+    }
+    if !d.bytes.is_empty() {
+        if file is .Some(path) {
+            if (try std.sys.Fs.write(path, d.bytes)) is .Err(why) {
+                fail phux.refused("usage_error", "could not write the document: ${phux.line.in_words(why)}", "pass a writable `--out PATH`", 1)
+            }
+        } else { out.bytes(d.bytes) }
+    }
+    if !out.json { return }
+    out.line(std.json.encode(d.written(file)))
+}
+
+/// What there is to say of its bytes, which are somewhere else.
+pub fn Document.written(d: Document, file: Option<str>) -> Written {
+    let image = phux.image.size(d.bytes)
+    Written { seq: d.seq, bytes: d.bytes.len(), format: image.format(), width: image.width(), height: image.height(), content_type: d.content_type.clone(), out: file.clone() }
+}
+
+/// With a line end, and with a sign for every control character, which could drive the terminal of who reads it.
+pub fn safe(text: str) -> str {
+    let out = std.text.Builder.new()
+    let held = false
+    for n in std.text.chars(text) {
+        if held && n != 10 { let _ = out.push_scalar(0x240d) }
+        held = n == 13
+        if !held { let _ = out.push_scalar(shown_as(n)) }
+    }
+    if held { let _ = out.push_scalar(0x240d) }
+    let s = out.finish()
+    if s.is_empty() || s.ends_with("\n") { s } else { "${s}\n" }
+}
+
+priv fn shown_as(n: u32) -> u32 {
+    if n == 127 { 0x2421 } else if n < 32 && n != 9 && n != 10 { 0x2400 + n } else if n >= 128 && n < 160 { 0xfffd } else { n }
+}

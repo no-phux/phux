@@ -1,0 +1,42 @@
+/// A computer that somebody was invited to.
+namespace phux.host
+
+/// Adds the computer of an invitation, as `named` or as what nothing is called yet, and returns its name. To add one writes
+/// over what has its name.
+pub fn with_invitation(link: str, named: Option<str>, mut out: phux.Out) -> str needs { phux.Io } fails { phux.Refusal } {
+    let secret = if link == "-" { from_input()? } else { link.clone() }
+    let all = [r.name.clone() for r in rows()? if r.role is .Remote]
+    let name = (named ?? free_name(name_in(secret) ?? "chat", all)).trim().clone()
+    if all.contains(name) { fail phux.refused("registry", "there is a host called ${phux.quoted(name)} already", "choose another name with `--as`", 1) }
+    if !is_remote_name(name) { fail phux.refused("registry", "${phux.quoted(name)} can't be the name of a host", "name it with one plain word: `--as plan`", 1) }
+    let a = Adding.begin(name)?
+    a.put_right(mut out)
+    let done = try a.linked(false, secret, mut out)
+    a.ends()
+    if done is .Err(no) { fail phux.refused(no.code, no.message, "ask whoever invited you for a new link: each works once, for ten minutes", no.exit) }
+    name
+}
+
+/// `said` as a name for a computer, and one that is not `taken`.
+priv fn free_name(said: str, taken: Vec<str>) -> str {
+    let words: Vec<str> = []
+    let at: u64 = 0
+    while at < said.len() {
+        let end = said.skip_bytes(at, { b => is_plain(b) })
+        if end > at { words.push(said[at..end].clone()) }
+        at = said.skip_bytes(end, { b => !is_plain(b) })
+    }
+    let name = if words.is_empty() { "chat" } else { std.text.join(words, "-") }
+    if !taken.contains(name) { return name }
+    for n in 2..taken.len() + 3 { if !taken.contains("${name}-${n}") { return "${name}-${n}" } }
+    name
+}
+
+priv fn is_plain(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' }
+
+test "an invitation never takes the name of a computer that is there" {
+    let taken: Vec<str> = ["studio", "studio-2"]
+    assert free_name("plan", taken) == "plan" && free_name("studio", taken) == "studio-3"
+    assert free_name("the plan / 2", taken) == "the-plan-2" && free_name("日本", taken) == "chat"
+    assert name_in("https://phux.sh/connect?name=the%20plan&url=a#token=x") == .Some("the plan") && name_in("'phux://connect?url=a'") is .None
+}

@@ -1,0 +1,202 @@
+/// The stub `phux` skill that `phux skill setup` puts where agents look. It only tells them to run `phux skill`, so what
+/// they read is always of the phux that is installed.
+namespace phux.skill
+
+/// An agent that can be taught.
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Agent { Claude, Codex, Opencode, Pi }
+
+pub const ALL: [Agent; 4] = [.Claude, .Codex, .Opencode, .Pi]
+
+pub fn Agent.name(a: Agent) -> str { match a { .Claude => "claude", .Codex => "codex", .Opencode => "opencode", .Pi => "pi" } }
+
+/// Where it looks for skills, below a home or a repository. All but Claude Code read the shared folder.
+priv fn Agent.folder(a: Agent) -> str { if a is .Claude { ".claude/skills" } else { ".agents/skills" } }
+
+/// Its program is on `PATH`, or its settings are there.
+priv fn Agent.is_here(a: Agent, p: Places) -> bool needs { phux.Io } {
+    let settings = match a { .Claude => "${p.home}/.claude", .Codex => p.codex.clone(), .Opencode => "${p.home}/.config/opencode", .Pi => "${p.home}/.pi" }
+    let met: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(settings))
+    if met is .Some(s) && s.kind is .Dir { return true }
+    (std.sys.Env.var("PATH") ?? "").split(":").any({ dir => phux.place.is_program("${dir}/${a.name()}") })
+}
+
+/// A new text needs a new number, so that an older stub counts as stale.
+priv const STUB: str = """
+    ---
+    name: phux
+    description: Drive phux, the terminal multiplexer built for agents. Use for any task about terminals, sessions, panes, sending keys to or reading a terminal screen, running a command in another pane, or starting, watching and supervising coding agents.
+    metadata:
+      phux-stub: "1"
+    ---
+
+    <!-- Installed by `phux skill setup`. Remove it with `phux skill remove`. -->
+
+    # phux
+
+    Run `phux skill` and follow the guide it prints. The guide is built into the
+    installed phux binary, so it always matches that version. `phux skill quick`
+    prints only the core loop and safety rules; `phux skill agent` adds agent
+    supervision and `phux skill terminal` adds screen and input mechanics.
+
+    If `phux skill` fails, start with `phux --help` and `phux doctor`.
+
+    """
+
+@derive(Copy, Eq, Show)
+pub enum Does { Setup { force: bool }, Status, Remove }
+
+@derive(Copy)
+pub struct Task { pub does: Does, pub dry_run: bool = false }
+
+@derive(Copy, Eq, Show)
+pub enum State { Installed, Updated, UpToDate, Stale, Missing, Conflict, Present, Skipped, Removed }
+
+/// For programs, and for people.
+pub fn State.words(s: State) -> (str, str) {
+    match s {
+        .Installed => ("installed", "installed"), .Updated => ("updated", "updated"), .UpToDate => ("up_to_date", "up to date"),
+        .Stale => ("stale", "stale"), .Missing => ("missing", "not installed"), .Conflict => ("conflict", "conflict"),
+        .Present => ("present", "present"), .Skipped => ("skipped", "skipped"), .Removed => ("removed", "removed"),
+    }
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Report { pub schema: str = "phux.skill-setup/v1", pub action: str, pub dry_run: bool, pub scope: str, pub agents: Vec<Told> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Told { pub agent: str, pub detected: bool, pub skill: Stub, pub hook: Hook }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Stub { pub path: str, pub state: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Hook {
+    pub state: str,
+    @std.Json(omit_empty: true)
+    pub reason: Option<str> = .None,
+}
+
+pub struct Places {
+    pub home: str,
+    /// `home`, or the repository with `--project`.
+    pub base: str,
+    pub codex: str,
+    pub project: bool,
+}
+
+priv fn places(project: bool) -> Places needs { phux.Io } fails { phux.Refusal } {
+    let .Some(home) = std.sys.Env.var_non_empty("HOME") else { fail phux.refused("io", "HOME is unset, so there is no skill directory to use", MEND) }
+    let codex = std.sys.Env.var_non_empty("CODEX_HOME") ?? "${home}/.codex"
+    if !project { return Places { base: home.clone(), home, codex, project } }
+    let here = std.sys.cwd() ?? { fail phux.refused("io", "could not read the current directory", MEND) }
+    let base = here.clone()
+    while !(std.sys.Fs.exists("${base}/.git") ?? false) {
+        let up = base[..base.rfind("/") ?? 0].clone()
+        if up.is_empty() { base = here.clone(); break }
+        base = up
+    }
+    Places { home, base, codex, project }
+}
+
+/// What to do when a file of it can not be written.
+priv const MEND: str = "fix the path above and re-run"
+
+/// Fails with what could not be done.
+pub fn worked(done: Result<(), std.sys.IoError>, what: str) fails { phux.Refusal } {
+    if done is .Err(e) { fail phux.refused("io", "could not ${what}: ${phux.line.in_words(e)}", MEND) }
+}
+
+pub fn apply(t: Task, asked: Vec<Agent>, project: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let p = places(project)?
+    let here = [a for a in ALL if a.is_here(p)]
+    // Without an agent a setup only writes to the folder that several of them share.
+    let shared: Vec<Agent> = [.Codex, .Opencode, .Pi]
+    let wanted = if !asked.is_empty() { asked.clone() } else if !(t.does is .Setup { .. }) { [a for a in ALL] } else if !here.is_empty() { here.clone() } else { shared }
+    let done: Vec<(str, State)> = []
+    let agents: Vec<(Agent, State, Told)> = []
+    for a in ALL {
+        let folder = "${p.base}/${a.folder()}"
+        let is_wanted = wanted.contains(a)
+        let state: State = .Skipped
+        if is_wanted {
+            if done.find({ d => d.0 == folder }) is .Some(d) { state = d.1 } else { state = stub(folder, t)?; done.push((folder.clone(), state)) }
+        }
+        let detected = here.contains(a)
+        let why: Option<str> = if !(a is .Claude | .Codex) { .Some("phux installs no session hook for ${a.name()}") }
+            else if !is_wanted { .Some("${spoken(a)} is not a target") }
+            else if t.does is .Setup { .. } && asked.is_empty() && !detected { .Some("${spoken(a)} is not detected") }
+            else { .None }
+        let (hook, reason): (State, Option<str>) = if why is .Some(w) { (State.Skipped, .Some(w.clone())) } else { hooked(p, a, t)? }
+        let told = Told { agent: a.name(), detected, skill: Stub { path: "${folder}/phux/SKILL.md", state: state.words().0 }, hook: Hook { state: hook.words().0, reason } }
+        if !out.json { print(a, state, hook, told, mut out) }
+        agents.push((a, if a is .Codex { hook } else { state }, told))
+    }
+    if out.json {
+        let action = match t.does { .Setup { .. } => "setup", .Status => "status", .Remove => "remove" }
+        out.answer(Report { action, dry_run: t.dry_run, scope: if project { "project" } else { "user" }, agents: [a.2.clone() for a in agents] })
+        return 0
+    }
+    if agents.any({ a => a.2.skill.state == "conflict" }) { out.hint("a `phux` skill phux did not install was left alone; `phux skill setup --force` replaces it") }
+    if agents.any({ a => a.0 is .Codex && a.1 is .Installed | .Updated }) { out.hint("Codex asks you to review and approve new hooks in `/hooks` before they run") }
+    if t.dry_run { out.hint("dry run: nothing was changed") }
+    0
+}
+
+priv fn spoken(a: Agent) -> str { if a is .Claude { "Claude Code" } else { "Codex" } }
+
+priv fn print(a: Agent, state: State, hook: State, told: Told, mut out: phux.Out) needs { phux.Io } {
+    if state is .Skipped && !told.detected { out.line("${a.name()}: not detected, skipped"); return }
+    let of_hook = ""
+    if a is .Claude | .Codex && !(state is .Skipped) {
+        of_hook = "; SessionStart hook ${hook.words().1}"
+        if told.hook.reason is .Some(why) { of_hook.push(" (${why})") }
+    }
+    out.line("${a.name()}: skill ${state.words().1} (${told.skill.path})${of_hook}")
+}
+
+priv fn met(folder: str) -> State needs { phux.Io } {
+    if phux.files.read("${folder}/phux/SKILL.md") is .Some(text) {
+        if text == STUB { return .UpToDate }
+        return if text.lines().any({ l => l.trim().starts_with("phux-stub:") }) { .Stale } else { .Conflict }
+    }
+    if std.sys.Fs.exists("${folder}/phux") ?? false { return .Conflict }
+    // `npx skills add no-phux/skills` puts the whole guide there.
+    if std.sys.Fs.exists("${folder}/using-phux/SKILL.md") ?? false { .Present } else { .Missing }
+}
+
+priv fn stub(folder: str, t: Task) -> State needs { phux.Io } fails { phux.Refusal } {
+    let was = met(folder)
+    let next: State = match t.does {
+        .Setup { .. } if was is .Stale => .Updated,
+        .Setup { force } if !(was is .UpToDate) && (force || !(was is .Conflict | .Present)) => .Installed,
+        .Remove if was is .UpToDate | .Stale => .Removed,
+        _ => return was,
+    }
+    if t.dry_run { return next }
+    let dir = "${folder}/phux"
+    let file = "${dir}/SKILL.md"
+    if next is .Removed {
+        worked((try std.sys.Fs.remove(file)), "remove ${file}")?
+        // What else is in it is not of phux.
+        if (std.sys.Fs.list(dir) ?? []).is_empty() { std.sys.Fs.remove_tree(dir) ?? {} }
+        return next
+    }
+    let found: Option<std.sys.Stat> = try std.sys.Fs.lstat(dir)
+    if found is .Some(s) {
+        // A link goes, and what it leads to stays as it is.
+        if s.kind is .Symlink { worked((try std.sys.Fs.remove(dir)), "replace ${dir}")? }
+        else if s.kind is .File { fail phux.refused("io", "${dir} is a file, not a skill directory", MEND) }
+    }
+    put(file, STUB)?
+    next
+}
+
+/// Writes a file and the folders above it. One that is there keeps its mode.
+pub fn put(path: str, text: str) needs { phux.Io } fails { phux.Refusal } {
+    let dir = path[..path.rfind("/") ?? 0].clone()
+    worked((try std.sys.Fs.make_dir_all(dir)), "create ${dir}")?
+    let is_new = !(std.sys.Fs.exists(path) ?? false)
+    phux.files.write(path, text) catch { why => fail phux.refused("io", "could not write ${path}: ${why.text}", MEND) }
+    if is_new { phux.files.with_mode(path, 0o644) catch { why => fail phux.refused("io", "could not chmod ${path}: ${why.text}", MEND) } }
+}
