@@ -100,6 +100,7 @@ exec 3>"$here/keys"
 sleep 2
 "$phux" send-keys one "printf from-pane | '$phux' clipboard copy" Enter
 if grep -q "without its terminal UI" "$here/seen"; then echo "not tried: what a program copies, as this phux can't attach"; else check "what a program copies comes to who is attached" grep -q "52;c;$(printf from-pane | base64)" "$here/seen"; fi
+tail -c 3000 "$here/seen" | cat -v | tail -30; "$phux" resource show one --json | head -40; "$phux" snapshot one 2>&1 | tail -12
 exec 3>&-
 kill "$behind" 2>/dev/null
 was=$server
