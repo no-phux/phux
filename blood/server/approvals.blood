@@ -103,15 +103,20 @@ priv fn id_text(id: wire.OperationId) -> str { "${std.text.fmt_hex_u64(id.hi, 16
 
 // ---- Deciding ----
 
-/// Takes what this client only gets with a yes, for one step.
-priv fn Host.lift(mut h: Host, i: u64) -> state.Rights {
+/// Gives a client what it only gets with a yes, for one step. [`Host.lay_down`] comes right after it.
+pub fn Host.lift(mut h: Host, i: u64) -> state.Rights {
     let own = h.clients[i].viewer.rights.clone()
     h.clients[i].viewer.rights = own.approved()
     own
 }
 
-priv fn Host.lay_down(mut h: Host, client: u32, own: state.Rights) {
-    if h.at(client) is .Some(i) { h.clients[i].viewer.rights = own.clone(); h.clients[i].viewer.rights.follow(h.m) }
+/// Gives it back what it has without one.
+pub fn Host.lay_down(mut h: Host, client: u32, own: state.Rights) {
+    let .Some(i) = h.at(client) else { return }
+    h.clients[i].viewer.rights = own.clone()
+    let _ = h.clients[i].viewer.rights.follow(h.m)
+    // What it opened meanwhile, it opened with the other rights.
+    h.withdraw(client)
 }
 
 priv fn Host.would_as_approved(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading>) -> Would fails { edge.No } {
