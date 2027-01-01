@@ -18,6 +18,15 @@ pub fn Places.was(mut p: Places, person: str, session: wire.SessionKey, at: Opti
     p.of.insert(person.clone(), was)
 }
 
+/// The store lets go of it with the session too. What it has of a person stays, also when they are let in no more.
+pub fn Places.forget(mut p: Places, session: wire.SessionKey) {
+    for person in p.of.keys_cloned() {
+        let was = p.of.get_cloned(person) ?? { continue }
+        let _ = (was.shown.remove(session), was.places.remove(session))
+        p.of.insert(person.clone(), was)
+    }
+}
+
 priv fn Host.was_in(h: Host, i: u64) -> WasIn { h.places.of.get_cloned(h.clients[i].person()) ?? WasIn.new() }
 priv fn Client.person(c: Client) -> str { store.shown_key(c.caller.actor.principal) }
 
