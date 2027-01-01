@@ -1,7 +1,7 @@
 use super::{
     BoundedSnapshotBytes, CellWide, Extras, Format, GhosttyTerminal, GridRef, Point,
     PointCoordinate, Selection, SnapshotSynthesizer, SynthesisError, emit_cluster_mode,
-    emit_palette, emit_screen_mode, history_window_start, kitty_replay,
+    emit_own_colors, emit_palette, emit_screen_mode, history_window_start, kitty_replay,
 };
 use std::{io::Write as _, sync::OnceLock};
 
@@ -153,6 +153,7 @@ pub(super) fn write_full_paint_prologue(
     emit_screen_mode(&mut out.bytes, terminal)?;
     emit_cluster_mode(&mut out.bytes, terminal)?;
     emit_palette(&mut out.bytes, terminal)?;
+    emit_own_colors(&mut out.bytes, terminal)?;
     out.check()
 }
 
