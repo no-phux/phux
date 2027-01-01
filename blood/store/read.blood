@@ -1,0 +1,226 @@
+/// Reading everything back when a server starts.
+namespace store
+
+/// A request that was carried out and whose answer can't be told: its receipt is damaged, or it came from 1.x. Its id
+/// stays used, so a retry is refused and never run a second time.
+@derive(Copy, Eq)
+pub struct Claimed { pub operation: wire.OperationId, pub at: wire.Stamp }
+
+/// The host's own few values. None can be told from anything else, so a damaged one is not guessed.
+priv struct Meta { all: std.BTreeMap<str, Vec<u8>> }
+
+/// Reads them from the table itself: its index may be damaged.
+pub fn Db.meta(db: Db) -> Meta needs { Sqlite } fails { Error } {
+    let all = std.BTreeMap.new<str, Vec<u8>>()
+    for raw in db.each_row(t_meta())? {
+        let (name, value) = (raw.get("k"), raw.get("v"))
+        if name is .Text(key) && value is .Blob(bytes) && raw.was(raw.cells) { all.insert(key.clone(), bytes.clone()) } else {
+            fail damaged("its own value ${text(name) ?? "without a name"}")
+        }
+    }
+    Meta { all }
+}
+
+pub fn Meta.says(m: Meta, key: str, what: str) -> bool {
+    if m.all.get_view(key) is .Some(bytes) { bytes == std.bytes.of_str(what) } else { false }
+}
+
+/// A value of exactly so many bytes.
+pub fn Meta.fixed(m: Meta, key: str, len: u64) -> Vec<u8> fails { Error } {
+    if m.all.get_cloned(key) is .Some(bytes) { if bytes.len() == len { return bytes } }
+    fail damaged("its $key is missing")
+}
+
+pub fn Meta.number32(m: Meta, key: str) -> u32 fails { Error } { std.bytes.load_u32_be(m.fixed(key, 4)?, 0) }
+pub fn Meta.number64(m: Meta, key: str) -> u64 fails { Error } { std.bytes.load_u64_be(m.fixed(key, 8)?, 0) }
+pub fn Meta.host(m: Meta) -> wire.HostKey fails { Error } {
+    let bytes = m.fixed("host", 16)?
+    wire.HostKey { hi: std.bytes.load_u64_be(bytes, 0), lo: std.bytes.load_u64_be(bytes, 8) }
+}
+pub fn Meta.intake(m: Meta) -> wire.SessionKey fails { Error } {
+    let bytes = m.fixed("intake", 16)?
+    wire.SessionKey { hi: std.bytes.load_u64_be(bytes, 0), lo: std.bytes.load_u64_be(bytes, 8) }
+}
+
+/// Refuses a file that only a newer build reads correctly.
+pub fn Meta.check_reader(m: Meta) fails { Error } {
+    let needs = m.number32("min_reader")?
+    if needs > READS { fail .TooNew { needs, reads: READS } }
+}
+
+/// Checks every page, and builds the indexes anew when only they are wrong. What was wrong with them.
+///
+/// In a transaction that must not be kept if this fails.
+pub fn Db.check_pages(db: Db) -> Option<str> needs { Sqlite } fails { Error } {
+    let faults = db.page_faults()?
+    if faults.is_empty() { return .None }
+    let left = try db.build_all()
+    if left is .Ok(still) { if still.is_empty() { return .Some(faults[0].clone()) } }
+    fail damaged(faults[0])
+}
+
+/// What is wrong after that.
+priv fn Db.build_all(db: Db) -> Vec<str> needs { Sqlite } fails { Error } {
+    for def in all_tables() { if !db.build_indexes(def)? { db.tell_apart(def)? } }
+    db.page_faults()?
+}
+
+priv fn Db.page_faults(db: Db) -> Vec<str> needs { Sqlite } fails { Error } {
+    let faults: Vec<str> = []
+    for row in db.conn.rows("PRAGMA integrity_check(1000000)", [])? { faults.push(text(row[0]) ?? "") }
+    // An empty column is one row's damage, and its checksum finds it.
+    faults.retain { fault => fault != "ok" && !fault.starts_with("NULL value in ") }
+    faults
+}
+
+/// Damage gave two rows of a table the same key or number, so no index can hold both. Puts right what the checksums prove,
+/// before anything is looked up in the table; what still repeats another row is set aside.
+priv fn Db.tell_apart(db: Db, def: Def) needs { Sqlite } fails { Error } {
+    let all = db.each_row(def)?
+    db.clear(def)?
+    // Those that are certain first, so that no other can take their place.
+    for turn in 0..3u64 {
+        for raw in all {
+            let proof: Option<(Vec<Cell>, str)> = if raw.is_whole() { .None } else { prove(raw) }
+            if turn != (if raw.is_whole() { 0 } else if proof.is_some() { 1 } else { 2 }) { continue }
+            let cells: Option<Vec<Cell>> = .None
+            if proof is .Some(was) {
+                db.shelve_raw(raw, was.1)?
+                cells = .Some(was.0.clone())
+            }
+            if !db.put_back(raw, cells)? { db.shelve_raw(raw, "damage gave it the key or number of another row")? }
+        }
+    }
+}
+
+priv const COLUMN_RIGHTED: str = "a column of it was damaged, and is put right"
+
+/// What a damaged row was, and what was wrong with it, when its checksum proves it.
+priv fn prove(raw: RawRow) -> Option<(Vec<Cell>, str)> {
+    let found: Option<(Vec<Cell>, str)> = match raw.def.name {
+        "sessions" => by_text<wire.Session>(raw),
+        "tabs" => by_text<wire.Tab>(raw),
+        "blocks" => by_text<wire.Block>(raw),
+        "closes" => by_text<wire.PendingClose>(raw),
+        "owed" => by_text<wire.Owed>(raw),
+        "stops" => by_text<wire.PendingStop>(raw),
+        "externals" => by_text<External>(raw),
+        "receipts" => if receipt_was(raw) is .Some(was) { .Some((was.1.clone(), COLUMN_RIGHTED)) } else { .None },
+        "runs" => run_was(raw),
+        _ => .None,
+    }
+    if found.is_some() { return found }
+    if raw.was(raw.cells) { .Some((raw.cells.clone(), "its checksum was damaged, and is put right")) } else { .None }
+}
+
+priv fn by_text<T: Row + wire.Part>(raw: RawRow) -> Option<(Vec<Cell>, str)> {
+    if judge<T>(raw) is .Mended(_, cells, why) { .Some((cells.clone(), why.clone())) } else { .None }
+}
+
+/// A damaged receipt whose text and checksum agree.
+priv fn receipt_was(raw: RawRow) -> Option<(Receipt, Vec<Cell>)> {
+    let said = text(raw.get("receipt"))?
+    let read: Option<Receipt> = try read_row<Receipt>(said)
+    let receipt = read?
+    let cells = raw.with([of_operation(receipt.operation), integer(receipt.at.n)])
+    if raw.was(cells) { .Some((receipt, cells)) } else { .None }
+}
+
+/// A past run, whose text has its number.
+priv fn run_was(raw: RawRow) -> Option<(Vec<Cell>, str)> {
+    let said = text(raw.get("record"))?
+    let read: Option<wire.Run> = try read_row<wire.Run>(said)
+    let run = read?
+    let cells = raw.with([raw.get("block"), integer(run.id.n)])
+    if raw.was(cells) { .Some((cells, COLUMN_RIGHTED)) } else { .None }
+}
+
+/// Every row of one table. One that is damaged beyond doubt is put right, and of any other what its columns still say
+/// takes its place.
+priv fn Db.records<T: Row + wire.Part>(db: Db, mut aside: Aside) -> Vec<T> needs { Sqlite } fails { Error } {
+    let rows: Vec<T> = []
+    for raw in db.each_row(Row.def<T>())? {
+        match judge<T>(raw) {
+            .Whole(row) => rows.push(move row),
+            .Mended(row, cells, why) => {
+                rows.push(move row)
+                aside.found.push(Finding { raw: raw.clone(), why: why.clone(), then: .Write(cells.clone()) })
+            },
+            .Damaged(why) => {
+                let then: Then = .Drop
+                if Row.stand_in<T>(raw.beside_text(), db.now) is .Some(row) {
+                    then = .StandIn(row.name())
+                    rows.push(move row)
+                }
+                aside.found.push(Finding { raw: raw.clone(), why: why.clone(), then: move then })
+            },
+        }
+    }
+    rows
+}
+
+/// The rows of a table that nothing in the records comes from. Damaged ones leave it.
+priv fn Db.check_others(db: Db, def: Def, mut aside: Aside) needs { Sqlite } fails { Error } {
+    for raw in db.each_row(def)? {
+        if raw.is_whole() { continue }
+        let (why, then): (str, Then) = match prove(raw) {
+            .Some(was) => (was.1.clone(), .Write(was.0.clone())),
+            .None => ("it does not match its checksum", .Drop),
+        }
+        aside.found.push(Finding { raw: raw.clone(), why, then: move then })
+    }
+}
+
+/// Every receipt that this build can read, and the ids of the rest.
+priv fn Db.receipts(db: Db, mut aside: Aside) -> (Vec<Receipt>, Vec<Claimed>) needs { Sqlite } fails { Error } {
+    let receipts: Vec<Receipt> = []
+    let claimed: Vec<Claimed> = []
+    for raw in db.each_row(t_receipts())? {
+        let said = text(raw.get("receipt")) ?? ""
+        let read = try read_row<Receipt>(said)
+        let id = operation_id(raw.get("operation"))
+        if raw.is_whole() {
+            let .Some(operation) = id else { continue }
+            if read is .Ok(receipt) { if receipt.operation == operation { receipts.push(receipt.clone()); continue } }
+            // It was carried out, and that is all that can be told.
+            claimed.push(Claimed { operation, at: stamp(number(raw.get("at")) ?? 0) })
+            continue
+        }
+        if receipt_was(raw) is .Some(was) {
+            receipts.push(was.0.clone())
+            aside.found.push(Finding { raw: raw.clone(), why: COLUMN_RIGHTED, then: .Write(was.1.clone()) })
+            continue
+        }
+        // Either id may be the damaged one, so both stay used.
+        let named: Option<wire.OperationId> = if read is .Ok(receipt) { .Some(receipt.operation) } else { id_in(said) }
+        for one in [id, named] { if one is .Some(operation) { if !aside.claims.contains(operation) { aside.claims.push(operation) } } }
+        aside.found.push(Finding { raw: raw.clone(), why: "it does not match its checksum; its request stays carried out", then: .Drop })
+    }
+    for operation in aside.claims {
+        if !receipts.any({ one => one.operation == operation }) { claimed.push(Claimed { operation, at: db.now }) }
+    }
+    (receipts, claimed)
+}
+
+/// The request that a damaged receipt still names.
+priv fn id_in(text: str) -> Option<wire.OperationId> {
+    let name = "\"operation\":\""
+    let from = text.find(name) ?? { return .None }
+    let rest = text[from + name.len()..text.len()]
+    let end = rest.find("\"") ?? { return .None }
+    try wire.OperationId.from_text(rest[0..end])
+}
+
+/// Everything that the records are made of, whatever state it is in.
+pub fn Db.everything(db: Db, meta: Meta, mut aside: Aside) -> (Rows, Vec<Claimed>) needs { Sqlite } fails { Error } {
+    let (receipts, claimed) = db.receipts(mut aside)?
+    let rows = Rows {
+        host: meta.host()?, intake: meta.intake()?, next_alias: wire.Alias { n: meta.number32("next_alias")? },
+        sessions: db.records(mut aside)?, tabs: db.records(mut aside)?, blocks: db.records(mut aside)?, closes: db.records(mut aside)?,
+        owed: db.records(mut aside)?, stops: db.records(mut aside)?, externals: db.records(mut aside)?, receipts,
+    }
+    for def in [t_meta(), t_payloads(), t_runs(), t_hosts(), t_callers(), t_creators(), t_registrations(), t_homes(), t_tombstones()] {
+        db.check_others(def, mut aside)?
+    }
+    (rows, claimed)
+}

@@ -1,0 +1,186 @@
+/// Requests about sessions and tabs.
+namespace state
+
+/// So far apart are the ranks of sessions that stand in the order in which they were made.
+priv const RANK_STEP: u64 = 4096
+
+/// Whether a command that names a target would take it for something else.
+pub fn means_something_else(name: str) -> bool {
+    for word in ["self", "right", "left", "above", "below", "starter", ".", "="] { if name == word { return true } }
+    for sigil in ["@", "#", "%", "^"] { if name.starts_with(sigil) { return true } }
+    name.contains(":") || name.contains("/@")
+}
+
+/// Whether a person could read it as a name.
+pub fn is_name(name: str) -> bool { (try wire.TagName.new(name)) is .Ok(_) }
+
+pub fn Work.make_session(mut w: Work, name: str, lifetime: wire.SessionLifetime, attrs: wire.Attrs, tabs: Vec<wire.NewTab>) fails { Refusal } {
+    w.may(.Create, .Host)?
+    w.check_name(name, .None)?
+    let (hi, lo) = w.fresh()?
+    let key = wire.SessionKey { hi, lo }
+    w.put_session(wire.Session { key, name: name.clone(), lifetime, tabs: [], r#view: 0, attrs: attrs.clone(), created: w.given.now, revision: wire.Revision { n: 1 } })
+    w.reply.session = .Some(key)
+    w.reply.made = true
+    for tab in tabs { w.open_tab(key, .None, tab)? }
+}
+
+pub fn Work.ensure_session(mut w: Work, op: wire.OpSessionEnsure) fails { Refusal } {
+    if w.m.session_named(op.name) is .Some(there) {
+        w.not_closing(.Session(there))?
+        w.reply.session = .Some(there)
+        return
+    }
+    w.make_session(op.name, op.lifetime, op.attrs, op.tabs)?
+}
+
+pub fn Work.check_name(w: Work, name: str, own: Option<wire.SessionKey>) fails { Refusal } {
+    let taken = w.m.session_named(name)
+    if own is .Some(_) && taken == own { return }
+    if means_something_else(name) { fail .NameReserved(name.clone()) }
+    if taken is .Some(other) { fail .NameTaken(other) }
+}
+
+pub fn Work.rename_session(mut w: Work, op: wire.OpSessionRename) fails { Refusal } {
+    w.may_edit(.Session(op.session))?
+    let row = w.session(op.session)?
+    w.check_name(op.name, .Some(op.session))?
+    row.name = op.name.clone()
+    w.put_session(row)
+}
+
+pub fn Work.set_lifetime(mut w: Work, op: wire.OpSessionSetLifetime) fails { Refusal } {
+    w.may_edit(.Session(op.session))?
+    if op.session == w.m.intake && op.lifetime == .Ephemeral { fail .Intake }
+    w.put_session(wire.Session { lifetime: op.lifetime, ..w.session(op.session)? })
+}
+
+pub fn Work.set_project(mut w: Work, op: wire.OpSessionSetProject) fails { Refusal } {
+    w.may_edit(.Session(op.session))?
+    if op.project is .Some(link) { if !is_name(link) || link.trim() != link { fail .Invalid("not a project name") } }
+    let row = w.session(op.session)?
+    row.attrs.project_link = op.project.clone()
+    w.put_session(row)
+}
+
+pub fn Work.accept_session(mut w: Work, op: wire.OpSessionAccept) fails { Refusal } {
+    w.may_edit(.Session(op.session))?
+    let row = w.session(op.session)?
+    if row.revision != op.expected { fail .Conflict(row.revision) }
+    row.awaiting = false
+    w.put_session(row)
+}
+
+/// Where a session stands among the others: where somebody put it, or by when it was made.
+pub fn standing(session: wire.Session) -> (u64, wire.SessionKey) { (session.place ?? session.created.n.saturating_mul(RANK_STEP), session.key) }
+
+priv fn rank_between(ahead: Option<u64>, behind: Option<u64>) -> u64 {
+    let .Some(behind) = behind else { return (ahead ?? 0).saturating_add(RANK_STEP) }
+    let from = ahead ?? behind.saturating_sub(2 * RANK_STEP)
+    let middle = from + behind.saturating_sub(from) / 2
+    if ahead == Option.Some(middle) { middle.saturating_add(RANK_STEP) } else { middle }
+}
+
+pub fn Work.move_session(mut w: Work, op: wire.OpSessionMove) fails { Refusal } {
+    w.may(.Organize, .Host)?
+    w.may_edit(.Session(op.session))?
+    let row = w.session(op.session)?
+    if op.before is .Some(before) { let _ = w.session(before)? }
+    let order: Vec<(u64, wire.SessionKey)> = []
+    w.m.sessions.for_each { _k, one => order.push(standing(one)) }
+    order.sort()
+    let follows: Option<wire.SessionKey> = .None
+    for i in 1..order.len() { if order[i - 1].1 == op.session { follows = .Some(order[i].1) } }
+    if op.before == Option.Some(op.session) || follows == op.before { return }
+    order.retain { one => one.1 != op.session }
+    let at = order.len()
+    for i in 0..order.len() { if Option.Some(order[i].1) == op.before { at = i } }
+    let ahead: Option<u64> = if at > 0 { .Some(order[at - 1].0) } else { .None }
+    let behind: Option<u64> = if at < order.len() { .Some(order[at].0) } else { .None }
+    let last = rank_between(ahead, behind)
+    row.place = .Some(last)
+    w.put_session(row)
+    // Where there was no room, those that follow move on.
+    for i in at..order.len() {
+        let (rank, other) = order[i]
+        if rank > last { break }
+        last = last.saturating_add(RANK_STEP)
+        w.may_edit(.Session(other))?
+        w.put_session(wire.Session { place: .Some(last), ..w.session(other)? })
+    }
+}
+
+pub fn Work.open_tab(mut w: Work, session: wire.SessionKey, index: Option<u16>, new: wire.NewTab) fails { Refusal } {
+    let layout = w.open_layout(session, new.layout)?
+    w.make_tab(session, index, new.name, new.locked, layout)?
+}
+
+pub fn Work.open_layout(mut w: Work, session: wire.SessionKey, new: wire.LayoutNodeNewStack) -> wire.LayoutNodeStack fails { Refusal } {
+    match new {
+        .Leaf(stack) => {
+            let blocks: Vec<wire.BlockKey> = []
+            for one in stack.blocks { blocks.push(w.open_new(one, session, .None)?) }
+            .Leaf(stack_of(blocks, stack.front)?)
+        },
+        .Split(s) => {
+            let first = w.open_layout(session, s.first)?
+            let second = w.open_layout(session, s.second)?
+            .Split(wire.SplitStack { axis: s.axis, share: s.share, first, second })
+        },
+    }
+}
+
+pub fn Work.tab_open(mut w: Work, op: wire.OpTabOpen) fails { Refusal } {
+    let _ = w.session(op.session)?
+    w.may(.Create, .Session(op.session))?
+    w.understood(.Session(op.session))?
+    w.not_closing(.Session(op.session))?
+    w.open_tab(op.session, op.index, op.tab)?
+    w.reply.made = true
+}
+
+pub fn Work.rename_tab(mut w: Work, op: wire.OpTabRename) fails { Refusal } {
+    w.may_edit(.Tab(op.tab))?
+    w.put_tab(wire.Tab { name: op.name.clone(), ..w.tab(op.tab)? })
+}
+
+pub fn Work.lock_tab(mut w: Work, op: wire.OpTabLock) fails { Refusal } {
+    w.may_edit(.Tab(op.tab))?
+    if op.locked { w.not_closing(.Tab(op.tab))? }
+    w.put_tab(wire.Tab { locked: op.locked, ..w.tab(op.tab)? })
+}
+
+pub fn Work.move_tab(mut w: Work, op: wire.OpTabMove) fails { Refusal } {
+    let tab = w.tab(op.tab)?
+    let from = tab.session
+    let _ = w.session(op.to)?
+    w.may_edit(.Tab(op.tab))?
+    w.may_edit(.Session(from))?
+    w.may_edit(.Session(op.to))?
+    w.not_closing(.Tab(op.tab))?
+    w.not_closing(.Session(op.to))?
+    let row = w.session(from)?
+    row.tabs.retain { one => one != op.tab }
+    w.put_session(row)
+    w.order_tab(op.to, op.tab, .Some(op.index))?
+    if from == op.to { return }
+    let blocks = blocks_of(tab.layout)
+    tab.session = op.to
+    w.put_tab(tab)
+    let moving = w.followers(blocks, true)?
+    w.go_to(op.to, moving)?
+}
+
+pub fn Work.divide(mut w: Work, op: wire.OpSetDivider) fails { Refusal } {
+    let tab = w.tab_with(op.between.0)?
+    w.may_edit(.Tab(tab))?
+    let layout = set_divider(w.tab(tab)?.layout, op.between.0, op.between.1, op.share)?
+    w.set_layout(tab, layout)?
+}
+
+pub fn Work.bring_forward(mut w: Work, op: wire.OpSetFront) fails { Refusal } {
+    let tab = w.tab_with(op.block)?
+    w.may_edit(.Tab(tab))?
+    let layout = set_front(w.tab(tab)?.layout, op.block)?
+    w.set_layout(tab, layout)?
+}

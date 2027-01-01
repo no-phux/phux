@@ -1,0 +1,8 @@
+/// A store from the command line, for the tests that hold it against the Rust one.
+Package {
+    name: "stored"
+    version: "0.1.0"
+    entry: "stored.main"
+    deps: [Dep { name: "store", source: .Path { path: ".." }, caps: [.Fs, .Clock, .Random], allow_ffi: true }, Dep { name: "wire", caps: [] }]
+    ffi: Ffi {}
+}

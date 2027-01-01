@@ -1,0 +1,192 @@
+/// One host's records in one SQLite file, `v2.sqlite3`: the same file as the Rust server's, so either opens what the other
+/// wrote.
+///
+/// A commit is everything that one request changes, in one transaction. A crash leaves all of it or none. Commit first,
+/// then tell anyone. Each change is one row found by its key.
+///
+/// Opening checks every page, every row's checksum and the write-ahead file. What a damaged thing was is put right only
+/// when that is certain. Otherwise it is set aside as it was, the least that is safe takes its place, and `Opened.unseen`
+/// says so on every start until the person has seen it. When not even that can be done, the file is refused unchanged.
+namespace store
+
+/// An open store. It holds the store's lock until it is closed.
+pub linear struct Store {
+    priv db: Db,
+    priv path: str,
+    priv lock: Lock,
+    /// Rows in `receipts`, so that keeping to the most allowed is not a scan on every commit.
+    priv receipts: u64,
+    /// Size of the write-ahead file at which it is folded into the store.
+    priv fold_at: u64,
+    /// SQLite changes this only for commits through another connection. Never refreshed: such a commit makes what this
+    /// server knows old.
+    priv data_version: i64,
+}
+
+/// A store and everything that it holds.
+pub linear struct Opened {
+    pub store: Store,
+    pub rows: Rows,
+    /// Requests whose ids are used and whose answers are lost. The server refuses them itself.
+    pub claimed: Vec<Claimed>,
+    /// Whether this start had to put anything right.
+    pub mended: bool,
+    /// Everything set aside that nobody has been told of. Tell the person, offer `backups`, and then say so (`seen`).
+    pub unseen: Vec<SetAside>,
+    /// Copies of the store from before, the newest first.
+    pub backups: Vec<str>,
+    /// The number of the last commit.
+    pub journal_seq: u64,
+}
+
+/// What was read from a store.
+pub struct Read { pub rows: Rows, pub claimed: Vec<Claimed>, pub mended: bool, pub unseen: Vec<SetAside>, pub backups: Vec<str>, pub journal_seq: u64 }
+
+/// The store by itself, and what was read from it.
+pub fn Opened.apart(move o: Opened) -> (Store, Read) {
+    let Opened { store, rows, claimed, mended, unseen, backups, journal_seq } = move o
+    (store, Read { rows, claimed, mended, unseen, backups, journal_seq })
+}
+
+/// What a new store starts with.
+pub struct Seed {
+    pub rows: Rows,
+    pub payloads: Vec<(wire.BlockKey, Payload)> = [],
+    /// Requests carried out before, whose ids must stay used.
+    pub claimed: Vec<Claimed> = [],
+    pub journal_seq: u64 = 0,
+    /// Where converted records came from, for a person to read. Without it, no store is made beside a 1.x one: that would
+    /// hide everything in it.
+    pub migrated_from: Option<str> = .None,
+}
+
+/// Makes the store at `path` and puts everything in `seed` into it, in one commit. The folder must be there. A file whose
+/// making was cut short is made again.
+pub fn Store.create(path: str, seed: Seed, now: wire.Stamp) -> Store needs { Io } fails { Error } {
+    make_store(path, seed, now) catch { why => fail why.at(path) }
+}
+
+/// Opens the store at `path` and reads it. Rows that can't be used are set aside and never stop the rest. Only after
+/// `Missing` and `Unfinished` is `create` right. A failure changed nothing.
+pub fn Store.open(path: str, now: wire.Stamp) -> Opened needs { Io } fails { Error } {
+    open_store(path, now, .None, .None) catch { why => fail why.at(path) }
+}
+
+/// The same in the process that had it open before it became another program, with the lock from then.
+pub fn Store.go_on(path: str, move held: std.os.Fd, now: wire.Stamp) -> Opened needs { Io } fails { Error } {
+    let lock = Lock.go_on(path, move held) catch { why => fail why.at(path) }
+    open_store(path, now, .None, .Some(move lock)) catch { why => fail why.at(path) }
+}
+
+/// Closing folds the write-ahead file in when nobody else has the store open.
+pub fn Store.close(move s: Store) needs { Sqlite, std.os.Libc } {
+    let Store { db, lock, .. } = move s
+    db.conn.close()
+    lock.release()
+}
+
+pub fn Store.path(s: Store) -> str { s.path.clone() }
+
+/// The open file that has the store's lock, for the program that takes this one's place.
+pub fn Store.lock(s: Store) -> i32 { s.lock.raw() }
+
+/// Begins a write. Taking the write lock first keeps every other connection out between the check and the commit. `end`
+/// must follow, whatever the work between them comes to.
+pub fn Store.begin(mut s: Store, now: wire.Stamp) needs { Sqlite } fails { Error } {
+    s.db.now = now
+    begin(s.db.conn, s.data_version, s.path)?
+}
+
+/// What was done is on the disk when this returns, or none of it was ever done.
+pub fn Store.end(s: Store, keep: bool) needs { Sqlite } fails { Error } { end(s.db.conn, keep)? }
+
+priv fn begin(c: Conn, expected: i64, path: str) needs { Sqlite } fails { Error } {
+    c.script("BEGIN IMMEDIATE")?
+    let now = try data_version(c)
+    if now is .Ok(version) { if version == expected { return } }
+    end(c, false) ?? {}
+    let _ = now?
+    fail .StaleWriter(path.clone())
+}
+
+priv fn end(c: Conn, keep: bool) needs { Sqlite } fails { Error } {
+    if !keep { return c.script("ROLLBACK") ?? {} }
+    c.script("COMMIT") catch { why => { c.script("ROLLBACK") ?? {}; fail why } }
+}
+
+priv fn data_version(c: Conn) -> i64 needs { Sqlite } fails { Error } { c.count("PRAGMA data_version", [])? }
+
+/// Whether each commit waits for the disk, as it does at first. One that does waits for all before it too. Without, a
+/// machine that fails forgets the last ones, but never one in the middle: only for what the next start would do again.
+pub fn Store.wait_for_disk(s: Store, waits: bool) needs { Sqlite } fails { Error } {
+    // Without the log a commit that does not wait can spoil the file.
+    let has_to = waits || !is_write_ahead(s.db.conn)?
+    s.db.conn.script(if has_to { "PRAGMA synchronous = FULL" } else { "PRAGMA synchronous = NORMAL" })?
+}
+
+/// Writes everything that one request changed. It is on the disk when this returns. A caller that lost a commit on the way
+/// is stopped here, before the store and its memory part. After a failure nothing was written, and memory must not change
+/// either.
+pub fn Store.commit(mut s: Store, change: Transition) needs { Io } fails { Error } {
+    s.write(change) catch { why => fail why.at(s.path) }
+}
+
+priv fn Store.write(mut s: Store, change: Transition) needs { Io } fails { Error } {
+    s.begin(change.now)?
+    let done = try write_all(s.db, change, s.receipts)
+    s.end(done.is_ok())?
+    s.receipts = done?
+    if change.forget.is_empty() { s.fold_if_large() } else { s.fold_soon() }
+}
+
+/// How many receipts there are then.
+priv fn write_all(db: Db, change: Transition, before: u64) -> u64 needs { Sqlite } fails { Error } {
+    let last = db.own_number("journal_seq")? ?? { fail damaged("its journal_seq is missing") }
+    if change.journal_seq != last + 1 { fail .OutOfOrder { needs: last + 1, given: change.journal_seq } }
+    let receipts = before
+    for delta in change.deltas { receipts += db.apply(delta, change)? }
+    if change.receipt is .Some(receipt) { receipts += db.put_receipt(receipt)? }
+    db.put_homes(change)?
+    for one in change.forget { db.forget(one.0, one.1)? }
+    db.put_own("journal_seq", eight(change.journal_seq))?
+    db.prune(receipts)?
+}
+
+/// Moves the write-ahead file into the store, and leaves a word in the store that one follows. Whether nobody was in the
+/// way.
+pub fn Store.fold(mut s: Store) -> bool needs { Sqlite } fails { Error } {
+    s.say_of_log(LOG_FOLLOWS)?
+    s.db.conn.wait(0)
+    let folded = try s.db.conn.ask("PRAGMA wal_checkpoint(TRUNCATE)", [])
+    s.db.conn.wait(BUSY_MS)
+    // This one stays in the write-ahead file until somebody folds that in, whoever it is.
+    s.say_of_log(LOG_READ)?
+    folded? == .Integer(0)
+}
+
+priv fn Store.say_of_log(mut s: Store, word: str) needs { Sqlite } fails { Error } {
+    let now = s.db.now
+    s.begin(now)?
+    let said = try s.db.put_own(LOG, std.bytes.of_str(word))
+    s.end(said.is_ok())?
+    said?
+}
+
+/// The write-ahead file is folded in when it is about this large.
+priv const FOLD_BYTES: u64 = 4_194_304
+
+/// Folds with the next commit at the latest, so that what was erased is not left in the write-ahead file.
+pub fn Store.fold_soon(mut s: Store) needs { Sqlite, std.os.Libc } {
+    s.fold_at = 0
+    s.fold_if_large()
+}
+
+/// The commit is kept whatever becomes of this, so it reports nothing. A reader in the way puts it off until as much has
+/// come again.
+priv fn Store.fold_if_large(mut s: Store) needs { Sqlite, std.os.Libc } {
+    let size = size_of("${s.path}-wal")
+    if size < s.fold_at { return }
+    let folded = s.fold() ?? false
+    // What had to be folded at once still has to be.
+    if folded { s.fold_at = FOLD_BYTES } else if s.fold_at > 0 { s.fold_at = size + FOLD_BYTES }
+}

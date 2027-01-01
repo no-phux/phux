@@ -1,0 +1,255 @@
+namespace terminal
+
+test "a shell is typed to, resized, and its end is told" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty -echo; echo up; read a; echo got $$a; stty size; read a; stty size; exit 7")?
+        b.sees("up\r\n")?
+        let _ = b.hears(n) { w => w is .Started }?
+        b.type(n, "one\r", 1)
+        b.sees("got one\r\n24 80\r\n")?
+        assert(b.verdict(n, 1)? == .Taken)
+        b.ts.resize(n, Size { cols: 91, rows: 17 }, std.sys.Clock.now())?
+        b.type(n, "\r", 2)
+        b.sees("17 91\r\n")?
+        assert(b.ends(n)? == .Exited(7))
+        assert((b.ts.text(n, 0) ?? "").contains("got one"))
+        b.type(n, "late", 3)
+        assert(b.verdict(n, 3)? == .NotTaken && (try b.ts.resize(n, Size { cols: 9, rows: 9 }, std.sys.Clock.now())).is_err())
+        b.ts.forget(n)
+        assert(b.ts.text(n, 0) is .None)
+    }
+}
+
+test "what a program wrote for the size before is laid out at that size" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let wrote = "/tmp/phux-size-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+        defer { std.sys.Fs.remove(wrote) ?? {} }
+        // The space and the return at the last of 80 columns bring a line editor to the next row.
+        let n = b.sh("stty -echo; echo up; read a; printf '\\033[H\\033[J%080d \\r%044d' 0 0; : > $wrote; read a; echo over")?
+        b.sees("up\r\n")?
+        b.type(n, "\r", 1)
+        let waits = std.sys.Command { args: ["-c", "while ! [ -e $wrote ]; do sleep 0.01; done"], timeout_ns: 10_000_000_000, ..std.sys.command("/bin/sh") }
+        assert std.sys.Process.run_status(waits)?.status == .Code(0)
+        // Nobody has read it yet.
+        b.ts.resize(n, Size { cols: 52, rows: 24 }, std.sys.Clock.now())?
+        for _ in 0..3 { b.round()? }
+        let rows = [row.len() for row in (b.ts.text(n, 0) ?? "").split("\n") if !row.is_empty()]
+        std.test.assert_eq("$rows", rows == [124], true)
+        b.type(n, "\r", 2)
+        b.sees("over\r\n")?
+    }
+}
+
+test "a program that is not there says why" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.ts.start(Command { argv: ["/nowhere/at/all"], env: std.sys.EnvMap.empty(), folders: ["/"] }, Size { cols: 80, rows: 24 }, std.sys.Clock.now())?
+        let why = b.hears(n) { w => w is .NotStarted { .. } }?
+        assert(why == What.NotStarted { stage: "exec", errno: 2, why: "exec: No such file or directory" })
+        for _ in 0..3 { b.round()? }
+        assert(b.ts.running() == 0 && b.ts.picture(n, 9) is .None)
+    }
+}
+
+test "a job in the background holds up neither the end nor the close" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("trap '' HUP; sleep 1000 & echo job $$! ; exit 3")?
+        assert(b.ends(n)? == .Exited(3))
+        let job = b.number("job ")?
+        assert(job > 1 && exists(job))
+        // It is nobody's: the program that began it has ended by itself.
+        Sys.kill(job, std.sys.SIGKILL)?
+        assert(is_soon_gone(job))
+    }
+}
+
+test "who ignores the end is killed, with what runs in front" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        // With `-m` the one in front has a process group of its own.
+        let n = b.sh("trap '' HUP TERM; echo shell $$$$ ; set -m; sh -c 'trap \"\" HUP TERM; echo front $$$$ ; while :; do sleep 1; done'")?
+        let (shell, front) = (b.number("shell ")?, b.number("front ")?)
+        let before = std.sys.Clock.now()
+        assert(shell > 1 && front > 1 && shell != front)
+        b.ts.stop(n, std.sys.Clock.now())
+        // The one in front is killed first, and the shell may say so before it is killed itself.
+        let how = b.ends(n)?
+        assert(how == .Signaled(9) || how == .Exited(128 + 9))
+        let took = std.sys.Clock.now() - before
+        assert(took >= S / 2 && took < 3 * S)
+        assert(is_soon_gone(shell) && is_soon_gone(front))
+    }
+}
+
+test "a program may save what it has before its terminal is gone" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("trap 'sleep 0.2; echo saved; exit 4' HUP; echo up; while :; do sleep 0.02; done")?
+        b.sees("up\r\n")?
+        b.ts.stop(n, std.sys.Clock.now())
+        let how = b.hears(n) { w => w is .Ended { .. } }?
+        assert(how == What.Ended { how: .Exited(4), asked: true })
+        b.sees("saved\r\n")?
+    }
+}
+
+test "signals go to the program, and an end that nobody asked for is told late" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("trap 'echo cut' INT; echo up; while :; do sleep 0.02; done")?
+        b.sees("up\r\n")?
+        b.ts.signal(n, std.os.SIGINT, std.sys.Clock.now())?
+        b.sees("cut\r\n")?
+        let other = b.sh("echo me $$$$ ; exec sleep 1000")?
+        let pid = b.number("me ")?
+        let before = std.sys.Clock.now()
+        // Not through phux: the system may be about to end.
+        Sys.kill(pid, std.os.SIGTERM)?
+        assert(b.hears(other) { w => w is .Ended { .. } }? == What.Ended { how: .Signaled(15), asked: false })
+        assert(std.sys.Clock.now() - before >= S)
+        before = std.sys.Clock.now()
+        b.ts.signal(n, std.os.SIGTERM, std.sys.Clock.now())?
+        assert(b.hears(n) { w => w is .Ended { .. } }? == What.Ended { how: .Signaled(15), asked: true })
+        assert(std.sys.Clock.now() - before < S)
+    }
+}
+
+test "a server that ends does not tell what the system ended just before" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("trap 'exit 143' TERM; echo me $$$$ ; while :; do sleep 0.02; done")?
+        Sys.kill(b.number("me ")?, std.os.SIGTERM)?
+        let own = b.sh("exit 3")?
+        b.ts.server_ends()
+        assert(b.hears(own) { w => w is .Ended { .. } }? == What.Ended { how: .Exited(3), asked: false })
+        let until = std.sys.Clock.now() + 2 * S
+        while std.sys.Clock.now() < until { b.round()? }
+        assert(b.ts.until(std.sys.Clock.now()) is .None || b.ts.until(std.sys.Clock.now()).get()? > std.sys.Clock.now())
+        assert(!b.news.any { news => news.n == n && news.what is .Ended { .. } })
+    }
+}
+
+test "a flood in one terminal holds up no other" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let flood = b.sh("yes 0123456789012345678901234567890123456789 | head -c 30000000; echo; echo over")?
+        let shell = b.sh("stty -echo; echo ready; while read a; do echo got $$a; done")?
+        b.sees("ready\r\n")?
+        let most: u64 = 0
+        for i in 0..20 {
+            let before = std.sys.Clock.now()
+            b.type(shell, "$i\r", i)
+            b.sees("got $i\r\n")?
+            most = std.num.max(most, std.sys.Clock.now() - before)
+        }
+        assert(most < S)
+        b.sees("over\r\n")?
+        assert(b.ends(flood)? == .Exited(0))
+        assert(b.out.len() > 30_000_000)
+    }
+}
+
+test "of several that write without end all go on while somebody types, and only what answers that is an echo" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        // A few bytes at a time, as a program does that is slower than who reads it.
+        let floods = [b.sh("while :; do echo one; done")?, b.sh("while :; do echo two; done")?, b.sh("yes three")?]
+        let shell = b.sh("stty -echo; echo ready; while read a; do echo got $$a; done")?
+        b.sees("ready\r\n")?
+        for i in 0..20 {
+            assert(!b.ts.is_echo(b.output_of(shell)))
+            b.ts.input(shell, Input { format: "terminal.bytes/1", body: owned(std.bytes.of_str("$i\r").view_of()), by_person: true }, std.sys.Clock.now())
+            assert(b.ts.is_echo(b.output_of(shell)))
+            for n in floods { assert(!b.ts.is_echo(b.output_of(n)) && b.ts.is_output(b.output_of(n))) }
+            b.sees("got $i\r\n")?
+            // Each of them goes on, and not only until the first answer.
+            for word in ["one\r\n", "two\r\n", "three\r\n"] { b.out.clear(); b.sees(word)? }
+        }
+    }
+}
+
+test "what nobody reads waits up to a limit" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty raw -echo; echo up; sleep 1000")?
+        b.sees("up")?
+        let big = "x".repeat(1_000_000)
+        for i in 0..5 { b.type(n, big, i) }
+        assert(b.verdict(n, 4)? == .NotTaken)
+        for _ in 0..5 { b.round()? }
+        b.ts.leave(std.sys.Clock.now())
+        assert(b.hears(n) { w => w is .Stays { .. } }? == What.Stays { why: UNREAD })
+        b.ts.stop(n, std.sys.Clock.now())
+        assert(b.verdict(n, 0)? == .Unknown && b.verdict(n, 1)? == .NotTaken)
+    }
+}
+
+test "a line that the system would cut is refused, and one for another program is not typed" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty -echo; echo up; cat > /dev/null")?
+        b.sees("up\r\n")?
+        let most: u64 = if std.os.target() is .MacOs { 1024 } else { 4096 }
+        b.type(n, "x".repeat(9000), 1)
+        assert(b.verdict(n, 1)? == Verdict.Refused { why: "the program reads lines of at most $most bytes" })
+        b.type(n, "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n".repeat(250), 2)
+        assert(b.verdict(n, 2)? == .Taken)
+        let now = std.sys.Clock.now()
+        let for_one = Input { format: "terminal.bytes/1", body: owned(b"hi"), ticket: .Some(3), reader: .Some("mate") }
+        b.ts.input(n, for_one, now)
+        assert(b.verdict(n, 3)? == Verdict.NoReader { name: "mate" })
+        b.ts.input(n, Input { format: "terminal.event/1", body: owned(b"\x09"), ticket: .Some(4) }, now)
+        assert(b.verdict(n, 4)? == Verdict.Refused { why: "that is no event" })
+        b.ts.input(n, Input { format: "terminal.bytes/1", body: owned(b"a"), ticket: .Some(5), by_person: true }, now)
+        b.ts.input(n, Input { format: "terminal.bytes/1", body: owned(b"b"), ticket: .Some(6), quiet_ns: S }, now + S / 2)
+        b.ts.input(n, Input { format: "terminal.bytes/1", body: owned(b"c"), ticket: .Some(7), quiet_ns: S }, now + S)
+        assert(b.verdict(n, 5)? == .Taken && b.verdict(n, 6)? == .NotTaken && b.verdict(n, 7)? == .Taken)
+    }
+}
+
+test "what waits for one program is not typed once another reads there" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty raw -echo; echo up; sleep 0.5; exec cat > /dev/null")?
+        b.sees("up")?
+        b.ts.set_reader(n, .Some("mate"))
+        b.type(n, "x".repeat(200_000), 1)
+        b.ts.input(n, Input { format: "terminal.bytes/1", body: owned(b"hi"), ticket: .Some(2), reader: .Some("mate") }, std.sys.Clock.now())
+        assert(b.ts.is_for_reader(n))
+        b.ts.set_reader(n, .None)
+        assert(b.verdict(n, 1)? == .Taken && b.verdict(n, 2)? == Verdict.NoReader { name: "mate" } && !b.ts.is_for_reader(n))
+    }
+}
+
+test "programs are answered, and what they say is told with a limit" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh(r#"stty raw -echo; printf '\033[18t'; head -c 10 | od -An -c; i=0; while [ $i -lt 50 ]; do printf '\a'; sleep 0.01; i=$((i+1)); done; printf '\033]2;mine\007'; exit"#)?
+        b.sees("8   ;   2   4   ;   8   0   t")?
+        b.ts.give_clipboard(n, b"hi", .Some(1), std.sys.Clock.now())
+        assert(b.verdict(n, 1)? == .Taken)
+        let before = std.sys.Clock.now()
+        let _ = b.ends(n)?
+        let rings = b.news.filter { one => one.what == What.Bell }
+        // One a second, the first at once and the last at the end.
+        assert(rings.len() >= 1 && rings.len() <= 3 + (std.sys.Clock.now() - before) / S)
+        assert((b.ts.about(n) ?? { fail std.NotFound {} }).title == "mine")
+    }
+}

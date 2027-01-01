@@ -1,0 +1,112 @@
+/// Values kept for plugins, and a few of the server's own. Each belongs to a place: the host, a session, a tab or a
+/// block, and the transaction that removes the place removes them.
+namespace store
+
+/// Most bytes in a key, in a value, under one place and under the whole host.
+priv const MAX_KEY: u64 = 256
+priv const MAX_VALUE: u64 = 65_536
+priv const MAX_PLACE: u64 = 1_048_576
+priv const MAX_HOST: u64 = 16_777_216
+/// Counted for each row, so an empty value is not free.
+priv const ROW_COST: u64 = 64
+
+/// What the store calls the last revision that it gave.
+priv const DATA_REVISION: str = "data_revision"
+/// What the keys of the server's own values begin with. Nobody else reads or writes them.
+priv const RESERVED: str = "phux."
+
+/// Where a value belongs.
+@derive(Copy, Eq)
+pub enum At { Host, Session(wire.SessionKey), Tab(wire.TabKey), Block(wire.BlockKey) }
+
+priv fn At.columns(at: At) -> (Value, Value) {
+    match at {
+        .Host => (words("host"), .Blob([])),
+        .Session(k) => (words("session"), of_session(k)),
+        .Tab(k) => (words("tab"), of_tab(k)),
+        .Block(k) => (words("block"), of_block(k)),
+    }
+}
+
+/// A value and the revision it has now. A later one is greater, and none ever comes back, not even for a key that was
+/// removed.
+@derive(Eq)
+pub struct Kept { pub value: Vec<u8>, pub revision: u64 }
+
+pub fn Db.drop_data(db: Db, kind: str, key: Value) needs { Sqlite } fails { Error } {
+    let _ = db.conn.run("DELETE FROM data WHERE at_kind = ?1 AND at_key = ?2", [words(kind), key.clone()])?
+}
+
+pub fn Db.data_one(db: Db, at: At, key: str) -> Option<Kept> needs { Sqlite } fails { Error } {
+    let (kind, place) = at.columns()
+    let rows = db.conn.rows("SELECT value, revision FROM data WHERE at_kind = ?1 AND at_key = ?2 AND key = ?3", [kind, place, words(key)])?
+    if rows.is_empty() { .None } else { .Some(Kept { value: as_bytes(rows[0][0]), revision: unsigned(number(rows[0][1]) ?? 0) }) }
+}
+
+/// Every value whose key starts with `prefix`, in the order of the keys. The match is the bytes of the key.
+pub fn Db.data_prefix(db: Db, at: At, prefix: str) -> Vec<(str, Kept)> needs { Sqlite } fails { Error } {
+    let (kind, place) = at.columns()
+    let found: Vec<(str, Kept)> = []
+    let q = db.conn.query("SELECT key, value, revision FROM data WHERE at_kind = ?1 AND at_key = ?2 AND key >= ?3 ORDER BY key", [kind, place, words(prefix)])?
+    defer q.end()
+    while q.next()? is .Some(row) {
+        let key = text(row[0]) ?? ""
+        if !key.starts_with(prefix) { break }
+        found.push((key, Kept { value: as_bytes(row[1]), revision: unsigned(number(row[2]) ?? 0) }))
+    }
+    found
+}
+
+pub fn Db.data_write(db: Db, at: At, key: str, value: [u8], revision: u64) needs { Sqlite } fails { Error } {
+    let (kind, place) = at.columns()
+    db.put(t_data(), [kind, place, words(key), .Blob(value.to_vec()), integer(revision)])?
+}
+
+pub fn Db.data_drop(db: Db, at: At, key: str) needs { Sqlite } fails { Error } {
+    let (kind, place) = at.columns()
+    db.drop(t_data(), [kind, place, words(key)])?
+}
+
+/// One counter for all of the store.
+pub fn Db.next_data_revision(db: Db) -> u64 needs { Sqlite } fails { Error } {
+    let next = (db.own_number(DATA_REVISION)? ?? 0).saturating_add(1)
+    db.put_own(DATA_REVISION, eight(next))?
+    next
+}
+
+/// How many bytes there are in a place, or in all of them.
+priv fn Db.data_sum(db: Db, at: Option<At>) -> u64 needs { Sqlite } fails { Error } {
+    let sum = "SELECT COALESCE(SUM(LENGTH(key) + LENGTH(value) + ?1), 0) FROM data"
+    let n = match at {
+        .Some(place) => {
+            let (kind, key) = place.columns()
+            db.conn.count("$sum WHERE at_kind = ?2 AND at_key = ?3", [integer(ROW_COST), kind, key])?
+        },
+        .None => db.conn.count(sum, [integer(ROW_COST)])?,
+    }
+    unsigned(n)
+}
+
+/// Writes `value`, or removes the key when there is none. `expected` of 0 is a key that is not there; without one,
+/// nothing is checked. Its new revision, or 0 when it is gone.
+pub fn Db.data_put(db: Db, at: At, key: str, value: Option<Vec<u8>>, expected: Option<u64>) -> u64 needs { Sqlite } fails { Error } {
+    let current = db.data_one(at, key)?
+    let (had, was): (u64, u64) = if current is .Some(kept) { (kept.revision, key.len() + kept.value.len() + ROW_COST) } else { (0, 0) }
+    if expected is .Some(wanted) { if wanted != had { fail .Refused(.Stale { current: had }) } }
+    let .Some(bytes) = value else {
+        if current.is_some() { db.data_drop(at, key)? }
+        return 0
+    }
+    let cost = key.len() + bytes.len() + ROW_COST
+    if db.data_sum(.Some(at))?.saturating_sub(was) + cost > MAX_PLACE { fail .Refused(.Bound("a place holds at most 1 MiB")) }
+    if db.data_sum(.None)?.saturating_sub(was) + cost > MAX_HOST { fail .Refused(.Bound("the host holds at most 16 MiB")) }
+    let revision = db.next_data_revision()?
+    db.data_write(at, key, bytes, revision)?
+    revision
+}
+
+priv fn check_data(key: str, value: Option<Vec<u8>>) fails { Error } {
+    if key.starts_with(RESERVED) { fail .Refused(.Reserved) }
+    if key.len() > MAX_KEY { fail .Refused(.Bound("a key is at most 256 bytes")) }
+    if value is .Some(bytes) { if bytes.len() > MAX_VALUE { fail .Refused(.Bound("a value is at most 64 KiB")) } }
+}

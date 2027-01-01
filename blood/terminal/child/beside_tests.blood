@@ -1,0 +1,53 @@
+namespace terminal
+
+/// How it ended and what it wrote. Its group is ended after that.
+priv fn run_beside(argv: Vec<str>, folder: str) -> (Result<Outcome, NotStarted>, str, bool) needs { Tty, std.sys.Clock } fails { std.os.Errno, NotStarted } {
+    let env = std.sys.EnvMap.empty().set("PATH", "/usr/bin:/bin") ?? std.sys.EnvMap.empty()
+    let (source, writes) = pipe()?
+    let started = try Program.start(Errand { argv: argv.clone(), env, folder: folder.clone(), is_bound: true, is_private: true }, .Some(writes.borrow()))
+    std.os.close_quiet(move writes)
+    let p = match move started { .Ok(p) => p, .Err(no) => { std.os.close_quiet(move source); fail no } }
+    std.sys.Clock.sleep(std.time.millis(50))
+    let waits = p.ended() is .None
+    p.goes()
+    let (all, how): (std.bytes.Bytes, Option<Result<Outcome, NotStarted>>) = (std.bytes.Bytes.new(), .None)
+    for _ in 0..500 {
+        let _ = try all.read_from_fd_upto(source, 4096)
+        if how is .None { how = p.ended() } else { break }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    p.signal(std.sys.SIGKILL)
+    p.close()
+    std.os.close_quiet(move source)
+    (how ?? .Ok(.Unobserved), std.text.from_utf8_lossy(all.view_of()), waits)
+}
+
+test "a program beside the server begins when it may, and its group ends with it" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let (how, wrote, waits) = run_beside(["sh", "-c", "pwd; umask; sleep 100 & echo $!; exit 3"], "/usr")?
+        let said = wrote.split("\n")
+        assert waits && how == .Ok(.Exited(3))
+        assert said[0] == "/usr" && said[1].ends_with("77")
+        // Whoever takes in orphans here may not have looked at it yet.
+        assert group_is_over(std.num.parse_i32(said[2])?)
+    }
+}
+
+priv fn group_is_over(pid: i32) -> bool needs { std.sys.Fs, std.sys.Clock, Tty } {
+    for _ in 0..200 {
+        let state = std.sys.Fs.read_text("/proc/$pid/stat") ?? ""
+        if state.contains(") Z ") || !exists(pid) { return true }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+    false
+}
+
+test "what can't be started says why" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let cases: [(str, str, str)] = [("/nowhere/x", "", "exec"), ("true", "/nowhere", "cwd")]
+        for (name, folder, stage) in cases {
+            let (how, _, _) = run_beside([name.clone()], folder)?
+            assert how is .Err(no) && no.stage == stage && no.errno == std.os.ENOENT
+        }
+    }
+}

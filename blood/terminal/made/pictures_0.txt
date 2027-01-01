@@ -1,0 +1,96 @@
+9
+
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;1H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+9
+plain\0d\0a\E[1;31mred\E[0m \E]2;title\07end
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027lplain\0d\0a\E[0m\E[1m\E[38;5;1mred\E[0m end\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[2;8H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+9
+one\0d\0atwo\0d\0athree\0d\0afour\0d\0afive\0d\0asix\0d\0aseven
+\E[?2027lone\0d\0atwo\E[0m\E[2S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027lthree\0d\0afour\0d\0afive\0d\0asix\0d\0aseven\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[5;6H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+1
+one\0d\0atwo\0d\0athree\0d\0afour\0d\0afive\0d\0asix\0d\0aseven
+\E[?2027ltwo\E[0m\E[1S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027lthree\0d\0afour\0d\0afive\0d\0asix\0d\0aseven\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[5;6H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+0
+one\0d\0atwo\0d\0athree\0d\0afour\0d\0afive\0d\0asix\0d\0aseven
+\E[?2027lone\0d\0atwo\E[0m\E[2S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027lthree\0d\0afour\0d\0afive\0d\0asix\0d\0aseven\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[5;6H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+9
+a line that goes on and on over every edge that there is in here, to the end
+\E[?2027la line that goes on and \E[0m \E[2S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027lon over every edge that there is in here, to the end\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[5;5H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+9
+12345678901\e6\bc\a2\e5\ad\97\e6\bc\a2\e5\ad\97\e6\bc\a2\e5\ad\97\e6\bc\a2\e5\ad\97\e6\bc\a21\0d\0a2\0d\0a3\0d\0a4\0d\0a5
+\E[?2027l12345678901\e6\bc\a2\e5\ad\97\e6\bc\a2\e5\ad\97\e6\bc\a2\e5\ad\97\E[0m \E[2S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\e6\bc\a2\e5\ad\97\e6\bc\a21\0d\0a2\0d\0a3\0d\0a4\0d\0a5\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[5;2H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+9
+shell\E[?1049h\E[2;3Heditor\E[?1000h\E[?1006h\E[?25l\E[5 q
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049h\E[?2027l\0d\0a\E[2Ceditor\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[2;9H\E[?25l\E[5 q\E[?2004l\E[?1004l\E[?9l\E[?1000h\E[?1002l\E[?1003l\E[?1005l\E[?1006h\E[?1015l\E[?1016l\E[?1007h
+9
+\E[?2004h\E[?1004h\E[?1007l\E[3 q\E[44m\E[K
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\E[0m\E[48;5;4m\E[12X\E[12C\E[0m\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;1H\E[?25h\E[3 q\E[?2004h\E[?1004h\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007l
+9
+\E]8;;https://example.invalid\E\\link\E]8;;\E\\ \E[4:3;58:5:9mcurly
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\E]8;;https://example.invalid\E\\link\E]8;;\E\\ \E[0m\E[4:3m\E[58;5;9mcurly\E[0m\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;11H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+9
+\E_Ga=T,f=32,s=1,v=2,i=7,c=2,r=3;AQIDBAUGBwg=\E\\
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E_Ga=d,d=I,i=7,q=2;\E\\\E_Ga=t,f=32,s=1,v=2,i=7,q=2,m=0;AQIDBAUGBwg=\E\\\E[1;1H\E_Ga=p,i=7,p=0,U=0,c=2,r=3,x=0,y=0,w=0,h=0,X=0,Y=0,z=0,C=1,q=2;\E\\\E[0m\E[3;3H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+9
+\E[2;4H\E_Ga=T,f=32,s=1,v=2,i=7,c=2,r=3;AQIDBAUGBwg=\E\\
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E_Ga=d,d=I,i=7,q=2;\E\\\E_Ga=t,f=32,s=1,v=2,i=7,q=2,m=0;AQIDBAUGBwg=\E\\\E[2;4H\E_Ga=p,i=7,p=0,U=0,c=2,r=3,x=0,y=0,w=0,h=0,X=0,Y=0,z=0,C=1,q=2;\E\\\E[0m\E[4;6H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+9
+\E[4;1H\E_Ga=T,f=32,s=1,v=2,i=7,c=2,r=3;AQIDBAUGBwg=\E\\\0d\0a\0a\0a\0a
+\E[?2027l\0d\0a\0d\0a\0d\0a\0d\0a\E[0m\E[5S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E_Ga=d,d=I,i=7,q=2;\E\\\E_Ga=t,f=32,s=1,v=2,i=7,q=2,m=0;AQIDBAUGBwg=\E\\\E[1;1H\E_Ga=p,i=7,p=0,U=0,c=2,r=1,x=0,y=1,w=0,h=1,X=0,Y=0,z=0,C=1,q=2;\E\\\E[0m\E[5;1H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+9
+\E[3;11H\E_Ga=T,f=32,s=1,v=2,i=7,c=2,r=3;AQIDBAUGBwg=\E\\\E_Ga=p,i=7,p=3,w=1,h=1,X=3,Y=5,z=-2\E\\
+\E[?2027l\E[0m\E[1S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E_Ga=d,d=I,i=7,q=2;\E\\\E_Ga=t,f=32,s=1,v=2,i=7,q=2,m=0;AQIDBAUGBwg=\E\\\E[5;1H\E_Ga=p,i=7,p=3,U=0,c=0,r=0,x=0,y=0,w=1,h=1,X=3,Y=5,z=-2,C=1,q=2;\E\\\E[2;11H\E_Ga=p,i=7,p=0,U=0,c=2,r=3,x=0,y=0,w=0,h=0,X=0,Y=0,z=0,C=1,q=2;\E\\\E[0m\E[5;2H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+9
+\E_Ga=T,f=32,s=1,v=2,i=7,c=2,r=3;AQIDBAUGBwg=\E\\\E_Ga=d,d=i,i=7\E\\\E_Ga=p,i=7,U=1,c=2,r=2\E\\
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E_Ga=d,d=I,i=7,q=2;\E\\\E_Ga=t,f=32,s=1,v=2,i=7,q=2,m=0;AQIDBAUGBwg=\E\\\E_Ga=p,i=7,p=0,U=1,c=2,r=2,x=0,y=0,w=0,h=0,X=0,Y=0,z=0,C=1,q=2;\E\\\E[0m\E[3;3H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[4:3;58:5:9m\e6\bc\a2\e5\ad\97wwwww\E[?2004l\E[4;1Hhello\E[7mback\08\08ckwww\Ec\E[1;3Hthe quick brown fox\E[9m\09tabwwwwwwwwww\E]11;rgb:01/02/03\E\\\E[3;12H\E[9m\E[1J\E[22me\cc\81wwwwwww\E[1;2H\ED\EM\EE\E[4;5H\ED\EM\EE\E[48;2;200;100;50m\f0\9f\91\8d\f0\9f\8f\bdwwwwwwwwwwww\E[9mthe quick brown foxwwwwww
+\E[?2027l\0d\0a\0d\0a\E[11C\E[0m\E[9me\cc\81\E[0m\E[0m \E[3S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\E[0m\E[9mwwwwwww\E[0m\0d\0a\E[0m\E[9m\E[48;2;200;100;50m\f0\9f\91\8d\f0\9f\8f\bdwwwwwwww\E[0m \0d\E[0m\E[9m\E[48;2;200;100;50mwwwwthe quic\E[0m \0d\E[0m\E[9m\E[48;2;200;100;50mk brown foxw\E[0m \0d\E[0m\E[9m\E[48;2;200;100;50mwwwww\E[0m\E[48;2;200;100;50m\E[7X\E[7C\E[0m\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[5;6H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[7mthe quick brown foxwwwwwwwwwwwww\E[48;5;22m\09tabwwwwwwwwww\E[4me\cc\81wwwwwwwwwwwwwwwwwwwwwww\E[2;2r\E[1T\E[r\E[31mhellowwwwwwwwwwwwwww\E[9m\09tabww\E7\E[3;5r\E[?6h\E[2;1Horigin\E[?6l\E[r\E8\Ec
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;1H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E#8\E#8\Ec\E#8\E#8\E[?2004l\E[?1006h\E[5;9H\ED\EM\EE\E[1;4r\E[1S\E[r\E[3mthe quick brown foxwwwwwwwwwwwwwwwwwwww\E[?25h\E[21;58:2::7:8:9m\f0\9f\98\80xwwwwww\E[5;1H\0d\0ascrolled\E[?1004h\E[5;1H\0d\0ascrolled\E[1;8H\E[9m\E[3J\E[5;1H\0d\0ascrolled\E[2;1H\E[3mSAME TEXT\E[0m\E[5;7H\f0\9f\98\80x\E[3;2H\E[5;5r\E[5;1H\0aregion\0aregion\0aregion\E[r\E[4;5H\E[42me\cc\81\E[0m\0d\0a\E[3;5r\E[5;1H\0aregion\0aregion\0aregion\E[r
+\E[?2027l\E[0m\E[3mwwwwwwwwwwwwwww\E[0m\E[3m\E[4:2m\E[58;2;7;8;9m\f0\9f\98\80xwwwwww\E[0m\0d\0a\E[0m\E[3m\E[9m\E[4:2m\E[58;2;7;8;9mSAME TEXT\E[0m\0d\0a\E[0m\E[3m\E[4:2m\E[58;2;7;8;9mscrolled\E[0m\0d\0a\E[0m\E[3m\E[4:2m\E[58;2;7;8;9mscrolled\E[0m\E[0m\E[5S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\E[0m\E[3m\E[9m\E[4:2m\E[58;2;7;8;9mscroll\E[0m\f0\9f\98\80x\0d\0aregion\0d\0a\E[6Cregion\0d\0a\E[11Cregion\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;1H\E[?25h\E[2 q\E[?2004l\E[?1004h\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006h\E[?1015l\E[?1016l\E[?1007h
+100
+\Ec\E[5;1Hthe quick brown fox\E[1m\09tabwwwwwwww\E[22m\f0\9f\91\8d\f0\9f\8f\bdwwwwwwwwwwwwwwwwwwwwww\E[2;1H\E[48;2;200;100;50mSAME TEXT\E[0m\E[3;1H\E[0mSAME TEXT\E[0m\E#8\E[?2004h\E#8\E[5;1H\E[3L
+\E[?2027l\0d\0a\0d\0a\0d\0a\E[0m\E[4S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027lEEEEEEEEEEEE\0d\0aEEEEEEEEEEEE\0d\0aEEEEEEEEEEEE\0d\0aEEEEEEEEEEEE\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[5;1H\E[?25h\E[2 q\E[?2004h\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[?7l\E[2;3r\E[4S\E[r\E[4:3;58:5:9m\f0\9f\91\8d\f0\9f\8f\bd\E[?47h\E[1;1H\E[0m\E[2K\E[48;2;200;100;50m\E]8;;https://example.invalid\E\\link\E]8;;\E\\wwwwwwwwwwwwwww\E[?25h\E[?5h\E[4;1H\E[1M\E[2;2H\f0\9f\98\80x\E[3;1H\E[2L\E[3;4H\E[7m\E]8;;https://example.invalid\E\\link\E]8;;\E\\\E[0m\0d\0a\E[5;12H\ED\EM\EE\E[4l\E[1;3r\E[3;1H\0aregion\0aregion\E[r\E[?25l\E]4;22;rgb:ff/00/ff\E\\\E[4;2H\f0\9f\98\80x
+\E[!p\E[2J\E[H\E[?1047l\E[?1049l\E[?47h\E[?2027l\E[0m\E[48;2;200;100;50m\E[12X\E[12C\E[0m\0d\0aregion\0d\0a\E[6Cregion\0d\0a\E[1C\f0\9f\98\80x\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[4;5H\E[?25l\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[3;1H\E[4L\E[5;4Hthe quick brown fox\E[7m\f0\9f\98\80xwwwwwwwwwwwwww\E[5;12H\E[48;5;22mthe quick brown fox\E[0m\0d\0a\E[4;1H\E[38;2;1;2;3mSAME TEXT\E[0m\E[?1006h\E[3me\cc\81wwwww\E[5;1H\0d\0ascrolled\Ec\E[5;5r\E[5;1H\0aregion\0aregion\0aregion\E[r\E[1m\E]8;;https://example.invalid\E\\link\E]8;;\E\\wwwwwwwwwwwwwwww\E[1;6H\E[21;58:2::7:8:9m\E[1@\E[1P\E[1X\E[?7h\E7\E[4;5r\E[?6h\E[2;1Horigin\E[?6l\E[r\E8
+\E[?2027l\0d\0a\0d\0a\0d\0a\E[0m\E[4S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\E[0m\E[1m\E]8;;https://example.invalid\E\\link\E]8;;\E\\w\E[1Cwwwww\E[0m\0d\0a\E[0m\E[1mwwwwwwww\E[0m\0d\0a\E[6Cregion\0d\0a\E[11Cr\E[0m\E[1m\E[4:2m\E[58;2;7;8;9morigin\E[0m\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;6H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[5;1H\E[4M\E[5;11Hback\08\08ck\E#8\E[4;10H\E[48;2;200;100;50m\E[1K\E[1;1H\E[21;58:2::7:8:9mSAME TEXT\E[0m\E#8\E[?1004h
+\E[?2027l\E[0m\E[1S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027lEEEEEEEEEEEE\0d\0aEEEEEEEEEEEE\0d\0aEEEEEEEEEEEE\0d\0aEEEEEEEEEEEE\0d\0aEEEEEEEEEEEE\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;1H\E[?25h\E[2 q\E[?2004l\E[?1004h\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[5;1H\0d\0ascrolled\0d\0ascrolled\E[1;4r\E[2S\E[r\E[2;1H\E[22mSAME TEXT\E[0m\E[3 q\E[5;1H\0d\0ascrolled\0d\0ascrolled\Ec\E[?1000h\E[5;10H\e6\bc\a2\e5\ad\97\E[2;1H\E]4;22;rgb:ff/00/ff\E\\\E[7mthe quick brown foxwwwwwwwwwwwwww\E[?1049l\E[2;4H\E[9m\e6\bc\a2\e5\ad\97\E[0m\0d\0a\E[4:3;58:5:9m\09tabwww
+\E[?2027l\E[0m\E[1S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\0d\0a\E[0m\E[7mthe\E[0m\E[9m\e6\bc\a2\e5\ad\97\E[0m\E[7mck brown foxw\E[0m\E[4:3m\E[58;5;9mtabwww\E[0m\E[7mwwwwwww\E[0m\e6\bc\a2\e5\ad\97\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[4;3H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000h\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[21;58:2::7:8:9m\f0\9f\98\80xwwwwwwwwwww\E[48;5;22mhellowwwwwwwwwwwwww\E[5;1H\0d\0ascrolled\0d\0ascrolled\E#8\E[1;1H\E[1L\E[7m\09tabwwwwwwwwwwwwwwwwwwwwwww\E[3;1H\E[2L\E[0m\E]8;;https://example.invalid\E\\link\E]8;;\E\\wwwwwwwwwwwwwwwwwwwwwww\E[4;3Hhello\E[5;1H\0d\0ascrolled\0d\0ascrolled\E[3;12H\E[48;5;22m\f0\9f\91\8d\f0\9f\8f\bdwwwwwww\E[38;5;196m\09tabwwwwwwwwwwwwwwwww\E[3;1H\E[38;2;1;2;3m\E[3@\E[3P\E[3X\E[9mhellowwwwwwwwwwwwwwwwwww\E]4;196;rgb:12/34/56\E\\\E[?1049h\E7\E[2;2r\E[?6h\E[4;1Horigin\E[?6l\E[r\E8\E[2;12H\E[7m\f0\9f\98\80x\E[0m\0d\0a\E7\E[1;5r\E[?6h\E[3;1Horigin\E[?6l\E[r\E8\E[?7h\E[?7l
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049h\E[?2027l\0d\0a\E[11C\E[0m\E[7m\E[9m\E[38;2;1;2;3m\E[48;5;22m \E[0morigin\0d\0a\E[0m\E[9m\E[38;2;1;2;3m\E[48;5;22morigin\E[0m\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[4;1H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[5;5r\E[1T\E[r\E[5;8H\e6\bc\a2\e5\ad\97\E[1;1Hthe quick brown fox\E[1;8H\E[38;2;1;2;3m\E[2K\E[1;12H\E[4m\E[3@\E[3P\E[3X\E[4;5r\E[3S\E[r\E[?1004h\E[?1006h\E[38;2;1;2;3m\09tabwwwwwwwwwwwwwwww\E[4;5r\E[3T\E[r\E[38;5;196m\e6\bc\a2\e5\ad\97wwwwwww\E[4h\E[4;6H\E[0m\E[J\E[3;6H\E[1;5H\E[0m\E[2@\E[2P\E[2X\E[?25h\E[22mthe quick brown foxwwwwwwwwwwwwww\E[5;4H\E[22m\E[K\E[4:3;58:5:9mback\08\08ckwwwwwwwwwwwwwwwwwwww\Ec
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;1H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[1;9H\E[3m\E[3J\E[1;1r\E[2T\E[r\E[1;1H\E[2M\E[?1049l\E[3 q\E[5;1H\0d\0ascrolled\0d\0ascrolled\0d\0ascrolled\0d\0ascrolled\E[53m\f0\9f\98\80xwww\E[1;5H\E[48;2;200;100;50m\E[2J\E[3m\E]8;;https://example.invalid\E\\link\E]8;;\E\\wwwwwwwwwwww\E[31mback\08\08ckw\E[3mthe quick brown foxwwwwwwwwwwwwwwwwwwwww\E7\E[3;5r\E[?6h\E[3;1Horigin\E[?6l\E[r\E8
+\E[?2027l\0d\0a\0d\0a\0d\0a\0d\0a\0d\0a\E[0m\E[48;2;200;100;50m\E[4X\E[4C\E[0m\E[3m\E[53m\E[48;2;200;100;50m\E]8;;https://example.invalid\E\\link\E]8;;\E\\wwww\E[0m\E[0m \E[4S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\E[0m\E[3m\E[53m\E[48;2;200;100;50mwwwwwwww\E[0m\E[3m\E[53m\E[38;5;1m\E[48;2;200;100;50mbckw\E[0m \0d\E[0m\E[3m\E[53m\E[38;5;1m\E[48;2;200;100;50mthe quick br\E[0m \0d\E[0m\E[3m\E[53m\E[38;5;1m\E[48;2;200;100;50mown foxwwwww\E[0m \0d\E[0m\E[3m\E[53m\E[38;5;1m\E[48;2;200;100;50mwwwwwwwwwwww\E[0m \0d\E[0m\E[3m\E[53m\E[38;5;1m\E[48;2;200;100;50morigin\E[0m\E[48;2;200;100;50m\E[6X\E[6C\E[0m\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[5;5H\E[?25h\E[3 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[3;12H\ED\EM\EE\E[42m\f0\9f\91\8d\f0\9f\8f\bdwwwwwwwwww\E[1;3H\E[53m\E[2K\E[5;3H\E[0m\E[1K\E[22mback\08\08ckwwwwwwwwwwwww\E[4l\E]4;22;rgb:ff/00/ff\E\\\E[3 q\E[38;2;1;2;3mhellowwwwwwwwwwwwwwwww\E[22mback\08\08ckww\E[21;58:2::7:8:9mback\08\08ckwwwwwww\E[3;10H\E[9m\E[1J\E[2;1H\E[1L\E[5;11H\E[9mthe quick brown fox\E[0m\0d\0a\E[?12h\E7\E[3;5r\E[?6h\E[1;1Horigin\E[?6l\E[r\E8\E[22m\09tabwwwwwww\E[5;1H\0d\0ascrolled\0d\0ascrolled\E[1;1H\E[1M\E[1;1r\E[1;1H\0aregion\E[r\E[3m\09tabwwwwwwwwwwwwwwwwwww\E[3m\f0\9f\98\80xwwwwwwwwwwww\E]4;22;rgb:ff/00/ff\E\\
+\E[?2027l\E[0m\E[48;5;2m\E[12X\E[12C\E[0m\0d\0a\0d\0a\0d\0a\E[0m\E[48;5;2m\f0\9f\91\8d\f0\9f\8f\bdwwwwwwww\E[0m \0d\E[X\0d\0a\0d\0a\0d\0a\E[10C\E[0m\E[38;2;1;2;3mwwwwwwwbackw\E[0m\E[9m\E[4:2m\E[38;2;1;2;3m\E[58;2;7;8;9mth\E[0morigin\E[0m\E[9m\E[4:2m\E[38;2;1;2;3m\E[58;2;7;8;9mk brow\E[0m\E[0m\E[5S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\E[8C\E[0m\E[3mtabwwwwwwwwwwwwwwwwwww\f0\9f\98\80xwwwwwwwwwwww\E[0m\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[4;10H\E[?25h\E[3 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[4;5r\E[4T\E[r\E#8\E[1;3r\E[1T\E[r\E[3;3r\E[3;1H\0aregion\0aregion\E[r\E#8\E[4;5r\E[1S\E[r\Ec\E[2;10H\E]8;;https://example.invalid\E\\link\E]8;;\E\\\E[2;4H\ED\EM\EE\E[1;1H\E[2L\E[4mthe quick brown foxwwwwwwwww\E[1m\09tabwwwwwwwwwwwwwwwwww\E[3;1H\E[4:3;58:5:9m\E[2@\E[2P\E[2X\Ec\E]4;22;rgb:ff/00/ff\E\\\E7\E[3;3r\E[?6h\E[2;1Horigin\E[?6l\E[r\E8\E[0m\E]8;;https://example.invalid\E\\link\E]8;;\E\\wwwwwwwwwwwwwwwww\E[4m\E]8;;https://example.invalid\E\\link\E]8;;\E\\wwwwwww\E[4;5r\E[2T\E[r\E[5;1H\0d\0ascrolled\E[3;1H\E[48;5;22mSAME TEXT\E[0m\E[3;3r\E[1S\E[r
+\E[?2027l\E]8;;https://example.invalid\E\\link\E]8;;\E\\wwwwwwwwwwwwwwwww\E[0m\E[4m\E]8;;https://example.invalid\E\\lin\E[0m\E]8;;\E\\\E[0m \E[2S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\E[0m\E[4m\E]8;;https://example.invalid\E\\k\E]8;;\E\\wwwwwww\E[0m\0d\0a\E[0m\E[4m\E[48;5;22mSAME TEXT\E[0m\0d\0a\0d\0a\E[0m\E[4mscrolled\E[0m\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;1H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[?7h\E7\E[3;5r\E[?6h\E[4;1Horigin\E[?6l\E[r\E8\E[1;1H\E[4mSAME TEXT\E[0m\E[2;4H\E[42m\E[J\E[4:3;58:5:9m\f0\9f\98\80xwwwwwwwwww\E[5;5H\E[7m\E[2@\E[2P\E[2X\E[2;12H\E[4:3;58:5:9m\E[1K\E[1;6H\E[1;1H\E[38;2;1;2;3mSAME TEXT\E[0m\E[5;5H\E[42m\E[3J\E[?1000h\E[4;1H\E[38;2;1;2;3mSAME TEXT\E[0m\E[5;5r\E[5;1H\0aregion\E[r\E[1;8H\E[22m\E[1@\E[1P\E[1X\E[4h\E[?2004l\E[42m\E]8;;https://example.invalid\E\\link\E]8;;\E\\wwwwwwwwwwwwwwww\Ec\E[?1006h\E[?7l\E[1;1H\E[9mSAME TEXT\E[0m\E[?1006h\E[4h
+\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\E[0m\E[9mSAME TEXT\E[0m\0d\0a\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;10H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006h\E[?1015l\E[?1016l\E[?1007h
+100
+\E[4;10H\e6\bc\a2\e5\ad\97\Ec\E[?25l\E[3;6H\E[31me\cc\81\E[0m\0d\0a\E[48;2;200;100;50me\cc\81www\Ec\E[?47h\E[5;1H\0d\0ascrolled\E[?12h\E[2;2r\E[4S\E[r\E[?1000h\E[2;4H\ED\EM\EE\E[2;1H\E[9mSAME TEXT\E[0m
+\E[!p\E[2J\E[H\E[?1047l\E[?1049l\E[?47h\E[?2027lscrolled\0d\0a\E[0m\E[9mSAME TEXT\E[0m\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[2;10H\E[?25h\E[1 q\E[?2004l\E[?1004l\E[?9l\E[?1000h\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[5;1H\E[3M\E[48;2;200;100;50mhellowwwwwwwwwwwwwwwwwwwww\E[2;5r\E[5;1H\0aregion\0aregion\E[r\E[0mback\08\08ckwwwwwwwwwwwwwwwwwwwwwww\E[2;2r\E[2;1H\0aregion\0aregion\E[r\E[4;5r\E[4T\E[r\E[?12h\E[1;1H\E[42mSAME TEXT\E[0m\E[22mback\08\08ckwwwwwww\E[5;1H\0d\0ascrolled\0d\0ascrolled\E[2;5r\E[3S\E[r
+\E[?2027l\0d\0a\0d\0a\E[0m\E[48;5;2mSAME TEXT\E[0mbacckwwwwwwwwww\E[0m \E[4S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027lregion\E[0m\E[48;2;200;100;50m\E[6X\E[6C\E[0m\0d\0ascrolled\0d\0a\0d\0a\0d\0a\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[1;1H\E[?25h\E[1 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006l\E[?1015l\E[?1016l\E[?1007h
+100
+\E[2;1H\E[4M\E[0mback\08\08ckwwwwwwwwwwwwwwwwwwwwwww\E[42m\09tabwwwwwwwwwwwwwwww\E[31m\E]8;;https://example.invalid\E\\link\E]8;;\E\\wwwwwwwwwwwwwwwwww\E[2;9H\ED\EM\EE\E[3;5r\E[5;1H\0aregion\0aregion\0aregion\E[r\Ec\E[31mthe quick brown foxwwwwwwwwwwwww\E[5;1H\E[1L\E[5;11H\E[48;5;22m\E[K\E[?1006h\E[4h\E[22mback\08\08ckwwwwwwwwwwwwwwwww\E[5;9He\cc\81\E[22m\f0\9f\91\8d\f0\9f\8f\bdwwwwwwwwww\E[5;5r\E[3T\E[r\E[3;1H\E[4L\E#8\E[3;1H\E[3M
+\E[?2027l\E[0m\E[38;5;1mthe quick brown foxwwwwwwwwwwwww\E[0m\E[0m\E[3S\E[!p\E[2J\E[H\E[?47l\E[?1047l\E[?1049l\E[?2027l\E[0m\E[38;5;1m\E[48;5;22mEEEEEEEEEEEE\E[0m\0d\0a\E[0m\E[38;5;1m\E[48;5;22mEEEEEEEEEEEE\E[0m\0d\0a\E[0m\E[48;5;22m\E[12X\E[12C\E[0m\0d\0a\E[0m\E[48;5;22m\E[12X\E[12C\E[0m\0d\0a\E[0m\E[48;5;22m\E[12X\E[12C\E[0m\E_Ga=d,d=R,x=1,y=4294967295,q=2;\E\\\E[0m\E[3;1H\E[?25h\E[2 q\E[?2004l\E[?1004l\E[?9l\E[?1000l\E[?1002l\E[?1003l\E[?1005l\E[?1006h\E[?1015l\E[?1016l\E[?1007h

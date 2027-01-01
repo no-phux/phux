@@ -1,0 +1,203 @@
+namespace terminal
+
+bundle Passing = { World, std.sys.Unix, std.sys.Process }
+
+/// Hands a terminal over to another set of them, over a real socket.
+priv fn pass(mut from: Bench, mut to: Bench, n: u64) -> u64 needs { Passing } fails { std.sys.IoError, Refused, std.os.Errno } {
+    from.ts.leave(std.sys.Clock.now())
+    let said = from.hears(n) { w => w is .CanGo || w is .Stays { .. } }?
+    from.news.clear()
+    if said is .Stays { why } { fail Refused { why: why.clone() } }
+    // What it still had to tell is told here.
+    let (c, fd) = from.ts.carry(n, std.sys.Clock.now())?
+    for one in from.ts.take_news() { if one.what is .Output(bytes) { from.out.push_bytes(bytes.view_of()) } }
+    assert(fd is .Some(_))
+    // The temporary folder of a Mac is too long for the path of a socket.
+    let path = "/tmp/phux-terminal-test-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+    let door = std.sys.Unix.listen(path, 1)?
+    defer { std.os.close_quiet(move door); std.sys.Fs.remove(path) ?? {} }
+    let here = std.sys.Unix.connect(path)?
+    defer { std.os.close_quiet(move here) }
+    let there = std.sys.Unix.accept(door)?
+    defer { std.os.close_quiet(move there) }
+    from.ts.send(n, here)?
+    to.ts.take_up(c, receive_terminal(there)?)?
+}
+
+/// The same, and a test that fails here says why.
+priv fn passed(mut from: Bench, mut to: Bench, n: u64) -> u64 needs { Passing, std.test.Asserts } {
+    let why = ""
+    let m = pass(mut from, mut to, n) catch {
+        Refused { why: no } => { why = no.clone(); 0 },
+        std.os.Errno { code } => { why = "errno $code"; 0 },
+        std.sys.IoError { kind, path, .. } => { why = "$kind at $path"; 0 },
+    }
+    std.test.assert_eq("handing it over: $why", why, "")
+    m
+}
+
+test "a terminal goes on in another process in the middle of a sequence" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let (b, to) = (Bench.new()?, Bench.new()?)
+        defer { (move to).close() }
+        defer { (move b).close() }
+        let n = b.sh(r#"stty -echo; printf '\033]2;mine\007\033]7501;state=working:id=x\007old\n\033[1;3'; read a; printf '1mred\n'; stty size; read a; exit 5"#)?
+        b.sees("old\r\n\x1b[1;3")?
+        let m = passed(mut b, mut to, n)
+        // The one before is out of it, whatever it does.
+        for _ in 0..3 { b.round()? }
+        let old = std.mem.replace(mut b, Bench.new()?)
+        (move old).close()
+        to.type(m, "\r", 1)
+        to.sees("1mred\r\n24 80\r\n")?
+        std.test.assert_eq("the text", (to.ts.text(m, 9) ?? "").trim(), "old\nred\n24 80")
+        assert(std.text.from_utf8_lossy((to.ts.picture(m, 9) ?? { fail std.NotFound {} }).bytes.view_of()).contains("\x1b[1m\x1b[38;5;1mred"))
+        let about = to.ts.about(m) ?? { fail std.NotFound {} }
+        assert(about.title == "mine" && about.statuses.len() == 1)
+        to.type(m, "\r", 2)
+        assert(to.ends(m)? == .Exited(5))
+    }
+}
+
+test "ten servers one after the other lose nothing of a flood" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty -onlcr; seq 1 400000; exit 6")?
+        let all = std.bytes.Bytes.new()
+        for _ in 0..10 {
+            for _ in 0..4 { b.round()? }
+            let to = Bench.new()?
+            let went = passed(mut b, mut to, n)
+            all.push_bytes(b.out.view_of())
+            (move b).close()
+            b = move to
+            n = went
+        }
+        assert(b.ends(n)? == .Exited(6))
+        all.push_bytes(b.out.view_of())
+        let want = std.bytes.Bytes.new()
+        for i in 1..400001 { want.push_str("$i\n") }
+        std.test.assert_eq("bytes", all.len(), want.len())
+        assert(all.view_of().to_vec() == want.view_of().to_vec())
+        let text = b.ts.text(n, 9000) ?? ""
+        // No return before a new line makes stairs, and some of those take two rows.
+        assert(text.contains("391700\n") && text.trim().ends_with("400000"))
+    }
+}
+
+test "a terminal that nobody takes goes on" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty -echo; echo up; while read a; do echo got $$a; done")?
+        b.sees("up\r\n")?
+        assert((try b.ts.carry(n, 0)).is_err())
+        b.ts.leave(std.sys.Clock.now())
+        // It can go at once, so nothing waits until it has to.
+        assert(b.ts.until(5) == .Some(5))
+        b.type(n, "one\r", 1)
+        assert(b.verdict(n, 1)? == .NotTaken)
+        let _ = b.hears(n) { w => w is .CanGo }?
+        let _ = b.ts.carry(n, std.sys.Clock.now())?
+        b.ts.stay()
+        b.type(n, "two\r", 2)
+        b.sees("got two\r\n")?
+    }
+}
+
+priv fn carried(head: str, rest: str) -> Carried { Carried { format: "terminal.carried/1", bytes: std.bytes.Bytes.from_vec(std.bytes.of_str("$head\n$rest")) } }
+
+test "what is written after the copy is left for the next process" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty -echo; while read a; do echo got $$a; done")?
+        b.ts.leave(std.sys.Clock.now())
+        let _ = b.hears(n) { w => w is .CanGo }?
+        let _ = b.ts.carry(n, std.sys.Clock.now())?
+        let _ = b.ts.take_news()
+        b.ts.all[0].t.child.write(b"one\r")
+        // The poll did not forget the terminal yet.
+        let ready: Vec<std.sys.PollEvent> = []
+        let _ = std.sys.Poll.wait(mut b.poll, mut ready, .Some(S))?
+        assert(!ready.is_empty())
+        for e in ready { b.ts.ready(e, std.sys.Clock.now()) }
+        assert(b.ts.take_news().is_empty())
+        b.ts.stay()
+        b.sees("got one\r\n")?
+    }
+}
+
+test "what the server in Rust hands over is read" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        // A picture.
+        let head = r#"{"cols":80,"rows":24,"cell":[9,18],"child":7,"picture":5,"status":"idle","detail":{"busy":true},"directory":"/tmp","later":18446744073709551615}"#
+        let (h, notes, s, _) = read_carried(carried(head, "a\r\nb\x07\x1b]7501;state=done\x07\x1b]2;mine\x1b\\\x1b[3"), .None, Kept {})?
+        assert(h.child == 7 && s.size == Size { cols: 80, rows: 24, cell_w: 9, cell_h: 18 } && s.said.is_empty())
+        std.test.assert_eq("the text", s.text(0).trim(), "a\nb")
+        std.test.assert_eq("open", std.text.from_utf8_lossy(s.open_bytes().view_of()), "\x1b[3")
+        assert(s.title() == "mine" && s.statuses.len() == 1)
+        std.test.assert_eq("notes", notes.map { one => "${one.0} ${std.json.encode(one.1)}" }, ["status \"idle\"", "detail {\"busy\":true}", "directory \"/tmp\"", "later 18446744073709551615"])
+
+        // An engine in the file of the upgrade, in parts.
+        let engine = small_screen(20, 4)
+        engine.write(b"above\r\n1\r\n2\r\n3\r\n4\x1b[1")
+        let whole = engine.whole() ?? { fail std.NotFound {} }
+        let place = r#"{"cols":20,"rows":4,"child":7,"copy":{"at":6,"parts":[10,REST],"tried":true}}"#.replace("REST", "${whole.len() - 10}")
+        let c = carried(place, "\x1b]7501;state=done\x07\x1b[1")
+        assert(c.stored() == Option.Some((6u64, whole.len())))
+        let (_, _, again, filling) = read_carried(c, .Some(whole), Kept {})?
+        if move filling is .Some(f) { again.fill(mut f) }
+        again.write(b"mbold")
+        std.test.assert_eq("the text", again.text(9).trim(), "above\n1\n2\n3\n4bold")
+        assert(again.statuses.len() == 1)
+
+        // What is wrong with others.
+        for (c, why) in [
+            (Carried { format: "acme/1", bytes: std.bytes.Bytes.new() }, "acme/1 is not terminal.carried/1"),
+            (Carried { format: "terminal.carried/1", bytes: owned(b"{}") }, "it has no head"),
+            (carried(r#"{"cols":80,"rows":24,"child":7,"picture":5}"#, "abc"), "it is cut short"),
+            (carried(r#"{"cols":80,"rows":24,"child":7,"whole":3}"#, "abc"), "its engine can't be read"),
+            (carried(place, ""), "its engine is in no file"),
+        ] {
+            match try read_carried(c, .None, Kept {}) { .Ok(_) => assert(false), .Err(e) => std.test.assert_eq("why", e.why, why) }
+        }
+    }
+}
+
+test "what a program left goes on too" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("seq 1 6000; exit 1")?
+        assert(b.ends(n)? == .Exited(1))
+        b.round()?
+        let (c, fd) = b.ts.carry(n, std.sys.Clock.now())?
+        assert(c.format == "terminal.left/1" && fd is .None)
+        let m = b.ts.take_left(c)?
+        assert(b.ts.text(m, 9000) == b.ts.text(n, 9000) && (b.ts.text(m, 9000) ?? "").starts_with("1\n2\n"))
+        assert(b.ts.about(m) is .Some(a) && a.size == Size { cols: 80, rows: 24 })
+    }
+}
+
+test "a program with another engine goes on with a picture" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let n = b.sh("stty -echo; printf '\\033]2;here\\007'; seq 1 90; while read a; do echo got $$a; done")?
+        b.sees("90\r\n")?
+        b.ts.leave(std.sys.Clock.now())
+        let _ = b.hears(n) { w => w is .CanGo }?
+        let (c, _) = b.ts.carry(n, std.sys.Clock.now(), true)?
+        let text = std.text.from_utf8_lossy(c.bytes.view_of())
+        assert text.contains("\"whole\":0,") && text.contains("\"copy\":null") && !text.contains("\"picture\":0,")
+        let (_, _, screen, rest) = read_carried(c, .None, Kept {})?
+        assert rest is .None && screen.title() == "here"
+        let shown = screen.text(200)
+        assert shown.contains("1\n2\n3\n") && shown.contains("89\n90")
+        b.ts.stay()
+        b.type(n, "on\r", 1)
+        b.sees("got on\r\n")?
+    }
+}

@@ -1,0 +1,16 @@
+namespace state
+
+priv fn key(n: u64) -> wire.BlockKey { wire.BlockKey { hi: 0, lo: n } }
+priv fn split(axis: wire.Axis, share: u16, move first: wire.LayoutNodeStack, move second: wire.LayoutNodeStack) -> wire.LayoutNodeStack {
+    .Split(wire.SplitStack { axis, share: wire.Share { n: share }, first, second })
+}
+priv fn beside_of(layout: wire.LayoutNodeStack, block: u64, side: wire.Side) -> Vec<u64> { [s.blocks[0].lo for s in neighbors(layout, key(block), side) ?? []] }
+
+test "what touches a side, and nothing that only meets at a corner" {
+    // 1 | 3 over 4, and 2 under 1.
+    let layout = split(.Row, 3_333, split(.Column, 5_000, leaf(key(1)), leaf(key(2))), split(.Column, 5_000, leaf(key(3)), leaf(key(4))))
+    assert beside_of(layout, 1, .Right) == [3] && beside_of(layout, 1, .Below) == [2] && beside_of(layout, 4, .Left) == [2]
+    assert beside_of(layout, 1, .Left).is_empty() && neighbors(layout, key(9), .Left) is .None
+    let uneven = split(.Row, 5_000, leaf(key(1)), split(.Column, 2_500, leaf(key(3)), leaf(key(4))))
+    assert beside_of(uneven, 1, .Right) == [3, 4] && beside_of(uneven, 4, .Left) == [1]
+}
