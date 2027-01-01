@@ -25,8 +25,10 @@ phux() { "$bin/phux" "$@"; }
 pid=
 trap 'phux server stop --yes >/dev/null 2>&1 || true; [ -z "$pid" ] || kill "$pid" 2>/dev/null || true; rm -rf "${work:?}"' EXIT
 export SERVED="$work/served" HOME="$work/home" XDG_RUNTIME_DIR="$work/run" SHELL=/bin/sh
-# By this phux knows a home that is for a try: a Mac has its temporary files elsewhere.
-export TMPDIR="$work"
+# Until the switch no server in Blood starts in a home that is somebody's own. One among the temporary files is for a try,
+# and so is this one in a try. Before a release phux has to take it for somebody's.
+mkdir "$work/tmp"
+if [ "$unsigned" -eq 1 ]; then export TMPDIR="$work"; else export TMPDIR="$work/tmp"; fi
 export PHUX_NO_SERVICE=1 PHUX_NO_UPDATE_CHECK=1 PHUX_NO_AUTO_LISTEN=1 PHUX_REQUIRE_SIGNATURE=1
 mkdir -p "$SERVED" "$work/tools" "$HOME/.config/phux" "$work/apps"
 mkdir -m 700 "$XDG_RUNTIME_DIR"
@@ -178,4 +180,14 @@ if [ "$served" != "$old" ]; then
   goes_on "after another update" again
   takes_key "$bin/phux" "$(tail -n 1 "$work/key.pub")" "$unsigned"
   leads_back update --channel stable --version "v$old"
+  takes_key "$bin/phux" "$(tail -n 1 "$work/key.pub")" "$unsigned"
 fi
+
+# The next day: no server runs, and the new phux starts one.
+ends_well update
+until_ok is_from "$new" || fail "after the last update the server runs $(runs)"
+phux server stop --yes
+phux new --json -s next -- /bin/cat >/dev/null || fail "$new takes over the server of $old, and starts none itself"
+pid="$(server)"
+is_from "$new" || fail "the server that $new started runs $(runs)"
+echo "ok    $new also starts a server itself"
