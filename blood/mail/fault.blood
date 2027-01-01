@@ -1,0 +1,58 @@
+/// Why the store or its keeper did not do what was asked. The words and their JSON are those of `crates/phux-work`.
+namespace mail
+
+@derive(std.Json, Eq, Show)
+@std.Json(tag: "kind", rename_all: "snake_case")
+pub enum Fault {
+    /// The id was used for another write.
+    OperationConflict { operation_id: str },
+    /// A newer phux wrote this store.
+    UnsupportedSchema { found: i64, supported: i64 },
+    InvalidOperationId { text: str },
+    InvalidText { field: str, reason: str },
+    /// No such letter was sent to this reader.
+    NoMail { id: str, reader: str },
+    NoClaim { fence: u64 },
+    /// Nobody reads that letter here: its computer never joined.
+    NotJoined { address: str },
+    /// Another process has the store, and no keeper answered.
+    Busy,
+    /// The keeper is of another build. It did nothing, and leaves.
+    Stale { keeper: str },
+    /// The line can't be read. Only a keeper of long ago does not say which one it is.
+    BadRequest { message: str, @std.Json(omit_empty) keeper: Option<str> },
+    Store { message: str },
+    /// No keeper could be asked, or it did not answer. This is never sent.
+    Keeper { message: str },
+    /// The hub was not reached or turned this computer away, before it was asked for anything. This is never sent.
+    NotAsked { message: str },
+}
+
+pub fn Fault.text(f: Fault) -> str {
+    match f {
+        .OperationConflict { operation_id } => "operation $operation_id was already used for a different write",
+        .UnsupportedSchema { found, supported } => "work store schema version $found is newer than this binary reads ($supported)",
+        .InvalidOperationId { text } => "operation id must be 32 hex digits and not all zeros: $text",
+        .InvalidText { field, reason } => "$field $reason",
+        .NoMail { id, reader } => "no message $id for $reader",
+        .NoClaim { fence } => "no live claim at fence $fence for this holder",
+        .NotJoined { address } => "mail to $address reaches nobody: ${if address.starts_with("$HUB/") { "no machine has joined this one as its hub" } else { "that machine has not joined this hub" }}; nothing was sent",
+        .Busy => "another process holds the work store; try again",
+        .Stale { keeper } => "another phux version keeps answering for the work store (build $keeper); nothing was written",
+        .BadRequest { message, .. } => "work keeper: $message",
+        .Store { message } => message.clone(),
+        .Keeper { message } => "work keeper: $message",
+        .NotAsked { message } => message.clone(),
+    }
+}
+
+priv fn of_store(why: store.Error) -> Fault {
+    match why {
+        .Sqlite(fault) => .Store { message: "work store: ${fault.text}" },
+        .InUse(_) => .Busy,
+        .Io { code, file } => .Store { message: "work store io: $file: ${std.os.Errno { code }.message()}" },
+        other => .Store { message: other.text() },
+    }
+}
+
+priv fn lost(why: str) -> Fault { .Keeper { message: why.clone() } }

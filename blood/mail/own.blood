@@ -1,0 +1,59 @@
+/// Where the store of a person is, and whether the files that a keeper serves by are still its own.
+namespace mail
+
+pub struct Endpoint {
+    pub store: str,
+    /// Named for the store, so that two state folders never have one keeper.
+    pub socket: str,
+}
+
+pub fn Endpoint.of(state_dir: str, runtime_dir: str) -> Endpoint {
+    let store = "$state_dir/work/work-v1.sqlite"
+    let hash = fnv1a(std.bytes.of_str(store))
+    let name = std.enc.hex_str([((hash >> (56 - 8 * i)) & 0xff).to_u8() for i in 0..8u64])
+    Endpoint { socket: "$runtime_dir/work-$name.sock", store }
+}
+
+/// Every build names the same socket by it.
+priv fn fnv1a(bytes: [u8]) -> u64 {
+    let hash: u64 = 0xcbf2_9ce4_8422_2325
+    for b in bytes { hash = (hash ^ b.to_u64()).wrapping_mul(0x0000_0100_0000_01b3) }
+    hash
+}
+
+/// A file by its path, as it was when the keeper made or opened it.
+priv struct Own {
+    path: str,
+    /// None when it was gone at once.
+    file: Option<(u64, u64)>,
+}
+
+priv fn file_number(is: std.sys.CStat) -> (u64, u64) { let meta = std.sys.stat_meta(is); (meta.dev, meta.inode) }
+
+priv fn own_at(path: str) -> Own needs { std.os.Libc } {
+    let there = try std.os.lstat(path)
+    Own { path: path.clone(), file: if there is .Ok(is) { .Some(file_number(is)) } else { .None } }
+}
+
+/// The open one, which another may have replaced at its path already.
+priv fn own_open(path: str, raw: i32) -> Own needs { std.os.Libc } {
+    let fd = std.os.from_raw(raw)
+    let there = try fd.fstat()
+    let _ = std.os.into_raw(move fd)
+    Own { path: path.clone(), file: if there is .Ok(is) { .Some(file_number(is)) } else { .None } }
+}
+
+/// Whether callers that go to its path still find it. What can't be looked at now counts as there.
+priv fn is_there(o: Own) -> bool needs { std.os.Libc } {
+    match try std.os.lstat(o.path) {
+        .Ok(is) => if o.file is .Some(file) { file == file_number(is) } else { false },
+        .Err(why) => why.code != std.os.ENOENT && why.code != std.os.ENOTDIR,
+    }
+}
+
+/// What others may be in by now stays as it is.
+priv fn folder(dir: str) needs { std.sys.Fs } {
+    for i in 1..dir.len() + 1 { if i == dir.len() || dir.byte(i) == '/' { std.sys.Fs.create_dir_mode(dir[..i].clone(), 0o700) ?? {} } }
+}
+
+priv fn above(path: str) -> str { path[..path.rfind("/") ?? 0].clone() }
