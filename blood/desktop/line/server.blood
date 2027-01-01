@@ -99,7 +99,7 @@ pub struct Server {
 }
 
 pub fn Server.at(path: str, host: str, move target: bphux.Target) -> Server {
-    Server { path: path.clone(), host: host.clone(), target, ways: bphux.net.FarWays.to(if host.is_empty() { path } else { "" }), rx: std.bytes.Bytes.with_capacity(READ), tx: std.bytes.Bytes.new() }
+    Server { path: path.clone(), host: host.clone(), target, ways: bphux.net.FarWays.to(if host.is_empty() { path } else { "" }, false), rx: std.bytes.Bytes.with_capacity(READ), tx: std.bytes.Bytes.new() }
 }
 
 /// The session that it was told to go to, or empty when the server chooses.
@@ -107,6 +107,9 @@ pub fn Server.goes_to(s: Server) -> str { match s.target { .Name { name } | .Cre
 
 /// The server has been reached, though it may not have answered yet.
 pub fn Server.is_open(s: Server) -> bool { s.fd >= 0 && !s.asking }
+
+/// It had a connection and has none now, so nothing sent would arrive, whatever the session looks like.
+pub fn Server.is_cut(s: Server) -> bool { s.dials > 0 && !s.is_open() }
 
 /// What wakes the window when the server says something.
 pub fn Server.watch(s: Server) -> Option<i32> { if s.fd >= 0 { if s.rests_ns is .None { .Some(s.fd) } else { .None } } else if s.door >= 0 { .Some(s.door) } else { .None } }
@@ -278,7 +281,7 @@ pub fn Server.frames(mut s: Server, mut core: bphux.state.Core) fails { std.Malf
     while bphux.frame_len(s.rx, at)? is .Some(n) {
         let kind = s.rx.view_of()[at + 4]
         let body = s.rx.view_of()[at + 5..at + 4 + n]
-        if kind == bphux.HELLO_OK { s.typing.greets(); s.learn_answers(mut core) }
+        if kind == bphux.HELLO_OK { s.typing.greets(bphux.server.had_come(body)); s.learn_answers(mut core) }
         if kind == bphux.PONG { s.typing.answered(bphux.uint(body, 1), mut core.out, core.now_ns); s.heard_answer(bphux.uint(body, 1), mut core) }
         else if !s.reads.is_empty() && preview_reply(mut s.reads, kind, body, core.now_ns) { core.touched = true }
         else { core.apply(kind, body)? }
@@ -294,7 +297,7 @@ pub fn Server.lose(mut s: Server, mut core: bphux.state.Core, why: str) -> bool 
     s.close()
     s.forget_keys(mut core)
     // One that ends the attach as it should said so first. The socket may close in the same read.
-    if core.stopping { core.client.connection = .Attached }
+    if core.stopping { core.client.connection = .Connecting }
     if core.client.connection is .Ended { .. } && !s.stays(core) { return true }
     if !core.client.session.name.is_empty() { s.target = .Name { name: core.client.session.name.clone() } }
     if core.placed { s.tries = 0 }
@@ -311,6 +314,8 @@ priv fn Server.forget_keys(mut s: Server, mut core: bphux.state.Core) {
     s.typing.lost()
     s.typing.unsent += core.drop_typed()
     s.typing.unsent += core.left_behind()
+    // What the session was told is no word of the next connection. What is done here meanwhile must not bring this one back.
+    core.line_over()
 }
 
 priv fn expecting(core: bphux.state.Core) -> Option<Reply> {

@@ -28,7 +28,7 @@ pub(super) struct Line {
 impl Line {
     /// Of the server on this socket.
     pub(super) async fn connect(socket: &Path, name: &str) -> Result<Self, LinkError> {
-        Self::greet(local(socket).await?, name).await
+        Self::greet(local(socket).await?, ask::Hello::new(name)).await
     }
 
     /// Of the server on `computer`, which the one on this socket has linked.
@@ -44,7 +44,7 @@ impl Line {
         };
         queue(&mut way, ask)?;
         match next(&mut way).await? {
-            ToClient::Done(_) => Self::greet(way, name).await,
+            ToClient::Done(_) => Self::greet(way, ask::Hello::new(name)).await,
             ToClient::Failed(failed) => Err(LinkError::Refused(failed.into())),
             _ => Err(LinkError::Nonsense("no way".to_owned())),
         }
@@ -53,22 +53,25 @@ impl Line {
     /// Of a computer this one is paired with.
     pub(super) async fn dial(
         target: &Target,
-        name: &str,
+        hello: ask::Hello,
         within: Duration,
     ) -> Result<Self, LinkError> {
+        let name = hello.client_name.clone();
         let way = Way::dial(target, within).await;
         let way = way.map_err(|why| match why {
             WayError::Broke(why) => LinkError::Unreached(why),
             why => why.into(),
         })?;
-        let greeted = tokio::time::timeout(within, Self::greet(way, name)).await;
+        let greeted = tokio::time::timeout(within, Self::greet(way, hello)).await;
         let late = |_| {
             phase("hello_deadline");
             LinkError::Silent(within)
         };
         match greeted.map_err(late)? {
             // It let this one in, and then it hung up on its first word.
-            Err(LinkError::Io(_) | LinkError::Over(None)) if is_old(target, name, within).await => {
+            Err(LinkError::Io(_) | LinkError::Over(None))
+                if is_old(target, &name, within).await =>
+            {
                 phase("answered_old");
                 Err(LinkError::Old)
             }
@@ -76,8 +79,8 @@ impl Line {
         }
     }
 
-    pub(super) async fn greet(mut way: Way, name: &str) -> Result<Self, LinkError> {
-        queue(&mut way, ask::Hello::new(name))?;
+    pub(super) async fn greet(mut way: Way, hello: ask::Hello) -> Result<Self, LinkError> {
+        queue(&mut way, hello)?;
         way.flush().await?;
         phase("hello_sent");
         let said = next(&mut way).await?;

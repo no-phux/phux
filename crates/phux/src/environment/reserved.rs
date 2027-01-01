@@ -139,6 +139,8 @@ pub(crate) const RESERVED: &[EnvGroup] = &[
                 manager's unit, an ssh bridge. Setting one by hand is not supported.",
         names: &[
             "PHUX_ASKPASS",
+            "PHUX_EDGE_CODE",
+            "PHUX_EDGE_TOKEN",
             "PHUX_MCP_PID",
             "PHUX_PROBE_BUILD_KIND",
             "PHUX_PROBE_UPGRADE_BLOB",

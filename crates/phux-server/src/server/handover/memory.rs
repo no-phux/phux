@@ -13,6 +13,7 @@ use crate::server::answers::Judged;
 use crate::server::host::Server;
 use crate::server::lease::Held;
 use crate::server::send::Said;
+use crate::server::typed_on::Typing;
 
 /// What one server process tells the next last of all.
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -22,6 +23,8 @@ pub(super) struct Memory {
     pub(super) typed: Vec<Typed>,
     /// What became of input, the oldest first.
     sent: Vec<Said>,
+    /// How much was typed on each connection, the oldest first.
+    typing: Vec<Typing>,
     /// What became of answers, the oldest first.
     judged: Vec<Judged>,
     /// Who alone may type for a while.
@@ -47,6 +50,7 @@ impl Server {
         Memory {
             typed,
             sent: self.sent.all().collect(),
+            typing: self.typing().collect(),
             judged: self.answers.all().collect(),
             leases: self.leases.for_a_while().collect(),
             awake: self.awake.asked,
@@ -58,6 +62,7 @@ impl Server {
     /// Know it again, before there is a client.
     pub(super) fn remember(&mut self, memory: Memory, now: Stamp) {
         self.sent.remember(memory.sent);
+        self.remember_typing(memory.typing);
         self.answers.remember(memory.judged);
         self.awake.asked = memory.awake;
         for (creator, pid) in memory.makers {

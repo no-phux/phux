@@ -25,6 +25,15 @@ pub fn is_dev() -> bool needs { std.sys.Process } {
     own.contains("/target/")
 }
 
+/// How a development build starts its edge, which lies in a folder from where it would take the files of the phux in use.
+/// What it is started with stays the same process.
+pub fn in_profile(words: Vec<str>) -> Vec<str> needs { std.sys.Env, std.sys.Process } {
+    if !is_dev() || std.sys.Env.var_non_empty("PHUX_PROFILE").is_some() { return words.clone() }
+    let out: Vec<str> = ["/usr/bin/env", "PHUX_PROFILE=${profile()}"]
+    out.append_cloned(words)
+    out
+}
+
 priv fn suffixed(stem: str) -> str needs { std.sys.Env, std.sys.Process } {
     let p = profile()
     if p == "default" { stem.clone() } else { "${stem}-${p}" }
@@ -123,7 +132,9 @@ pub fn foreign_state() -> Option<str> needs { std.sys.Env, std.sys.Process, std.
 }
 
 /// Nothing where it is not known, as on a Mac.
-priv fn machine() -> str needs { std.sys.Env, std.sys.Fs } {
+priv fn machine() -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    // One computer is several in a test.
+    if is_dev() { if std.sys.Env.var_non_empty("PHUX_TEST_MACHINE_ID") is .Some(name) { return name } }
     let host = host()
     for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
         let id = (std.sys.Fs.read_text(path) ?? "").trim().clone()

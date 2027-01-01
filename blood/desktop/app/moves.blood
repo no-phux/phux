@@ -217,7 +217,7 @@ pub fn App.undo_last(mut a: App, w: u64) {
     let waits = closing(a.lines[n].core, u)
     if waits {
         let gen = a.lines[n].id.gen
-        if !a.keep(w, line, .Next { gen }, .Restore { undo: u.clone() }) { a.undo.push(move u); return }
+        if !a.keep(w, line, .Next { gen, not: "" }, .Restore { undo: u.clone() }) { a.undo.push(move u); return }
     } else { a.take_back(n, u) }
     // Quicker than the server, which may only now say that the pane had left.
     for h in mut a.windows[w].frames { if h.line == line { h.stays = a.now + UNDONE_NS } }

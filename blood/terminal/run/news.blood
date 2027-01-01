@@ -58,7 +58,8 @@ pub fn Says.hear(mut s: Says, move said: Vec<Said>) -> bool {
     for one in move said {
         match one {
             .Bell => { s.rings = true },
-            .Note { title, body } => { s.note = .Some(.Note { title, body }) },
+            // A bell with words.
+            .Note { title, body } => { s.rings = true; s.note = .Some(.Note { title, body }) },
             .Runs { line } => s.command(.Runs { line }),
             .Ran { code } => s.command(.Ran { code }),
             .Resumes { body } => s.command(.Resumes { body }),

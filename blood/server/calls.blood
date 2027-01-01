@@ -32,7 +32,16 @@ priv struct Call { number: u32, what: What, maker: u64 = 0, named: Option<Named>
 @derive(Copy)
 pub struct Named { block: wire.BlockKey, alias: wire.Alias, ties: bool }
 
-pub struct Calls { priv all: Vec<Call> = [], priv last: u32 = 0 }
+pub struct Calls {
+    priv all: Vec<Call> = [],
+    priv last: u32 = 0,
+    /// Reviews whose creator reads how they go on. It gives up by itself.
+    pub read_now: Vec<u32> = [],
+    /// Reviews whose creator gave up reading.
+    pub late: Vec<u32> = [],
+    /// What the server itself would have begun, had it been read in time: the number, the block and how that was.
+    priv left: Vec<(u32, wire.BlockKey, wire.Revision)> = [],
+}
 
 pub fn Calls.new() -> Calls { Calls {} }
 /// But for who waits for something that may never come.
@@ -76,7 +85,7 @@ pub fn Host.method_of(h: Host, to: wire.Target, name: str) -> wire.MethodSpec fa
 
 /// Somebody else answers it.
 pub fn Host.waits_for(mut h: Host, i: u64, ask: Use, spec: wire.MethodSpec) -> u32 {
-    h.clients[i].calls += 1
+    if !(ask.to is .Host && is_apart(ask.method)) { h.clients[i].calls += 1 }
     let within = std.num.min(spec.timeout_ms.to_u64() + SLACK_MS, (ask.within_ms ?? 0xffff_ffff).to_u64())
     h.waits(.Method { client: h.clients[i].id, request_id: ask.request_id, operation: ask.operation, to: ask.to.clone(), spec: spec.clone() }, within)
 }
@@ -88,14 +97,19 @@ pub fn Host.use_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     if h.lacks_on(i, spec.need, on, "use ${spec.name} here") is .Some(no) { fail no }
     if not_fit(spec, ask) is .Some(no) { fail no }
     let client = h.clients[i].id
-    if h.clients[i].calls >= MOST_CALLS { fail too_many() }
+    if h.clients[i].calls >= MOST_CALLS && !(ask.to is .Host && is_apart(ask.method)) { fail too_many() }
     if spec.drives { if ask.to is .Block(at) { if h.held_from(h.leased_as(at.block), client) is .Some(no) { fail no } } }
-    if ask.to is .Host { return h.host_method(i, ask)? }
+    let is_change = spec.effect != .Known(.Read)
+    if ask.to is .Host {
+        if is_change { h.logs_call(h.clients[i].doer(), ask) }
+        return h.host_method(i, ask)?
+    }
     let longest = spec.timeout_ms.to_u64() + SLACK_MS
     let within = std.num.min(longest, (ask.within_ms ?? 0xffff_ffff).to_u64())
     let (maker, block, run) = h.asked_of(ask.to)?
     let named = h.named_by(i, spec, ask.args)?
     let generation = h.makers[maker].generation ?? { fail edge.No.new(.InvalidCommand, "refused", h.makers[maker].why) }
+    if is_change { h.logs_call(h.clients[i].doer(), ask) }
     let by = h.clients[i].caller.attribution()
     let number = h.waits_for(i, ask, spec)
     h.asks_of(number, h.makers[maker].id, named)
@@ -186,6 +200,11 @@ pub fn Host.answers_no_more(mut h: Host, maker: u64) {
     h.answers_are_lost()
 }
 
+/// Its time is over, but for one that is read.
+pub fn Host.call_is_due(mut h: Host, number: u32) {
+    if h.calls.read_now.contains(number) { h.timer(SLACK_MS * 1_000_000, .Call(number)) } else { h.call_is_lost(number) }
+}
+
 pub fn Host.call_is_lost(mut h: Host, number: u32, why: str = "it took too long") {
     let .Some(i) = (h.calls.all.find_index { c => c.number == number }) else { return }
     let only_reads = match h.calls.all[i].what { .Method { operation, .. } => operation is .None, .Review(_) | .Text(_) => true }
@@ -200,13 +219,17 @@ pub fn Host.answered(mut h: Host, number: u32, said: Result<wire.Opaque, edge.No
         .Text(search) => h.text_came(search, said),
         .Method { client, request_id, operation, to, spec } => {
             let .Some(at) = h.at(client) else { return }
-            h.clients[at].calls -= 1
+            if !(to is .Host && is_apart(spec.name)) { h.clients[at].calls -= 1 }
             let now = said.clone()
             // What it may see can have changed meanwhile.
             if h.may_no_more(at, to, spec) is .Some(no) { now = without_words(said, operation is .Some(_), no) }
             match now {
-                .Ok(result) => h.say(client, server.BlockResult { request_id, result, operation }),
-                .Err(no) => h.fails(client, request_id, operation, no),
+                // What a forwarded port carries lets everything else pass.
+                .Ok(result) => {
+                    let said = server.BlockResult { request_id, result, operation }
+                    if to is .Host && spec.name == FORWARD_READ { h.clients[at].out.say_behind(said) } else { h.say(client, said) }
+                },
+                .Err(no) => { h.logs_refusal(client, spec.name, no); h.fails(client, request_id, operation, no) },
             }
         },
     }

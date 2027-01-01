@@ -1,0 +1,7 @@
+namespace desk.edge
+
+test "the build is called as phux calls it" {
+    let version = desk.base.VERSION
+    assert build_of("blood.0123456789012345678901234567890123456789\n") == "${version}+blood.0123456"
+    for none in ["", "v${version}\n", "blood.0123"] { assert build_of(none) == version }
+}

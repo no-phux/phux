@@ -88,7 +88,7 @@ priv fn Shells.carry_out_call(mut s: Shells, i: u64, call: agents.Call) -> wire.
     if s.all[i].is_over { fail agents.Bad { why: "its program is gone" } }
     if call.method == agents.REPORT { s.all[i].seat.reports(s.book, call, s.clock)?; s.all[i].is_new = true } else {
         s.all[i].leaves.talks(agents.conversation_of(call)?)
-        s.keep(i)
+        s.keep(i, true)
     }
     agents.sent()
 }

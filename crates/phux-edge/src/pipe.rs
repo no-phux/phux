@@ -19,7 +19,7 @@ use phux_client_runtime::dial::{Dial, NoServer};
 use phux_client_runtime::session::{Session, SessionError, control_caps};
 use phux_client_runtime::{Target, TlsClientIdentity, Transport};
 use phux_config::toml_registry::reject_duplicate_names;
-use tokio::io::AsyncWriteExt as _;
+use tokio::io::{AsyncWriteExt as _, Interest, Ready};
 use tokio::net::UnixStream;
 
 /// Carry the connection of `near` to the server of `host`.
@@ -28,9 +28,44 @@ use tokio::net::UnixStream;
 ///
 /// `near` can't be told how it went.
 pub async fn carry(host: &str, near: Near, no_server: NoServer) -> io::Result<()> {
+    over(host, reach(host, no_server), near).await
+}
+
+/// The same, over a dial that was planned, or the reason why there is none.
+///
+/// # Errors
+///
+/// As [`carry`].
+pub async fn carry_dial(host: &str, dial: Result<Dial, String>, near: Near) -> io::Result<()> {
+    let reached = async {
+        let dial = dial.map_err(|why| line("refused", &why))?;
+        if let Dial::Ssh { destination, .. } = &dial {
+            plain(destination).map_err(|why| line("refused", &why))?;
+        }
+        match Box::pin(Session::dial(&dial)).await {
+            Ok(session) => Ok((dial, None, session)),
+            Err(failure) => Err(told(host, &dial, &failure)),
+        }
+    };
+    over(host, reached, near).await
+}
+
+/// A connection on which nothing was said yet, how it was dialed, and where else
+/// there may be a 2.0 server.
+type Reached = (Dial, Option<Target>, Session);
+
+async fn over(
+    host: &str,
+    reached: impl Future<Output = Result<Reached, String>>,
+    near: Near,
+) -> io::Result<()> {
     near.set_nonblocking(true)?;
     let mut last = UnixStream::from_std(near.try_clone()?)?;
-    let why = match reach(host, no_server).await {
+    let reached = tokio::select! {
+        reached = reached => reached,
+        () = hung_up(&last) => return Ok(()),
+    };
+    let why = match reached {
         Ok((dial, beside, session)) => {
             last.write_all(b"\n").await?;
             let ended = session.relay(UnixStream::from_std(near)?, beside).await;
@@ -42,6 +77,19 @@ pub async fn carry(host: &str, near: Near, no_server: NoServer) -> io::Result<()
         Err(why) => why,
     };
     last.write_all(format!("{why}\n").as_bytes()).await
+}
+
+/// The program at the other end is gone, as after Ctrl-C. Its shell may have let
+/// this one ignore that, and ssh would go on trying.
+async fn hung_up(near: &UnixStream) {
+    while !near
+        .ready(Interest::READABLE)
+        .await
+        .is_ok_and(Ready::is_read_closed)
+    {
+        // What it said already waits for the connection, and is always ready.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }
 
 /// Only open the way to `host`, from a terminal in which ssh may ask. It stays
@@ -194,7 +242,7 @@ fn plain(name: &str) -> Result<(), String> {
 
 /// A connection on which nothing was said yet, and where a 2.0 server is while a
 /// 1.x one has its port; or the line that says why there is none.
-async fn reach(host: &str, no_server: NoServer) -> Result<(Dial, Option<Target>, Session), String> {
+async fn reach(host: &str, no_server: NoServer) -> Result<Reached, String> {
     let target = resolve(host).map_err(|why| line("refused", &why))?;
     let dial = plan(&target).await.map_err(|why| line("lost", &why))?;
     let dial = dial.without_a_server(no_server);

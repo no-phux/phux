@@ -66,11 +66,11 @@ pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Re
     if !out.json {
         if !name.is_empty() { phux.name.check(name)? }
         out.needs_terminal()?
-        if c.remote.remote is .Some(_) { fail phux.not_here("showing a session of another computer") }
     }
     let is_named = c.name is .Some(_) || c.session is .Some(_)
     if is_named { phux.name.check(name)? }
-    let l = phux.link.at(mut out, c.remote, true)?
+    let to: Option<phux.attach.There> = if c.remote.remote is .Some(name) && !out.json { .Some(phux.attach.there(name, .None)?) } else { .None }
+    let l = if to is .Some(t) { t.met(mut out)? } else { phux.link.at(mut out, c.remote, true)? }
     if !is_named { name = phux.cfg.first_session([row.session.name.clone() for row in l.host()?.sessions]).0 }
     if !out.json { l.check_outside()? }
     let is_far = c.remote.remote is .Some(_)
@@ -90,7 +90,7 @@ pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Re
     match try l.change_as(own, op, options) {
         .Ok(applied) => {
             // Whoever looks at it sees what became of its program.
-            if !out.json { return l.present(phux.tui.What { session: .Some(name) }, mut out)? }
+            if !out.json { return l.present(phux.tui.What { session: .Some(name), far: if to is .Some(t) { t.far.clone() } else { phux.tui.Far {} } }, mut out)? }
             out.answer(l.opened(applied)?)
             0
         },

@@ -51,7 +51,19 @@ pub fn Now.follow(mut n: Now, block: wire.BlockKey, run: Option<wire.Run>) -> Ve
         n.says = .None
     }
     n.run = id
+    if why_of(run) is .Some(why) { n.notes(block, why, mut out) }
     out
+}
+
+/// Why it does not run, if its record says so.
+pub fn why_of(run: Option<wire.Run>) -> Option<str> { if run is .Some(r) { r.why.clone() } else { .None } }
+
+/// What could not be started has no program that says anything of itself. Its record does, also after a restart.
+pub fn Now.notes(mut n: Now, block: wire.BlockKey, why: str, mut out: Vec<wire.Change>) {
+    let status = wire.Status { note: .Some(why.clone()), ..n.status.clone() ?? wire.Status {} }
+    if n.status == Option.Some(status.clone()) { return }
+    n.status = .Some(status.clone())
+    out.push(.Status(wire.ChangeStatus { block, status }))
 }
 
 pub fn Now.ask(mut n: Now, block: wire.BlockKey, ask: wire.Ask, mut out: Vec<wire.Change>) {

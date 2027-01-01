@@ -1,0 +1,162 @@
+/// `phux pair ls`, `prune`, `rotate` and `revoke`: no server is asked.
+namespace phux.pair
+
+priv const UNSAFE: str = "but the store directory could not be synced; do not retry"
+priv const REFUSED_NOW: str = "A running server refuses it from its next connection attempt and ends its live connections; no restart is needed."
+
+priv fn list(s: Store, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let e = edge(s.path())?
+    defer e.close()
+    let said = e.ask_store("list", []) catch { no => fail of_pair(no, "pair ls") }
+    if phux.values.text(said, "why_no_guests") is .Some(why) { out.say(.Warn, "pair ls: who is invited to one block can't be read: ${why}") }
+    let now = std.sys.Clock.wall()
+    let all = phux.values.items_of(phux.values.at(said, "credentials"))
+    let guests = phux.values.at(said, "guests")
+    let owners = match try phux.cfg.loaded() { .Ok(l) => l.config.policy.tailnet_owner, .Err(_) => false }
+    if out.json {
+        let rows = [phux.values.with(c, "status", phux.values.word(state_of(c, now).0)) for c in all]
+        out.answer(phux.values.record([
+            ("schema_version", phux.values.of("1")), ("operation", phux.values.word("ls")), ("tokens_path", phux.values.word(s.path())),
+            ("tailnet_owner", phux.values.flag(owners)), ("credentials", phux.values.list(rows)), ("guests", guests),
+        ]))
+        return 0
+    }
+    if owners { out.line("Your own tailnet devices connect without a token ([policy] tailnet-owner = true).") }
+    let guests = phux.values.items_of(guests)
+    // The bearer of a guest is in their own line below.
+    let theirs = [phux.values.text(g, "bearer_id") ?? "" for g in guests]
+    let rows = [c.clone() for c in all if !theirs.contains(phux.values.text(c, "id") ?? "")]
+    if rows.is_empty() { out.line("No credentials in ${s.path()}.") } else {
+        out.line(row(["ID", "MINTED", "LAST SEEN", "STATUS"], [36, 20, 20]))
+        for c in rows {
+            let (state, until) = state_of(c, now)
+            let ends = if until is .Some(t) { " (until ${clock(t)})" } else { "" }
+            let seen = if time_of(c, "last_seen") is .Some(t) { clock(t) } else { "never" }
+            let minted = if time_of(c, "issued_at") is .Some(t) { clock(t) } else { "" }
+            out.line(row([phux.values.text(c, "id") ?? "", minted, seen, "${state}${ends}"], [36, 20, 20]))
+        }
+    }
+    if guests.is_empty() { return 0 }
+    out.line("")
+    out.line(row(["GUEST", "NAME", "BLOCK", "MAY", "STATUS"], [12, 24, 24, 5]))
+    for g in guests {
+        let state = phux.values.text(g, "status") ?? ""
+        let ends = if state == "invited" || state == "active" { " (until ${phux.values.text(g, "expires_at") ?? ""})" } else { "" }
+        out.line(row([of(g, "id"), of(g, "name"), of(g, "called"), of(g, "may"), "${state}${ends}"], [12, 24, 24, 5]))
+    }
+    0
+}
+
+priv fn of(v: std.json.Value, key: str) -> str { phux.values.text(v, key) ?? "" }
+
+/// Two spaces between columns, and nothing after the last.
+priv fn row(cells: Vec<str>, wide: Vec<u64>) -> str {
+    let out = ""
+    for i in 0..cells.len() {
+        if i == wide.len() { out.push(phux.plain(cells[i])); break }
+        std.text.push_pad_end(mut out, phux.plain(cells[i]), wide[i], SPACE)
+        out.push("  ")
+    }
+    out
+}
+
+priv fn time_of(c: std.json.Value, key: str) -> Option<std.time.Timestamp> {
+    match try std.time.parse_rfc3339(phux.values.text(c, key)?) { .Ok(t) => .Some(t), .Err(_) => .None }
+}
+
+priv fn clock(t: std.time.Timestamp) -> str {
+    let text = std.time.format_rfc3339(std.time.Timestamp { ns: t.ns / phux.SECOND.to_i64() * phux.SECOND.to_i64() })
+    text.replace("T", " ").replace("Z", "")
+}
+
+/// How it is with a credential, and when it stops working.
+pub fn state_of(c: std.json.Value, now: std.time.Timestamp) -> (str, Option<std.time.Timestamp>) {
+    if is_on(c, "revoked") { return ("revoked", .None) }
+    let until: Option<std.time.Timestamp> = match (time_of(c, "link_expires_at"), time_of(c, "expires_at")) {
+        (.Some(a), .Some(b)) => .Some(if a.ns < b.ns { a } else { b }),
+        (.Some(a), .None) => .Some(a),
+        (.None, b) => b,
+    }
+    if until is .Some(t) && now.ns >= t.ns { return ("expired", until) }
+    (if time_of(c, "last_seen") is .None { "unused" } else { "active" }, until)
+}
+
+priv fn prune(c: Prune, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let e = edge(c.store.path())?
+    defer e.close()
+    let said = e.ask_store("prune", [("unused_for", number(.Some(c.unused_for.ns / phux.SECOND)))]) catch { no => fail of_pair(no, "pair prune") }
+    if !is_on(said, "durable") { out.say(.Warn, "pair prune: revocation is active, ${UNSAFE}") }
+    let gone = texts(said, "revoked")
+    if out.json {
+        out.answer(phux.values.record([
+            ("schema_version", phux.values.of("1")), ("operation", phux.values.word("prune")), ("unused_for", phux.values.word(phux.long(c.unused_for.ns / phux.MS))),
+            ("revoked", phux.values.words(gone)), ("tokens_path", phux.values.word(c.store.path())),
+        ]))
+        return 0
+    }
+    if gone.is_empty() { out.line("No unused credentials to prune in ${c.store.path()}."); return 0 }
+    out.line("Revoked ${gone.len()} unused credential(s):")
+    for id in gone { out.line("  ${id}") }
+    0
+}
+
+priv fn rotate(c: Rotate, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let e = edge(c.store.path())?
+    defer e.close()
+    // It hands out a new secret too.
+    may_pair(mut e)?
+    let overlap = c.overlap_seconds.ns / phux.SECOND
+    let said = e.ask_store("rotate", [("id", phux.values.word(c.credential_id)), ("overlap", number(.Some(overlap)))]) catch { no => fail of_pair(no, "pair rotate") }
+    if !is_on(said, "durable") { out.say(.Warn, "pair rotate: rotation is active, ${UNSAFE}") }
+    let (id, token, generation) = (phux.values.text(said, "id") ?? "", phux.values.text(said, "token") ?? "", whole(said, "generation"))
+    if out.json {
+        out.answer(phux.values.record([
+            ("schema_version", phux.values.of("1")), ("operation", phux.values.word("rotate")), ("credential_id", phux.values.word(id)),
+            ("generation", number(.Some(generation))), ("token", phux.values.word(token)), ("overlap_seconds", number(.Some(overlap))),
+            ("tokens_path", phux.values.word(c.store.path())),
+        ]))
+        return 0
+    }
+    out.line("Rotated credential ${id} to generation ${generation}.")
+    out.line("Previous generations remain valid for at most ${overlap} seconds and never beyond their absolute expiry.")
+    out.line("Live sessions still on a previous generation are disconnected when that overlap ends; rotate with --overlap-seconds (up to 86400) to give devices longer to pick up the new token.\n")
+    out.line("Pairing token (a secret — give it to the device once):\n  ${token}\n")
+    out.line("Token written to ${c.store.path()}")
+    0
+}
+
+/// The id says what it is of: a bearer, the key of a device (`sha256:`), or a link and the guest who came with it (`t-`).
+priv fn revoke(c: Revoke, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let e = edge(c.store.path())?
+    defer e.close()
+    let id = c.credential_id.clone()
+    let said = e.ask_store("revoke", [("id", phux.values.word(id))]) catch { no => fail if no.code == "workload" { no } else { of_pair(no, "pair revoke") } }
+    let newly = is_on(said, "newly")
+    let (operation, more, lines): (str, Vec<(str, std.json.Value)>, Vec<str>) = match phux.values.text(said, "kind") ?? "" {
+        "certificate" => {
+            let at = phux.values.text(said, "revoked_at_text") ?? ""
+            let fields: Vec<(str, std.json.Value)> = [
+                ("credential_id", phux.values.word(id)), ("revoked_at", phux.values.at(said, "revoked_at")),
+                ("newly_revoked", phux.values.flag(newly)), ("registry_generation", phux.values.at(said, "generation")),
+            ]
+            ("revoke", fields, if newly { ["Revoked ${id} (registry generation ${whole(said, "generation")}).", REFUSED_NOW] } else { ["${id} was already revoked at ${at}."] })
+        },
+        "ticket" => ("revoke_ticket", [("ticket_id", phux.values.word(id)), ("newly_revoked", phux.values.flag(newly))],
+            [if newly { "Revoked enrollment ticket ${id}; nothing can enroll with it now." } else { "Enrollment ticket ${id} was already used, expired, or revoked." }]),
+        "guest" => {
+            let name = phux.values.text(said, "name") ?? ""
+            ("revoke", [("credential_id", phux.values.word(id)), ("newly_revoked", phux.values.flag(newly))],
+                [if newly { "Revoked ${name}: ${phux.values.text(said, "called") ?? ""} is closed to them now." } else { "${name} was revoked already." }])
+        },
+        _ => {
+            if !is_on(said, "durable") { out.say(.Warn, "pair revoke: revocation is active, ${UNSAFE}") }
+            ("revoke", [("credential_id", phux.values.word(id)), ("tokens_path", phux.values.word(c.store.path()))],
+                ["Revoked credential ${id}.", REFUSED_NOW])
+        },
+    }
+    if !out.json { for line in lines { out.line(line) }; return 0 }
+    let v = phux.values.record([("schema_version", phux.values.of("1")), ("operation", phux.values.word(operation))])
+    for (key, value) in more { v = phux.values.with(v, key, value) }
+    out.answer(v)
+    0
+}

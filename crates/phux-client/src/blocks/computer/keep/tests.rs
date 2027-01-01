@@ -16,6 +16,7 @@ fn alone() -> (Computer, Keep) {
         target: Target::quic("127.0.0.1:1"),
         name: "phone".to_owned(),
         tries: Tries::default(),
+        before: Cell::default(),
     };
     (computer, keep)
 }

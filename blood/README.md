@@ -11,7 +11,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`phone/`](./phone) | The mobile event loop and C interface | The iOS app and Android's opt-in native workspace |
 | [`desktop/`](./desktop/README.md) | The shared graphical workspace and desktop host | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
 | [`voice/`](./voice) | `phux-voice`, which turns speech into text with the engine of Hex (`.config/hex.json`) | Beside the desktop app; it speaks lines of JSON |
-| [`server/`](./server/README.md) | phux's server, `phuxd` | In the works: sessions, terminals, creators and upgrades, on the Unix socket alone. `just server-judge` tries it |
+| [`server/`](./server/README.md) | phux's server, which `phux server` in `cli/` is | In the works: sessions, terminals, creators and upgrades, on the Unix socket alone. `just server-judge` tries it |
 | [`config/`](./config) | phux's settings: every key with its default, check, help and reference; the files, and how one is written | For the server and commands in Blood; its tests compare it with what `phux config` said. `client/` still has its own |
 | [`plugin/`](./plugin) | Plugins: the reader and checker of `phux-plugin.toml`, the store with its lock file, getting one from git, and what is known of each | For the server and `phux plugin`. Its Carried service has files in the program, from `carried.c` |
 | [`lua/`](./lua) | What people and plugins write in Lua: the `rex` table, what a script may reach, its limits, and the programs it starts. Lua 5.1 itself is fetched (`.config/lua.json`) | For `phux lua`; no server runs Lua |
@@ -19,6 +19,9 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 | [`cli/`](./cli) | The command line: `phux ls`, `phux run` and the rest | The first commands; the Rust one ships |
 | [`wire/`](./wire) | Protocol 2: every message and record, typed, to read and to write | For the server in Blood; `client/` still has its own |
+| [`tile/`](./tile) | What every program has that makes blocks and is no terminal: its place at the server, coming back after an upgrade, its blocks' own programs, keys and pictures. It says only what any plugin's creator can ([docs/creators.md](../docs/creators.md)) | For `phux creator` |
+| [`document/`](./document) | Texts and pictures as tiles | `phux creator document` |
+| [`page/`](./page) | Web pages as tiles, each in a browser | `phux creator page` |
 | [`machine/`](./machine) | What a server tells of the computer: folders, paths, checkouts, what works there, and files that clients send it | For the server in Blood |
 | [`store/`](./store) | The organization store, in the same file as the Rust server's | For the server in Blood; `blood-store prove` holds it against the Rust one |
 

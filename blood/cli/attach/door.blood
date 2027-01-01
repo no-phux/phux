@@ -1,0 +1,81 @@
+/// The socket through which the client gets to another computer. The client connects to it as to a server here, and for
+/// each connection `phux-edge pipe` leads it there. Routes, pins and keys stay in that program.
+/// crates/phux/src/commands/attach/bridge.rs is the reference.
+namespace phux.door
+
+/// The place of a socket that only this user gets to. Its name is new each time, so nobody can have prepared it, and what
+/// a killed one left is never used again.
+pub struct Door {
+    priv folder: str,
+    pub socket: str,
+    priv listener: i32,
+    /// Where each connection is led.
+    priv to: Option<phux.there.Route>,
+    /// The programs that do, until they are seen to have ended.
+    priv led: Vec<i32>,
+}
+
+/// For a server here, which needs none.
+pub fn none() -> Door { Door { folder: "", socket: "", listener: -1, to: .None, led: [] } }
+
+/// More than the client opens by far. Who finds all taken is told nothing, and tries again.
+priv const MOST: u64 = 64
+
+/// Opens one whose connections take that route.
+pub fn open(to: phux.there.Route) -> Door needs { phux.Io } fails { phux.Refusal } {
+    let folder = new_folder()?
+    let socket = "${folder}/${place.LINE_TWO}"
+    let listener = std.sys.Unix.listen_with_mode(socket, 16, 0o600) catch { e => { std.sys.Fs.remove_tree(folder) ?? {}; fail unmade(folder, e) } }
+    std.os.set_nonblocking(listener) ?? {}
+    Door { folder, socket, listener: std.os.into_raw(move listener), to: .Some(to.clone()), led: [] }
+}
+
+priv fn unmade(folder: str, why: std.sys.IoError) -> phux.Refusal { phux.refused("cli_error", "no socket can be made in ${folder}: ${phux.line.in_words(why)}", "TMPDIR can name another folder") }
+
+priv fn new_folder() -> str needs { phux.Io } fails { phux.Refusal } {
+    let random = std.sys.Random.bytes(16) ?? { fail phux.refused("cli_error", "the system gives no random numbers") }
+    let name = "phux-${std.enc.hex_str(random)}"
+    let above = phux.cast.temp_dir()
+    if phux.place.too_long("${above}/${name}/${place.LINE_TWO}") is .Some(_) { above = "/tmp" }
+    let folder = "${above}/${name}"
+    // It fails when that is there.
+    std.sys.Fs.create_dir_mode(folder, 0o700) catch { e => fail unmade(above, e) }
+    folder
+}
+
+/// What the poll waits for, if it is not below 0.
+pub fn Door.fd(d: Door) -> i32 { d.listener }
+
+/// Leads whoever waits at the door. Its folder keeps others out already, and they are asked once more.
+pub fn Door.lead(mut d: Door) needs { phux.Io } {
+    d.reap()
+    let .Some(to) = d.to else { return }
+    loop {
+        let here = std.os.from_raw(d.listener)
+        let come = try std.sys.Unix.accept(here)
+        let _ = std.os.into_raw(move here)
+        let .Ok(fd) = move come else { return }
+        let is_ours = match try std.sys.Unix.peer(fd) { .Ok(p) => p.uid() == place.unit.uid(), .Err(_) => false }
+        if !is_ours || d.led.len() >= MOST { std.sys.close_quiet(move fd); continue }
+        if (try to.leads(move fd)) is .Ok(pid) { d.led.push(pid) }
+    }
+}
+
+/// Takes note of those that have ended.
+pub fn Door.reap(mut d: Door) needs { phux.Io } { d.led.retain({ pid => is_running(pid) }) }
+
+priv fn is_running(pid: i32) -> bool needs { phux.Io } {
+    let status = std.sys.SpawnStatus { value: 0 }
+    provide { std.sys.ProcSys } { (std.sys.ProcSys.wait(pid, mut status, NOW) ?? pid) == 0 }
+}
+
+/// WNOHANG: 0 comes back of one that goes on.
+priv const NOW: i32 = 1
+
+/// Takes the door away. What is on its way still arrives: each program ends by itself once its connection is closed.
+pub fn Door.close(d: Door) needs { phux.Io } {
+    if d.listener < 0 { return }
+    std.sys.close_quiet(std.os.from_raw(d.listener))
+    std.sys.Fs.remove(d.socket) ?? {}
+    std.sys.Fs.remove_tree(d.folder) ?? {}
+}

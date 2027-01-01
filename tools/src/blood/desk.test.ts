@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { asMember, foldersOf, needed, withMembers } from "./desk.ts";
+import { asMember, foldersOf, needed, versionFile, withMembers } from "./desk.ts";
 
 test("a member keeps its packages and loses its tests", () => {
   const manifest = `Package {
@@ -31,6 +31,15 @@ test("a member keeps its packages and loses its tests", () => {
         Batch { name: "ui.terminal", include: ["pkg/ui/terminal/*.blood"] }
     ]
 }`);
+});
+
+test("the app has the version of phux, and none of something else", () => {
+  const cargo =
+    '[workspace.package]\nedition = "2024"\nversion = "2.0.1"\n\n[workspace.dependencies]\n';
+  expect(versionFile(cargo)).toContain('pub const VERSION: str = "2.0.1"\n');
+  expect(() => versionFile('[workspace.package]\n\n[x]\nversion = "1.0.0"\n')).toThrow(
+    "no version",
+  );
 });
 
 test("the client takes Blood's packages from the workspace", () => {

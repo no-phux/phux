@@ -374,3 +374,83 @@ test "keys wait without an end for a server that took the connection and is abou
     let _ = a.settle()
     assert a.early.is_empty() && a.lines[0].note() == bphux.state.LEFT_OUT
 }
+
+/// Nobody knows whether the connection is good, and Close Pane is given for pane 1.
+priv fn close_unsure() -> App {
+    let a = typing_app()
+    a.lines[0].server.proof = .Asked { since: a.now }
+    a.command("close-pane")
+    let _ = a.settle()
+    assert a.early.len() == 1 && a.undo.is_empty()
+    a
+}
+
+test "Close Pane closes the pane that it was given for, though another has the keyboard by then" {
+    let a = close_unsure()
+    a.lines[0].core.client.tabs[0].focus = pane_no(2)
+    a.lines[0].server.proof = .Sure
+    let _ = a.settle()
+    assert focused(a) == 2 && a.early.is_empty() && a.lines[0].notes.is_empty()
+    assert [u.pane.id for u in a.undo] == [1]
+    assert a.lines[0].core.client.panes[1].going.is_empty()
+}
+
+test "Close Pane whose pane is gone closes no other, and says so" {
+    for anew in [false, true] {
+        let a = close_unsure()
+        if anew { a.lines[0].core.runs_anew() } else {
+            a.lines[0].core.client.tabs[0].root = leaf(2)
+            let _ = a.lines[0].core.client.panes.remove(0) ?? { assert false; return }
+        }
+        a.lines[0].core.client.tabs[0].focus = pane_no(2)
+        a.lines[0].server.proof = .Sure
+        let _ = a.settle()
+        assert a.early.is_empty() && a.undo.is_empty()
+        assert a.lines[0].notes.contains("Close Pane was not done: its pane is gone.")
+    }
+}
+
+test "a command for a session that is not reached is given up in the end, and says so" {
+    let a = typing_app()
+    a.show(0, place_of(a, "b"), .Here)
+    dialled(mut a)
+    a.command("close-pane")
+    a.command("fill-window")
+    let _ = a.settle()
+    assert a.early.len() == 2 && a.undo.is_empty() && a.lines[1].notes.is_empty()
+    a.now = REACH_NS
+    let _ = a.settle()
+    assert a.early.is_empty() && a.undo.is_empty()
+    assert a.lines[1].notes == ["Close Pane was not done: the server took too long to answer.", "Fill Window was not done: the server took too long to answer."]
+}
+
+test "a command keeps its place behind a paste, and what only reads the pane goes at once" {
+    let a = typing_app()
+    a.command("paste")
+    a.command("fill-window")
+    a.command("close-pane")
+    let _ = a.settle()
+    assert a.early.len() == 2 && a.undo.is_empty() && a.windows[0].facts.filled
+}
+
+test "what is typed for a field that a command will open never reaches the pane" {
+    let a = close_unsure()
+    a.early.clear()
+    a.command("rename-pane")
+    tap(mut a, "a")
+    a.lines[0].server.proof = .Sure
+    let _ = a.settle()
+    assert a.windows[0].top() is .Some(o) && o.what == "rename-pane"
+    assert a.early.is_empty() && left(mut a, 0) == "" && a.lines[0].note() == bphux.state.LEFT_OUT
+}
+
+test "a command that is done where the keyboard is goes nowhere once another pane has it, and says so" {
+    let a = typing_app()
+    a.lines[0].server.proof = .Asked { since: a.now }
+    a.command("split-right")
+    a.lines[0].core.client.tabs[0].focus = pane_no(2)
+    a.lines[0].server.proof = .Sure
+    let _ = a.settle()
+    assert a.early.is_empty() && a.lines[0].core.awaits() is .None
+    assert a.lines[0].notes == ["Split Right was not done: another pane has the keyboard now."]
+}

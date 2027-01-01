@@ -1,0 +1,151 @@
+/// How busy this computer is. The bundled plugin runs it beside the server: each minute it measures, keeps a week of
+/// that in the plugin's folder, and gives the server the last one with a day in few points.
+namespace phux.stats.host
+
+/// Run the bundled host-stats plugin's native worker.
+@derive(Copy, phux.Verb)
+@phux.Verb(name: "host-stats-worker", hidden: true)
+pub struct Worker {
+    /// Measure each minute and give it to the server, until stopped.
+    @phux.Verb(flag: "--run")
+    pub run: bool,
+    /// The document that the server gets, and not a summary.
+    @phux.Verb(flag: "--json")
+    pub json: bool,
+}
+
+priv const KEY: str = "com.phux.host-stats/v1"
+priv const PLUGIN: str = "com.phux.host-stats"
+priv const EVERY: u64 = 60 * phux.SECOND
+/// A week.
+pub const MOST: u64 = 10080
+/// What everybody gets is a day in so many points.
+pub const DAY: i64 = 86400000
+pub const POINTS: u64 = 120
+priv const STEP: i64 = 720000
+
+/// What could not be read is left out.
+@derive(std.Json)
+pub struct Sample {
+    /// When, in milliseconds.
+    pub t: i64 = 0,
+    @std.Json(omit_empty: true)
+    pub load: Option<Vec<f64>> = .None,
+    @std.Json(omit_empty: true)
+    pub cores: Option<u32> = .None,
+    @std.Json(omit_empty: true)
+    pub mem_free_pct: Option<f64> = .None,
+    @std.Json(omit_empty: true)
+    pub swap_used_mb: Option<u64> = .None,
+    @std.Json(omit_empty: true)
+    pub disk_free_gb: Option<f64> = .None,
+    @std.Json(omit_empty: true)
+    pub agents: Option<u32> = .None,
+    /// Only of the last one.
+    @std.Json(omit_empty: true)
+    pub top: Vec<Process> = [],
+}
+
+/// A program by the memory that it has.
+@derive(std.Json)
+pub struct Process { pub name: str, pub mb: u64 }
+
+/// The oldest first.
+@derive(std.Json)
+pub struct History { pub samples: Vec<Sample> = [] }
+
+@derive(std.Json)
+priv struct Document { v: u32 = 1, host: str, latest: Sample, series: Series }
+
+@derive(std.Json)
+priv struct Series {
+    start_ms: i64, step_s: i64,
+    load1: Vec<Option<f64>>, mem_free_pct: Vec<Option<f64>>, swap_used_mb: Vec<Option<f64>>, disk_free_gb: Vec<Option<f64>>, agents: Vec<Option<f64>>,
+}
+
+pub fn History.takes(mut h: History, s: Sample) {
+    let one = s.clone()
+    one.top = []
+    h.samples.push(one)
+    if h.samples.len() > MOST { h.samples = h.samples[h.samples.len() - MOST..].to_vec() }
+}
+
+/// A day up to `now`. Each point keeps the largest of its time, or the smallest, so that no short peak is lost.
+pub fn History.points(h: History, now: i64, of: fn(Sample) -> Option<f64>, largest: bool) -> Vec<Option<f64>> {
+    let start = now - DAY
+    let out: Vec<Option<f64>> = []
+    for _ in 0..POINTS { out.push(.None) }
+    for s in h.samples {
+        if s.t <= start || s.t > now { continue }
+        let .Some(v) = of(s) else { continue }
+        let i = std.num.min((s.t - start) / STEP, POINTS.to_i64() - 1).to_u64()
+        let is_kept = if out[i] is .Some(had) { if largest { had >= v } else { had <= v } } else { false }
+        if !is_kept { out[i] = .Some(v) }
+    }
+    out
+}
+
+pub fn document(host: str, latest: Sample, h: History) -> str {
+    let now = latest.t
+    std.json.encode(Document {
+        host: host.clone(), latest: latest.clone(),
+        series: Series {
+            start_ms: now - DAY, step_s: STEP / 1000,
+            load1: h.points(now, { s => if s.load is .Some(l) && !l.is_empty() { .Some(l[0]) } else { .None } }, true),
+            mem_free_pct: h.points(now, { s => s.mem_free_pct }, false),
+            swap_used_mb: h.points(now, { s => if s.swap_used_mb is .Some(n) { .Some(n.to_f64()) } else { .None } }, true),
+            disk_free_gb: h.points(now, { s => s.disk_free_gb }, false),
+            agents: h.points(now, { s => if s.agents is .Some(n) { .Some(n.to_f64()) } else { .None } }, true),
+        },
+    })
+}
+
+pub fn run(c: Worker, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    // What the sampler gets as its own is only its own; the folder above it is the one that the action gets too.
+    let given = std.sys.Env.var("PHUX_PLUGIN_STATE_ROOT") ?? std.sys.Env.var("PHUX_PLUGIN_STATE") ?? ""
+    let dir = phux.published.folder_of(PLUGIN, given)
+    let path = "${dir}/${phux.published.file_for(out)}"
+    let text = phux.files.read(path) ?? ""
+    let (host, h) = (phux.usage.host_name(), std.json.decode<History>(text) ?? History {})
+    if !c.run {
+        let s = measured()
+        s.agents = agents_here(mut out)
+        h.takes(s)
+        if c.json { out.line(document(host, s, h)) } else { out.write(summary(host, s, h.samples.len())) }
+        return 0
+    }
+    phux.published.folder(dir, "host stats")?
+    loop {
+        let s = measured()
+        s.agents = agents_here(mut out)
+        h.takes(s)
+        // Kept first: when the server is gone this ends, and the next one goes on from here.
+        if (try phux.published.save(path, std.json.encode(h))) is .Err(e) { out.say(.Warn, "host stats: could not save ${path}: ${phux.line.in_words(e)}") }
+        let l = phux.link.here(mut out, false)?
+        phux.published.keep(mut l, KEY, document(host, s, h))?
+        l.close()
+        std.sys.Clock.sleep(std.time.nanos(EVERY))
+    }
+}
+
+/// The agents here, without those of a linked computer. `.None` when the server doesn't say.
+priv fn agents_here(mut out: phux.Out) -> Option<u32> needs { phux.Io } {
+    let l = phux.link.here(mut out, false) ?? { return .None }
+    let all = phux.agents.all(mut l) ?? { return .None }
+    l.close()
+    .Some([1u32 for a in all if a.is_agent].len().to_u32())
+}
+
+pub fn summary(host: str, s: Sample, samples: u64) -> str {
+    let load = if s.load is .Some(l) { std.text.join([plainly(n) for n in l], " ") } else { "-" }
+    let swap = if s.swap_used_mb is .Some(n) { "${n}" } else { "-" }
+    let cores = if s.cores is .Some(n) { "${n}" } else { "-" }
+    let agents = if s.agents is .Some(n) { "${n}" } else { "-" }
+    let top = std.text.join(["${p.name} ${p.mb} MB" for p in s.top], ", ")
+    "host     ${host}\nload     ${load} (${cores} cores)\nmemory   ${number(s.mem_free_pct)}% free\nswap     ${swap} MB used\ndisk     ${number(s.disk_free_gb)} GB free\nagents   ${agents}\ntop      ${top}\nhistory  ${samples} samples\n"
+}
+
+priv fn number(n: Option<f64>) -> str { if n is .Some(v) { plainly(v) } else { "-" } }
+
+/// 50 and not 50.0.
+priv fn plainly(v: f64) -> str { let text = "${v}"; if text.ends_with(".0") { text[..text.len() - 2].clone() } else { text } }

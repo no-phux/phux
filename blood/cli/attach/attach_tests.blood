@@ -36,3 +36,20 @@ test "the newest records stay, in whole lines" {
     assert all.len() <= 262144 && all.len() > 262100
     assert text.starts_with("line ") && text.ends_with("line 39999\n")
 }
+
+priv fn name_of(typed: str) -> str {
+    let all: Vec<config.RemoteConfigEntry> = [config.RemoteConfigEntry { name: "box", endpoint: "quic://10.0.0.1:8788" }, config.RemoteConfigEntry { name: "box-99", endpoint: "quic://10.0.0.1:99" }, config.RemoteConfigEntry { name: "me@mini", endpoint: "ssh://me@mini" }]
+    let place = phux.there.read(typed, "--remote") ?? { return "?" }
+    if meant(all, place) is .Some(e) { e.name.clone() } else { "" }
+}
+
+test "the computer that is meant is the one of that name and port, and then the one at that address" {
+    assert name_of("box") == "box"
+    assert name_of("box:99") == "box-99"
+    assert name_of("you@box") == "box"
+    assert name_of("me@mini") == "me@mini"
+    assert name_of("10.0.0.1") == "box"
+    assert name_of("10.0.0.1:99") == "box-99"
+    assert name_of("10.0.0.1:7") == ""
+    assert name_of("other") == ""
+}

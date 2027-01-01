@@ -45,7 +45,7 @@ use self::release::ReleaseSource;
 use self::source::{Install, InstallSource, UnknownReason};
 use super::json_err::{self, CliError, codes};
 use super::upgrade::all::{Asking, Which};
-use crate::exit_codes::{EXIT_FAILURE, EXIT_SUCCESS, EXIT_USAGE};
+use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 pub(crate) use handoff::{Handoff, Served};
 pub(crate) use model::*;
@@ -456,7 +456,7 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
             if outcome.action == Action::Installed && !opts.json {
                 after::ask(&outcome.plan.install.executable);
             }
-            ExitCode::from(EXIT_SUCCESS)
+            outcome.status()
         }
         Err(err) => err.report(opts.json),
     }

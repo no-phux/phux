@@ -21,7 +21,10 @@ pub fn private_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if std.sys.Fs.exists(dir)? { return }
     let above = place.folder(dir)
     if !above.is_empty() && above != dir { private_folder(above)? }
-    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    if (try std.sys.Fs.create_dir_mode(dir, 0o700)) is .Err(e) {
+        // Somebody else made it just now.
+        if !(std.sys.Fs.exists(dir) ?? false) { fail e }
+    }
 }
 
 /// Why no socket can have this path.
@@ -70,9 +73,10 @@ pub fn edge() -> str needs { inside.Writes, std.sys.Env } fails { inside.No } {
     if std.sys.Fs.exists(beside) ?? false { beside } else { fail inside.No { why: "phux-edge, which reaches other computers, is not beside phux" } }
 }
 
-/// Another server beside `own`, as tests put it there. A release has everything in itself, and runs nothing from there.
-pub fn daemon(own: str) -> Option<str> needs { inside.Program, std.sys.Fs } {
-    if inside.edge_hash() is .Some(_) { return .None }
+/// Another server beside `own`, as tests put it there. Only a development build or one without an edge looks: a release has
+/// everything in itself, and runs nothing from there.
+pub fn daemon(own: str) -> Option<str> needs { inside.Program, std.sys.Fs, std.sys.Process } {
+    if inside.edge_hash() is .Some(_) && !place.is_dev() { return .None }
     let beside = "${place.folder(own)}/phuxd"
     if std.sys.Fs.exists(beside) ?? false { .Some(beside) } else { .None }
 }

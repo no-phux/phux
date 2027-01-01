@@ -47,12 +47,13 @@ pub fn Document.open(path: str, guard: Guard, follow: bool = true) -> Document
     Document { path: real, text, lock: move lock }
 }
 
-/// Puts `text` in place of what was read, when nobody wrote the file in between, and lets go of it.
-pub fn Document.save(move d: Document, text: str) needs { std.sys.Fs } fails { Trouble } {
+/// Puts `text` in place of what was read, when nobody wrote the file in between, and lets go of it. Else it fails with
+/// `stale`.
+pub fn Document.save(move d: Document, text: str, stale: str = "config file changed on disk since it was read; retry") needs { std.sys.Fs } fails { Trouble } {
     let Document { path, text: before, lock } = move d
     defer std.sys.Fs.close_quiet(move lock)
     if text == before { return }
-    if read_or_empty(path)? != before { fail refused("config file changed on disk since it was read; retry") }
+    if read_or_empty(path)? != before { fail refused(stale) }
     std.sys.Fs.write(path, std.bytes.of_str(text)) catch { error => fail refused(io_reason(error)) }
 }
 

@@ -99,8 +99,12 @@ impl Listening {
             else {
                 continue;
             };
-            let speaks = (self.speaks)(program, connected(&entry, identity));
+            let (entry, speaks) = (entry.clone(), self.speaks);
             tokio::task::spawn_local(async move {
+                let speaks = async {
+                    let connection = connected(&entry, identity).await;
+                    speaks(program, connection).await
+                };
                 if let Ok(Err(why)) = tokio::time::timeout(WITHIN, speaks).await {
                     tracing::debug!(%why, "a program left before it was answered");
                 }
@@ -112,9 +116,9 @@ impl Listening {
 
 /// A connection to this server that is the one of `identity`, unless nobody can
 /// say what block that one is in or that it is in none.
-fn connected(entry: &Entry, identity: ConnectionIdentity) -> Option<UnixStream> {
+async fn connected(entry: &Entry, identity: ConnectionIdentity) -> Option<UnixStream> {
     let pid = pid_of(&identity)?;
-    let caller = entry.host.with(|server, _| server.caller(pid));
+    let caller = entry.host.caller(pid).await;
     if caller.evidence == Evidence::Unconfirmed {
         return None;
     }

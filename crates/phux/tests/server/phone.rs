@@ -2,8 +2,10 @@
 //! is on.
 
 mod asked;
+mod away;
 mod between;
 mod chat;
+mod late;
 mod leads;
 mod limits;
 mod names;
@@ -212,6 +214,15 @@ impl Phone {
         ask: wire::Opaque,
     ) -> serde_json::Result<T> {
         let asked = self.computer.read(to, method, ask);
+        self.answered(method, asked)
+    }
+
+    /// The answer to what it asked.
+    fn answered<T: serde::de::DeserializeOwned>(
+        &mut self,
+        method: &str,
+        asked: Option<u32>,
+    ) -> serde_json::Result<T> {
         let bytes = self.hears(method, |news| match news {
             News::Said(said) => match &**said {
                 ToClient::BlockResult(answer) if Some(answer.request_id) == asked => {
@@ -256,6 +267,11 @@ impl Phone {
     }
 
     fn opens_block(&mut self, key: BlockKey) -> Result<Block, Box<dyn Error>> {
+        self.opens_to(key, true)
+    }
+
+    /// Open a block to look at it only, or to type into the view as well.
+    fn opens_to(&mut self, key: BlockKey, looks: bool) -> Result<Block, Box<dyn Error>> {
         let State::Here(welcome) = self.is("it", |state| matches!(state, State::Here(_))) else {
             return Err("it is not here".into());
         };
@@ -274,7 +290,7 @@ impl Phone {
             after_log: None,
             after_run: None,
             after: None,
-            only_looks: Some(true),
+            only_looks: looks.then_some(true),
             scale: None,
             gives_way: None,
             up: None,

@@ -1,0 +1,35 @@
+/// What starts when a page is opened again, for who reads it before a yes.
+namespace page
+
+priv fn says(note: str, whole: Option<str>) -> wire.StartSummary { wire.StartSummary { argv: [], note: tile.status_line(note), whole: whole.clone() } }
+
+/// What starts from `saved` when an earlier run left `kept`, and what a person should know of that.
+pub fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary) {
+    let options = Options.read(saved) ?? { return (saved.clone(), wire.StartSummary { argv: [] }) }
+    let last: Option<str> = if kept is .Some(k) { url_in(k) } else { .None }
+    let network = if options.network { "with network: " } else { "" }
+    if options.shown is .Some(name) {
+        let .Some(url) = last else { return (saved.clone(), says("$network$name", .Some(tile.left(name, kept)))) }
+        let s = goes_to(url, .Some(name))
+        return (saved.clone(), says("$network${s.note ?? ""}", s.whole))
+    }
+    let first = address(options.url) ?? options.url.clone()
+    let url = last ?? first
+    if url == first { return (saved.clone(), goes_to(first, .None)) }
+    let opens = Options { url: url.clone(), network: options.network }
+    (wire.Opaque { format: saved.format.clone(), bytes: opens.written().bytes }, goes_to(url, .Some(first)))
+}
+
+/// Where an earlier run was, if that is what it kept.
+pub fn url_in(kept: wire.Opaque) -> Option<str> {
+    if kept.format != FORMAT { return .None }
+    let v = std.json.Value.parse_bytes(kept.bytes) ?? { return .None }
+    let url = v.get_view("url")?.as_str()?
+    .Some(address(url) ?? { return .None })
+}
+
+/// It begins at `url`, and was opened as `first`. What comes after a path can do something too.
+priv fn goes_to(url: str, first: Option<str>) -> wire.StartSummary {
+    let whole: Option<str> = if first is .Some(f) { .Some("${tile.one_word(url)}\nwhere it was last; it was opened as ${tile.one_word(f)}") } else if outward(url) != url { .Some(tile.one_word(url)) } else { .None }
+    says(outward(url), whole)
+}

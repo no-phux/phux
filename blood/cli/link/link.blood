@@ -28,8 +28,6 @@ pub struct Link {
 }
 
 pub fn Link.hello(l: Link) -> server.HelloOk { l.line.hello.clone() }
-/// Ends the connection, for who gives the work to another program.
-pub fn Link.hang_up(mut l: Link) needs { phux.Io } { l.line.close() }
 pub fn Link.pid(l: Link) -> Option<i32> { l.line.pid }
 pub fn Link.has(l: Link, feature: str) -> bool { if l.line.hello.features is .Some(all) { all.contains(feature) } else { false } }
 
@@ -229,7 +227,7 @@ pub fn Link.read_host_json(mut l: Link, method: str, args: str = "{}") -> Result
     }
 }
 
-priv fn Link.ask_block(mut l: Link, move to: wire.Target, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
+pub fn Link.ask_block(mut l: Link, move to: wire.Target, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
     l.line.send(client.BlockRead { request_id: id, to, method: method.clone(), args: args.clone() })?
     loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }
@@ -282,7 +280,12 @@ pub fn Link.call(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaq
 /// The same. A server that is replaced just then is asked again, and it is done only once.
 pub fn Link.call_once(mut l: Link, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
     let id = operation()?
-    l.twice({ l => try l.calls(id, .Block(block), method, args, false) })?
+    l.call_as(id, block, method, args)?
+}
+
+/// The same under a name of the caller's: a second one answers what the first did.
+pub fn Link.call_as(mut l: Link, operation: wire.OperationId, block: wire.BlockRef, method: str, args: wire.Opaque) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    l.twice({ l => try l.calls(operation, .Block(block), method, args, false) })?
 }
 
 /// Lets the server itself do something. It is asked in JSON.
@@ -294,7 +297,7 @@ pub fn Link.call_host(mut l: Link, method: str, args: str) -> Result<str, server
     }
 }
 
-priv fn Link.calls(mut l: Link, operation: wire.OperationId, move to: wire.Target, method: str, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
+pub fn Link.calls(mut l: Link, operation: wire.OperationId, move to: wire.Target, method: str, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.line.Trouble } {
     let id = l.number()
     l.line.send(client.BlockCall { request_id: id, to, method: method.clone(), args: args.clone(), operation, confirm: if sure { .Some(true) } else { .None } })?
     loop { if l.answer(id)? is .BlockResult(r) && r.request_id == id { return r.result } }

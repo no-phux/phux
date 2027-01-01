@@ -1,0 +1,96 @@
+/// What one run listens for: ports here that reach some there, and ports there that reach some here.
+namespace phux.forward
+
+@derive(Copy)
+priv struct Ear { fd: i32, watched: Wants = Wants {} }
+
+/// A port here.
+pub struct Here {
+    pub n: u64,
+    /// Where, for a person.
+    pub at: str,
+    /// As the server lists it.
+    pub spec: Ports,
+    pub is_unix: bool,
+    ears: Vec<Ear>,
+    /// Its number there, which only lists it.
+    pub id: Option<u64> = .None,
+    /// What was said last of its connections. A page opens several at once.
+    said: str = "",
+    /// No connection could be taken, and there may be no room for another file: not before this again.
+    rests: u64 = 0,
+}
+
+pub fn Here.of(n: u64, b: Bound, host: str, port: u16, is_unix: bool) -> Here {
+    Here { n, at: b.at.text(), spec: Ports { listen_host: b.at.ip().text(), listen_port: b.at.port(), host: host.clone(), port }, is_unix, ears: [Ear { fd } for fd in b.sockets] }
+}
+
+pub fn Here.to(h: Here) -> str { label(h.spec.host, h.spec.port) }
+
+/// What the server is asked for when somebody connects.
+pub fn Here.reach(h: Here) -> str {
+    if h.is_unix { "{\"unix\":${std.json.encode(h.spec.host)}}" } else { "{\"tcp\":{\"host\":${std.json.encode(h.spec.host)},\"port\":${h.spec.port}}}" }
+}
+
+priv const RESTS_NS: u64 = 250_000_000
+
+/// Everybody who connected since.
+pub fn Here.arrived(mut h: Here, mut out: phux.Out, now: u64) -> Vec<i32> needs { std.os.Libc, std.sys.Stdio } {
+    let all: Vec<i32> = []
+    if now < h.rests { return all }
+    h.rests = 0
+    for ear in h.ears.clone() {
+        loop {
+            match try next_of(ear.fd) {
+                .Ok(.Some(fd)) => all.push(fd),
+                .Ok(.None) => break,
+                .Err(no) => { h.warn("a connection was not taken: ${no.why}", mut out); h.rests = now + RESTS_NS; break },
+            }
+        }
+    }
+    all
+}
+
+pub fn Here.until(h: Here) -> Option<u64> { if h.rests > 0 { .Some(h.rests) } else { .None } }
+
+pub fn Here.watch(mut h: Here, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+    let wants = Wants { read: h.rests == 0 }
+    for ear in mut h.ears { ear.watched = watches(mut poll, ear.fd, ear.watched, wants) }
+}
+
+/// A closed socket is in no poll any more.
+pub fn Here.closes(mut h: Here) needs { std.os.Libc } { for ear in std.mem.take(mut h.ears) { std.os.close_quiet(std.os.from_raw(ear.fd)) } }
+
+/// Said unless it was the last thing that was said.
+pub fn Here.warn(mut h: Here, why: str, mut out: phux.Out) needs { std.sys.Stdio } {
+    if h.said == why { return }
+    h.said = why.clone()
+    out.say(.Warn, "${h.to()}: $why")
+}
+
+pub fn Here.works(mut h: Here) { h.said = "" }
+
+/// A port there.
+pub struct There {
+    pub spec: Ports,
+    pub is_unix: bool,
+    pub id: Option<u64> = .None,
+    /// The call that asks for it again.
+    pub asked: Option<u32> = .None,
+}
+
+pub fn There.of(s: Spec) -> There { There { spec: Ports { listen_host: s.bind.clone(), listen_port: s.listen_port, host: s.host.clone(), port: s.port }, is_unix: s.is_unix } }
+
+pub fn There.to(t: There) -> str { label(t.spec.host, t.spec.port) }
+pub fn There.at(t: There) -> str { label(t.spec.listen_host, t.spec.listen_port) }
+
+/// The server listens. It does so on the same port from now on.
+pub fn There.listens(mut t: There, said: str, mut out: phux.Out) needs { std.sys.Stdio } fails { std.json.Bad } {
+    let l = std.json.decode<Listener>(said)?
+    t.asked = .None
+    t.id = .Some(l.id)
+    t.spec.listen_port = l.spec.listen_port
+    if t.spec.listen_host == "localhost" && l.spec.listen_host != "localhost" {
+        out.say(.Warn, "the server could not also listen on [::1]:${l.spec.listen_port}; only ${label(l.spec.listen_host, l.spec.listen_port)} reaches ${t.to()}")
+    }
+}

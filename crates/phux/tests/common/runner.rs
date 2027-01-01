@@ -41,12 +41,18 @@ pub fn serving(phux: &Path) -> PathBuf {
     if other.exists() { other } else { phux }
 }
 
+/// What a development build starts as its server when it lies beside it.
+const STAND_IN: &str = "phux-test-server";
+
 /// What a run judges in place of a part of `phux`.
 struct Others {
     /// `$PHUX_TEST_SERVER` names a program to run wherever `phux server` would.
     server: Option<PathBuf>,
     /// `$PHUX_TEST_CLI` names another command line.
     cli: Option<PathBuf>,
+    /// `$PHUX_TEST_STORE_WAIT_MS`: so much longer the store of the server takes
+    /// for each change.
+    store_wait: Option<String>,
     /// `$PHUX_TEST_EDGE` names the program by which it reaches other computers.
     edge: Option<PathBuf>,
 }
@@ -63,6 +69,7 @@ pub fn judged(phux: &Path) -> Option<PathBuf> {
         let others = Others {
             server: named("PHUX_TEST_SERVER"),
             cli: named("PHUX_TEST_CLI"),
+            store_wait: std::env::var("PHUX_TEST_STORE_WAIT_MS").ok(),
             edge: named("PHUX_TEST_EDGE"),
         };
         if others.server.is_none() && others.cli.is_none() {
@@ -78,6 +85,7 @@ fn side_by_side(phux: &Path, others: &Others) -> std::io::Result<PathBuf> {
     let parent = phux.with_file_name("judged");
     std::fs::create_dir_all(&parent)?;
     let mut set = std::hash::DefaultHasher::new();
+    others.store_wait.hash(&mut set);
     let others_of = [&others.server, &others.cli, &others.edge];
     let others_of = others_of.into_iter().filter_map(Option::as_deref);
     for file in std::iter::once(phux).chain(others_of) {
@@ -103,25 +111,40 @@ fn side_by_side(phux: &Path, others: &Others) -> std::io::Result<PathBuf> {
 /// Writes that folder at `new`. It will be at `dir`.
 fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result<()> {
     std::fs::create_dir(new)?;
-    let own = if others.cli.is_some() {
-        new.join("rust")
+    let (own, at) = if others.cli.is_some() {
+        (new.join("rust"), dir.join("rust"))
     } else {
-        new.to_path_buf()
+        (new.to_path_buf(), dir.to_path_buf())
     };
     std::fs::create_dir_all(&own)?;
     std::fs::hard_link(phux, own.join("phux"))?;
     if let Some(server) = &others.server {
-        // Where a development build looks (`src/commands/server/stand_in.rs`).
-        // The one that cargo built never has it, so no other run finds it there.
-        // It is no link to another folder: the server knows by its own that it is
-        // a development build, and keeps its files where this `phux` looks.
-        let beside = own.join("phux-test-server");
-        put(server, &beside)?;
+        // It has a folder of its own, below `target` as it knows by that that it
+        // is a development build, and keeps its files where this `phux` looks.
+        let folder = own.join("serves");
+        std::fs::create_dir(&folder)?;
+        put(server, &folder.join(STAND_IN))?;
+        if let Some(wait) = &others.store_wait {
+            std::fs::write(folder.join("phux-test-store-wait-ms"), wait)?;
+        }
         // It looks for its edge in its own folder.
         let edge = server.with_file_name("phux-edge");
         if edge.exists() {
-            put(&edge.canonicalize()?, &own.join("phux-edge"))?;
+            put(&edge.canonicalize()?, &folder.join("phux-edge"))?;
         }
+        // And there for the `phux` of what it starts itself.
+        let rust = at.join("phux");
+        let blood = others.cli.as_ref().map(|_| dir.join("cli/phux"));
+        let asked = std::env::var_os("PHUX_TEST_ASKED").map(PathBuf::from);
+        let chosen = chooser(blood.as_deref().unwrap_or(&rust), &rust, asked.as_deref());
+        script(&folder.join("phux"), &chosen)?;
+        // Where a development build looks (`src/commands/server/stand_in.rs`).
+        // The one that cargo built never has it, so no other run finds it there.
+        let server = at.join("serves").join(STAND_IN);
+        script(
+            &own.join(STAND_IN),
+            &format!("exec '{}' \"$@\"\n", server.display()),
+        )?;
     }
     if let Some(cli) = &others.cli {
         let (rust, blood) = (dir.join("rust/phux"), dir.join("cli/phux"));
@@ -135,7 +158,7 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
             &new.join("cli/phuxd"),
             &format!("exec '{}' \"$@\"\n", rust.display()),
         )?;
-        script(&new.join("phux"), &chooser(&blood, &rust))?;
+        script(&new.join("phux"), &chooser(&blood, &rust, None))?;
     }
     Ok(())
 }
@@ -147,8 +170,12 @@ fn put(program: &Path, at: &Path) -> std::io::Result<()> {
 
 /// `phux` of the two: the other command line, and the Rust one only for what
 /// `$PHUX_TEST_CLI_LACKS` names, with a comma after each: a command, two words
-/// of one, or `--remote`. Without a word, `phux` is `attach`.
-fn chooser(blood: &Path, rust: &Path) -> String {
+/// of one, or `--remote`. Without a word, `phux` is `attach`. What the Rust one
+/// answers is written down in `asked`.
+fn chooser(blood: &Path, rust: &Path, asked: Option<&Path>) -> String {
+    let notes = asked.map_or_else(String::new, |asked| {
+        format!("echo \"$one\" >>'{}'; ", asked.display())
+    });
     let lacks = std::env::var("PHUX_TEST_CLI_LACKS").unwrap_or_default();
     format!(
         r#"word= both= dials= skip=
@@ -165,7 +192,7 @@ for a in "$@"; do
   esac
 done
 for one in "${{word:-attach}}" "$both" "$dials"; do
-  case ",{lacks}," in *",${{one:--}},"*) exec '{rust}' "$@" ;; esac
+  case ",{lacks}," in *",${{one:--}},"*) {notes}exec '{rust}' "$@" ;; esac
 done
 exec '{blood}' "$@"
 "#,

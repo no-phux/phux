@@ -107,6 +107,17 @@ fn client_of(person: &PtyAttach) -> Result<Pid, Box<dyn Error>> {
     Pid::from_raw(pid).ok_or_else(|| "no process".into())
 }
 
+/// The programs that phux has lead to the other computer, if it does not do it itself.
+fn links_of(person: &PtyAttach) -> Result<Vec<Pid>, Box<dyn Error>> {
+    let found = Command::new("pgrep")
+        .args(["-P", &person.pid().to_string(), "phux-edge"])
+        .output()?;
+    let pids = String::from_utf8(found.stdout)?;
+    let pids = pids.lines().map(|pid| Pid::from_raw(pid.parse().ok()?));
+    pids.collect::<Option<_>>()
+        .ok_or_else(|| "no process".into())
+}
+
 /// It is the same shell. Only what differs from the last screen is painted, so no digit may be where
 /// it was before.
 #[test]
@@ -117,17 +128,24 @@ fn a_link_that_breaks_is_made_again() -> Tested {
     person.send(b"kept=$((30+7)); clear; echo $((kept*3003))\r");
     person.await_painted(&["111111"], SOON);
     // Typed before the client can know that the link is cut, it is lost with it,
-    // which is said once there is another. phux, which would tell, stands still
-    // until the client has read it.
+    // which is said once there is another. phux and the links, which would tell,
+    // stand still until the client has read it.
     let phux = Pid::from_raw(person.pid().try_into()?).ok_or("no process")?;
     let client = client_of(&person)?;
+    let links = links_of(&person)?;
     kill_process(phux, Signal::STOP)?;
+    for link in &links {
+        kill_process(*link, Signal::STOP)?;
+    }
     kill_process(client, Signal::STOP)?;
     cuts(&near)?;
     person.send(b"exit\r");
     until("it is typed", || person.has_typed().then_some(()));
     kill_process(client, Signal::CONT)?;
     until("it is read", || (!person.has_typed()).then_some(()));
+    for link in &links {
+        kill_process(*link, Signal::CONT)?;
+    }
     kill_process(phux, Signal::CONT)?;
     person.await_painted(&["Keys typed as the link dropped"], SOON);
     // The end of a command is not to run without its start, so typing goes on

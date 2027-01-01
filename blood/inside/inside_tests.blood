@@ -61,7 +61,10 @@ test "only old folders of other builds are taken away" {
         let long_ago = std.sys.FileTime.At { value: std.time.Timestamp { ns: 1_600_000_000_000_000_000 } }
         for name in [own.clone(), old.clone(), new, "builds"] { std.sys.Fs.create_dir_mode("${dir.path()}/$name", 0o700)? }
         for name in [own.clone(), old.clone(), "builds"] { std.sys.Fs.set_times("${dir.path()}/$name", long_ago, long_ago)? }
+        for name in [".new-1", ".new-2", "phux-edge"] { std.sys.Fs.write("${dir.path()}/$own/$name", [])? }
+        for name in [".new-1", "phux-edge"] { std.sys.Fs.set_times("${dir.path()}/$own/$name", long_ago, long_ago)? }
         clears(dir.path(), own)
+        assert std.sys.Fs.list("${dir.path()}/$own")?.len() == 2 && !std.sys.Fs.exists("${dir.path()}/$own/.new-1")?
         let left = [one.name.clone() for one in std.sys.Fs.list(dir.path())?]
         assert left.len() == 3 && !left.contains(old)
     }
