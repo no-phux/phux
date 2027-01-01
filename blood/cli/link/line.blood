@@ -99,6 +99,7 @@ pub fn in_words(e: std.sys.IoError) -> str {
         .Denied => "Permission denied (os error 13)",
         .IsDir => "Is a directory (os error 21)",
         .NotDir => "Not a directory (os error 20)",
+        .Other { code: 8 } => "Exec format error (os error 8)",
         .Other { code } if code == REFUSED_LINUX || code == REFUSED_MAC => "Connection refused (os error ${code})",
         other => other.message(),
     }

@@ -23,6 +23,7 @@ pub enum Panes {
     Show(phux.show.Show),
     Search(phux.search.Search),
     Watch(phux.watch.Watch),
+    On(phux.on.On),
 }
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -47,5 +48,6 @@ pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
         .Show(one) => phux.show.run(one, mut out)?,
         .Search(one) => phux.search.run(one, mut out)?,
         .Watch(one) => phux.watch.run(one, mut out)?,
+        .On(one) => phux.on.run(one, mut out)?,
     }
 }
