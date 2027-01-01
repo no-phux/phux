@@ -64,6 +64,8 @@ pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std
         fail refused("${what}; phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET")
     }
     let _ = private_folder(dir)?
+    // Once it is there: somebody else may have made it, before or just now.
+    if shared_folder(path) is .Some(why) { fail refused(why) }
     Address { lock: lock(path)?, path }
 }
 

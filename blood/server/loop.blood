@@ -111,7 +111,6 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         let copies = fork { worker.make_copies() }
         let reads = fork { files.keep() }
         let keeps_beside = fork { provide { std.sys.Env.Snapshot } { beside.keep(around) } }
-        worker.give(0, .CopyEachDay, host.at)
         end = try l.rounds(mut host, worker, files, beside, signals, alone_ns)
         worker.finish()
         files.finish()
@@ -140,6 +139,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.now = now
         host.at = wall()
         host.step()
+        host.looks_after_unheld()
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
@@ -173,7 +173,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
             }
         }
         while beside.take() is .Some(one) { l.hears_beside(mut host, one) }
-        while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } }
+        while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } else { host.copied(answer.1) } }
         for e in ready { l.take(e, mut host, signals, now)? }
         // Who is gone says nothing more, whatever it sent already.
         l.edges(mut host, now)
@@ -315,6 +315,7 @@ priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u
     if host.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.looks_next() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.ts.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if host.unheld_until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.outside.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.upgrades_at(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }

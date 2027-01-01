@@ -114,6 +114,8 @@ pub struct Host {
     pub upgrading: Upgrading = Upgrading {},
     /// Somebody asked for one and was not answered yet.
     pub is_upgraded: bool = false,
+    /// Programs that no creator holds and that this server ends, or waits for.
+    pub unheld: Vec<Unheld> = [],
     /// What is read of files, and for which call. The loop takes it out after each step.
     pub reads: Vec<(u32, Piece)> = [],
     /// For the log, which the loop writes.

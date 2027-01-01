@@ -92,6 +92,20 @@ pub fn identity_of(pid: i32) -> Option<wire.ProcIdentity> needs { std.sys.Fs, Bs
     .Some(wire.ProcIdentity { pid, pgid: p.group, start_raw: p.started, boot_id: boot()? })
 }
 
+/// Whether that very process is there, and has not ended.
+pub fn is_there(proc: wire.ProcIdentity) -> bool needs { std.sys.Fs, Bsd } {
+    let .Some(now) = identity_of(proc.pid) else { return false }
+    now.start_raw == proc.start_raw && now.boot_id == proc.boot_id && !has_ended(proc.pid)
+}
+
+/// One that nobody waited for yet is still listed.
+priv fn has_ended(pid: i32) -> bool needs { std.sys.Fs } {
+    if std.os.target() is .MacOs { return false }
+    let text = std.sys.Fs.read_text("/proc/$pid/stat") ?? { return true }
+    let all = text[(text.rfind(")") ?? { return true }) + 1..].trim()
+    all.starts_with("Z") || all.starts_with("X")
+}
+
 /// A variable that a process was started with.
 pub fn var_of(pid: i32, name: str) -> Option<str> needs { std.sys.Fs, Bsd } {
     let all = if std.os.target() is .MacOs { mac_vars(mac_says([1, 49, pid])?) } else { std.sys.Fs.read_text("/proc/$pid/environ") ?? { return .None } }

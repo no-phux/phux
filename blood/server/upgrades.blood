@@ -131,8 +131,11 @@ priv fn Loop.holds(mut l: Loop, move up: Upgrade) needs { std.os.Libc } {
 pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs { Io } {
     if std.mem.take(mut host.upgrading.asked) is .Some(asked) {
         let program = host.program.clone()
-        files.give(.Try { program: program.clone(), left: "" })
-        l.holds(Upgrade { call: asked.call, may_end: asked.may_end, seen: seen(program), program })
+        let up = Upgrade { call: asked.call, may_end: asked.may_end, seen: seen(program), program: program.clone() }
+        // The next one would not start there, and everything that runs would be lost.
+        if shared_folder(l.socket) is .Some(why) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, why)), now) }
+        files.give(.Try { program, left: "" })
+        l.holds(move up)
     }
     let up = std.mem.take(mut l.upgrade) ?? { return }
     if l.ends is .Some(_) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "the server is ending")), now) }

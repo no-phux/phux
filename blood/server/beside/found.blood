@@ -72,14 +72,14 @@ pub struct Installed {
     pub is_due: bool = false,
 }
 
-priv fn said_of(found: Option<Vec<str>>) -> Result<wire.Opaque, edge.No> {
+priv fn said_installed(found: Option<Vec<str>>) -> Result<wire.Opaque, edge.No> {
     if found is .Some(names) { .Ok(json_of(std.json.encode(names))) } else { .Err(failed_as(.Failed, "the shell did not say what it would run")) }
 }
 
 /// `host.agents`. One shell is asked at a time, for all who wait.
 pub fn Host.says_installed(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
-    if h.now < h.installed.fresh_until { h.answered(number, said_of(h.installed.found)); return }
+    if h.now < h.installed.fresh_until { h.answered(number, said_installed(h.installed.found)); return }
     if h.installed.waits.is_empty() { h.installed.is_due = true }
     h.installed.waits.push(number)
 }
@@ -87,5 +87,5 @@ pub fn Host.says_installed(mut h: Host, i: u64, ask: Use) fails { edge.No } {
 pub fn Host.found_installed(mut h: Host, found: Option<Vec<str>>) {
     h.installed.found = found.clone()
     h.installed.fresh_until = h.now + FRESH_NS
-    for number in std.mem.take(mut h.installed.waits) { h.answered(number, said_of(found)) }
+    for number in std.mem.take(mut h.installed.waits) { h.answered(number, said_installed(found)) }
 }
