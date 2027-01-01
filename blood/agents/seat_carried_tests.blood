@@ -75,3 +75,15 @@ test "what became of an answer is known, and nobody can tell it of one that wait
     assert b.all[0].said == Option.Some(Said { verdict: .Taken }) && b.all[1].said == a.all[1].said
     assert b.all[2].said == a.all[2].said && b.all[3].said == Option.Some(Said.unknown())
 }
+
+test "a command that runs on ends at the next server, and one that is over does not again" {
+    let s = Seat.new(Pace {}, when(0))
+    s.runs("make")
+    s.wears("X")
+    let t = next(s)
+    let _ = t.ran(.Some(3))
+    let u = next(t)
+    let _ = u.ran(.Some(0))
+    let said = if u.status().detail is .Some(d) { d.text() } else { "" }
+    assert said.contains("\"exit\":3") && said.contains("\"icon\":\"X\"")
+}
