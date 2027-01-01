@@ -59,6 +59,8 @@ rust-lint: worktree-claim rust-lint-clippy rust-lint-builds
 [group('gates')]
 [private]
 rust-lint-clippy: worktree-claim fmt-check lint deny
+    # As phux is built alone, with only the features that it asks for itself.
+    cargo clippy -p phux --all-targets -- -D warnings
 
 
 [group('gates')]
