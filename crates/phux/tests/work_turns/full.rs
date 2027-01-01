@@ -45,11 +45,13 @@ fn a_keeper_without_file_numbers_is_quiet_and_comes_back() {
 }
 
 impl Turns {
-    /// A keeper of another build leaves. `phux --version` has the number second.
+    /// A keeper of another build leaves. `phux --version` has the number second, and a release of a channel adds its
+    /// commit to it, which the keeper does not count.
     fn build(&self, program: usize) -> String {
         let said = self.command(program, "nobody").arg("--version").output();
         let said = String::from_utf8(said.unwrap().stdout).unwrap();
         let version = said.split_whitespace().nth(1).unwrap();
+        let version = version.split('+').next().unwrap();
         format!("{version}/keeper-9")
     }
 
