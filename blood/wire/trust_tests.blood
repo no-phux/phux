@@ -31,6 +31,17 @@ test "an error never repeats what was typed, and is short" {
     std.test.assert_eq(wrong, wrong.is_empty(), true)
 }
 
+test "a whole number is written as one" {
+    for (text, is_good) in [
+        ("7", true), ("0", true), ("4294967295", true), ("4294967296", false), ("7.0", false), ("7e0", false), ("70e-1", false), ("-0", false),
+        ("-7", false), ("\"7\"", false), ("null", false), ("99999999999999999999", false),
+    ] {
+        let doc = std.json.Doc.parse(text)?
+        let read: Result<u32, Fault> = try part<u32>(doc.root(), mut Reader {})
+        std.test.assert_eq(text, read is .Ok(_), is_good)
+    }
+}
+
 test "a question only opens a web page" {
     for (link, is_good) in [
         ("https://acme.example/q", true), ("http://acme.example", true), ("javascript:alert(1)", false), ("file:///etc/passwd", false),

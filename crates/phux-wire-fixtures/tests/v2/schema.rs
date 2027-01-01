@@ -244,7 +244,7 @@ fn sorted(value: Value) -> Value {
 }
 
 /// Compare `text` with a file, or write it when asked to.
-fn matches_file(path: &str, text: &str) {
+pub fn matches_file(path: &str, text: &str) {
     let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let path = root.join(path);
     if std::env::var_os("PHUX_UPDATE_WIRE_SCHEMA").is_some() {
