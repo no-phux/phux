@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use base64::Engine as _;
 use phux_config::AuditReads;
 use ring::signature::{Ed25519KeyPair, KeyPair};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::fold::{ReadFolder, format_ts};
@@ -116,7 +117,8 @@ impl AuditLog {
         self.append_at(entry, client, foldable, jiff::Timestamp::now())
     }
 
-    pub(super) fn append_at(
+    /// The same at a time that somebody else saw.
+    pub(crate) fn append_at(
         &mut self,
         entry: Entry,
         client: Option<String>,
@@ -130,6 +132,17 @@ impl AuditLog {
             return self.write_entries(overflow, now);
         }
         self.write_record(entry, now)
+    }
+
+    /// Keep the owner's reads like this from now on.
+    pub(crate) const fn keeps_reads(&mut self, reads: AuditReads) {
+        self.reads = reads;
+    }
+
+    /// How often all that was counted has been written, and how often something
+    /// was only counted.
+    pub(crate) const fn times(&self) -> (u64, u64) {
+        self.folder.times()
     }
 
     /// Flush any folded summaries whose minute window has ended by `now`.
@@ -227,7 +240,8 @@ impl Drop for AuditLog {
 }
 
 /// One record's caller-supplied fields.
-#[derive(Debug)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Entry {
     /// What it is about.
     pub kind: Kind,
