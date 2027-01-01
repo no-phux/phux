@@ -98,6 +98,7 @@ fn update_cli(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateE
         backup: None,
         servers,
         desktop: None,
+        channel_was: None,
     })
 }
 
@@ -217,6 +218,7 @@ fn install_release(
             backup: None,
             servers: Vec::new(),
             desktop: None,
+            channel_was: None,
         });
     }
 
@@ -248,6 +250,7 @@ fn install_release(
         backup: Some(replaced.backup),
         servers,
         desktop: None,
+        channel_was: None,
     })
 }
 
@@ -306,7 +309,7 @@ pub(crate) fn own_build() -> Result<Build, UpdateError> {
     let version = release::current_version()?;
     Ok(
         phux_config::build_name::sha().map_or(Build::Stable(version), |sha| {
-            channel::of_build().build(version, sha)
+            channel::built_for().build(version, sha)
         }),
     )
 }
@@ -364,6 +367,7 @@ fn rollback(
         backup: None,
         servers,
         desktop: None,
+        channel_was: None,
     })
 }
 
@@ -430,8 +434,10 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
         desktop,
     };
 
+    let channel_was = channel::old_name(&env.install);
     let result = execute(opts, &env).map(|mut outcome| {
         outcome.desktop = outcome.desktop.or(left_alone);
+        outcome.channel_was = channel_was;
         outcome
     });
     if shown {
@@ -450,6 +456,7 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
                 )
                 .emit(true);
             }
+            say_channel(&outcome, opts.json);
             reconcile_installed(outcome.action, opts.json, |print| {
                 super::service::reconcile_after_update(print);
             });
@@ -459,6 +466,22 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
             ExitCode::from(EXIT_SUCCESS)
         }
         Err(err) => err.report(opts.json),
+    }
+}
+
+/// Once: the file has the new name from then on. What a rollback brings back
+/// has its own name for the channel.
+fn say_channel(outcome: &Outcome, json: bool) {
+    let Some(old) = outcome.channel_was else {
+        return;
+    };
+    if !matches!(outcome.action, Action::Installed | Action::UpToDate) {
+        return;
+    }
+    // An install has written it already.
+    channel::rename(&outcome.plan.install);
+    if !json {
+        outln!("{}", channel::new_name(old));
     }
 }
 
@@ -519,7 +542,9 @@ fn reconcile_installed(action: Action, json: bool, reconcile: impl FnOnce(bool))
 pub(crate) fn run(args: crate::commands::UpdateArgs, socket: Option<&Path>) -> ExitCode {
     let crate::commands::UpdateArgs { opts } = args;
     if opts.after {
-        return after::say();
+        return source::Probe::from_process().map_or(ExitCode::SUCCESS, |probe| {
+            after::say(&source::detect(&probe))
+        });
     }
     if opts.notice {
         return notice::say();
