@@ -76,6 +76,11 @@ priv fn there(mut out: phux.Out, name: str, starts: bool, wait: u64) -> Link nee
     Link { line, socket: "", home: .On(name.clone()), through: "", far: name.clone(), started }
 }
 
+/// The one at `socket` itself, for who wants to know why it is not met.
+pub fn at_socket(socket: str, wait: u64) -> Link needs { phux.Io } fails { phux.line.Trouble } {
+    Link { line: phux.met.tried(socket, "", wait)?, socket: socket.clone(), home: .Here, through: "" }
+}
+
 /// The one at the end of a way that is opening, which has to answer before `until`.
 pub fn by_way(name: str, fd: i32, until: u64) -> Link needs { phux.Io } fails { phux.Refusal } {
     let now = std.sys.Clock.now()
