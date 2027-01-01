@@ -45,11 +45,25 @@ pub fn not_a_socket(path: str) -> Option<str> needs { std.sys.Fs } {
 
 /// Where to listen when no argument names it: `PHUX_SOCKET`, else the folder of the profile. This is a
 /// development build, and its profile is `dev`.
-pub fn usual_socket() -> str needs { std.sys.Env } {
+pub fn usual_socket() -> str needs { std.sys.Env, std.os.Libc } {
     if std.sys.Env.var_non_empty("PHUX_SOCKET") is .Some(named) { return named }
     let profile = std.sys.Env.var_non_empty("PHUX_PROFILE") ?? "dev"
-    let run = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/run/user/${std.os.current_euid() ?? 0}"
-    "${run}/phux${if profile == "default" { "" } else { "-${profile}" }}/${SOCKET}"
+    "${usual_folder(std.sys.Env.var_non_empty("XDG_RUNTIME_DIR"), login_folder())}${if profile == "default" { "" } else { "-${profile}" }}/${SOCKET}"
+}
+
+/// The folder of the default profile. The command line looks in the same one.
+priv fn usual_folder(named: Option<str>, login: Option<str>) -> str needs { std.sys.Env } {
+    if named is .Some(run) { return "${run}/phux" }
+    if login is .Some(run) { return "${run}/phux" }
+    "/tmp/phux-${std.sys.Env.var("UID") ?? std.sys.Env.var("USER") ?? "default"}"
+}
+
+/// What the login made for this user. There is none on a Mac.
+priv fn login_folder() -> Option<str> needs { std.os.Libc } {
+    let me = std.os.current_euid()?
+    let dir = "/run/user/${me}"
+    let is = std.os.lstat(dir) ?? { return .None }
+    if std.sys.stat_meta(is).kind is .Dir && std.sys.stat_uid(is) == me { .Some(dir) } else { .None }
 }
 
 /// Whether `dir` is where the installed phux of this person has its server.
