@@ -26,13 +26,24 @@ pub fn log_line(level: Told, from: str, text: str, more: [Said], at: std.time.Ti
     let time = "${std.time.format_civil(std.time.utc(at), "%Y-%m-%dT%H:%M:%S")}.${"0".repeat(6 - micros.len())}${micros}Z"
     let word = match level { .Fault => "ERROR", .Warning => "WARN", .Info => "INFO", .Debug => "DEBUG", _ => "TRACE" }
     if json {
-        let fields = "\"message\":${std.json.encode(text)}"
-        for one in more { fields = "${fields},${std.json.encode(one.name)}:${if one.is_number { one.text.clone() } else { std.json.encode(one.text) }}" }
+        let fields = "\"message\":${in_json(text)}"
+        for one in more { fields = "${fields},${in_json(one.name)}:${if one.is_number { one.text.clone() } else { in_json(one.text) }}" }
         return "{\"timestamp\":\"$time\",\"level\":\"$word\",\"fields\":{$fields},\"target\":\"$from\"}\n"
     }
     let fields = ""
     for one in more { fields = "$fields ${one.name}=${one.text}" }
     "$time ${" ".repeat(5 - word.len())}$word $from: ${on_one_line("$text$fields")}\n"
+}
+
+/// JSON lets U+007F to U+009F stand as they are, and a terminal may act on them.
+priv fn in_json(text: str) -> str {
+    let out = ""
+    for c in std.json.encode(text).chars() {
+        if c < 0x7f || c >= 0xa0 { out.push_scalar(c); continue }
+        out.push("\\u")
+        std.text.push_hex_u64(mut out, c.to_u64(), 4)
+    }
+    out
 }
 
 /// What a program elsewhere said may hold anything. It begins no line, and does nothing to the terminal that shows the log:
