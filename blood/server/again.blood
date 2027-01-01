@@ -262,9 +262,30 @@ pub fn Host.say_read(mut h: Host, review: Review, request: u32, said: creator.Re
     h.say(h.clients[i].id, server.BlockResult { request_id: request, result: json_of(std.json.encode(read)) })
 }
 
+/// The terminals that run and whose program may have one of these numbers. Of one that this server started or took over the
+/// system says so itself (`Peer.is_of_a_run`). One from before whose program is not on record can't be ruled out.
+pub fn Host.may_be_led_by(h: Host, unread: Vec<i32>) -> Vec<str> {
+    if unread.is_empty() { return [] }
+    let out: Vec<str> = []
+    for key in h.m.blocks_where({ b => b.made_by.creator.text() == terminal.NAME }) {
+        let b = h.m.blocks.get_cloned(key) ?? { continue }
+        let run = b.run ?? { continue }
+        let may_be = if run.proc is .Some(p) { unread.contains(p.pid) } else { run.server != h.server && !h.came_along.contains((key, run.id)) }
+        if state.may_run(run.state) && may_be { out.push("@${b.alias.n}") }
+    }
+    out
+}
+
+/// What a person does about it, who may close them from where they are.
+pub fn is_hidden_by(blocks: Vec<str>) -> str {
+    let all = std.text.join(blocks, " ")
+    "phux can't tell whether this asks from inside of ${std.text.join(blocks, ", ")}: close what you don't need with `phux kill $all`, or in the app, and try again"
+}
+
 /// Why nobody can say that a person asks, if so.
 pub fn Client.doubt(c: Client) -> Option<str> {
     if c.has_left { return .Some("this program was started in or for a block, and is not in it: start it from outside of phux, or say yes in another window") }
+    if !c.may_be_in.is_empty() { return .Some(is_hidden_by(c.may_be_in)) }
     if c.caller.evidence == .Issued { .None } else { .Some("phux can't tell which program asks (its server has to see your processes)") }
 }
 
