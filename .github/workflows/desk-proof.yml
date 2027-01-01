@@ -10,10 +10,6 @@ on:
         description: The commit that the packages were built from.
         required: true
         type: string
-      channel:
-        description: The channel that they are for, next or blood.
-        default: blood
-        type: string
       phux:
         description: This run built phux too, as cli-TARGET. Else the app is tried with the one that is out.
         required: true
@@ -61,27 +57,26 @@ jobs:
         name: Make a copy of phux that takes a key of this run
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ inputs.channel }}
           OWN: ${{ inputs.phux }}
           REF: ${{ inputs.ref }}
           UNSIGNED: ${{ inputs.signed && '0' || '1' }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/cli" && cd "$RUNNER_TEMP/cli"
-          archive="phux-$CHANNEL.$REF-$TARGET.tar.gz" earlier=""
+          archive="phux-next.$REF-$TARGET.tar.gz" earlier=""
           if [ "$OWN" = true ]; then
             "$GITHUB_WORKSPACE/.github/again.sh" gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --name "cli-$TARGET"
-            earlier="$(bash "$GITHUB_WORKSPACE/packaging/blood-desktop/earlier.sh" phux "$CHANNEL" "$REF" "$TARGET")"
+            earlier="$(bash "$GITHUB_WORKSPACE/packaging/blood-desktop/earlier.sh" phux "$REF" "$TARGET")"
             # One of 1.x has no server that this one takes over.
             if [ -n "$earlier" ]; then tar -xzOf "$earlier" "${earlier%.tar.gz}/phux" >out && chmod 755 out; fi
             if ! ./out preview-upgrade --help >/dev/null 2>&1; then
               earlier="" && echo "::notice::No phux 2.0 that is out comes before this one: no update from it is shown"
             fi
           else
-            "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber channels -R "$GITHUB_REPOSITORY" --pattern "$CHANNEL.json"
-            named() { jq -er --arg target "$TARGET" ".products.phux.artifacts[\$target].$1" "$CHANNEL.json"; }
+            "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber channels -R "$GITHUB_REPOSITORY" --pattern next.json
+            named() { jq -er --arg target "$TARGET" ".products.phux.artifacts[\$target].$1" next.json; }
             archive="$(named name)"
-            "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber "$CHANNEL" -R "$GITHUB_REPOSITORY" --pattern "$archive"
+            "$GITHUB_WORKSPACE/.github/again.sh" gh release download --clobber next -R "$GITHUB_REPOSITORY" --pattern "$archive"
             echo "$(named sha256)  $archive" | shasum -a 256 --check
           fi
           bash "$GITHUB_WORKSPACE/packaging/blood-desktop/proof-phux.sh" "$archive" "$RUNNER_TEMP/kit" ${earlier:+"$earlier"}
@@ -106,12 +101,11 @@ jobs:
         if: matrix.part == 'install' && inputs.signed
         env:
           GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ inputs.channel }}
           REF: ${{ inputs.ref }}
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/from" && cd "$RUNNER_TEMP/from"
-          from="$(bash "$GITHUB_WORKSPACE/packaging/blood-desktop/earlier.sh" phux-desktop "$CHANNEL" "$REF" "$TARGET")"
+          from="$(bash "$GITHUB_WORKSPACE/packaging/blood-desktop/earlier.sh" phux-desktop "$REF" "$TARGET")"
           if [ -z "$from" ]; then echo "::notice::no earlier signed app: this run does not show an update from one"; exit 0; fi
           echo "FROM=$PWD" >>"$GITHUB_ENV"
       - name: Install, use, update, go back and remove
@@ -229,14 +223,12 @@ jobs:
       # It may be out before the phux of its own commit.
       - name: Use it with the phux that people have
         if: ${{ !cancelled() && runner.arch == 'X64' }}
-        env:
-          CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
-          bash packaging/published-phux.sh "$CHANNEL" "$RUNNER_TEMP/people"
+          bash packaging/published-phux.sh next "$RUNNER_TEMP/people"
           export PHUX="$RUNNER_TEMP/people/bin/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
           "$PHUX" --version
-          if ! "$PHUX" preview-upgrade --help >/dev/null 2>&1; then echo "::notice::people have phux 1.x on $CHANNEL, which has no app"; exit 0; fi
+          if ! "$PHUX" preview-upgrade --help >/dev/null 2>&1; then echo "::notice::people have phux 1.x on next, which has no app"; exit 0; fi
           bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/people" blood/desktop/scripts/{typing,splits,find,opens}.desk
       - name: Install it as from a numbered release
         if: ${{ !cancelled() }}

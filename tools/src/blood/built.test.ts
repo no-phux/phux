@@ -170,8 +170,8 @@ test("both products for all targets come from one run, or nothing is left of it"
     find(SHA, "files", products, into, from);
   const all: Record<string, Uint8Array> = {};
   for (const target of TARGETS) {
-    const name = assetName("blood", SHA, target);
-    const server = target.endsWith("-darwin") ? { [serverAssetName("blood", SHA)]: "app" } : {};
+    const name = assetName("next", SHA, target);
+    const server = target.endsWith("-darwin") ? { [serverAssetName("next", SHA)]: "app" } : {};
     all[`cli-${target}`] = zipped({ [name]: target, ...server });
     all[`desk-${target}`] = zipped({ [name.replace("phux-", "phux-desktop-")]: target });
   }
