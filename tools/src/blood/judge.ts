@@ -5,6 +5,7 @@ import { Failure, UsageError } from "../lib/command.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
 import { str, strings, table } from "../lib/value.ts";
 import { judgeAnswers } from "./answers.ts";
+import { bothWays } from "./both-ways.ts";
 import { missing, noted, withoutPhux, worth } from "./rust-help.ts";
 import { filterset, runTests } from "./suites.ts";
 
@@ -135,10 +136,12 @@ export async function judge(
   if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
   for (const need of lacks) console.log(`left out: ${NEEDS[need]}, which needs ${need}`);
   forget();
+  const both = bothWays(server);
   try {
     const profile = late ? "judge-late" : "judge";
     const [all, help] = await noted((asked) =>
       runTests(["--tests"], ["--profile", profile, "-E", filter], {
+        ...both.env,
         PHUX_TEST_SERVER: server,
         PHUX_TEST_ASKED: asked,
         PHUX_TEST_CLI_LACKS: readCliList().rust.join(","),
@@ -163,6 +166,7 @@ export async function judge(
     console.log([...lines, "", ...worth(all, help, " beside the command line")].join("\n"));
     return code;
   } finally {
+    both.forget();
     forget();
   }
 }

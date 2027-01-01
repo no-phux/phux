@@ -67,7 +67,7 @@ const SERVER = [
 /** What the port to Blood is judged by, beside phux itself. The engine counts for everything. */
 const JUDGE = [
   ".github/workflows/blood-judge.yml",
-  ".config/{lua,old-phux,sqlite}.json",
+  ".config/{lua,old-phux,released-phux,sqlite}.json",
   "blood/{agents,chat,cli,config,document,edge,inside,lua,machine,mail,page,plugin,server,share,shipped,state,store,terminal,tile,window,wire,words}/**",
   "crates/phux-{edge,pairing}/**",
   "crates/phux-wire-fixtures/tests/v2/*.txt",

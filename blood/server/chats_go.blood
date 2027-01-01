@@ -1,0 +1,21 @@
+/// The server in Rust has the program of chats within itself, and here one beside the server has them. So what that one
+/// would leave is written for the next server, or the server in Rust would find a chat without the one that shows it.
+namespace phuxd
+
+priv const CHATS: str = "phux.chat"
+priv const KEPT_CHAT: str = "chat.kept/1"
+
+/// The chats that run. All that one says of itself is which file it has.
+pub fn Host.chats_go(h: Host) -> Vec<GoesOn> {
+    let out: Vec<GoesOn> = []
+    h.m.blocks.for_each { block, row =>
+        let Option.Some(run) = row.run else { return }
+        if row.made_by.creator.text() != CHATS || !state.may_run(run.state) { return }
+        // Without how it was started the server in Rust refuses it all.
+        let Option.Some(begun) = h.begun.get_cloned(block) else { return }
+        if begun.0 != run.id { return }
+        let bytes = terminal.owned(std.bytes.of_str("{\"log\":${text_of(block)}}"))
+        out.push(GoesOn { creator: CHATS, block, run: run.id, carried: terminal.Carried { format: KEPT_CHAT, bytes }, start: .Some(begun.1.clone()) })
+    }
+    out
+}
