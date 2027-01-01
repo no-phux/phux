@@ -1,11 +1,12 @@
 //! Who a program is that asks before its start is on record.
 
 use std::os::unix::process::{CommandExt as _, parent_id};
+use std::pin::pin;
 use std::process::{Child, Command};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use phux_client_core::blocks::OpenTab;
-use phux_core::block::{BlockKey, Evidence, FlavorName, Opaque};
+use phux_core::block::{BlockKey, CreatorName, Evidence, FlavorName, Opaque};
 use phux_creator_kit::toy::Echo;
 use phux_resource::creator::{
     BlockPort, Call, CallFailed, Creator, CreatorPort, Declaration, Local, Refused, Resume, Review,
@@ -13,6 +14,7 @@ use phux_resource::creator::{
 };
 use phux_resource::proc_query::proc_identity;
 use tokio::net::UnixStream;
+use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
@@ -27,8 +29,12 @@ use crate::server::rights::tests::guest::{Place, opening, same};
 const NAME: &str = "toy.program";
 
 /// A line with a program of its own, as a terminal has.
-#[derive(Debug, Default)]
-struct Programs(Echo, Arc<Mutex<Option<Child>>>);
+#[derive(Debug)]
+struct Programs {
+    echo: Echo,
+    name: CreatorName,
+    runs: UnboundedSender<Child>,
+}
 
 impl Programs {
     fn run(&self) -> std::io::Result<u32> {
@@ -40,28 +46,33 @@ impl Programs {
         }
         let child = command.spawn()?;
         let pid = child.id();
-        *self.1.lock().unwrap() = Some(child);
+        self.runs.send(child).map_err(std::io::Error::other)?;
         Ok(pid)
     }
 }
 
 impl Creator for Programs {
     fn declare(&self) -> Declaration {
-        let mut said = self.0.declare();
-        said.name = NAME.parse().unwrap();
+        let mut said = self.echo.declare();
+        said.name = self.name.clone();
         said
     }
 
     fn registered(&self, core: CreatorPort) {
-        self.0.registered(core);
+        self.echo.registered(core);
     }
 
     fn start(&self, start: Start, core: BlockPort) -> Local<Result<Started, StartFailed>> {
-        let pid = self.run().unwrap().cast_signed();
-        let started = self.0.start(start, core);
+        let pid = self.run();
+        let started = self.echo.start(start, core);
         Box::pin(async move {
+            let pid = pid.map_err(|why| StartFailed {
+                stage: "program".into(),
+                errno: why.raw_os_error(),
+                why: why.to_string(),
+            })?;
             Ok(Started {
-                proc: proc_identity(pid),
+                proc: proc_identity(pid.cast_signed()),
                 ..started.await?
             })
         })
@@ -73,15 +84,15 @@ impl Creator for Programs {
         saved: &Opaque,
         kept: Option<&Opaque>,
     ) -> Result<Review, Refused> {
-        self.0.review(flavor, saved, kept)
+        self.echo.review(flavor, saved, kept)
     }
 
     fn resume(&self, resume: Resume, core: BlockPort) -> Local<Result<Started, StartFailed>> {
-        self.0.resume(resume, core)
+        self.echo.resume(resume, core)
     }
 
     fn call(&self, call: Call) -> Local<Result<Opaque, CallFailed>> {
-        self.0.call(call)
+        self.echo.call(call)
     }
 }
 
@@ -103,15 +114,19 @@ impl Drop for Young {
 impl Young {
     async fn new() -> Tested<Self> {
         let place = Place::new().await?;
-        let programs = Arc::new(Programs::default());
-        let child = programs.1.clone();
+        let (runs, mut started) = unbounded_channel();
+        let programs = Arc::new(Programs {
+            echo: Echo::default(),
+            name: NAME.parse()?,
+            runs,
+        });
         let (id, said, pump) = place.link(NAME, programs).await?;
         pump.abort();
         let mut owner = place.join(&ConnectionGrant::owner());
         let opens = Request::open_tab(place.ours, None, &OpenTab::of(opening(NAME)?));
         let made = owner.apply(&opens).await?.map_err(|no| no.message)?;
         let block = same(&made.blocks.first().ok_or("no block")?.block.block)?;
-        let child = child.lock().unwrap().take().ok_or("it runs nothing")?;
+        let child = started.try_recv()?;
         Ok(Self {
             place,
             block,
@@ -151,11 +166,14 @@ impl Young {
 async fn a_program_is_in_its_block_also_when_it_asks_at_once() -> Tested {
     local(async {
         let young = Young::new().await?;
-        let (who, ()) = tokio::join!(young.who(young.pid()), async {
-            tokio::time::sleep(Duration::from_millis(500)).await;
-            drop(young.goes_on());
-        });
-        let who = who?;
+        let mut asks = pin!(young.who(young.pid()));
+        tokio::select! {
+            biased;
+            _ = &mut asks => return Err("it did not wait".into()),
+            () = tokio::task::yield_now() => {}
+        }
+        drop(young.goes_on());
+        let who = asks.await?;
         assert_eq!(who.caller.block.map(|of| of.block), Some(young.block));
         assert_eq!(who.caller.evidence, Evidence::SameSession);
         assert!(!young.counts_as_the_owner(who));
