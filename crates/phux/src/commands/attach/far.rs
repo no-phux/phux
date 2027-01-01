@@ -12,7 +12,7 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::{OnceLock, mpsc};
+use std::sync::mpsc;
 use std::thread::JoinHandle;
 
 use phux_client::attach::{Dial, NoServer};
@@ -27,6 +27,8 @@ use tokio::sync::oneshot;
 use super::bridge::Bridge;
 use crate::commands::agent::AgentAction;
 use crate::commands::json_err::{Refusal, codes};
+use crate::commands::link_error;
+pub(crate) use crate::commands::link_error::by_number;
 use crate::commands::{Command, InsertPaneArgs, remote, satellite};
 use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
@@ -271,13 +273,6 @@ fn is_known(computer: &str) -> bool {
     remote::find(computer).is_some() || linked(computer).is_some()
 }
 
-/// [`by_number_alone`] for the target of this process.
-static BY_NUMBER: OnceLock<String> = OnceLock::new();
-
-pub(crate) fn by_number() -> Option<&'static str> {
-    BY_NUMBER.get().map(String::as_str)
-}
-
 /// What to do about `target`, when it is a name on another computer and the
 /// verb takes only numbers from there.
 fn by_number_alone(target: &str) -> Option<String> {
@@ -402,7 +397,7 @@ fn stays_here(target: &str, why: &str, socket: &Path) -> Result<(), Refusal> {
     if let Some((computer, _)) = halves(target)
         && is_known(&computer)
     {
-        let _ = BY_NUMBER.set(format!(
+        link_error::set_by_number(format!(
             "this looks only on this computer; for one on '{computer}', run it there"
         ));
     }
@@ -429,7 +424,7 @@ pub(crate) enum Asks {
 fn elsewhere(target: &str, asks: Asks, socket: &Path) -> Result<Option<(String, String)>, Refusal> {
     if asks == Asks::Change && !halves(target).is_some_and(|(_, there)| is_number(&there)) {
         if let Some(hint) = by_number_alone(target) {
-            let _ = BY_NUMBER.set(hint);
+            link_error::set_by_number(hint);
         }
         return Ok(None);
     }
