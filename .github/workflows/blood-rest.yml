@@ -125,7 +125,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           mkdir "$RUNNER_TEMP/rust"
-          gh release download v2.0.2 --pattern phux-v2.0.2-aarch64-apple-darwin.tar.gz --dir "$RUNNER_TEMP/rust"
+          version=$(jq -r .version .config/released-phux.json)
+          gh release download "v$version" --pattern "phux-v$version-aarch64-apple-darwin.tar.gz" --dir "$RUNNER_TEMP/rust"
           tar -xzf "$RUNNER_TEMP"/rust/*.tar.gz -C "$RUNNER_TEMP/rust"
           sh blood/window/on_a_mac.sh --throwaway "$(find "$RUNNER_TEMP/rust" -name phux -type f | head -n 1)"
           rm -r "$RUNNER_TEMP/rust"
