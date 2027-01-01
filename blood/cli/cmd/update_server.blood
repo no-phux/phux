@@ -101,6 +101,16 @@ priv fn mac_programs() -> Option<Vec<str>> needs { std.sys.Process } {
     if all.is_empty() { .None } else { .Some(all) }
 }
 
+/// The release in `root` that a process of a Mac runs.
+pub fn release_run_by(pid: i32, root: str) -> Option<str> needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
+    let out = std.sys.Process.run_status(reading(["/usr/sbin/lsof", "-a", "-w", "-n", "-P", "-p", "${pid}", "-d", "txt", "-Fn"])) ?? { return .None }
+    for line in std.text.lines(out.stdout) {
+        if !line.starts_with("n/") || !line.ends_with("/phux") { continue }
+        if place.release_of("${root}/Versions", line[1..].clone()) is .Some(release) { return .Some(release) }
+    }
+    .None
+}
+
 /// Puts `app` where the release belongs, points `Current` at it, and throws away all but the one before and what still
 /// runs. A release that is there stays as it is, for a server may run from it.
 pub fn publish(root: str, app: str, release: str, used: Option<Vec<str>>) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
