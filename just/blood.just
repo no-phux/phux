@@ -120,7 +120,7 @@ server-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "server-j
       just _blood-member cli phux.main phux
       server="{{justfile_directory()}}/target/blood/phux"
       # It looks for the edge in its own folder.
-      cargo build -p phux-edge
+      cargo build -p phux-pairing
       ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${server%/*}/phux-edge"
     fi
     # Some tests attach, and some have a phux 1.x beside it.
@@ -145,5 +145,25 @@ cli-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "cli-judge")
     fi
     export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     bun tools/main.ts old-phux
-    if [[ -z "${PHUX_TEST_EDGE:-}" ]]; then cargo build -p phux-edge; fi
+    if [[ -z "${PHUX_TEST_EDGE:-}" ]]; then cargo build -p phux-pairing; fi
     bun tools/main.ts cli-judge --cli "$cli" "$@"
+
+# The same with one program as all of phux, command line and server, and no Rust phux that the tests
+# could reach: what would happen today if it took its place. Prints how many pass, and the others by
+# the command that they ask for. CI names what it has built: PHUX_TEST_CLI, PHUX_TEST_EDGE and BPHUX.
+[group('test')]
+[doc('Judge phux in Blood without any Rust phux: just switch-judge [--shard M/N] [FILTER].')]
+[positional-arguments]
+switch-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "switch-judge")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    phux="${PHUX_TEST_CLI:-}"
+    if [[ -z "$phux" ]]; then
+      just _blood-member cli phux.main phux
+      phux="{{justfile_directory()}}/target/blood/phux"
+      cargo build -p phux-pairing
+      ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${phux%/*}/phux-edge"
+    fi
+    export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
+    bun tools/main.ts old-phux
+    bun tools/main.ts switch-judge --phux "$phux" "$@"

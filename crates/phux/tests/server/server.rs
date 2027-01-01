@@ -39,22 +39,19 @@ pub fn until_within<T>(most: Duration, what: &str, mut look: impl FnMut() -> Opt
     }
 }
 
-fn from_cargo(name: &str) -> OsString {
-    let names = ["CARGO", "NEXTEST"].map(|by| format!("{by}_BIN_EXE_{name}"));
-    let binary = names.iter().find_map(std::env::var_os);
-    binary.expect("cargo says where it built it")
-}
-
 /// What a server runs as, for a test that puts another program in its place.
 pub fn serving() -> PathBuf {
-    crate::runner::serving(from_cargo("phux").as_ref())
+    crate::runner::serving(crate::runner::phux_bin().as_ref())
 }
 
 /// Where cargo built one of the programs.
 pub fn built(name: &str) -> OsString {
-    let binary = from_cargo(name);
-    let judged = (name == "phux").then(|| crate::runner::judged(binary.as_ref()));
-    judged.flatten().map_or(binary, Into::into)
+    if name == "phux" {
+        return crate::runner::phux_bin().into();
+    }
+    let names = ["CARGO", "NEXTEST"].map(|by| format!("{by}_BIN_EXE_{name}"));
+    let binary = names.iter().find_map(std::env::var_os);
+    binary.expect("cargo says where it built it")
 }
 
 /// The settings of a server that starts nothing again by itself.
@@ -286,8 +283,10 @@ pub fn in_this_thread<T>(work: impl Future<Output = T>) -> T {
     tokio::task::LocalSet::new().block_on(&runtime, work)
 }
 
-/// A server that runs nothing beside it and knows no other computer.
+/// A server that runs nothing beside it and knows no other computer. It is the
+/// Rust one, in this process, whatever is judged.
 pub fn plain(dir: PathBuf, stop: CancellationToken) -> Config {
+    crate::runner::note("the Rust server, within the test");
     let mut theirs = phux_config::Config::default();
     theirs.defaults.shell = Some("/bin/sh".to_owned());
     theirs.defaults.keep_awake = KeepAwake::Off;

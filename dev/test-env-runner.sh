@@ -86,6 +86,12 @@ done
 unset name
 
 if [[ -n "$scrub" ]]; then
+    # `switch-judge`: the Rust phux has a name of its own, for the tests about it.
+    # No variable that a program might look at leads to it.
+    if [[ -n "${PHUX_TEST_NO_RUST:-}" ]]; then
+        export PHUX_TEST_RUST="${NEXTEST_BIN_EXE_phux:-${CARGO_BIN_EXE_phux:-}}"
+        unset NEXTEST_BIN_EXE_phux CARGO_BIN_EXE_phux
+    fi
     for name in "${!PHUX_@}"; do
         keep_phux_var "$name" || unset "$name"
     done
