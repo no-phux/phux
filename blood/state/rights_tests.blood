@@ -102,3 +102,28 @@ test "nobody gains a right by moving" {
     let looks = Rights { only_looks: true, ..given([in_ours([.Observe]), Clause { on: .Session(THEIRS), verbs: [.Observe, .Input] }]) }
     assert looks.gains(here, there) == Option.Some(.Input)
 }
+
+/// A client is told what it may do somewhere, and shows its buttons by that.
+test "a client is told what it may do and never more" {
+    let m = Model.new(wire.HostKey { hi: 9, lo: 9 }, OURS, wire.Stamp { n: 1 })
+    let all = "inventory observe create bind input signal organize terminate"
+    let held_signal = "observe,?signal@global"
+    let ours = "session:${OURS.text()}"
+    for (words, only_looks, within, may, held) in [
+        ("*@global", false, "", all, ""), ("*@global", true, "", "inventory observe", ""), ("inventory,observe@$ours", false, "", "inventory observe", ""),
+        ("observe,input@$ours", false, "", "observe input", ""), ("observe,input@$ours", true, "", "observe", ""),
+        ("observe,?signal@global", false, "", "observe", "signal"), ("$held_signal signal@$ours", false, "", "observe signal", ""),
+        ("*@global", false, "observe@global", "observe", ""), ("*@global", false, "observe,?signal@global", "observe", "signal"),
+        ("input@page", false, "", "input", ""), ("observe@$ours observe,input@page", true, "", "observe", ""),
+        ("observe,?input@display", false, "", "observe", "input"), ("observe@window observe,?input@window input@page", false, "", "observe input", ""),
+        ("observe@display", false, "observe@window", "", ""), ("observe@session:${THEIRS.text()}", false, "", "", ""),
+    ] {
+        let r = Rights { only_looks, ..given(clauses_of(words.split(" "))?) }
+        if !within.is_empty() { r.hold_to([within.clone()]) }
+        let said = r.somewhere(m)
+        std.test.assert_eq(words, std.text.join(said.0, " "), may)
+        std.test.assert_eq(words, std.text.join(said.1, " "), held)
+    }
+    assert std.text.join(Rights.owner().somewhere(m).0, " ") == "inventory observe create bind input signal organize terminate"
+    assert std.text.join(Rights { only_looks: true, ..Rights.owner() }.somewhere(m).0, " ") == "inventory observe"
+}
