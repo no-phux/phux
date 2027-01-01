@@ -10,27 +10,21 @@ pub fn machine_policy() -> Option<str> needs { std.sys.Fs } {
     .None
 }
 
-/// Whether there is a policy at `path`, or a folder for it that others can write to, where nobody can tell.
+/// Whether there can be a policy at `path`: its folder is there, or nobody can tell. Only the edge says whether the folder can
+/// be trusted and has the file, so an empty one is asked about too. A link counts, also one that leads nowhere just now.
 pub fn may_rule(path: str) -> bool needs { std.sys.Fs } {
-    match try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path[..path.rfind("/") ?? 0])) {
-        .Ok(dir) => if dir.mode & 0o022 != 0 { return true },
-        .Err(why) => return !(why.kind is .NotFound),
-    }
-    match try std.sys.Fs.lstat(path) { .Ok(_) => true, .Err(why) => !(why.kind is .NotFound) }
+    match try std.sys.Fs.lstat(path[..path.rfind("/") ?? 0]) { .Ok(_) => true, .Err(why) => !(why.kind is .NotFound) }
 }
 
-test "a policy that is not there rules nothing, and one that nobody can trust does" {
+test "there may be a policy where there is a folder for it, also one that leads nowhere just now" {
     provide { std.sys.Host } {
-        let dir = std.r#test.TempDir.new()?
-        defer std.r#test.TempDir.close_quiet(move dir)
-        let path = "${dir.path()}/phux/policy.toml"
-        assert !may_rule(path)
-        std.sys.Fs.create_dir_mode("${dir.path()}/phux", 0o755)?
-        assert !may_rule(path)
-        std.sys.Fs.symlink("nowhere", path)?
-        assert may_rule(path)
-        std.sys.Fs.create_dir_mode("${dir.path()}/open", 0o755)?
-        let _ = std.sys.Process.run(std.sys.argv_command(["chmod", "777", "${dir.path()}/open"]))?
-        assert may_rule("${dir.path()}/open/policy.toml")
+        let root = std.r#test.TempDir.with_prefix("phux-policy")?
+        defer { root.close_quiet() }
+        let dir = "${root.path()}/phux"
+        assert !may_rule("$dir/policy.toml")
+        std.sys.Fs.symlink("${root.path()}/not-mounted", dir)?
+        assert may_rule("$dir/policy.toml")
+        std.sys.Fs.make_dir_all("${root.path()}/not-mounted")?
+        assert may_rule("$dir/policy.toml") && may_rule("${root.path()}/not-mounted/policy.toml")
     }
 }

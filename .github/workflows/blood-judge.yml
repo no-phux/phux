@@ -198,6 +198,10 @@ jobs:
       # Plugins bring words to phux, `phux omarchy` among them.
       - if: ${{ !cancelled() }}
         run: bun tools/main.ts blood-words "$RUNNER_TEMP/programs/phux"
+      # It writes a real /etc/phux/policy.toml, which the runner is thrown away with.
+      - name: Where an administrator forbids things
+        if: ${{ !cancelled() }}
+        run: bun tools/main.ts blood-policy "$RUNNER_TEMP/programs/phux"
       - name: Where nothing may be run
         if: ${{ !cancelled() }}
         run: sh blood/server/no_room.sh noexec "$RUNNER_TEMP/programs/phux"
