@@ -75,6 +75,8 @@ pub linear struct Keeper {
     hooks: Vec<HookRun> = [],
     heard: Vec<(Hook, Heard)> = [],
     creators: Vec<(wire.CreatorName, u64)> = [],
+    /// Those that were needed once the next server had been told who goes along. It starts them itself.
+    late: Vec<wire.CreatorName> = [],
     searches: Vec<Searching> = [],
     orphans: Orphans = Orphans {},
     has_orphans: bool = true,
@@ -114,11 +116,11 @@ pub fn Keeper.told(mut k: Keeper, move what: Tell) needs { Keeps } {
         .Unread(why) => k.refuse(why, now),
         .Heard(e) => if k.mode is .Goes { k.hear(e) },
         .LookFor(shell, names) => k.look_for(shell, names),
-        .Start(name) => k.start_creator(name),
+        .Start(name) => match k.mode { .Goes | .Pauses => k.start_creator(name), .Rests => k.late.push(name.clone()), .Stops => {} },
         .End(name) => if k.creators.find({ c => c.0 == name }) is .Some(c) { k.runs.stop(c.1, ENDS_NS, now) },
         .Had(name, pid) => if k.runs.take_up(pid) is .Some(n) { k.creators.push((name, n)) },
         .Pause => if k.mode is .Goes { k.mode = .Pauses; k.end_all(PAUSES_NS, now) },
-        .Resume => if !(k.mode is .Stops) { k.mode = .Goes; k.reports_at = now },
+        .Resume => if !(k.mode is .Stops) { k.mode = .Goes; k.reports_at = now; for name in std.mem.take(mut k.late) { k.start_creator(name) } },
         .Stop => if !(k.mode is .Stops) { k.mode = .Stops; k.end_all(ENDS_NS, now) },
     }
 }
