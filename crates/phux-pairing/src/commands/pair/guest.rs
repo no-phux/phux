@@ -101,7 +101,7 @@ impl Whom {
 
 /// How long a key that starts things lasts, if nobody says. It is used by
 /// programs, which nobody watches.
-const STARTS_FOR_SECONDS: i64 = 30 * 24 * 60 * 60;
+pub(crate) const STARTS_FOR_SECONDS: i64 = 30 * 24 * 60 * 60;
 
 /// Mint the ticket of a guest, whose credential lasts until `until` or a year,
 /// or a month if it starts things. There is none for what can't be shown.
@@ -194,7 +194,7 @@ fn when(seconds: i64) -> String {
     jiff::Timestamp::from_second(seconds).map_or_else(|_| seconds.to_string(), format_rfc3339)
 }
 
-pub(super) fn rows(guests: &[Guest]) -> serde_json::Value {
+pub(crate) fn rows(guests: &[Guest]) -> serde_json::Value {
     let rows = guests.iter().map(|guest| {
         serde_json::json!({
             "id": guest.id,

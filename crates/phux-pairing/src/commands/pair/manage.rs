@@ -116,7 +116,7 @@ fn run_pair_ls(tokens: &std::path::Path, json: bool) -> ExitCode {
 /// unreadable config reads as off; `phux doctor` reports it.
 /// `at` as `pair ls --json` has always written it: fraction digits in whole
 /// groups of three (none, milli, micro or nano) and a `+00:00` offset.
-fn rfc3339(at: jiff::Timestamp) -> String {
+pub(crate) fn rfc3339(at: jiff::Timestamp) -> String {
     let digits = match at.subsec_nanosecond() {
         0 => 0,
         nanos if nanos % 1_000_000 == 0 => 3,
