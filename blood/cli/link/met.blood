@@ -52,7 +52,9 @@ priv fn unreached(socket: str, computer: str, kind: std.sys.IoKind, said: str) -
     }
     if kind is .Denied {
         let locked = locked_out(socket) ?? "a sandbox may forbid it: allow this socket there, or run phux outside"
-        return phux.refused("transport", "phux may not open the socket ${socket}: ${said}", locked, 1)
+        let r = phux.refused("transport", "phux may not open the socket ${socket}: ${said}", locked, 1)
+        r.is_final = true
+        return r
     }
     phux.refused("no_server", "no phux 2.0 server answers at ${socket}: ${said}", look(socket), 1)
 }
