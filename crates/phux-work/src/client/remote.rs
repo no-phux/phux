@@ -10,7 +10,7 @@ use super::exchange::classify_reply;
 use super::lifeline::Patience;
 use super::{Exchange, REPLY_TIMEOUT, encode_request};
 use crate::error::Error;
-use crate::service::timespec;
+use crate::endpoint::timespec;
 use crate::wire::{Request, Response};
 
 /// How long a wait that lost its hub looks for it: longer than an upgrade or a
