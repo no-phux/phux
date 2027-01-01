@@ -1,0 +1,31 @@
+/// A press or a repeat whose terminal named the key and left out the text still types.
+namespace engine
+
+priv fn bare() -> CKeyOptions {
+    CKeyOptions {
+        cursor_app: false, keypad_app: false, ignore_keypad: false, alt_esc: true, other_keys: false,
+        kitty: 0, backarrow: false, win32: false, option_as_alt: 0,
+    }
+}
+
+priv fn held(action: i32, code: i32, mods: u16, unshifted: u32) -> CKeyEvent {
+    CKeyEvent { action, key: code, mods, consumed: 0, composing: false, unshifted, text: CStrView { ptr: null(), len: 0 } }
+}
+
+priv fn encoded(action: i32, code: i32, mods: u16, unshifted: u32) -> str needs { std.Unsafe } {
+    std.text.from_utf8_lossy(encode_key(held(action, code, mods, unshifted), bare()))
+}
+
+test "a repeat and a letter outside ASCII type when the event has no text" {
+    provide { std.Unsafe } {
+        std.test.assert_eq("repeat a", encoded(REPEAT, 20, 0, 97), "a")
+        std.test.assert_eq("repeat shift a", encoded(REPEAT, 20, 1, 97), "A")
+        std.test.assert_eq("shift 1", encoded(1, 7, 1, 49), "!")
+        std.test.assert_eq("eacute", encoded(1, 0, 0, 0xE9), "é")
+        std.test.assert_eq("repeat euro", encoded(REPEAT, 0, 0, 0x20AC), "€")
+        std.test.assert_eq("powerline", encoded(1, 0, 0, 0xE0B0), "\u{E0B0}")
+        // A release types nothing. Ctrl+A is the control byte, not the letter.
+        assert encoded(0, 20, 0, 97) == ""
+        assert encoded(1, 20, 2, 97) == "\x01"
+    }
+}
