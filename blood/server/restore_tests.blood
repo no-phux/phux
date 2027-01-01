@@ -38,7 +38,7 @@ priv fn lets_go(move b: Begun) needs { Io } {
 }
 
 test "a build of no release starts no server and makes no store in the place of the phux in use" {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, share.Renames, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd } { provide { std.sys.Env.Test } {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, share.Renames, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd, inside.Place, inside.Own } { provide { std.sys.Env.Test } {
         std.sys.Env.Test.set("HOME", "/nowhere/home")
         std.sys.Env.Test.set("XDG_STATE_HOME", "/nowhere/home/.local/state")
         let files = Files.new()

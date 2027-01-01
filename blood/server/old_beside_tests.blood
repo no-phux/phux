@@ -1,0 +1,19 @@
+namespace phuxd
+
+priv fn in_folder(n: u64, folder: str) -> str { old_terminal(n, 1, "{\"argv\":[],\"env\":[],\"pane_id\":$n,\"cwd\":\"$folder\"}") }
+
+test "what an agent says of itself is no pane that 1.x keeps" {
+    let agent = old_resource(3, 2, "agent_session", "{\"agent\":{}}", "\"${block_of(1).text()}\"")
+    let all = read_resources([old_shell(1, 1, 1), old_resource(2, 1, "document", "{\"document\":{}}", "null"), agent])?
+    assert kept_in(all) == OldKept { panes: 2, sessions: 1 }
+    assert kept_in([]) == OldKept { panes: 0, sessions: 0 }
+}
+
+test "a tab is newer when nothing in it ever came along" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let a = has_come([old_session(1, "work")], [in_folder(1, "/a"), in_folder(2, "/b"), in_folder(3, "/c")], [old_tabs(1, [spot(1), halves_of(spot(2), spot(3))])])?
+        assert a.newer([]) == [Newer { session: "work", folder: .Some("/a") }, Newer { session: "work", folder: .Some("/b") }]
+        assert a.newer([block_of(1)]) == [Newer { session: "work", folder: .Some("/b") }]
+        assert a.newer([block_of(1), block_of(3)]).is_empty()
+    }
+}

@@ -54,6 +54,7 @@ pub fn main() -> u8 {
 /// that this program has itself put back.
 priv fn of_server(words: Vec<str>) -> Option<Vec<str>> needs { std.sys.Env } {
     for asks in ["PHUX_PROBE_BUILD_KIND", "PHUX_PROBE_UPGRADE_BLOB"] { if std.sys.Env.var(asks).is_some() { return .Some(["--version"]) } }
+    if words.len() > 0 && words[0] == phuxd.ASKS_OLD { return .Some(words.clone()) }
     if words.is_empty() || words[0] != phux.server.RESTORES { return .None }
     let out: Vec<str> = ["restore"]
     out.append_move(words.slice(1, words.len()))
