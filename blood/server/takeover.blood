@@ -42,8 +42,8 @@ pub fn own_name() -> wire.CreatorName fails { Refused } { wire.CreatorName.new(t
 
 /// Starts with a copy of the store, as it is done with the store itself afterwards, and looks whether it knows all that
 /// goes on.
-pub fn starts_with(copy: str, of: str, runs: [GoesOn], memory: std.json.Value) needs { Io, std.sys.Random } fails { Refused } {
-    let (kept, host) = open_at(copy, .None, of)?
+pub fn starts_with(copy: str, of: str, own: Vec<Offer>, runs: [GoesOn], memory: std.json.Value) needs { Io, std.sys.Random } fails { Refused } {
+    let (kept, host) = open_at(copy, .None, own, of)?
     let done = try {
         host.registers(mut kept)?
         for one in runs { if !host.has_run(one.block, one.run) { fail refused("the store does not know what runs in ${one.block.text()}") } }
@@ -60,7 +60,7 @@ priv fn Host.has_run(h: Host, block: wire.BlockKey, id: wire.RunId) -> bool {
 
 /// Whether this program could go on with all that is in there. Who asks is a server, which still runs and started this
 /// process.
-pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
+pub fn tries(left: [u8], own: Vec<Offer>) needs { Io, std.sys.Random } fails { Refused } {
     stays_away()?
     let before = can_go_on(left)?
     // It would go on with less than what the person wants, so first they mend the file.
@@ -70,8 +70,9 @@ pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
     hung_here(absolute(named_in(asked)))?
     if inside.edge_hash() is .Some(_) { could_keep_edge(absolute(named_in(asked)))? } else { has_edge(asked)? }
     let path = store_at(absolute(named_in(asked)))?
+    has_room(path)?
     let trial = store.try_in_use(path) catch { why => fail refused(why.text()) }
-    let done = try starts_with(trial.path, path, before.runs, before.memory)
+    let done = try starts_with(trial.path, path, own, before.runs, before.memory)
     trial.done()
     done?
 }
@@ -98,11 +99,11 @@ pub fn asked_of_parent() -> Option<Asked> needs { std.sys.Fs, std.sys.Process, B
 
 /// The store of this socket's server and the host in it, at a start with nothing that runs. If another program had it
 /// last, all is tried on a copy first, and a copy is kept.
-pub fn open(socket: str, seed: Option<store.Seed> = .None) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
+pub fn open(socket: str, own: Vec<Offer>, seed: Option<store.Seed> = .None) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
     let path = store_at(socket)?
     let name = own_name()?
     if !store.is_from_another(path, name) {
-        let opened = open_at(path, .None, "", seed)?
+        let opened = open_at(path, .None, own, "", seed)?
         store.clears_trials(path)
         clears_asked(socket)
         return opened
@@ -112,12 +113,12 @@ pub fn open(socket: str, seed: Option<store.Seed> = .None) -> (store.Store, Host
     let trial = match try store.try_alone(path, name) { .Ok(t) => t, .Err(why) => { lock.release(); fail refused(why.text()) } }
     let tried = try {
         stops_at("copied", socket)?
-        starts_with(trial.path, path, [], .Null)?
+        starts_with(trial.path, path, own, [], .Null)?
         trial.keeps() catch { why => fail refused(why.text()) }
         stops_at("tried", socket)?
     }
     if tried is .Err(no) { trial.failed(); lock.release(); fail no }
-    let opened = open_at(path, .Some(lock.leave()))?
+    let opened = open_at(path, .Some(lock.leave()), own)?
     stops_at("store", socket) catch { no => { let (kept, _) = move opened; kept.close(); fail no } }
     trial.taken()
     opened
@@ -218,7 +219,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
             say_line("warning", "server: ${no.why}. No program of before is here, so this one goes on by itself")
             for one in before.runs { let _ = told.send(.Went); one.builds()? }
             let _ = told.send(.Went)
-            starts_with(trial.path, path, before.runs, before.memory)?
+            starts_with(trial.path, path, asked.own, before.runs, before.memory)?
         }
         trial.keeps() catch { why => fail refused(why.text()) }
         let _ = told.send(.Reads)
@@ -229,7 +230,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
     let words = match try edge_words(own_edge(named), named, asked, phux_beside(installed(started_as()))) { .Ok(w) => w, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
     words = match try keeps_edge(named, words) { .Ok(w) => w, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
     let helper = match move (try greeted_edge(words, named, told)) { .Ok(h) => h, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
-    match move (try opens(path, lock, named, asked.policy)) {
+    match move (try opens(path, lock, named, asked.policy, asked.own)) {
         .Ok((kept, host)) => {
             host.rules = rules
             trial.taken()
@@ -247,10 +248,10 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
 
 /// Opens the store itself. It gets the lock under another number, so that the one that the program of before knows is
 /// open until all is done.
-priv fn opens(path: str, lock: Option<i32>, named: str, policy: Policy) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
+priv fn opens(path: str, lock: Option<i32>, named: str, policy: Policy, own: Vec<Offer>) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
     stops_at("store", named)?
     let held: Option<i32> = if lock is .Some(n) { .Some(std.os.Libc.fcntl(n, F_DUPFD, 3) catch { why => fail refused(why.message()) }) } else { .None }
-    let (kept, host) = open_at(path, held)?
+    let (kept, host) = open_at(path, held, own)?
     let noted = try {
         host.registers(mut kept, policy)?
         stops_at("opened", named)?

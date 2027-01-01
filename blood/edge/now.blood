@@ -170,15 +170,21 @@ pub fn Live.happened(mut l: Live, m: state.Model, block: wire.BlockKey, what: wi
     l.change_one(m, whole, { now, out => now.mark(whole, what, at, mut out) })
 }
 
-pub fn Live.ask(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.Ask, at: wire.Stamp) -> News { l.says(m, block, at, { now, out => now.ask(block, ask, mut out) }) }
+pub fn Live.ask(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.Ask, at: wire.Stamp) -> News {
+    l.may_end(ask.until)
+    l.says(m, block, at, { now, out => now.ask(block, ask, mut out) })
+}
 
-/// These are all that the block asks now.
-pub fn Live.asks(mut l: Live, m: state.Model, block: wire.BlockKey, asks: Vec<wire.Ask>, at: wire.Stamp) -> News {
-    l.says(m, block, at, { now, out =>
-        for had in now.asks { if !(asks.any { ask => ask.id == had.id }) { out.push(.AskOver(wire.ChangeAskOver { block, ask: had.id.clone() })) } }
-        now.asks.retain { had => asks.any { ask => ask.id == had.id } }
-        for ask in asks { now.ask(block, ask, mut out) }
-    })
+priv fn Live.may_end(mut l: Live, until: Option<wire.Stamp>) { if until is .Some(at) { l.asks_end = .Some(wire.Stamp { n: std.num.min((l.asks_end ?? at).n, at.n) }) } }
+
+/// Takes back every question whose time is over. Whoever asked it knows that time, or may be gone.
+pub fn Live.end_asks(mut l: Live, m: state.Model, at: wire.Stamp) -> Vec<News> {
+    if l.asks_end is .Some(first) { if first.n > at.n { return [] } } else { return [] }
+    l.asks_end = .None
+    let (over, later): (Vec<(wire.BlockKey, wire.AskId)>, Vec<wire.Stamp>) = ([], [])
+    l.blocks.for_each { block, now => for ask in now.asks { if ask.until is .Some(until) { if until.n <= at.n { over.push((block, ask.id.clone())) } else { later.push(until) } } } }
+    for one in later { l.may_end(.Some(one)) }
+    [l.ask_over(m, one.0, one.1, at) for one in over]
 }
 
 pub fn Live.ask_over(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.AskId, at: wire.Stamp) -> News {

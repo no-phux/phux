@@ -6,5 +6,5 @@ Package {
     caps: [.Env, .Fs]
     deps: [Dep { name: "wire", caps: [] }, Dep { name: "engine", caps: [.Env] }, Dep { name: "terminal", caps: [.Env, .Fs], allow_ffi: true }]
     test_caps: [.Env, .Fs]
-    ffi: Ffi { symbols: ["setsid"] }
+    ffi: Ffi { symbols: ["setsid", "mkfifo"] }
 }

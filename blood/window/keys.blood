@@ -25,12 +25,16 @@ pub enum Act {
     Mods(u32),
     /// This key goes down, or comes up.
     Key(u32, bool),
+    /// On a Mac: these are held, for what the pointer does.
+    Holds(u16),
+    /// On a Mac.
+    Types(MacKey),
 }
 
 /// The keyboard: which characters it has, and which keys are held, each with the number that went down for it.
-pub struct Keyboard { priv spare: Vec<u32> = [], priv held: Vec<(i32, u32)> = [] }
+pub struct Keyboard { is_mac: bool = false, priv spare: Vec<u32> = [], priv held: Vec<(i32, u32)> = [] }
 
-pub fn Keyboard.new() -> Keyboard { Keyboard {} }
+pub fn Keyboard.new() -> Keyboard { Keyboard { is_mac: is_mac() } }
 
 priv fn named_keys() -> Vec<(str, u32, str)> {
     let out: Vec<(str, u32, str)> = []
@@ -118,6 +122,7 @@ priv fn Keyboard.key_of(mut k: Keyboard, c: u32, mut acts: Vec<Act>) -> (u32, bo
 
 /// Types `text`, whatever else is held.
 pub fn Keyboard.types(mut k: Keyboard, text: str) -> Vec<Act> {
+    if k.is_mac { return types_there(text) }
     let acts: Vec<Act> = []
     for n in numbers(text) {
         if (n < 32 || (n >= 127 && n < 160)) && n != '\n' && n != '\r' && n != '\t' { continue }
@@ -130,6 +135,7 @@ pub fn Keyboard.types(mut k: Keyboard, text: str) -> Vec<Act> {
 
 /// A key that went down, stayed there or came up.
 pub fn Keyboard.did(mut k: Keyboard, event: engine.KeyEvent) -> Vec<Act> {
+    if k.is_mac { return k.did_there(event) }
     let acts: Vec<Act> = []
     // Whoever sees it repeats the key, so the program must not. One that never says that a key came up says it with the
     // next press.
@@ -159,15 +165,19 @@ pub fn Keyboard.did(mut k: Keyboard, event: engine.KeyEvent) -> Vec<Act> {
 }
 
 /// These modifiers are held, for what the pointer does.
-pub fn modded(mods: u16) -> Act { .Mods(mask(mods)) }
+pub fn modded(mods: u16) -> Act { if is_mac() { .Holds(mods) } else { .Mods(mask(mods)) } }
 
-/// Ctrl and V, down and up.
-pub fn pastes() -> Vec<Act> { [.Key(CTRL_KEY, true), .Mods(4), .Key(47, true), .Key(47, false), .Key(CTRL_KEY, false), .Mods(0)] }
+/// What pastes, down and up.
+pub fn pastes() -> Vec<Act> {
+    if is_mac() { return pastes_there() }
+    [.Key(CTRL_KEY, true), .Mods(4), .Key(47, true), .Key(47, false), .Key(CTRL_KEY, false), .Mods(0)]
+}
 
 pub fn Keyboard.is_held(k: Keyboard) -> bool { !k.held.is_empty() }
 
 /// Lets go of all that is held.
 pub fn Keyboard.rest(mut k: Keyboard) -> Vec<Act> {
+    if k.is_mac { return k.rests_there() }
     let acts: Vec<Act> = [.Key(code, false) for (_, code) in std.mem.take(mut k.held)]
     acts.push(.Mods(0))
     acts

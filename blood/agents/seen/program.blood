@@ -145,6 +145,8 @@ pub struct Occupant {
     /// It reads a password, or whole lines.
     pub password: bool = false,
     pub line_mode: bool = false,
+    /// What the program wants to be shown with.
+    @std.Json(omit_empty) pub icon: Option<str> = .None,
     @std.Json(omit_empty) pub script: Option<str> = .None,
     @std.Json(omit_empty) pub since: Option<u64> = .None,
     /// The last command that the shell ran, and how it ended.

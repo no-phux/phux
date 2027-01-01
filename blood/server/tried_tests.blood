@@ -6,6 +6,14 @@ priv fn writes_program(at: str, seen: str, script: str) needs { std.sys.Fs, std.
     set_mode(at, 0o755) ?? {}
 }
 
+test "only a Mac ends a program at its first start" {
+    let ended = machine.Ran { ok: false, code: .None, out: [], err: "", is_cut: false }
+    let by_shell = machine.Ran { code: .Some(137), err: "sh: line 1: 42 Killed: 9 phux --version", ..ended.clone() }
+    for (out, is) in [(ended.clone(), true), (by_shell.clone(), true), (machine.Ran { err: "no", ..ended.clone() }, false), (machine.Ran { out: [1], ..by_shell }, false), (machine.Ran { code: .Some(1), ..ended.clone() }, false)] {
+        assert is_too_early(out, true) == is && !is_too_early(out, false)
+    }
+}
+
 test "a program that is new at its place is asked again, and a no is one" {
     provide { std.sys.Host, std.os.Libc, machine.OneList } {
         let at = std.r#test.TempDir.with_prefix("phux-tried")?

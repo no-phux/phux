@@ -189,8 +189,9 @@ pub fn Host.program_went(mut h: Host, maker: u64, why: str) {
     let .Some(generation) = was else { return }
     for key in h.m.blocks_where({ b => b.made_by.creator == name }) {
         if h.owner(key) is .Some(_) { continue }
-        h.end_views(key, .None, .CreatorAway)
+        // A client asks for its view again once the block is no longer away, so it has to know that it was.
         h.says_who_is_away([key])
+        h.end_views(key, .None, .CreatorAway)
     }
     h.leaves.retain { at => if h.m.blocks.get_view(at.0) is .Some(b) { if b.run is .Some(run) { run.generation != generation } else { false } } else { false } }
     h.tells_stops()

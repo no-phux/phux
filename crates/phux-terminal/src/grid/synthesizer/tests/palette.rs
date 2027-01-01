@@ -60,12 +60,14 @@ fn the_palette_comes_after_the_screen_is_chosen() -> Result<(), SynthesisError> 
 }
 
 #[test]
-fn a_replay_without_own_colours_names_none() -> Result<(), SynthesisError> {
+fn a_replay_without_own_colours_sets_none() -> Result<(), SynthesisError> {
     let mut source = fresh(20, 3);
     source.vt_write(b"\x1b[31mred");
     let plain = synthesize(&source)?.bytes;
-    assert!(!plain.windows(2).any(|two| two == b"\x1b]"));
-    // Taken back, they cost nothing either.
+    for set in [&b"\x1b]4;"[..], b"\x1b]10;", b"\x1b]11;", b"\x1b]12;"] {
+        assert!(!plain.windows(set.len()).any(|at| at == set));
+    }
+    // Nor does one whose program took them back.
     source.vt_write(b"\x1b]4;1;#123456\x07\x1b]104\x07");
     source.vt_write(b"\x1b]10;#123456\x07\x1b]11;#123456\x07\x1b]12;#123456\x07");
     source.vt_write(b"\x1b]110\x07\x1b]111\x07\x1b]112\x07");
@@ -121,5 +123,32 @@ fn a_replay_leaves_a_client_the_theme_it_has() -> Result<(), SynthesisError> {
     assert_eq!(copy.fg_color()?, Some(grey(100)));
     assert_eq!(copy.bg_color()?, Some(grey(2)));
     assert_eq!(copy.cursor_color()?, Some(grey(50)));
+    Ok(())
+}
+
+/// A client that was away while the program took its colours back draws on the terminal that it had.
+#[test]
+fn a_replay_takes_back_the_colours_that_the_pane_no_longer_has() -> Result<(), SynthesisError> {
+    for screen in [&b""[..], b"\x1b[?1049h"] {
+        let mut source = fresh(20, 3);
+        source.vt_write(screen);
+        source.vt_write(b"\x1b[31mred");
+        let had = [
+            SET,
+            b"\x1b]10;#040404\x07\x1b]11;#040404\x07\x1b]12;#040404\x07",
+        ]
+        .concat();
+        let mut copy = fresh(20, 3);
+        themed(&mut copy, 100)?;
+        copy.vt_write(&had);
+        copy.vt_write(&synthesize(&source)?.bytes);
+        assert!(
+            copy.color_palette()?.0 == copy.default_color_palette()?.0,
+            "a colour of the palette stayed"
+        );
+        assert_eq!(copy.fg_color()?, Some(grey(100)));
+        assert_eq!(copy.bg_color()?, Some(grey(155)));
+        assert_eq!(copy.cursor_color()?, Some(grey(50)));
+    }
     Ok(())
 }

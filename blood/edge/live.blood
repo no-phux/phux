@@ -22,6 +22,8 @@ pub struct Live {
     pub count: u64,
     pub clients: std.BTreeMap<u32, wire.ClientLine>,
     pub links: std.BTreeMap<wire.HostKey, wire.HostLine>,
+    /// The first time at which a question may end by itself.
+    pub asks_end: Option<wire.Stamp> = .None,
 }
 
 /// What is so when a server begins with these records.

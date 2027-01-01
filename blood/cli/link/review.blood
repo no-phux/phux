@@ -16,6 +16,8 @@ pub struct Reviewed {
     pub needs_owner: bool,
     /// Whether whoever asked may say so. A program in a block may not.
     pub may_agree: bool,
+    /// Why not, if the person can do something about it.
+    pub why_not: Option<str> = .None,
     pub options_digest: str,
     /// Something of it is too long to be read, so this is not all.
     pub is_cut: bool = false,

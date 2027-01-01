@@ -13,10 +13,11 @@ pub fn Shells.cut(mut s: Shells, i: u64, asked: Option<u32>, why: Option<wire.Cu
     if asked is .None && !s.all[i].is_watched { return }
     let one = s.all[i].clone()
     let size = wire.Size { width: one.size.cols.to_u32(), height: one.size.rows.to_u32(), unit: .Known(.Cells) }
-    let bytes = s.ts.picture(one.n, lines) ?? { return s.failed(asked, one.generation, .Failed, "nothing of it is there to show") }
+    let picture = s.ts.picture(one.n, lines) ?? { return s.failed(asked, one.generation, .Failed, "nothing of it is there to show") }
     s.says.push(.Cut(creator.Cut {
         request_id: asked, generation: one.generation, block: one.block, run: one.run, output: SCREEN, format: terminal.OUTPUT,
-        after: one.seq, size: .Some(size), why, bytes: bytes.view_of().to_vec(),
+        after: one.seq, size: .Some(size), why, bytes: picture.bytes.view_of().to_vec(),
+        leaves_out: if picture.leaves_out { .Some(true) } else { .None },
     }))
 }
 

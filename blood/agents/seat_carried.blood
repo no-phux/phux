@@ -37,6 +37,7 @@ pub fn word_in(no: std.json.Value, name: str) -> Option<str> {
 pub fn Seat.goes_on(note: str -> Option<std.json.Value>, title: str, pace: Pace, now: Now) -> Seat {
     let s = Seat { question: question_from(note("question") ?? std.json.Value.Null, now), title: title.clone(), ..Seat.new(pace, now) }
     if note("detail") is .Some(text) { s.d = std.json.decode<Detail>(text.encode()) ?? Detail {} }
+    if s.d.occupant is .Some(o) { s.has_command = o.command is .Some(_) && o.exit is .None }
     // What it was found to do is in its status, which whoever has the terminal writes.
     if note("status") is .Some(text) { if (try wire.part_from<wire.Status>(text.encode())) is .Ok(was) { if was.activity is .Known(does) { s.does = does } } }
     if note("prompted") is .Some(text) { s.prompted = match text.encode() { "\"yes\"" => .Yes, "\"answered\"" => .Answered, _ => .No } }

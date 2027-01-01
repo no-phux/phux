@@ -36,7 +36,8 @@ priv fn Host.give_answer(h: Host, i: u64, row: wire.Block, ask: client.AskAnswer
     if agents.is_over(open, h.at) { fail late }
     let run = row.run ?? { fail late }
     if h.answers.is_answered(agents.Of { block: row.key, ask: ask.ask.clone(), revision: ask.revision }, .Some(run.id)) { fail no_answer("another answer to this is on its way") }
-    if open.answer_by == .Known(.Person) { if h.clients[i].is_no_owner() is .Some(why) { fail no_answer(why) } }
+    // A word that is not known here is of a person too.
+    if open.answer_by != .Known(.Anyone) { if h.clients[i].is_no_owner() is .Some(why) { fail no_answer(why) } }
     agents.accepts(open, ask.reply, h.at) catch { no => fail no_answer(no.why) }
     let maker = h.maker_of(row) ?? { fail no_answer("its creator is away") }
     let generation = h.makers[maker].generation ?? { fail no_answer(h.makers[maker].why) }

@@ -46,6 +46,7 @@ rust = ["mission"]
 "server::soak::nothing_rises" = "here: needs a variable that names what to run"
 "server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs Claude Code"
 "server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
+"server::window::a_screen_that_stands_still_ends_with_its_maker" = "here: needs a browser that may make its sandbox"
 "server::window::a_terminal_can_have_a_screen" = "here: needs a browser that may make its sandbox"
 "server::window::nothing_of_a_program_outlasts_its_tile" = "here: needs a browser that may make its sandbox"
 "server::window::the_command_line_opens_and_drives_one" = "here: needs a browser that may make its sandbox"

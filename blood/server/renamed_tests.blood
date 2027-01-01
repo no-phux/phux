@@ -33,7 +33,7 @@ test "a block on record gets the name of its maker of today, in the store too, a
             store.Store.create(path, store.Seed { rows: rows.clone() }, now)?.close()
             let (kept, read) = (move store.Store.open(path, now)?).apart()
             let before = read.journal_seq
-            let named = try names_of_today(mut kept, mut read, goes_on, now)
+            let named = try names_of_today(mut kept, mut read, own_of_tests(), goes_on, now)
             // The next commit still fits.
             let next = try kept.commit(store.Transition { journal_seq: read.journal_seq + 1, now })
             kept.close()
@@ -41,7 +41,7 @@ test "a block on record gets the name of its maker of today, in the store too, a
             next?
             assert read.journal_seq == before + 1
             let (again, found) = (move store.Store.open(path, now)?).apart()
-            let same = try names_of_today(mut again, mut found, false, now)
+            let same = try names_of_today(mut again, mut found, own_of_tests(), false, now)
             again.close()
             same?
             let makers = [(one.key.lo, one.made_by.creator.text()) for one in read.rows.blocks]

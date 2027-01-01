@@ -8,7 +8,7 @@ priv const MOST_BUS: u64 = 16 * 1024 * 1024
 pub const DBUS: str = "org.freedesktop.DBus"
 
 /// What a thread of its own may have.
-pub bundle Talks = { std.os.Libc, std.sys.Clock, std.sys.Stdio }
+pub bundle Talks = { std.os.Libc, std.sys.Clock, std.sys.Stdio, Mac }
 
 /// What a call gives, or what came back: its kinds of values, one letter for each, and the values.
 pub struct Values { kinds: str = "", bytes: std.bytes.Bytes = std.bytes.Bytes.new() }

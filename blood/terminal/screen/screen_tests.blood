@@ -18,7 +18,7 @@ test "what a program says is told in order" {
     std.test.assert_eq("notes", said_by("\x1b]9;made it\x07\x1b]777;notify;build;failed\x1b\\"), [Said.Note { title: "", body: "made it" }, .Note { title: "build", body: "failed" }])
     std.test.assert_eq("progress", said_by("\x1b]9;4;1;42\x07\x1b]9;4;3;\x07\x1b]9;4;0;\x1b\\"), [Said.Progress { state: 1, percent: .Some(42) }, .Progress { state: 3, percent: .None }, .Progress { state: 0, percent: .None }])
     std.test.assert_eq("commands", said_by("\x1b]133;A\x07$$ \x1b]133;B\x07ls\r\n\x1b]133;C;cmdline_url=ls%20-l\x07out\r\n\x1b]133;D;3\x07\x1b]133;D\x07"),
-        [Said.Prompt, .Reads, .Runs { line: "ls -l" }, .Ran { code: .Some(3) }, .Ran { code: .None }])
+        [Said.Prompt, .Reads, .Runs { line: .Some("ls -l") }, .Ran { code: .Some(3) }, .Ran { code: .None }])
     std.test.assert_eq("folder", said_by("\x1b]7;file://host/tmp\x07"), [Said.Folder])
     std.test.assert_eq("reset", said_by("\x1b[!p\x1bc"), [Said.Progress { state: 0, percent: .None }, .Reset])
 }
@@ -95,7 +95,7 @@ test "events become what the program asked for" {
     std.test.assert_eq("clipboard", std.text.from_utf8_lossy(clipboard_answer(b"hi").view_of()), "\x1b]52;c;aGk=\x1b\\")
 }
 
-pub fn shown(mut s: Screen) -> str { std.text.from_utf8_lossy((s.drawn(1000, true, PICTURE_BYTES) ?? { return "too large" }).view_of()) }
+pub fn shown(mut s: Screen) -> str { std.text.from_utf8_lossy((s.drawn(1000, true, PICTURE_BYTES) ?? { return "too large" }).bytes.view_of()) }
 
 /// A sequence cut anywhere goes on in the next engine, from a picture and from a whole copy.
 test "a cut sequence goes on" {
@@ -107,10 +107,10 @@ test "a cut sequence goes on" {
     for at in 0..all.len() {
         let before = small_screen(20, 4)
         before.write(all.view_of()[..at])
-        let picture = before.drawn(9, true, PICTURE_BYTES) ?? { std.bytes.Bytes.new() }
+        let picture = before.drawn(9, true, PICTURE_BYTES) ?? { fail std.NotFound {} }
         // A picture has no colour for what is written next, as the cursor has none either.
         let next = small_screen(20, 4)
-        next.write(picture.view_of())
+        next.write(picture.bytes.view_of())
         next.write(all.view_of()[at..])
         std.test.assert_eq("cut at $at", next.text(0), want.text(0))
         let whole = before.whole() ?? { std.bytes.Bytes.new() }
@@ -132,7 +132,7 @@ priv fn lines_of(wrote: str) -> Vec<str> {
     let s = small_screen(30, 6)
     let all: Vec<str> = []
     s.write(std.bytes.of_str(wrote).view_of())
-    for one in s.said { if one is .Runs { line } { all.push(line.clone()) } }
+    for one in s.said { if one is .Runs { line } { all.push(line.clone() ?? "?") } }
     all
 }
 
@@ -141,7 +141,7 @@ test "a command is read as it was typed" {
     std.test.assert_eq("", lines_of("${PROMPT}make  tést\x1b[25Gright\x1b[13G${RAN}1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\n${PROMPT}${RAN}${PROMPT}"), ["make  tést", ""])
     std.test.assert_eq("longer than a row", lines_of("${PROMPT}echo one two three four five six${RAN}"), ["echo one two three four five six"])
     std.test.assert_eq("typed ahead", lines_of("${PROMPT}make one${RAN}${PROMPT}\r${PROMPT}make two${RAN}1\r\n${PROMPT}make three${RAN}"), ["make one", "make two", "make three"])
-    std.test.assert_eq("no prompt", lines_of("make$RAN"), [""])
+    std.test.assert_eq("no prompt", lines_of("make$RAN"), ["?"])
 }
 
 test "a line that was entered is no longer at the prompt" {
@@ -160,6 +160,20 @@ test "at a prompt nobody works any more, and what is done stays so" {
     std.test.assert_eq("", s.statuses.map { one => one.0.clone() }, ["b"])
 }
 
+test "a program sets its icon in base64, with or without the end of that" {
+    for (sent, icon) in [("8J+mgA==", "\u{1f980}"), ("8J+mgA", "\u{1f980}"), ("", "")] { std.test.assert_eq(sent, said_by("\x1b]1337;SetUserVar=phux_icon=$sent\x07"), [Said.Icon { icon: icon.clone() }]) }
+    let long = "QUJD".repeat(20)
+    for other in ["phux_icon=!!", "phux_icon=/w==", "phux_icon=$long", "other=8J+mgA=="] { assert said_by("\x1b]1337;SetUserVar=$other\x07").is_empty() }
+}
+
+test "a picture says whether it leaves older lines out" {
+    let s = Screen.new(Size { cols: 20, rows: 4 }, Kept { lines: 10_000 })
+    for n in 0..USUAL_HISTORY + 500 { s.write(std.bytes.of_str("row $n\r\n").view_of()) }
+    assert (s.picture(USUAL_HISTORY) ?? { fail std.NotFound {} }).leaves_out
+    let all = s.picture(0) ?? { fail std.NotFound {} }
+    assert !all.leaves_out && std.text.from_utf8_lossy(all.bytes.view_of()).contains("row 0\r\n")
+}
+
 test "a character of several code points has the cells of one, also for who looks" {
     let size = Size { cols: 20, rows: 3 }
     for reset in ["", "\x1b[?2027l\x1bc"] {
@@ -168,7 +182,7 @@ test "a character of several code points has the cells of one, also for who look
             // One of them goes up into the history.
             s.write(std.bytes.of_str("${reset}${text}|\r\n\r\n\r\n${text}|"))
             let other = Screen.of(engine.new_term(20, 3), size, Kept {})
-            other.write((s.picture(0) ?? std.bytes.Bytes.new()).view_of())
+            other.write((s.picture(0) ?? { fail std.NotFound {} }).bytes.view_of())
             for one in [s.text(9), other.text(9)] { std.test.assert_eq("$text: $one", one.split("$text|").len(), 3) }
             assert engine.active_screen(s.term.vt).cursor.col == 3 && engine.active_screen(other.term.vt).cursor.col == 3
         }
@@ -179,14 +193,15 @@ test "the colours that a program set are in the picture, and those of a theme ar
     let size = Size { cols: 20, rows: 3 }
     let plain = Screen.new(size, Kept {})
     plain.write(b"text")
-    let bare = std.text.from_utf8_lossy((plain.picture(0) ?? std.bytes.Bytes.new()).view_of())
-    assert !bare.contains("\x1b]")
+    let bare = std.text.from_utf8_lossy((plain.picture(0) ?? { fail std.NotFound {} }).bytes.view_of())
+    // Somebody may still have one that is no more.
+    assert bare.contains("\x1b]104\x07\x1b]110\x07\x1b]111\x07\x1b]112\x07") && !bare.contains("rgb:")
     for screen in ["", "\x1b[?1049h"] {
         let s = Screen.new(size, Kept {})
         s.write(std.bytes.of_str("${screen}\x1b]4;1;#123456;200;#0a0b0c\x07\x1b]11;#010203\x07\x1b[31mred"))
         let other = Screen.new(size, Kept {})
         other.write(b"\x1b]4;5;#040506\x07\x1b]10;#040506\x07")
-        other.write((s.picture(0) ?? std.bytes.Bytes.new()).view_of())
+        other.write((s.picture(0) ?? { fail std.NotFound {} }).bytes.view_of())
         let (has, was) = (other.term.vt.palette, s.term.vt.palette)
         assert has.overrides[1] == .Some(vt.Rgb { r: 0x12, g: 0x34, b: 0x56 }) && has.overrides[200] == was.overrides[200] && has.overrides[5] is .None
         assert has.bg_override == .Some(vt.Rgb { r: 1, g: 2, b: 3 }) && has.fg_override is .None && has.cursor_override is .None

@@ -91,8 +91,9 @@ pub(super) fn emit_cluster_mode(
     emit_mode(out, terminal, Mode::GRAPHEME_CLUSTER, b"2027")
 }
 
-/// The palette entries that a program changed (OSC 4), and nothing where there are none. Cells name
-/// an entry by its number, so without this a client draws them in its own colour.
+/// The palette entries that a program changed (OSC 4), and no others: a client may draw on a terminal
+/// that has some which the pane no longer has, so all go first. Cells name an entry by its number, so
+/// without this a client draws them in its own colour.
 ///
 /// Must follow [`emit_screen_mode`]: a client that shows a full-screen program over the normal screen
 /// it has skips what comes before.
@@ -103,14 +104,10 @@ pub(super) fn emit_palette(
     terminal: &GhosttyTerminal<'_>,
 ) -> Result<(), SynthesisError> {
     let (now, usual) = (terminal.color_palette()?, terminal.default_color_palette()?);
-    let mut first = true;
+    out.extend_from_slice(b"\x1b]104\x07");
     for (index, (now, usual)) in now.0.iter().zip(&usual.0).enumerate() {
         if now == usual {
             continue;
-        }
-        if std::mem::take(&mut first) {
-            // The client may have some that the pane no longer has.
-            out.extend_from_slice(b"\x1b]104\x07");
         }
         let _ = write!(
             out,
@@ -121,9 +118,9 @@ pub(super) fn emit_palette(
     Ok(())
 }
 
-/// The text, background and cursor colours that a program set (OSC 10, 11 and 12), and nothing where
-/// it set none. The defaults of the pane are those of a client's theme: they are never sent, so each
-/// client keeps its own.
+/// The text, background and cursor colours that a program set (OSC 10, 11 and 12). One that it did not
+/// set is taken back (OSC 110, 111 and 112), for the reason that [`emit_palette`] has. The defaults of
+/// the pane are those of a client's theme: they are never sent, so each client keeps its own.
 ///
 /// Must follow [`emit_screen_mode`], as [`emit_palette`] must.
 // ponytail: a colour that a program set to the very one of the theme is not seen as set. The engines'
@@ -138,9 +135,6 @@ pub(super) fn emit_own_colors(
         (terminal.cursor_color()?, terminal.default_cursor_color()?),
     ];
     let own = colors.map(|(now, usual)| now.filter(|_| now != usual));
-    if own.iter().all(Option::is_none) {
-        return Ok(());
-    }
     for (code, color) in (10..).zip(own) {
         let _ = match color {
             Some(c) => write!(
@@ -148,7 +142,6 @@ pub(super) fn emit_own_colors(
                 "\x1b]{code};rgb:{:02x}/{:02x}/{:02x}\x07",
                 c.r, c.g, c.b
             ),
-            // The client may have one that the pane no longer has.
             None => write!(out, "\x1b]1{code}\x07"),
         };
     }

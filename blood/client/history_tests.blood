@@ -77,6 +77,9 @@ test "a full-screen program's picture brings the text, background and cursor col
     assert t.palette.fg_override is .None
     assert t.palette.bg_override == .Some(vt.Rgb { r: 0x12, g: 0x34, b: 0x56 })
     assert t.palette.cursor_override == .Some(vt.Rgb { r: 0x65, g: 0x43, b: 0x21 })
+    // The program took them back while this client was away.
+    cover(mut t, 20, 60, full_screen("\x1b]104\x07\x1b]110\x07\x1b]111\x07\x1b]112\x07text"))
+    assert t.palette.bg_override is .None && t.palette.cursor_override is .None
 }
 
 test "a program that opens or ends during the resize costs no history" {

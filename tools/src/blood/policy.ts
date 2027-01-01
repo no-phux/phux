@@ -1,17 +1,23 @@
-// What holds on a computer that somebody manages, with a real /etc/phux/policy.toml: the server, and the commands that
-// lead out of this computer. The policy is written with sudo, so it is for a runner of GitHub, which is thrown away.
+// What holds on a computer that somebody manages, with a real policy: the server, and the commands that lead out of this
+// computer. It is /etc/phux/policy.toml, and on a Mac what a profile says, whose folder may be there without one for phux.
+// It is written with sudo, so this is for a runner of GitHub, which is thrown away.
 import { existsSync } from "node:fs";
 import { dirname } from "node:path";
+import { TOML } from "bun";
 import { Failure } from "../lib/command.ts";
 import { table } from "../lib/value.ts";
 import { run } from "./packed.ts";
 import { Machine } from "./policy-machine.ts";
 import { same } from "./words-home.ts";
 
-const POLICY = "/etc/phux/policy.toml";
+const IS_MAC = process.platform === "darwin";
+const POLICY = IS_MAC
+  ? "/Library/Managed Preferences/sh.phux.policy.plist"
+  : "/etc/phux/policy.toml";
 const PATH = { PATH: "/usr/bin:/bin" };
 const IT = 'managed-by = "Example IT"\n';
 const OFF = ["remote", "pairing", "relay", "forwarding", "update-check"];
+const NONE = "allow-remote = maybe\n";
 const FORBIDS = `${IT}websocket-origins = []\n${OFF.map((name) => `allow-${name} = false\n`).join("")}`;
 
 /** Nobody is locked out of a computer that is not thrown away. */
@@ -20,12 +26,21 @@ function mayWrite(): void {
   if (GITHUB_ACTIONS !== "true" || RUNNER_ENVIRONMENT !== "github-hosted") {
     throw new Failure(`this writes ${POLICY}, so it runs only on a runner of GitHub`);
   }
-  if (existsSync(dirname(POLICY))) throw new Failure(`${dirname(POLICY)} is there already`);
+  if (existsSync(POLICY)) throw new Failure(`${POLICY} is there already`);
 }
 
+async function root(...argv: string[]): Promise<void> {
+  await run(["sudo", "-n", ...argv], PATH);
+}
+
+/** `text` is TOML, which a profile says in its own way. */
 async function policy(m: Machine, text: string, mode = "644"): Promise<void> {
-  const from = m.p.write("policy.toml", text);
-  await run(["sudo", "-n", "install", "-D", "-o", "root", "-m", mode, from, POLICY], PATH);
+  const from = m.p.write(
+    "policy",
+    IS_MAC && text !== NONE ? JSON.stringify(TOML.parse(text)) : text,
+  );
+  if (IS_MAC && text !== NONE) await run(["plutil", "-convert", "xml1", from], PATH);
+  await root("install", "-o", "root", "-m", mode, from, POLICY);
 }
 
 async function allowed(m: Machine, what: string): Promise<void> {
@@ -89,6 +104,7 @@ export async function policyCheck(
   const m = new Machine(program);
   try {
     await m.begins();
+    if (!without) await root("mkdir", "-p", dirname(POLICY));
     await allowed(m, "without a policy");
     say("ok  without a policy");
     if (without) return;
@@ -105,12 +121,12 @@ export async function policyCheck(
     await policy(m, `${IT}[network]\ndeny-transports = ["unix"]\n`);
     await m.servesNot("where none may run", "network.deny-transports");
     say("ok  a policy that lets no server run");
-    await untrusted(m, "with a file that is no policy", "allow-remote = maybe\n", "644");
+    await untrusted(m, "with a file that is no policy", NONE, "644");
     await untrusted(m, "with a file that others can write", IT, "666");
     await untrusted(m, "with a file that only root can read", IT, "600");
     say("ok  a policy that nobody can trust");
   } finally {
     await m.gone();
-    if (!without) await run(["sudo", "-n", "rm", "-rf", dirname(POLICY)], PATH);
+    if (!without) await root("rm", "-rf", IS_MAC ? POLICY : dirname(POLICY));
   }
 }

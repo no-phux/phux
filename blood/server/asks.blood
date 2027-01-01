@@ -202,7 +202,7 @@ priv fn busy(until: wire.Stamp, now: wire.Stamp) -> edge.No {
 pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
     if h.kept.claimed.contains(ask.operation) { fail edge.No.unknown() }
     let (caller, viewer, client) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone(), h.clients[i].id)
-    let asked = edge.Asked { op: under_its_name(ask.op), options: ask.options.clone() ?? [] }
+    let asked = edge.Asked { op: under_its_name(ask.op, h.starts.own), options: ask.options.clone() ?? [] }
     let is_new = !h.m.receipts.contains(ask.operation)
     if is_new {
         if h.kept.young.waits_until(caller, ask.op, h.at) is .Some(until) { fail busy(until, h.at) }

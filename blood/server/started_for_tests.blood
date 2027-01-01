@@ -103,6 +103,23 @@ priv fn Bench.reads_start(mut b: Bench, client: u32, block: wire.BlockKey) {
     b.asks(client, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.review", args: wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str("{\"block\":\"${block.text()}\"}") } }))
 }
 
+test "who may be in a terminal that nobody can look into reads which, when they ask what would run" {
+    let b = new_bench()?
+    let (block, hides) = (b.ended()?, b.block(b.ours)?)
+    b.h.server = wire.InstanceId { hi: 6, lo: 6 }
+    let at = "@${(b.h.m.blocks.get_cloned(hides).get()?).alias.n}"
+    for told in [Option.Some("inside of $at"), .None] {
+        let person = b.joins("person", Peer { unread: if told is .Some(_) { [72] } else { [] } })
+        b.h.makers[0].told = []
+        b.reads_start(person, block)
+        let .Some(r) = b.asked_to_read() else { assert false; return }
+        b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: true })
+        b.settle()
+        let read = b.heard(person)?.results[0].clone()
+        if told is .Some(why) { assert read.contains(why) && read.contains("\"may_agree\":false") } else { assert !read.contains("why_not") && read.contains("\"may_agree\":true") }
+    }
+}
+
 test "a program comes to say what would run" {
     let b = new_bench()?
     let block = b.ended()?
