@@ -47,5 +47,5 @@ test "a name has the colour that the other programs give it" {
     }
     assert hash("  MINI ") == hash("mini") && hash("\u{130}STANBUL") == hash("istanbul")
     assert of("mini", .Some("violet")) == Color { id: "violet", hex: "#9A78E8", chosen: true }
-    for other in ["auto", "teal", ""] { assert of("mini", .Some(other)) == of("mini", .None) }
+    for other in ["auto", "teal", ""] { assert of("mini", .Some(other.clone())) == of("mini", .None) }
 }
