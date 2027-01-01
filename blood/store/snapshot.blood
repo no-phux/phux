@@ -5,8 +5,10 @@
 /// nothing here ever writes over a finished one.
 namespace store
 
-/// Copies tried before a store that keeps changing is given up.
+/// Copies tried before a store that keeps changing is given up. A burst of commits is waited out: after each copy four
+/// times as long, two seconds in all.
 priv const ATTEMPTS: u64 = 5
+priv const PAUSE_NS: u64 = 25_000_000
 /// Free space asked for beyond the store's own size.
 priv const HEADROOM: u64 = 1048576
 
@@ -26,7 +28,9 @@ priv fn is_hex(b: u8) -> bool { (b >= '0' && b <= '9') || (b >= 'a' && b <= 'f')
 
 priv fn copy_of(c: Conn, dir: str, label: str) -> str needs { Io } fails { Error } {
     make_private_dir(dir)?
-    for _ in 0..ATTEMPTS {
+    let pause = PAUSE_NS
+    for i in 0..ATTEMPTS {
+        if i > 0 { std.sys.Clock.sleep(std.time.nanos(pause)); pause *= 4 }
         let partial = "$dir/.${random_name()?}.partial"
         let made = try copy_once(c, partial, dir, label)
         if made is .Ok(.Some(at)) { return at.clone() }
