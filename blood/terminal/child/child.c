@@ -446,3 +446,50 @@ int phux_recv_hand(int sock, uint64_t *number) {
     errno = n == 0 ? EPIPE : EPROTO;
     return -1;
 }
+
+// Bytes over a Unix socket that does not wait, and with the first of them a descriptor, unless `fd` is below 0.
+int64_t phux_send_with(int sock, const uint8_t *bytes, uint64_t len, int fd) {
+    struct iovec io = {(void *)bytes, len};
+    union { char buf[CMSG_SPACE(sizeof(int))]; struct cmsghdr align; } room;
+    memset(&room, 0, sizeof room);
+    struct msghdr m = {0};
+    m.msg_iov = &io, m.msg_iovlen = 1;
+    if (fd >= 0) {
+        m.msg_control = room.buf, m.msg_controllen = sizeof room.buf;
+        struct cmsghdr *c = CMSG_FIRSTHDR(&m);
+        c->cmsg_level = SOL_SOCKET, c->cmsg_type = SCM_RIGHTS, c->cmsg_len = CMSG_LEN(sizeof(int));
+        memcpy(CMSG_DATA(c), &fd, sizeof(int));
+    }
+    if (!is_quiet(sock)) return -1;
+    ssize_t n;
+    do n = sendmsg(sock, &m, QUIET | MSG_DONTWAIT); while (n < 0 && errno == EINTR);
+    return n;
+}
+
+// What is there, and the descriptors that came with it, as many as `fds` has room for. The rest of those is -1.
+int64_t phux_recv_with(int sock, uint8_t *bytes, uint64_t len, int32_t *fds, uint64_t most) {
+    enum { ROOM = 32 };
+    struct iovec io = {bytes, len};
+    union { char buf[CMSG_SPACE(ROOM * sizeof(int))]; struct cmsghdr align; } room;
+    struct msghdr m = {0};
+    m.msg_iov = &io, m.msg_iovlen = 1, m.msg_control = room.buf, m.msg_controllen = sizeof room.buf;
+    for (uint64_t i = 0; i < most; i++) fds[i] = -1;
+#ifdef __linux__
+    int flags = MSG_DONTWAIT | MSG_CMSG_CLOEXEC;
+#else
+    int flags = MSG_DONTWAIT;
+#endif
+    ssize_t n;
+    do n = recvmsg(sock, &m, flags); while (n < 0 && errno == EINTR);
+    if (n < 0) return -1;
+    uint64_t count = 0;
+    for (struct cmsghdr *c = CMSG_FIRSTHDR(&m); c != NULL; c = CMSG_NXTHDR(&m, c)) {
+        if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
+        for (size_t at = 0; CMSG_LEN(at + sizeof(int)) <= c->cmsg_len; at += sizeof(int)) {
+            int fd;
+            memcpy(&fd, CMSG_DATA(c) + at, sizeof(int));
+            if (count == most || keep_to_us(fd) != 0) close(fd); else fds[count++] = fd;
+        }
+    }
+    return n;
+}
