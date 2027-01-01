@@ -122,6 +122,9 @@ pub(super) fn systemd_policy_lines() -> Vec<String> {
     vec![
         "Restart=on-failure".to_owned(),
         format!("RestartSec={RESTART_THROTTLE_SECS}s"),
+        // Else systemd ends the service with every pane when one of its other
+        // programs is killed for lack of memory. An older systemd ignores it.
+        "OOMPolicy=continue".to_owned(),
     ]
 }
 
@@ -142,7 +145,7 @@ pub(super) fn systemd_unit_policy_lines() -> Vec<String> {
 /// The `[Service]` keys [`reconcile_unit`] owns in a systemd unit. Every
 /// assignment of one is replaced by [`systemd_policy_lines`]; nothing else in
 /// the file is touched.
-pub(super) const SYSTEMD_POLICY_KEYS: [&str; 2] = ["Restart", "RestartSec"];
+pub(super) const SYSTEMD_POLICY_KEYS: [&str; 3] = ["Restart", "RestartSec", "OOMPolicy"];
 
 /// The `[Unit]` keys [`reconcile_unit`] owns, replaced by
 /// [`systemd_unit_policy_lines`]. Older installs wrote them under
