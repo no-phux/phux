@@ -37,3 +37,31 @@ test "a new connection keeps what ends a wait, and the old one is closed once" {
         l.close()
     }
 }
+
+/// What is said to who comes to the socket of an attach, when `first` is there.
+priv fn welcomed(first: [u8]) -> Option<str> needs { Io } {
+    let (near, far) = std.sys.Unix.pair() ?? { return .None }
+    let there = std.bytes.Bytes.new()
+    there.push_bytes(first)
+    let sent = try std.sys.Net.send(far, there)
+    let l = phux.line.at_edge(std.os.into_raw(move near), phux.SECOND)
+    let went = try l.meets()
+    l.close()
+    std.sys.close_quiet(move far)
+    if sent is .Err(_) { return .None }
+    match went { .Ok(_) => .Some(""), .Err(why) => .Some(why.text()) }
+}
+
+test "at the socket of an attach there is the edge or the server itself" {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys } {
+        let welcome = std.bytes.Bytes.new()
+        let key = wire.HostKey { hi: 1, lo: 2 }
+        wire.encode(server.HelloOk { major: 2, minor: 0, patch: 0, server: wire.InstanceId { hi: 0, lo: 1 }, max_chunk_bytes: 65536, host: key, client: 1, program: "" }, mut welcome)?
+        let edge = std.bytes.of_str("\n")
+        edge.push_bytes(welcome.view_of())
+        assert welcomed(welcome.view_of()) == .Some("")
+        assert welcomed(edge.view_of()) == .Some("")
+        assert welcomed(std.bytes.of_str("lost no route there\n").view_of()) == .Some("lost no route there")
+        assert welcomed(std.bytes.of_str("\nlost ssh ended\n").view_of()) == .Some("lost ssh ended")
+    }
+}

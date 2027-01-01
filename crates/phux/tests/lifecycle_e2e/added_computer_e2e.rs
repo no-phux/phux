@@ -283,7 +283,7 @@ fn a_copy_that_is_stopped_takes_its_way_along() {
         .unwrap();
     let open = eventually(SOON, || !two.ways().is_empty());
     signal(copy.id(), libc::SIGTERM).unwrap();
-    let code = copy.wait().unwrap().code();
+    let code = status(copy.wait().unwrap());
     signal(two.far.pid(), libc::SIGCONT).unwrap();
     assert!(open, "the copy opened a way");
     assert_eq!((code, sockets_in(&tmp)), (Some(143), 0));
