@@ -157,7 +157,7 @@ export const commands: Record<string, Command> = {
       ];
       const everything = branch === "main" && event === "workflow_dispatch";
       const beside = branch === "main" && event === "push";
-      return chooseLanes(branch, event, { everything, x86, released, beside, names });
+      return chooseLanes(branch, { everything, x86, released, beside, names });
     },
   },
   "blood-proof": {

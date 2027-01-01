@@ -11,7 +11,6 @@ import {
   workflow,
   workflowNames,
 } from "../policy/workflows.ts";
-import { turn } from "../blood/lanes.ts";
 import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
@@ -81,15 +80,8 @@ test("side branches share two of the five Macs, and main waits behind none of th
   const groups = (lane: Table) => {
     const limit = table(lane["concurrency"]);
     const group = str(limit["group"]) ?? "";
-    const takesTurns = /(outputs|inputs)\.turn/.test(group);
-    // With one place, a third run that waits cancels the second. That is for main's ordinary commits alone.
-    const queue = takesTurns
-      ? "${{ github.ref == 'refs/heads/main' && 'single' || 'max' }}"
-      : "max";
-    expect(limit["queue"]).toBe(queue);
-    expect(group).toMatch(
-      /^\$\{\{ \(?github\.ref == 'refs\/heads\/main' .*(github\.run_id|outputs\.turn)/,
-    );
+    expect(limit["queue"]).toBe("max");
+    expect(group).toMatch(/^\$\{\{ \(?github\.ref == 'refs\/heads\/main' .*github\.run_id/);
     // Which of the two it is depends on the commit, so that neither is full while the other is empty.
     expect(group).toContain("github.sha < '8'");
     const places = group.match(/mac-side-\d/g) ?? [];
@@ -119,28 +111,6 @@ test("a side branch's two Mac jobs that start together take both places", () => 
   expect(first("blood.yml", "cli-mac")).not.toBe(first("desk-build.yml", "mac"));
   expect(first("release-rehearsal.yml", "cli-build")).not.toBe(first("desk-build.yml", "mac"));
   expect(first("rune-build.yml", "ios-native")).not.toBe(first("rune-build.yml", "ios-device"));
-});
-
-test("main's older commits give way on the Macs, and a release never does", () => {
-  expect(turn("main", "push", "fix(server): a thing")).toBe("main");
-  for (const own of [
-    turn("main", "push", "chore: release main (#4412)"),
-    turn("main", "workflow_dispatch", "fix(server): a thing"),
-    turn("fix/a-thing", "workflow_dispatch", "fix(server): a thing"),
-  ]) {
-    expect(own).not.toBe("main");
-  }
-  // What is being built is finished.
-  const limits = [
-    jobs(workflow("blood.yml"))["cli-mac"],
-    jobs(workflow("desk-build.yml"))["mac"],
-    jobs(workflow("desk-proof.yml"))["mac"],
-  ].map((lane) => table(table(lane)["concurrency"]));
-  for (const limit of limits) expect(limit["cancel-in-progress"]).toBeUndefined();
-  for (const id of ["desk", "desk-proof"]) {
-    const given = table(table(jobs(workflow("blood.yml"))[id])["with"])["turn"];
-    expect(given).toBe("${{ needs.plan.outputs.turn }}");
-  }
 });
 
 test("the budget counts each Apple matrix row regardless of how the runner is selected", () => {

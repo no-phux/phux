@@ -131,9 +131,6 @@ of `main` waits for a Mac behind at most those two that already run.
 Which group a job takes depends on its commit, so that neither is full while the
 other is empty, and two jobs that start together take both.
 
-`main`'s own commits take turns on the blood channel's Mac jobs: one is built, and of
-those that wait only the newest stays. A release commit waits for nobody.
-
 All workflows share five Mac runners, and a publish must always find one. So
 a Rune run starts on two of them, and `nix-package` holds one, every six
 hours and when the Nix files change. One Mac builds the simulator app, once for
@@ -166,11 +163,13 @@ Missing or expired proof holds a draft; rerun the qualified push.
 
 ## Concurrency
 
-- `main` pushes: Linux CI and Apple planning run per SHA. An ordinary
-  native build finishes while one more waits. A
-  newer selected build replaces the pending one and runs the full suite.
-  Docs-only pushes and receipt hits cannot displace native work. A displaced
-  SHA gets no validation receipt and cannot ship without fresh proof.
+- `main` pushes: `ci` and `blood` each finish the run they have, and of the
+  commits that wait only the newest stays. It is planned from the last green
+  commit, so it tests, and publishes, what the others changed. A release commit
+  waits for nobody. Apple planning runs per SHA. An ordinary native build
+  finishes while one more waits. A newer selected build replaces the pending one
+  and runs the full suite. Docs-only pushes and receipt hits cannot displace
+  native work. A displaced SHA gets no validation receipt and cannot ship without fresh proof.
   Release metadata, release-manifest pushes, Rune bumps with release notes
   and dispatches have independent build groups.
 - Pull requests: updates and the closing event share one latest-wins group

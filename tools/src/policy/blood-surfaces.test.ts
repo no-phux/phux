@@ -144,10 +144,6 @@ test("the blood channel is built beside the tests and published after those that
   for (const owner of [publish, workflow("next.yml")]) {
     expect(table(owner["concurrency"])["queue"]).toBe("max");
   }
-  // A push waits for no other run before that.
-  expect(table(blood["concurrency"])["group"]).toBe(
-    "blood-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}",
-  );
   // Nothing on main is stopped halfway.
   expect(table(blood["concurrency"])["cancel-in-progress"]).toBe(
     "${{ github.ref != 'refs/heads/main' }}",
