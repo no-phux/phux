@@ -1,0 +1,111 @@
+namespace mail
+
+/// A store of its own, and the folder that goes with it.
+priv fn a_store(dir: std.r#test.TempDir) -> (str, Work) needs { store.Io } fails { Fault } {
+    let path = "${dir.path()}/work-v1.sqlite"
+    (path, Work.open(path)?)
+}
+
+priv const ONE: str = "00000000000000000000000000000001"
+priv const TWO: str = "00000000000000000000000000000002"
+
+priv fn wait_for(reader: str) -> Wait { Wait { reader: reader.clone(), timeout_ms: 0, limit: 0 } }
+
+test "a letter is sent once by its id, read, and acknowledged" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let (path, w) = a_store(dir)?
+        let sent = w.send("t", "pi@3", ["@7", "x@007", "ana"], "hello", ONE)?
+        assert sent.mail.to == ["@7", "ana"] && !sent.idempotent_replay
+        let again = w.send("t", "pi@3", ["@7", "ana"], "hello", ONE)?
+        assert again.idempotent_replay && again.mail == sent.mail
+        assert (try w.send("t", "pi@3", ["@7"], "hello", ONE)) == Result.Err(.OperationConflict { operation_id: ONE })
+        assert w.read("@7", .None, Reading {}, 0)?.len() == 1 && w.read("@7", .None, Reading { marks: true }, 0)?[0].read_at is .Some(_)
+        assert w.read("@7", .None, Reading { marks: true }, 0)?.is_empty() && w.read("@7", .None, Reading { all: true }, 0)?.len() == 1
+        // Who sent it finds it in its thread, and nowhere else.
+        assert w.read("@3", .Some("t"), Reading { marks: true }, 0)?[0].read_at is .None && w.read("@3", .None, Reading { all: true, marks: true }, 0)?.is_empty()
+        assert w.ack("ana", sent.mail.id)?.acked_at is .Some(_)
+        assert (try w.ack("bob", sent.mail.id)) is .Err(.NoMail { .. })
+        w.close()
+        let w = Work.open(path)?
+        assert w.count("PRAGMA user_version", [])? == SCHEMA && w.send("t", "pi@3", ["@7", "ana"], "hello", ONE)?.idempotent_replay
+        w.close()
+    }
+}
+
+test "what can't be a letter is refused and leaves nothing" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let (_, w) = a_store(dir)?
+        assert (try w.send("a b", "a", ["b"], "x", ONE)) is .Err(.InvalidText { field: "thread", .. })
+        assert (try w.send("t", "a", [], "x", ONE)) is .Err(.InvalidText { field: "recipients", .. })
+        assert (try w.send("t", "a", ["b"], " ", ONE)) is .Err(.InvalidText { field: "message", .. })
+        assert (try w.send("t", "a", ["b"], "x", "0")) is .Err(.InvalidOperationId { .. })
+        assert w.count("SELECT COUNT(*) FROM mail", [])? == 0
+        w.close()
+    }
+}
+
+test "a letter is taken once, and a receipt gives it back or keeps it" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let (_, w) = a_store(dir)?
+        let sent = w.send("t", "a", ["@7"], "x", ONE)?
+        assert w.take(wait_for("@7"), .None)?.len() == 1 && w.take(wait_for("@7"), .None)?.is_empty()
+        assert w.release("@7", [sent.mail.id.clone()])? == 1 && w.release("@7", [sent.mail.id])? == 0
+        assert w.take(wait_for("@7"), .Some(ONE))?.len() == 1 && w.take(wait_for("@7"), .Some(TWO))?.is_empty()
+        assert w.settle("@7", TWO, true)? == 0 && w.settle("@7", ONE, false)? == 1
+        assert w.take(wait_for("@7"), .Some(TWO))?.len() == 1 && w.settle("@7", TWO, true)? == 1 && w.take(wait_for("@7"), .None)?.is_empty()
+        // One that was never settled is there again.
+        let _ = w.send("t", "a", ["@7"], "y", TWO)?
+        assert w.take(wait_for("@7"), .Some(ONE))?.len() == 1
+        let _ = w.run("UPDATE mail_lease SET expires_at = 1", [])?
+        assert w.take(wait_for("@7"), .None)?[0].body == "y"
+        assert (try w.take(Wait { reader: "@7", timeout_ms: MOST_WAIT_MS + 1, limit: 0 }, .None)) is .Err(_)
+        w.close()
+    }
+}
+
+test "a claim keeps others out of its path, and its number only grows" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let (path, w) = a_store(dir)?
+        let first = w.take_claim("@1", ["/repo/src/", "/other"], true, 60, "why")?
+        assert first.outcome == .Granted && [c.path.clone() for c in first.claims] == ["/repo/src", "/other"].to_vec() && first.claims[0].fence == 1
+        assert w.take_claim("@2", ["/repo"], false, 60, "")?.outcome == .Conflict && w.take_claim("@2", ["/repo/srcs"], true, 60, "")?.outcome == .Granted
+        assert (try w.renew_claim("@2", 1, 60)) == Result.Err(.NoClaim { fence: 1 }) && w.renew_claim("x@1", 1, 90)?.len() == 2
+        assert w.claims(.Some("/repo"), .None)?.len() == 2 && w.claims(.None, .Some("@2"))?.len() == 1
+        assert w.release_claim("@1", 1)? == 2 && w.release_claim("@1", 1)? == 0
+        w.close()
+        let w = Work.open(path)?
+        assert w.take_claim("@1", ["/repo/src"], true, 1, "")?.claims[0].fence == 3
+        for bad in ["repo", "/", "/a//b", "/a/../b"] { assert (try w.take_claim("@1", [bad.clone()], true, 60, "")) is .Err(_) }
+        assert (try w.take_claim("@1", ["/x"], true, 0, "")) is .Err(_) && (try w.release_claim("@1", 0)) is .Err(_)
+        w.close()
+    }
+}
+
+test "a store of an older phux is copied before it is changed, and one of a newer is left" {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk } {
+        let dir = std.r#test.TempDir.new()?
+        defer dir.close_quiet()
+        let path = "${dir.path()}/work-v1.sqlite"
+        std.sys.Fs.write(path, [])?
+        let c = store.Conn.open(path, .ReadWrite)?
+        for one in FIRST { c.script(one)? }
+        c.script("INSERT INTO event (ts, actor, operation_id, kind, json) VALUES ('t', 'a', x'01', 'k', '{}')")?
+        c.script("PRAGMA user_version = 1")?
+        c.close()
+        let w = Work.open(path)?
+        assert w.count("PRAGMA user_version", [])? == SCHEMA && w.count("SELECT COUNT(*) FROM event", [])? == 1
+        let copies = std.sys.Fs.list("${dir.path()}/backups/work-v1.sqlite")?
+        assert copies.len() == 1 && copies[0].name.starts_with("schema-1-")
+        w.script("PRAGMA user_version = 4")?
+        w.close()
+        assert (try Work.open(path)) is .Err(.UnsupportedSchema { found: 4, supported: 3 })
+    }
+}
