@@ -11,12 +11,12 @@ import { compiler, jobs, oldest, step } from "./blood.ts";
  */
 export function bloodClient(directory: string, file: string, root = ROOT): number {
   const blood = join(compiler(resolve(directory)), "blood");
-  const source = join(root, "blood/client");
+  const source = join(root, "blood/tui");
   const dest = resolve(file);
   mkdirSync(dirname(dest), { recursive: true });
   // Packed relocations need the loader of glibc 2.36.
   const env = { ...oldest(undefined), ...jobs(), BLOOD_NO_RELR: "1" };
-  const build = [blood, "build", "bphux.main", "--release"];
+  const build = [blood, "build", "tui.main", "--release"];
   status("info", "building phux's Blood terminal client");
   step([blood, "pkg", "fetch"], source, env);
   // A crash names its functions with the symbols. What a debugger needs besides is four times the program.

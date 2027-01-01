@@ -1,0 +1,8 @@
+/// The terminal client of `client` as the program `bphux`.
+Package {
+    name: "tui"
+    version: "0.1.0"
+    entry: "tui.main"
+    deps: [Dep { name: "bphux", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio, .Tty], allow_ffi: true }]
+    ffi: Ffi { symbols: ["bphux_*", "getppid", "tcgetattr", "tcsetattr", "cfmakeraw"] }
+}
