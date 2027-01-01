@@ -6,7 +6,14 @@ set -u
 umask 022
 : "${PHUX_PROFILE:?}"
 throwaway=
-if [ "$1" = --throwaway ]; then throwaway=1; shift; fi
+if [ "$1" = --throwaway ]; then
+    if [ "${GITHUB_ACTIONS:-}" != true ] || [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; then
+        echo "--throwaway changes what this Mac allows: only on a runner of GitHub" >&2
+        exit 2
+    fi
+    throwaway=1
+    shift
+fi
 root=$(cd "$(dirname "$0")/../.." && pwd)
 here=$(mktemp -d /tmp/pw.XXXX)
 echo "in $here"

@@ -4,6 +4,9 @@ namespace window
 /// What is longer than a number is kept there for the thread that asked, until it takes it. Below zero it is so much of why
 /// something failed.
 pub shareable extern service Mac {
+    /// Once, before anything else here and before there is a second thread.
+    @target(os: "macos")
+    fn loads() -> i32 = "phux_window_loads"
     @target(os: "macos")
     priv fn take(mut out: [u8]) = "phux_window_take"
     @target(os: "macos")
@@ -203,6 +206,9 @@ pub fn Target.presses(t: Target, id: str) -> Option<(f64, f64)> needs { Mac } fa
 
 priv const SEE: str = "this Mac does not let phux see its screen yet. Switch on phux Server in System Settings, Privacy & Security, Screen & System Audio Recording, and open this again. `phux server permissions` says what is allowed"
 priv const ACT: str = "this Mac does not let phux type and click yet. Switch on phux Server in System Settings, Privacy & Security, Accessibility. `phux server permissions` says what is allowed"
+
+/// Loads what macOS has for this. No other program of phux pays for it.
+pub fn loads() -> bool needs { Mac } { if std.os.target() is .MacOs { Mac.loads() != 0 } else { true } }
 
 /// Whether phux may see the screen. macOS itself asks the person, once. It tells a process no for as long as that lives, so each
 /// tile has one of its own.

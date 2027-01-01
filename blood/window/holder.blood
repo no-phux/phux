@@ -7,7 +7,10 @@ priv struct Told { flavor: str, options: str, size: Size, socket: str, alias: Op
 
 priv fn Told.read(home: str) -> Told needs { Io } fails { Gone } {
     let text = std.sys.Fs.read_regular_bounded("$home/$START", 2 * tile.LARGEST) catch { why => fail gone("nobody said what to start: $why") }
+    // The environment of a program is in it, and nobody needs that on the disk.
+    std.sys.Fs.remove("$home/$START") catch { why => fail gone("what to start can't be taken off the disk: $why") }
     let v = std.json.Value.parse_bytes(text.view_of()) catch { _ => fail gone("nobody said what to start") }
+    if (tile.count_of(v, "speaks") ?? 0) != SPEAKS { fail gone("phux was updated meanwhile. Close the other programs and screens that are tiles on this computer, wait a minute, and open this again") }
     let size = if v.get_view("size") is .Some(s) { Size.read(s) } else { Size { width: 1280, height: 800 } }
     Told { flavor: tile.word(v, "flavor") ?? "", options: tile.word(v, "options") ?? "{}", size, socket: tile.word(v, "socket") ?? "", alias: tile.word(v, "alias"), directory: tile.word(v, "directory"), ssh_keys: tile.word(v, "ssh_keys") }
 }
@@ -16,6 +19,7 @@ priv fn Told.read(home: str) -> Told needs { Io } fails { Gone } {
 pub fn hold(home: str) needs { Io, std.tasks.Tasks } {
     // Whoever reads what is copied here may be gone.
     terminal.ignores(std.os.SIGPIPE)
+    if !loads() { cannot("this macOS lacks what phux needs to show a screen. It has to be 14.4 or newer"); return }
     let (woken, wakes) = terminal.pipe() ?? { return }
     let easel = Easel { jobs: std.sync.Channel.unbounded(), done: std.sync.Channel.unbounded(), wakes: wakes.borrow().raw_fd() }
     let eyes = Eyes { wishes: std.sync.Channel.unbounded(), sights: std.sync.Channel.unbounded(), wakes: wakes.borrow().raw_fd() }

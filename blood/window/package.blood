@@ -13,9 +13,10 @@ Package {
     ffi: Ffi {
         symbols: ["phux_window_*"]
         macos: Link {
-            c_sources: ["mac/window_mac.m", "mac/hands_mac.m", "mac/film_mac.m", "mac/tree_mac.m"]
+            // Apple's frameworks are loaded by the program that shows a tile, and by no other.
+            c_sources: ["mac/apple_mac.m", "mac/window_mac.m", "mac/hands_mac.m", "mac/film_mac.m", "mac/tree_mac.m"]
             c_flags: ["-std=c23", "-fobjc-arc", "-Wall", "-Wextra"]
-            frameworks: ["AppKit", "ApplicationServices", "CoreMedia", "CoreVideo", "Foundation", "ImageIO", "ScreenCaptureKit", "VideoToolbox"]
+            libs: ["objc"]
         }
     }
 }

@@ -99,7 +99,7 @@ priv fn starting(start: tile.Start) -> (Vec<str>, str) fails { tile.NotRun } {
     if start.flavor == APP { let _ = Options.read(start.options)? }
     let size = start.size.clone() ?? tile.Size { width: WIDTH, height: HEIGHT, json: "" }
     let all: Vec<(str, str)> = [
-        ("flavor", q(start.flavor)), ("options", q(std.text.from_utf8_lossy(start.options.bytes))), ("size", measure(size.width, size.height, size.scale)), ("socket", q(own[1])),
+        ("speaks", "$SPEAKS"), ("flavor", q(start.flavor)), ("options", q(std.text.from_utf8_lossy(start.options.bytes))), ("size", measure(size.width, size.height, size.scale)), ("socket", q(own[1])),
     ]
     if start.alias is .Some(alias) { all.push(("alias", q("${alias.n}"))) }
     if start.directory is .Some(at) { all.push(("directory", q(at))) }

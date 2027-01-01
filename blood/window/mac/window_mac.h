@@ -1,8 +1,7 @@
 /* The windows and screens of a Mac, for mac.blood (ARC only): calls of the system, and nothing decided here. */
 #pragma once
 
-#import <AppKit/AppKit.h>
-#import <ApplicationServices/ApplicationServices.h>
+#import "apple_mac.h"
 
 /* What is longer than a number is kept for the thread that asked, until it takes it. Gives how long it is. */
 int64_t window_keeps(NSData *data);
