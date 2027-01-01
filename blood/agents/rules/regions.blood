@@ -54,6 +54,22 @@ pub fn Part.of(spec: str) -> Part fails { Bad } {
     part
 }
 
+/// As a manifest names it.
+pub fn Part.word(r: Part) -> str {
+    match r {
+        .Title => "title",
+        .OscProgress => "osc-progress",
+        .BottomLines(n) => if n == USUAL_BOTTOM { "bottom-lines" } else { "bottom-lines($n)" },
+        .TopNonEmptyLines(n) => if n == USUAL_TOP { "top-non-empty-lines" } else { "top-non-empty-lines($n)" },
+        .AfterLastRule => "after-last-rule",
+        .PromptBox => "prompt-box",
+        .Viewport => "viewport",
+    }
+}
+
+/// The parts that whoever writes a rule can choose from, each as it is without a count.
+pub fn usual_parts() -> Vec<Part> { [.Title, .OscProgress, .PromptBox, .AfterLastRule, .BottomLines(USUAL_BOTTOM), .Viewport] }
+
 /// The lines of it.
 pub fn Part.lines(r: Part, shows: Shows) -> Vec<str> {
     let all = shows.lines

@@ -45,6 +45,6 @@ pub fn run(c: Agents, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
 
 /// An agent has one source here, and showing it says which.
 priv fn explain(c: Explain, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    if c.file is .Some(_) { fail phux.agent.only_in_one("explain --file") }
+    if c.file is .Some(path) { return captured(c, path, mut out)? }
     show(c.target, mut out)?
 }
