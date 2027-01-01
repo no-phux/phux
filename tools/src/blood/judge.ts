@@ -5,7 +5,7 @@ import { Failure, UsageError } from "../lib/command.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
 import { str, strings, table } from "../lib/value.ts";
 import { judgeAnswers } from "./answers.ts";
-import { missing, noted, withoutPhux, worth } from "./rust-help.ts";
+import { noted, worth } from "./rust-help.ts";
 import { filterset, runTests } from "./suites.ts";
 
 const LIST = "tools/src/blood/server-judge.toml";
@@ -78,7 +78,7 @@ function nothing(): string {
 }
 
 /** The `phux`es that the tests put beside a server, each as large as the one that cargo built. */
-function forget(): void {
+export function forget(): void {
   const target = process.env["CARGO_TARGET_DIR"] ?? join(ROOT, "target");
   rmSync(join(target, "debug/judged"), { recursive: true, force: true });
 }
@@ -109,7 +109,7 @@ const LATE_MS = "300";
 const TOO_MANY = "server::terminal_browser::a_block_that_asked_for_too_much_splits_nothing_either";
 
 /** An archive has the tests of other packages too. */
-const OURS = "package(phux) & kind(test)";
+export const OURS = "package(phux) & kind(test)";
 
 export interface How {
   readonly late?: boolean;
@@ -230,8 +230,11 @@ export const EVERY = "all()";
 const built = (name: string): string =>
   join(process.env["CARGO_TARGET_DIR"] ?? join(ROOT, "target"), "debug", name);
 
+export const partition = (shard: Shard | undefined): readonly string[] =>
+  shard === undefined ? [] : ["--partition", `slice:${shard.at}/${shard.of}`];
+
 /** What `cli` reaches other computers with. */
-const edge = (): string => process.env["PHUX_TEST_EDGE"] ?? built("phux-edge");
+export const edge = (): string => process.env["PHUX_TEST_EDGE"] ?? built("phux-edge");
 
 /** Run the tests that `filter` selects with `cli` wherever they run `phux`, and the Rust server. */
 export async function judgeCli(cli: string, filter: string, shard?: Shard): Promise<number> {
@@ -239,16 +242,19 @@ export async function judgeCli(cli: string, filter: string, shard?: Shard): Prom
   for (const one of [cli, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
   const { rust, fails } = readCliList();
   const may = excused(fails, hasBrowser(process.env), lacking(process.env));
-  const part = shard === undefined ? [] : ["--partition", `slice:${shard.at}/${shard.of}`];
   forget();
   try {
     const [all, help] = await noted((asked) =>
-      runTests(["--tests"], ["--profile", "judge", ...part, "-E", `${OURS} & (${filter})`], {
-        PHUX_TEST_CLI: cli,
-        PHUX_TEST_EDGE: beside,
-        PHUX_TEST_CLI_LACKS: rust.join(","),
-        PHUX_TEST_ASKED: asked,
-      }),
+      runTests(
+        ["--tests"],
+        ["--profile", "judge", ...partition(shard), "-E", `${OURS} & (${filter})`],
+        {
+          PHUX_TEST_CLI: cli,
+          PHUX_TEST_EDGE: beside,
+          PHUX_TEST_CLI_LACKS: rust.join(","),
+          PHUX_TEST_ASKED: asked,
+        },
+      ),
     );
     const { lines, code } = cliVerdict(may, all);
     console.log([...lines, "", ...worth(all, help, " beside the server")].join("\n"));
@@ -256,46 +262,6 @@ export async function judgeCli(cli: string, filter: string, shard?: Shard): Prom
     console.log("\nwhat the tools of `phux mcp` answer, against their schemas:");
     const wrong = await judgeAnswers(cli, process.env["PHUX_TEST_SERVER"] ?? built("phux"));
     return Math.max(code, wrong);
-  } finally {
-    forget();
-  }
-}
-
-/**
- * Run the tests that `filter` selects with `phux` as all of phux: command line and server, and no Rust one where a
- * test or the server could reach it. The red ones run once more with Rust's help, which says what they asked it for.
- */
-export async function judgeSwitch(phux: string, filter: string, shard?: Shard): Promise<number> {
-  const beside = edge();
-  for (const one of [phux, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
-  const { rust, fails } = readCliList();
-  const here = excused(fails, hasBrowser(process.env), lacking(process.env));
-  const part = shard === undefined ? [] : ["--partition", `slice:${shard.at}/${shard.of}`];
-  const own = { PHUX_TEST_CLI: phux, PHUX_TEST_SERVER: phux, PHUX_TEST_EDGE: beside };
-  const run = (asked: string, choose: readonly string[], add: Record<string, string>) =>
-    runTests(["--tests"], ["--profile", "judge", ...choose], {
-      ...own,
-      PHUX_TEST_ASKED: asked,
-      ...add,
-    });
-  forget();
-  try {
-    const [all, has] = await noted((asked) =>
-      run(asked, [...part, "-E", `${OURS} & (${filter})`], {
-        PHUX_TEST_NO_RUST: "1",
-        PATH: withoutPhux(process.env["PATH"] ?? ""),
-      }),
-    );
-    const red = [...all].flatMap(([test, ok]) => (ok ? [] : [test])).toSorted();
-    console.log(["", ...worth(all, has, "")].join("\n"));
-    if (red.length === 0) return 0;
-    const [again, help] = await noted((asked) =>
-      run(asked, ["-E", `${OURS} & (${filterset(red)})`], { PHUX_TEST_CLI_LACKS: rust.join(",") }),
-    );
-    const mended = red.filter((test) => again.get(test) === true).length;
-    console.log(`\n${red.length} of ${all.size} red, and ${mended} of these pass with Rust's help`);
-    console.log(missing(red, help, fails, again).join("\n"));
-    return red.every((test) => here.get(test)?.startsWith("here:") === true) ? 0 : 1;
   } finally {
     forget();
   }

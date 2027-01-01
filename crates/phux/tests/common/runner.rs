@@ -222,8 +222,6 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
         put(cli, &new.join("cli/phux"))?;
         if let Some(edge) = &others.edge {
             put(edge, &new.join("cli/phux-edge"))?;
-            // Where a test looks that runs it itself.
-            put(edge, &new.join("phux-edge"))?;
         }
         // It starts what it finds beside itself as the server.
         script(

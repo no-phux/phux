@@ -45,14 +45,24 @@ export function outcomes(text: string): Map<string, boolean> {
   return found;
 }
 
+/** The tests in nextest's output after which a program was still there. */
+export function leftBehind(text: string): readonly string[] {
+  const line = /^\s*(?:LEAK|[A-Z-]+ \+ LEAK)\s+\[[^\]]*\]\s+(?:\([^)]*\)\s+)?phux::(\S+)\s+(\S+)/gm;
+  return [...text.matchAll(line)].map(([, binary = "", test = ""]) => `${binary}::${test}`);
+}
+
 /** The programs that have the judging tests. */
 export const BINARIES = ["automation_e2e", "lifecycle_e2e", "server", "terminal_e2e"];
 
-/** Run the tests of crates/phux that `choose` selects. Gives each outcome, and prints what failed. */
+/**
+ * Run the tests of crates/phux that `choose` selects. Gives each outcome, and prints what failed. `left` gets those
+ * that left a program behind.
+ */
 export async function runTests(
   build: readonly string[],
   choose: readonly string[],
   add: Record<string, string>,
+  left?: Set<string>,
 ): Promise<Map<string, boolean>> {
   const archive = process.env["PHUX_TEST_ARCHIVE"];
   const from =
@@ -79,6 +89,7 @@ export async function runTests(
   const text = await ran.stderr.text();
   await ran.exited;
   const found = outcomes(text);
+  for (const test of leftBehind(text)) left?.add(test);
   if (found.size === 0) throw new Failure(`no test ran:\n${text.slice(-4000)}`);
   const count = Number(/^\s*Summary \[[^\]]*\]\s+(\d+)/m.exec(text)?.[1] ?? 0);
   // Failing output, for whoever has to find out why. The program exits soon, and would cut it off.

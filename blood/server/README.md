@@ -54,7 +54,8 @@ A new kind of block is a creator. No file but its own asks what kind a block is.
 `just server-judge --late` runs the listed ones with a disk that takes 300 ms more for each change: what counts on a quick
 one fails there. Run it before a part of the server lands.
 Those in `server-judge-browser.toml` count only where `CHROME` names a browser, which it has to in CI; that file says how to run them.
-CI judges this and the command line (`just cli-judge`) with each change: `.github/workflows/blood-judge.yml`.
+CI judges this with each change, and the program that is server and command line without any Rust phux (`just switch-judge`):
+`.github/workflows/blood-judge.yml`. How many tests that passes is in the summary of the run, and none that was green may be red again.
 
 A run of a judge needs `PHUX_TEST_BLOOD_TUI` (the terminal client, `target/blood/bphux` from `just blood-tui-build`; without
 it 26 tests that attach fail) and `CHROME` (a Chromium; `CHROME_ARGS=--no-sandbox` too where the system forbids one its

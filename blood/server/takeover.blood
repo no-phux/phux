@@ -122,7 +122,7 @@ pub fn goes_on(fd: i32, asked: Asked) -> Begun needs { Io, std.sys.Random } fail
     // Another thread has no way to ask for these.
     let way = Way { own: own_program(), args: std.os.args(), env: std.sys.Env.snapshot(), open: [fd], tried: asked.anyhow.clone() }
     let got = scope {
-        let watch = fork { leads_back(told, way) }
+        let watch = fork { provide { std.sys.Env.Snapshot } { leads_back(told, way) } }
         let begun = try { if asked.anyhow.is_empty() { steps(fd, asked, told)? } else { (steps_anyhow(fd, asked, told)?, Option<i32>.None) } }
         // The other thread says whether there was time enough, and if not it never comes back.
         let _ = told.send(if begun is .Err(no) { News.Failed(no.why.clone()) } else { .Done })
@@ -266,7 +266,7 @@ priv fn program_before(named: str, fd: i32) -> Option<Back> needs { Io } {
     let file = made_for_us(path) ?? { return .None }
     let wrote = try std.sys.Fs.write_at(file, 0, left_in(fd) ?? [])
     std.os.close_quiet(move file)
-    let can: Result<(), Refused> = if wrote is .Ok(_) { try tried(program, path) } else { .Err(Refused { why: "what it is asked can't be written" }) }
+    let can: Result<(), Refused> = if wrote is .Ok(_) { try tried(Trial { program: program.clone(), left: path.clone() }) } else { .Err(Refused { why: "what it is asked can't be written" }) }
     let _ = std.sys.Fs.remove(path) ?? {}
     if can is .Err(no) { say_line("warning", "server: there is no way back from here: ${no.why}"); return .None }
     .Some(Back { program: program.clone(), name: program })
@@ -274,7 +274,7 @@ priv fn program_before(named: str, fd: i32) -> Option<Back> needs { Io } {
 
 // ---- The way back ----
 
-priv bundle Ways = { std.os.Libc, std.sys.Clock, std.sys.Stdio, std.sys.ProcSys, terminal.Tty, Bsd }
+priv bundle Ways = { std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Stdio, std.sys.ProcSys, terminal.Tty, Bsd }
 
 /// The thread that leads back when something failed, or when it took too long. It returns when all went well, or if no
 /// program at all can be started.
