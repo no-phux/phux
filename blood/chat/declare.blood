@@ -1,0 +1,38 @@
+/// What chats say of themselves, and the words that are said with them.
+namespace chat
+
+/// The output that shows one.
+pub const SHOWN: str = "page"
+pub const OPTIONS: str = "chat.options/1"
+/// How it is kept which file a chat has.
+pub const KEPT: str = "chat.kept/1"
+
+/// Saying something, as it is said to any block.
+pub const TELL: str = "phux.tell/1"
+pub const TOLD: str = "phux.told/1"
+/// Reads what was said: those after a number, or the newest.
+pub const READ: str = "read"
+pub const READ_ARGS: str = "chat.read/1"
+pub const PAGE: str = "chat.page/1"
+/// A part of all that was said, for a search.
+pub const TEXT: str = "text"
+pub const TEXT_ARGS: str = "host.json/1"
+/// An agent comes in or goes out.
+pub const ADD: str = "add"
+pub const REMOVE: str = "remove"
+pub const MEMBER: str = "chat.member/1"
+/// There is one more line.
+pub const SAID: str = "said"
+pub const HEARD: str = "chat.heard/1"
+
+/// To add an agent brings words into it. That is not for a guest to do, and for others only where they may say something
+/// themselves.
+pub const DECLARATION: str = r#"{"name":"phux.chat","version":"1","contract":1,"flavors":[{"name":"chat","title":"Chat","opens":true,
+"options_format":"chat.options/1","outputs":[{"name":"page","delivery":"snapshot","formats":["text/markdown"],"watch":{"verbs":["observe"]}}],
+"methods":[{"name":"phux.tell/1","effect":"write","need":{"verbs":["input"]},"repeat":"once","timeout_ms":30000},
+{"name":"read","effect":"read","need":{"verbs":["observe"]},"repeat":"safe","timeout_ms":30000},
+{"name":"text","effect":"read","need":{"verbs":["observe"]},"repeat":"safe","timeout_ms":30000},
+{"name":"add","effect":"write","need":{"verbs":["organize"]},"names":{"arg":"block","need":{"verbs":["input"]}},"repeat":"once","timeout_ms":30000},
+{"name":"remove","effect":"write","need":{"verbs":["organize"]},"repeat":"once","timeout_ms":30000}],
+"events":[{"name":"said","need":{"verbs":["observe"]}}],
+"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":false,"can_run_again":true,"controllable":false,"ends_with":"creator","holds_server":false,"converses":true}}]}"#

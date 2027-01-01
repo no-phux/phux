@@ -21,6 +21,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`wire/`](./wire) | Protocol 2: every message and record, typed, to read and to write | For the server in Blood; `client/` still has its own |
 | [`tile/`](./tile) | What every program has that makes blocks and is no terminal: its place at the server, coming back after an upgrade, its blocks' own programs, keys and pictures. It says only what any plugin's creator can ([docs/creators.md](../docs/creators.md)) | For `phux creator` |
 | [`document/`](./document) | Texts and pictures as tiles | `phux creator document` |
+| [`chat/`](./chat) | Chats: what is said, its file, and the letters to agents | `phux creator chat` |
 | [`page/`](./page) | Web pages as tiles, each in a browser | `phux creator page` |
 | [`window/`](./window) | Programs with windows as tiles, and the screen of whoever sits there | `phux creator window` |
 | [`machine/`](./machine) | What a server tells of the computer: folders, paths, checkouts, what works there, and files that clients send it | For the server in Blood |
