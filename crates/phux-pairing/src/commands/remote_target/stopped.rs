@@ -52,14 +52,17 @@ impl Stopped {
     /// Start it as it is set up there. That is not for who only attaches
     /// to change: others have their way in through it.
     pub fn start_as_it_is(&self) -> Result<(), EnrollFailure> {
-        let Self {
-            entry, ssh_host, ..
-        } = self;
+        let Self { entry, ssh_host } = self;
         info!(
             "{} is not answering at {}; starting its server over ssh ({ssh_host})...",
             entry.name, entry.endpoint
         );
-        enroll::start_remote_server(ssh_host, entry.remote_phux())
+        self.starts()
+    }
+
+    /// The same, and who asked says it.
+    pub fn starts(&self) -> Result<(), EnrollFailure> {
+        enroll::start_remote_server(&self.ssh_host, self.entry.remote_phux())
     }
 
     /// It was started, and still nobody answers.
