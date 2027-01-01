@@ -1,0 +1,429 @@
+/// The questions that wait for the person, across every session, and answering them.
+/// Finished and failed are marks on the pane, not rows here.
+namespace desk.waiting
+
+pub struct State {
+    /// The id of the chosen card. An index would name another card when the list moves.
+    pub chosen: str = "",
+    /// How often another was chosen, or the list opened. A phone shows its list from the top again after each.
+    pub turns: u64 = 0,
+    /// What was typed for each question. A draft belongs to one id and stays while others come and go.
+    pub drafts: Vec<Draft> = [],
+    /// Those from before a crash, until their question is known.
+    pub brought: Vec<Brought> = [],
+    /// Question ids in the order they were first seen, so the oldest stays first.
+    pub order: Vec<str> = [],
+    /// Ones already told to the system, so a redraw does not tell them again.
+    pub told: Vec<str> = [],
+    /// Approvals read from the server. They are not questions.
+    pub held: Vec<Held> = [],
+    /// A question the person had started to answer, and the agent then left.
+    pub moved: Vec<Left> = [],
+    /// Ones this window already answered. Forgotten once they are no longer waiting.
+    pub answered: Vec<str> = [],
+    /// An approval whose decision was refused because the held list had changed.
+    pub stale: str = "",
+    /// The approvals that the person decided, until it is known what came of it.
+    pub deciding: Vec<Deciding> = [],
+    /// What went wrong with decisions. It stays until the list was open with it for long enough to see it.
+    pub troubles: Vec<Trouble> = [],
+    pub troubles_seen: bool = false,
+    /// How many there have been, and how many there were when the open list began to show them.
+    pub trouble_count: u64 = 0,
+    pub showing: u64 = 0,
+    /// The list opened by itself to show those. The person was doing something else, so nothing can be answered in it
+    /// until they ask for the rest.
+    pub alone: bool = false,
+    /// What the open list showed last, and what the person themselves finished since it was opened.
+    pub listed: Vec<str> = [],
+    pub done: Vec<str> = [],
+    pub fault: str = "",
+    /// The approve key has just opened the list, or what is held has just changed. Nothing that nobody has read
+    /// is decided, so a key or a click counts again once it has been quiet for `QUIET_MS`.
+    pub fresh: bool = false,
+    pub pressed: bool = false,
+    /// How far the person is in what is asked.
+    pub reads: desk.talk.Reads = desk.talk.Reads.new(),
+}
+
+priv const QUIET_MS: u64 = 500
+
+pub struct Draft { pub id: str, pub field: ui.TextField, pub name: str, pub ask: str }
+/// Typed before a crash, and for what question.
+pub struct Brought { pub id: str, pub name: str, pub ask: str, pub text: str }
+/// `computer` is empty for this one. `away`: it is not connected, and this is what it held when it last was.
+pub struct Held { pub id: str, pub line: desk.base.LineId, pub computer: str = "", pub title: str, pub who: str = "", pub credential: str = "", pub method: str = "", pub sent: str = "", pub secret: bool = false, pub about: Vec<str> = [], pub away: bool = false }
+/// A decision that went to the server of that line.
+pub struct Deciding { pub id: str, pub line: desk.base.LineId, pub on: str = "" }
+/// A decision that was not carried out, or of which that is not known. `title` names the computer.
+/// `told`: a notice went out for it.
+pub struct Trouble { pub id: str, pub title: str, pub why: str, pub told: bool = false }
+pub struct Left { pub id: str, pub name: str, pub text: str }
+
+pub enum Msg {
+    /// Keys for the card that was shown. The id is that card's, not whichever is chosen now.
+    Typed { id: str, text: str },
+    /// A change from the real text field: cursor, selection, paste, input methods, undo.
+    Edited { id: str, change: ui.FieldChange },
+    Step { by: i64 },
+    /// A finger on the answer of a card that is not chosen. A phone has no arrow keys to choose it with.
+    Pick { id: str },
+    /// A choice on that card, which answers it as a choice in a notice does.
+    Choice { id: str, text: str },
+    Send,
+    /// Approve or deny the approval that was shown, if `shown` is still the held list.
+    Decide { id: str, yes: bool, shown: Vec<str> },
+    Dismiss { id: str },
+    /// Goes to the pane that asks.
+    Visit { id: str },
+    /// Escape. Closes the list and keeps the draft.
+    Close,
+    /// Writes the next suggested answer into the field, or the one before it.
+    Suggest { by: i64 },
+    /// Shift+Return. Stays in the field and makes no line.
+    Hold,
+    Reads(desk.talk.Turns),
+    /// From the troubles alone to all that waits.
+    Rest,
+}
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "waiting", title: "Waiting", group: .Window, mac: "cmd-j", linux: "ctrl-shift-j", needs: .Waiting },
+        desk.base.Command { name: "approve", title: "Approve", group: .Window, mac: "cmd-y", linux: "ctrl-shift-y", needs: .Waiting },
+        desk.base.Command { name: "deny", title: "Deny", group: .Window, mac: "cmd-shift-x", linux: "ctrl-shift-x", needs: .Waiting },
+    ]
+}
+
+/// Carries out one of this area's commands.
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    s.alone = false
+    if act.name == "approve" || act.name == "deny" {
+        let all = cards(s, f)
+        // The key decides only on a list that is open, through `bind`, which names what was shown.
+        // From anywhere else it shows the approval first, and nothing is decided.
+        if s.held.is_empty() { s.fault = "No approval is waiting."; ensure(mut s, all) }
+        else if !s.held.any({ h => h.id == s.chosen }) { s.chosen = s.held[0].id.clone(); s.fault = "" }
+        place(s, f, mut out)
+        wait_quiet(mut s, mut out)
+        return
+    }
+    if act.name != "waiting" { return }
+    let all = cards(s, f)
+    if open(f) { let next = step_id(all, s.chosen, 1); choose(mut s, move next); place(s, f, mut out); return }
+    // Beside a pane that asks, its own question comes first.
+    let front = if on is .Some(_) { on.clone() } else { f.focus.clone() }
+    for c in all { if c.about is .Question && c.pane is .Some(p) && front is .Some(x) && x.line == c.line && x.pane == p { s.chosen = c.id.clone() } }
+    ensure(mut s, all)
+    s.turns += 1
+    s.fault = ""
+    place(s, f, mut out)
+}
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    settle(mut s, f.waiting)
+    if !open(f) && !(msg is .Decide { .. }) { return }
+    if s.alone && open(f) {
+        if msg is .Close { out.asks.push(.Close) }
+        if msg is .Rest { s.alone = false; ensure(mut s, cards(s, f)); place(s, f, mut out); wait_quiet(mut s, mut out) }
+        return
+    }
+    ensure(mut s, cards(s, f))
+    match move msg {
+        .Typed { id, text } => { put_draft(mut s, f, id, text); s.chosen = id; s.fault = "" },
+        .Edited { id, change } => { edit_draft(mut s, f, id, change); s.chosen = id; s.fault = "" },
+        .Step { by } => { let next = step_id(cards(s, f), s.chosen, by); choose(mut s, move next); place(s, f, mut out) },
+        .Pick { id } => { choose(mut s, move id); place(s, f, mut out) },
+        .Choice { id, text } => { put_draft(mut s, f, id, text); choose(mut s, move id); s.fault = ""; if s.fresh { s.pressed = true } else { send(mut s, f, mut out) } },
+        .Send => if s.fresh { s.pressed = true } else { send(mut s, f, mut out) },
+        .Decide { id, yes, shown } => decide(mut s, id, yes, shown, mut out),
+        .Dismiss { id } => dismiss(mut s, f, id, mut out),
+        .Visit { id } => for w in f.waiting { if w.is(id) && w.place.pane is .Some(_) { out.asks.push(.Close); out.asks.push(.Show { place: w.place.clone(), put: .Here }); return } },
+        .Close => { out.asks.push(.Close) },
+        .Suggest { by } => suggest_next(mut s, f, by),
+        .Hold | .Rest => {},
+        .Reads(turns) => s.reads.turn(move turns),
+    }
+}
+
+/// Opens the list, or moves the keyboard, onto the chosen card's field.
+priv fn place(s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list", keys: field_keys(s, f) } })
+}
+
+/// The node that takes the keys: the chosen card's field, or the list when that card has none.
+pub fn field_keys(s: State, f: desk.base.Facts) -> str {
+    if s.alone { return "keys" }
+    let all = cards(s, f)
+    let i = all.find_index({ c => c.id == s.chosen }) ?? { return "keys" }
+    if all[i].about != .Question || !all[i].note.is_empty() { return "keys" }
+    if field_below(f, all[i]) { "keys/box/answer" } else { "keys/box/rows/c${i}/answer" }
+}
+
+/// Records a question the first time it is seen. Tells the system once, and only when that pane is
+/// not on screen. A pane the person is looking at is not news.
+pub fn saw(mut s: State, waiting: [desk.base.Waiting], shown: [desk.base.PaneRef], mut out: desk.base.Out) {
+    withdraw_gone(mut s, waiting, mut out)
+    settle(mut s, waiting)
+    for w in waiting {
+        let .Some(id) = w.id else { continue }
+        if !s.order.any({ x => x == id }) { s.order.push(id.clone()) }
+        if w.text is .None { continue }
+        if s.told.any({ x => x == id }) { continue }
+        if w.silent || on_screen(shown, w) { continue }
+        s.told.push(id.clone())
+        out.asks.push(.Notice { note: question_notice(w, id) })
+    }
+}
+
+priv fn withdraw_gone(mut s: State, waiting: [desk.base.Waiting], mut out: desk.base.Out) {
+    let gone: Vec<str> = []
+    for id in s.told {
+        if waiting.any({ w => w.is(id) }) || s.held.any({ h => h.id == id }) { continue }
+        gone.push(id.clone())
+    }
+    for id in gone {
+        out.asks.push(.Withdraw { id: id.clone() })
+        s.told.retain { x => x != id }
+    }
+}
+
+priv fn on_screen(shown: [desk.base.PaneRef], w: desk.base.Waiting) -> bool {
+    let .Some(pane) = w.place.pane else { return false }
+    shown.any({ p => p.line == w.place.line && p.pane == pane })
+}
+
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    if news is .Due { what } {
+        if what == shown_for(s.trouble_count) && open(f) { s.troubles_seen = true }
+        if what != "quiet" { return }
+        if s.pressed { s.fresh = false; wait_quiet(mut s, mut out) } else { s.fresh = false }
+        return
+    }
+}
+
+/// What the owner's computers hold now.
+pub fn holds(mut s: State, f: desk.base.Facts, move all: Vec<Held>, mut out: desk.base.Out) {
+    tell_troubles(mut s, f, mut out)
+    let before = held_now(s)
+    s.held = move all
+    if held_now(s) == before { return }
+    if open(f) && !s.held.is_empty() { ensure(mut s, cards(s, f)); wait_quiet(mut s, mut out) }
+    for h in s.held {
+        if s.told.any({ x => x == h.id }) { continue }
+        s.told.push(h.id.clone())
+        out.asks.push(.Notice { note: approval_notice(h, with_names(f, h.computer, h.title)) })
+    }
+}
+
+/// What came of a decision.
+pub fn decided(mut s: State, f: desk.base.Facts, d: bphux.state.ApprovalDecided, mut out: desk.base.Out) {
+    let i = s.deciding.find_index({ x => x.id == d.id })
+    let on = if i is .Some(n) { s.deciding[n].on.clone() } else { "" }
+    s.deciding.retain { x => x.id != d.id }
+    s.troubles.retain { x => x.id != d.id }
+    if d.why.is_empty() { return }
+    let what = match d.outcome { .NotDone => "Approved, but not done", .Unknown => "Not known whether it was decided", _ => "Nothing was decided" }
+    let title = if on.is_empty() { what } else { "${what} on ${on}" }
+    trouble(mut s, f, d.id, title, d.why, mut out)
+}
+
+priv fn trouble(mut s: State, f: desk.base.Facts, id: str, title: str, why: str, mut out: desk.base.Out) {
+    s.troubles.retain { x => x.id != id }
+    s.troubles.push(Trouble { id: id.clone(), title: title.clone(), why: why.clone() })
+    s.troubles_seen = false
+    s.trouble_count += 1
+    tell_troubles(mut s, f, mut out)
+}
+
+priv fn shown_for(count: u64) -> str { "troubles ${count}" }
+
+/// Has the person see what went wrong. A list that closes just as it comes has not shown it to anyone, so it is told
+/// as if there had been none.
+priv fn tell_troubles(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    if open(f) {
+        if s.troubles.is_empty() || s.showing == s.trouble_count { return }
+        s.showing = s.trouble_count
+        out.asks.push(.After { area: "waiting", what: shown_for(s.trouble_count), ms: QUIET_MS })
+        return
+    }
+    s.showing = 0
+    if s.troubles_seen { s.troubles = []; s.troubles_seen = false }
+    if s.troubles.is_empty() { return }
+    // A phone in the hand shows no notice of its own. The list opens there with this alone, and what is typed meanwhile
+    // goes nowhere.
+    if f.hand is .Some(_) {
+        s.alone = true
+        out.asks.push(.Open { over: desk.base.Over { area: "waiting", what: "list", keys: "keys" } })
+        return
+    }
+    for t in mut s.troubles {
+        if t.told { continue }
+        t.told = true
+        out.asks.push(.Notice { note: desk.base.Notice { id: "undecided ${t.id}", title: t.title.clone(), body: t.why.clone() } })
+    }
+}
+
+/// What becomes of an open list after a change.
+@derive(Copy, Eq, Show)
+pub enum Next { Stays, Moves, Closes }
+
+/// The keyboard goes on to the next question after one that the person finished. It closes by itself only after the person finished what it showed last. When a question went away without
+/// them they may be typing, and the rest of that would run as a command in the pane.
+pub fn tend(mut s: State, f: desk.base.Facts) -> Next {
+    if s.alone { return .Stays }
+    let all = cards(s, f)
+    if !all.is_empty() {
+        s.listed = [c.id.clone() for c in all]
+        if s.listed.contains(s.chosen) || !s.done.contains(s.chosen) { return .Stays }
+        ensure(mut s, all)
+        return .Moves
+    }
+    if !s.deciding.is_empty() || !fault(s).is_empty() { return .Stays }
+    // One that went before it was listed was not finished by them either.
+    if s.listed.is_empty() || s.listed.any({ id => !s.done.any({ x => x == id }) }) { return .Stays }
+    s.listed = []
+    s.done = []
+    .Closes
+}
+
+/// A question that left is a row only when the person had typed or chosen something for it.
+/// Ids that are no longer waiting are forgotten, so the lists do not grow without end.
+priv fn settle(mut s: State, waiting: [desk.base.Waiting]) {
+    for w in waiting {
+        let i = s.brought.find_index({ b => w.is(b.id) }) ?? { continue }
+        let asks = w.text.clone() ?? ""
+        // The text may come after the name.
+        if asks.is_empty() && !s.brought[i].ask.is_empty() { continue }
+        let b = s.brought.remove(i) ?? { continue }
+        // A program may use a name again.
+        if b.ask == asks { put_text(mut s, b) } else { s.moved.push(left_of(b)) }
+    }
+    let kept: Vec<Draft> = []
+    for d in s.drafts {
+        if waiting.any({ w => w.is(d.id) }) { kept.push(d.clone()); continue }
+        if !d.field.value.trim().is_empty() && !s.moved.any({ m => m.id == d.id }) && !s.answered.any({ a => a == d.id }) {
+            s.moved.push(Left { id: d.id.clone(), name: if d.name.is_empty() { "Question" } else { d.name.clone() }, text: d.ask.clone() })
+        }
+    }
+    s.drafts.clear()
+    for d in kept { s.drafts.push(d.clone()) }
+    s.order.retain { id => waiting.any({ w => w.is(id) }) }
+    // `told` is not cut here: `withdraw_gone` needs it to take a notice back.
+    s.answered.retain { id => waiting.any({ w => w.is(id) }) }
+}
+
+priv fn open(f: desk.base.Facts) -> bool {
+    if f.over.is_empty() { return false }
+    let o = f.over[f.over.len() - 1].clone()
+    o.area == "waiting"
+}
+
+/// The chosen id, or the first card when that id has gone. Never an index.
+priv fn ensure(mut s: State, all: [Card]) {
+    if all.any({ c => c.id == s.chosen }) { return }
+    choose(mut s, if all.is_empty() { "" } else { all[0].id.clone() })
+}
+
+priv fn choose(mut s: State, move id: str) {
+    if s.chosen == id { return }
+    s.chosen = id
+    s.turns += 1
+}
+
+priv fn step_id(all: [Card], chosen: str, by: i64) -> str {
+    if all.is_empty() { return "" }
+    let i = all.find_index({ c => c.id == chosen }) ?? 0
+    let n = all.len()
+    let next = if by < 0 { (i + n - 1) % n } else { (i + 1) % n }
+    all[next].id.clone()
+}
+
+priv fn card_of(all: [Card], id: str) -> Option<Card> {
+    let i = all.find_index({ c => c.id == id }) ?? { return .None }
+    .Some(all[i].clone())
+}
+
+priv fn named(f: desk.base.Facts, id: str) -> (str, str) {
+    if f.waiting.find_index({ w => w.is(id) }) is .Some(i) { (f.waiting[i].name.clone(), f.waiting[i].text.clone() ?? "") } else { ("", "") }
+}
+
+priv fn put_draft(mut s: State, f: desk.base.Facts, id: str, text: str) {
+    let (name, ask) = named(f, id)
+    put_text(mut s, Brought { id: id.clone(), name, ask, text: text.clone() })
+}
+
+priv fn put_text(mut s: State, b: Brought) {
+    if s.drafts.find_index({ d => d.id == b.id }) is .Some(i) {
+        if !b.name.is_empty() { s.drafts[i].name = b.name.clone(); s.drafts[i].ask = b.ask.clone() }
+        s.drafts[i].field.set(b.text)
+        return
+    }
+    let field = ui.TextField {}
+    field.set(b.text)
+    s.drafts.push(Draft { id: b.id.clone(), field, name: b.name.clone(), ask: b.ask.clone() })
+}
+
+priv fn left_of(b: Brought) -> Left { Left { id: b.id.clone(), name: if b.name.is_empty() { "Question" } else { b.name.clone() }, text: b.ask.clone() } }
+
+/// These computers have said what they ask. A question of theirs that is not there was answered or taken back.
+pub fn came_too_late(mut s: State, waiting: [desk.base.Waiting], computers: [str]) {
+    settle(mut s, waiting)
+    let rest: Vec<Brought> = []
+    for b in std.mem.take(mut s.brought) {
+        if computers.any({ c => b.id.starts_with("ask:${c}\n") }) { s.moved.push(left_of(b)) } else { rest.push(b.clone()) }
+    }
+    s.brought = move rest
+}
+
+/// What a restart of the app must not lose.
+pub fn typed_so_far(s: State) -> Vec<Brought> {
+    let out = [Brought { id: d.id.clone(), name: d.name.clone(), ask: d.ask.clone(), text: d.field.value.clone() } for d in s.drafts if !d.field.value.is_empty()]
+    for b in s.brought { out.push(b.clone()) }
+    out
+}
+
+priv fn edit_draft(mut s: State, f: desk.base.Facts, id: str, change: ui.FieldChange) {
+    if s.drafts.find_index({ d => d.id == id }) is .None {
+        let (name, ask) = named(f, id)
+        s.drafts.push(Draft { id: id.clone(), field: ui.TextField {}, name, ask })
+    }
+    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { let _ = s.drafts[i].field.apply_change(change) }
+}
+
+priv fn draft_text(s: State, id: str) -> str {
+    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].field.value.clone() } else { "" }
+}
+
+/// The field of that question, or an empty one. Drawing does not store it.
+pub fn field_of(s: State, id: str) -> ui.TextField {
+    if s.drafts.find_index({ d => d.id == id }) is .Some(i) { s.drafts[i].field.clone() } else { ui.TextField {} }
+}
+
+priv fn clear_draft(mut s: State, id: str) {
+    s.drafts.retain { d => d.id != id }
+}
+
+priv fn wait_quiet(mut s: State, mut out: desk.base.Out) {
+    if s.fresh { s.pressed = true; return }
+    s.pressed = false
+    s.fresh = true
+    out.asks.push(.After { area: "waiting", what: "quiet", ms: QUIET_MS })
+}
+
+pub fn held_ids(s: State) -> Vec<str> {
+    let out: Vec<str> = []
+    for h in s.held { out.push(h.id.clone()) }
+    out
+}
+
+/// What is held, and what of it can be answered.
+pub fn held_now(s: State) -> Vec<(str, bool)> { [(h.id.clone(), h.away) for h in s.held] }
+
+pub fn chosen(s: State) -> str { s.chosen.clone() }
+pub fn draft_for(s: State, id: str) -> str { draft_text(s, id) }
+pub fn fault(s: State) -> str {
+    let all: Vec<str> = if s.fault.is_empty() { [] } else { [s.fault.clone()] }
+    for t in s.troubles { all.push("${t.title}: ${t.why}") }
+    std.text.join(all, "\n")
+}

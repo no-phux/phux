@@ -1,0 +1,80 @@
+namespace desk.edge
+
+/// What came of the watched file. The app also asks phux for its computers as it starts, and that answer
+/// comes when it comes.
+priv fn heard(events: [desk.app.Event]) -> u64 {
+    let n: u64 = 0
+    for e in events { if e is .Heard { to, .. } && to.area == "settings" { n += 1 } }
+    n
+}
+
+test "a watched file is told of when it changes, and one that is missing when it appears" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let dir = std.test.TempDir.with_prefix("desk-watch")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/desktop.toml"
+        let e = Edge.new("", true)
+        let a = desk.app.App.new(false)
+        a.effects.push(.Watch { to: desk.app.Asker { win: 0, area: "settings", what: "file" }, path: path.clone() })
+        let missing = heard(e.turn(mut a, 0))
+        let still = heard(e.turn(mut a, WATCH_NS))
+        let wrote = try { std.sys.Fs.write_atomic(path, std.bytes.of_str("start = \"home\"\n"))?; true } catch { std.sys.IoError { .. } => false }
+        let early = heard(e.turn(mut a, WATCH_NS + 1))
+        let there = heard(e.turn(mut a, WATCH_NS * 2))
+        let same = heard(e.turn(mut a, WATCH_NS * 3))
+        Edge.close(move e)
+        assert wrote && missing == 1 && still == 0 && early == 0 && there == 1 && same == 0
+    } } }
+}
+
+test "a config is told of again when a file it extends changes" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let dir = std.test.TempDir.with_prefix("desk-under")?
+        defer std.test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/config.toml"
+        let under = "${dir.path()}/work.toml"
+        assert save(path, "extends = [\"./work.toml\"]\n").is_empty()
+        let e = Edge.new("", true)
+        let a = desk.app.App.new(false)
+        a.effects.push(.WatchConfig { to: desk.app.Asker { win: 0, area: "settings", what: "file" }, path: path.clone() })
+        // Nothing is under it yet, which is said, and then the file itself.
+        let first = heard(e.turn(mut a, 0))
+        let same = heard(e.turn(mut a, WATCH_NS))
+        assert save(under, "[rune]\n").is_empty()
+        let there = heard(e.turn(mut a, WATCH_NS * 2))
+        let still = heard(e.turn(mut a, WATCH_NS * 3))
+        Edge.close(move e)
+        assert first == 2 && same == 0 && there == 1 && still == 0
+    } } }
+}
+
+test "a connection that is left is drawn as gone, though nothing else happens" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let a = desk.app.App.new(false)
+        let _ = std.mem.take(mut a.effects)
+        a.lines.push(desk.line.Line.with(7, "gone", "", .Last, bphux.state.Core.new(80, 24, [1, 2])))
+        let _ = a.lines[0].turn()
+        assert !a.lines[0].turn()
+        a.effects.push(.Leave { n: 7 })
+        let e = Edge.new("", true)
+        let _ = e.turn(mut a, 0)
+        Edge.close(move e)
+        assert a.lines[0].server.left && a.lines[0].turn()
+    } } }
+}
+
+test "a way that cannot be started is drawn as lost, though nothing else happens" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let a = desk.app.App.new(false)
+        let _ = std.mem.take(mut a.effects)
+        a.lines.push(desk.line.Line.open(7, "box", "/tmp/x.sock", .Last))
+        let _ = a.lines[0].turn()
+        assert a.lines[0].server.calls is .Some(_)
+        let e = Edge.new("", true)
+        e.phux = "/nowhere/phux"
+        let _ = e.turn(mut a, 0)
+        Edge.close(move e)
+        assert a.lines[0].server.stands is .Lost && a.lines[0].turn()
+        a.lines[0].server.close()
+    } } }
+}

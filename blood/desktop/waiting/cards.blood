@@ -1,0 +1,79 @@
+/// The rows of the waiting list: what they are about and what they say.
+namespace desk.waiting
+
+/// What a row of the waiting list is about.
+@derive(Copy, Eq)
+pub enum About { Question, Approval, Moved }
+
+/// One row of the waiting list. Questions lead, oldest first. An approval is not sent by Return.
+pub struct Card {
+    pub about: About,
+    pub name: str,
+    pub text: str,
+    pub more: bphux.state.More = bphux.state.More {},
+    pub choices: Vec<str> = [],
+    pub id: str = "",
+    /// What the program calls its question.
+    pub asked: str = "",
+    pub line: desk.base.LineId = desk.base.LineId { n: 0, gen: 0 },
+    pub pane: Option<bphux.state.PaneId> = .None,
+    pub note: str = "",
+    /// Who asks for an approval, and what they sent with it.
+    pub who: str = "",
+    pub sent: str = "",
+    /// It can only be denied here.
+    pub secret: bool = false,
+    /// Its computer is not connected, so it can't be answered.
+    pub away: bool = false,
+    /// Each thing it is about, when the text only counts them.
+    pub all: Vec<str> = [],
+}
+
+pub fn cards(s: State, f: desk.base.Facts) -> Vec<Card> {
+    let out: Vec<Card> = []
+    let questions = f.waiting.clone()
+    questions.sort_by { (a: desk.base.Waiting, b: desk.base.Waiting) -> std.Ordering => age(s, a.id ?? "").cmp(age(s, b.id ?? "")) }
+    for w in questions {
+        out.push(Card { about: .Question, name: whose(w), text: w.text.clone() ?? "", more: w.more.clone(), choices: w.answers.clone(), id: w.id.clone() ?? "", asked: w.asked.clone(), line: w.place.line, pane: w.place.pane.clone() })
+    }
+    for h in s.held {
+        let note = if h.away { is_away(h.computer) } else if s.stale == h.id { "The list changed. Nothing was sent." } else if h.secret { IN_A_TERMINAL } else { "" }
+        out.push(Card { about: .Approval, name: on_which(h), text: with_names(f, h.computer, h.title), id: h.id.clone(), who: h.who.clone(), sent: h.sent.clone(), secret: h.secret, away: h.away, more: bphux.state.More { notes: named_by(h), ..bphux.state.More {} }, all: [with_names(f, h.computer, x) for x in h.about], note })
+    }
+    for m in s.moved { out.push(Card { about: .Moved, name: m.name.clone(), text: m.text.clone(), id: m.id.clone(), note: "The agent moved on. Nothing was sent." }) }
+    out
+}
+
+/// What the server calls the thing that is asked for, and the credential that whoever asks came in with. Unlike the name
+/// that they give themselves, neither can be made up.
+priv fn named_by(h: Held) -> Vec<str> {
+    let out: Vec<str> = if h.method.is_empty() { [] } else { ["Method: ${h.method}"] }
+    out.push(if h.credential.is_empty() { "Asked without a credential" } else { "Asked with the credential ${h.credential}" })
+    out
+}
+
+/// Which computer an approval is of.
+priv fn on_which(h: Held) -> str { if h.computer.is_empty() { "Approval" } else { "Approval on ${h.computer}" } }
+
+/// Which pane asks. Two sessions often have panes of the same name.
+priv fn whose(w: desk.base.Waiting) -> str {
+    let session = if w.place.session.is_empty() { "" } else { ", in ${w.place.session}" }
+    let computer = if w.computer.is_empty() { "" } else { " on ${w.computer}" }
+    "${w.name}${session}${computer}"
+}
+
+/// What an approval is about, with the name of each pane that the computer has: "Close pane build (@4)".
+priv fn with_names(f: desk.base.Facts, computer: str, title: str) -> str {
+    std.text.join([if name_of(f, computer, w) is .Some(name) { "${name} (${w})" } else { w.clone() } for w in title.split(" ")], " ")
+}
+
+priv fn name_of(f: desk.base.Facts, computer: str, word: str) -> Option<str> {
+    if !word.starts_with("@") { return .None }
+    for c in f.computers {
+        if c.name != computer { continue }
+        for s in c.sessions { for t in s.tabs { for p in t.panes { if "@${p.pane.pane.id}" == word && p.pane.pane.host.is_empty() { return .Some(p.name.clone()) } } } }
+    }
+    .None
+}
+
+priv fn age(s: State, id: str) -> u64 { s.order.find_index({ x => x == id }) ?? 0xFFFFFFFF }

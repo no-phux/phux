@@ -1,0 +1,89 @@
+/// What every pane is called. The list, the row above a pane, the finder and the cards all show this name.
+namespace desk.app
+
+/// One pane to be named. `given`: its name stays as it is.
+pub struct Called { pub pane: u32, pub name: str, pub given: bool }
+
+/// What runs, and then the folder. A folder that is called as the session says nothing new.
+pub fn placed_name(what: str, path: str, session: str) -> str {
+    let folder = if path.trim().is_empty() { "" } else { bphux.screen.folder(path.trim()) }
+    if folder.is_empty() || folder == session { return if what.is_empty() { SHELL.clone() } else { what.clone() } }
+    if what.is_empty() { folder } else { "${what} · ${folder}" }
+}
+
+/// What a pane is called that says nothing of itself. It is a shell nearly always.
+priv const SHELL: str = "shell"
+
+/// Panes of a session that would be called the same each say their number on the server too, which stays
+/// and which `phux ls` says and its commands take. A name that a person gave is left as it is.
+pub fn tell_apart(mut all: Vec<Called>) {
+    let seen: Map<str, u64> = Map.new()
+    for c in all { if !c.given { seen.insert(c.name.clone(), (seen.get(c.name) ?? 0) + 1) } }
+    for c in mut all { if !c.given && (seen.get(c.name) ?? 0) > 1 { c.name = "${c.name} @${c.pane}" } }
+}
+
+/// One of which nothing is known yet gets no number, since it is called something else in a moment.
+priv fn called_of(session: str, near: str, p: desk.base.PaneRow) -> Called {
+    let known = p.idle || !p.name.is_empty() || !p.path.is_empty()
+    Called { pane: p.pane.pane.id, name: if p.given { p.name.clone() } else { placed_name(p.name, if p.path == near { "" } else { p.path.clone() }, session) }, given: p.given || !known }
+}
+
+/// Where more than half of the panes are, of several. It is said once, beside the session.
+priv fn near_of(s: desk.base.Session) -> str {
+    let all: Vec<(str, u64)> = []
+    let n: u64 = 0
+    for t in s.tabs { for p in t.panes {
+        n += 1
+        if p.path.is_empty() { continue }
+        if all.find_index({ a => a.0 == p.path }) is .Some(i) { all[i].1 += 1 } else { all.push((p.path.clone(), 1)) }
+    } }
+    for a in all { if n > 1 && a.1 * 2 > n { return a.0.clone() } }
+    ""
+}
+
+priv fn panes_of(near: str, s: desk.base.Session) -> Vec<Called> {
+    let out: Vec<Called> = []
+    for t in s.tabs { for p in t.panes { out.push(called_of(s.name, near, p)) } }
+    for p in s.hidden { out.push(called_of(s.name, near, p)) }
+    out
+}
+
+/// Names all panes. Two sessions may have panes of one name, since a session is always said beside its panes.
+pub fn name_panes(mut all: Vec<desk.base.Computer>) {
+    for c in mut all {
+        for s in mut c.sessions {
+            let near = near_of(s)
+            let folder = if near.is_empty() { "" } else { bphux.screen.folder(near) }
+            s.folder = if folder == s.name { "" } else { folder }
+            let rows = panes_of(near, s)
+            tell_apart(mut rows)
+            let at: u64 = 0
+            for t in mut s.tabs {
+                for p in mut t.panes { p.name = rows[at].name.clone(); at += 1 }
+                // As the row above that pane says.
+                if t.name.is_empty() && t.used < t.panes.len() { t.name = t.panes[t.used].name.clone() }
+            }
+            for p in mut s.hidden { p.name = rows[at].name.clone(); at += 1 }
+        }
+    }
+}
+
+/// The name that a pane was given there.
+pub fn name_in(all: [desk.base.Computer], computer: str, pane: bphux.state.PaneId) -> Option<str> {
+    for c in all {
+        if c.name != computer { continue }
+        for s in c.sessions {
+            for t in s.tabs { for p in t.panes { if p.pane.pane == pane { return .Some(p.name.clone()) } } }
+            for p in s.hidden { if p.pane.pane == pane { return .Some(p.name.clone()) } }
+        }
+    }
+    .None
+}
+
+/// Gives the panes in view the names that the list has.
+pub fn name_tiles(mut tiles: Vec<desk.base.Tile>, all: [desk.base.Computer], computer: str) {
+    for t in mut tiles {
+        let name = name_in(all, computer, t.pane.pane)
+        if name is .Some(n) { t.name = n }
+    }
+}

@@ -1,0 +1,123 @@
+/// What lies over the window: a dialog, a menu, or the card of what waits.
+namespace desk.app
+
+priv fn window_overlay(w: Window, f: desk.base.Facts, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let switching = shows_spaces(f)
+    let away = gone_by(f, "workspace-zoom", switching, mut v)
+    if switching {
+        spaces(w.areas.finder, f, f.over[f.over.len() - 1], panes, away, mut v)
+        return
+    }
+    let top = std.num.max(HEAD, w.corner.h)
+    let open = f.over.any({ o => !desk.base.is_beside(o.area) })
+    if !open && w.closing is .Some(c) {
+        if shows_spaces(c.facts) {
+            spaces(c.areas.finder, c.facts, c.facts.over[c.facts.over.len() - 1], panes, away, mut v)
+            untouched(false, mut v)
+            return
+        }
+        lies_over(c.areas, c.facts, false, top, mut v)
+    } else {
+        lies_over(w.areas, f, true, top, mut v)
+    }
+}
+
+/// Where the pane is that the card asks for. The one with the keyboard when that is out of view.
+priv fn read_now(a: Areas, f: desk.base.Facts) -> Option<ui.Rect> {
+    for x in f.waiting {
+        if !x.is(a.waiting.chosen) { continue }
+        let pane = x.place.pane.clone() ?? { continue }
+        if f.tile(desk.base.PaneRef { line: x.place.line, pane }) is .Some(t) { return .Some(t.at) }
+    }
+    let on = f.focus.clone()?
+    f.tile(on).map({ move t => t.at })
+}
+
+/// Where the card of what waits begins, and how wide it is. It stands over the panes, so that it hides no row
+/// and moves none. It keeps off the pane that the person reads before they answer. Where that leaves no room
+/// it covers the end of its lines.
+priv fn card_at(a: Areas, f: desk.base.Facts) -> (f32, f32) {
+    let left = if f.list is .Some(at) { at.x + at.w + EDGE } else { EDGE }
+    let wide = desk.waiting.card_width(f)
+    if read_now(a, f) is .Some(at) && left + wide > at.x {
+        let end = at.x + at.w
+        left = if end + EDGE + wide <= f.window.w - EDGE { end + EDGE } else { std.num.max(left, end - EDGE - wide) }
+    }
+    (left, wide)
+}
+
+priv fn card(a: Areas, f: desk.base.Facts, o: desk.base.Over, there: bool, top: f32, mut v: ui.View<Msg>) {
+    let (left, wide) = card_at(a, f)
+    v.stack("card", ui.Box { w: .Fixed { pt: left + wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 }, ..fading(desk.base.comes(f, 6.0), there) }) }) { mut v =>
+        v.scope("over", |move m: Msg| -> Msg { move m }, |mut v: ui.View<Msg>| draw_over(a, f, o, mut v))
+    }
+    untouched(there, mut v)
+}
+
+/// The same in a hand: near the thumb and above the keyboard. A tap beside it closes it.
+priv fn low_card(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let h = f.hand ?? { return }
+    let pad = ui.Insets { left: h.safe.left + EDGE, top: 0.0, right: h.safe.right + EDGE, bottom: h.safe.bottom + EDGE }
+    v.col("low", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+        v.stack("card", ui.Box { w: .Fixed { pt: desk.waiting.card_width(f) }, h: .Hug }) { mut v => draw_over(a, f, o, mut v) }
+    }
+}
+
+/// A dialog, a menu or the card of what waits: the one that is open, or the picture of the one that was.
+priv fn lies_over(a: Areas, f: desk.base.Facts, there: bool, top: f32, mut v: ui.View<Msg>) {
+    if f.over.is_empty() { return }
+    let o = f.over[f.over.len() - 1].clone()
+    if desk.base.is_beside(o.area) { return }
+    if f.hand is .Some(_) && (o.area == "settings" || o.in_settings) {
+        phone_settings(a, f, o, there, mut v)
+        return
+    }
+    if o.area == "waiting" && f.hand is .None { card(a, f, o, there, top, mut v); return }
+    v.rect("veil", ui.Box.fill().with_style(v.style(veil(f, o, there))))
+    // A menu under a finger drops from the button that opened it.
+    let rise: f32 = if o.what != "menu" && o.what != "sessions" { 6.0 } else if f.hand is .Some(_) { -8.0 } else { 0.0 }
+    v.stack("over", ui.Box.fill().with_style(v.style(fading(desk.base.comes(f, rise), there)))) { mut v =>
+        v.rect("behind", ui.Box.fill())
+        v.describe_label("Close")
+        v.on_click(.Away)
+        if o.in_settings { settings_page(a, f, o, mut v) }
+        else if o.area == "waiting" { low_card(a, f, o, mut v) }
+        else { draw_over(a, f, o, mut v) }
+    }
+    untouched(there, mut v)
+}
+
+/// The rest of the window steps back behind a dialog, but not behind a menu or a name that is typed in its place.
+priv fn veil(f: desk.base.Facts, o: desk.base.Over, there: bool) -> ui.Style {
+    if o.what == "menu" || o.what == "sessions" || o.at is .Some(_) || o.what == "find" || o.what == "rename-pane" { return ui.Style.plain() }
+    let part: f32 = if f.look.kind is .Dark { 0.38 } else { 0.16 }
+    ui.Style { bg: .Some(ui.Color.srgb(0, 0, 0, part)), ..fading(desk.base.comes(f, 0.0), there) }
+}
+
+pub fn App.open_over(mut a: App, index: u64, move over: desk.base.Over) {
+    if !over.splits.is_empty() && over.on is .Some(on) {
+        a.windows[index].areas.finder = desk.finder.State { at: over.splits.find_index({ p => p == on }) ?? 0 }
+        over.layout = a.split_map(on)
+    }
+    a.windows[index].present(move over)
+}
+
+/// Take one picture of the split positions when the picker opens.
+priv fn App.split_map(a: App, on: desk.base.PaneRef) -> Vec<bphux.state.Spot> {
+    let n = a.line(on.line) ?? { return [] }
+    let .Some(tab) = a.lines[n].core.client.tab() else { return [] }
+    bphux.state.lay(tab.root, bphux.state.Rect { w: 32, h: 22 })
+}
+
+priv fn Window.present(mut w: Window, move over: desk.base.Over) {
+    let top = w.top()
+    if top is .Some(t) && t.area == "settings" && (t.what == "sheet" || t.what == "section") {
+        over.in_settings = settings_selector(over) && (w.facts.hand is .None || over.area != "settings")
+    }
+    // Opening the same thing again moves the keyboard without stacking it.
+    if top is .Some(t) && t.area == over.area && t.what == over.what {
+        over.in_settings = t.in_settings
+        let n = w.facts.over.len()
+        w.facts.over[n - 1] = over
+    } else { w.facts.over.push(over) }
+}

@@ -1,0 +1,20 @@
+# A line found in a session that nothing here is connected to yet: its pane opens there, with the line marked.
+focus
+size 1000 640
+wait $
+sh phux new -s zebra --json
+wait ended 0
+sh phux wait "$(phux spawn --session zebra -- sh -c "seq 120; echo unique-needle; while :; do seq 5; sleep 0.3; done")" --tail 0 --until unique-needle --timeout 30 >/dev/null && echo the line is there
+# Find searches once, so the line must be there before. `ended 0` alone was said for the command above.
+wait ended 0: the line is there
+wait zebra, text
+run find
+wait Search panes
+type unique-need
+wait In panes
+wait unique-needle
+key enter
+wait Older match
+wait 1 of 1
+wait unique-needle
+shot find-elsewhere.png

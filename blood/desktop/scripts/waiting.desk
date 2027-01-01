@@ -1,0 +1,82 @@
+# A question the asker is still reading, then one whose asker has ended.
+# An answer must not run as a shell command.
+focus
+size 1100 700
+wait This computer
+# dash does not say when it is at its prompt, unless shell-integration is on.
+type exec bash --norc
+key enter
+type answer=$(~/ask --id live-q --suggest Yes --suggest No . "Ship it?") && echo heard:$answer
+key enter
+wait Waiting 1
+click Answer
+wait send the answer
+size 420 480
+wait Ship it?
+wait send
+shot compact-answer.png
+size 1100 700
+wait send the answer
+type Yes
+key enter
+wait heard:Yes
+gone not found
+gone send the answer
+# The shell is at its prompt, where a 1.x server would type the answer as a command. It withdraws the question or
+# refuses it. A 2.0 server types none, so the question stays for whoever comes to read the answer.
+sh [ "$SOCK" = phux2.sock ] || phux ask --id dead-q --suggest Yes --suggest No work "Still there?"; echo dead-is-over
+wait dead-is-over
+gone Waiting 1
+gone asks
+# One of a session that is not shown gets its answer too. The key for another panel goes there from an open one.
+sh phux new -s far --json -- bash -c 'answer=$(~/ask --id far-q --suggest Blue . "Which colour?"); echo "$answer" > "$HOME/heard"; exec cat' > /dev/null
+wait Waiting 1
+run waiting
+wait Which colour?
+linux key ctrl-shift-k
+mac key cmd-k
+wait Search panes
+key escape
+wait Which colour?
+click Blue
+gone Waiting 1
+sh until [ -s "$HOME/heard" ]; do sleep 0.1; done; phux ls --json > /dev/null; mv "$HOME/heard" "$HOME/heard-$(cat "$HOME/heard")"; ls "$HOME" | grep heard
+wait ended 0
+type ls ~ | grep heard
+key enter
+wait heard-Blue
+# Who goes to a pane with the card open types there, and what they type is no answer.
+sh phux new -s else --json -- bash -c '~/ask --id else-q . "Which one?"; exec cat' > /dev/null
+wait Waiting 1
+run waiting
+wait send the answer
+type part of an ans
+click cell 5 3
+gone send the answer
+type echo ty""ped
+key enter
+wait typed
+wait Waiting 1
+run waiting
+wait part of an ans
+linux key ctrl-shift-t
+mac key cmd-t
+gone send the answer
+type echo o""pened
+key enter
+wait opened
+sh phux kill --yes else
+gone Waiting 1
+# Two programs may call their questions the same. The answer to one is never for the other.
+key escape
+sh phux new -s one --json -- bash -c 'answer=$(~/ask --id same --suggest Yes . "Delete it all?"); echo "$answer" > "$HOME/one"; exec cat' > /dev/null
+wait Waiting 1
+sh phux new -s two --json -- bash -c 'answer=$(~/ask --id same --suggest Tea . "What do you drink?"); echo "$answer" > "$HOME/two"; exec cat' > /dev/null
+wait Waiting 2
+run waiting
+wait What do you drink?
+click Tea
+wait Waiting 1
+wait Delete it all?
+sh until [ -s "$HOME/two" ]; do sleep 0.1; done; [ ! -e "$HOME/one" ] && echo "two had $(cat "$HOME/two")"
+wait two had Tea

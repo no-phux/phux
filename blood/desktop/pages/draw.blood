@@ -1,0 +1,66 @@
+namespace desk.pages
+
+/// This area has nothing over the window.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let _ = s
+    let _ = f
+    let _ = o
+    let _ = v
+}
+
+/// The whole of a pane that is no terminal.
+pub fn tile(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut v: ui.View<Msg>) {
+    v.col("tile", ui.Box.fixed(room.w, room.h)) { mut v =>
+        body(p, f, x, mut v)
+        v.spacer("rest", .Fill, .Fill)
+        foot(p, f, x, room, mut v)
+    }
+}
+
+/// What it shows, in its room.
+priv fn body(p: Page, f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg>) {
+    if x.gone && x.version == 0 { said(f, "gone", if x.says.is_empty() { "This has ended, and nothing of it was kept." } else { x.says }, f.look.warn, mut v); return }
+    if x.picture { picture(f, p.room, x, mut v) } else { document(p, f, x, mut v) }
+}
+
+/// What stands where no picture is yet: why, if its program says so.
+pub fn waits(x: desk.base.Share) -> str { if x.note.is_empty() { "Waiting for the first picture…" } else { x.note.clone() } }
+
+priv fn picture(f: desk.base.Facts, room: ui.Size, x: desk.base.Share, mut v: ui.View<Msg>) {
+    let .Some(p) = f.picture_of(x.on, .None) else { said(f, "wait", waits(x), f.look.quiet, mut v); return }
+    if p.w == 0 { said(f, "bad", "This is no picture that can be shown.", f.look.warn, mut v); return }
+    let size = desk.base.fitted(room, p.w, p.h)
+    let scale = p.w.to_f32() / size.w
+    let uses = may_use(x)
+    v.row("page", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: room.h }, align: .Center, justify: .Center }) { mut v =>
+        v.image("picture", size, p.image)
+        v.describe_image(if x.name.is_empty() { "Page" } else { x.name })
+        v.on_input { move e => match e.kind {
+            .Down { button: .Left, .. } => if uses { .Send(.Press { x: e.x, y: e.y, scale }) } else { .Send(.Take) },
+            .Up { button: .Left } => if uses { .Send(.Lift { x: e.x, y: e.y, scale }) } else { .Pass },
+            .Wheel { dx, dy, precise, .. } => if uses { .Send(.Wheel { x: e.x, y: e.y, dx: turned(dx, precise), dy: turned(dy, precise), scale }) } else { .Pass },
+            _ => .Pass,
+        } }
+    }
+}
+
+/// A wheel that turns in steps goes as far at each as in a browser.
+priv fn turned(by: f32, precise: bool) -> f32 { if precise { by } else if by > 0.0 { 60.0 } else if by < 0.0 { -60.0 } else { 0.0 } }
+
+priv fn document(p: Page, f: desk.base.Facts, x: desk.base.Share, mut v: ui.View<Msg>) {
+    if !p.note.is_empty() { if x.talk is .None { said(f, "note", p.note, f.look.quiet, mut v) } else { rests(f, p.room, p.note, mut v) }; return }
+    // What stands in the way of a conversation is said below.
+    if !p.known { if x.talk is .None || x.says.is_empty() { said(f, "wait", "Reading…", f.look.quiet, mut v) }; return }
+    v.scope("text", |move m: desk.paper.Reading| -> Msg { .Read(move m) }, |mut v: ui.View<desk.paper.Reading>| desk.paper.draw(p.reader, f, p.room, mut v))
+}
+
+/// A conversation that is still to begin: its line is what counts, so the rest is calm.
+priv fn rests(f: desk.base.Facts, room: ui.Size, text: str, mut v: ui.View<Msg>) {
+    v.row("rests", ui.Box { w: .Fixed { pt: room.w }, h: .Fixed { pt: room.h }, align: .Center, justify: .Center, style: v.style(desk.base.comes(f, 0.0)) }) { mut v => v.text("text", text, v.style(face(f, f.look.quiet))) }
+}
+
+priv fn face(f: desk.base.Facts, ink: ui.Color) -> ui.Style { desk.base.words(f.look.size, ink) }
+
+priv fn said(f: desk.base.Facts, key: str, text: str, ink: ui.Color, mut v: ui.View<Msg>) {
+    v.col(key, ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(EDGE), ..desk.base.comes(f, 0.0) }) }) { mut v => v.text_box("text", text, .Fill, .Hug, v.style(desk.base.lines(f.look.size, ink))) }
+}

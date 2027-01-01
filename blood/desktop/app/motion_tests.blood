@@ -1,0 +1,222 @@
+/// What a motion costs: so many pictures from its first to its last, and then the window rests.
+namespace desk.app
+
+priv const FRAME_NS: u64 = 16_666_667
+
+test "a click moves the sample cursor without typing in the terminal" {
+    let d = desk_with("settings")?
+    d.scene.prefer(.Instant)
+    d.put(.Tick { now_ns: 1_000_000_000 })
+    let rows = desk.settings.sheet(d.app.mac)
+    let first = rows.find_index({ name => name == "cursor" }) ?? 0
+    d.app.told(0, .Settings(.Section { first }))
+    let _ = d.app.settle()
+    d.scene.invalidate()
+    d.shows()
+    d.app.effects.clear()
+    d.put(.Down { x: 620.0, y: 220.0 })
+    d.put(.Up { x: 620.0, y: 220.0 })
+    assert d.app.windows[0].areas.settings.preview_x > 250.0
+    assert d.app.effects.is_empty()
+}
+
+test "the highlight follows the live smoothing level and system limits still win" {
+    let last: f32 = 37.0
+    for level in [desk.base.Smoothing.Off, desk.base.Smoothing.Low, desk.base.Smoothing.Medium, desk.base.Smoothing.High] {
+        let d = desk_with("keys")?
+        let now: u64 = 0
+        let _ = d.runs(mut now)
+        let start = d.highlight()
+        d.app.manner.smoothing = level
+        let _ = d.app.settle()
+        d.press(.Down, ui.Mods {})
+        now += FRAME_NS
+        d.put(.Tick { now_ns: now })
+        let distance = d.highlight() - start
+        assert distance > 0.0 && distance < last
+        if level is .Off { assert distance == 36.0 && level.preference(.Full) is .Instant }
+        else { assert level.preference(.Reduced) is .Reduced && level.preference(.Instant) is .Instant }
+        last = distance
+    }
+}
+
+test "a 2.0 terminal echo starts moving in the same turn even just after a frame" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let s = met()?
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move theirs)
+        s.app.lines[0].server.fd = std.os.into_raw(move ours)
+        let _ = s.app.take_text_windows()
+        let p = Pace.new()
+        assert p.draws(.Text, s.app.now)
+        tap(mut s.app, "a")
+        s.app.lines[0].send()
+        s.prints(0, "a")?
+        let changed = s.app.catch_up(false)
+        let news = s.app.news(changed)
+        s.app.lines[0].server.close()
+        assert news == .Reply
+        assert p.draws(news, s.app.now + 1_000_000)
+        assert s.app.take_text_windows() == [s.app.windows[0].id]
+    } }
+}
+
+/// Read the highlight from the encoded frame, independent of the logical row.
+priv fn Desk.highlight(d: Desk) -> f32 {
+    for q in d.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r[2] > 450.0 && r[3] == 34.0 { return r[1] }
+    }
+    -1.0
+}
+
+test "key repeat retargets the highlight while the keyboard is already on the next row" {
+    for step in [16_666_667u64, 8_333_333, 6_944_444] {
+        let d = desk_with("keys")?
+        let now: u64 = 0
+        let _ = d.runs(mut now)
+        let start = d.highlight()
+        assert start > 0.0
+        let at = d.app.windows[0].areas.finder.at
+        d.press(.Down, ui.Mods {})
+        assert d.app.windows[0].areas.finder.at > at
+        now += step
+        d.put(.Tick { now_ns: now })
+        let mid = d.highlight()
+        assert mid > start && mid < start + 36.0
+        d.press(.Up, ui.Mods {})
+        assert d.app.windows[0].areas.finder.at == at
+        assert d.highlight() == mid
+        for _ in 0..20u64 { now += step; d.put(.Tick { now_ns: now }) }
+        assert d.highlight() == start && !d.scene.wants_frame_now()
+    }
+}
+
+/// Draws as a screen of 60 pictures a second does, as long as the window asks for the next one.
+priv fn Desk.runs(mut d: Desk, mut now: u64) -> u64 {
+    d.scene.invalidate()
+    let n: u64 = 0
+    while d.scene.wants_frame_now() && n < 100 {
+        n += 1
+        now += FRAME_NS
+        d.put(.Tick { now_ns: now })
+    }
+    n
+}
+
+test "the sidebar changes pace, reverses and keeps its measured layout until it leaves" {
+    let d = desk_with("find")?
+    let now: u64 = 0
+    d.press(.Escape, ui.Mods {})
+    let _ = d.app.windows[0].set_corner(78.0, 32.0)
+    let _ = d.app.settle()
+    let _ = d.runs(mut now)
+    let measured = d.app.windows[0].facts.list
+    assert measured is .Some(_)
+    let last: u64 = 16
+    for style in [desk.base.Motion.Smooth, desk.base.Motion.Snappy] {
+        d.app.manner.motion = style
+        d.app.command("toggle-list")
+        let _ = d.app.settle()
+        assert d.app.windows[0].last_list == measured && d.app.windows[0].facts.corner.w == 78.0
+        let frames = d.runs(mut now)
+        assert frames > 3 && frames < last
+        last = frames
+        d.app.command("toggle-list")
+        let _ = d.app.settle()
+        let _ = d.runs(mut now)
+    }
+    d.app.command("toggle-list")
+    let _ = d.app.settle()
+    d.scene.invalidate()
+    for _ in 0..3u64 { now += FRAME_NS; d.put(.Tick { now_ns: now }) }
+    assert d.scene.wants_frame_now()
+    d.app.command("toggle-list")
+    let _ = d.app.settle()
+    assert d.runs(mut now) < 15
+    assert d.app.windows[0].facts.list == measured && !d.scene.wants_frame_now()
+}
+
+/// The pane beside a wide list animates independently of the list rows.
+priv fn Desk.tops(d: Desk) -> Vec<f32> {
+    let list = d.app.windows[0].facts.list ?? { return [] }
+    let tops: Vec<f32> = []
+    for q in d.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if d.app.windows[0].facts.compact() || list.contains(r[0], r[1]) && r[0] + r[2] <= list.right() { tops.push(r[1]) }
+    }
+    tops
+}
+
+test "a window that becomes a phone has its rows at a finger's height in the first picture" {
+    first_rows(402.0)?
+    first_rows(1000.0)?
+}
+
+priv fn first_rows(width: f32) fails { std.Malformed } {
+    let d = desk_with("find")?
+    d.press(.Escape, ui.Mods {})
+    let now: u64 = 0
+    let _ = d.app.settle()
+    let _ = d.runs(mut now)
+    d.app.windows[0].facts.window.w = width
+    d.app.hand = .Some(desk.base.Hand {})
+    d.app.behind = true
+    let _ = d.app.settle()
+    d.scene.invalidate()
+    d.shows()
+    let first = d.tops()
+    let _ = d.runs(mut now)
+    // What only fades out is drawn last.
+    let last = d.tops()
+    assert last.len() > 5 && first.len() >= last.len() && first[..last.len()] == last[..]
+}
+
+test "a motion takes no more pictures than it may, and none comes after it" {
+    let d = desk_with("find")?
+    let now: u64 = 0
+    let _ = d.runs(mut now)
+    d.press(.Escape, ui.Mods {})
+    let _ = d.runs(mut now)
+    let wrong: Vec<str> = []
+    // The most that each may take. A Blood that is done sooner is no fault; one picture is no motion.
+    for (name, opens, shuts, coming, going) in [("find", "find", "", 12u64, 11u64), ("dialog", "new-pane-in", "", 12, 11), ("list", "toggle-list", "toggle-list", 15, 15)] {
+        for turn in if name == "list" { ["goes", "comes"] } else { ["comes", "goes"] } {
+            if turn == "comes" { d.app.command(opens) } else if shuts.is_empty() { d.press(.Escape, ui.Mods {}) } else { d.app.command(shuts) }
+            let _ = d.app.settle()
+            let n = d.runs(mut now)
+            let most = if turn == "comes" { coming } else { going }
+            if n <= 3 || n > most { wrong.push("${name} ${turn} takes ${n} pictures, of ${most}") }
+            if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o, d.app.windows[0].facts) }) }
+            // Time goes on, and nothing asks for a picture.
+            d.put(.Tick { now_ns: now + 1_000_000_000 })
+            now += 1_000_000_000
+            assert !d.scene.wants_frame_now()
+        }
+    }
+    let said = std.text.join(wrong, "; ")
+    assert said == ""
+}
+
+test "the changes come from their edge and go back there, and take no press on the way out" {
+    let d = desk_with("changes")?
+    let now: u64 = 0
+    let _ = d.runs(mut now)
+    let dock = over_keys(d.app.windows[0].top() ?? { assert false; return }, d.app.windows[0].facts)
+    let at = d.app.windows[0].facts.dock ?? { assert false; return }
+    let there = d.scene.rect_of(dock) ?? { assert false; return }
+    assert there.x == at.x
+    d.app.command("changes")
+    let _ = d.app.settle()
+    assert d.app.windows[0].facts.dock is .None
+    d.scene.invalidate()
+    now += FRAME_NS
+    d.put(.Tick { now_ns: now })
+    let on_its_way = d.scene.rect_of(dock) ?? { assert false; return }
+    assert on_its_way.x >= at.x && on_its_way.x < at.x + at.w
+    d.put(.Down { x: at.x + at.w - 40.0, y: 200.0 })
+    d.put(.Up { x: at.x + at.w - 40.0, y: 200.0 })
+    assert d.app.windows[0].top() is .None
+    assert d.runs(mut now) <= 15
+    assert d.scene.rect_of(dock) is .None
+}

@@ -1,0 +1,32 @@
+/// The app begins again by itself when a signal ends it.
+namespace native
+
+/// After a crash this process starts the program again with the arguments and one more: `once`, or `twice` when it was
+/// started like that itself (`second`) and that was less than 30 seconds ago. `words` begins with
+/// the name of this build, the file where the crash is written down, and the one that any other end takes away; the
+/// arguments follow. False when it will not.
+pub fn begin_again(words: [str], second: bool) -> bool needs { AppSys } {
+    if !(std.os.target() is .MacOs | .Linux) { return false }
+    let all = std.bytes.Bytes.new()
+    for w in words { all.push_str(w); all.push_byte(0) }
+    AppSys.begin_again(all.view_of(), if second { 1 } else { 0 }) == 0
+}
+
+/// The person quit. What goes wrong from here on ends the app.
+pub fn quits() needs { AppSys } { if std.os.target() is .MacOs | .Linux { AppSys.quits() } }
+
+/// Where this program is, empty when the system does not say.
+pub fn program() -> str needs { AppSys } {
+    if !(std.os.target() is .MacOs | .Linux) { return "" }
+    let nothing: [u8; 0] = []
+    let room = Vec.filled(AppSys.program(mut nothing), 0u8)
+    let _ = AppSys.program(mut room)
+    std.text.from_utf8(room) ?? ""
+}
+
+/// Tells the person, for a program that has no window and ends at once.
+pub fn tell(title: str, text: str) needs { AppSys, AppHost } fails { Error } {
+    if std.os.target() is .MacOs { AppSys.tell(title, text); return }
+    AppHost.start()?
+    AppHost.show_notice(Notice { id: "crash", title: title.clone(), body: text.clone() })?
+}

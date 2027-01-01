@@ -1,0 +1,302 @@
+namespace desk.pages
+
+priv fn at(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id } } }
+
+/// Three tiles of other tabs: a document, a page and a text.
+priv fn facts() -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.focus = .Some(at(1))
+    f.shares = [
+        desk.base.Share { on: at(11), picture: false, media: "text/markdown" },
+        desk.base.Share { on: at(12), picture: true, takes: true },
+        desk.base.Share { on: at(21), picture: false, media: "text/plain" },
+    ]
+    f
+}
+
+/// Shows `id` in a tile of that size.
+priv fn opened(mut f: desk.base.Facts, id: u32) -> State {
+    f.frames = [desk.base.Frame { line: at(1).line, tiles: [desk.base.Tile { pane: at(id), at: ui.Rect.new(0.0, 0.0, 640.0, 792.0) }] }]
+    let s = State {}
+    look(mut s, f)
+    s
+}
+
+priv fn does(mut s: State, f: desk.base.Facts, id: u32, move m: Msg) -> Vec<bphux.state.PageInput> {
+    let out = desk.base.Out {}
+    update(mut s, f, at(id), move m, mut out)
+    let all: Vec<bphux.state.PageInput> = []
+    for x in out.asks { if x is .Drive { input, .. } { all.push(input.clone()) } }
+    all
+}
+
+test "a click lands where the page shows it, and a longer way is a drag" {
+    let f = facts()
+    let s = opened(mut f, 12)
+    let room = s.pages[0].room
+    assert desk.base.fitted(room, 1280, 800) == ui.Size { w: 640.0, h: 400.0 } && desk.base.fitted(room, 100, 50) == ui.Size { w: 100.0, h: 50.0 }
+    assert does(mut s, f, 12, .Press { x: 100.0, y: 50.0, scale: 2.0 }).is_empty()
+    assert does(mut s, f, 12, .Lift { x: 102.0, y: 50.0, scale: 2.0 }) == [.Click { x: 200, y: 100 }]
+    let _ = does(mut s, f, 12, .Press { x: 10.0, y: 10.0, scale: 2.0 })
+    assert does(mut s, f, 12, .Lift { x: 40.0, y: -3.0, scale: 2.0 }) == [.Drag { x: 20, y: 20, to_x: 80, to_y: 0 }]
+    // A button that went down elsewhere does nothing here.
+    assert does(mut s, f, 12, .Lift { x: 40.0, y: 10.0, scale: 2.0 }).is_empty()
+}
+
+test "a newer document stays where the person reads, and only its own is taken" {
+    let f = facts()
+    let s = opened(mut f, 11)
+    let long = ""
+    for i in 0..200 { long.push("- line ${i}\n") }
+    let out = desk.base.Out {}
+    heard(mut s, f, .Published { on: at(11), version: 1, media: "text/markdown", text: .Some(long.clone()) }, mut out)
+    let _ = does(mut s, f, 11, .Read(.Scroll { rows: 50 }))
+    heard(mut s, f, .Published { on: at(11), version: 2, media: "text/markdown", text: .Some("${long}- more\n") }, mut out)
+    heard(mut s, f, .Published { on: at(21), version: 9, media: "text/plain", text: .Some("other") }, mut out)
+    assert s.pages.len() == 1 && s.pages[0].version == 2 && s.pages[0].reader.top == 50 && s.pages[0].reader.raw.ends_with("more\n")
+}
+
+/// The document of pane 1 stands among the panes, 400 points wide.
+priv fn tiled(focus: u32) -> (desk.base.Facts, State) {
+    let f = facts()
+    f.focus = .Some(at(focus))
+    let t = desk.base.Tile { pane: at(11), at: ui.Rect.new(0.0, 30.0, 400.0, 160.0) }
+    f.frames = [desk.base.Frame { line: at(1).line, tiles: [t] }]
+    let s = State {}
+    look(mut s, f)
+    let out = desk.base.Out {}
+    heard(mut s, f, .Published { on: at(11), version: 1, media: "text/markdown", text: .Some("# One\n\ntwo words\n\n${std.text.join(["more\n" for _ in 0..50], "\n")}") }, mut out)
+    (f, s)
+}
+
+test "a document among the panes does what a pane does, by the same commands" {
+    let (f, s) = tiled(11)
+    assert s.in_view() == [at(11)] && s.pages[0].room == ui.Size { w: 400.0, h: 160.0 }
+    let out = desk.base.Out {}
+    assert touch(mut s, f, at(11), .Input { input: .Scroll { delta_lines: -5, mods: vt.KeyMods {}, col: 0, row: 0, x_pt: 0.0, y_pt: 0.0 } }, mut out)
+    assert s.pages[0].reader.top == 5
+    assert touch(mut s, f, at(11), .Find { text: "words", exact: false }, mut out)
+    assert s.pages[0].reader.found() == .Some(desk.base.Tally { at: 1, of: 1 })
+    assert touch(mut s, f, at(11), .Found, mut out) && s.pages[0].reader.found() is .None
+    assert !s.selected(f, at(11), false)
+    assert touch(mut s, f, at(11), .SelectAll, mut out) && s.selected(f, at(11), false)
+    assert touch(mut s, f, at(11), .Input { input: .Copy }, mut out)
+    assert out.asks[0] is .Copy { text } && text.contains("two words")
+    // A terminal is the pane's own matter.
+    assert !touch(mut s, f, at(1), .SelectAll, mut out)
+}
+
+test "keys reach a document only while it is the pane with the keyboard" {
+    let space = ui.InputEvent { kind: .Text { text: " " }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 400.0, 160.0), mods: ui.Mods {}, time_ns: 0 }
+    let (f, s) = tiled(11)
+    assert key(s, f, space) is .Some(.Read(.Page { rows: 1 }))
+    let (g, t) = tiled(1)
+    assert key(t, g, space) is .None
+}
+
+test "a document is where the person was when its tab is back" {
+    let (f, s) = tiled(1)
+    let out = desk.base.Out {}
+    let _ = touch(mut s, f, at(11), .Bottom, mut out)
+    let was = s.pages[0].reader.top
+    let frames = std.mem.take(mut f.frames)
+    look(mut s, f)
+    assert s.in_view().is_empty()
+    f.frames = move frames
+    look(mut s, f)
+    assert s.in_view() == [at(11)] && was > 0 && s.pages[0].reader.top == was
+    // It is forgotten once it is gone.
+    f.shares.clear()
+    look(mut s, f)
+    assert s.pages.is_empty()
+}
+
+priv fn pressed(move kind: ui.InputKind) -> ui.InputEvent { ui.InputEvent { kind, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 400.0, 160.0), mods: ui.Mods {}, time_ns: 0 } }
+
+test "one that converses keeps its last line in view, over a line to type on" {
+    let (f, s) = tiled(11)
+    let out = desk.base.Out {}
+    f.shares[0].line = .Some(bphux.input.Line.of("", 0))
+    s.pages.clear()
+    look(mut s, f)
+    let high = s.pages[0].room.h
+    assert high < 160.0
+    let text = "# One\n\n${std.text.join(["more\n" for _ in 0..50], "\n")}"
+    heard(mut s, f, .Published { on: at(11), version: 1, media: "text/markdown", text: .Some(text.clone()) }, mut out)
+    let end = s.pages[0].reader.top
+    assert end > 0
+    heard(mut s, f, .Published { on: at(11), version: 2, media: "text/markdown", text: .Some("${text}\n\nlast") }, mut out)
+    assert s.pages[0].reader.top > end
+    // Who reads further up stays there, until they type.
+    let _ = touch(mut s, f, at(11), .Input { input: .Scroll { delta_lines: 20, mods: vt.KeyMods {}, col: 0, row: 0, x_pt: 0.0, y_pt: 0.0 } }, mut out)
+    let up = s.pages[0].reader.top
+    heard(mut s, f, .Published { on: at(11), version: 3, media: "text/markdown", text: .Some("${text}\n\nlast\n\nof all") }, mut out)
+    assert s.pages[0].reader.top == up
+    f.shares[0].line = .Some(bphux.input.Line.of("a line that is far longer than one row of this tile and goes on in the next one and the one after that", 5))
+    look(mut s, f)
+    assert s.pages[0].reader.top > up && s.pages[0].room.h < high
+}
+
+test "what is typed where a tile converses goes on its line" {
+    let (f, s) = tiled(11)
+    assert key(s, f, pressed(.Text { text: "j" })) is .Some(_)
+    f.shares[0].line = .Some(bphux.input.Line.of("", 0))
+    assert key(s, f, pressed(.Text { text: "j" })) is .None && key(s, f, pressed(.Text { text: " " })) is .None
+    assert key(s, f, pressed(.Key { key: .Home, repeat: false })) is .Some(_) && key(s, f, pressed(.Key { key: .Up, repeat: false })) is .Some(_)
+    f.shares[0].line = .Some(bphux.input.Line.of("a", 1))
+    assert key(s, f, pressed(.Key { key: .Home, repeat: false })) is .None && key(s, f, pressed(.Key { key: .PageUp, repeat: false })) is .Some(_)
+}
+
+test "the row with the cursor is shown of a line with many" {
+    let f = facts()
+    let x = desk.base.Share { on: at(11), picture: false, line: .Some(bphux.input.Line.of("${std.text.join(["word" for _ in 0..200], " ")}", 0)), tells: ["before"] }
+    let first = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
+    assert first.rows.len() == 8 && first.row < 8 && first.rows[first.row].starts_with("word") && first.before.is_empty()
+    x.line = .Some(bphux.input.Line.of("one", 3))
+    let short = typing(f, x, 400.0, 800.0) ?? { assert false; Typing {} }
+    assert short.rows == ["before", "one"] && short.waits == 1 && short.row == 1 && short.before == "one"
+}
+
+test "what an input method puts together stands on the line, marked, with the cursor after it" {
+    let (f, s) = tiled(11)
+    f.shares[0].line = .Some(bphux.input.Line.of("ab", 1))
+    let before = types_at(f, f.frames[0].tiles[0]) ?? { assert false; ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
+    f.shares[0].composing = "に"
+    let line = typing(f, f.shares[0], 400.0, 160.0) ?? { assert false; Typing {} }
+    assert line.rows == ["aにb"] && line.before == "aに" && line.marks == [(0, "a", "に")]
+    // The system's own window comes to the cursor, in the row at the end of the tile.
+    let at = types_at(f, f.frames[0].tiles[0]) ?? { assert false; ui.Rect.new(0.0, 0.0, 0.0, 0.0) }
+    assert at.x > before.x && at.y == before.y && at.y > 100.0 && at.y + at.h <= 190.0
+    // Over the end of a row it goes on in the next, and has room there.
+    look(mut s, f)
+    let room = s.pages[0].room.h
+    f.shares[0].composing = std.text.join(["に" for _ in 0..60], "")
+    let long = typing(f, f.shares[0], 400.0, 800.0) ?? { assert false; Typing {} }
+    assert long.rows.len() > 1 && long.marks.len() == long.rows.len() && long.marks[1].1.is_empty()
+    look(mut s, f)
+    assert s.pages[0].room.h < room
+    f.shares[0].line = .None
+    assert types_at(f, f.frames[0].tiles[0]) is .None
+}
+
+/// What it does to the line, as the core would.
+priv fn on_line(mut s: State, mut f: desk.base.Facts, move m: Msg) -> str {
+    let out = desk.base.Out {}
+    update(mut s, f, at(11), move m, mut out)
+    let l = f.shares[0].line.clone() ?? { return "" }
+    for x in out.asks { if x is .Input { act: .EditLine { edit, .. }, .. } { l.does(edit) } }
+    let said = "${l.selected()} ${l.at}"
+    f.shares[0].line = .Some(move l)
+    said
+}
+
+test "the pointer selects on the line, in any of its rows" {
+    let (f, s) = tiled(11)
+    f.shares[0].line = .Some(bphux.input.Line.of("${std.text.join(["word" for _ in 0..20], " ")} end", 0))
+    look(mut s, f)
+    let t = f.frames[0].tiles[0]
+    let line = typing(f, f.shares[0], t.at.w, t.at.h) ?? { assert false; Typing {} }
+    assert line.rows.len() == 2 || line.rows.len() == 3
+    let low = line.high(f) - 20.0
+    std.test.assert_eq("a press", on_line(mut s, mut f, .Point { x: 0.0, y: 20.0, clicks: 1 }), " 0")
+    std.test.assert_eq("dragged past the end", on_line(mut s, mut f, .Point { x: 999.0, y: 900.0, clicks: 0 }).ends_with("word end 103"), true)
+    assert s.selected(f, at(11), true) && s.pages[0].points
+    let _ = on_line(mut s, mut f, .Leave)
+    assert !s.pages[0].points
+    let word = on_line(mut s, mut f, .Point { x: 60.0, y: low, clicks: 2 })
+    std.test.assert_eq("a word", word, "word ${line.from[line.rows.len() - 1] + 9}")
+    // What is selected there is what is copied, and a press above ends it.
+    let out = desk.base.Out {}
+    assert touch(mut s, f, at(11), .Input { input: .Copy }, mut out) && out.asks[0] is .Input { act: .EditLine { edit: .Copy, .. }, .. }
+    let marks = (typing(f, f.shares[0], t.at.w, t.at.h) ?? { assert false; Typing {} }).marks
+    assert marks.len() == 1 && marks[0].2 == "word"
+    assert on_line(mut s, mut f, .Read(.Press { x: 20.0, y: 20.0, clicks: 1 })).starts_with(" ") && !s.selected(f, at(11), true)
+}
+
+/// A conversation in the tile 11, with that draft.
+priv fn talking(draft: str) -> (desk.base.Facts, State) {
+    let f = facts()
+    f.focus = .Some(at(11))
+    let line = bphux.input.Line.message()
+    line.does(.Insert { text: draft.clone() })
+    f.shares[0] = desk.base.Share { on: at(11), picture: false, talk: .Some(desk.base.Agent { who: "build · m1" }), line: .Some(line) }
+    let s = opened(mut f, 11)
+    let said: Vec<bphux.server.Said> = [bphux.server.Said { id: "1", by: .Person, text: "the first" }, bphux.server.Said { id: "2", by: .Tool, call: .Some(bphux.server.ToolCall { name: "Bash", went: .Well }) }]
+    heard(mut s, f, .Said { on: at(11), version: 1, talk: bphux.server.Talk { said } }, mut desk.base.Out {})
+    (move f, move s)
+}
+
+test "tools in a conversation open and close where they stand" {
+    let (f, s) = talking("")
+    let shut = s.pages[0].reader.paper.rows.len()
+    let _ = does(mut s, f, 11, .Read(.Link(.Follow { n: 1 })))
+    assert s.pages[0].reader.paper.rows.len() > shut
+    let _ = does(mut s, f, 11, .Read(.Link(.Follow { n: 1 })))
+    assert s.pages[0].reader.paper.rows.len() == shut
+}
+
+test "Enter sends what is typed, whatever Tab chose above, and with nothing typed it goes to that" {
+    let enter = pressed(.Key { key: .Enter, repeat: false })
+    let shifted = pressed(.Key { key: .Enter, repeat: false })
+    shifted.mods.shift = true
+    let (f, s) = talking("")
+    let _ = does(mut s, f, 11, .Read(.Choose { back: false }))
+    assert s.pages[0].reader.chosen == 1 && key(s, f, enter) is .Some(.Read(.Go))
+    let line = bphux.input.Line.message()
+    line.does(.Insert { text: "go on" })
+    f.shares[0].line = .Some(line)
+    // Before anything else is worked out, too.
+    assert key(s, f, enter) is .None && key(s, f, shifted) is .None
+    look(mut s, f)
+    f.shares[0].line = .Some(bphux.input.Line.message())
+    look(mut s, f)
+    assert s.pages[0].reader.chosen == 0 && key(s, f, enter) is .None
+}
+
+test "who types after marking something is at the end again, and follows what is said" {
+    let (f, s) = talking("")
+    let said: Vec<bphux.server.Said> = [bphux.server.Said { id: "${i}", by: .Person, text: "prompt ${i}" } for i in 0..90u64]
+    heard(mut s, f, .Said { on: at(11), version: 2, talk: bphux.server.Talk { said: said.clone() } }, mut desk.base.Out {})
+    let _ = does(mut s, f, 11, .Read(.Press { x: 60.0, y: 20.0, clicks: 3 }))
+    let _ = does(mut s, f, 11, .Read(.Lift))
+    assert s.pages[0].reader.marked is .Some(_)
+    let line = bphux.input.Line.message()
+    line.does(.Insert { text: "go on" })
+    f.shares[0].line = .Some(line)
+    look(mut s, f)
+    let was = s.pages[0].reader.top
+    for i in 90..99u64 { said.push(bphux.server.Said { id: "${i}", by: .Person, text: "prompt ${i}" }) }
+    heard(mut s, f, .Said { on: at(11), version: 3, talk: bphux.server.Talk { said } }, mut desk.base.Out {})
+    assert s.pages[0].reader.marked is .None && s.pages[0].reader.top > was
+}
+
+test "all of a conversation is copied in lines" {
+    let (f, s) = talking("")
+    let out = desk.base.Out {}
+    update(mut s, f, at(11), .Read(.Copy), mut out)
+    assert out.asks[0] is .Copy { text } && text.starts_with("the first\n") && text.contains("Bash")
+}
+
+test "up goes through the rows of a draft, and from an empty one to the prompts" {
+    let up = ui.InputEvent { kind: .Key { key: .Up, repeat: false }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 400.0, 160.0), mods: ui.Mods {}, time_ns: 0 }
+    let (f, s) = talking("one\ntwo")
+    assert key(s, f, up) is .Some(.Step(Step { up: true, extend: false }))
+    let out = desk.base.Out {}
+    update(mut s, f, at(11), .Step(Step { up: true, extend: false }), mut out)
+    assert out.asks.len() == 1 && out.asks[0] is .Input { act: .EditLine { edit: .Select { from: 3, to: 3 }, .. }, .. }
+    let (g, t) = talking("")
+    let recalled = desk.base.Out {}
+    update(mut t, g, at(11), .Step(Step { up: true, extend: false }), mut recalled)
+    assert recalled.asks.len() == 2 && recalled.asks[1] is .Input { act: .EditLine { edit: .Insert { text: "the first" }, .. }, .. }
+}
+
+test "a tile without a picture says why, once and in its place" {
+    let f = facts()
+    let x = desk.base.Share { on: at(12), picture: true, takes: true }
+    assert waits(x) == "Waiting for the first picture…"
+    x.note = "That Mac is locked."
+    assert waits(x) == "That Mac is locked." && !how(f, x).0.contains("locked")
+    // The last picture stays, and the note is below it.
+    x.version = 3
+    assert how(f, x).0.starts_with("That Mac is locked.")
+}

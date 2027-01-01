@@ -1,0 +1,117 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 22:46:26 +0000
+Subject: [PATCH] feat(ui): let update say that a message changed nothing to be
+ seen
+
+Every message of a window caused a frame, in all windows. A terminal's app sends
+a key to a program and shows it when the program answers: the frame before that
+showed nothing new and made the answer wait.
+
+diff --git a/pkg/ui/app.blood b/pkg/ui/app.blood
+index ea5bc3497d802f952f34776af0fdf12f3fe92d85..fc6e93b04a013d5a72b7937dc640eaaa7b90c974 100644
+--- a/pkg/ui/app.blood
++++ b/pkg/ui/app.blood
+@@ -45,6 +45,7 @@ pub fn Effect.map<Msg, Out>(move e: ui.Effect<Msg>, wrap: |move Msg| -> Out) ->
+ /// zero-allocation steady-state frames for single and multi-effect batches.
+ pub struct Cmds<Msg> {
+     priv items: Vec<ui.Effect<Msg>> = []
++    unseen: bool = false
+ }
+ 
+ /// Create an empty command sink without allocating.
+@@ -88,6 +89,14 @@ pub fn Cmds.drain<Msg>(mut c: ui.Cmds<Msg>, visit: |move ui.Effect<Msg>| -> ())
+     }
+ }
+ 
++/// Says that `draw` would show the same as before this message, so that it alone causes no frame. For what
++/// only goes out, such as a key for a program in a terminal: a frame now would make its answer wait. What the
++/// effects of this turn change is drawn all the same, and so is a message of `Runner.send`.
++@budget(max_heap_allocs: 0)
++pub fn Cmds.unseen<Msg>(mut c: ui.Cmds<Msg>) {
++    c.unseen = true
++}
++
+ /// Dispatch `msg` immediately in the current event turn.
+ pub fn Cmds.send<Msg>(mut c: ui.Cmds<Msg>, move msg: Msg) {
+     c.items.push(ui.Effect<Msg>.Send { msg: move msg })
+diff --git a/pkg/ui/app/runner.blood b/pkg/ui/app/runner.blood
+index b7b57de92e0589a1bb4dead2f4c54492dec31663..7a05f58aa45cc9a4f71222d8e9ffc58cd50f8d35 100644
+--- a/pkg/ui/app/runner.blood
++++ b/pkg/ui/app/runner.blood
+@@ -2387,6 +2387,7 @@ pub fn Runner.finish_shell_change<WinId: std.Copy, Msg>(mut r: ui.app.Runner<Win
+ /// pump: returns `.On` to coalesce queued `Cmds.send` messages, or `.Draw { slot }` (moving
+ /// `.Shell` into `.ShellDraw` with a fresh dispatch driver and zeroed measure-pass count).
+ pub fn Runner.end_on_pump<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>, slot: u64, move sink: ui.Cmds<Msg>) -> ui.app.TurnPump<Msg> {
++    let seen = !sink.unseen
+     ui.dispatch_enqueue(mut r.live[slot].session.scene, move sink)
+     let next: ui.engine.Pump<Msg> = match r.phase {
+         .Shell => ui.dispatch_next_pump(mut r.live[slot].session.scene, r.shell_cmd_floor)
+@@ -2394,7 +2395,7 @@ pub fn Runner.end_on_pump<WinId: std.Copy, Msg>(mut r: ui.app.Runner<WinId, Msg>
+         .RouteEvent => r.route.after_on(mut r.live[slot].session.scene)
+         _ => { ui.start_refresh_draft(mut r.live[slot].session.scene); .Draw }
+     }
+-    r.invalidate_others(slot)
++    if seen { r.invalidate_others(slot) }
+     match move next {
+         .On { msg } => .On { slot: .Some(slot), msg: move msg }
+         _ => {
+diff --git a/pkg/ui/step.blood b/pkg/ui/step.blood
+index 5a8a74598d6d0400803a775dfc8611cb962a9c42..3e867dfffeee377a753be3b51885b0efd0c44d38 100644
+--- a/pkg/ui/step.blood
++++ b/pkg/ui/step.blood
+@@ -191,6 +191,9 @@ pub struct Scene<Msg> {
+     draft: View<Msg>
+     staged: bool = false
+     pending: ui.engine.FrameKind
++    /// What `pending` was before the message that is being handled, once `on` has said `Cmds.unseen`.
++    priv unseen: Option<ui.engine.FrameKind> = .None
++    priv before_on: ui.engine.FrameKind = .Idle
+     later: Vec<ui.engine.Later<Msg>>
+     priv cmd_buf: ui.Cmds<Msg>
+     priv cmd_pending: Vec<ui.Effect<Msg>>
+@@ -1192,6 +1195,8 @@ pub fn Scene.drag_id<Msg>(w: Scene<Msg>) -> ui.Id {
+ /// host mismatch, unlike `RouteDriver`/`RunDriver` which retry first), stages the fallback
+ /// declaration normally and marks `Rebuild` via `note_measure_stale()` for the next host `step`.
+ fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
++    let unseen = std.mem.replace(mut w.unseen, .None)
++    if unseen is .Some(before) { w.pending = before }
+     w.draft.finish_build()
+     w.draft.prune_simple_fields()
+     w.draft.springs.commit(w.draft.now_ns)
+@@ -1215,6 +1220,7 @@ fn finish_refresh_live<Msg>(mut w: Scene<Msg>) {
+     let _ = ui.engine.reconcile_field_selection(mut w)
+     w.live_routes_hash = members_fingerprint(w.members, w.draft.fields.view_of())
+     if w.draft.has_pending_measure() { w.note_measure_stale() }
++    if unseen is .Some(_) { w.staged = false }
+ }
+ 
+ /// Internal step state carried between `step_begin` and `step_finish*`.
+@@ -2259,9 +2265,11 @@ priv fn drain_sink<Msg>(mut sink: ui.Cmds<Msg>, mut dst: Vec<ui.Effect<Msg>>) {
+ /// Internal to `pkg/ui`: marks a rebuild and takes the reusable `Cmds` sink before calling `on`.
+ fn dispatch_prepare<Msg>(mut w: ui.Scene<Msg>) -> ui.Cmds<Msg> {
+     w.hover_only_paint = false
++    w.before_on = w.pending
+     w.pending = w.pending.join(ui.engine.FrameKind.Rebuild { cause: ui.engine.Cause.Msg })
+     let sink = move w.cmd_buf
+     w.cmd_buf = ui.Cmds.new<Msg>()
++    sink.unseen = false
+     sink
+ }
+ 
+@@ -2274,6 +2282,7 @@ pub fn start_refresh_draft<Msg>(mut w: ui.Scene<Msg>) {
+ /// Internal to `pkg/ui`: moves `sink`'s effects onto `w.cmd_pending` and returns `sink` to `w`.
+ pub fn dispatch_enqueue<Msg>(mut w: ui.Scene<Msg>, move sink: ui.Cmds<Msg>) {
+     drain_sink(mut sink, mut w.cmd_pending)
++    w.unseen = if sink.unseen { .Some(w.before_on) } else { .None }
+     w.cmd_buf = move sink
+ }
+ 
+@@ -2331,6 +2340,7 @@ priv fn abort_dispatch_state<Msg>(mut w: ui.Scene<Msg>, floor: u64, clear_clip:
+         w.cmd_pending.truncate(floor)
+     }
+     w.staged = false
++    w.unseen = .None
+     w.staged_measure_dropped = false
+     w.hover_only_paint = false
+     w.draft.abort_open_memo()

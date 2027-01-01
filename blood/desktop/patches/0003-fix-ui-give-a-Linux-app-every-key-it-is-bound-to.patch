@@ -1,0 +1,27 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 17:56:42 +0000
+Subject: [PATCH] fix(ui): give a Linux app every key it is bound to
+
+Ctrl+Q and the full screen keys, where the app taps the window.
+
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index a499ff2786d601ca4c6b0c648a4ccac460f37299..d3525c681905f2fa2f3aa9a3bc69ab802a0df75d 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -924,11 +924,12 @@ UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint
+     if (compose_key(s, sym, mods, is_repeat, ts)) return;
+     int32_t named = named_key_code(sym);
+     // The chords the shell owns, as the Mac's menu bar owns Quit and Enter Full Screen, run here
+-    // and nowhere else.
++    // and nowhere else. An app that taps the window has them.
+     bool primary = (mods & MOD_PRIMARY) != 0;
+-    if (primary && (mods & MOD_SUPER) == 0 && (sym == XKB_KEY_q || sym == XKB_KEY_Q)) {
++    bool owns = g_tap == NULL;
++    if (owns && primary && (mods & MOD_SUPER) == 0 && (sym == XKB_KEY_q || sym == XKB_KEY_Q)) {
+         push(s, (HostEvent){ .kind = EV_QUIT, .t_ns = ts });
+-    } else if ((sym == XKB_KEY_F11 && mods == 0u) || ((mods & (MOD_PRIMARY | MOD_SUPER)) == (MOD_PRIMARY | MOD_SUPER) && (sym == XKB_KEY_f || sym == XKB_KEY_F))) {
++    } else if (owns && ((sym == XKB_KEY_F11 && mods == 0u) || ((mods & (MOD_PRIMARY | MOD_SUPER)) == (MOD_PRIMARY | MOD_SUPER) && (sym == XKB_KEY_f || sym == XKB_KEY_F)))) {
+         if (!is_repeat) (void)toggle_fullscreen(s);
+     } else if (named != 0) {
+         push(s, (HostEvent){ .kind = EV_KEY, .mods = ev_mods, .a = named, .t_ns = ts });

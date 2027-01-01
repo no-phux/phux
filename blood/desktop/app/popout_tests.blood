@@ -1,0 +1,170 @@
+namespace desk.app
+
+priv fn pop_out(mut a: App, name: str, on: desk.base.PaneRef) {
+    let out = desk.base.Out {}
+    out.run_on(name, .Some(on.clone()))
+    a.carry_out(0, mut out)
+}
+
+test "a tab keeps both halves and the focus it had, even when another pane represents it" {
+    let a = split()?
+    let on = a.windows[0].facts.frames[0].tiles[1].pane.clone()
+    let focus = a.lines[0].core.client.tabs[0].focus.clone()
+    a.lines[0].core.out.clear()
+    pop_out(mut a, "move-tab-to-window", on)
+    assert a.windows.len() == 2 && a.goals.len() == 1
+    assert a.goals[0].1.pane == .Some(focus)
+    assert a.lines[0].core.client.active == 1
+    assert a.lines[0].core.client.tabs[0].root.slots().len() == 2
+    assert !std.text.from_utf8_lossy(a.lines[0].core.out.view_of()).contains("new_tab")
+    connect(mut a)
+    assert sessions(a, 1) == "/last "
+}
+
+test "an inactive tab opens without taking the source window off its current tab" {
+    let a = split()?
+    let on = a.windows[0].facts.frames[0].tiles[0].pane.clone()
+    a.lines[0].core.act(.NextTab)
+    let _ = a.settle()
+    pop_out(mut a, "move-tab-to-window", on)
+    assert a.windows.len() == 2 && a.lines[0].core.client.active == 1
+    assert a.goals[0].1.pane == .Some(on.pane.clone())
+    let other = met()?
+    let l = other.app.lines.remove(0) ?? { assert false; return }
+    l.id.n = a.windows[1].frames[0].line
+    l.core.act(.NextTab)
+    a.lines.push(move l)
+    a.windows[1].facts.window = a.windows[0].facts.window
+    let _ = a.settle()
+    assert a.goals.is_empty() && a.lines[1].core.client.active == 0
+    assert a.windows[1].facts.frames[0].tiles.len() == 2
+    assert a.lines[0].core.client.active == 1
+}
+
+test "only a single pane leaving a split asks the server for a new tab" {
+    let a = split()?
+    let on = a.windows[0].facts.frames[0].tiles[0].pane.clone()
+    let stay = a.windows[0].facts.frames[0].tiles[1].pane.clone()
+    a.lines[0].core.out.clear()
+    pop_out(mut a, "move-to-window", on)
+    assert a.windows.len() == 2 && a.goals[0].1.pane == .Some(on.pane.clone())
+    assert a.lines[0].core.client.tabs[0].focus == stay.pane
+    assert std.text.from_utf8_lossy(a.lines[0].core.out.view_of()).contains("new_tab")
+}
+
+test "history within the only tab leaves a second view of the same session" {
+    let a = typing_app()
+    let on = a.windows[0].facts.frames[0].tiles[1].pane.clone()
+    a.focus(0, on)
+    let _ = a.settle()
+    a.command("move-tab-to-window")
+    assert a.windows.len() == 2 && a.goals.len() == 1
+    assert a.windows[0].frames[0].line != a.windows[1].frames[0].line
+    assert a.lines[0].core.client.tabs[0].root.slots().len() == 2
+}
+
+test "the only pane without history opens a second view" {
+    let a = app_with("")
+    attached(mut a, 0, [1])
+    a.command("move-to-window")
+    assert a.windows.len() == 2 && a.goals[0].1.pane == .Some(pane_no(1))
+}
+
+test "the whole frame moves with its connection when another frame can stay behind" {
+    let a = app_with(TWO)
+    attached(mut a, 0, [1])
+    attached(mut a, 1, [2, 3])
+    a.command("move-tab-to-window")
+    let _ = a.settle()
+    assert a.windows.len() == 2 && a.goals.is_empty()
+    assert sessions(a, 0) == "/a " && sessions(a, 1) == "far/b "
+    assert a.windows[1].frames[0].line == a.lines[1].id.n
+}
+
+test "stale pane and connection references cannot move a frame" {
+    let a = typing_app()
+    let on = desk.base.PaneRef { line: a.lines[0].id, pane: pane_no(9) }
+    pop_out(mut a, "move-tab-to-window", on)
+    on.pane = pane_no(1)
+    on.line.gen += 1
+    pop_out(mut a, "move-to-window", on)
+    assert a.windows.len() == 1 && a.goals.is_empty()
+}
+
+test "pop back restores the intact tab and raises its window without a sidebar in the pop-out" {
+    let a = split()?
+    let on = a.windows[0].facts.frames[0].tiles[1].pane.clone()
+    let focus = a.lines[0].core.client.tabs[0].focus.clone()
+    pop_out(mut a, "move-tab-to-window", on)
+    a.own(1, "toggle-list", .None)
+    assert !a.windows[1].list && a.windows[1].detached is .Some(_)
+    a.lines[0].core.out.clear()
+    let out = desk.base.Out {}
+    out.run("pop-back")
+    a.carry_out(1, mut out)
+    assert a.windows[1].closed && a.opened == .Some(a.windows[0].id)
+    assert a.lines[0].core.client.active == 0 && a.lines[0].core.client.tabs[0].focus == focus
+    assert a.lines[0].core.client.tabs[0].root.slots().len() == 2
+    assert !std.text.from_utf8_lossy(a.lines[0].core.out.view_of()).contains("beside")
+}
+
+test "closing immediately returns a split pane on its own side through the original connection" {
+    for i in 0..2u64 {
+        let a = split()?
+        let on = a.windows[0].facts.frames[0].tiles[i].pane.clone()
+        pop_out(mut a, "move-to-window", on)
+        a.lines[0].core.out.clear()
+        let cmds: ui.Cmds<Event> = ui.Cmds.new()
+        a.update(.In { win: a.windows[1].id, msg: .Close }, mut cmds)
+        let sent = std.text.from_utf8_lossy(a.lines[0].core.out.view_of())
+        assert sent.contains("beside") && sent.contains(if i == 0 { "\"left\"" } else { "\"right\"" })
+        assert a.windows[0].returning == .Some(on.clone()) && !a.quit
+        assert a.goals.is_empty() && !a.effects.any({ e => e is .Dial { .. } })
+    }
+}
+
+test "a popped frame goes back into the same column with its share" {
+    let a = app_with(TWO)
+    attached(mut a, 0, [1])
+    attached(mut a, 1, [2, 3])
+    a.windows[0].frames[1].under = true
+    let on = a.windows[0].facts.frames[0].tiles[0].pane.clone()
+    pop_out(mut a, "move-tab-to-window", on)
+    assert !a.windows[0].frames[0].under
+    a.own(1, "close-window", .None)
+    let _ = a.settle()
+    assert a.windows.len() == 1 && a.windows[0].facts.at == 0
+    assert a.windows[0].frames.len() == 2 && a.windows[0].frames[1].under
+    assert a.windows[0].frames[0].line == on.line.n
+}
+
+test "a closed origin or a new generation cannot receive a pane" {
+    for closed in [false, true] {
+        let a = split()?
+        let on = a.windows[0].facts.frames[0].tiles[0].pane.clone()
+        pop_out(mut a, "move-to-window", on)
+        if closed { a.close_window(0); assert a.windows[1].detached is .None }
+        else { a.lines[0].id.gen += 1 }
+        a.lines[0].core.out.clear()
+        a.own(1, "pop-back", .None)
+        assert !a.windows[1].closed
+        a.close_window(1)
+        assert a.lines[0].core.out.is_empty() && a.windows[0].returning is .None
+    }
+}
+
+test "the return settles locally and respects instant motion" {
+    for instant in [false, true] {
+        let d = desk_of(typing_app())
+        if instant { d.scene.prefer(.Instant) }
+        d.put(.Tick { now_ns: 1_000_000_000 })
+        d.app.command("move-tab-to-window")
+        d.app.close_window(1)
+        let _ = d.app.settle()
+        d.scene.invalidate()
+        d.put(.Tick { now_ns: 1_016_666_667 })
+        assert d.scene.wants_frame_now() == !instant
+        for i in 2..16u64 { d.put(.Tick { now_ns: 1_000_000_000 + i * 16_666_667 }) }
+        assert !d.scene.wants_frame_now()
+    }
+}

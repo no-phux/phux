@@ -1,0 +1,34 @@
+/// What is written down while the app runs, so that the next start opens what was open.
+namespace desk
+
+/// The file that says what was open, for the next start.
+pub struct Kept {
+    /// Empty: nothing is kept.
+    path: str,
+    text: str,
+    /// Where the windows are is part of it.
+    places: bool,
+    looked: u64 = 0,
+}
+
+pub fn Kept.keep(mut k: Kept, mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, now: u64) needs { Io, ui.WindowHost } {
+    if k.path.is_empty() { return }
+    if k.places && now >= k.looked + LOOK_NS { k.looked = now; place(mut r, mut a) }
+    let text = a.kept()
+    if text.is_empty() || text == k.text { return }
+    let fault = desk.edge.save(k.path, text)
+    k.text = text
+    if !fault.is_empty() { say(fault) }
+}
+
+/// How often the windows are asked where they are. Moving one makes no event.
+priv const LOOK_NS: u64 = 1000000000
+
+priv fn place(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
+    for w in mut a.windows {
+        if w.stowed { continue }
+        let at: Option<(f32, f32)> = .None
+        let _ = r.with_window(w.id) { mut x => at = x.panel_origin() }
+        if at is .Some(_) { w.place = at }
+    }
+}

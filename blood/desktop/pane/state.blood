@@ -1,0 +1,238 @@
+/// The area of the panes: what the keyboard and the mouse do in one.
+namespace desk.pane
+
+pub struct State {
+    /// A button that went down in a pane.
+    pub held: Option<Held> = .None,
+    /// Less than a row of the wheel, kept for the next turn of it.
+    pub wheel: f32 = 0.0,
+    /// The cell where a program last saw the pointer.
+    pub told: Option<(desk.base.PaneRef, u64, u64)> = .None,
+    /// Where the clipboard goes when it has been read.
+    pub into: Option<desk.base.PaneRef> = .None,
+    /// What a yes is wanted for.
+    pub paste: Option<Paste> = .None,
+    /// A folder that a link names, and the session its shell would be in.
+    pub folder: Option<(str, str)> = .None,
+    pub link: Option<Link> = .None,
+    pub find: Option<Find> = .None,
+    /// What an input method has put together so far.
+    pub composing: str = "",
+    /// A button at the end of a head was pressed just now. Another may have come to where it was, here or of the pane
+    /// beside it, and must not get the second press of a double click.
+    pub pressed: bool = false,
+    pub title: Option<desk.base.PaneRef> = .None,
+    pub title_turn: u64 = 0,
+    /// The next key is typed with Control.
+    pub ctrl: bool = false,
+    /// How far the row of extra keys was pulled to the left.
+    pub keys_at: f32 = 0.0,
+    /// The arrows are open above that row.
+    pub pad: bool = false,
+    /// The arrow that a finger holds, how many were, and whether the finger on the button of all four has steered.
+    pub steer: str = "",
+    pub turns: u64 = 0,
+    pub steered: bool = false,
+    /// Where a finger went down, until it moves, and the cell that a selection is pulled from.
+    pub tapped: Option<(f32, f32)> = .None,
+    pub pivot: Option<(u64, u64)> = .None,
+    /// The first and the last cell of the word that a finger rested on, once it moves.
+    pub word: Option<((u64, u64), (u64, u64))> = .None,
+    /// Two fingers that change the size of the text, and what is left of them after they lift.
+    pub pinch: Option<Pinch> = .None,
+}
+
+priv const DOUBLE_MS: u64 = 600
+
+/// `theirs`: the program of the pane has the mouse until the button comes up.
+pub struct Held { pub pane: desk.base.PaneRef, pub button: u32, priv theirs: bool }
+
+pub enum Msg {
+    Key { key: bphux.state.Key },
+    /// One of the keys that a phone's keyboard lacks.
+    Extra { name: str },
+    KeysGo { by: f32 },
+    /// A finger is on an arrow, or on the button of all four.
+    Hold { name: str, drag: ui.DragEvent },
+    Steer { drag: ui.DragEvent },
+    /// A finger rests at that point of the window.
+    Rest { on: desk.base.PaneRef, x: f32, y: f32 },
+    PullEnd { on: desk.base.PaneRef, last: bool, drag: ui.DragEvent },
+    /// To the newest line.
+    Bottom { on: desk.base.PaneRef },
+    Mouse { on: desk.base.PaneRef, event: ui.InputEvent },
+    /// A link in the pane was clicked with Command or Control. `clear`: the person saw all of where it goes.
+    Follow { on: desk.base.PaneRef, target: ui.terminal.LinkTarget, clear: bool },
+    Finding(desk.base.Finding),
+    /// In a pane that is no terminal.
+    Page { on: desk.base.PaneRef, does: desk.pages.Msg },
+    /// Something was let go over it.
+    Dropped { on: desk.base.PaneRef, text: str },
+    /// A link of another program asks for a shell in that folder.
+    Folder { path: str, session: str },
+    /// Whether its program may do what it wants with the clipboard.
+    Allow { on: desk.base.PaneRef, yes: bool },
+    /// It is to go, now that its program has ended, or a shell is to take its place.
+    Shut { on: desk.base.PaneRef },
+    Again { on: desk.base.PaneRef },
+    /// To the question that its program asks.
+    Answer { on: desk.base.PaneRef },
+    /// The buttons of what is open.
+    Yes,
+    CopyIt,
+    OpenIt,
+    ReadIt,
+    Edit,
+    No,
+    /// An input method puts letters together. Empty when it is done.
+    Composing { text: str },
+    /// Its name was pressed twice, pulled, or asked for its menu at that point of the window.
+    Rename { on: desk.base.PaneRef },
+    HeaderAction { on: desk.base.PaneRef, name: str },
+    Menu { on: desk.base.PaneRef, x: f32, y: f32 },
+    Title { on: desk.base.PaneRef, drag: ui.DragEvent },
+    Pull { on: desk.base.PaneRef, drag: ui.DragEvent },
+}
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "copy", title: "Copy", group: .Pane, mac: "cmd-c", linux: "ctrl-shift-c", needs: .Selection, menu: true },
+        desk.base.Command { name: "paste", title: "Paste", group: .Pane, holds: true, mac: "cmd-v", linux: "ctrl-shift-v", needs: .Pane, menu: true },
+        desk.base.Command { name: "open-under", title: "Open Link", group: .Pane, given: "link" },
+        desk.base.Command { name: "copy-under", title: "Copy Link", group: .Pane, given: "link" },
+        // The way to its card for somebody who has only a keyboard.
+        desk.base.Command { name: "allow", title: "Allow What the Program Asks For", group: .Pane, also: "yes open link clipboard", needs: .Wanted },
+        desk.base.Command { name: "refuse", title: "Refuse What the Program Asks For", group: .Pane, also: "no open link clipboard", needs: .Wanted },
+        desk.base.Command { name: "copy-pane-id", title: "Copy Address", group: .Pane, also: "id name reference", needs: .Pane, menu: true },
+        desk.base.Command { name: "copy-pane-link", title: "Copy Link to This Pane", group: .Pane, also: "address url share", needs: .Pane },
+        desk.base.Command { name: "mute-pane", title: "Mute Pane", group: .Pane, also: "silence quiet notifications notify", needs: .Heard, menu: true },
+        desk.base.Command { name: "mute-pane-keep-count", title: "Mute Pane, Keep Its Count", group: .Pane, also: "silence quiet notifications unread notify", needs: .Heard },
+        desk.base.Command { name: "unmute-pane", title: "Unmute Pane", group: .Pane, also: "notifications notify", needs: .Muted, menu: true },
+        desk.base.Command { name: "open-with", title: "Open with a Plugin", group: .Pane, given: "id" },
+        desk.base.Command { name: "find-in-pane", title: "Find in This Pane", group: .Pane, mac: "cmd-f", linux: "ctrl-shift-f", needs: .Searched, menu: true },
+        desk.base.Command { name: "select-all", title: "Select All", group: .Pane, mac: "cmd-a", linux: "ctrl-shift-a", needs: .Pane, menu: true },
+        desk.base.Command { name: "copy-mode", title: "Copy Mode", group: .Pane, mac: "cmd-shift-c", linux: "ctrl-shift-space", needs: .Pane },
+        desk.base.Command { name: "scroll-up", title: "Scroll Up a Page", group: .Pane, holds: true, mac: "cmd-pageup", linux: "shift-pageup", needs: .Pane },
+        desk.base.Command { name: "scroll-down", title: "Scroll Down a Page", group: .Pane, holds: true, mac: "cmd-pagedown", linux: "shift-pagedown", needs: .Pane },
+        desk.base.Command { name: "scroll-up-half", title: "Scroll Up Half a Page", group: .Pane, holds: true, mac: "cmd-shift-pageup", linux: "alt-shift-pageup", needs: .Pane },
+        desk.base.Command { name: "scroll-down-half", title: "Scroll Down Half a Page", group: .Pane, holds: true, mac: "cmd-shift-pagedown", linux: "alt-shift-pagedown", needs: .Pane },
+        desk.base.Command { name: "scroll-up-line", title: "Scroll Up a Line", group: .Pane, holds: true, mac: "cmd-alt-pageup", linux: "ctrl-shift-up", needs: .Pane },
+        desk.base.Command { name: "scroll-down-line", title: "Scroll Down a Line", group: .Pane, holds: true, mac: "cmd-alt-pagedown", linux: "ctrl-shift-down", needs: .Pane },
+        desk.base.Command { name: "scroll-top", title: "Scroll to the Top", group: .Pane, needs: .Pane, does: "scroll-to-top" },
+        desk.base.Command { name: "scroll-bottom", title: "Scroll to the Bottom", group: .Pane, needs: .Pane, does: "scroll-to-bottom" },
+        desk.base.Command { name: "previous-prompt", title: "Previous Prompt", group: .Pane, holds: true, needs: .Pane },
+        desk.base.Command { name: "next-prompt", title: "Next Prompt", group: .Pane, holds: true, needs: .Pane },
+        desk.base.Command { name: "ask-link", title: "Open a Link", group: .Pane, needs: .Pane, given: "url" },
+    ]
+}
+
+priv fn muting(name: str) -> Option<bphux.server.Notices> {
+    match name { "mute-pane" => .Some(.Off), "mute-pane-keep-count" => .Some(.UnreadOnly), "unmute-pane" => .Some(.On), _ => .None }
+}
+
+/// Carries out one of this area's commands.
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    // What is selected may be in another pane than the one with the keyboard.
+    if act.name == "copy" { if f.selection is .Some(p) { touch(p, .Copy, mut out) }; return }
+    if f.under is .Some(u) {
+        match act.name {
+            // What the text said of it is not known here, so it is shown first.
+            "open-under" => { follow(mut s, f, u.on, .Url(u.link.clone()), false, mut out); return },
+            "copy-under" => { out.asks.push(.Copy { text: u.link.clone() }); return },
+            "open-with" => { out.asks.push(.OpenWith { plugin: desk.base.argument(act, "plugin"), id: desk.base.argument(act, "id") }); return },
+            _ => {},
+        }
+    }
+    let .Some(p) = on else { return }
+    if act.name == "find-in-pane" { find(mut s, p, desk.base.argument(act, "text"), mut out); return }
+    if act.name == "paste" { s.into = .Some(p.clone()); out.asks.push(.Paste { area: "pane", what: "paste" }); return }
+    if act.name == "select-all" { out.asks.push(.Touch { on: p.clone(), touch: .SelectAll }); return }
+    if act.name == "ask-link" { follow(mut s, f, p, .Url(desk.base.argument(act, "url")), false, mut out); return }
+    if act.name == "allow" || act.name == "refuse" { allow(f, p, act.name == "allow", mut out); return }
+    if act.name == "copy-pane-id" || act.name == "copy-pane-link" {
+        if f.address(p) is .Some(address) { out.asks.push(.Copy { text: if act.name == "copy-pane-id" { address } else { "phux://pane/${address}" } }) }
+        return
+    }
+    if muting(act.name) is .Some(notices) { out.input(p.line, .TellOf { pane: p.pane.clone(), notices }); return }
+    if act.name == "copy-mode" { out.asks.push(.Touch { on: p.clone(), touch: .CopyMode }); return }
+    let page = if f.tile(p) is .Some(t) { std.num.max(t.rows, 2).to_i64() - 1 } else { return }
+    match act.name {
+        "scroll-up" => scroll(p, page, mut out),
+        "scroll-down" => scroll(p, -page, mut out),
+        "scroll-up-half" => scroll(p, (page + 1) / 2, mut out),
+        "scroll-down-half" => scroll(p, -(page + 1) / 2, mut out),
+        "scroll-up-line" => scroll(p, 1, mut out),
+        "scroll-down-line" => scroll(p, -1, mut out),
+        "previous-prompt" => touch(p, .JumpPrompt(-1), mut out),
+        "next-prompt" => touch(p, .JumpPrompt(1), mut out),
+        _ => {},
+    }
+}
+
+priv fn deaf(mut s: State, mut out: desk.base.Out) {
+    s.pressed = true
+    out.asks.push(.After { area: "pane", what: "pressed", ms: DOUBLE_MS })
+}
+
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    if news is .Due { what } && what == "sessions ${s.title_turn}" {
+        if std.mem.take(mut s.title) is .Some(on) { choose_session(f, on, mut out) }
+        return
+    }
+    if news is .Due { what } && what == "title ${s.title_turn}" {
+        if std.mem.take(mut s.title) is .Some(on) { choose_pane(f, on, mut out) }
+        return
+    }
+    if news is .Due { what } { if what == "pressed" { s.pressed = false } else { steer_on(mut s, f, what, mut out) } }
+    if news is .Shut { what: "find" } { if std.mem.take(mut s.find) is .Some(x) { out.asks.push(.Touch { on: x.on, touch: .Found }) } }
+    if news is .Loaded { what: "paste", text, .. } { if std.mem.take(mut s.into) is .Some(on) { paste(mut s, f, on, text ?? "", mut out) } }
+}
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    match move msg {
+        .Key { key } => {
+            // Whoever types is done with what they selected.
+            if !(key.press is .Release) { if f.selection is .Some(p) { out.asks.push(.Touch { on: p.clone(), touch: .Deselect }) } }
+            out.asks.push(.Type { key: with_ctrl(mut s, f, key) })
+        },
+        .Rest { on, x, y } => rested(mut s, f, on, x, y, mut out),
+        .PullEnd { on, last, drag } => pulled_end(mut s, f, on, last, drag, mut out),
+        .Extra { name } => extra(mut s, f, name, mut out),
+        .KeysGo { by } => keys_go(mut s, f, by),
+        .Hold { name, drag } => hold_arrow(mut s, f, name, drag, mut out),
+        .Steer { drag } => steer_arrows(mut s, f, drag, mut out),
+        .Composing { text } => s.composing = text,
+        .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
+        .Rename { on } => { s.title = .None; out.run_on("rename-pane", .Some(on)) },
+        .HeaderAction { on, name } => if !s.pressed {
+            // Split and fill read the client's current focus even for a targeted command.
+            if (name == "split-right" || name == "split-down" || name == "fill-window") && f.focus != .Some(on.clone()) {
+                out.asks.push(.Focus { on: on.clone() })
+            }
+            out.run_on(name, .Some(on))
+        },
+        .Pull { on, drag } => carry_title(on, drag, mut out),
+        .Menu { on, x, y } => menu(on, x, y, mut out),
+        .Title { on, drag } => title_drag(mut s, f, on, drag, mut out),
+        .Follow { on, target, clear } => follow(mut s, f, on, target, clear, mut out),
+        .Finding(m) => finds(mut s, move m, mut out),
+        // The app gives it to `pages`, which keeps where the person is in it.
+        .Page { .. } => {},
+        .Dropped { on, text } => paste(mut s, f, on, text, mut out),
+        .Folder { path, session } => {
+            s.folder = .Some((path, session))
+            out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "folder" } })
+        },
+        .Allow { on, yes } => allow(f, on, yes, mut out),
+        .Shut { on } => if !s.pressed { deaf(mut s, mut out); out.input(on.line, .ClosePane { pane: on.pane.clone() }) },
+        .Again { on } => if !s.pressed { deaf(mut s, mut out); out.run_on("start-again", .Some(on)) },
+        .Answer { on } => out.run_on("waiting", .Some(on)),
+        .Yes => { out.asks.push(.Close); agreed(mut s, f, mut out) },
+        .CopyIt => if s.link is .Some(l) { out.asks.push(.Copy { text: l.shown.clone() }); out.asks.push(.Close) },
+        .ReadIt => { out.asks.push(.Close); read(s, mut out) },
+        .OpenIt => { out.asks.push(.Close); open(s, mut out) },
+        .Edit => { out.asks.push(.Close); edit(s, mut out) },
+        .No => out.asks.push(.Close),
+        .Mouse { on, event } => if f.tile(on) is .Some(t) { mouse(mut s, f, t, event, mut out) },
+    }
+}

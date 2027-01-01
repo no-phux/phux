@@ -1,0 +1,134 @@
+/// The rows of the menu at the pointer or under a finger, and of the panes of a folded split.
+namespace desk.finder
+
+priv fn menu_rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
+    if !o.splits.is_empty() { return split_rows(f, o) }
+    let out = menu_actions(f, o)
+    if f.hand is .Some(_) { touch_menu(s, f, out) } else { out }
+}
+
+priv fn menu_actions(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
+    let out: Vec<Row> = []
+    if o.on is .Some(on) { pane_choices(f, on, mut out) }
+    for c in f.commands {
+        // A phone has no Finder to drag a file from.
+        let shown = c.menu || f.hand is .Some(_) && c.name == "insert-file"
+        if !shown || !c.given.is_empty() || !applies(f, c, o.on) { continue }
+        let detail = if c.needs is .Agent { agent_detail(f, o.on ?? (f.focus ?? { continue })) } else { "" }
+        let title = if f.hand is .Some(_) && c.name == "show-conversation" { other_view(f, o.on) ?? c.title.clone() } else { c.title.clone() }
+        out.push(Row { title, detail, keys: f.keys_of(c.name), said: f.key_words(c.name), go: .Run { name: c.name.clone() } })
+    }
+    out
+}
+
+/// Partition only the actions already allowed on the invoking pane.
+priv fn touch_menu(s: State, f: desk.base.Facts, all: [Row]) -> Vec<Row> {
+    let main: Vec<Row> = []
+    let options: Vec<Row> = [Row { title: "Back", go: .Options }]
+    let destructive: Vec<Row> = []
+    for item in all {
+        let r = item.clone()
+        if r.go is .Run { name } {
+            match name {
+                "select-all" | "copy-pane-id" | "rename-pane" | "unmute-pane" | "mute-pane" | "bring-back" => { options.push(move r); continue },
+                "close-pane" | "stop-agent" => { destructive.push(move r); continue },
+                "changes" => { r.title = "Changes"; options.push(move r); continue },
+                "fill-window" if f.filled => r.title = "Restore Pane",
+                "find-in-pane" => r.title = "Find",
+                "insert-file" => r.title = "Attach Photo or File",
+                _ => {},
+            }
+        }
+        main.push(move r)
+    }
+    attach_beside_paste(mut main)
+    for r in destructive { options.push(r.clone()) }
+    if s.options { return options }
+    if options.len() > 1 { main.push(Row { title: "Pane Options", go: .Options }) }
+    main.push(Row { title: "Settings", go: .Run { name: "settings" } })
+    main
+}
+
+/// Paste does the same with what was copied.
+priv fn attach_beside_paste(mut main: Vec<Row>) {
+    let from = main.find_index({ x => x.go is .Run { name } && name == "insert-file" }) ?? { return }
+    let r = main[from].clone()
+    main.retain { x => !(x.go is .Run { name } && name == "insert-file") }
+    let paste = main.find_index({ x => x.go is .Run { name } && name == "paste" })
+    main.insert(if paste is .Some(i) { i + 1 } else { from }, move r) ?? {}
+}
+
+/// A menu under a finger has room for what the action does now, not for both that it can do.
+priv fn other_view(f: desk.base.Facts, on: Option<desk.base.PaneRef>) -> Option<str> {
+    let t = f.tile(on ?? f.focus.clone()?)?
+    .Some(if t.kind is .Talk { "Show Terminal" } else { "Show Conversation" })
+}
+
+/// About how wide a row under a finger is: its title, its picture or place at one end, and what is said beside it.
+priv fn touch_need(f: desk.base.Facts, r: Row) -> f32 {
+    let picture: f32 = if r.go is .Show { .. } { 32.0 } else { 20.0 + desk.base.PAD }
+    desk.base.cells_of(r.title).to_f32() * f.text_size(desk.base.BODY) * 0.55 + picture + 6.0 * desk.base.PAD
+}
+
+/// What is said beside a title. A short word is there whole or not at all; a long one, such as a link, may be cut.
+priv fn beside(f: desk.base.Facts, r: Row) -> str {
+    let h = f.hand ?? { return r.detail.clone() }
+    if !showing(f, "menu") || desk.base.cells_of(r.detail) > 16 { return r.detail.clone() }
+    let space = std.num.min(f.window.w - h.safe.left - h.safe.right - 2.0 * desk.base.AROUND, WIDE)
+    if touch_need(f, r) + said_wide(f, r.detail) <= space { r.detail.clone() } else { "" }
+}
+
+priv fn said_wide(f: desk.base.Facts, text: str) -> f32 {
+    if text.is_empty() { return 0.0 }
+    desk.base.cells_of(text).to_f32() * f.text_size(desk.base.SMALL) * 0.55 + 8.0
+}
+
+priv fn agent_detail(f: desk.base.Facts, on: desk.base.PaneRef) -> str {
+    if f.tile(on) is .Some(t) && !t.has_talk { "terminal only" } else { "" }
+}
+
+priv fn pane_choices(f: desk.base.Facts, on: desk.base.PaneRef, mut out: Vec<Row>) {
+    for x in f.frames {
+        if x.folded.len() > 1 && x.folded.contains(on) {
+            out.push(Row { title: "Switch Pane", go: .Switch { splits: x.folded.clone() } })
+        }
+    }
+    let .Some(u) = f.under else { return }
+    if u.on != on { return }
+    for h in u.with { out.push(Row { title: h.title.clone(), detail: h.from.clone(), go: .Run { name: "open-with plugin=${h.plugin} id=${h.id}" } }) }
+    if bphux.state.web_link(u.link) is .Some(_) { out.push(Row { title: "Open Link", go: .Run { name: "open-under" } }) }
+    out.push(Row { title: "Copy Link", detail: middle(u.link, 40), go: .Run { name: "copy-under" } })
+}
+
+priv fn split_rows(f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for i in 0..o.splits.len() {
+        let on: view desk.base.PaneRef = o.splits[i]
+        let .Some(p) = f.row(on) else {
+            out.push(Row { title: "${i + 1}   Closed", why: "closed", go: .None })
+            continue
+        }
+        let detail = if f.focus is .Some(current) && current == on { "Current" } else { p.mark.word() }
+        let place = desk.base.Place { line: on.line, pane: .Some(on.pane.clone()) }
+        let title = split_name(o, i, p)
+        out.push(Row { title, detail, said: "Pane ${i + 1} of ${o.splits.len()}", go: .Show { place } })
+    }
+    out
+}
+
+/// With two unnamed shells, the side is what identifies each one when unfolded.
+priv fn split_name(o: desk.base.Over, i: u64, p: desk.base.PaneRow) -> str {
+    if o.layout.len() != 2 || p.given || !p.name.starts_with("shell @") { return p.name.clone() }
+    let first = o.layout[0].rect
+    let last = o.layout[1].rect
+    let left = o.layout[0].pane == o.splits[i].pane
+    if first.x != last.x { return if left { "Left" } else { "Right" } }
+    if left { "Top" } else { "Bottom" }
+}
+
+/// A long text without its middle: what a link is shows at both ends.
+priv fn middle(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let half = most / 2
+    "${text[..text.floor_char_boundary(half)]}…${text[text.floor_char_boundary(text.len() - half)..]}"
+}

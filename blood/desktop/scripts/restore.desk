@@ -1,0 +1,6 @@
+# Brings back what a stop of the server ended. It says what came of it also when that is nothing.
+focus
+wait $
+run restore-sessions
+wait On this computer:
+shot restore.png

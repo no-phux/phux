@@ -1,0 +1,113 @@
+namespace desk.line
+
+test "a line that was never up has hope again once its server is reached" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.client.connection = .Lost { why: "closed", tries: 1 }
+    assert l.is_hopeless()
+    l.server.fd = 7
+    assert !l.is_hopeless()
+    // It is no descriptor of this test.
+    l.server.fd = -1
+}
+
+test "a computer that is out of reach for long is tried for ever" {
+    let l = Line.with(1, "studio", "", .Name { name: "work" }, bphux.state.Core.new(80, 24, [1, 2]))
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        for _ in 0..20u64 {
+            l.core.now_ns += LONGEST_RETRY_NS
+            l.core.unreached = "ssh: connection refused"
+            let _ = l.server.follow(mut l.core)
+            assert !l.server.left && l.server.stands == .Lost
+            assert l.server.retry_ns > l.core.now_ns && l.server.retry_ns <= l.core.now_ns + 16000000000
+        }
+    } }
+    l.server.try_sooner(l.core.now_ns)
+    assert l.server.retry_ns == l.core.now_ns
+    assert l.core.client.connection is .Lost { why, .. } && why == "ssh: connection refused"
+}
+
+test "a session that is not there is not looked for again" {
+    let l = Line.with(1, "", "", .Name { name: "work" }, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.client.connection = .Ended { why: "session work not found" }
+    provide { std.sys.Host } { provide { std.os.Libc } { assert l.server.follow(mut l.core) && l.server.left } }
+}
+
+/// A line whose server shows these panes.
+priv fn shows(panes: [u32]) -> Line {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.serves("one", panes)
+    l
+}
+
+/// The frames of a key for the first pane.
+priv fn Line.typed(mut l: Line) -> Vec<u8> {
+    l.core.act(.SendKey { key: desk.base.text_key("a") })
+    l.core.out.view_of().to_vec()
+}
+
+test "what was typed for a program that has ended is said to be left out, once" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.other_program = .Some(false)
+    assert !l.keep_failures() && l.note().is_empty()
+    l.core.other_program = .Some(true)
+    assert l.keep_failures() && l.note() == bphux.state.LEFT_OUT
+    assert !l.keep_failures() && l.notes.len() == 1
+}
+
+test "a program that was started again is told of once, and a pane that was closed is not missed" {
+    let l = shows([1, 2])
+    l.look_for_new()
+    assert l.note().is_empty()
+    l.core.serves("one", [1])
+    l.look_for_new()
+    assert l.note().is_empty()
+    l.core.runs_anew()
+    l.look_for_new()
+    assert l.note() == started_again(1)
+    l.unsay(l.note())
+    l.look_for_new()
+    assert l.note().is_empty()
+}
+
+test "a text with a dot in it is taken back whole, and the others stay" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.say("first")
+    l.say("build.sh · home did not come back.")
+    l.say("last")
+    l.unsay("build.sh · home did not come back.")
+    assert l.note() == "first · last"
+    l.say("Over.")
+    l.say("2 more")
+    assert l.note() == "first · last · Over. 2 more"
+    for x in ["last", "first", "Over.", "2 more"] { l.unsay(x) }
+    assert l.note().is_empty()
+}
+
+test "that a computer does not answer is taken back when it does" {
+    let l = Line.with(1, "box", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.server.host = "box"
+    l.server.typing.on = true
+    let second = 1_000_000_000u64
+    let keys = std.bytes.Bytes.new()
+    let here = shows([1])
+    keys.push_bytes(here.typed())
+    l.server.typing.leaves(mut keys, true, second)
+    l.core.now_ns = 20 * second
+    l.tell_silence()
+    assert l.note() == "box does not answer. What you type may be lost."
+    l.say("Something else.")
+    l.server.typing.heard_ns = 20 * second
+    l.tell_silence()
+    assert l.note() == "Something else."
+}
+
+test "a line without a connection does not wake to pack" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.server.retry_ns = 9
+    l.core.packs_ns = .Some(1)
+    l.core.placed = true
+    l.core.client.connection = .Attached
+    assert l.wake() == .Some(1)
+    l.core.client.connection = .Lost { why: "gone", tries: 1 }
+    assert l.wake() == .Some(9)
+}

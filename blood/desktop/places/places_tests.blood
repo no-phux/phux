@@ -1,0 +1,201 @@
+namespace desk.places
+
+priv fn with_box(stands: desk.base.Stands, why: str) -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.computers = [desk.base.Computer { name: "", up: true }, desk.base.Computer { name: "box", up: false, stands, why: desk.base.if_any(why) }]
+    f
+}
+
+priv fn titles(all: [Row]) -> str { std.text.join([r.title.clone() for r in all], ", ") }
+
+test "connection progress during SSH sign-in stops for a prompt or failure" {
+    let f = with_box(.Login, "")
+    let start = Signing { computer: "box" }
+    let prompt = Question { kind: .Secret, text: "Password" }
+    for x in [start.clone(), Signing { given: true, ..start.clone() }, Signing { asks: .Some(prompt), ..start.clone() }, Signing { over: true, ..start }] {
+        let v = ui.View.new<Msg>(128, 480.0, 600.0)
+        sign_dialog(x, f, mut v)
+        assert v.decl.drifting() == (!x.over && x.asks is .None)
+    }
+}
+
+test "a computer offers what can be done as it stands" {
+    std.test.assert_eq("login", titles(rows(State {}, with_box(.Login, "no key"), "computer box")), "Sign In, Try Again, Pause, Lend Your SSH Keys, Remove")
+    std.test.assert_eq("paused", titles(rows(State {}, with_box(.Paused, ""), "computer box")), "Resume, Lend Your SSH Keys, Remove")
+    std.test.assert_eq("lost", words(State {}, with_box(.Lost, "no route to host"), "computer box"), "not reached · reconnecting: no route to host")
+}
+
+test "connection progress stops on local failure, refusal, sign in, pause and success" {
+    let f = with_box(.Trying, "")
+    assert rows(State {}, f, "computers")[1].connecting
+    f.computers[1].sessions = [desk.base.Session { name: "work", line: f.computers[1].line }]
+    assert state_of(f.computers[1]) == "reconnecting"
+    f.computers[1].up = true
+    assert !rows(State {}, f, "computers")[1].connecting
+    for state in [desk.base.Stands.Login, .Refused, .Old, .Paused, .Empty] {
+        assert !rows(State {}, with_box(state, ""), "computers")[1].connecting
+    }
+    let lost = with_box(.Lost, "")
+    lost.computers[0].up = false
+    lost.computers[0].stands = .Lost
+    let all = rows(State {}, lost, "computers")
+    assert all[0].warns && !all[0].connecting
+    assert all[1].warns && all[1].connecting
+}
+
+test "the phux from before 2.0 is there while it runs, and opens once in a session of its own" {
+    let f = with_box(.Here, "")
+    let line = f.computers[0].line
+    f.computers[0].sessions = [desk.base.Session { name: "work", line }, desk.base.Session { name: "New", line, intake: true }]
+    std.test.assert_eq("count", state_of(f.computers[0]), "1 session")
+    assert rows(State {}, f, "computers").len() == 2
+    f.computers[0].old = .Some(desk.base.Older { socket: "/r/phux.sock", holds: "3 panes", id: "7" })
+    std.test.assert_eq("row", rows(State {}, f, "computers")[1].detail, "still runs with 3 panes")
+    let s = State {}
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("open-old"), .None, mut out)
+    assert out.asks[1] is .Make { session: "phux-1", argv, .. } && argv[argv.len() - 1] == "/r/phux.sock"
+    f.computers[0].sessions.push(desk.base.Session { name: "phux-1", line, tabs: [desk.base.Tab { index: 0, name: "phux" }] })
+    command(mut s, f, desk.base.named("open-old"), .None, mut out)
+    assert out.asks[3] is .Visit { session: "phux-1", .. }
+}
+
+test "a typed address is the first row, and phux is asked to set it up once" {
+    let f = with_box(.Here, "")
+    f.over = [desk.base.Over { area: "places", what: "computers" }]
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Typed { text: "me@mini" }, mut out)
+    assert rows(s, f, "computers")[0].title == "Add me@mini"
+    for _ in 0..2 { command(mut s, f, desk.base.named("add-computer address=me@mini"), .None, mut out) }
+    assert out.asks.count({ a => a is .Exec { .. } }) == 1
+    heard(mut s, f, .Ran { what: "added", status: .Some(1), out: "", err: "phux: error: cannot find me@mini\nhint: x" }, mut out)
+    assert s.said == "cannot find me@mini" && s.doing.is_empty() && s.typed == "me@mini"
+    assert out.asks[1] is .Computers
+    heard(mut s, f, ran("added", true, "", ""), mut out)
+    assert s.typed.is_empty() && out.asks[2] is .Computers
+}
+
+test "doctor can report broken checks even when it exits with an error" {
+    let s = State { doing: "Checking" }
+    let f = with_box(.Here, "")
+    let out = desk.base.Out {}
+    heard(mut s, f, ran("checked", false, "{\"checks\":[{\"name\":\"disk\",\"status\":\"fail\"}]}", "broken"), mut out)
+    assert s.doing.is_empty() && !s.failed && s.findings[0].bad
+    heard(mut s, f, ran("checked", false, "", "error: unavailable"), mut out)
+    assert s.findings.is_empty() && s.failed && s.said == "unavailable"
+}
+
+test "restoring sessions leaves a pending install alone and a failed install keeps its error" {
+    let s = State { doing: "Installing" }
+    let f = with_box(.Here, "")
+    let out = desk.base.Out {}
+    heard(mut s, f, ran("restored", true, "", ""), mut out)
+    assert s.doing == "Installing" && out.asks.is_empty()
+    heard(mut s, f, ran("install", false, "{\"desktop\":{\"result\":\"updated\"}}", "error: stopped"), mut out)
+    assert s.doing.is_empty() && s.failed && s.said == "stopped" && s.update is .Unknown
+}
+
+test "what is no address is not handed to phux" {
+    let s = State {}
+    let out = desk.base.Out {}
+    s.add("--help", mut out)
+    s.add("", mut out)
+    assert out.asks.is_empty() && s.failed
+}
+
+test "the person says which app opens phux links, and hears when that did not work" {
+    let s = State {}
+    let f = with_box(.Here, "")
+    f.focus = .Some(desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { host: "", id: 1 } })
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("links-here"), .None, mut out)
+    assert out.asks[0] is .Exec { what, args, .. } && what == "links Phux Blood" && args == [desk.base.OWN, "--open-links"]
+    heard(mut s, f, .Ran { what: "links Phux Blood", status: .Some(0), out: "", err: "" }, mut out)
+    assert out.asks[1] is .Say { text, .. } && text == "phux links open Phux Blood from now on"
+    heard(mut s, f, .Ran { what: "links Phux", status: .Some(1), out: "", err: "error: sh.phux.rune is not installed" }, mut out)
+    assert out.asks[2] is .Say { text, .. } && text == "sh.phux.rune is not installed"
+}
+
+test "a new version is offered, and the app says when it is the old one" {
+    let s = State {}
+    let f = with_box(.Here, "")
+    let out = desk.base.Out {}
+    heard(mut s, f, .Ran { what: "check", status: .Some(0), out: "{\"update_available\":true,\"current_label\":\"1.0\",\"target_label\":\"1.1\"}", err: "" }, mut out)
+    assert titles(rows(s, f, "update")) == "Install 1.1, Update Channel"
+    let late = "{\"update_available\":false,\"current_label\":\"1.1\",\"desktop\":{\"result\":\"available\",\"detail\":\"abc1234\"}}"
+    assert checked(late) is .Newer { next, .. } && next == "Phux Blood abc1234"
+    heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"desktop\":{\"result\":\"failed\",\"detail\":\"read-only\"}}", err: "" }, mut out)
+    assert s.failed && s.said.contains("read-only")
+    heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"desktop\":{\"result\":\"updated\"}}", err: "" }, mut out)
+    assert titles(rows(s, f, "update")) == "Restart to Finish Updating, What Is New, Update Channel"
+}
+
+test "manual checks clear old offers and a CLI update cannot offer itself twice" {
+    let s = State { update: .Newer { now: "old", next: "stale" } }
+    let f = with_box(.Here, "")
+    let out = desk.base.Out {}
+    command(mut s, f, desk.base.named("check-update"), .None, mut out)
+    assert s.update is .Unknown && rows(s, f, "update").is_empty()
+    assert out.asks[1] is .Exec { args, .. } && args == ["phux", "update", "--check", "--json"]
+    heard(mut s, f, .Ran { what: "check", status: .Some(0), out: "{}", err: "" }, mut out)
+    assert s.failed && titles(rows(s, f, "update")) == "Check Again, Update Channel"
+    command(mut s, f, desk.base.named("install-update"), .None, mut out)
+    heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"update_available\":true,\"to\":\"1.1\",\"target_label\":\"1.1\",\"desktop\":{\"result\":\"current\"}}", err: "" }, mut out)
+    assert words(s, f, "update").contains("1.1") && titles(rows(s, f, "update")) == "Check Again, Update Channel"
+}
+
+test "Stable updates the app as Blood does" {
+    let s = State {}
+    let f = with_box(.Here, "")
+    f.update_channel = "Stable"
+    let out = desk.base.Out {}
+    let said = "{\"channel\":\"stable\",\"current_label\":\"1.0\",\"to\":\"1.0\",\"update_available\":false,\"desktop\":{\"result\":\"current\"}}"
+    for what in ["check", "install"] {
+        heard(mut s, f, .Ran { what: what.clone(), status: .Some(0), out: said.clone(), err: "" }, mut out)
+        assert !s.failed && words(s, f, "update").contains("up to date")
+    }
+    assert rows(s, f, "update")[1].detail == "Stable"
+    assert titles(rows(s, f, "channels")) == "Blood, Stable, Next, LTS"
+    command(mut s, f, with("update-channel", "channel", "invalid") ?? desk.base.named("update-channel"), .None, mut out)
+    assert out.asks.is_empty()
+}
+
+test "a password goes to ssh once and stays nowhere, and a second question says that it was wrong" {
+    let s = State {}
+    let f = with_box(.Login, "")
+    f.over = [desk.base.Over { area: "places", what: "sign-in box" }]
+    let out = desk.base.Out {}
+    command(mut s, f, signs_in("box"), .None, mut out)
+    assert out.asks[out.asks.len() - 1] is .SignIn { computer } && computer == "box"
+    // Typed before ssh asked: it is for nobody.
+    update(mut s, f, .Secret { text: "early" }, mut out)
+    s.hear_sign_in("asked", "\nme@box's password: ")
+    update(mut s, f, .Secret { text: "s3c" }, mut out)
+    update(mut s, f, .Entered, mut out)
+    assert out.asks[out.asks.len() - 2] is .Answer { text } && text == "s3c"
+    assert s.signing is .Some(x) && x.secret.is_empty() && x.given
+    s.hear_sign_in("asked", "\nme@box's password: ")
+    assert s.signing is .Some(x) && sign_words(x).starts_with("That was not accepted")
+}
+
+test "whether a computer is the right one is not answered by a key" {
+    let s = State {}
+    let f = with_box(.Login, "")
+    f.over = [desk.base.Over { area: "places", what: "sign-in box" }]
+    let out = desk.base.Out {}
+    command(mut s, f, signs_in("box"), .None, mut out)
+    s.hear_sign_in("asked", "\nThe key of box is SHA256:abc.\nAre you sure (yes/no/[fingerprint])? ")
+    let before = out.asks.len()
+    update(mut s, f, .Secret { text: "yes" }, mut out)
+    update(mut s, f, .Entered, mut out)
+    assert out.asks.len() == before
+    update(mut s, f, .Answer { yes: false }, mut out)
+    assert out.asks[before] is .Answer { text } && text == "no"
+}
+
+priv fn signs_in(name: str) -> bphux.input.Named {
+    let act = desk.base.named("sign-in")
+    act.args.push(toml.Entry { key: "name", value: .Str(name.clone()) })
+    act
+}

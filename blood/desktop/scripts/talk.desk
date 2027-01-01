@@ -1,0 +1,139 @@
+# A pane of OpenCode flips between its terminal and a chat: one conversation, which is written to from both.
+# needs agent
+# before "$REPO/blood/desktop/scripts/talk.sh"
+focus
+size 1000 640
+wait $
+type clear; ~/opencode
+key enter
+wait opencode stands ready
+click Show the conversation
+wait The tests of the parser
+wait Worked, 3 steps
+wait Show the terminal
+# The line says who will run what is written there.
+wait stand-in
+shot wide.png
+# What the tools did opens and closes in its place.
+click Worked, 3 steps
+wait cargo test -p parser
+shot open.png
+click Worked, 3 steps
+# Several lines go as one message.
+type and the
+key shift-enter
+type changelog?
+wait changelog?
+shot typing.png
+# There and back, as it was typed.
+click Show the terminal
+wait Show the conversation
+shot terminal.png
+click Show the conversation
+wait changelog?
+linux key ctrl-shift-a
+mac key cmd-a
+type thank y{ou}
+key enter
+wait Heard: thank y{ou}.
+# A file that is dropped there is named on the line.
+files 600 300 /tmp/notes.txt
+wait notes.txt
+linux key ctrl-shift-a
+mac key cmd-a
+key backspace
+gone notes.txt
+# Up has the prompts of before.
+key up
+key up
+wait ship it
+key down
+key down
+gone Not sent
+# The terminal has what was said here, and the chat what is typed there.
+click Show the terminal
+wait > thank y{ou}
+type from the terminal
+key enter
+wait > from the terminal
+click Show the conversation
+wait Heard: from the terminal.
+# The answer grows, until it is stopped.
+type count
+key enter
+wait one two three four
+shot streams.png
+run stop-agent
+wait Interrupted
+type go on
+key enter
+wait Heard: go on.
+# What it asks is answered here. The draft stays.
+type ask
+key enter
+wait git push origin main
+type wait a moment
+wait Always allow: git push *
+# It is there with what was asked, and can be stopped.
+wait Stop the agent
+shot asks.png
+run toggle-list
+size 393 852
+wait git push origin main
+shot phone-asks.png
+click Allow once
+wait You said once.
+shot phone.png
+size 320 640
+wait You said once.
+shot narrow.png
+run toggle-list
+size 1000 640
+linux key ctrl-shift-a
+mac key cmd-a
+key backspace
+# Its service is away for a moment: what was said stays, and it goes on by itself.
+type restart
+key enter
+wait OpenCode's background service is not running
+wait You said once.
+shot away.png
+sleep 4000
+gone OpenCode's background service is not running
+type still there?
+key enter
+wait Heard: still there?.
+# It is a tile as any other, beside a terminal.
+linux key ctrl-shift-d
+mac key cmd-d
+wait $
+shot beside.png
+# On a phone one of them fills the window. A pull on its name leads to the other, and the button flips that.
+size 393 852
+phone 59 34
+wait Sessions
+click Show tabs in work
+wait Hide tabs in work
+wait shell
+click shell
+wait Show the List
+wait $
+drag 90 80 160 80
+wait Heard: still there?.
+gone Close pane
+# What is written there goes into a field, so the keys of a terminal are not in the way.
+gone Show the keyboard
+shot hand.png
+phone 59 336 1
+wait Hide the keyboard
+gone Shift and Tab
+shot hand-writes.png
+phone 59 34
+click Show the terminal
+wait Show the conversation
+wait Show the keyboard
+shot hand-terminal.png
+click Show the conversation
+wait Heard: still there?.
+click More
+wait Show Terminal

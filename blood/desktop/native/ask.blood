@@ -1,0 +1,74 @@
+/// What an app asks the system to show: notifications (`Notice`) and file dialogs (`Choice`). The answers
+/// are `AppEvent`s.
+namespace native
+
+/// A button of a notification. Its press comes back as `AppEvent.Notice { button: id }`.
+@derive(Eq, Show)
+pub struct NoticeButton {
+    pub id: str,
+    pub title: str,
+}
+
+/// A notification of the system.
+@derive(Eq, Show)
+pub struct Notice {
+    /// Comes back with the answer. A second notice with the same id takes the place of the first.
+    pub id: str,
+    pub title: str,
+    pub body: str,
+    /// Title of a text field to answer in, or empty for none. The text comes back with the button `reply`.
+    /// Few Linux desktops have it (KDE does); the others show the notice without.
+    pub reply: str = "",
+    pub buttons: Vec<NoticeButton> = [],
+}
+
+/// Buttons more than this many are refused.
+pub const MAX_NOTICE_BUTTONS: u64 = 4u64
+
+/// A file dialog of the system, for one file or several.
+@derive(Eq, Show)
+pub struct Choice {
+    /// Comes back with the answer.
+    pub request: str,
+    pub title: str,
+    /// Title of the button that confirms.
+    pub button: str,
+}
+
+priv fn ask_push(mut out: std.bytes.Bytes, field: str, text: str, blank: Blank) fails { Error } {
+    if blank is .Refused && text.is_empty() { fail .InvalidInput { message: "$field must not be empty" } }
+    let bs: [u8] = text
+    if std.bytes.find_byte_opt(bs, 0u8) is .Some(_) { fail .InvalidInput { message: "$field contains a NUL" } }
+    out.push_str(text)
+    out.push_byte(0u8)
+}
+
+/// The texts of a notice as `app_native.h` has them.
+priv fn encode_notice(n: Notice) -> std.bytes.Bytes fails { Error } {
+    if n.buttons.len() > MAX_NOTICE_BUTTONS { fail .InvalidInput { message: "too many buttons" } }
+    let out = std.bytes.Bytes.new()
+    ask_push(mut out, "notice id", n.id, .Refused)?
+    ask_push(mut out, "notice title", n.title, .Refused)?
+    ask_push(mut out, "notice body", n.body, .Allowed)?
+    ask_push(mut out, "notice reply", n.reply, .Allowed)?
+    for b in n.buttons {
+        ask_push(mut out, "button id", b.id, .Refused)?
+        ask_push(mut out, "button title", b.title, .Refused)?
+    }
+    out
+}
+
+priv fn encode_notice_id(id: str) -> std.bytes.Bytes fails { Error } {
+    let out = std.bytes.Bytes.new()
+    ask_push(mut out, "notice id", id, .Refused)?
+    out
+}
+
+/// The texts of a choice as `app_native.h` has them.
+priv fn encode_choice(c: Choice) -> std.bytes.Bytes fails { Error } {
+    let out = std.bytes.Bytes.new()
+    ask_push(mut out, "request", c.request, .Refused)?
+    ask_push(mut out, "title", c.title, .Refused)?
+    ask_push(mut out, "button", c.button, .Refused)?
+    out
+}

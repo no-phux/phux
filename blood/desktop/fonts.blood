@@ -1,0 +1,182 @@
+/// The font of the panes. Every window of `ui` has its own list of fonts, so each gets it.
+namespace desk
+
+/// The places in that list: upright, bold, slanted, and both.
+priv const PLAIN: u8 = 16
+priv const BOLD: u8 = 17
+priv const SLANTED: u8 = 18
+priv const BOTH: u8 = 19
+/// The app's own face, slanted.
+priv const LEANS: u8 = 20
+
+/// The fonts that a window was asked to have.
+priv struct Worn { win: u32, fonts: Vec<str> }
+
+/// Gives the font to the windows that do not have it yet. True when the letters may have another size now.
+priv fn dress(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mut worn: Vec<Worn>) -> bool needs { ui.WindowHost, native.AppSys, std.sys.Fs } {
+    worn.retain { x => r.is_open(x.win) }
+    let changed = false
+    for win in [w.id for w in a.windows if r.is_open(w.id)] {
+        if worn.any({ x => x.win == win && x.fonts == a.fonts }) { continue }
+        worn.retain { x => x.win != win }
+        worn.push(Worn { win, fonts: a.fonts.clone() })
+        let marks = false
+        let _ = r.with_window(win) { mut w =>
+            let program = native.program()
+            marks = clothe(mut w, mut a, icon_files(program), icon_files(program, MARKS))
+        }
+        if a.window(win) is .Some(i) { a.windows[i].facts.marks_loaded = marks }
+        changed = true
+    }
+    changed
+}
+
+/// Gives a window the fonts of the app. `icons` and `marks` are where the fonts with those may be. True when the marks
+/// of programs are there.
+pub fn clothe(mut w: ui.Window, mut a: desk.app.App, icons: [str], marks: [str]) -> bool needs { ui.WindowHost, std.sys.Fs } {
+    let got = wear_first(mut w, a.fonts)
+    wear_icons(mut w, icons, mut a.panes.icons)
+    let marked = wear_marks(mut w, marks)
+    if got == USUAL && !a.fonts.is_empty() { a.say("There is no font called ${a.fonts[0]} on this computer. The usual one is in use.") }
+    let own = if lean(mut w) { desk.base.Faces { leans: LEANS } } else { desk.base.Faces {} }
+    a.panes.dress(if got.is_empty() { own } else { desk.base.Faces { plain: PLAIN, bold: BOLD, slanted: SLANTED, both: BOTH, ..own } })
+    a.letters.forget()
+    marked
+}
+
+priv fn wear_marks(mut w: ui.Window, files: [str]) -> bool needs { ui.WindowHost } {
+    for file in files { if w.font(desk.base.MARKS, file, ui.FACE_REGULAR) { return true } }
+    false
+}
+
+/// The system's own font with letters of one width.
+priv const USUAL: str = "monospace"
+
+/// Has the icons that no font of the system has. A package holds it beside the program, on a Mac with its other
+/// files, and a build of this tree in the folder above.
+priv const ICONS: str = "JetBrainsMonoNLNerdFontMono-Regular.ttf"
+/// The marks of programs, beside it.
+pub const MARKS: str = "PhuxMarks.ttf"
+
+/// Where that font may be for the program at `program`.
+priv fn icon_files(program: str, file: str = ICONS) -> Vec<str> {
+    let at = program.rfind("/") ?? { return [] }
+    ["${program[..at + 1]}${place}${file}" for place in ["", "../Resources/", "../"]]
+}
+
+/// Whatever font the panes have, icons come from the app's own. The first window that finds it reads its forms.
+priv fn wear_icons(mut w: ui.Window, files: [str], mut icons: Option<desk.pane.IconFont>) needs { ui.WindowHost, std.sys.Fs } {
+    for file in files {
+        if !w.font(desk.base.ICONS, file, ui.FACE_REGULAR) { continue }
+        let found = std.mem.replace(mut icons, .None)
+        if found is .None { found = desk.pane.IconFont.read(std.sys.Fs.read(file) ?? []) }
+        let .Some(f) = move found else { return }
+        f.lift = if w.font_metrics(100.0, PLAIN) is .Some(m) { (m.cap_height - m.ascent + m.descent) / 200.0 } else { 0.0 }
+        icons = .Some(move f)
+        return
+    }
+}
+
+/// The first of the fonts that is there, or the usual one. Empty when there is not even that.
+priv fn wear_first(mut w: ui.Window, fonts: [str]) -> str needs { ui.WindowHost } {
+    for name in fonts { if wear(mut w, name) { return name.clone() } }
+    if wear(mut w, USUAL) { USUAL.clone() } else { "" }
+}
+
+priv fn wear(mut w: ui.Window, name: str) -> bool needs { ui.WindowHost } {
+    if !w.font(PLAIN, name, ui.FACE_REGULAR) { return false }
+    // A family without these gives what is nearest.
+    let _ = w.font(BOLD, name, ui.FACE_BOLD)
+    let _ = w.font(SLANTED, name, ui.FACE_REGULAR + ui.FONT_SLANTED)
+    let _ = w.font(BOTH, name, ui.FACE_BOLD + ui.FONT_SLANTED)
+    true
+}
+
+/// `ui` has no slanted face of the app's own, nor its name. So of the usual names the one is taken that has the same letters.
+priv fn lean(mut w: ui.Window) -> bool needs { ui.WindowHost } {
+    let sample = "The quick brown fox, 0123"
+    let own = w.measure_text(sample, 100.0, ui.FACE_REGULAR, "")
+    for name in [".AppleSystemUIFont", "Nimbus Sans", "DejaVu Sans", "Noto Sans", "Liberation Sans", "Cantarell", "Adwaita Sans", "Ubuntu", "Inter"] {
+        if own > 0.0 && (w.measure_text(sample, 100.0, ui.FACE_REGULAR, name) - own).abs() < 0.01 && w.font(LEANS, name, ui.FACE_REGULAR + ui.FONT_SLANTED) { return true }
+    }
+    false
+}
+
+/// So many letters are measured at a time that no frame waits for a page of Chinese.
+priv const AT_ONCE: u64 = 400
+
+/// Measures what the documents need. True when there was something, and then there may be more.
+priv fn measure_letters(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, win: u32) -> bool needs { ui.WindowHost } {
+    let any = false
+    let _ = r.with_window(win) { mut w => any = learn_letters(w, mut a) }
+    any
+}
+
+pub fn learn_letters(w: ui.Window, mut a: desk.app.App) -> bool needs { ui.WindowHost } {
+    let size = desk.paper.prose_at(a.look.size, a.hand)
+    if a.letters.size != size { a.letters.forget(); a.letters.size = size }
+    let all = a.unknown_letters()
+    let leans = a.panes.faces.leans
+    for ch in all[..std.num.min(all.len(), AT_ONCE)] {
+        let text = ""
+        std.text.push_scalar(mut text, ch)
+        if desk.base.is_icon(ch) { let wide = one(w, text, size, desk.base.ICONS) * desk.base.ICON_SIZE; a.letters.learn(ch, [wide, wide, wide]); continue }
+        a.letters.learn(ch, [one(w, text, size, ui.FACE_REGULAR), one(w, text, size, ui.FACE_BOLD), one(w, text, size, leans)])
+    }
+    !all.is_empty()
+}
+
+/// At the size of 1 point, in text of `size`. The system's font of a Mac has other letters for small text, which stand
+/// further apart. Elsewhere a larger one is asked, which no grid of pixels rounds.
+priv fn one(w: ui.Window, text: str, size: f32, face: u8) -> f32 needs { ui.WindowHost } {
+    let asked: f32 = if ui.terminal.HostPlatform.current() is .MacOs { size } else { 100.0 }
+    w.measure_text(text, asked, face, "") / asked
+}
+
+/// Where the quick terminal comes: on the screen with the pointer.
+priv fn place_quick(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, front: u32) needs { ui.WindowHost } {
+    let i = a.windows.find_index({ w => w.is_quick() && w.opens is .None }) ?? { return }
+    let screen: Option<ui.DisplayMetrics> = .None
+    let _ = r.with_window(front) { mut w => screen = w.display_at_pointer() }
+    let Option.Some(at) = screen else { a.windows[i].lay_quick(ui.Rect.new(0.0, 0.0, 1280.0, 800.0), true); return }
+    a.windows[i].lay_quick(at.visible_rect(), at.top_left_origin())
+}
+
+/// Measures the letters for each screen that has a window, when the font, its size or a screen is another.
+priv fn measure_screens(mut r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) needs { ui.WindowHost } {
+    a.panes.resize(a.look.size, a.manner.line)
+    for id in [w.id for w in a.windows] {
+        let .Some(info) = r.window(id) else { continue }
+        let _ = r.with_window(id) { mut w => measure_screen(mut w, mut a, info.scale) }
+    }
+}
+
+/// Measures the letters for a screen of that scale, if they are not known.
+pub fn measure_screen(mut w: ui.Window, mut a: desk.app.App, scale: f32) needs { ui.WindowHost } {
+    if scale <= 0.0 || a.panes.cells.any({ c => c.scale_factor == scale }) { return }
+    a.panes.cells.push(measure(mut w, a.panes.faces.plain, a.look.size, scale, a.manner.line))
+}
+
+/// `line` is the height of a row in text sizes, or 0 for what the font wants.
+priv fn measure(mut w: ui.Window, face: u8, size: f32, scale: f32, line: f32) -> ui.terminal.CellMetrics needs { ui.WindowHost } {
+    let plain = ui.terminal.CellMetrics.default_mono()
+    let ten = w.measure_text("MMMMMMMMMM", size, face, "")
+    let out = ui.terminal.CellMetrics { pad_x: 0.0, pad_y: 0.0, scale_factor: scale, ..plain }
+    if ten >= 20.0 { out.cell_w = ten / 10.0 }
+    if w.font_metrics(size, face) is .Some(m) {
+        if m.valid() && m.line_h() >= 8.0 {
+            out.cell_h = m.line_h() * 1.12
+            out.ascent = m.ascent
+            out.descent = m.descent
+        }
+    }
+    if line > 0.0 {
+        // What is more than the letters need goes above and below them.
+        let high = std.num.max(size * line, 8.0)
+        out.ascent += std.num.max((high - out.cell_h) / 2.0, 0.0)
+        out.cell_h = high
+    }
+    // Rows of whole pixels: a frame that a program draws has no gap from one to the next.
+    out.cell_h = std.num.max((out.cell_h * scale).round(), 1.0) / scale
+    out
+}

@@ -1,0 +1,79 @@
+namespace desk.edge
+
+priv fn said_to(mut a: Alone) -> Vec<str> needs { std.os.Libc } {
+    for t in 0u64..1000 { let said = a.turn(t); if !said.is_empty() { return said } }
+    []
+}
+
+test "a second start gives what it was started with to the first, and takes the file once that is gone" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        // The path of a socket is short, and that of a test's own folder is not.
+        let dir = "/tmp/desk-alone-${std.sys.Clock.now()}"
+        let state = "${dir}/desktop.json"
+        let .First { alone, crashed } = take_file(state, "/run/a.sock") else { assert false; return }
+        assert !crashed
+        assert take_file(state, "/run/a.sock") is .Second { socket } && socket == "/run/a.sock"
+        assert hand_over(state, "/run/a.sock", ["phux://session/a b", "/tmp/e"])
+        assert said_to(mut alone) == ["phux://session/a b", "/tmp/e"]
+        assert hand_over(state, "/run/a.sock", [])
+        assert said_to(mut alone) == [""]
+        alone.leave()
+        let .First { alone: next, crashed: left } = take_file(state, "/run/b.sock") else { assert false; return }
+        assert !left
+        next.leave()
+        std.sys.Fs.remove_tree(dir) ?? {}
+    } }
+}
+
+test "only a socket that a start left is taken away to make room for a new one" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let dir = "/tmp/desk-alone-${std.sys.Clock.now()}"
+        let state = "${dir}/desktop.json"
+        std.sys.Fs.make_dir_all(dir)?
+        std.sys.Fs.write("${state}.sock", std.bytes.of_str("mine"))?
+        let .First { alone, crashed } = take_file(state, "/run/a.sock") else { assert false; return }
+        assert !crashed && !alone.answers()
+        alone.leave()
+        assert std.sys.Fs.read_text("${state}.sock")? == "mine"
+        std.sys.Fs.remove("${state}.sock")?
+        std.os.close_quiet(std.os.unix_listen("${state}.sock", 1)?)
+        let .First { alone: next, crashed: left } = take_file(state, "/run/a.sock") else { assert false; return }
+        assert left && next.answers()
+        next.leave()
+        std.sys.Fs.remove_tree(dir) ?? {}
+    } }
+}
+
+test "a file of windows whose path is too long for a socket is answered beside the server" {
+    provide { std.sys.Host } { provide { std.os.Libc } {
+        let dir = "/tmp/desk-alone-${std.sys.Clock.now()}"
+        let socket = "${dir}/s"
+        let state = "${dir}/a-folder-with-a-name-that-leaves-no-room-for-a-socket-in-what-a-system-takes-as-the-path-of-one/desktop.json"
+        let .First { alone, crashed } = take_file(state, socket) else { assert false; return }
+        assert !crashed && alone.answers()
+        assert hand_over(state, socket, ["/tmp"])
+        assert said_to(mut alone) == ["/tmp"]
+        assert door_of("${state}2", socket) != door_of(state, socket)
+        alone.leave()
+        assert !std.sys.Fs.exists(door_of(state, socket))?
+        std.sys.Fs.remove_tree(dir) ?? {}
+    } }
+}
+
+test "the value of an option is nothing to open" {
+    let args: Vec<str> = ["--state", "/a/b", "phux://session/x", "--size", "10x10", "/tmp"]
+    assert items_of(args) == ["phux://session/x", "/tmp"]
+    assert options_of(args) == ["--state", "/a/b", "--size", "10x10"]
+}
+
+test "a link that is all the app was started with counts" {
+    let args = ["phux://session/x"]
+    assert items_of(args) == ["phux://session/x"]
+    assert options_of(args).is_empty()
+}
+
+test "the option for the quick terminal is handed on, and what comes after it is an item too" {
+    let args = ["--quick", "/tmp", "--size", "10x10"]
+    assert items_of(args) == ["--quick", "/tmp"]
+    assert options_of(args) == ["--size", "10x10"]
+}

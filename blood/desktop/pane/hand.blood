@@ -1,0 +1,66 @@
+/// What a finger does in a pane.
+namespace desk.pane
+
+/// Above the pane: the way back to the newest line, and the keys.
+pub fn hand_over(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let h = f.hand ?? { return }
+    if f.over.any({ o => o.what == "new-pane-in" }) { return }
+    let low = h.safe.bottom + f.keys_high()
+    if f.focus is .Some(on) && f.tile(on) is .Some(t) {
+        if t.ended { hand_ended(t, f, low, mut v) }
+        else if t.below > 0 { newest(f, on, h, low + pad_take(s, f), mut v) }
+        if f.over.is_empty() && !s.pinches() { picked_marks(s, f, t, mut v) }
+    }
+    if f.keys_high() > 0.0 && f.focus is .Some(_) && f.finds_in() is .None { key_row(s, f, h, mut v) }
+}
+
+/// How much of the foot of the window `hand_over` keeps for the pane, so that a notice stands above it.
+pub fn foot_take(s: State, f: desk.base.Facts) -> f32 {
+    if f.hand is .None { return 0.0 }
+    let t = f.tile(f.focus ?? { return 0.0 }) ?? { return 0.0 }
+    if t.ended { desk.base.TOUCH } else { pad_take(s, f) + if t.below > 0 { desk.base.AROUND + desk.base.TOUCH } else { 0.0 } }
+}
+
+/// At that distance from the lower end of the window.
+priv fn at_foot(mut v: ui.View<Msg>, name: str, h: desk.base.Hand, low: f32, body: |mut ui.View<Msg>| -> ()) {
+    let pad = ui.Insets { left: h.safe.left, top: 0.0, right: h.safe.right, bottom: low }
+    v.col(name, ui.Box { w: .Fill, h: .Fill, justify: .End, style: v.style(ui.Style { pad }) }) { mut v => body(mut v) }
+}
+
+priv fn newest(f: desk.base.Facts, on: desk.base.PaneRef, h: desk.base.Hand, low: f32, mut v: ui.View<Msg>) {
+    at_foot(mut v, "newest", h, low + desk.base.AROUND) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Hug, justify: .End, style: v.style(ui.Style { pad: ui.Insets.xy(SECTION_EDGE, 0.0) }) }) { mut v =>
+            v.stack("button", ui.Box.fixed(desk.base.TOUCH, desk.base.TOUCH)) { mut v =>
+                v.button_box("press", "", .Fill, .Fill, v.style(ui.Style { radius: desk.base.TOUCH / 2.0, ..desk.base.raised(f) }), .Bottom { on: on.clone() })
+                v.describe_label("New output below")
+                v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+                    v.canvas_static("down", ui.Size { w: 16.0, h: 16.0 }) { mut p =>
+                        let pen = ui.canvas.StrokeStyle { width: 2.0, ink: f.look.accent }
+                        p.line(ui.canvas.Pt.new(8.0, 2.0), ui.canvas.Pt.new(8.0, 14.0), pen)
+                        p.line(ui.canvas.Pt.new(3.0, 9.0), ui.canvas.Pt.new(8.0, 14.0), pen)
+                        p.line(ui.canvas.Pt.new(13.0, 9.0), ui.canvas.Pt.new(8.0, 14.0), pen)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv const SECTION_EDGE: f32 = 12.0
+
+/// How the program ended, and what a person can do about it.
+priv fn hand_ended(t: desk.base.Tile, f: desk.base.Facts, low: f32, mut v: ui.View<Msg>) {
+    let h = f.hand ?? { return }
+    at_foot(mut v, "ended", h, low) { mut v =>
+        v.row("line", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.TOUCH }, gap: desk.base.AROUND, align: .Center, style: v.style(ui.Style { bg: .Some(f.look.raised), pad: ui.Insets.xy(SECTION_EDGE, 0.0) }) }) { mut v =>
+            desk.base.one_line("over", t.over.clone() ?? "", .Fill, desk.base.words(f.text_size(desk.base.BODY), if t.well { f.look.quiet } else { f.look.warn }), mut v)
+            hand_button(f, "again", if t.again { "Start Again" } else { "New Shell" }, mut v, .Again { on: t.pane.clone() })
+            hand_button(f, "shut", "Close", mut v, .Shut { on: t.pane.clone() })
+        }
+    }
+}
+
+/// A word that a finger can hit.
+priv fn hand_button(f: desk.base.Facts, key: str, label: str, mut v: ui.View<Msg>, move msg: Msg) {
+    v.button_box(key, label, .Hug, .Fixed { pt: desk.base.TOUCH }, v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0), bg: .Some(ui.Color.clear()), ..desk.base.words(f.text_size(desk.base.TITLE), f.look.accent) }), move msg)
+}

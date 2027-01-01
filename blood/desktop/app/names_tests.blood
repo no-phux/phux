@@ -1,0 +1,62 @@
+namespace desk.app
+
+priv fn shell(pane: u32, name: str) -> Called { Called { pane, name: name.clone(), given: false } }
+
+priv fn said(all: [Called]) -> str { std.text.join([c.name.clone() for c in all], "|") }
+
+test "a pane is called by what runs in it, and by its folder when that is not the name of the session" {
+    assert placed_name("build.sh", "/w/api", "api") == "build.sh"
+    assert placed_name("build.sh", "/w/api/tools", "api") == "build.sh · tools"
+    assert placed_name("", "/w/api/tools", "api") == "tools"
+    assert placed_name("", "/w/api", "api") == "shell"
+}
+
+test "panes of one name say their number, and a name that a person gave is left alone" {
+    let given = Called { given: true, ..shell(3, "claude") }
+    let all: Vec<Called> = [shell(1, "claude"), given, shell(12, "claude"), shell(4, "vim · src")]
+    tell_apart(mut all)
+    assert said(all) == "claude @1|claude|claude @12|vim · src"
+}
+
+test "a pane of which nothing is known yet gets no number" {
+    let row = desk.base.PaneRow { pane: desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId { id: 4 } }, name: "" }
+    let all: Vec<Called> = [called_of("api", "", row), called_of("api", "", row)]
+    tell_apart(mut all)
+    assert said(all) == "shell|shell"
+}
+
+test "panes are numbered within their session, and a split is called as the pane that was used last" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let id: u32 = 0
+    let sessions: Vec<desk.base.Session> = []
+    for name in ["one", "two"] {
+        let panes: Vec<desk.base.PaneRow> = []
+        for what in ["vim", "", ""] { id += 1; panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id } }, name: what.clone(), path: "/w/${name}", idle: what.is_empty() }) }
+        sessions.push(desk.base.Session { name: name.clone(), line, tabs: [desk.base.Tab { index: 0, name: "", used: id.to_u64() / 5, panes }] })
+    }
+    let all: Vec<desk.base.Computer> = [desk.base.Computer { name: "", up: true, sessions }]
+    name_panes(mut all)
+    let names = [std.text.join([p.name.clone() for p in s.tabs[0].panes], "|") for s in all[0].sessions]
+    assert all[0].sessions[0].tabs[0].name == "vim" && all[0].sessions[1].tabs[0].name == "shell @5" && names == ["vim|shell @2|shell @3", "vim|shell @5|shell @6"]
+}
+
+test "the folder of most panes is said beside the session, and only others are said of a pane" {
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    let panes: Vec<desk.base.PaneRow> = []
+    for (what, path) in [("vim", "/w/shop"), ("", "/w/shop"), ("", "/w/shop"), ("vim", "/w/docs")] {
+        panes.push(desk.base.PaneRow { pane: desk.base.PaneRef { line, pane: bphux.state.PaneId { id: panes.len().to_u32() } }, name: what.clone(), path: path.clone(), idle: what.is_empty() })
+    }
+    let all: Vec<desk.base.Computer> = [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line, tabs: [desk.base.Tab { index: 0, name: "", panes }] }] }]
+    name_panes(mut all)
+    assert all[0].sessions[0].folder == "shop" && std.text.join([p.name.clone() for p in all[0].sessions[0].tabs[0].panes], "|") == "vim|shell @1|shell @2|vim · docs"
+}
+
+test "nothing is drawn again while nothing changes" {
+    let a = app_with("")
+    attached(mut a, 0, [1, 2])
+    a.lines[0].core.client.sessions = [bphux.state.SessionRow { id: 1, name: a.lines[0].core.client.session.name.clone() }]
+    for p in mut a.lines[0].core.client.panes { p.title = ""; p.agent = "claude"; p.cwd = "/work/deep/${p.id.id}" }
+    for _ in 0..4 { let _ = a.settle() }
+    assert a.windows[0].facts.frames[0].tiles[0].name != called(a.lines[0].core.client.panes[0])
+    assert !a.settle()
+}

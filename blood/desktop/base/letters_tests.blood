@@ -1,0 +1,17 @@
+/// What says something for a while, on a phone whose text is set larger.
+namespace desk.base
+
+test "a message on a phone is as wide as its words, and those fit its line" {
+    let f = Facts.new(Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.window = ui.WindowInfo { w: 1024.0, h: 768.0, scale: 2.0, focused: true }
+    let says = "Closed the pane build"
+    let room = ui.Size { w: 900.0, h: 200.0 }
+    let bare = toast_size(f, "", 0.0, room).w
+    let usual = toast_size(f, says, 0.0, room).w - bare
+    for text in [1.0f32, 2.0] {
+        f.hand = .Some(Hand { text })
+        let words = toast_size(f, says, 0.0, room).w - bare
+        // Its letters are 15 points where the ones of the computer are 12, and at most 24.
+        assert (words / usual - std.num.min(text * 15.0, 24.0) / 12.0).abs() < 0.01
+    }
+}

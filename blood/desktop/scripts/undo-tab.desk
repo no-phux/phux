@@ -1,0 +1,43 @@
+# The client chooses the tab to focus after an undo.
+focus
+size 1000 640
+wait $
+sh phux status --json | sed -n 's/^ *"pid": *\([0-9]*\).*/\1/p' > "$HOME/pid"; printf '#!/bin/sh\nread -r p < "$HOME/pid"; kill -STOP $p; (sleep 0.7; kill -CONT $p) >/dev/null 2>&1 &\n' > "$HOME/hold"; chmod 755 "$HOME/hold"
+wait ended 0
+run new-pane
+type tab=restored; echo ready-$((2+3))
+key enter
+wait ready-5
+# The server cannot have supplied the close ID yet. Keys after Undo belong to the restored shell.
+sh "$HOME/hold"
+wait ended 0
+mac key cmd-w
+linux key ctrl-shift-w
+run undo
+type echo "$tab-$((4+5))"
+key enter
+wait restored-9
+gone cannot come back
+# Undo after the server has removed the tab also waits for focus.
+run close-pane
+gone restored-9
+wait Closed
+run undo
+type echo "$tab-$((7+8))"
+key enter
+wait restored-15
+# A kept job returns in its own tab and still reads input.
+type /bin/ca?; echo back-$((6+7))
+key enter
+wait cat, group
+run close-pane
+gone echo back-
+wait runs on out of sight
+run undo
+wait echo back-
+sh "$HOME/hold"
+wait ended 0
+run close-pane
+run undo
+key ctrl-d
+wait back-13

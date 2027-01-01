@@ -1,0 +1,10 @@
+/// An answer that is spoken.
+namespace desk.waiting
+
+/// Adds what the person said to the answer of that question. They send it themselves. False when nobody asks it any more.
+pub fn says(mut s: State, f: desk.base.Facts, id: str, text: str) -> bool {
+    if !f.waiting.any({ w => w.is(id) }) { return false }
+    let had = draft_for(s, id)
+    put_draft(mut s, f, id, if had.is_empty() || had.ends_with(" ") { "${had}${text}" } else { "${had} ${text}" })
+    true
+}

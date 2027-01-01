@@ -1,0 +1,91 @@
+/// What stays where it was when a pane comes with its older lines.
+namespace desk.pane
+
+test "older lines that come while the fingers scroll do not move what is in view, not by a part of a row" {
+    let panes = Panes.new()
+    let core = looking_back(mut panes)
+    let row = panes.all[0].view.metrics.cell_h
+    let _ = panes.touch(on(), mut core.client.panes[0], .By { points: row * 0.4 }, 1)
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
+    let part = panes.all[0].view.snap_shift_pt
+    let read = core.client.panes[0].replica.screen.row_text(0).clone()
+    assert part > 0.0 && part < row
+    sent_anew(mut core, "a\r\nb\r\nc\r\n${EIGHT}", 2)
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 2)
+    assert panes.all[0].view.snap_shift_pt == part && core.client.panes[0].replica.screen.row_text(0) == read
+    // The next move goes on from there: 0.4 and 0.6 of a row are one.
+    let at = core.client.panes[0].replica.screen.viewport_offset()
+    let _ = panes.touch(on(), mut core.client.panes[0], .By { points: row * 0.7 }, 3)
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 3)
+    assert core.client.panes[0].replica.screen.viewport_offset() == at + 1
+}
+
+test "lines that come together with the older ones or another height are new output below, and nothing else is" {
+    for (rows, more, want) in [(4u64, "", 0u64), (4, "\r\nmore\r\nend", 2), (6, "", 0), (6, "\r\nmore\r\nend", 2)] {
+        let panes = Panes.new()
+        // So a new terminal is painted in other colours.
+        panes.palette.base_fg = panes.palette.base_ansi[1]
+        let core = looking_back(mut panes)
+        let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
+        sent_anew(mut core, "", 2)
+        core.client.panes[0].replica.screen = vt.Terminal.new(rows, 20)
+        core.client.panes[0].replica.screen.feed(std.bytes.of_str("a\r\nb\r\nc\r\n${EIGHT}${more}"))
+        let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 2)
+        assert core.client.panes[0].scroll > 0 && panes.all[0].below == want
+    }
+}
+
+priv fn left_click(shift: bool, row: u64) -> desk.base.Touch {
+    .Input { input: .PointerDown { button: .Left, col: 0, row, x_pt: 0.0, y_pt: 0.0, clicks: .Single, mods: vt.KeyMods { shift } } }
+}
+
+test "Shift still selects from the last click when older lines came in between" {
+    let panes = Panes.new()
+    let core = looking_back(mut panes)
+    let _ = panes.touch(on(), mut core.client.panes[0], left_click(false, 3), 1)
+    let last = core.client.panes[0].replica.screen.row_text(3).trim().clone()
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 1)
+    sent_anew(mut core, "a\r\nb\r\nc\r\n${EIGHT}", 2)
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 2)
+    let first = core.client.panes[0].replica.screen.row_text(0).trim().clone()
+    let _ = panes.touch(on(), mut core.client.panes[0], left_click(true, 0), 3)
+    let text = core.client.panes[0].replica.screen.selected_text().clone()
+    assert text.starts_with(first) && text.contains("\n${last[0..1]}") && text.split("\n").len() == 4
+}
+
+test "the prompt above is gone to once it is here" {
+    let panes = Panes.new()
+    let core = bphux.state.Core.new(20, 4, [1, 2])
+    core.client.panes.push(pane_with(EIGHT, 1))
+    core.client.panes[0].replica.left_out = true
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 0)
+    let _ = panes.touch(on(), mut core.client.panes[0], .Input { input: .JumpPrompt(-1) }, 1)
+    // So the connection asks for the older lines.
+    assert core.client.panes[0].searched && core.client.panes[0].replica.screen.viewport_offset() == 0
+    sent_anew(mut core, "a\r\n\x1b]133;A\x07$ make\r\nb\r\n${EIGHT}", 2)
+    let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, 2)
+    assert core.client.panes[0].replica.screen.row_text(0).trim() == "$ make"
+    assert !core.client.panes[0].searched && core.client.panes[0].scroll > 0
+}
+
+test "a terminal that is sent anew learns its icons again, and a program's own form stays" {
+    provide { std.sys.Host } {
+        // The build puts it there.
+        let font = IconFont.read(std.sys.Fs.read("../../JetBrainsMonoNLNerdFontMono-Regular.ttf") ?? [])
+        assert font is .Some(_)
+        let panes = Panes.new()
+        let core = bphux.state.Core.new(20, 4, [1, 2])
+        // The program tells a form of its own for the second one: a triangle.
+        let own = "\u{1b}_25a1;r;cp=f115;AAEAAAAAAGQAZAACAAAAAQEBAAAAAAAAAAAAMgBkAGQAAA==\u{1b}\\"
+        core.client.panes.push(pane_with("${own}\u{f07b} \u{f115} \u{e0b8}", 1))
+        for gen in 1..3u64 {
+            if gen == 2 { sent_anew(mut core, "\u{f07b} \u{e0b8}", gen) }
+            let _ = panes.look_at(on(), mut core.client.panes[0], true, 1.0, gen)
+            let had = core.client.panes[0].replica.screen.glyph_contains(0xf115)
+            teach(font, mut core.client.panes[0].replica.screen, mut panes.all[0].view)
+            assert core.client.panes[0].replica.screen.glyph_contains(0xf07b) && is_told_empty(panes.all[0].view, 0xf07b)
+            assert panes.all[0].view.media.find_glyph(0xe0b8) is .Some(_) && !is_told_empty(panes.all[0].view, 0xe0b8)
+            assert had == (gen == 1) && !is_told_empty(panes.all[0].view, 0xf115)
+        }
+    }
+}

@@ -1,0 +1,93 @@
+/// Filter the sidebar in place. Search expanded rows without changing stored folds.
+namespace desk.list
+
+pub fn stop_filter(mut s: State) {
+    if !s.filtering { return }
+    s.query = ""
+    s.filtering = false
+    s.anchor = 0
+    s.seen = .None
+}
+
+priv fn includes_text(r: Row, query: str) -> bool {
+    r.text.lower().contains(query) || r.also.lower().contains(query)
+}
+
+/// Include a matching branch and the ancestors of each matching leaf.
+priv fn shown_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
+    let query = s.query.trim().lower()
+    if query.is_empty() { return tree_rows(f, "", s.expanded) }
+    let all = tree_rows(f, query)
+    let keep = [false for _ in all]
+    let parents = [0u64; 4]
+    let branch: u64 = 4
+    for i in 0..all.len() {
+        let depth = all[i].depth
+        parents[depth] = i
+        if depth <= branch { branch = 4 }
+        if branch < depth { keep[i] = true; continue }
+        if !includes_text(all[i], query) { continue }
+        branch = depth
+        for k in 0..depth + 1 { keep[parents[k]] = true }
+    }
+    let result: Vec<Row> = []
+    for i in 0..all.len() {
+        if !keep[i] { continue }
+        let row = all[i].clone()
+        row.drag = false
+        row.folded = .None
+        result.push(move row)
+    }
+    result
+}
+
+priv fn filter_control(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let fill = if s.filtering { f.look.under } else { ui.Color.clear() }
+    let style = ui.Style { radius: f.look.finish.pill, bg: .Some(fill), animate: true, transition: f.smoothing.curve(desk.base.MOVES) }
+    v.row("filter", ui.Box { w: .Fill, h: .Fixed { pt: strip_h(f) }, align: .Center, style: v.style(style) }) { mut v =>
+        icon_button(f, "icon", if s.filtering { "Close filter" } else { "Filter" }, .Filter, s.filtering, target(f), mut v, .ToggleFilter)
+        if !s.filtering {
+            if f.compact() && s.resume is .Some(pair) { resume_button(f, pair.1, resume_room(f), mut v) }
+            return
+        }
+        let ink = if s.query.is_empty() { f.look.quiet } else { f.look.text }
+        let field = ui.Style { bg: .Some(ui.Color.clear()), pad: ui.Insets.zero(), ..desk.base.lines(f.text_size(desk.base.BODY), ink) }
+        v.field("field", desk.base.hinted("Filter"), s.query, ui.FieldSpec { w: .Fill, h: .Fixed { pt: strip_h(f) }, style: v.style(field) }) { move text => .Filter { text } }
+        v.on_key(.Escape, ui.Mods {}, .ToggleFilter)
+        v.on_key(.Enter, ui.Mods {}, .VisitMatch)
+        v.on_input { move e => desk.base.left(f, e) }
+    }
+}
+
+/// Between the buttons of the page's last row.
+priv fn resume_room(f: desk.base.Facts) -> f32 {
+    let .Some(at) = f.list else { return 0.0 }
+    let buttons = if f.waiting_n() > 0 && !badge_fits(f, at.w) { 4.0 } else { 3.0 }
+    at.w - 2.0 * PAD - buttons * target(f) - 22.0
+}
+
+priv fn resume_button(f: desk.base.Facts, name: str, room: f32, mut v: ui.View<Msg>) {
+    // A name may be cut, but not down to a letter or two.
+    let says = "Back to ${name}".trim()
+    if words_wide(f, says) > room && words_wide(f, "Back to name") > room { says = "Back" }
+    if f.hand is .Some(_) { hand_resume(f, says, mut v); return }
+    let face = ui.Style { bg: .Some(ui.Color.clear()), pressed_bg: .Some(f.look.under), radius: f.look.finish.control, pad: ui.Insets.xy(8.0, 0.0), ..desk.base.words(f.text_size(desk.base.BODY), f.look.accent) }
+    v.button_box("resume", says, .Fill, .Fill, v.style(face), .Run { name: "dismiss-sessions" })
+    v.describe_label("Dismiss sessions")
+}
+
+/// On glass between the round buttons, and as high as they look.
+priv fn hand_resume(f: desk.base.Facts, says: str, mut v: ui.View<Msg>) {
+    v.stack("resume-room", ui.Box.fill()) { mut v =>
+        v.button_box("resume", "", .Fill, .Fill, v.style(ui.Style { bg: .Some(ui.Color.clear()) }), .Run { name: "dismiss-sessions" })
+        v.describe_label("Dismiss sessions")
+        let glass = desk.base.glass_of(f, desk.base.DISC / 2.0)
+        let face = ui.Style { pad: ui.Insets.xy(16.0, 0.0), pressed_opacity: .Some(0.6), inherit_hover: true, ..glass }
+        let letters = ui.Style { font: ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MEDIUM), ..desk.base.words(f.text_size(desk.base.BODY), f.look.text) }
+        v.row("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.row("pill", ui.Box { w: .Hug, h: .Fixed { pt: desk.base.DISC }, align: .Center, style: v.style(face) }) { mut v =>
+                desk.base.one_line("says", says, .Hug, letters, mut v)
+            }
+        }
+    }
+}

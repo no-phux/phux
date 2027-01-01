@@ -1,0 +1,35 @@
+# A tap on a link shows where it goes. Only a yes opens it, and a tap beside a link asks nothing.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+click work
+wait $
+type clear; printf 'see https://a.test/path and \033]8;;https://other.test/y\033\\here\033]8;;\033\\ end%s\n' $((1+1))
+key enter
+wait end2
+click cell 1 2
+gone Open this link
+click cell 1 10
+wait Open this link to a.test?
+wait https://a.test/path
+shot link.png
+click Cancel
+gone Open this link
+click cell 1 30
+wait Open this link to other.test?
+wait https://other.test/y
+click Open
+wait link: https://other.test/y
+gone Open this link
+# Beside a link the pane has the keyboard again, after a no as after a yes.
+click cell 1 10
+wait Open this link to a.test?
+type leaked
+click Cancel
+gone Open this link
+click cell 1 2
+type echo typed-$((1+1))
+key enter
+wait typed-2
+gone leaked

@@ -1,0 +1,39 @@
+/// What a pane is called before its twins are told apart.
+namespace desk.app
+
+/// A command is longer than a row soon. This much of it says which one it was.
+priv const LONGEST: u64 = 40
+
+/// The name that a person gave, or else what runs: an agent, a script by its file, a program. A shell that
+/// waits is called by the command that ran in it last, when it marks its commands, and else has no name here.
+pub fn called(p: view bphux.state.Pane) -> str {
+    let given = p.title.trim()
+    if !given.is_empty() { return given }
+    if !p.agent.is_empty() { return bphux.screen.agent_label(p.program_title, p.agent, p.cwd) }
+    let what = if p.own_shell { last_ran(p.command) } else { own_name(program(p.script, p.foreground), p.program_title) }
+    if what.is_empty() && (p.is_content || !p.stopped.is_empty()) { p.flavor.clone() } else { what }
+}
+
+priv fn last_ran(command: str) -> str { ui.tokens.fit(command, LONGEST, .Right) }
+
+/// The same for a pane of a session that is not shown here.
+priv fn called_elsewhere(p: bphux.state.OtherPane, agent: str) -> str {
+    let given = p.title.trim()
+    if !given.is_empty() { return given }
+    if !agent.is_empty() { return bphux.screen.agent_label(p.program_title, agent, p.cwd) }
+    let what = if p.own_shell { last_ran(p.command) } else { own_name(program(p.script, p.foreground), p.program_title) }
+    if what.is_empty() { (p.ended ?? "").clone() } else { what }
+}
+
+/// What runs no program is called what it calls itself.
+priv fn own_name(runs: str, title: str) -> str { if runs.is_empty() { bphux.state.one_line(title).trim() } else { runs.clone() } }
+
+/// `bash` says nothing about a pane that builds.
+priv fn program(script: str, name: str) -> str { if script.is_empty() { name.clone() } else { script.clone() } }
+
+/// What closing the pane would end, or nothing at an idle prompt.
+pub fn runs_of(c: bphux.state.Core, p: view bphux.state.Pane) -> Option<str> {
+    let runs = c.ends(p)
+    if runs.is_empty() { return .None }
+    .Some(if p.agent.is_empty() { program(p.script, runs) } else { runs })
+}

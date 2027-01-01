@@ -1,0 +1,55 @@
+/// Selectors opened from Settings keep the sheet and its navigation. The
+/// same commands from Find open their usual standalone dialogs.
+namespace desk.app
+
+/// A mobile settings page owns the screen, including the empty space below
+/// its rows. No dismiss target or pane controls sit behind it.
+priv fn phone_settings(a: Areas, f: desk.base.Facts, o: desk.base.Over, there: bool, mut v: ui.View<Msg>) {
+    let style = ui.Style { blocks_input: true, bg: .Some(f.look.ground), ..fading(desk.base.comes(f, 0.0), there) }
+    v.stack("over", ui.Box.fill().with_style(v.style(style))) { mut v =>
+        if !o.in_settings { draw_over(a, f, o, mut v); return }
+        let h = f.hand ?? { return }
+        v.col("host", ui.Box.fill().with_style(v.style(ui.Style { pad: h.safe }))) { mut v =>
+            v.col("sheet", ui.Box.fill()) { mut v =>
+                v.col("content", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets.xy(desk.base.ASKS, 0.0) }))) { mut v =>
+                    v.row("bar", ui.Box { w: .Fill, h: .Fixed { pt: 60.0 }, align: .Center }) { mut v =>
+                        desk.base.button(f, "back", "Back to Settings", .Bare, mut v, .Away)
+                    }
+                    draw_over(a, f, o, mut v)
+                }
+            }
+        }
+    }
+    untouched(there, mut v)
+}
+
+priv fn settings_selector(o: desk.base.Over) -> bool {
+    match o.area {
+        "settings" => o.what == "themes" || o.what == "fonts" || o.what == "cursors" || o.what == "old",
+        "finder" => o.what == "keys",
+        "places" => o.what == "update" || o.what == "channels" || o.what.starts_with("switch "),
+        _ => false,
+    }
+}
+
+priv fn settings_page(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let wide = desk.settings.wide(f)
+    let pad = ui.Insets { top: desk.base.dialog_top(f, .High), bottom: 0.0, left: 0.0, right: 0.0 }
+    v.col("host", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(ui.Style { pad }) }) { mut v =>
+        let size = ui.Box.fixed(desk.base.dialog_wide(f, if wide { 780.0 } else { 560.0 }), desk.base.settings_height(f) + 2.0)
+        v.row("sheet", size.with_style(v.style(ui.Style { pad: ui.Insets.all(1.0), ..desk.base.raised(f) }))) { mut v =>
+            if wide {
+                let current = match o.what { "fonts" | "cursors" => "group-terminal", "channels" => "group-app", _ => o.what.clone() }
+                v.scope("nav", |move m: desk.settings.Msg| -> Msg { .Settings(move m) }, |mut v: ui.View<desk.settings.Msg>| desk.settings.sidebar(a.settings, f, current, mut v))
+            }
+            v.col("content", ui.Box.fill().with_style(v.style(desk.settings.content_style(f)))) { mut v =>
+                desk.base.button(f, "back", "Back to Settings", .Bare, mut v, .Away)
+                v.spacer("gap", .Fill, .Fixed { pt: desk.base.AROUND })
+                draw_over(a, f, o, mut v)
+            }
+        }
+        v.describe_dialog()
+        v.describe_label("Settings")
+        v.on_input { move _e => .Pass }
+    }
+}

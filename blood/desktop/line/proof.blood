@@ -1,0 +1,63 @@
+/// Whether the server is still there, asked once each time that the person comes back to an app that the system had
+/// stopped. The connection may have died meanwhile, and nothing says so before something is sent.
+namespace desk.line
+
+/// So long the server may say nothing at all before there is another connection. What is typed waits.
+pub const PROOF_NS: u64 = 2000000000
+/// The first number of these pings. `Typing` counts its own from 1.
+priv const FIRST: u64 = 9223372036854775808
+
+@derive(Copy)
+pub enum Proof {
+    /// It goes as sure as any connection.
+    Sure,
+    /// The person is back, and the next turn asks.
+    Due,
+    /// Asked at that time.
+    Asked { since: u64 },
+}
+
+/// The person is back. A server that never answered a ping is not asked: what was typed would wait for nothing.
+pub fn Server.returned(mut s: Server) { if s.is_open() && s.answers { s.proof = .Due } }
+
+/// Nobody knows whether anything sent now would arrive.
+pub fn Server.is_unsure(s: Server) -> bool { !(s.proof is .Sure) }
+
+priv fn Server.ping_there(mut s: Server, mut core: bphux.state.Core) {
+    s.pings += 1
+    bphux.ping(mut core.out, FIRST + s.pings)
+}
+
+/// A server that has just greeted is there, so this is when to learn whether it answers pings. Only one on another
+/// computer is ever lost without a word.
+pub fn Server.learn_answers(mut s: Server, mut core: bphux.state.Core) { if !s.answers && !s.host.is_empty() { s.ping_there(mut core) } }
+
+pub fn Server.ask_there(mut s: Server, mut core: bphux.state.Core) {
+    if !(s.proof is .Due) { return }
+    // One that has yet to show its session is waited for as it is, and so is what is typed.
+    if !core.placed { s.proof = .Sure; return }
+    s.ping_there(mut core)
+    s.proof = .Asked { since: core.now_ns }
+}
+
+pub fn Server.heard_answer(mut s: Server, nonce: u64, mut core: bphux.state.Core) {
+    s.answers = true
+    // The answer to an earlier one may have come before the app was stopped, and says nothing of now.
+    if s.proof is .Asked { .. } && nonce == FIRST + s.pings { s.proof = .Sure; core.touched = true }
+}
+
+/// When it is taken for lost. One that sends other things meanwhile is there, and only slow.
+pub fn Server.proof_ends(s: Server) -> Option<u64> {
+    match s.proof {
+        .Sure => .None,
+        .Due => .Some(0),
+        .Asked { since } => .Some(std.num.max(since, s.typing.heard_ns) + PROOF_NS),
+    }
+}
+
+/// Another connection at once when the answer did not come.
+pub fn Server.give_up_unsure(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc } {
+    if s.more || !(s.proof is .Asked { .. }) || core.now_ns < (s.proof_ends() ?? core.now_ns + 1) { return false }
+    s.wished = true
+    s.lose(mut core, s.gone())
+}

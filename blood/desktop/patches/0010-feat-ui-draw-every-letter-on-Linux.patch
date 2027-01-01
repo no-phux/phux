@@ -1,0 +1,508 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Fri, 25 Dec 2026 03:00:57 +0000
+Subject: [PATCH] feat(ui): draw every letter on Linux
+
+What neither the chosen font nor the fallback has comes from an installed font that has it. Letters and
+their marks are shaped together. Emoji are Blood's; as icons they fill their square.
+
+diff --git a/pkg/ui/linux/letters_linux.h b/pkg/ui/linux/letters_linux.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1640fb9b805adbcde002367cd73180b09f00ccfe
+--- /dev/null
++++ b/pkg/ui/linux/letters_linux.h
+@@ -0,0 +1,218 @@
++// Which font has a letter that neither the face a run asks for nor the fallback face has
++// (pkg/ui/linux/letters_linux.h). text_linux.c draws with it and wgpu_linux.c measures with it.
++#pragma once
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <fontconfig/fontconfig.h>
++#include <ft2build.h>
++#include FT_FREETYPE_H
++#include <hb.h>
++#include "../ui_ime.h"
++#include "hb_linux.h"
++
++#define LETTER_FONTS 24u
++#define LETTER_MEMO  1024u
++#define LETTER_PATH  1024u
++
++typedef struct {
++    char        path[LETTER_PATH];
++    int         index;
++    hb_script_t script;
++    FcCharSet  *has;
++} LetterFont;
++
++// memo is direct-mapped by letter. Its fonts are 1-based; 0 is a letter that no font has.
++typedef struct {
++    LetterFont fonts[LETTER_FONTS];
++    uint32_t   count;
++    struct { uint32_t letter; uint32_t font; } memo[LETTER_MEMO];
++} LetterFonts;
++
++// Asks Fontconfig for a scalable font with 'letter'; a colour bitmap could not be drawn.
++static inline bool letter_font_match(uint32_t letter, LetterFont *out) {
++    FcPattern *pat = FcPatternCreate();
++    FcCharSet *want = FcCharSetCreate();
++    bool ok = false;
++    if (pat && want && FcCharSetAddChar(want, letter)) {
++        FcPatternAddCharSet(pat, FC_CHARSET, want);
++        FcPatternAddString(pat, FC_FAMILY, (const FcChar8 *)"monospace");
++        FcPatternAddBool(pat, FC_SCALABLE, FcTrue);
++        FcPatternAddBool(pat, FC_COLOR, FcFalse);
++        FcConfigSubstitute(NULL, pat, FcMatchPattern);
++        FcDefaultSubstitute(pat);
++        FcResult res = FcResultNoMatch;
++        FcPattern *m = FcFontMatch(NULL, pat, &res);
++        FcChar8 *file = NULL;
++        FcCharSet *has = NULL;
++        FcBool colour = FcFalse;
++        if (m && FcPatternGetString(m, FC_FILE, 0, &file) == FcResultMatch && file &&
++            FcPatternGetCharSet(m, FC_CHARSET, 0, &has) == FcResultMatch && FcCharSetHasChar(has, letter) &&
++            (FcPatternGetBool(m, FC_COLOR, 0, &colour) != FcResultMatch || !colour)) {
++            int n = snprintf(out->path, sizeof(out->path), "%s", (const char *)file);
++            if (FcPatternGetInteger(m, FC_INDEX, 0, &out->index) != FcResultMatch) out->index = 0;
++            ok = n > 0 && (size_t)n < sizeof(out->path);
++            if (ok) out->has = FcCharSetCopy(has);
++        }
++        if (m) FcPatternDestroy(m);
++    }
++    if (want) FcCharSetDestroy(want);
++    if (pat) FcPatternDestroy(pat);
++    return ok;
++}
++
++// A font once found for a script draws all of that script it has: text in one script looks alike,
++// and Fontconfig is not asked for each letter of it. Symbols are of no script and are asked for.
++static inline uint32_t letter_font_known(const LetterFonts *l, uint32_t letter, hb_script_t script) {
++    if (script == HB_SCRIPT_COMMON || script == HB_SCRIPT_INHERITED || script == HB_SCRIPT_UNKNOWN) return 0u;
++    for (uint32_t i = 0; i < l->count; i++) {
++        if (l->fonts[i].script == script && FcCharSetHasChar(l->fonts[i].has, letter)) return i + 1u;
++    }
++    return 0u;
++}
++
++static inline uint32_t letter_font_find(LetterFonts *l, uint32_t letter) {
++    hb_script_t script = hb_unicode_script(hb_unicode_funcs_get_default(), letter);
++    uint32_t known = letter_font_known(l, letter, script);
++    if (known) return known;
++    LetterFont found = { .script = script };
++    if (!letter_font_match(letter, &found)) return 0u;
++    for (uint32_t i = 0; i < l->count; i++) {
++        const LetterFont *f = &l->fonts[i];
++        if (f->script == script && f->index == found.index && strcmp(f->path, found.path) == 0) {
++            FcCharSetDestroy(found.has);
++            return i + 1u;
++        }
++    }
++    if (l->count == LETTER_FONTS) {
++        FcCharSetDestroy(found.has);
++        return 0u;
++    }
++    l->fonts[l->count++] = found;
++    return l->count;
++}
++
++// Whether no font is asked for 'letter': it is a sign for programs, or no letter.
++static inline bool letter_undrawn(uint32_t letter) {
++    hb_unicode_general_category_t c = hb_unicode_general_category(hb_unicode_funcs_get_default(), letter);
++    return c == HB_UNICODE_GENERAL_CATEGORY_CONTROL || c == HB_UNICODE_GENERAL_CATEGORY_FORMAT ||
++           c == HB_UNICODE_GENERAL_CATEGORY_SURROGATE || c == HB_UNICODE_GENERAL_CATEGORY_UNASSIGNED;
++}
++
++// The 1-based font for 'letter', 0 when no font has it or it draws nothing.
++static inline uint32_t letter_font(LetterFonts *l, uint32_t letter) {
++    if (letter <= 0x20u || letter > 0x10FFFFu) return 0u;
++    uint32_t at = letter % LETTER_MEMO;
++    if (l->memo[at].letter == letter) return l->memo[at].font;
++    uint32_t font = letter_undrawn(letter) ? 0u : letter_font_find(l, letter);
++    l->memo[at].letter = letter;
++    l->memo[at].font = font;
++    return font;
++}
++
++static inline uint32_t letter_bytes(uint32_t c) { return c < 0x80u ? 1u : (c < 0x800u ? 2u : (c < 0x10000u ? 3u : 4u)); }
++
++// The faces a run is drawn with: its own, the usual fallback and the coloured one of emoji (or NULL), and
++// what is found for its letters.
++typedef struct {
++    FT_Face      own, usual, emoji;
++    LetterFonts *found;
++} LetterFaces;
++
++// Which of them: LETTER_FOUND + i is the font found->fonts[i]. Emoji, and letters that no font has, are left
++// to the run's own.
++#define LETTER_OWN    0u
++#define LETTER_USUAL  1u
++#define LETTER_FOUND  2u
++
++static inline bool letter_mark(uint32_t letter) {
++    hb_unicode_general_category_t c = hb_unicode_general_category(hb_unicode_funcs_get_default(), letter);
++    return c == HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK || c == HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK ||
++           c == HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK || letter == 0x200Cu || letter == 0x200Du;
++}
++
++static inline bool letter_in(const LetterFaces *f, uint32_t which, uint32_t letter) {
++    if (which == LETTER_OWN) return FT_Get_Char_Index(f->own, letter) != 0u;
++    if (which == LETTER_USUAL) return f->usual && FT_Get_Char_Index(f->usual, letter) != 0u;
++    return FcCharSetHasChar(f->found->fonts[which - LETTER_FOUND].has, letter);
++}
++
++// Whether that font has the letter s[at, to) begins with and all its marks, alone or as one letter.
++static inline bool letter_whole_in(const LetterFaces *f, uint32_t which, const uint8_t *s, uint32_t at, uint32_t to) {
++    uint32_t last = 0u;
++    while (at < to) {
++        uint32_t c = ui_utf8_scalar_at(s, to, at), both = 0u;
++        at += letter_bytes(c);
++        bool there = letter_in(f, which, c) || letter_undrawn(c) || (c >= 0xFE00u && c <= 0xFE0Fu);
++        bool joins = last && hb_unicode_compose(hb_unicode_funcs_get_default(), last, c, &both) && letter_in(f, which, both);
++        if (!there && !joins) return false;
++        last = joins ? both : c;
++    }
++    return true;
++}
++
++// Which font draws the letter s[at, to) with its marks: one with all of it, or else one with the letter.
++static inline uint32_t letter_which(const LetterFaces *f, const uint8_t *s, uint32_t at, uint32_t to) {
++    uint32_t c = ui_utf8_scalar_at(s, to, at);
++    if (letter_whole_in(f, LETTER_OWN, s, at, to)) return LETTER_OWN;
++    if (f->emoji && ui_emoji_span_end(s, to, at, !letter_in(f, LETTER_OWN, c)) && FT_Get_Char_Index(f->emoji, c)) return LETTER_OWN;
++    if (letter_whole_in(f, LETTER_USUAL, s, at, to)) return LETTER_USUAL;
++    for (uint32_t i = at; i < to; i += letter_bytes(ui_utf8_scalar_at(s, to, i))) {
++        uint32_t font = letter_font(f->found, ui_utf8_scalar_at(s, to, i));
++        if (font && letter_whole_in(f, LETTER_FOUND + font - 1u, s, at, to)) return LETTER_FOUND + font - 1u;
++    }
++    if (letter_in(f, LETTER_OWN, c)) return LETTER_OWN;
++    if (letter_in(f, LETTER_USUAL, c)) return LETTER_USUAL;
++    uint32_t font = letter_font(f->found, c);
++    return font ? LETTER_FOUND + font - 1u : LETTER_OWN;
++}
++
++// The end of the letter at 'at', with its marks.
++static inline uint32_t letter_end(const uint8_t *s, uint32_t len, uint32_t at) {
++    at += letter_bytes(ui_utf8_scalar_at(s, len, at));
++    while (at < len && s[at] >= 0xC2u) {
++        uint32_t c = ui_utf8_scalar_at(s, len, at);
++        if (!letter_mark(c) && !(c >= 0xFE00u && c <= 0xFE0Fu)) break;
++        at += letter_bytes(c);
++    }
++    return at < len ? at : len;
++}
++
++// The end of what one font draws from 'at' on, and which one that is. A space between two words of another
++// font belongs to them, so that words written from right to left keep their order.
++static inline uint32_t letter_span(const LetterFaces *f, const uint8_t *s, uint32_t len, uint32_t at, uint32_t *which) {
++    uint32_t to = letter_end(s, len, at);
++    *which = letter_which(f, s, at, to);
++    while (to < len) {
++        uint32_t next = letter_end(s, len, to);
++        if (s[to] == ' ' && *which != LETTER_OWN && next < len) {
++            uint32_t after = letter_end(s, len, next);
++            if (!letter_in(f, *which, ' ') || letter_which(f, s, next, after) != *which) return to;
++            to = after;
++            continue;
++        }
++        // Plain letters that no mark follows are in every run's own font.
++        bool plain = s[to] < 0x80u && next == to + 1u;
++        if ((plain ? LETTER_OWN : letter_which(f, s, to, next)) != *which) return to;
++        to = next;
++    }
++    return to;
++}
++
++// The piece of a text that one font draws.
++typedef struct { uint32_t from, to, which; } LetterPiece;
++
++// Moves 'p' to the piece that has the byte 'at'. It starts as { 0 }.
++static inline void letter_piece(const LetterFaces *f, const uint8_t *s, uint32_t len, uint32_t at, LetterPiece *p) {
++    if (at < p->from) *p = (LetterPiece){ 0 };
++    while (p->to <= at && p->to < len) {
++        p->from = p->to;
++        p->to = letter_span(f, s, len, p->from, &p->which);
++    }
++}
++
++static inline void letter_fonts_close(LetterFonts *l) {
++    for (uint32_t i = 0; i < l->count; i++) FcCharSetDestroy(l->fonts[i].has);
++    memset(l, 0, sizeof(*l));
++}
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index d3525c681905f2fa2f3aa9a3bc69ab802a0df75d..9d47cd362e5cdd6f920ad2f64b6e54c82d1e9cc4 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -1908,6 +1908,8 @@ static void linux_lower_icons(
+             glyph = ui_lookup_symbol(name, ic->byte_len);
+         }
+         tr.face = 0u;
++        // A picture has its middle where capitals have it.
++        if (base_kind == UI_ICON_EMOJI) tr.align |= (uint8_t)UI_RUN_TRIM_CAP;
+ 
+         // File and emoji icons ignore size_milli (matching macOS). Symbol icons clamp explicit
+         // size_milli to 0.95*side, and glyphs are fitted against actual shaped advance so wide
+@@ -1919,7 +1921,7 @@ static void linux_lower_icons(
+             float req_pt = (float)ic->size_milli / 64.0f;
+             pt = req_pt < cap_pt ? req_pt : cap_pt;
+         } else {
+-            pt = side * ((base_kind == UI_ICON_EMOJI) ? 0.65f : 0.8f);
++            pt = side * ((base_kind == UI_ICON_EMOJI) ? 0.76f : 0.8f);
+         }
+         if (txt && side > 1.0f) {
+             const uint8_t *gb = glyph ? (const uint8_t *)glyph : name;
+diff --git a/pkg/ui/linux/text_linux.c b/pkg/ui/linux/text_linux.c
+index 0044fe7f015b2bb8313d717639dc5ae2b4f1784e..e85bad63886358dec8de2c61b580b0edd99f1b21 100644
+--- a/pkg/ui/linux/text_linux.c
++++ b/pkg/ui/linux/text_linux.c
+@@ -24,6 +24,7 @@ UI_LINUX_DEP_LIB("freetype");
+ #include <hb.h>
+ #include <hb-ft.h>
+ #include "hb_linux.h"
++#include "letters_linux.h"
+ 
+ #define FONT_CACHE   96u
+ // The glyph map is open-addressed; GLYPH_BITS sizes it, a power of two.
+@@ -47,6 +48,8 @@ _Static_assert(SHAPE_CACHE_MAX_GLYPHS <= SHAPE_INIT_CAP, "SHAPE_CACHE_MAX_GLYPHS
+ // The fallback and color-emoji faces take the slots after the last registrable one.
+ #define FALLBACK_SLOT UI_FACE_SLOTS
+ #define EMOJI_SLOT    (UI_FACE_SLOTS + 1u)
++// Then the fonts found for letters that neither the run's face nor the fallback has.
++#define LETTER_SLOT   (UI_FACE_SLOTS + 2u)
+ 
+ // Where a face slot's glyphs come from: a font file and the face inside it.
+ typedef struct {
+@@ -78,12 +81,12 @@ typedef struct {
+     bool     used;
+ } GlyphEntry;
+ 
+-// One shaped glyph: its id in its face (fallback when fb, color emoji when emoji), advance and offsets in px.
++// One shaped glyph: its id in its face (slot fb when not 0, color emoji when emoji), advance and offsets in px.
+ typedef struct {
+     uint32_t gid;
+     uint32_t cluster;
+     float    adv, dx, dy;
+-    bool     fb;
++    uint32_t fb;
+     bool     emoji;
+     bool     blank;
+ } Shaped;
+@@ -116,6 +119,7 @@ struct UiText {
+     FaceFile     faces[UI_FACE_SLOTS];
+     FaceFile     fallback;
+     FaceFile     emoji;
++    LetterFonts  letters;
+     SizedFont    fonts[FONT_CACHE];
+     SizedFont   *cur_emoji;
+     uint64_t     clock;
+@@ -224,6 +228,7 @@ void ui_text_destroy(UiText *t) {
+     if (t->emoji_buf) hb_buffer_destroy(t->emoji_buf);
+     if (t->buf) hb_buffer_destroy(t->buf);
+     if (t->ft) FT_Done_FreeType(t->ft);
++    letter_fonts_close(&t->letters);
+     free(t->shaped);
+     free(t->color_atlas);
+     free(t->atlas);
+@@ -284,8 +289,11 @@ bool ui_text_register_face(UiText *t, uint32_t face, const uint8_t *spec, uint64
+ // filled is the regular sans.
+ static SizedFont *get_font_q4(UiText *t, uint32_t slot, uint32_t px_q4) {
+     if (!t) return NULL;
+-    const FaceFile *ff;
+-    if (slot == EMOJI_SLOT) {
++    const FaceFile *ff = NULL;
++    const LetterFont *found = NULL;
++    if (slot >= LETTER_SLOT) {
++        found = &t->letters.fonts[slot - LETTER_SLOT];
++    } else if (slot == EMOJI_SLOT) {
+         if (!t->emoji.set) return NULL;
+         ff = &t->emoji;
+     } else if (slot == FALLBACK_SLOT) {
+@@ -313,7 +321,7 @@ static SizedFont *get_font_q4(UiText *t, uint32_t slot, uint32_t px_q4) {
+     SizedFont *f = &t->fonts[free_ix < FONT_CACHE ? free_ix : cold];
+     if (f->used) drop_font(f);
+     FT_Face face = NULL;
+-    if (FT_New_Face(t->ft, ff->path, ff->index, &face) != 0) return NULL;
++    if (FT_New_Face(t->ft, found ? found->path : ff->path, found ? found->index : ff->index, &face) != 0) return NULL;
+     bool is_color = FT_HAS_COLOR(face) != 0;
+     float bitmap_scale = 1.0f;
+     if ((slot == EMOJI_SLOT && !is_color) || !ui_ft_set_size(face, px_q4, &bitmap_scale)) {
+@@ -471,6 +479,8 @@ static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t
+     if (!f->is_color) FT_Set_Transform(f->ft, NULL, &delta);
+     FT_Int32 load_flags = f->is_color ? (FT_LOAD_COLOR | FT_LOAD_DEFAULT)
+                                       : (FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT);
++    // An outline font may hold black and white bitmaps for small sizes, which the atlas cannot take.
++    if (!f->is_color && FT_IS_SCALABLE(f->ft)) load_flags |= FT_LOAD_NO_BITMAP;
+     FT_Error err = FT_Load_Glyph(f->ft, gid, load_flags);
+     if (!err && f->ft->glyph->format != FT_GLYPH_FORMAT_BITMAP) {
+         err = FT_Render_Glyph(f->ft->glyph, FT_RENDER_MODE_NORMAL);
+@@ -606,7 +616,46 @@ static uint32_t ensure_shaped(UiText *t, uint32_t need) {
+     return need;
+ }
+ 
+-// Shapes 'len' bytes; a glyph 'f' lacks comes from the fallback face. Answers the glyph count
++// Plain letters are in every face, so such a run asks for no other.
++static bool all_ascii(const uint8_t *s, uint32_t len) {
++    for (uint32_t i = 0; i < len; i++) {
++        if (s[i] >= 0x80u) return false;
++    }
++    return true;
++}
++
++// The face a glyph of 'slot' is drawn with, at the size of the run's face 'f'.
++static SizedFont *font_of(UiText *t, SizedFont *f, SizedFont *fb, uint32_t slot) {
++    if (slot == 0u) return f;
++    return slot == FALLBACK_SLOT ? fb : get_font_q4(t, slot, f->key & 0xFFFFu);
++}
++
++// Puts s[p.from, p.to), shaped as a whole by the font that has it, after the *n glyphs that are there. False
++// when that font does not open or there is no memory.
++static bool shape_piece(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s, LetterPiece p, uint32_t *n, float *w) {
++    uint32_t slot = p.which == LETTER_USUAL ? FALLBACK_SLOT : LETTER_SLOT + p.which - LETTER_FOUND;
++    SizedFont *lf = font_of(t, f, fb, slot);
++    if (!lf) return false;
++    ui_hb_shape_utf8(lf->hb, lf->ft, t->emoji_buf, s + p.from, p.to - p.from);
++    unsigned int count = 0;
++    const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(t->emoji_buf, &count);
++    const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(t->emoji_buf, &count);
++    if (*n > UINT32_MAX - count || ensure_shaped(t, *n + count) < *n + count) return false;
++    for (unsigned int k = 0; k < count; k++) {
++        Shaped g = { .cluster = p.from + info[k].cluster, .fb = slot, .blank = info[k].codepoint == 0u };
++        if (!g.blank) {
++            g.gid = info[k].codepoint;
++            g.adv = ((float)pos[k].x_advance / 64.0f) * lf->bitmap_scale;
++            g.dx = ((float)pos[k].x_offset / 64.0f) * lf->bitmap_scale;
++            g.dy = ((float)pos[k].y_offset / 64.0f) * lf->bitmap_scale;
++        }
++        t->shaped[(*n)++] = g;
++        *w += g.adv;
++    }
++    return true;
++}
++
++// Shapes 'len' bytes; a glyph 'f' lacks comes from a face that has it. Answers the glyph count
+ // and, through width_px, their whole advance, and returns the glyphs in *out_glyphs.
+ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s, uint32_t len, float *width_px, const Shaped **out_glyphs) {
+     if (!s || len == 0u) {
+@@ -645,6 +694,10 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
+     bool has_emoji = t->emoji.set && t->emoji_buf != NULL;
+     uint32_t failed_emoji_start = 0u;
+     uint32_t failed_emoji_end = 0u;
++    bool plain = all_ascii(s, len);
++    SizedFont *pictures = plain ? NULL : get_emoji_font(t, f, fb);
++    const LetterFaces faces = { .own = f->ft, .usual = fb ? fb->ft : NULL, .emoji = pictures ? pictures->ft : NULL, .found = &t->letters };
++    LetterPiece piece = { 0 };
+     bool truncated = false;
+     uint32_t n = 0u;
+     float w = 0.0f;
+@@ -672,6 +725,11 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
+             }
+             g = (Shaped){ .cluster = g.cluster, .adv = adv, .blank = true };
+         } else {
++            if (!plain) letter_piece(&faces, s, len, g.cluster, &piece);
++            if (piece.which != LETTER_OWN && shape_piece(t, f, fb, s, piece, &n, &w)) {
++                while (i < (uint32_t)count && info[i].cluster >= piece.from && info[i].cluster < piece.to) i++;
++                continue;
++            }
+             if (has_emoji && !(g.cluster >= failed_emoji_start && g.cluster < failed_emoji_end)) {
+                 uint32_t b0 = g.cluster;
+                 uint32_t b1 = ui_emoji_span_end(s, len, b0, g.gid == 0u);
+@@ -724,7 +782,7 @@ static uint32_t shape(UiText *t, SizedFont *f, SizedFont *fb, const uint8_t *s,
+                         g = (Shaped){
+                             .gid = fg, .cluster = g.cluster,
+                             .adv = ((float)fb->ft->glyph->advance.x / 64.0f) * fb->bitmap_scale,
+-                            .fb = true,
++                            .fb = FALLBACK_SLOT,
+                         };
+                     }
+                 }
+@@ -823,7 +881,7 @@ static void emit_range(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const S
+     for (uint32_t i = i0; i < i1; i++) {
+         const Shaped *g = &shaped[i];
+         if (!g->blank) {
+-            SizedFont *gf = g->emoji ? get_emoji_font(t, f, fb) : (g->fb ? fb : f);
++            SizedFont *gf = g->emoji ? get_emoji_font(t, f, fb) : font_of(t, f, fb, g->fb);
+             if (gf) emit_glyph(t, em, gf, g->gid, pen + g->dx, base_px, g->dy);
+         }
+         pen += g->adv;
+diff --git a/pkg/ui/linux/wgpu_linux.c b/pkg/ui/linux/wgpu_linux.c
+index 57ef491f749c527e60881e8478e3f1517c50870f..01ac36e2468c54656456401ac8aa103dab38d665 100644
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -2174,6 +2174,7 @@ UI_LINUX_DEP_LIB("freetype");
+ #include <hb.h>
+ #include <hb-ft.h>
+ #include "hb_linux.h"
++#include "letters_linux.h"
+ 
+ #define MEASURE_PATH_CAP  1024u
+ #define MEASURE_FONT_CAP  64u
+@@ -2215,6 +2216,7 @@ typedef struct {
+     MeasureFaceFile   sys_faces[UI_FACE_USER];
+     MeasureFaceFile   fallback;
+     MeasureFaceFile   emoji;
++    LetterFonts       letters;
+     MeasureRegFace    reg_faces[MEASURE_REG_CAP];
+     MeasureSizedFont  fonts[MEASURE_FONT_CAP];
+     uint64_t          clock;
+@@ -2353,6 +2355,28 @@ static MeasureSizedFont *ui_measure_get_sized_locked(const MeasureFaceFile *ff,
+     return slot;
+ }
+ 
++// How wide text[p.from, p.to) is in the font that has it, or less than 0 when that does not open.
++static double ui_measure_piece_locked(MeasureSizedFont *fb, uint32_t px_q4, const uint8_t *text, LetterPiece p) {
++    const MeasureSizedFont *lf = fb;
++    if (p.which != LETTER_USUAL) {
++        const LetterFont *l = &g_measure.letters.fonts[p.which - LETTER_FOUND];
++        MeasureFaceFile ff = { .face_ix = l->index, .set = true };
++        int n = snprintf(ff.path, sizeof(ff.path), "%s", l->path);
++        ff.path_hash = ui_measure_fnv1a((const uint8_t *)ff.path, (size_t)n);
++        lf = ui_measure_get_sized_locked(&ff, px_q4);
++    }
++    if (!lf) return -1.0;
++    ui_hb_shape_utf8(lf->hb, lf->ft, g_measure.emoji_buf, text + p.from, p.to - p.from);
++    unsigned int count = 0;
++    const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(g_measure.emoji_buf, &count);
++    const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(g_measure.emoji_buf, &count);
++    double w = 0.0;
++    for (unsigned int k = 0; k < count; k++) {
++        if (info[k].codepoint != 0u) w += ((double)pos[k].x_advance / 64.0) * (double)lf->bitmap_scale;
++    }
++    return w;
++}
++
+ static const MeasureRegFace *ui_measure_find_reg_locked(const UiText *t, uint8_t face) {
+     for (uint32_t i = 0u; i < MEASURE_REG_CAP; i++) {
+         if (g_measure.reg_faces[i].used &&
+@@ -2517,6 +2541,17 @@ float ui_text_measure(
+     bool has_emoji = g_measure.emoji.set && g_measure.emoji_buf != NULL;
+     uint32_t failed_emoji_start = 0u;
+     uint32_t failed_emoji_end = 0u;
++    bool plain = true;
++    for (uint32_t i = 0; i < tlen && plain; i++) plain = text[i] < 0x80u;
++    if (!plain && has_emoji) {
++        ef_tried = true;
++        f->last_use = ++g_measure.clock;
++        if (fb && fb->used) fb->last_use = ++g_measure.clock;
++        ef = ui_measure_get_sized_locked(&g_measure.emoji, px_q4);
++        if (ef && !FT_HAS_COLOR(ef->ft)) ef = NULL;
++    }
++    const LetterFaces faces = { .own = f->ft, .usual = fb && fb->used ? fb->ft : NULL, .emoji = ef ? ef->ft : NULL, .found = &g_measure.letters };
++    LetterPiece piece = { 0 };
+     double w_px = 0.0;
+     for (unsigned int i = 0; i < count; ) {
+         uint32_t cl = info[i].cluster;
+@@ -2536,6 +2571,13 @@ float ui_text_measure(
+             i++;
+             continue;
+         }
++        if (!plain) letter_piece(&faces, text, tlen, cl, &piece);
++        double piece_w = piece.which != LETTER_OWN ? ui_measure_piece_locked(fb, px_q4, text, piece) : -1.0;
++        if (piece_w >= 0.0) {
++            w_px += piece_w;
++            while (i < count && info[i].cluster >= piece.from && info[i].cluster < piece.to) i++;
++            continue;
++        }
+         if (has_emoji && !(cl >= failed_emoji_start && cl < failed_emoji_end)) {
+             uint32_t b1 = ui_emoji_span_end(text, tlen, cl, info[i].codepoint == 0u);
+             uint32_t next_off = ui_utf8_next_off(text, tlen, cl);

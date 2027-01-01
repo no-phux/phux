@@ -1,0 +1,132 @@
+namespace desk.base
+
+test "pointer menus keep an even inset and dialogs fit narrow windows" {
+    let f = three()
+    f.window.w = 200.0
+    f.window.h = 160.0
+    let start = menu_rect(f, 0.0, 0.0, 220.0, 2)
+    assert start.x == AROUND && start.y == AROUND && start.right() == 200.0 - AROUND
+    let end = menu_rect(f, 200.0, 160.0, 120.0, 2)
+    assert end.right() == 200.0 - AROUND && end.bottom() == 160.0 - AROUND
+    f.window.w = 150.0
+    assert dialog_wide(f, 420.0) == 126.0
+}
+
+priv fn chord_of(text: str, mac: bool) -> Chord { parse_chord(text, mac) ?? Chord { key: .Hotkey { id: 0 } } }
+
+test "Control and Command are each its own on both systems" {
+    assert chord_of("ctrl-c", false).mods == ui.Mods { cmd: true }
+    assert chord_of("ctrl-c", true).mods == ui.Mods { ctrl: true }
+    assert chord_of("cmd-c", true).mods == ui.Mods { cmd: true }
+    assert chord_of("shift-pageup", false) == Chord { key: .PageUp, mods: ui.Mods { shift: true } }
+    assert chord_of("f12", false).key == .F { n: 12 }
+}
+
+test "a chord that says no key is refused" {
+    assert parse_chord("ctrl-", false) is .None
+    assert parse_chord("ctrl-nokey", false) is .None
+    assert parse_chord("a-b", false) is .None
+    assert parse_chord("f13", false) is .None
+}
+
+test "a command that is carried out by the shared client keeps its arguments" {
+    let n = named("split-pane direction=vertical count=2")
+    assert n.name == "split-pane"
+    assert n.args.len() == 2
+    assert n.args[0].key == "direction"
+    let count = if n.args[1].value is .Int(v) { v } else { 0 }
+    assert count == 2
+}
+
+test "a chord is shown as the person's keyboard has it" {
+    assert chord_of("ctrl-shift-d", false).shown(false) == "Ctrl+Shift+D"
+    assert chord_of("cmd-alt-left", true).shown(true) == "\u{2325}\u{2318}\u{2190}"
+    assert chord_of("ctrl-shift-d", true).shown(true) == "\u{2303}\u{21E7}D" && chord_of("cmd-f5", true).shown(true) == "\u{2318}F5"
+    assert chord_of("cmd-alt-left", true).worded(true) == "Option+Cmd+Left"
+    assert chord_of("shift-pageup", false).shown(false) == "Shift+Page Up"
+}
+
+priv fn spot(line: u32, id: u32, x: f32, y: f32, w: f32, h: f32) -> Tile {
+    Tile { pane: PaneRef { line: LineId { n: line, gen: 0 }, pane: bphux.state.PaneId { id } }, at: ui.Rect.new(x, y, w, h) }
+}
+
+/// Two panes over each other on the left, of one session, and one of another session on the right.
+priv fn three() -> Facts {
+    let f = Facts.new(Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.frames = [
+        Frame { line: LineId { n: 1, gen: 0 }, tiles: [spot(1, 1, 0.0, 0.0, 100.0, 50.0), spot(1, 2, 0.0, 60.0, 100.0, 50.0)] },
+        Frame { line: LineId { n: 2, gen: 0 }, tiles: [spot(2, 1, 110.0, 0.0, 100.0, 110.0)] },
+    ]
+    f
+}
+
+priv fn next_to(f: Facts, frame: u64, tile: u64, to: bphux.state.Direction) -> (u32, u32) {
+    if f.beside(f.frames[frame].tiles[tile].pane, to) is .Some(p) { (p.line.n, p.pane.id) } else { (0, 0) }
+}
+
+test "the arrows go to what is beside, whoever made the split" {
+    let f = three()
+    assert next_to(f, 0, 0, .Down) == (1, 2)
+    assert next_to(f, 0, 1, .Right) == (2, 1)
+    assert next_to(f, 1, 0, .Left) == (1, 1)
+    assert next_to(f, 0, 0, .Left) == (0, 0)
+    assert next_to(f, 1, 0, .Up) == (0, 0)
+}
+
+test "the argument of a command is read by its name" {
+    assert argument(named("show session=work"), "session") == "work"
+    assert argument(named("show"), "session").is_empty()
+}
+
+test "only connection notices take room beside the last name or on a card" {
+    let line = LineId { n: 1, gen: 0 }
+    let x = Frame { line, computer: "", session: "s", head: ui.Rect.new(0.0, 0.0, 800.0, 26.0), body: ui.Rect.new(0.0, 26.0, 800.0, 500.0), note: .Some("Saved"), tiles: [named_tile(line, 1, 0.0), named_tile(line, 2, 400.0)] }
+    assert x.aside() is .None && !x.has_card()
+    x.notice = .Some("Offline")
+    let end = x.aside() ?? ui.Rect.new(0.0, 0.0, 0.0, 0.0)
+    assert end.x > 430.0 && end.x + end.w == 800.0
+    x.notice = .Some(std.text.join(["long" for _ in 0..40], " "))
+    assert x.aside() is .None && x.has_card()
+}
+
+priv fn named_tile(line: LineId, id: u32, x: f32) -> Tile {
+    Tile { pane: PaneRef { line, pane: bphux.state.PaneId { host: "", id } }, at: ui.Rect.new(x, 26.0, 400.0, 500.0), head: ui.Rect.new(x, 0.0, 400.0, 26.0), name: "zsh" }
+}
+
+test "a terminal without a theme keeps our colours, whatever Blood's own become" {
+    let dark = desk.base.blank(.Dark).term.palette.clone()
+    assert dark.base_bg == desk.base.rgb_of(0x0f1116) && dark.base_cursor == desk.base.rgb_of(0xe6ecf5)
+    assert dark.base_ansi[1] == desk.base.rgb_of(0xe06c75) && dark.base_ansi[15] == desk.base.rgb_of(0xeef2f8)
+    let light = desk.base.blank(.Light).term.palette.clone()
+    assert light.base_fg == desk.base.rgb_of(0x1f2328) && light.base_ansi[4] == desk.base.rgb_of(0x0969da)
+}
+
+test "grey text can be read in our own dark theme, like every colour but the black" {
+    let t = colours(.Dark)
+    for i in 1..16u64 { assert ui.terminal.ensure_min_contrast(t.ansi[i], t.bg, 3.0) == t.ansi[i] }
+}
+
+test "the bar says how many matches there are, and when there can be more" {
+    assert counted("", Tally { at: 1, of: 2 }) == ("", "")
+    assert counted("a", Tally { busy: true }) == ("", "")
+    assert counted("a", Tally {}) == ("No matches", "None")
+    assert counted("a", Tally { more: true }) == ("None so far", "0+")
+    assert counted("a", Tally { at: 3, of: 16 }) == ("3 of 16", "3/16")
+    assert counted("a", Tally { at: 3, of: 200, more: true }) == ("3 of 200+", "3/200+")
+    assert counted("a", Tally { at: 3, of: 200, busy: true }) == ("3 of 200+", "3/200+")
+}
+
+test "a match can be seen and read in the colours of a theme, and has its yellow" {
+    let own = marked(.Dark, rgb_of(0xe0e4eb), rgb_of(0x0f1116), rgb_of(0xe5c07b))
+    assert own.active_match_bg == rgb_of(0xe5c07b) && own.match_bg == colours(.Dark).match_bg
+    // Solarized, whose letters are close to its ground, in the dark and in the light. Its yellow hardly shows on that.
+    for (kind, text, ground, yellow) in [(ui.terminal.ThemeKind.Dark, 0x839496u32, 0x002b36u32, 0xb58900u32), (.Light, 0x657b83, 0xfdf6e3, 0xb58900)] {
+        let t = marked(kind, rgb_of(text), rgb_of(ground), rgb_of(yellow))
+        let plain = ui.terminal.srgb_contrast_ratio(rgb_of(text), rgb_of(ground))
+        assert ui.terminal.srgb_contrast_ratio(rgb_of(text), mixed(rgb_of(ground), t.match_bg, 0.62)) >= plain * 0.87
+        assert mixed(rgb_of(ground), t.match_bg, 0.62) != rgb_of(ground)
+        assert ui.terminal.srgb_contrast_ratio(t.active_match_bg, rgb_of(ground)) >= 1.5
+    }
+    // A yellow that is lost on the ground is not taken.
+    assert marked(.Light, rgb_of(0x1f2328), rgb_of(0xfafbfd), rgb_of(0xffe000)).active_match_bg == colours(.Light).active_match_bg
+}

@@ -1,0 +1,69 @@
+namespace desk.line
+
+test "the directory of another session allows only its current non-secret terminals" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.look_everywhere()
+    l.core.placed = true
+    l.core.client.connection = .Attached
+    let link = bphux.server.Link.new("work", .Joins)
+    let session = bphux.server.Key { lo: 10 }
+    let block = bphux.server.Key { lo: 11 }
+    let v = bphux.server.View { host: link.host, server: link.host, view: 1, live: 1, session: bphux.server.Session { key: session, name: "zebra" } }
+    let row = bphux.server.Row { block: bphux.server.Block { session, key: block, alias: 9, creator: bphux.server.TERMINAL } }
+    let id = bphux.state.PaneId.local(9)
+    link.look_everywhere(mut l.core.out)
+    link.sessions.here = true
+    link.sessions.lines = [bphux.server.Line { key: session, name: "zebra" }]
+    link.read_others(mut l.core.out)
+    for password in [true, false] {
+        row.live.status = .Some(bphux.server.Status { detail: bphux.server.Detail { occupant: bphux.state.Occupant { password } } })
+        v.put_row(row)
+        link.others[0].mirror.current = true
+        link.others[0].mirror.view = .Some(v.clone())
+        l.core.show_elsewhere(link)
+        l.core.link = .Some(link.clone())
+        l.core.out.clear()
+        l.preview([id.clone()], 1)
+        assert l.core.client.panes.is_empty()
+        assert (l.core.out.len() == 0) == password
+    }
+    assert l.core.out.view_of()[4] == bphux.server.BLOCK_READ
+    assert std.text.from_utf8_lossy(l.core.out.view_of()).contains(block.text())
+}
+
+test "reads come with colours, and rapid hovers bound outstanding requests" {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.placed = true
+    l.core.client.connection = .Attached
+    let link = bphux.server.Link.new("work", .Joins)
+    let session = bphux.server.Key { lo: 10 }
+    let block = bphux.server.Key { lo: 11 }
+    let v = bphux.server.View { host: link.host, server: link.host, view: 1, live: 1, session: bphux.server.Session { key: session, name: "work" } }
+    v.put_row(bphux.server.Row { block: bphux.server.Block { session, key: block, alias: 9, creator: bphux.server.TERMINAL } })
+    link.mirror.current = true
+    link.mirror.view = .Some(move v)
+    l.core.link = .Some(move link)
+    let id = bphux.state.PaneId.local(9)
+    l.core.client.panes.push(bphux.state.Pane { id: id.clone(), key: block.bytes().view_of().to_vec(), replica: bphux.Replica.new(80, 24) })
+    l.preview([id.clone()], 1)
+    let sent = l.core.out.view_of()
+    assert sent[4] == bphux.server.BLOCK_READ
+    assert std.text.from_utf8_lossy(bphux.field(sent[5..], 6) ?? b"").ends_with("\"format\":2}")
+    let result = std.bytes.Bytes.new()
+    result.push_u16_be(SCREEN.len().to_u16())
+    result.push_str(SCREEN)
+    result.push_str("{\"cols\":40,\"rows\":23,\"rendered\":{\"format\":\"vt\",\"data\":\"eA==\"}}")
+    let body = std.bytes.Bytes.new()
+    bphux.put_field(mut body, 1, bphux.be(bphux.uint(sent[5..], 1), 4))
+    bphux.put_field(mut body, 4, result)
+    bphux.put_frame(mut l.server.rx, bphux.server.BLOCK_RESULT, body)
+    l.server.frames(mut l.core)?
+    assert l.server.reads[0].picture is .Some(p) && p.bytes == [120u8]
+    for i in 0..20u64 {
+        l.preview([], i)
+        l.preview([id.clone()], i)
+    }
+    assert l.server.reads.len() == LIMIT
+    l.preview([], 21)
+    assert l.server.preview_wake() is .None
+}

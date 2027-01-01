@@ -1,0 +1,66 @@
+/// An agent read as a conversation: what it and the person said, in the tile of its terminal and in place of that. It is
+/// a tile like any that has a line at its end, so `pages` holds it; here is what only a conversation has.
+namespace desk.talk
+
+/// What a tile has of one.
+pub struct Talk {
+    pub all: bphux.server.Talk = bphux.server.Talk {},
+    /// The rows of tools that are open, each by the first of them.
+    pub open: Vec<str> = [],
+    /// And those that a search opened.
+    pub found: Vec<str> = [],
+    /// How far the person is in what the agent asks.
+    pub reads: Reads = Reads {},
+    /// Which of the earlier prompts is on the line, counted from the newest, and how it stands there.
+    priv recalled: Option<(u64, str)> = .None,
+}
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "show-conversation", title: "Show Conversation or Terminal", group: .Pane, also: "chat agent messages transcript talk read native tui", mac: "cmd-shift-j", linux: "ctrl-alt-j", needs: .Agent, menu: true },
+        desk.base.Command { name: "stop-agent", title: "Stop the Agent", group: .Pane, also: "interrupt cancel chat", mac: "cmd-.", linux: "ctrl-alt-.", needs: .Busy, menu: true },
+    ]
+}
+
+pub fn command(f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    let at = on ?? (f.focus ?? { return })
+    if act.name == "stop-agent" { out.input(at.line, .StopAgent { pane: at.pane.clone() }); return }
+    if act.name != "show-conversation" { return }
+    let shown = if f.share(at) is .Some(x) { x.talk is .Some(_) } else { false }
+    out.input(at.line, .ShowTalk { pane: at.pane.clone(), on: !shown })
+}
+
+pub fn Talk.new() -> Talk { Talk {} }
+
+/// Opens the row that begins with this one, or closes it.
+pub fn Talk.fold(mut t: Talk, id: str) { if t.open.contains(id) { t.open.retain { x => x != id } } else { t.open.push(id.clone()) } }
+
+pub fn Talk.opens(t: Talk) -> Vec<str> { let all = t.open.clone(); for x in t.found { if !all.contains(x) { all.push(x.clone()) } }; all }
+
+/// The prompts of the person, the newest first, each once.
+priv fn Talk.prompts(t: Talk) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in 0..t.all.said.len() {
+        let s: view bphux.server.Said = t.all.said[t.all.said.len() - 1 - i]
+        if s.by is .Person && !s.cut && !s.text.trim().is_empty() && !out.contains(s.text) { out.push(s.text.clone()) }
+    }
+    out
+}
+
+/// The prompt before the one on the line, or after it. Words that the person began stay as they are.
+pub fn Talk.recalls(mut t: Talk, line: str, older: bool) -> Option<str> {
+    let at: Option<u64> = if t.recalled is .Some((k, text)) && text == line { .Some(k) } else { .None }
+    if at is .None && !line.is_empty() { return .None }
+    let all = t.prompts()
+    let next: Option<u64> = if older { .Some(if at is .Some(k) { k + 1 } else { 0 }) } else if at is .Some(k) && k > 0 { .Some(k - 1) } else { .None }
+    let k = next ?? {
+        t.recalled = .None
+        return if at is .Some(_) { .Some("") } else { .None }
+    }
+    if k >= all.len() { return .None }
+    t.recalled = .Some((k, all[k].clone()))
+    .Some(all[k].clone())
+}
+
+/// What stands there while nobody said anything.
+pub fn Talk.empty(t: Talk) -> str { if t.all.said.is_empty() { "Nothing was said here yet." } else { "" } }

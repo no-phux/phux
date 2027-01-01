@@ -1,0 +1,11 @@
+# keeps windows
+# Another start of the app opens what it was started with in this one, and ends.
+focus
+wait $
+sh phux new -s other --json -- sh -c 'echo hello other; exec sh'
+wait ended 0
+sh "$DESK" phux://session/other --state "$DESK_STATE" && echo handed
+wait hello other
+type echo in-$PHUX_SESSION-$((3+4)); cat
+key enter
+wait -7

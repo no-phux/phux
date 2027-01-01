@@ -1,0 +1,78 @@
+/// Session browsing from a pane title, including the compact fallback menu.
+namespace desk.finder
+
+priv fn roll_spaces(mut s: State, all: [Row], by: f32) {
+    s.wheel += by
+    if s.wheel.abs() < 80.0 { return }
+    move_space(mut s, all, if s.wheel < 0.0 { 1 } else { -1 })
+    s.wheel = 0.0
+}
+
+priv fn space_at(all: [Row], row: u64) -> Option<desk.base.Place> {
+    if row < all.len && all[row].go is .Show { place } { return .Some(place.clone()) }
+    .None
+}
+
+priv fn pan_spaces(mut s: State, all: [Row], o: desk.base.Over, drag: ui.DragEvent, stride: f32, row: u64, mut out: desk.base.Out) {
+    s.pull = 0.0
+    if drag.kind is .Start { s.pressed_space = space_at(all, row); return }
+    if drag.kind is .Cancel { s.pressed_space = .None; return }
+    if !desk.base.is_pulled(drag) {
+        if drag.kind is .End { tap_space(mut s, all, o, row, mut out) }
+        return
+    }
+    s.pressed_space = .None
+    drag_spaces(mut s, all, drag, stride, mut out)
+}
+
+priv fn drag_spaces(mut s: State, all: [Row], drag: ui.DragEvent, stride: f32, mut out: desk.base.Out) {
+    if drag.dy.abs() > drag.dx.abs() {
+        if drag.kind is .End && drag.dy > 60.0 { out.asks.push(.Close) }
+        return
+    }
+    let travel = std.num.clamp(-drag.dx / stride, -1.0, 1.0)
+    if drag.kind is .Move { s.pull = travel; return }
+    if travel.abs() >= 0.22 { move_space(mut s, all, if travel > 0.0 { 1 } else { -1 }) }
+}
+
+priv fn tap_space(mut s: State, all: [Row], o: desk.base.Over, row: u64, mut out: desk.base.Out) {
+    let pressed = std.mem.take(mut s.pressed_space) ?? { return }
+    let now = space_at(all, row) ?? { return }
+    if pressed.line != now.line || pressed.session != now.session { return }
+    take(mut s, all, row, o, .Here, mut out)
+}
+
+priv fn move_space(mut s: State, all: [Row], by: i64) {
+    let count = all.find_index({ r => r.go is .Run { .. } }) ?? all.len
+    if count < 2 { return }
+    s.space = if count == 2 { std.num.clamp(s.space + by, 0, 1) } else { s.space + by }
+}
+
+/// Leave the title visible unless the keyboard or a low split makes that impractical.
+priv fn session_room(f: desk.base.Facts) -> u64 {
+    let o: view desk.base.Over = f.over[f.over.len() - 1]
+    let top = if f.hand is .Some(h) { h.safe.top + desk.base.AROUND } else { desk.base.AROUND }
+    let low = f.low() - 3.0 * desk.base.AROUND
+    if o.on is .Some(on) && f.tile(on) is .Some(t) {
+        let below = t.head.bottom() + desk.base.TIGHT
+        if low - below >= 3.0 * height(f) { top = std.num.max(top, below) }
+    }
+    return std.num.max((low - top) / height(f), 1.0).to_u64()
+}
+
+/// Keep the host column level even when one workspace has a very long name.
+priv fn session_label(f: desk.base.Facts, r: Row, mut v: ui.View<Msg>) {
+    let ink = if r.current || r.go is .Run { .. } { f.look.accent } else { f.look.text }
+    v.canvas_static("symbol-${r.title}-${r.current}", ui.Size { w: 16.0, h: 16.0 }) { mut p =>
+        if r.go is .Run { name } { command_icon(if name == "new-session" { "new-pane" } else { "split-right" }, ui.canvas.StrokeStyle { width: 1.35, ink }, mut p) }
+        else { symbol(r.go, ink, mut p) }
+    }
+    let size = f.text_size(desk.base.BODY)
+    desk.base.one_line("name", r.title, .Fill, ui.Style { font: ui.Font.sized(size, ui.FACE_SEMIBOLD), ..desk.base.words(size, ink) }, mut v)
+    if r.detail.is_empty() {
+        if r.current { desk.base.one_line("current", "Current", .Hug, desk.base.words(f.text_size(desk.base.SMALL), ink), mut v) }
+        return
+    }
+    let width = desk.base.menu_rect(f, 0.0, 0.0, menu_wide(f, []), 1).w
+    desk.base.one_line("host", r.detail, .Fixed { pt: (width * 0.36).floor() }, desk.base.words(f.text_size(desk.base.SMALL), f.look.quiet), mut v)
+}

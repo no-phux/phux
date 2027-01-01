@@ -1,0 +1,37 @@
+/// The rows of a panel: a list of one height, with one of them picked.
+namespace desk.base
+
+/// Draws those from `first` to `end`. The picked one has its ground, when it is one of them.
+pub fn rows<Msg>(f: Facts, first: u64, end: u64, at: Option<u64>, mut v: ui.View<Msg>, row: |u64, mut ui.View<Msg>| -> ()) {
+    rows_at_height(f, first, end, at, f.row_high(), mut v, row)
+}
+
+pub fn rows_at_height<Msg>(f: Facts, first: u64, end: u64, at: Option<u64>, high: f32, mut v: ui.View<Msg>, row: |u64, mut ui.View<Msg>| -> ()) {
+    v.stack("rows", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        if at is .Some(i) && i >= first && i < end { picked_ground(f, first, true, (i - first).to_f32() * high, high, mut v) { _ => } }
+        v.col("all", ui.Box { w: .Fill, h: .Hug }) { mut v => for i in first..end { row(i, mut v) } }
+    }
+}
+
+/// What a row is called, and at its end what is told of it. A press takes it.
+pub fn row<Msg>(f: Facts, i: u64, title: str, tells: [(str, ui.Color)], move press: Msg, mut v: ui.View<Msg>) {
+    v.stack_at("row", i, ui.Box { h: .Fixed { pt: f.row_high() } }) { mut v =>
+        v.button_box("take", "", .Fill, .Fill, v.style(row_ground(f, false)), move press)
+        v.describe_label(title)
+        v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: AROUND, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>
+            one_line("title", title, .Fill, words(f.text_size(BODY), f.look.text), mut v)
+            v.decorative()
+            for n in 0..tells.len() {
+                if tells[n].0.is_empty() { continue }
+                v.row_at("detail", n, ui.Box { w: .Hug, max_w: std.num.min(f.window.w * 0.4, 200.0), h: .Fill, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                    one_line("value", tells[n].0, .Hug, words(f.text_size(SMALL), tells[n].1), mut v)
+                }
+            }
+        }
+    }
+}
+
+/// The name of the rows below it.
+pub fn heading<Msg>(f: Facts, i: u64, text: str, mut v: ui.View<Msg>) {
+    v.text_box("head${i}", text, .Fill, .Fixed { pt: f.row_high() }, v.style(ui.Style { pad: ui.Insets { left: PAD, top: 8.0, right: PAD, bottom: 0.0 }, ..words(f.text_size(TINY), f.look.quiet) }))
+}

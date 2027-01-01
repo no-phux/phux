@@ -1,0 +1,206 @@
+/// The settings of how a pane looks and behaves, and the lists that some are picked from.
+namespace desk.settings
+
+/// One family, or several with commas or as a list, of which the first that is there counts.
+priv fn fonts_of(rune: toml.Value) -> Vec<str> {
+    match rune.get("font-family") {
+        .Some(.Str { v }) => [n.trim().clone() for n in v.replace("\"", "").split(",") if !n.trim().is_empty()],
+        .Some(.Array { items }) => [v.clone() for x in items if x is .Str { v }],
+        .Some(_) | .None => [],
+    }
+}
+
+pub fn Read.look(mut r: Read, layers: [bphux.input.Layer], rune: toml.Value) {
+    r.manner.blinks = rune.get_str("cursor-blink") != .Some("off")
+    r.manner.icon = rune.get_bool("menu-bar-icon") ?? false
+    r.manner.secure = rune.get_bool("secure-input") ?? true
+    r.manner.contrast = r.number(place_of(layers, "minimum-contrast"), rune, "minimum-contrast", (1.0, 21.0), 1.0)
+    r.manner.line = r.number(place_of(layers, "line-height"), rune, "line-height", (1.0, 2.0), 0.0)
+    let bell: Option<toml.Value> = if rune.get_table("activity") is .Some(t) { t.get_table("bell") } else { .None }
+    // A name or a file instead of a yes is a sound as well.
+    if bell is .Some(b) { r.manner.bell = b.get_bool("sound") ?? b.get_str("sound") is .Some(_) }
+    r.manner.meta = match rune.get("option-as-meta") {
+        .Some(.Bool { v }) => if v { .Both } else { .Off },
+        .Some(.Str { v }) => meta_named(v) ?? {
+            r.fault = "${place_of(layers, "option-as-meta")}: Option as Alt must be off, both, left or right. It is off."
+            .Off
+        },
+        .Some(_) | .None => .Off,
+    }
+}
+
+pub fn Read.room(mut r: Read, own: str, doc: toml.Value) {
+    r.manner.pad = r.number("Line ${line_of(own, "padding")} of desktop.toml", doc, "padding", (0.0, 40.0), 0.0)
+    r.manner.rounded = r.switch_value(own, doc, "cursor-rounded", false)
+    r.manner.laser = r.switch_value(own, doc, "cursor-laser", false)
+    r.manner.lightning = r.switch_value(own, doc, "cursor-lightning", false)
+    r.manner.laser_strength = r.number("Line ${line_of(own, "cursor-laser-strength")} of desktop.toml", doc, "cursor-laser-strength", (50.0, 150.0), 100.0) / 100.0
+    r.manner.finish = finish_of(r.style_choice(own, doc, "interface-style", "angular"))
+    r.manner.glass = r.style_choice(own, doc, "pane-material", "glass") == "glass"
+    r.manner.motion = r.motion_style(own, doc)
+    let app = r.motion_level(own, doc, "motion-smoothing")
+    let cursor = r.motion_level(own, doc, "cursor-motion")
+    r.manner.smoothing = app ?? .Medium
+    r.manner.cursor_motion = cursor
+}
+
+priv fn Read.style_choice(mut r: Read, own: str, doc: toml.Value, key: str, other: str) -> str {
+    if doc.get(key) is .None { return "classic" }
+    let id = doc.get_str(key) ?? ""
+    if id == "classic" || id == other { return id }
+    r.fault = "Line ${line_of(own, key)} of desktop.toml: ${key} must be classic or ${other}."
+    "classic"
+}
+
+priv fn Read.motion_style(mut r: Read, own: str, doc: toml.Value) -> desk.base.Motion {
+    if doc.get("motion") is .None { return .Smooth }
+    match doc.get_str("motion") ?? "" {
+        "smooth" => .Smooth,
+        "snappy" => .Snappy,
+        _ => {
+            r.fault = "Line ${line_of(own, "motion")} of desktop.toml: motion must be smooth or snappy."
+            .Smooth
+        },
+    }
+}
+
+priv fn Read.motion_level(mut r: Read, own: str, doc: toml.Value, key: str) -> Option<desk.base.Smoothing> {
+    if doc.get(key) is .None { return .None }
+    let name = doc.get_str(key) ?? ""
+    for level in SMOOTHING { if name == level.1 { return .Some(level.0) } }
+    r.fault = "Line ${line_of(own, key)} of desktop.toml: ${key} must be off, low, medium or high."
+    .None
+}
+
+priv const SMOOTHING: [(desk.base.Smoothing, str, str); 4] = [
+    (.Off, "off", "Off"), (.Low, "low", "Low"), (.Medium, "medium", "Medium"), (.High, "high", "High"),
+]
+
+priv fn level_of(level: desk.base.Smoothing) -> u64 { SMOOTHING.find_index({ row => row.0 == level }) ?? 2 }
+
+priv fn step_cursor_motion(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+    let manner = read_now(s).manner
+    let at = level_of(manner.cursor_motion ?? manner.smoothing)
+    step_level(mut s, f, "cursor-motion", at, by, mut out)
+}
+
+priv fn step_motion(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
+    let at = level_of(read_now(s).manner.smoothing)
+    step_level(mut s, f, "motion-smoothing", at, by, mut out)
+}
+
+priv fn step_level(mut s: State, f: desk.base.Facts, key: str, at: u64, by: i64, mut out: desk.base.Out) {
+    let next = if by < 0 { at.saturating_sub(1) } else { std.num.min(at + 1, SMOOTHING.len() - 1) }
+    if next != at { write_desk(mut s, f, [set_string(key, SMOOTHING[next].1)], mut out) }
+}
+
+/// The steps of the room around the text.
+priv const PADS: [i64; 5] = [0, 4, 8, 12, 20]
+
+/// The next or the last step, as the file has it.
+priv fn pad_beside(pad: f32, by: i64) -> str {
+    let at: u64 = 0
+    for i in 0..PADS.len() { if PADS[i].to_f32() <= pad { at = i } }
+    let next = if by < 0 { if at == 0 { 0 } else { at - 1 } } else { std.num.min(at + 1, PADS.len() - 1) }
+    "${PADS[next]}"
+}
+
+/// A number between the two, or `usual` with a word about it.
+priv fn Read.number(mut r: Read, place: str, rune: toml.Value, key: str, range: (f64, f64), usual: f32) -> f32 {
+    let given: f64 = match rune.get(key) {
+        .Some(.Float { v }) => v,
+        .Some(.Int { v }) => v.to_f64(),
+        .Some(_) => 0.0,
+        .None => return usual,
+    }
+    if given >= range.0 && given <= range.1 { return given.to_f32() }
+    r.fault = "${place}: ${key} must be a number from ${range.0} to ${range.1}. The usual one is in use."
+    usual
+}
+
+priv const METAS: [(desk.base.Meta, str, str); 4] = [(.Off, "off", "Off"), (.Both, "both", "Both"), (.Left, "left", "Left"), (.Right, "right", "Right")]
+
+priv fn meta_named(name: str) -> Option<desk.base.Meta> {
+    for m in METAS { if m.1 == name { return .Some(m.0) } }
+    .None
+}
+
+/// What the settings say for it.
+pub fn meta_label(meta: desk.base.Meta) -> str {
+    for m in METAS { if m.0 == meta { return m.2.clone() } }
+    ""
+}
+
+/// The next or the last one, as the file has it.
+priv fn meta_beside(meta: desk.base.Meta, by: i64) -> str {
+    let at = METAS.find_index({ m => m.0 == meta }) ?? 0
+    METAS[step_of(at, METAS.len(), by)].1.clone()
+}
+
+/// The page with the fonts. The one in use is picked, and the first is the system's own.
+priv fn open_fonts(mut s: State, mut out: desk.base.Out) {
+    s.pick = 0
+    s.fonts = []
+    out.asks.push(.Fonts { area: "settings", what: "fonts" })
+    out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "fonts" } })
+}
+
+/// The families that this computer has, a line for each. One of pictures alone has no letters.
+priv fn got_fonts(mut s: State, text: str) {
+    let names = [n.trim() for n in text.split("\n") if !n.trim().is_empty() && !n.contains("Emoji")]
+    names.sort()
+    names.dedup()
+    s.fonts = names
+    let now = read_now(s).fonts
+    if !now.is_empty() { if s.fonts.find_index({ n => n == now[0] }) is .Some(i) { s.pick = i + 1 } }
+}
+
+priv fn keep_font(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    if s.pick > s.fonts.len() { return }
+    let edit = if s.pick == 0 { drop_key("rune.font-family") } else { set_string("rune.font-family", s.fonts[s.pick - 1]) }
+    write_config(mut s, f, [edit], mut out)
+    // The system's own is neither that nor the one of the old app.
+    if s.pick == 0 && s.own.text.contains("[old-app]") { write_desk(mut s, f, [drop_key("old-app.font-family")], mut out) }
+    out.asks.push(.Close)
+}
+
+/// A page to pick from, with its title and how many rows it has. None for the settings themselves.
+pub fn page(s: State, what: str) -> Option<(str, u64)> {
+    match what {
+        "themes" => .Some(("Theme", s.themes.len() + unread_themes(s).len())),
+        "cursors" => .Some(("Cursor", 3)),
+        "fonts" => .Some(("Font", s.fonts.len() + 1)),
+        "old" => .Some(("From the old app", came(s).len())),
+        _ => .None,
+    }
+}
+
+/// The row of such a page: what it is, and a word about it.
+pub fn choice(s: State, f: desk.base.Facts, what: str, i: u64) -> (str, str) {
+    if what == "cursors" { return (if i == 0 { "Block" } else if i == 1 { "Bar" } else { "Underline" }, "") }
+    if what == "fonts" { return (if i == 0 { "System" } else { s.fonts[i - 1].clone() }, "") }
+    if what == "old" { return came(s)[i].clone() }
+    // Those that can't be read come last. They can't be taken.
+    if i >= s.themes.len() { return (unread_themes(s)[i - s.themes.len()].0.clone(), "can't be read") }
+    (s.themes[i].title.clone(), theme_at(s, i, f.system).said())
+}
+
+priv fn to_letter(mut s: State, f: desk.base.Facts, what: str, text: str) {
+    let rows = rows_of(s, f.mac, f.hand)
+    let paged = page(s, what)
+    let (at, n) = match paged { .Some((_, n)) => (s.pick, n), .None => (s.at, rows.len()) }
+    for step in 1..=n {
+        let i = (at + step) % n
+        let title = if paged is .Some(_) { choice(s, f, what, i).0 } else if is_group(rows[i]) { continue } else { label(rows[i]) }
+        if !title.lower().starts_with(text.lower()) { continue }
+        if paged is .Some(_) {
+            s.pick = i
+            s.scroll.follow(n, fit(f, what), i)
+        } else {
+            s.at = i
+            let (start, stop) = visible_rows(rows, i)
+            s.scroll.follow(stop, sheet_fit(f, rows, start), i)
+        }
+        return
+    }
+}

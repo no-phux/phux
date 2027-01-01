@@ -1,0 +1,126 @@
+namespace desk.app
+
+/// Read the outermost glass fill from the rendered frame, not the layout.
+priv fn Desk.sheet_width(d: Desk, left: f32) -> f32 {
+    for q in d.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r[0] == left && r[1] == 55.0 && r[3] == 483.0 { return r[2] }
+    }
+    0.0
+}
+
+priv fn Desk.pane_frame(mut d: Desk, tick: u64) {
+    d.scene.invalidate()
+    d.put(.Tick { now_ns: 1_000_000_000 + tick * 16_666_667 })
+}
+
+priv fn split_sample(pref: ui.MotionPref, timing: desk.base.Timing, switch_tab: bool = false) -> Desk fails { std.Malformed } {
+    let d = desk_with("find")?
+    d.press(.Escape, ui.Mods {})
+    d.scene.prefer(pref)
+    let f = d.app.windows[0].facts.clone()
+    f.glass = true
+    f.smoothing = timing
+    let tiles = f.frames[0].tiles.clone()
+    tiles[0].surface = .Some(ui.Rect.new(220.0, 55.0, 369.0, 483.0))
+    tiles[1].surface = .Some(ui.Rect.new(601.0, 55.0, 369.0, 483.0))
+    f.frames[0].tiles = [tiles[0].clone()]
+    if switch_tab { f.frames[0].tiles[0].pane.pane.id = 999 }
+    f.frames[0].tiles[0].surface = .Some(ui.Rect.new(220.0, 55.0, 750.0, 483.0))
+    d.app.windows[0].facts = move f
+    d.pane_frame(0)
+    d.pane_frame(30)
+    assert d.sheet_width(220.0) == 750.0
+    d.app.windows[0].facts.frames[0].tiles = move tiles
+    d.pane_frame(31)
+    d
+}
+
+test "switching tabs on the same connection does not replay a split" {
+    let d = split_sample(.Full, desk.base.Timing {}, true)?
+    // The ordinary identity fade can still run; neither sheet should grow.
+    d.pane_frame(32)
+    assert d.sheet_width(220.0) == 369.0 && d.sheet_width(601.0) == 369.0
+}
+
+test "split sheets grow from the divider, overshoot, settle and reflow on close" {
+    let d = split_sample(.Full, desk.base.Timing {})?
+    assert d.sheet_width(601.0) == 0.0
+    d.pane_frame(33)
+    let mid = d.sheet_width(601.0)
+    assert mid > 0.0 && mid < 369.0
+    assert d.sheet_width(220.0) > 369.0 && d.sheet_width(220.0) < 750.0
+    d.pane_frame(40)
+    assert d.sheet_width(601.0) > 369.0 && d.sheet_width(220.0) < 369.0
+    d.pane_frame(61)
+    assert d.sheet_width(601.0) == 369.0 && !d.scene.wants_frame_now()
+    let _ = try d.app.windows[0].facts.frames[0].tiles.pop()
+    d.app.windows[0].facts.frames[0].tiles[0].surface = .Some(ui.Rect.new(220.0, 55.0, 750.0, 483.0))
+    d.pane_frame(62)
+    d.pane_frame(64)
+    assert d.sheet_width(220.0) > 369.0 && d.sheet_width(220.0) < 750.0
+    d.pane_frame(92)
+    assert d.sheet_width(220.0) == 750.0
+    let quick = split_sample(.Full, desk.base.Timing { style: .Snappy })?
+    quick.pane_frame(33)
+    assert quick.sheet_width(601.0) > mid
+}
+
+test "split sheet geometry snaps under reduced and off motion" {
+    let reduced = split_sample(.Reduced, desk.base.Timing {})?
+    assert reduced.sheet_width(220.0) == 369.0
+    let off = split_sample(.Full, desk.base.Timing { level: .Off })?
+    assert off.sheet_width(601.0) == 369.0 && off.sheet_width(220.0) == 369.0
+}
+
+test "a moving divider reverses while its grab stays at the requested position" {
+    let d = desk_with("find")?
+    d.press(.Escape, ui.Mods {})
+    d.app.windows[0].facts.glass = false
+    let i = d.app.windows[0].facts.dividers.find_index({ item => item.of is .Split { .. } }) ?? 0
+    d.app.windows[0].facts.dividers[i].at = ui.Rect.new(500.0, 53.0, 9.0, 477.0)
+    d.pane_frame(0)
+    d.pane_frame(30)
+    assert d.rule_x() == 504.0
+    d.app.windows[0].facts.dividers[i].at.x = 700.0
+    d.pane_frame(31)
+    d.pane_frame(33)
+    let mid = d.rule_x()
+    assert mid > 504.0 && mid < 704.0
+    assert d.app.windows[0].facts.dividers[i].at.x == 700.0
+    d.app.windows[0].facts.dividers[i].at.x = 500.0
+    d.pane_frame(33)
+    assert d.rule_x() == mid
+    d.pane_frame(63)
+    assert d.rule_x() == 504.0 && !d.scene.wants_frame_now()
+}
+
+priv fn Desk.rule_x(d: Desk) -> f32 {
+    for q in d.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r[1] == 53.0 && r[2] == 1.0 && r[3] == 477.0 { return r[0] }
+    }
+    -1.0
+}
+
+test "a new connection below grows down from the horizontal divider" {
+    let d = split_sample(.Full, desk.base.Timing {})?
+    d.pane_frame(61)
+    let lower = d.app.windows[0].facts.frames[0].clone()
+    lower.line.n += 1
+    let tile = lower.tiles[0].clone()
+    tile.pane.line = lower.line
+    tile.surface = .Some(ui.Rect.new(220.0, 310.0, 750.0, 260.0))
+    lower.tiles = [move tile]
+    d.app.windows[0].facts.frames.push(move lower)
+    d.app.windows[0].facts.dividers.push(desk.base.Divider { of: .Frames { before: 0, after: 1 }, upright: false,
+        at: ui.Rect.new(220.0, 300.0, 750.0, 10.0), area: ui.Rect.new(220.0, 50.0, 750.0, 520.0) })
+    d.pane_frame(62)
+    d.pane_frame(64)
+    let height: f32 = 0.0
+    for q in d.shell.core.fb.quads {
+        let r = std.simd.f32x4.to_array(q.rect)
+        if r[0] == 220.0 && r[1] == 310.0 && r[2] == 750.0 { height = r[3] }
+    }
+    assert height > 0.0 && height < 260.0
+}

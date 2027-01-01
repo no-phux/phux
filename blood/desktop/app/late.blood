@@ -1,0 +1,57 @@
+/// Copying all of a pane while its older lines are still on their way. A short clipboard would be found out
+/// only where it is pasted, so the copy is made when they are here.
+namespace desk.app
+
+/// Where the text of a pane goes once all of it is here.
+@derive(Copy)
+priv enum Goes { Selected, Clipboard }
+
+priv struct CopyLater { on: desk.base.PaneRef, goes: Goes, since: u64 }
+
+/// So long at most. A program that never stops printing has the pane sent anew again and again.
+priv const PATIENCE_NS: u64 = 10_000_000_000
+
+/// Whether the text of that pane is to wait. All of it is selected, and not all of it is here.
+priv fn App.copy_waits(mut a: App, on: desk.base.PaneRef, goes: Goes) -> bool {
+    let waits = false
+    a.each_pane(on) { mut panes, mut pane, _ => waits = panes.waits(on, pane.replica) }
+    if waits { a.copy_later = .Some(CopyLater { on: on.clone(), goes, since: a.now }) }
+    waits
+}
+
+/// Everything in that pane was selected: any program can paste it with a middle click.
+pub fn App.offer_all(mut a: App, on: desk.base.PaneRef) { if !a.copy_waits(on, .Selected) { a.offer(on) } }
+
+/// The person copied `text`, which is what is selected in that pane.
+pub fn App.copy_out(mut a: App, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
+    let waits = a.copy_waits(on, .Clipboard)
+    a.panes.says_copied(on, if waits { .Waits } else { .Done })
+    if !waits { out.asks.push(.Copy { text: text.clone() }) }
+}
+
+/// What is selected there goes to the middle click.
+pub fn App.offer(mut a: App, on: desk.base.PaneRef) {
+    let text = ""
+    a.each_pane(on) { mut _, mut pane, _ => text = pane.replica.screen.selected_text() }
+    a.effects.push(.Selected { text })
+}
+
+/// Makes the copy that waited, now that the lines are here or have taken too long.
+pub fn App.copy_late(mut a: App) {
+    let .Some(l) = std.mem.take(mut a.copy_later) else { return }
+    let over = a.now >= l.since + PATIENCE_NS
+    let more = false
+    let some: Option<desk.pane.All> = .None
+    a.each_pane(l.on) { mut panes, mut pane, _ =>
+        more = desk.pane.comes(pane.replica)
+        if over || !more { some = panes.all_text(l.on, mut pane) }
+    }
+    let .Some(all) = some else { if more { a.copy_later = .Some(move l) }; return }
+    if l.goes is .Selected { if all.selected { a.effects.push(.Selected { text: all.text.clone() }) }; return }
+    a.panes.says_copied(l.on, .Done)
+    if more { a.say("${all.lines} lines copied, older ones were still coming") }
+    else if !all.selected { a.say("${all.lines} lines copied") }
+    a.effects.push(.Copy { text: all.text.clone() })
+}
+
+pub fn App.late_wake(a: App) -> Option<u64> { if a.copy_later is .Some(l) { .Some(l.since + PATIENCE_NS) } else { .None } }

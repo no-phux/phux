@@ -1,0 +1,121 @@
+/// The buttons.
+namespace desk.base
+
+/// What a button is among the others beside it.
+@derive(Copy, Eq)
+pub enum Weight {
+    /// What Return does, or most people want.
+    Main,
+    Calm,
+    /// It has no ground of its own until the pointer is on it.
+    Bare,
+    /// It stands on the list or the panes, and is about something that waits.
+    Warns,
+}
+
+/// A button with a word. `key` is its own in the scope.
+pub fn button<Msg>(f: Facts, key: str, label: str, weight: Weight, mut v: ui.View<Msg>, move msg: Msg) {
+    v.button_box(key, label, .Hug, .Fixed { pt: f.press_high() }, v.style(button_look(f, weight)), move msg)
+}
+
+/// One that cannot be pressed yet.
+pub fn button_later<Msg>(f: Facts, key: str, label: str, mut v: ui.View<Msg>, move msg: Msg) {
+    v.button_box(key, label, .Hug, .Fixed { pt: f.press_high() }, v.style(ui.Style { opacity: 0.45, ..button_look(f, .Calm) }), move msg)
+    v.describe(ui.DISABLED, "")
+}
+
+/// A lower one, for a row or beside a name.
+pub fn small_button<Msg>(f: Facts, key: str, label: str, weight: Weight, mut v: ui.View<Msg>, move msg: Msg) {
+    v.button_box(key, label, .Hug, .Fixed { pt: f.room_for(20.0) }, v.style(ui.Style { pad: ui.Insets.xy(8.0, 0.0), font: ui.Font.sized(f.text_size(SMALL), ui.FACE_REGULAR), ..button_look(f, weight) }), move msg)
+}
+
+/// A cross that is drawn, since the one of a font is small and sits where the font likes.
+pub fn cross_button<Msg>(f: Facts, key: str, says: str, wide: f32, high: f32, mut v: ui.View<Msg>, move msg: Msg) {
+    v.stack(key, ui.Box.fixed(wide, high)) { mut v =>
+        let look = v.style(ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.text.with_alpha(0.12)) })
+        v.button_box("press", "", .Fill, .Fill, look, move msg)
+        v.describe_label(says)
+        let ink = if v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.canvas_static("cross", ui.Size { w: 10.0, h: 10.0 }) { mut p =>
+                let pen = ui.canvas.StrokeStyle { width: 1.35, ink }
+                p.line(ui.canvas.Pt.new(1.0, 1.0), ui.canvas.Pt.new(9.0, 9.0), pen)
+                p.line(ui.canvas.Pt.new(1.0, 9.0), ui.canvas.Pt.new(9.0, 1.0), pen)
+            }
+        }
+    }
+}
+
+pub fn button_look(f: Facts, weight: Weight) -> ui.Style {
+    let (ink, ground, under) = match weight {
+        .Main => (f.look.ground, f.look.accent, f.look.accent.with_alpha(0.85)),
+        .Calm => (f.look.text, f.look.under, f.look.picked),
+        .Bare => (f.look.quiet, ui.Color.clear(), f.look.under),
+        .Warns => (f.look.warn, f.look.warn.with_alpha(0.14), f.look.warn.with_alpha(0.24)),
+    }
+    let face = ui.Style { pad: ui.Insets.xy(12.0, 0.0), radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(under), ..words(f.text_size(BODY), ink) }
+    if f.hand is .None { return face }
+    // Round at its ends, as all that a finger presses is. It gives way under it.
+    ui.Style { pad: ui.Insets.xy(18.0, 0.0), radius: f.press_high() / 2.0, pressed_opacity: .Some(0.65), font: ui.Font.sized(f.text_size(BODY), ui.FACE_MEDIUM), ..face }
+}
+
+/// How wide and how high it is.
+pub const PICTURE: f32 = 26.0
+
+/// The same stack and plus on the sidebar and the session prompt.
+pub fn session_icon(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, zoom: f32 = 1.0) {
+    line(mut p, pen, zoom, 1.0, 5.0, 8.0, 1.5)
+    line(mut p, pen, zoom, 8.0, 1.5, 15.0, 5.0)
+    for y in [5.0f32, 8.5, 12.0] { line(mut p, pen, zoom, 1.0, y, 8.0, y + 3.5) }
+    line(mut p, pen, zoom, 8.0, 8.5, 15.0, 5.0)
+    line(mut p, pen, zoom, 8.0, 12.0, 11.0, 10.5)
+    line(mut p, pen, zoom, 11.0, 14.0, 17.0, 14.0)
+    line(mut p, pen, zoom, 14.0, 11.0, 14.0, 17.0)
+}
+
+priv fn line(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, zoom: f32, x: f32, y: f32, right: f32, bottom: f32) {
+    p.line(ui.canvas.Pt.new(x * zoom, y * zoom), ui.canvas.Pt.new(right * zoom, bottom * zoom), pen)
+}
+
+/// Shows or hides the list: a window with a column on its left. `name` is what a screen reader says.
+pub fn list_button<Msg>(f: Facts, name: str, mut v: ui.View<Msg>, move msg: Msg) {
+    if f.hand is .Some(_) { hand_list_button(f, name, mut v, move msg); return }
+    let side = PICTURE
+    v.stack("list-button", ui.Box.fixed(side, side)) { mut v =>
+        let look = v.style(ui.Style { radius: f.look.finish.control, bg: .Some(ui.Color.clear()), hover_bg: .Some(f.look.picked), pressed_bg: .Some(f.look.picked) })
+        v.button_box("press", "", .Fill, .Fill, look, move msg)
+        v.describe_label(name)
+        let (wide, high): (f32, f32) = (14.0, 11.0)
+        let at = ui.Insets.xy((side - wide) / 2.0, (side - high) / 2.0)
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: at }) }) { mut v =>
+            v.row("frame", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: high }, style: v.style(ui.Style { radius: 2.0, border_w: 1.2, border: .Some(f.look.quiet) }) }) { mut v =>
+                v.spacer("left", .Fixed { pt: 4.0 }, .Fill)
+                v.rect("line", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(f.look.quiet) }) })
+            }
+        }
+    }
+}
+
+/// Where the list is a page of its own it is the way back, and beside the panes it is a column.
+priv fn hand_list_button<Msg>(f: Facts, name: str, mut v: ui.View<Msg>, move msg: Msg) {
+    let ink = f.look.text
+    let page = f.compact()
+    disc_button(f, "list-button", name, TOUCH, TOUCH, .Glass, 20.0, mut v, |mut p: ui.canvas.Ctx| {
+        let pen = ui.canvas.StrokeStyle { width: 2.0, ink }
+        if page {
+            p.line(ui.canvas.Pt.new(12.0, 3.5), ui.canvas.Pt.new(5.5, 10.0), pen)
+            p.line(ui.canvas.Pt.new(5.5, 10.0), ui.canvas.Pt.new(12.0, 16.5), pen)
+            return
+        }
+        for y in [4.5f32, 10.0, 15.5] { p.line(ui.canvas.Pt.new(3.0, y), ui.canvas.Pt.new(17.0, y), ui.canvas.StrokeStyle { width: 1.6, ink }) }
+    }, move msg)
+}
+
+/// Points down at what is unfolded.
+pub fn chevron(folded: bool, color: ui.Color, mut p: ui.canvas.Ctx) {
+    let ink = ui.canvas.StrokeStyle { width: 1.4, ink: color }
+    let at = [ui.canvas.Pt.new(1.5, 1.5), ui.canvas.Pt.new(4.0, 4.0), ui.canvas.Pt.new(1.5, 6.5)]
+    if !folded { at = [ui.canvas.Pt.new(0.5, 2.75), ui.canvas.Pt.new(3.0, 5.25), ui.canvas.Pt.new(5.5, 2.75)] }
+    p.line(at[0], at[1], ink)
+    p.line(at[1], at[2], ink)
+}

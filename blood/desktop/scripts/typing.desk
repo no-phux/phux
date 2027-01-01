@@ -1,0 +1,21 @@
+# Types at once after everything that brings another pane, without any pause. The first pane knows itself as
+# `old`, so a line that lands there says so.
+focus
+size 1000 640
+wait $
+run toggle-list
+type old=old
+key enter
+sh for n in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do phux new -s s$n --json; done
+wait ended 0
+# A session in the place of another, and back.
+repeat 20
+run show session=s{n}
+type echo "[$old]h{n}x$((1+1))"
+key enter
+wait []h{n}x2
+run show session=work
+type echo "[$old]w{n}x$((1+1))"
+key enter
+wait [old]w{n}x2
+end

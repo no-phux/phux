@@ -1,0 +1,92 @@
+/// The rows of the settings, their groups and what each is called.
+namespace desk.settings
+
+/// Whether a row is the name of the group below it, which cannot be picked.
+pub fn is_group(row: str) -> bool { row.starts_with("group-") }
+
+pub fn group_title(row: str) -> str {
+    match row {
+        "group-look" => "Appearance",
+        "group-terminal" => "Typography",
+        "group-cursor" => "Cursor",
+        "group-input" => "Input",
+        "group-alerts" => "Notifications",
+        _ => "General",
+    }
+}
+
+priv fn terminal_group(group: str) -> bool {
+    group == "group-terminal" || group == "group-cursor" || group == "group-input"
+}
+
+priv fn section_title(group: str) -> str {
+    if terminal_group(group) { "Terminal" } else { group_title(group) }
+}
+
+/// The rows in keyboard order, including the Mac keyboard and startup preferences.
+pub fn sheet(mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
+    let rows = [
+        "group-look", "theme", "pane-material", "interface-style", "motion-style", "motion", "keys",
+        "group-terminal", "font", "size", "padding",
+        "group-cursor", "cursor", "rounded", "cursor-motion", "laser", "lightning", "laser-strength",
+        "group-input", "repeat", "meta", "copy", "scrollback", "bell",
+        "group-alerts", "notes", "ended",
+        "group-app", "check-update", "channels", "updates",
+        "start", "login", "quick", "icon", "awake",
+    ].to_vec()
+    if !mac { rows.retain { r => r != "meta" && r != "repeat" && r != "icon" && r != "login" } }
+    // Only show choices the native workspace can honor. In particular,
+    // desktop notifications do not control phone push delivery.
+    if hand is .Some(_) { rows.retain { r => mobile_setting_available(r) } }
+    rows
+}
+
+priv fn mobile_setting_available(name: str) -> bool {
+    match name {
+        "group-app" | "check-update" | "channels" | "updates" | "start" | "login" | "quick" | "icon" | "awake" => false,
+        "group-alerts" | "notes" | "ended" => false,
+        "font" | "repeat" | "scrollback" => false,
+        _ => true,
+    }
+}
+
+priv const LABELS: [(str, str, str); 31] = [
+    ("theme", "Theme", "Colors for the window and terminal"),
+    ("pane-material", "Pane material", "Solid or frosted backgrounds"),
+    ("interface-style", "Corner style", "Rounded or angular controls"),
+    ("font", "Font", "Typeface for terminal text"),
+    ("size", "Text size", "Terminal text in points"),
+    ("cursor", "Cursor style", "Shape of the terminal cursor"),
+    ("rounded", "Rounded corners", "Round the corners of the cursor"),
+    ("cursor-motion", "Cursor motion", "Adjust with − or +. Press Enter to match the app"),
+    ("laser", "Laser trail", "Fade a beam behind the moving cursor"),
+    ("lightning", "Lightning", "Strike a bolt when the cursor jumps"),
+    ("laser-strength", "Trail strength", "Adjust the cursor trail. Press Enter to reset"),
+    ("padding", "Space around text", "Inset from each edge of a pane"),
+    ("motion-style", "Motion style", "Choose Smooth or Snappy animations"),
+    ("motion", "Motion smoothing", "Adjust the amount of smoothing"),
+    ("scrollback", "Scrollback", "Applies when the server starts"),
+    ("copy", "Copy on select", "Send selected text to the clipboard"),
+    ("meta", "Option as Alt", "Choose which Option key sends Alt"),
+    ("repeat", "Hold a letter", "Repeat letters or show accents after restart"),
+    ("keys", "Shortcuts", "View and change keyboard shortcuts"),
+    ("notes", "System notifications", "Allow alerts from Phux"),
+    ("ended", "When an agent finishes", "How to signal a completed task"),
+    ("bell", "Terminal bell", "Play a sound when a program rings the bell"),
+    ("check-update", "Check for updates", "Review the latest version before installing"),
+    ("channels", "Update channel", "Blood, Stable, Next or LTS"),
+    ("updates", "Automatic update checks", "Check daily without installing"),
+    ("start", "New windows", "Restore your workspace or open a shell"),
+    ("login", "Open at login", "Start Phux when you sign in"),
+    ("quick", "Quick terminal", "Shortcut to show or hide the terminal"),
+    ("icon", "Menu bar icon", "Show Phux in the menu bar"),
+    ("awake", "Keep the computer awake", "Prevent sleep during agent tasks"),
+    ("old", "From the old app", "Review imported preferences"),
+]
+
+priv fn words_of(name: str) -> (str, str) {
+    for row in LABELS { if row.0 == name { return (row.1.clone(), row.2.clone()) } }
+    ("Keys", "")
+}
+
+pub fn label(name: str) -> str { words_of(name).0 }

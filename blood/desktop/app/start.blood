@@ -1,0 +1,102 @@
+/// Starting the phux server of this computer. Nothing is ever started on another one.
+namespace desk.app
+
+/// What this app knows of the server of this computer.
+@derive(Eq, Show)
+pub enum Local {
+    /// Nothing answered since the app opened. The server is then started without a question.
+    New,
+    Starting,
+    /// It was there. When it stops, somebody may have wanted that, so only the person starts it again.
+    Met,
+    Failed { why: str },
+    /// The app is there without the program phux, which has the server.
+    NoProgram,
+}
+
+/// Who asks for the start. No area has this name.
+pub const START: str = "server"
+
+/// Answers where the server is.
+pub const ENSURE: [str; 4] = ["phux", "server", "--ensure", "--json"]
+
+/// Starts it. phux makes no second one when another app does the same just now.
+pub fn App.start_server(mut a: App) {
+    if a.local is .Starting { return }
+    a.local = .Starting
+    a.effects.push(.Exec { to: Asker { win: 0, area: START, what: "start" }, args: ENSURE.to_vec(), cwd: "~" })
+}
+
+/// What became of the start. An app that nobody told where the server is learns it from this.
+pub fn App.heard_start(mut a: App, news: desk.base.News) {
+    let .Ran { status, out, err, .. } = news else { return }
+    if status is .None { a.local = .NoProgram; return }
+    if status != .Some(0) { a.local = .Failed { why: reason(err) }; return }
+    a.local = .Met
+    let path = socket_in(out)
+    for l in mut a.lines {
+        if l.server.path.is_empty() { l.server.path = path.clone() }
+        if !l.computer.is_empty() { continue }
+        l.core.near = near_in(out)
+        if !l.server.absent { continue }
+        l.server.absent = false
+        l.core.client.connection = .Connecting
+        l.server.try_now()
+    }
+}
+
+/// What phux says under those names, one within the other. Empty when it does not.
+priv fn word_in(said: str, names: [str]) -> str {
+    let v = std.json.decode<std.json.Value>(said) ?? { return "" }
+    for n in names { v = (v.get_view(n) ?? { return "" }).to_owned() }
+    if v.as_i64() is .Some(n) { "${n}" } else if v.as_bool() is .Some(is) { "${is}" } else { v.as_str() ?? "" }
+}
+
+/// Where the server is that `phux server --ensure --json` tells of.
+pub fn socket_in(said: str) -> str { word_in(said, ["socket"]) }
+
+/// And whether that server is on this computer.
+pub fn near_in(said: str) -> bool { word_in(said, ["near"]) == "true" }
+
+/// Why it did not start: the reason in the answer, else the first line of what phux said, without its name.
+priv fn reason(err: str) -> str {
+    let why = word_in(err, ["error", "message"])
+    if !why.is_empty() { return why }
+    let line = err[..err.find("\n") ?? err.len].trim()
+    let named = "phux: error: "
+    if line.starts_with(named) { line[named.len..].clone() } else { line }
+}
+
+/// Starts the server when the app finds none on opening. True when what is said about it changed.
+pub fn App.look_after_server(mut a: App) -> bool {
+    let was = a.local.clone()
+    let up = a.lines.any({ l => l.computer.is_empty() && l.is_up() })
+    // It can be another one than before, whoever started it.
+    if up && !a.up { a.ask_old() }
+    a.up = up
+    a.tell_old()
+    if up { a.local = .Met }
+    else if a.local is .New && a.lines.any({ l => l.computer.is_empty() && l.server.absent }) { a.start_server() }
+    was != a.local
+}
+
+/// It is this computer's, and its server is just being started.
+pub fn App.is_starting(a: App, l: desk.line.Line) -> bool { l.computer.is_empty() && l.server.absent && a.local is .New | .Starting }
+
+/// Nothing that waits for this line has a chance. A server that is just being started is waited for.
+pub fn App.gives_up(a: App, n: u64) -> bool { !a.is_starting(a.lines[n]) && a.lines[n].is_hopeless() }
+
+/// What is wrong with a connection, and the button that helps.
+pub fn App.trouble(a: App, n: u64) -> (Option<str>, Option<str>) {
+    if !a.lines[n].computer.is_empty() {
+        let s: view desk.line.Server = a.lines[n].server
+        return (a.lines[n].notice(), if s.stuck || s.stands is .Lost && !s.slow { .Some("Try Now") } else { .None })
+    }
+    if !a.lines[n].server.absent { return (a.lines[n].notice(), .None) }
+    match a.local {
+        .New | .Starting => (.Some("Starting phux on this computer"), .None),
+        .Met => (.Some("The phux server on this computer has stopped."), .Some("Start")),
+        .NoProgram => (.Some("The program phux is not on this computer, and this window needs it. phux.sh says how to install it."), .Some("Try Again")),
+        .Failed { why } => (.Some("phux could not be started: ${why}"), .Some("Try Again")),
+    }
+}

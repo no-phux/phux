@@ -1,0 +1,272 @@
+namespace desk.line
+
+test "the answer to the ping behind a key is no reason to draw, and a pane's words are" {
+    let core = bphux.state.Core.new(80, 24, [1, 2])
+    let s = Server.at("/nowhere", "", .Last)
+    bphux.pong(mut s.rx, 1)
+    s.frames(mut core)?
+    assert s.rx.len() == 0 && !core.touched
+    bphux.ping(mut s.rx, 2)
+    s.frames(mut core)?
+    assert core.touched
+}
+
+test "a stalled probe cannot keep a flood readable without a pause" {
+    let s = Server.at("/nowhere", "", .Last)
+    s.fd = 3
+    s.more = true
+    assert s.watch() == .Some(3) && s.wake(1000) == .Some(1000)
+    s.rest(5000)
+    assert s.watch() is .None && s.wake(1000) == .Some(5000)
+    s.typing.probe = .Some(1)
+    s.rest(6000)
+    assert s.watch() is .None && s.wake(1000) == .Some(6000)
+}
+
+test "a try that is asked for while another is under way follows it at once, and may start a server" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "box", "/tmp/x.sock", .Last)
+        let _ = l.turn()
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--"
+        l.server.tries = 6
+        l.server.starts = true
+        l.server.try_now()
+        assert l.server.stands is .Trying
+        // The way is open, and only then it is known that no server runs there.
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        l.server.shut_door()
+        l.server.fd = std.os.into_raw(move ours)
+        let _ = l.server.greet(mut l.core)
+        l.server.try_now()
+        l.server.unheard = true
+        l.server.rx.push_str("lost no server there\n")
+        assert l.server.late_word(mut l.core)
+        std.os.close_quiet(move theirs)
+        assert l.server.stands is .Trying && l.server.wake(l.core.now_ns) == .Some(l.core.now_ns)
+        let _ = l.turn()
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
+        l.server.never_called(mut l.core, "no server there")
+        assert l.server.stands is .Lost
+        l.server.close()
+    } }
+}
+
+test "a line that begins with 2.0 greets with it, and asks for its session at once" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move theirs)
+        let s = Server.at("/nowhere", "box", .Name { name: "work" })
+        s.fd = std.os.into_raw(move ours)
+        let core = bphux.state.Core.new(80, 24, [1, 2])
+        core.look_everywhere()
+        core.link = .Some(s.link())
+        let _ = s.greet(mut core)
+        s.close()
+        assert core.link is .Some(_)
+        let got = std.bytes.Bytes.new()
+        let _ = got.read_from_fd_upto(theirs, READ)?
+        let kinds: Vec<u8> = []
+        let at: u64 = 0
+        while bphux.frame_len(got, at)? is .Some(n) { kinds.push(got.view_of()[at + 4]); at += 4 + n }
+        assert kinds[0..3] == [bphux.HELLO, bphux.server.SUBSCRIBE, bphux.server.SESSION_READ]
+    } }
+}
+
+test "what a server has no room for waits, in order, and what it says meanwhile is read" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move theirs)
+        let s = Server.at("/nowhere", "", .Last)
+        s.fd = std.os.into_raw(move ours)
+        let core = bphux.state.Core.new(80, 24, [1, 2])
+        // Far more than a socket holds.
+        let all = std.bytes.Bytes.new()
+        for i in 0u32..1000000 { all.push_u32_be(i) }
+        core.out.push_bytes(all)
+        s.send(mut core)
+        assert s.tx.len() > 0 && s.wake(0) == .Some(FULL_NS)
+        // It says something without reading first.
+        let word = std.bytes.Bytes.new()
+        bphux.ping(mut word, 2)
+        assert std.os.send(theirs, word)? == word.len()
+        assert s.read(mut core)
+        core.out.clear()
+        let got = std.bytes.Bytes.new()
+        while got.len() < all.len() {
+            while (try got.read_from_fd_upto(theirs, READ)) is .Ok(n) { if n == 0 { break } }
+            s.send(mut core)
+        }
+        s.close()
+        assert got.view_of() == all.view_of()
+    } }
+}
+
+test "a server that took the connection and does not answer is waited for, and that is said after a second" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let l = Line.open(1, "", "/nowhere", .Last)
+        l.server.fd = std.os.into_raw(move ours)
+        let _ = l.server.greet(mut l.core)
+        let _ = l.turn()
+        assert l.notice() is .None && l.server.wake(l.core.now_ns) == .Some(l.server.asked_ns + GREETS_NS)
+        // A minute later.
+        l.server.asked_ns -= STUCK_NS
+        assert l.turn() && l.server.is_open()
+        std.test.assert_eq("said", l.notice() ?? "", "the server does not answer yet; what you type waits")
+        assert l.server.wake(l.core.now_ns) is .None && !l.turn()
+        // Only the person cuts it off, and then it is tried anew.
+        assert l.server.stuck
+        l.server.try_now()
+        assert l.server.is_open() && l.turn() && !l.server.is_open() && !l.server.slow && l.server.absent
+        std.os.close_quiet(move theirs)
+    } }
+}
+
+test "an older phux is asked for the way alone, at once, and each time that a person goes there it is asked anew" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "box", "/tmp/x.sock", .Last)
+        l.server.starts = true
+        let _ = l.turn()
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
+        l.server.never_called(mut l.core, "phux: error: unexpected argument '--start' found")
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--" && l.server.stands is .Trying
+        l.server.never_called(mut l.core, "no route")
+        assert l.core.client.connection is .Lost { why, .. } && why == "no route"
+        l.server.try_now()
+        let _ = l.turn()
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
+        l.server.never_called(mut l.core, "phux: error: unexpected argument '--start' found")
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--"
+        // Also when the person asks while that try is under way.
+        l.server.starts = true
+        l.server.try_now()
+        l.server.never_called(mut l.core, "no route")
+        let _ = l.turn()
+        assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
+        l.server.close()
+    } }
+}
+
+test "a server is started on another computer only for a person who goes there, until it has answered" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "box", "/tmp/x.sock", .Last)
+        let _ = l.turn()
+        let way = std.mem.take(mut l.server.calls) ?? []
+        assert way.len() == 3 && way[0] == "--" && way[1] == "box"
+        l.server.never_called(mut l.core, "lost")
+        l.server.starts = true
+        l.server.try_now()
+        let _ = l.turn()
+        let way = std.mem.take(mut l.server.calls) ?? []
+        assert way.len() == 4 && way[0] == "--start" && way[1] == "--"
+        l.server.close()
+    } }
+}
+
+test "a line stays where nothing is open, for as long as it can, and tries again when it breaks" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let s = Server.at("/nowhere", "box", .Last)
+        s.fd = std.os.into_raw(move ours)
+        let core = bphux.state.Core.new(80, 24, [1, 2])
+        let link = bphux.server.Link.new("", .Joins)
+        link.host = bphux.server.Key { lo: 1 }
+        core.link = .Some(move link)
+        core.no_session = true
+        core.client.connection = .Ended { why: "nothing is open there" }
+        assert !s.follow(mut core) && !s.left && s.stands == .Empty && !s.greets(core)
+        std.os.close_quiet(move theirs)
+        assert s.turn(mut core) && !s.left && s.stands == .Lost && s.wake(core.now_ns) is .Some(_)
+        // One that named its session has nothing more to wait for.
+        let named = Server.at("/nowhere", "box", .Name { name: "work" })
+        core.client.connection = .Ended { why: "there is no session work" }
+        assert named.follow(mut core) && named.left
+    } }
+}
+
+test "a server of 1.x is said to be one, and how to get to it" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let l = Line.open(1, "", "/run/phux.sock", .Last)
+        l.server.fd = std.os.into_raw(move ours)
+        l.core.other_version = .Some(.Older)
+        assert l.server.follow(mut l.core) && l.core.other_version is .None
+        std.test.assert_eq("said", l.notice() ?? "", "phux 1.x runs at /run/phux.sock, and this app is for 2.0; in a terminal, phux --socket /run/phux.sock attach says how to get there; trying again")
+        // One of 2.0 may take its place.
+        assert l.server.wake(l.core.now_ns) is .Some(_)
+        l.core.other_version = .Some(.Newer)
+        assert l.server.follow(mut l.core) && (l.notice() ?? "").starts_with("the phux at /run/phux.sock is newer than this app; update the app")
+        std.os.close_quiet(move theirs)
+    } }
+}
+
+test "once the server is there, it is not said any more that none answers" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "", "/tmp/desk-line-${std.sys.Clock.now()}", .Last)
+        let _ = l.turn()
+        assert l.server.absent && l.notice() is .Some(_)
+        let listens = std.os.unix_listen(l.server.path, 1)?
+        l.server.try_now()
+        let _ = l.turn()
+        assert l.server.is_open() && l.notice() is .None && l.server.stands is .Trying
+        l.server.close()
+        std.os.close_quiet(move listens)
+        std.os.unlink(l.server.path)?
+    } }
+}
+
+test "a way that is handed over needs no door, and says how it stands as one that called does" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "box", "", .Last)
+        l.server.handed = true
+        let _ = l.turn()
+        assert std.mem.take(mut l.server.calls) is .Some(_) && l.server.door < 0
+        // It is asked for once, however long it takes.
+        assert !l.turn() && l.server.calls is .None && l.server.wake(l.core.now_ns) is .Some(_)
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        l.server.take_way(std.os.into_raw(move ours))
+        assert (try std.os.send(theirs, std.bytes.of_str("refused No.\n"))) is .Ok(_)
+        let _ = l.turn()
+        assert l.server.stands is .Refused && l.server.fd < 0
+        std.test.assert_eq("why", l.why() ?? "", "No.")
+        std.os.close_quiet(move theirs)
+        // One that is open greets the server.
+        l.server.try_now()
+        let _ = l.turn()
+        let (near, far) = std.os.unix_pair_nonblocking()?
+        l.server.take_way(std.os.into_raw(move near))
+        assert (try std.os.send(far, std.bytes.of_str("\n"))) is .Ok(_)
+        let _ = l.turn()
+        assert l.server.is_open()
+        let got = std.bytes.Bytes.new()
+        assert (try got.read_from_fd_upto(far, READ)) is .Ok(n) && n > 0
+        std.os.close_quiet(move far)
+        // Nobody waits for one that comes too late.
+        let (late, end) = std.os.unix_pair_nonblocking()?
+        l.server.leave()
+        l.server.take_way(std.os.into_raw(move late))
+        assert l.server.fd < 0
+        std.os.close_quiet(move end)
+    } }
+}
+
+test "nothing is said over a way before it is open, for the other end would take that for the end of it" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let l = Line.open(1, "box", "", .Last)
+        l.server.handed = true
+        let _ = l.turn()
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        l.server.take_way(std.os.into_raw(move ours))
+        // Something of the session that was lost, such as the size of a pane.
+        bphux.ping(mut l.core.out, 7)
+        l.send()
+        let got = std.bytes.Bytes.new()
+        assert (try got.read_from_fd_upto(theirs, READ)) is .Err(e) && e.code == std.os.EAGAIN
+        assert (try std.os.send(theirs, std.bytes.of_str("\n"))) is .Ok(_)
+        let _ = l.turn()
+        assert l.server.is_open()
+        assert (try got.read_from_fd_upto(theirs, READ)) is .Ok(_) && got.view_of()[4] == bphux.HELLO
+        l.server.close()
+        std.os.close_quiet(move theirs)
+    } }
+}

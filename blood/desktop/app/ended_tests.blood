@@ -1,0 +1,36 @@
+namespace desk.app
+
+priv fn pane(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 0 }, pane: bphux.state.PaneId.local(id) } }
+
+priv fn marked(mark: desk.base.Mark) -> Vec<desk.base.Computer> {
+    let tab = desk.base.Tab { index: 0, name: "t", panes: [desk.base.PaneRow { pane: pane(3), name: "claude", mark }] }
+    [desk.base.Computer { name: "", up: true, sessions: [desk.base.Session { name: "work", line: desk.base.LineId { n: 1, gen: 0 }, tabs: [tab] }] }]
+}
+
+/// What the system is told as the pane goes from work to that mark.
+priv fn told(mut a: App, mark: desk.base.Mark, shown: [desk.base.PaneRef]) -> Vec<str> {
+    a.tell_ends(marked(.Working), shown)
+    a.effects.clear()
+    a.tell_ends(marked(mark), shown)
+    a.tell_ends(marked(mark), shown)
+    let out: Vec<str> = []
+    for e in a.effects { if e is .Notice { note } { out.push("${note.title}: ${note.body}") } }
+    out
+}
+
+test "the end of an agent's work is told once, and not while its pane is in view" {
+    let a = App.new(false)
+    assert told(mut a, .Finished, []) == ["claude: Finished"]
+    assert told(mut a, .Failed, []) == ["claude: Failed"]
+    assert told(mut a, .Finished, [pane(3)]).is_empty()
+    a.notices = .Questions
+    assert told(mut a, .Finished, []).is_empty()
+}
+
+test "a notice of the end of work goes when its pane is looked at" {
+    let a = App.new(false)
+    assert told(mut a, .Finished, []).len() == 1
+    a.effects.clear()
+    a.tell_ends(marked(.Finished), [pane(3)])
+    assert a.effects.len() == 1 && a.effects[0] is .Withdraw { .. }
+}

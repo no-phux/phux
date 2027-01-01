@@ -1,0 +1,41 @@
+/// The cards of a phone whose text is set larger.
+namespace desk.waiting
+
+/// How high the line with the name of a card is on a phone.
+priv fn name_high(name: str, text: f32) -> f32 {
+    let f = facts()
+    f.window.w = 393.0
+    f.hand = .Some(desk.base.Hand { far: true, text })
+    let scene = ui.Scene.open<Msg>(4096, 393.0, 852.0)
+    let shell = ui.Window.headless(.Dark)
+    let c = Card { about: .Approval, name: name.clone(), text: "Close pane @4" }
+    let at: Option<ui.Id> = .None
+    let _ = scene.step_with(c, mut shell, ui.OutlineText {}, |c: Card, mut v: ui.View<Msg>| {
+        v.col("card", ui.Box { w: .Fixed { pt: wide_in(f) }, h: .Hug }) { mut v => identity(f, c, mut v); at = .Some(v.scope_id()) }
+    })
+    let r = scene.rect_of((at ?? { return 0.0 }).child("who").child("name")) ?? { return 0.0 }
+    assert r.right() <= wide_in(f)
+    r.h
+}
+
+test "the computer that an approval is of is never cut, however long its name is" {
+    let one = name_high("Approval on box", 1.0)
+    assert one > 0.0
+    assert name_high("Approval on box", 2.0) > 1.5 * one
+    let long = "Approval on build-machine-number-seventeen.eu-central.example.internal"
+    assert name_high(long, 1.0) >= 2.0 * one
+    assert name_high(long, 2.0) >= 4.0 * name_high("Approval", 2.0)
+}
+
+test "short answers stand side by side on a phone, with large text too, and long ones do not" {
+    let f = facts()
+    f.window.w = 393.0
+    for text in [1.0f32, 2.0] {
+        f.hand = .Some(desk.base.Hand { far: true, text })
+        assert choices_fit(f, card_width(f), ["Yes", "No"])
+        assert !choices_fit(f, card_width(f), ["Use this folder", "Choose another one"])
+    }
+    // About as much as there is room for at the usual size.
+    f.hand = .Some(desk.base.Hand { far: true })
+    assert choices_fit(f, card_width(f), ["Use this folder", "Another"])
+}

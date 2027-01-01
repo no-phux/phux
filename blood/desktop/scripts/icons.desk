@@ -1,0 +1,22 @@
+# Icons of programs, such as the file tree of an editor, draw with no font of them installed: those of the first
+# plane, and those above it. Each stays in its cell, between the lines. Without the app's own font they are all one box.
+# before printf '0e0a0 |\356\202\240| 0e5ff |\356\227\277| 0e606 |\356\230\206| 0e73c |\356\234\274| 0f07b |\357\201\273| 0f07c |\357\201\274|\n0f115 |\357\204\225| 0f15b |\357\205\233| 0f460 |\357\221\240| 0f47c |\357\221\274| 0f48a |\357\222\212| 0e0b0 |\356\202\260|\nf0001 |\363\260\200\201| f024b |\363\260\211\213| f0770 |\363\260\235\260| f0214 |\363\260\210\224| f1064 |\363\261\201\244| f1af0 |\363\261\253\260|\n\033[1m\357\201\273 bold\033[0m  \033[3m\357\201\273 slanted\033[0m  \357\204\225src\357\201\273main\357\201\273\357\201\273\357\201\273|\n' > "$HOME/icons"
+# The separators of a prompt meet what is beside them, and the files of a tree keep their colours.
+# before for p in '202\260 202\262' '202\261 202\263' '202\264 202\266' '202\265 202\267' '202\270 202\272' '202\271 202\273' '202\274 202\276' '202\275 202\277' '203\200 203\202' '203\201 203\203' '203\204 203\205' '203\206 203\207' '203\210 203\212' '203\214 203\215' '203\216 203\217' '203\220 203\221' '203\222 203\224'; do set -- $p; printf "\033[38;5;255;48;5;25m \357\201\273 ~/src/phux \033[38;5;25;48;5;240m\356\\$1\033[38;5;255m \356\202\240 main \033[38;5;240;48;5;34m\356\\$1\033[38;5;16m ok \033[0;38;5;34m\356\\$1    \356\\$2\033[38;5;16;48;5;34m 0.2s \033[38;5;240m\356\\$2\033[38;5;255;48;5;240m 12:04 \033[0m\n"; done > "$HOME/prompts"
+# before printf '\033[38;5;75m\357\201\273\033[0m src           \033[38;5;75m\357\201\274\033[0m blood         \033[38;5;208m\356\236\250\033[0m main.rs       \n\033[38;5;220m\356\230\206\033[0m tool.py       \033[38;5;38m\356\230\250\033[0m rig.ts        \033[38;5;250m\357\222\212\033[0m README.md     \n\033[38;5;185m\356\230\213\033[0m data.json     \033[38;5;110m\363\260\211\213\033[0m folder        \033[38;5;246m\356\230\225\033[0m conf.toml     \n\033[38;5;168m\363\261\253\260\033[0m font.ttf      \033[38;5;252m\357\205\233\033[0m plain         \033[38;5;110m\363\260\235\260\033[0m open          \n' > "$HOME/files"
+focus
+size 900 300
+wait $
+type clear; cat ~/icons
+key enter
+wait slanted
+shot icons.png
+size 900 460
+sh phux rename work "$(printf '\357\201\273 phux \356\230\206')"
+wait ended 0
+wait  phux 
+type clear; cat ~/prompts ~/files
+key enter
+gone slanted
+wait conf.toml
+shot icons-prompt.png
