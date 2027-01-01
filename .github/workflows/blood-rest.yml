@@ -80,7 +80,7 @@ jobs:
       group: ${{ github.ref == 'refs/heads/main' && format('server-mac-{0}', github.run_id) || 'mac-port' }}
       queue: max
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 130
     steps:
       - *checkout
       - uses: ./.github/actions/setup-bun
@@ -100,10 +100,11 @@ jobs:
           #include <sys/types.h>
           #include <sys/sysctl.h>
           #include <libproc.h>
+          #include <unistd.h>
           int main(int n, char **a) { int pid = atoi(a[1]); int mib[3] = {CTL_KERN, KERN_PROCARGS2, pid}; static char b[1 << 20]; size_t s = sizeof b;
             int r = sysctl(mib, 3, b, &s, 0, 0); printf("sysctl %d size %zu marked %d\n", r, s, r == 0 && memmem(b, s, "PHUX_X=1", 8) != 0);
             struct proc_bsdinfo i; int k = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &i, sizeof i); struct proc_bsdshortinfo q; int l = proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &q, sizeof q);
-            printf("bsdinfo %d shortinfo %d ppid %u pgid %u\n", k, l, l > 0 ? q.pbsi_ppid : 0, l > 0 ? q.pbsi_pgid : 0); return 0; }
+            printf("bsdinfo %d shortinfo %d ppid %u pgid %u\n", k, l, l > 0 ? q.pbsi_ppid : 0, l > 0 ? q.pbsi_pgid : 0); printf("session %d\n", getsid(pid)); return 0; }
           C
           cc -o v v.c
           echo 'int sleep(int); int main() { sleep(3); return 0; }' >w.c; cc -w -o w w.c
@@ -111,7 +112,10 @@ jobs:
           PHUX_X=1 /bin/sleep 3 & sleep 0.5; echo "/bin/sleep"; ./v $!
           PHUX_X=1 ./w & sleep 0.5; echo "a program of our own"; ./v $!
           /usr/bin/env PHUX_X=1 /bin/zsh -c 'sleep 3; :' & sleep 0.5; echo "/bin/zsh"; ./v $!
+          cp /bin/sh own-sh; codesign --force --sign - own-sh
+          PHUX_X=1 ./own-sh -c 'sleep 3; :' & sleep 0.5; echo "a shell signed anew"; ./v $!
           ./v $$; ./v 1
+          echo "--- what launchd started"; for pid in $(ps -axo pid=,ppid=,uid= | awk -v me="$(id -u)" '$2 == 1 && $3 == me { print $1 }' | head -5); do ps -o command= -p "$pid" | cut -c1-90; ./v "$pid"; done
           echo "--- a program that stops itself, and the shell after it"
           cat >job.sh <<'J'
           env "$@"; while kill -0 %% 2>/dev/null; do fg >/dev/null 2>&1; done; echo "over"; jobs
@@ -168,3 +172,21 @@ jobs:
             echo "::endgroup::"; echo "$one: $((SECONDS - began)) s"
             [ -z "$left" ] || echo "$left" | cut -c1-200 | tail -12
           done
+      # The tests of phux, for which one program is all of phux. No phux in Rust is in reach of what they start.
+      - name: Compile the tests of phux
+        if: ${{ !cancelled() }}
+        timeout-minutes: 30
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools" target/blood
+          curl -fsSL https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.155/cargo-nextest-0.9.155-universal-apple-darwin.tar.gz | tar -xz -C "$RUNNER_TEMP/tools"
+          echo "$RUNNER_TEMP/tools" >>"$GITHUB_PATH"
+          bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$PWD/target/blood/bphux"
+          PATH="$RUNNER_TEMP/tools:$PATH" cargo nextest list --locked -p phux --tests --message-format json >/dev/null
+      - name: Judge it with no phux in Rust
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        run: |
+          cp "$RUNNER_TEMP/phux-edge" "$RUNNER_TEMP/own/phux-edge"
+          export PHUX_TEST_BLOOD_TUI="$PWD/target/blood/bphux" PHUX_TEST_EDGE="$RUNNER_TEMP/own/phux-edge"
+          bun tools/main.ts old-phux || true
+          bun tools/main.ts switch-judge --phux "$RUNNER_TEMP/own/phux" --shard 1/3
