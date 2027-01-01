@@ -361,6 +361,7 @@ pub(crate) enum DistroAction {
     ///
     /// Preserves comments, user overrides, and other extends entries.
     Use {
+        /// A bundled name, or a path to a layer file or its directory.
         #[usage(value_name = "NAME_OR_PATH")]
         spec: String,
         /// Print JSON instead of text (`phux help json`).

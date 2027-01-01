@@ -1,0 +1,32 @@
+namespace phux.address
+
+priv fn three(home: Home) -> Address { Address.of(wire.Alias { n: 3 }, home) }
+
+test "an address of a block elsewhere never loses its computer" {
+    let away = three(.On("box"))
+    assert away.text() == "box/@3"
+    assert away.local() is .None
+    assert away.parts() == (.Some("box"), 3)
+    // What is written is read as the same block, and not as the one here that has the number.
+    assert phux.words.read(away.text())? == .Number { on: "box", number: 3 }
+    assert away != three(.Here)
+}
+
+test "an address of a block here is its number" {
+    assert three(.Here).text() == "@3"
+    assert three(.Here).local() == .Some(3)
+    assert phux.words.read("@3")? == .Number { on: "", number: 3 }
+}
+
+test "a target is what it is written as" {
+    for text in ["self", "right", "@7", "box/@7", "^3fga2c", "box/%tests", "#build", "work:logs", "my repo", "a/b"] { assert phux.words.read(text)?.text() == text }
+    for text in ["=", "@x", "^ab", "RIGHT", "right of @7", "work:1", "box/#tag", ""] { match try phux.words.read(text) { .Ok(_) => { assert text == "refused" }, .Err(_) => {} } }
+    assert phux.words.computer("box/@7") == ("box", "@7")
+    assert phux.words.computer("a/b") == ("", "a/b")
+}
+
+test "where a checkout came from is one address for every way to write it" {
+    for url in ["git@github.com:no-phux/phux.git", "https://github.com/no-phux/phux", "ssh://git@github.com/no-phux/phux.git"] {
+        assert phux.checkout.address(url) == phux.checkout.address("https://github.com/no-phux/phux.git")
+    }
+}

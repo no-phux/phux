@@ -1,0 +1,84 @@
+/// The reference page and the JSON Schema that the Rust types give are the same, but for what only 1.x read.
+namespace config
+
+/// A file of the repository, from wherever the tests run.
+pub fn checked_in(name: str) -> str needs { std.sys.Fs } fails { Wrong } {
+    for root in ["../..", "..", "."] {
+        let text: Option<str> = try std.sys.Fs.read_text("${root}/${name}")
+        if text is .Some(found) { return found }
+    }
+    fail Wrong { why: "no ${name} here" }
+}
+
+/// Whether the line is the row of a key of 1.x, or of a table with no other key.
+priv fn is_old_row(line: str) -> bool {
+    if !line.starts_with("| `") { return false }
+    let end = line.find("` |") ?? { return false }
+    let key = line[3..end].clone().replace("[", "").replace("]", "")
+    !line.contains("unset — o") && (retired_at(key) is .Some(_) || key == "limits")
+}
+
+/// In order of their text: the tables stand in the order of the types here.
+priv fn rows_of(page: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let is_gone = false
+    for line in page.split("\n") {
+        if line.starts_with("## ") { is_gone = line.starts_with("## What a 2.0") }
+        if (is_gone || !is_old_row(line)) && !line.starts_with("The base layer embedded") { out.push(line.clone()) }
+    }
+    out.sort_by { (a: str, b: str) -> std.Ordering => a.cmp(b) }
+    out
+}
+
+test "the reference page is the checked-in one" {
+    provide { std.sys.SystemFs } {
+        let (mine, theirs) = (rows_of(reference_page()), rows_of(checked_in("docs/reference/config.md")?))
+        for i in 0..std.num.min(mine.len(), theirs.len()) { assert mine[i] == theirs[i] }
+        assert mine.len() == theirs.len()
+    }
+}
+
+/// Every value by its path. Of 1.x there is nothing in it.
+priv fn values_of(value: std.json.Value, path: str, mut out: Map<str, str>) {
+    if is_old_part(path) { return }
+    match value {
+        .Object { keys, values } => for i in 0..keys.len() { values_of(values[i], "${path}/${keys[i]}", mut out) },
+        .List { items } => for i in 0..items.len() { values_of(items[i], "${path}/${i}", mut out) },
+        _ => { out.insert(path.clone(), value.encode()) },
+    }
+}
+
+priv const OLD_TYPES: [str; 20] = [
+    "CwdInheritance", "WindowSize", "ViewSpec", "MirrorConfigEntry", "MirrorFormat", "ProducerConfigEntry", "SessionConfigEntry",
+    "OrganizeCfg", "VoiceCfg", "LimitsCfg", "ShareCfg", "ShareEntry", "LegacyShareEntry",
+    "Density", "HostScope", "JoinedAccess", "Kind", "Level", "Order", "Show",
+]
+
+priv fn is_old_part(path: str) -> bool {
+    for name in OLD_TYPES { if path.starts_with("/definitions/${name}") { return true } }
+    for (from, of) in [("/properties/", ""), ("/definitions/DefaultsCfg/properties/", "defaults."), ("/definitions/SidebarCfg/properties/", "sidebar."), ("/definitions/LocalHostCfg/properties/", "host."), ("/definitions/RemoteConfigEntry/properties/", "remote[]."), ("/definitions/SatelliteConfigEntry/properties/", "satellites[].")] {
+        if !path.starts_with(from) { continue }
+        let rest = path[from.len()..].clone()
+        let name = rest[..rest.find("/") ?? rest.len()].clone().replace("-append", "")
+        if retired_at("${of}${name}") is .Some(_) || name == "limits" { return true }
+    }
+    path.starts_with("/properties/defaults/default/") || path.starts_with("/properties/sidebar/default/")
+}
+
+/// What is said better here: the limits that the check has, and one key that is on or off and nothing else.
+priv fn is_ours(path: str) -> bool { path.ends_with("/maximum") || path.ends_with("/minimum") || path.contains("/mail-only/type") }
+
+test "the JSON Schema is the checked-in one" {
+    provide { std.sys.SystemFs } {
+        let (mine, theirs) = (Map.new<str, str>(), Map.new<str, str>())
+        values_of(json(json_schema())?, "", mut mine)
+        values_of(json(checked_in("docs/spec/config.schema.json")?)?, "", mut theirs)
+        let wrong: Vec<str> = []
+        for (path, value) in theirs.entries() {
+            let held = mine.lookup_str(path) ?? "nothing"
+            if held != value && !is_ours(path) { wrong.push("${path}: ${value}, and here ${held}") }
+        }
+        for (path, value) in mine.entries() { if theirs.lookup_str(path) is .None && !path.contains("/default") && !is_ours(path) { wrong.push("${path}: nothing, and here ${value}") } }
+        assert std.text.join(wrong, "\n") == ""
+    }
+}

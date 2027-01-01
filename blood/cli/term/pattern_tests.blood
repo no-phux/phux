@@ -1,0 +1,20 @@
+namespace phux.pattern
+
+test "a pattern says what Rust's regex would" {
+    let cases = [
+        ("a", "bab", true), ("^a", "ba", false), ("a$", "ba", true), ("test result: (ok|FAILED)", "test result: FAILED. 1", true),
+        ("a+b", "caab", true), ("a{2,3}b", "ab", false), ("a{2,3}b", "aab", true), ("^a{2}$", "aaa", false), ("x*", "", true),
+        ("\\d+ passed", "12 passed", true), ("\\bok\\b", "book", false), ("\\bok\\b", "is ok.", true), ("[^a-c]z", "az", false), ("[\\D]", "1", false),
+        ("(?i)DONE", "done", true), ("(?i:D)one", "dONE", false), ("(?P<n>a)b", "ab", true), ("[[:digit:]]x", "3x", true), ("\\$ $", "user$ ", true),
+        ("(a|b)*c", "ababc", true), ("(a*)*b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", false), ("\u{00e9}.", "\u{00e9}a", true), ("\\x41", "A", true),
+    ]
+    let wrong: Vec<str> = []
+    for (pattern, line, is_in) in cases { if read(pattern)?.is_in(line) != is_in { wrong.push(pattern.clone()) } }
+    assert wrong == []
+}
+
+test "what is no pattern is refused" {
+    for (pattern, why) in [("(a", "unclosed group"), ("a{", "unclosed counted repetition"), ("*a", "repetition operator missing expression"), ("[a", "unclosed character class"), ("a)", "unopened group")] {
+        match try read(pattern) { .Ok(_) => { assert false }, .Err(no) => { assert no.why == why } }
+    }
+}

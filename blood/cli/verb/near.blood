@@ -1,0 +1,50 @@
+/// What somebody may have meant by a word that is not there.
+namespace phux
+
+/// How alike two words are, from 0 to 1: Jaro's measure.
+priv fn alike(a: str, b: str) -> f64 {
+    let x = [c for c in a.chars()]
+    let y = [c for c in b.chars()]
+    if x.is_empty() || y.is_empty() { return if x.len() == y.len() { 1.0 } else { 0.0 } }
+    let half = std.num.max(x.len(), y.len()) / 2
+    let window = if half > 0 { half - 1 } else { 0 }
+    let taken = Vec.filled(y.len(), false)
+    let mine: Vec<std.text.Char> = []
+    for i in 0..x.len() {
+        let from = if i > window { i - window } else { 0 }
+        for j in from..std.num.min(i + window + 1, y.len()) {
+            if !taken[j] && y[j] == x[i] { taken[j] = true; mine.push(x[i]); break }
+        }
+    }
+    if mine.is_empty() { return 0.0 }
+    let theirs = [y[j] for j in 0..y.len() if taken[j]]
+    let swapped = [i for i in 0..mine.len() if mine[i] != theirs[i]].len()
+    let m = mine.len().to_f64()
+    (m / x.len().to_f64() + m / y.len().to_f64() + (m - swapped.to_f64() / 2.0) / m) / 3.0
+}
+
+priv struct Near { name: str, score: f64 }
+
+/// Those of `names` that are like `typed`, the best first. Two letters in common say little, so a name as short
+/// as `on` is there only for a word that is about as short.
+pub fn nearest(typed: str, names: Vec<str>) -> Vec<str> {
+    let found: Vec<Near> = []
+    let long = typed.grapheme_count()
+    for name in names {
+        let size = name.grapheme_count()
+        if size <= 2 && long > size + 1 { continue }
+        let score = alike(typed, name)
+        if score <= 0.7 || (found.any { f => f.name == name }) { continue }
+        let at = found.len()
+        while at > 0 && (found[at - 1].score < score || found[at - 1].score == score && found[at - 1].name > name) { at -= 1 }
+        found.insert(at, Near { name: name.clone(), score }) ?? {}
+    }
+    [f.name.clone() for f in found]
+}
+
+/// `a similar command exists: 'x'`, or several. Nothing when nothing is close.
+pub fn similar(one: str, several: str, near: Vec<str>) -> Option<str> {
+    if near.is_empty() { return .None }
+    let quoted = std.text.join(["'${n}'" for n in near], ", ")
+    .Some(if near.len() == 1 { "a similar ${one} exists: ${quoted}" } else { "some similar ${several} exist: ${quoted}" })
+}
