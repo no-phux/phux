@@ -120,10 +120,10 @@ pub fn GoesOn.builds(one: GoesOn) fails { Refused } {
 
 // ---- What is in no record ----
 
-/// `NotTaken` as `not_taken`, which is how the server in Rust writes it.
+/// `NotTaken` as `not_taken`, which is how the server in Rust writes it. An enum says its own name before that.
 pub fn snake(name: str) -> str {
     let out = std.bytes.Bytes.new()
-    for b in std.bytes.of_str(name) {
+    for b in std.bytes.of_str(name[if name.contains(".") { (name.rfind(".") ?? 0) + 1 } else { 0 }..]) {
         if b >= 'A' && b <= 'Z' { if out.len() > 0 { out.push_byte('_') }; out.push_byte(b + 32) } else { out.push_byte(b) }
     }
     std.text.from_utf8_lossy(out.view_of())
@@ -132,12 +132,12 @@ pub fn snake(name: str) -> str {
 /// What was typed while nobody could take it.
 pub struct TypedInput { pub block: wire.BlockKey, pub act: wire.Act, pub format: str, pub bytes: Vec<u8> }
 
-priv fn TypedInput.text(t: TypedInput) -> str {
+pub fn TypedInput.text(t: TypedInput) -> str {
     let body = std.json.encode(std.enc.base64_str(t.bytes, .Standard))
     "{\"block\":${text_of(t.block)},\"input\":{\"format\":${std.json.encode(t.format)},\"body\":$body,\"act\":\"${snake("${t.act}")}\"}}"
 }
 
-priv fn typed_of(one: std.json.Value) -> Option<TypedInput> {
+pub fn typed_of(one: std.json.Value) -> Option<TypedInput> {
     let (key, input) = (one.get_view("block").cloned()?, one.get_view("input").cloned()?)
     let said = word(input, "act")?
     let act = [wire.Act.Typed, .Pasted, .Pointer, .Focus, .Program].find({ a => snake("$a") == said })?
