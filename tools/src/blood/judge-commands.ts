@@ -8,6 +8,8 @@ import { forJudges } from "./ready.ts";
 import { policyCheck } from "./policy.ts";
 import { countSwitch } from "./switch-count.ts";
 import { judgeSwitch } from "./switch-judge.ts";
+import { wordsCheck } from "./words.ts";
+import { screensCheck } from "./screens.ts";
 
 const shardOf = (text: string | undefined): Shard | undefined =>
   text === undefined ? undefined : parseShard(text);
@@ -127,6 +129,32 @@ export const judges: Record<string, Command> = {
         ? (process.env["GITHUB_REPOSITORY"] ?? "no-phux/phux")
         : undefined;
       return countSwitch(resolve(folder), repo);
+    },
+  },
+  "blood-words": {
+    summary: "Type the words that plugins bring to phux, `phux omarchy` among them",
+    usage: "PHUX",
+    async run(args) {
+      const [phux, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await wordsCheck(required(phux, "PHUX"), (line) => {
+        console.log(line);
+      });
+      return 0;
+    },
+  },
+  "blood-screens": {
+    summary:
+      "End the programs behind a program's own screen at a bad moment, and look at what is left",
+    usage: "PHUX [SERVER]",
+    help: "Needs sway and dbus-daemon. SERVER is phuxd, where phux does not have it in itself.",
+    async run(args) {
+      const [phux, server, ...rest] = args;
+      if (rest.length > 0) throw new UsageError(`unexpected ${rest.join(" ")}`);
+      await screensCheck(required(phux, "PHUX"), server, (line) => {
+        console.log(line);
+      });
+      return 0;
     },
   },
 };
