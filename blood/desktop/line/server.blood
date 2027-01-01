@@ -99,7 +99,7 @@ pub struct Server {
 }
 
 pub fn Server.at(path: str, host: str, move target: bphux.Target) -> Server {
-    Server { path: path.clone(), host: host.clone(), target, ways: bphux.net.FarWays.to(if host.is_empty() { path } else { "" }), rx: std.bytes.Bytes.with_capacity(READ), tx: std.bytes.Bytes.new() }
+    Server { path: path.clone(), host: host.clone(), target, ways: bphux.net.FarWays.to(if host.is_empty() { path } else { "" }, false), rx: std.bytes.Bytes.with_capacity(READ), tx: std.bytes.Bytes.new() }
 }
 
 /// The session that it was told to go to, or empty when the server chooses.

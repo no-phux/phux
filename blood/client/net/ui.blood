@@ -13,8 +13,11 @@ pub linear struct Ui {
     /// The person's own config, to which `look`'s adds what plugins put on the bar.
     priv layers: Vec<str>,
     priv look: Look,
-    /// When this connection began.
+    /// When this connection began, and how far its beginning was read.
     priv since_ns: u64 = 0,
+    priv opening: Opening = .Over,
+    /// Why this connection did not get to the other computer.
+    priv astray: Option<(How, str)> = .None,
     priv pace: bphux.screen.Pace = bphux.screen.Pace.new(),
     priv dirty: bool = true,
     /// Programs printed something, and that may be all there is to draw.
