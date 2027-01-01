@@ -7,7 +7,10 @@
 //! - A session stands for the block in it that the last client to show it has
 //!   its keyboard in, or for its only block. Otherwise its blocks are listed.
 
+use std::time::Instant;
+
 use phux_client::blocks::{Asker, BlockRow, LinkError, NotOne, only_one, row, same};
+use phux_client::selector;
 use phux_client_core::blocks::{Request, SessionView};
 use phux_core::SessionKey;
 use phux_core::block::{BlockKey, Facts};
@@ -15,16 +18,24 @@ use phux_protocol::v2 as wire;
 use phux_protocol::v2::words::{Phrase, Target};
 use phux_protocol::wire::frame::ErrorCode;
 
-use super::{EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Server, codes};
+use super::{BACK_WITHIN, EXIT_FAILURE, EXIT_USAGE, LIST, Refusal, Server, codes};
 use crate::commands::attach::far;
 use crate::commands::json_err::CliError;
 
 /// A session, as the host's list has it.
 pub(crate) type SessionLine = wire::Kept<wire::SessionLine>;
 
-/// Read a target.
+/// Read a target, or the link to one.
 pub(crate) fn read(target: &str) -> Result<Phrase, Refusal> {
-    let words = if target == "." { "self" } else { target };
+    let of_link = target
+        .starts_with("phux://")
+        .then(|| selector::parse(target).map(|named| named.to_string()))
+        .transpose()
+        .map_err(|why| Refusal::new(codes::INVALID_SELECTOR, why.to_string(), LIST, EXIT_USAGE))?;
+    let words = match of_link.as_deref().unwrap_or(target) {
+        "." => "self",
+        words => words,
+    };
     Phrase::read(words, None).map_err(|why| {
         let error = CliError::new(codes::INVALID_SELECTOR, why.to_string(), LIST);
         Refusal::from_error(error.with_cause_code(why.reason()), EXIT_USAGE)
@@ -207,12 +218,12 @@ impl Server {
         &mut self,
         said: &Phrase,
     ) -> Result<Vec<wire::Kept<wire::Match>>, Refusal> {
-        match self.link.resolve(said).await {
-            Err(why) if why.is_lost() => {
-                self.again().await?;
-                Ok(self.link.resolve(said).await?)
+        let until = Instant::now() + BACK_WITHIN;
+        loop {
+            match self.link.resolve(said).await {
+                Err(why) if why.is_lost() && Instant::now() < until => self.again().await?,
+                found => return Ok(found?),
             }
-            found => Ok(found?),
         }
     }
 
@@ -261,12 +272,12 @@ impl Server {
 
     /// What is on this host. A server that is replaced meanwhile is asked again.
     pub(crate) async fn host(&mut self) -> Result<wire::HostView, Refusal> {
-        match self.link.host().await {
-            Err(why) if why.is_lost() => {
-                self.again().await?;
-                Ok(self.link.host().await?)
+        let until = Instant::now() + BACK_WITHIN;
+        loop {
+            match self.link.host().await {
+                Err(why) if why.is_lost() && Instant::now() < until => self.again().await?,
+                host => return Ok(host?),
             }
-            host => Ok(host?),
         }
     }
 
@@ -275,17 +286,6 @@ impl Server {
         let key = same(&session.session.key).map_err(LinkError::from)?;
         self.keep(key).await?;
         Ok(key)
-    }
-
-    /// Keep the records of the session with this key.
-    pub(super) async fn keep(&mut self, session: SessionKey) -> Result<(), Refusal> {
-        match self.link.watch(session).await {
-            Err(why) if why.is_lost() => {
-                self.again().await?;
-                Ok(self.link.watch(session).await?)
-            }
-            watched => Ok(watched?),
-        }
     }
 
     /// The block a session stands for.
@@ -343,7 +343,7 @@ impl Server {
     pub(crate) async fn row(&mut self, found: &wire::Match) -> Result<BlockRow, Refusal> {
         let session = same(&found.session).map_err(LinkError::from)?;
         let key: BlockKey = same(&found.block.block).map_err(LinkError::from)?;
-        self.link.watch(session).await?;
+        self.keep(session).await?;
         let gone = || Refusal::new(codes::NO_SUCH_TARGET, "it has just gone", "", EXIT_FAILURE);
         let view = self.link.mirror().view().ok_or_else(gone)?;
         view.block(key).ok_or_else(gone)?;
