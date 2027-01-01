@@ -46,3 +46,20 @@ test "the edge reads each line that this server says" {
         assert said.len() == all.len()
     }
 }
+
+priv fn keys(n: u64) -> Vec<wire.BlockKey> { [wire.BlockKey { hi: 7, lo } for lo in 0..n] }
+
+priv fn said(n: u64) -> u64 { ToEdge.Blocks { host: wire.HostKey { hi: 1, lo: 2 }, there: .Some(keys(n)) }.line().len() }
+
+test "the edge hears of every block or of none, as its longest line allows" {
+    let host = wire.HostKey { hi: 1, lo: 2 }
+    let each = said(2) - said(1)
+    // Its end is a byte of the line too.
+    let most = 1 + (LONGEST_WORDS - 1 - said(1)) / each
+    assert said(most) + 1 <= LONGEST_WORDS && said(most + 1) + 1 > LONGEST_WORDS
+    assert blocks_words(host, keys(5000)) is .Blocks { there: .Some(_), .. }
+    assert blocks_words(host, keys(most)) is .Blocks { there: .Some(_), .. }
+    let more = blocks_words(host, keys(most + 1))
+    assert more is .Blocks { there: .None, .. }
+    assert more.line().contains("\"there\":null")
+}
