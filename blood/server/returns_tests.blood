@@ -68,6 +68,18 @@ test "what is asked of a block whose program comes back is done then, in its ord
     }
 }
 
+test "one whose program does not have it any more waits until it runs again" {
+    provide { std.sys.Host } {
+        let (b, block, owner) = on_its_way()?
+        b.signals(owner, block, "1")
+        // What it would run is read first.
+        assert b.h.runs_again(block, false)?
+        b.reads(owner, block, "2")
+        b.settle()
+        assert b.was_asked().is_empty() && b.reason(owner)? == ""
+    }
+}
+
 test "what the program that died had is not asked again" {
     provide { std.sys.Host } {
         let (b, block, owner) = on_its_way()?
@@ -144,6 +156,28 @@ test "everybody hears at once when nobody comes any more" {
             }
             b.settle()
             assert b.reason(one)? != "" && b.reason(two)? != "" && b.h.returns_wait.is_empty()
+        }
+    }
+}
+
+test "what was about to run again when the server was upgraded runs with the next one" {
+    provide { std.sys.Host } {
+        // Its program rests, or is there and does not have it any more.
+        for is_there in [false, true] {
+            let (b, block, _) = on_its_way()?
+            if is_there {
+                // It goes before it has said what it would run.
+                assert b.h.runs_again(block, false)?
+                b.h.program_went(7, "it ended")
+                b.h.begins_with_next(block)
+            }
+            let left = std.json.Value.parse(b.h.memory([]))?
+            let (next, _) = with_document()?
+            next.m = b.h.m.clone()
+            next.was = left
+            next.begins_what_ended()
+            assert next.begins_next().len() == 1
+            assert next.runs_again(block, false)?
         }
     }
 }
