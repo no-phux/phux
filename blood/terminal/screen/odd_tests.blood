@@ -66,3 +66,40 @@ test "no place of a pointer ends the server" {
     }
     assert heard == 5 * 3 * 9 * 9
 }
+
+test "no size that is asked for ends the server" {
+    let s = small_screen(80, 24)
+    for asked in [(80u32, 10_000u32), (1, 65_535), (10_000, 1), (80, 24), (500, 4_294_967_295), (0, 0), (65_535, 2), (80, 24)] {
+        for n in 0..30u64 { s.write(std.bytes.of_str("line $n\r\n")) }
+        let _ = s.resize(Size.of(asked.0, asked.1, 8, 16))
+        let _ = s.picture(5000)
+        let _ = s.text(50)
+        let all = s.whole() ?? { assert false; return }
+        let _ = try Screen.from_whole(move all, s.size, Kept { lines: 100 })
+        assert s.state(50, true).size == s.size
+    }
+}
+
+test "a sequence may come in two parts, and its terminal go on elsewhere in between" {
+    let d = Dice { n: 7 }
+    let all: Vec<str> = []
+    for odd in ODD { all.push(std.text.join(odd.split("#"), "2")) }
+    for plain in PLAIN { all.push(plain.clone()) }
+    for text in all {
+        let bytes = std.bytes.of_str("one\r\ntwo$text three")
+        let whole = small_screen(40, 6)
+        whole.write(bytes)
+        for cut in 1..bytes.len() {
+            let parts = small_screen(40, 6)
+            parts.write(bytes[..cut])
+            if d.below(4) == 0 {
+                let size = parts.size
+                let (kept, rest) = Screen.from_whole(parts.whole() ?? { continue }, size, Kept { lines: 100 })?
+                parts = kept
+                parts.fill(mut rest)
+            }
+            parts.write(bytes[cut..])
+            assert parts.text(50) == whole.text(50)
+        }
+    }
+}

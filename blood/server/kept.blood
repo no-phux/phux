@@ -27,13 +27,15 @@ pub enum Then {
     Announced { maker: u64, what: creator.AnnounceBlock, is_new: bool },
     /// What a program said is heard again, before anything else.
     Again { maker: u64, what: wire.FromCreator },
+    /// The same, and the program that had the block under `held` hears that it is another's.
+    TakenOver { maker: u64, what: wire.FromCreator, block: wire.BlockKey, held: wire.CreatorGeneration },
 }
 
 /// What came with a request and is not in it.
 pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
 
-/// `becomes` is what the records are once the store has it. Until then everybody sees and is judged by what was kept last.
-priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Model, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
+/// `becomes` is what the records get once the store has it. Until then everybody sees and is judged by what was kept last.
+priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
 
 /// What waits until the records can be changed again.
 pub enum Later {
@@ -48,6 +50,8 @@ pub enum Later {
     NotTakenBack { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration },
     /// To run it again, as it ran when an earlier server ended.
     Again(wire.BlockKey),
+    /// The same for a run that its program, which was started for it, may have taken back.
+    AgainIfOver(wire.BlockKey, wire.RunId),
 }
 
 pub struct Kept {
@@ -135,6 +139,7 @@ pub fn Host.go_on(mut h: Host) {
             .Asks(client, ask) => h.ask(client, ask),
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
             .Again(block) => h.review_for_itself(block),
+            .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
         }
     }
 }
@@ -166,14 +171,14 @@ priv fn Host.given(mut h: Host, caller: state.Caller, rights: state.Rights, ask:
 
 /// Fails as the change would. Nothing is changed.
 pub fn Host.would_change(mut h: Host, caller: state.Caller, rights: state.Rights, ask: state.Ask) fails { state.Refusal } {
-    let trial = h.m.clone()
-    let _ = trial.apply(h.fresh_operation(), ask, h.given(caller, rights, ask, .None), caller)?
+    let (operation, given) = (h.fresh_operation(), h.given(caller, rights, ask, .None))
+    let _ = h.m.would_be(operation, ask, given, caller)?
 }
 
 /// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
 pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
-    let becomes = h.m.clone()
-    let done = becomes.apply(operation, ask, h.given(caller, rights, ask, beside.filled), caller)?
+    let given = h.given(caller, rights, ask, beside.filled)
+    let (done, becomes) = h.m.would_be(operation, ask, given, caller)?
     let pending = Pending { number: 0, done, ask: ask.clone(), becomes, then: then.clone(), at: h.at }
     if pending.done.deltas.is_empty() { h.landed(pending); return }
     let t = store.Transition { journal_seq: h.kept.journal + 1, now: h.at, deltas: pending.done.deltas.clone(), receipt: pending.done.receipt.clone() }
@@ -196,8 +201,7 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
 pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
     h.kept.owed -= 1
     if h.kept.pending is .Some(one) { if one.number == number {
-        let pending = one.clone()
-        h.kept.pending = .None
+        let pending = std.mem.take(mut h.kept.pending) ?? { return }
         if answer is .Failed(why) { h.was_not_kept(pending, why) } else { h.kept.journal += 1; h.landed(pending) }
         h.go_on()
         return
@@ -228,7 +232,8 @@ pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
 
 /// The change is on the disk: who asked hears of it, then everybody, and then it is acted on.
 pub fn Host.landed(mut h: Host, p: Pending) {
-    h.m = p.becomes.clone()
+    h.m.take_in(p.becomes)
+    h.m.follow_receipts(p.done)
     if p.then is .Client { client, request_id } { h.say_applied(client, request_id, p.done) }
     h.says_it_has_it(p.then)
     // Nobody else ends it now.
@@ -276,7 +281,11 @@ pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
             match state {
                 .Ended | .Failed => h.end_views(block, .Some(run), .RunEnded),
                 .Lost => h.end_views(block, .Some(run), .CreatorAway),
-                .Running => if !(ask is .RunResumed { .. }) { h.size_again(block) },
+                // Who has it again hears that with the answer.
+                .Running => if !(ask is .RunResumed { .. } || ask is .Op(.Open(_))) {
+                    h.tell_watched(block)
+                    h.size_again(block)
+                },
                 _ => {},
             }
             h.says_who_is_away([block])

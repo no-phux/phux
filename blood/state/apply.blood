@@ -4,19 +4,27 @@ namespace state
 /// Carries out a request on these records, or fails and leaves them as they were. A request with an id that has a receipt
 /// gets its first answer again.
 pub fn Model.apply(mut m: Model, operation: wire.OperationId, ask: Ask, move given: Given, caller: Caller) -> Done fails { Refusal } {
+    let (done, made) = m.would_be(operation, ask, move given, caller)?
+    m.take_in(made)
+    m.follow_receipts(done)
+    done
+}
+
+/// The same, and the records stay as they are. What comes with the answer makes of them what the request asks for. A
+/// server may have thousands of records, so none is copied that stays as it is.
+pub fn Model.would_be(mut m: Model, operation: wire.OperationId, ask: Ask, move given: Given, caller: Caller) -> (Done, Few) fails { Refusal } {
     if caller.creator is .Some(own) {
         let is_live = if given.creators.get_view(own.name) is .Some(live) { live.contains(own.generation) } else { false }
         if !is_live { fail .NotTheOwner }
     }
-    if m.receipts.get_view(operation) is .Some(receipt) { return first_answer(receipt, ask, caller)? }
+    if m.receipts.get_view(operation) is .Some(receipt) { return (first_answer(receipt, ask, caller)?, no_rows(m.next_alias)) }
     if given.filled.len() != ask.new_blocks().len() { fail .Invalid("the server described another request") }
     if ask.only_from_server() && !caller.is_server() { fail .NotTheOwner }
     let w = Work.new(move m, operation, move given, caller.clone())
     let result = try w.finish(ask)
-    m = Work.out(move w, result is .Ok(_))
-    let done = result?
-    m.follow_receipts(done)
-    done
+    let (as_it_was, made) = Work.made(move w)
+    m = as_it_was
+    (result?, made)
 }
 
 /// Receipts are in the records as well, those that the request changed and its own.

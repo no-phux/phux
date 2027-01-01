@@ -44,6 +44,9 @@ priv fn Conn.line_end(mut c: Conn) -> Option<u64> {
     if end < c.rx.len() { .Some(end) } else { .None }
 }
 
+/// Nothing of what it said and was not heard counts.
+pub fn Conn.forgets_rest(mut c: Conn) { c.rx.clear(); c.looked(0) }
+
 priv fn Conn.looked(mut c: Conn, at: u64) { if c.door is .Some(d) { let d = d.clone(); d.looked = at; c.door = .Some(d) } }
 
 pub fn Conn.rests_until(c: Conn) -> Option<u64> { if c.door is .Some(d) { .Some(d.paid_until) } else { .None } }

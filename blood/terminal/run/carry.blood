@@ -115,7 +115,7 @@ priv fn read_carried(c: Carried, move engine: Option<std.bytes.Bytes>, kept: Kep
     let rest = owned(bytes[at..])
     if head.copy is .Some(_) { whole = (move engine) ?? { fail Refused { why: "its engine is in no file" } } }
     let (cell_w, cell_h): (u16, u16) = head.cell ?? (8, 16)
-    let size = Size { cols: head.cols, rows: head.rows, cell_w, cell_h }
+    let size = Size.of(head.cols.to_u32(), head.rows.to_u32(), cell_w, cell_h)
     let notes = notes_of(bytes[..end])
     if whole.is_empty() {
         let s = Screen.new(size, kept)
@@ -177,7 +177,7 @@ pub fn read_left(c: Carried, kept: Kept) -> Screen fails { Refused } {
     let size = Size { cols: 80, rows: 24 }
     if cut.size is .Some(is) {
         let (cell_w, cell_h): (u16, u16) = is.cell ?? (8, 16)
-        size = Size { cols: std.num.clamp(is.width, 1, 65535).to_u16(), rows: std.num.clamp(is.height, 1, 65535).to_u16(), cell_w, cell_h }
+        size = Size.of(is.width, is.height, cell_w, cell_h)
     }
     let picture = std.enc.base64_decode_vec(cut.body, .Standard) ?? { fail Refused { why: "its picture can't be read" } }
     let s = Screen.new(size, kept)

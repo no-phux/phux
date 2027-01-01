@@ -124,10 +124,7 @@ pub fn Shells.told(mut s: Shells, what: wire.ToCreator, alias: Option<u64>, now:
 
 priv fn cells(size: wire.Size) -> terminal.Size {
     let (w, h): (u16, u16) = size.cell ?? (0, 0)
-    terminal.Size {
-        cols: std.num.min(size.width, 65535).to_u16(), rows: std.num.min(size.height, 65535).to_u16(),
-        cell_w: if w == 0 { 8 } else { w }, cell_h: if h == 0 { 16 } else { h },
-    }
+    terminal.Size.of(size.width, size.height, if w == 0 { 8 } else { w }, if h == 0 { 16 } else { h })
 }
 
 /// The first, if there is one.

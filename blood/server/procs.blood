@@ -12,6 +12,8 @@ pub extern service Bsd {
     fn getsid(pid: i32) -> i32 = "getsid"
     @target(os: "macos")
     fn executable(@ptr mut out: [u8], mut size: u32) -> i32 = "_NSGetExecutablePath"
+    @target(os: "macos")
+    fn confstr(what: i32, @ptr mut out: [u8], size: u64) -> u64 = "confstr"
 }
 
 /// How far up from the process that connected this looks.
