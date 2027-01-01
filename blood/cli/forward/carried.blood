@@ -94,6 +94,12 @@ pub fn Carried.dials(mut c: Carried, now: u64) needs { Sockets } fails { Wrong }
 
 pub fn Carried.until(c: Carried) -> Option<u64> { if c.dialing is .Some(d) { .Some(d.until) } else { .None } }
 
+/// Whether the program here hung up before it was led anywhere. One that only ended what it says still listens. A poll that
+/// asks for nothing tells of the former alone.
+pub fn Carried.is_gone(c: Carried) -> bool needs { std.os.Libc } {
+    c.fd >= 0 && std.os.term_poll(c.fd, 0, 0) > 0
+}
+
 pub fn Carried.wants(c: Carried) -> Wants {
     if c.is_over || c.fd < 0 { return Wants {} }
     if c.dialing is .Some(_) { return Wants { write: true } }

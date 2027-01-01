@@ -109,3 +109,32 @@ test "an answer is only for those that waited for it" {
         }
     }
 }
+
+test "the whole line hears that the edge does not begin" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let edge = stand_in(dir.path(), "exec sleep 60")?
+        let q = Questions.of([edge.clone()])
+        defer q.close()
+        for i in 0..AT_A_TIME * 3 { q.ask(about_from("$i")) catch { _ => assert false } }
+        std.sys.Fs.remove(edge)?
+        let now = std.sys.Clock.now() + DIALS_NS
+        let heard: u64 = 0
+        // As the loop does, which only looks again when `until` says so.
+        while q.until(now) is .Some(_) && heard < 100 { heard += q.look(now).len() }
+        assert heard == AT_A_TIME * 3 && q.line.is_empty()
+    }
+}
+
+test "what nobody waits for any more is not asked" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let q = Questions.of([stand_in(dir.path(), "exec sleep 60")?])
+        defer q.close()
+        for i in 0..AT_A_TIME + 3 { q.ask(about_from("$i")) catch { _ => assert false } }
+        q.keeps([about_from("0"), about_from("${AT_A_TIME + 1}"), []])
+        assert q.all.len() == AT_A_TIME && q.line == [about_from("${AT_A_TIME + 1}")]
+    }
+}
