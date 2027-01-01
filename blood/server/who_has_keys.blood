@@ -20,6 +20,8 @@ pub enum Decides {
     Starts { block: wire.BlockKey, run: wire.RunId, stored: store.Answer },
     Reviews { block: wire.BlockKey, review: Review, stored: store.Answer },
     Reviewed(creator.Reviewed),
+    /// Counts for the devices that are away.
+    Posts,
 }
 
 pub struct Who {
@@ -61,6 +63,7 @@ pub fn Host.knowing(mut h: Host, said: WhoIsPaired, what: Decides) {
         .Starts { block, run, stored } => h.start_with(block, run, stored.clone()),
         .Reviews { block, review, stored } => h.review_with(block, review, stored),
         .Reviewed(seen) => h.reviewed(seen),
+        .Posts => h.posts(),
     }
     h.who.now = .None
 }

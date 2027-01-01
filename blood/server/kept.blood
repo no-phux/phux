@@ -15,6 +15,8 @@ priv enum After {
     Proves { maker: u64, declared: str, proof: Option<wire.Secret> },
     Registers { maker: u64, proof: wire.Secret, was_proven: bool },
     Places,
+    LeavesWord(Leaving),
+    ForgetsWord,
 }
 
 /// Who hears what became of a change.
@@ -231,6 +233,8 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
         .Writes { client, request_id, at, key, is_there } => h.say_written(client, request_id, at, key, is_there, answer),
         .Proves { maker, declared, proof } => h.proven(maker, declared, proof, answer),
         .Registers { maker, proof, was_proven } => h.registered(maker, proof, was_proven, answer),
+        .LeavesWord(one) => h.word_is_kept(one, answer),
+        .ForgetsWord => if answer is .Failed(why) { h.notes.push("what a device left stays after its record: ${why.text()}") },
         .Places => {
             h.kept.placing -= 1
             if answer is .Failed(why) { h.notes.push("where a session was left is not kept: ${why.text()}") }

@@ -179,7 +179,8 @@ pub fn Edge.hear(mut e: Edge, mut host: Host, mut conns: Vec<Conn>, mut next: u6
 priv fn Edge.asks_for(mut e: Edge, mut host: Host) {
     let watches = !host.left_on_records().is_empty()
     if watches != e.watches { e.says(.Watch(watches)); e.watches = watches }
-    for (number, ask) in std.mem.take(mut host.edge.asks) { e.says(.Asks(number.to_u64(), ask)); host.edge.asked.push((number, ask)) }
+    for (number, ask) in std.mem.take(mut host.edge.asks) { e.says(.Asks(number.to_u64(), ask.clone())); host.edge.asked.push((number, ask.clone())) }
+    for (to, counts) in std.mem.take(mut host.edge.posts) { e.says(.Push { to: to.clone(), counts }) }
 }
 
 /// Hands a whole connection over. What it fails with is for the client.

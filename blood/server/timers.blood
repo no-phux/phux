@@ -21,6 +21,8 @@ pub enum Due {
     Call(u32),
     /// Nobody asked for a clipboard, or the person's client did not answer.
     Clipboard(u32),
+    /// What devices that are away show is compared with what is so.
+    Counts,
     /// Whether the computer stays awake is decided again.
     Awake,
     /// What this computer was asked for was not found in time.
@@ -85,6 +87,7 @@ pub fn Host.step(mut h: Host) {
             .Who(number) => h.everybody_is(number, WhoIsPaired {}),
             .Call(number) => h.call_is_lost(number),
             .Clipboard(number) => h.clipboard_late(number),
+            .Counts => h.counts_again(),
             .Awake => h.awake_again(),
             .Look(number) => h.looks_too_long(number),
             .Stamps => h.stamps(),

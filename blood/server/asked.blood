@@ -32,6 +32,7 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         // For the owner alone, whatever somebody else was given.
         spec_of("host.approvals", .Read, nothing()),
         spec_of("host.approve", .Write, nothing()),
+        spec_of("host.away", .Write, nothing()),
         spec_of("host.file", .Read, needs(.Input)),
         spec_of("host.agents", .Read, needs(.Input)),
         spec_of("host.folder", .Read, needs(.Input)),
@@ -74,6 +75,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         },
         "host.approvals" => h.list_approvals(i, ask)?,
         "host.approve" => h.decides(i, ask)?,
+        "host.away" => h.leaves_word(i, ask)?,
         "host.agents" => h.says_installed(i, ask)?,
         "host.file" => {
             let asked = asked_in<FileAsked>(ask)?
@@ -106,7 +108,7 @@ pub fn Host.listeners_text(h: Host) -> str { "{\"schema_version\":1,\"listeners\
 
 priv fn Host.asks_edge(mut h: Host, i: u64, ask: Use, what: EdgeAsk) fails { edge.No } {
     let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
-    if h.edge.is_there { h.edge.asks.push((number, what)) } else { h.edge_is_silent(number, what) }
+    if h.edge.is_there { h.edge.asks.push((number, what.clone())) } else { h.edge_is_silent(number, what) }
 }
 
 @derive(std.Json, Copy)
@@ -132,6 +134,7 @@ pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Mis
     }
     let text: Result<str, str> = match said {
         .Everybody { .. } => return,
+        .Grant { why } => return h.grant_is(call, why),
         .Listeners(_) => .Ok(h.listeners_text()),
         .Computers { all, why } => if why is .Some(no) { .Err(no.clone()) } else { .Ok(all.clone()) },
         .Config { why } => { let own = h.was_reread(call); if why is .Some(no) { .Err(no.clone()) } else { .Ok(own) } },
@@ -146,6 +149,7 @@ pub fn Host.edge_is_silent(mut h: Host, number: u32, ask: EdgeAsk) {
     h.answered(number, match ask {
         .Listeners => .Ok(json_of(h.listeners_text())),
         .Everybody => return,
+        .Grant(_) => return h.grant_is(number, .Some("nothing can be posted from this computer now; the log of its server says why")),
         .Computers => .Ok(json_of("[]")),
         // The next one reads it when it starts.
         .Config => .Ok(json_of(h.was_reread(number))),
