@@ -46,6 +46,15 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 ## Work on it
 
 ```sh
+just build-blood                              # target/blood/phux, server and all
+just run-blood attach                         # the same, without the page of `phux web`, and run
+just test-blood                               # the tests of what differs from main; or name packages: server cli
+```
+
+None of them compiles phux's Rust. `phux-edge` and the page come from `~/.cache/phux/ready`, from CI's runs, or are built
+once for each state of their sources. The judges below take phux's own tests in the same way.
+
+```sh
 bun tools/main.ts install-blood ~/blood-toolchains   # the pinned compiler
 export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 
