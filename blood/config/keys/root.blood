@@ -1,0 +1,75 @@
+/// All of `config.toml`.
+namespace config
+
+/// Everything that `config.toml` may say.
+@derive(Setting)
+pub struct Config {
+    /// Server-wide defaults: shell, `TERM`, scrollback, spawn policy.
+    pub defaults: DefaultsCfg = DefaultsCfg {},
+    /// Prefix, prefix-table, and global keybindings.
+    pub keybindings: KeybindingsCfg = KeybindingsCfg {},
+    /// Status-bar slot composition.
+    pub status: StatusCfg = StatusCfg {},
+    /// Window sidebar (`[sidebar]`).
+    pub sidebar: SidebarCfg = SidebarCfg {},
+    /// Responsive-chrome breakpoints (`[chrome]`).
+    pub chrome: ChromeCfg = ChromeCfg {},
+    /// Agent notifications the TUI posts (`[notifications]`).
+    pub notifications: NotificationsCfg = NotificationsCfg {},
+    /// Event hooks (`[[hooks.<event>]]`), keyed by event name.
+    pub hooks: Named<Vec<HookEntry>> = Named { all: [] },
+    /// Declarative plugin manifests composed into this config.
+    pub plugins: Vec<PluginConfigEntry> = [],
+    /// `[builtin-plugins]`: plugins shipped inside phux, by short name, on
+    /// or off (`plugin::builtin::BUILTIN_PLUGINS`). The loader appends an
+    /// entry to `plugins` for each one switched on.
+    pub builtin_plugins: Named<bool> = Named { all: [] },
+    /// `[plugin-settings."<plugin id>"]`: what each plugin wants to know from
+    /// the person. Only the plugin reads its table.
+    pub plugin_settings: Named<Named<toml.Value>> = Named { all: [] },
+    /// Hub-and-spoke federation satellites declared for this host.
+    pub satellites: Vec<SatelliteConfigEntry> = [],
+    /// Outbound relay links this server supervises.
+    pub connector: Vec<ConnectorConfigEntry> = [],
+    /// Hubs this server dials out to as a satellite, written by
+    /// `phux host join`.
+    pub uplink: Vec<UplinkConfigEntry> = [],
+    /// Remote servers this machine attaches to, written by
+    /// `phux host add`.
+    pub remote: Vec<RemoteConfigEntry> = [],
+    /// `[host]`: this machine as clients draw it (its colour override).
+    pub host: LocalHostCfg = LocalHostCfg {},
+    /// Named projects `phux project open NAME` resolves.
+    pub projects: Vec<ProjectConfigEntry> = [],
+    /// `[[icons]]`: the icon clients draw before a pane's label.
+    pub icons: Vec<IconConfigEntry> = [],
+    /// Color slots: free-form `slot -> color` strings.
+    pub theme: ThemeCfg = ThemeCfg {},
+    /// Superseded by `[labs]`; its one key is still honored.
+    pub experimental: ExperimentalCfg = ExperimentalCfg {},
+    /// `[developer]`: developer mode, observability for working on phux.
+    pub developer: DeveloperCfg = DeveloperCfg {},
+    /// `[labs]`: feature flags by id (`phux_config_core::labs::LABS`).
+    pub labs: LabsCfg = LabsCfg {},
+    /// `[policy]`: the server's authorization posture
+    /// (`docs/remote.md#who-can-connect`).
+    pub policy: PolicyCfg = PolicyCfg {},
+    /// `[browser]`: the certificate that browsers get.
+    pub browser: BrowserCfg = BrowserCfg {},
+    /// `[audit]`: the server's signed audit log (`docs/security.md#audit-log`).
+    pub audit: AuditCfg = AuditCfg {},
+    /// `[iroh]`: direct device-to-device connections dialed by this
+    /// server's endpoint id (`docs/remote.md#direct-device-connections`).
+    pub iroh: IrohCfg = IrohCfg {},
+    /// `[update]`: the terminal UI's background release check.
+    pub update: UpdateCfg = UpdateCfg {},
+    /// `[rune]`: settings the desktop app reads; ignored elsewhere.
+    pub rune: RuneCfg = RuneCfg {},
+    /// `[restore]`: whether a starting server relaunches what the last one
+    /// ended.
+    pub restore: RestoreCfg = RestoreCfg {},
+    /// `[forward]`: what `phux forward` may reach from this server.
+    pub forward: ForwardCfg = ForwardCfg {},
+    /// `[lua]`: the Rex-compatible Lua configuration clients load.
+    pub lua: LuaCfg = LuaCfg {},
+}
