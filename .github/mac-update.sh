@@ -24,10 +24,16 @@ is "installed" "phux $old" "$(phux --version)"
 if [ "$how" = service ]; then phux service install || bad "no service"; sleep 3; phux service status; fi
 phux new --json -s work -- /bin/sh >/dev/null || exit 1
 phux send-keys work 'x=kept; echo "$$" >"$HOME/shell.pid"; echo $x-$((40+2))' Enter
-mkfifo "$work/keys"
-TERM=xterm-256color script -q -t 0 "$work/screen" /bin/sh -c "stty rows 30 cols 100; exec \"$bin/phux\" attach work" <"$work/keys" >/dev/null 2>&1 &
+cat >"$work/window.exp" <<X
+set timeout -1
+set stty_init "rows 30 cols 100"
+log_user 0
+log_file -noappend "$work/screen"
+spawn -noecho "$bin/phux" attach work
+expect eof
+X
+TERM=xterm-256color expect "$work/window.exp" >"$work/window.says" 2>&1 </dev/null &
 window=$!
-exec 9>"$work/keys"
 for _ in $(seq 20); do grep -q kept-42 "$work/screen" 2>/dev/null && break; sleep 1; done
 grep -q kept-42 "$work/screen" && ok "a window is attached and shows the pane" || bad "the window does not show the pane"
 attached() { phux status --json | jq -r "[.. | .clients? // empty | numbers] | add // 0"; }
@@ -62,6 +68,7 @@ if [ "$how" = service ]; then
   phux service status
 fi
 if [ "$red" -ne 0 ]; then
+  echo "== the window"; cat "$work/window.says"; cat -v "$work/screen" | cut -c1-400 | tail -15
   echo "== what is left of the old server"
   ps -p "$server" -o pid,lstart,command; ps -p "$shell" -o pid,lstart,command
   phux status; phux ls
