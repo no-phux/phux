@@ -1,7 +1,7 @@
 namespace store
 
 test "the worker answers in the order it was asked, and after a failure keeps nothing that was built on it" {
-    provide { std.sys.Host, std.os.Libc, Sqlite, Disk, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk, std.tasks.Tasks.Live } {
         let Folder { dir, path } = move new_place()?
         defer dir.close_quiet()
         make(path)?
@@ -50,7 +50,7 @@ test "the worker answers in the order it was asked, and after a failure keeps no
 priv fn of_copy(a: Answer) -> str { match a { .Copied(.Some(_)) => "", .Failed(why) => "$why", _ => "nothing" } }
 
 test "a copy is made while commits come one after the other" {
-    provide { std.sys.Host, std.os.Libc, Sqlite, Disk, std.tasks.PoolTasks } {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk, std.tasks.Tasks.Live } {
         let Folder { dir, path } = move new_place()?
         defer dir.close_quiet()
         make(path)?

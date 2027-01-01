@@ -4,10 +4,10 @@ Package {
     version: "0.1.0"
     entry: "phux.main"
     deps: [
-        Dep { name: "regex", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/regex" }, caps: [] }
-        Dep { name: "image", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/image" }, caps: [] }
-        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/ui/tokens" }, caps: [] }
-        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/vt" }, caps: [.Env] }
+        Dep { name: "regex", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/regex" }, caps: [] }
+        Dep { name: "image", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/image" }, caps: [] }
+        Dep { name: "ui.tokens", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/ui/tokens" }, caps: [] }
+        Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/vt" }, caps: [.Env] }
         Dep { name: "agents", caps: [] }
         Dep { name: "bphux", caps: [.Clock, .Env, .Fs, .Process, .Random, .Stdio, .Tty], allow_ffi: true }
         Dep { name: "chat", caps: [.Fs, .Env], allow_ffi: true }
@@ -30,7 +30,7 @@ Package {
         Dep { name: "wire", caps: [] }
         Dep {
             name: "toml"
-            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "02d7dd3e91e50049a881107c8561d706500a8777", path: "pkg/toml" }
+            source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/toml" }
             caps: []
         }
     ]
