@@ -179,6 +179,8 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.edges(mut host, now)
         // Somebody may have been paired just now.
         host.may_have_keys = is_there_a_key(host.key_files)
+        // Who is new may run in a block that began just now.
+        if l.conns.any({ c => c.is_new() }) { l.carry(mut host, worker, now)? }
         for i in 0..l.conns.len() { l.conns[i].hear(mut host, now) }
     }
 }

@@ -48,20 +48,22 @@ pub fn Bench.session(mut b: Bench, name: str) -> wire.SessionKey fails { state.R
     b.h.m.session_named(name) ?? OURS
 }
 
-/// A terminal in that session, whose program runs.
-pub fn Bench.block(mut b: Bench, session: wire.SessionKey, bound_to: Option<wire.BlockKey> = .None) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
+/// A terminal in that session, whose program is still to begin.
+pub fn Bench.opens(mut b: Bench, session: wire.SessionKey, bound_to: Option<wire.BlockKey> = .None) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
     let was = b.h.m.blocks.keys_cloned()
     let new = wire.NewBlock {
         made_by: shell_flavor()?, options_digest: wire.Digest { bytes: std.crypto.sha256(std.bytes.of_str("{}")) }, on_end: .Keep, reach: .Granted, start: .Yes, borrow: false, bound_to,
     }
     b.does(.TabOpen(wire.OpTabOpen { session, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new], front: 0 }) } }))?
-    for key in b.h.m.blocks.keys_cloned() { if !was.contains(key) {
-        let run = b.run_of(key)
-        b.h.change(b.h.makers[0].caller(), .RunStarted { block: key, run, generation: wire.CreatorGeneration { n: 1 }, proc: .None }, Beside {})?
-        b.settle()
-        return key
-    } }
-    wire.BlockKey { hi: 0, lo: 0 }
+    b.h.m.blocks.keys_cloned().find({ key => !was.contains(key) }) ?? wire.BlockKey { hi: 0, lo: 0 }
+}
+
+/// One whose program runs.
+pub fn Bench.block(mut b: Bench, session: wire.SessionKey, bound_to: Option<wire.BlockKey> = .None) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
+    let key = b.opens(session, bound_to)?
+    b.h.change(b.h.makers[0].caller(), .RunStarted { block: key, run: b.run_of(key), generation: wire.CreatorGeneration { n: 1 }, proc: .None }, Beside {})?
+    b.settle()
+    key
 }
 
 pub fn Bench.run_of(b: Bench, key: wire.BlockKey) -> wire.RunId {

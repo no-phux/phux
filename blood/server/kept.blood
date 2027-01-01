@@ -73,6 +73,15 @@ pub fn Kept.new(journal: u64) -> Kept { Kept { journal, after: std.BTreeMap.new(
 /// Whether a change is on its way to the disk. What a client asks then waits.
 pub fn Host.is_busy(h: Host) -> bool { h.kept.pending is .Some(_) }
 
+/// The records as the change on its way makes them.
+pub fn Kept.changes_to(k: Kept) -> Option<state.Model> { .Some(k.pending?.becomes.clone()) }
+
+/// Whether the start of one of these waits for the records.
+pub fn Kept.is_started_by(k: Kept, leaders: Vec<wire.ProcIdentity>) -> bool {
+    for n in 0..k.later.len() { if k.later.get(n).cloned() is .Some(one) { if one is .Said { what: .Started(s), .. } { if s.proc is .Some(p) { if leaders.any({ l => is_same(l, p) }) { return true } } } } }
+    false
+}
+
 /// Whether the change of this request is.
 pub fn Host.is_on_its_way(h: Host, operation: wire.OperationId) -> bool { if h.kept.pending is .Some(one) { one.done.operation == operation } else { false } }
 

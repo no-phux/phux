@@ -209,12 +209,21 @@ priv fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
 }
 
 /// The block whose program leads one of these sessions. Its number alone says nothing: once it is free another gets it.
-pub fn Host.led_by(h: Host, leaders: Vec<wire.ProcIdentity>) -> Option<wire.BlockRef> {
+pub fn Host.led_by(h: Host, leaders: Vec<wire.ProcIdentity>) -> Option<wire.BlockRef> { led_in(h.m, leaders) }
+
+priv fn led_in(m: state.Model, leaders: Vec<wire.ProcIdentity>) -> Option<wire.BlockRef> {
     for leader in leaders {
-        let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { is_same(p, leader) } else { false }) } else { false } }
-        if !all.is_empty() { return .Some(wire.BlockRef { host: h.m.host, block: all[0] }) }
+        let all = m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { is_same(p, leader) } else { false }) } else { false } }
+        if !all.is_empty() { return .Some(wire.BlockRef { host: m.host, block: all[0] }) }
     }
     .None
+}
+
+/// Whether one of these leads a block that the records do not say runs yet. Its first program can come before the store
+/// has that, and would be taken for somebody outside of it.
+pub fn Host.is_about_to_know(h: Host, leaders: Vec<wire.ProcIdentity>) -> bool {
+    if leaders.is_empty() || h.led_by(leaders) is .Some(_) { return false }
+    h.kept.is_started_by(leaders) || (if h.kept.changes_to() is .Some(m) { led_in(m, leaders) is .Some(_) } else { false })
 }
 
 pub fn Host.leave(mut h: Host, client: u32) {

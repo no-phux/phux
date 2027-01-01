@@ -54,3 +54,19 @@ test "what the server runs itself never was in a block, whatever its variables s
         assert has_left(["PHUX_TERMINAL_SERVER=/s"])? == (false, false) && has_left(["PHUX_TERMINAL_SERVER=/t", "PHUX_TERMINAL_ID=3"])? == (false, false)
     }
 }
+
+test "who comes before the records say that its block runs is known to come" {
+    let b = new_bench()?
+    let block = b.opens(b.session("work")?)?
+    let one = wire.ProcIdentity { pid: 70, pgid: 70, start_raw: 5, boot_id: [9; 16] }
+    let later = wire.ProcIdentity { start_raw: 6, ..one.clone() }
+    assert !b.h.is_about_to_know([one.clone()])
+    // Behind another change it waits, and then it is on its way to the disk itself.
+    b.h.change_or_note(state.Caller.server(), .Op(.SessionCreate(wire.OpSessionCreate { name: "other", lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [] })), Beside {})
+    b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), proc: .Some(one.clone()) }))
+    for _ in 0..2 {
+        assert b.h.led_by([one.clone()]) is .None && b.h.is_about_to_know([one.clone()]) && !b.h.is_about_to_know([later.clone()])
+        b.store_says(true)
+    }
+    assert b.h.led_by([one.clone()]) == Option.Some(b.here(block)) && !b.h.is_about_to_know([one])
+}
