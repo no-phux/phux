@@ -27,6 +27,8 @@ pub struct Out {
     priv kept: Option<str> = .None,
     priv streaming: bool = false,
     priv reported: bool = false,
+    /// What the server was asked for that this process goes on as, once the command is over.
+    pub serves: Option<Vec<str>> = .None,
     /// Nobody reads any more: there is nothing left to do.
     pub closed: bool = false,
 }

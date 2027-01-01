@@ -20,6 +20,8 @@ pub struct Asked {
     pub outside: Vec<str> = [],
     /// The session that it begins with, unless it is to begin with none.
     pub first: Option<First> = .Some(First {}),
+    /// The version with the build, which only the whole program knows.
+    pub label: str = VERSION,
     /// What the administrator of this computer lets no server do.
     pub policy: Policy = Policy {},
 }

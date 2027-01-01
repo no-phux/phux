@@ -98,7 +98,8 @@ jobs:
           PHUX_PROFILE: mac-proof
           SHELL: /bin/sh
         run: |
-          (cd blood/server && "$BLOOD" build phuxd.main -o "$RUNNER_TEMP/phuxd")
+          mkdir "$RUNNER_TEMP/own"
+          (cd blood/cli && "$BLOOD" build phux.main -o "$RUNNER_TEMP/own/phux")
           cd "$RUNNER_TEMP"
           gh release download channels -R "$GITHUB_REPOSITORY" -p blood.json
           named() { jq -er ".products.phux.artifacts[\"aarch64-apple-darwin\"].$1" blood.json; }
@@ -106,9 +107,9 @@ jobs:
           gh release download blood -R "$GITHUB_REPOSITORY" -p "$archive"
           echo "$(named sha256)  $archive" | shasum -a 256 -c -
           tar -xzf "$archive" --strip-components 1
-          sh "$GITHUB_WORKSPACE/blood/server/session.sh" "$PWD/phuxd" "$PWD/phux"
+          sh "$GITHUB_WORKSPACE/blood/server/session.sh" "$PWD/own/phux" "$PWD/phux"
       - name: What only a Mac has
         if: ${{ !cancelled() }}
         env:
           PHUX_PROFILE: mac-only
-        run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/phuxd" "$RUNNER_TEMP/phux"
+        run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/phux"

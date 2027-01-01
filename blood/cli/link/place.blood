@@ -55,22 +55,24 @@ priv fn build_of(program: str) -> Option<Vec<u8>> needs { std.sys.Process } {
     }
 }
 
-/// What a command starts a server with: the app on a Mac, the server in Blood beside this program, or this program.
-pub fn server_program() -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+/// What a command starts a server with: the app on a Mac, or this program.
+pub fn server_program() -> str needs { inside.Program, std.sys.Process, std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let own = program()?
     let app = bundled(own)
     if app != own { return app }
     daemon(own) ?? own
 }
 
-/// The program that reaches other computers.
-pub fn edge() -> Option<str> needs { std.sys.Process, std.sys.Fs } {
-    let beside = "${place.folder(program() ?? { return .None })}/phux-edge"
-    if std.sys.Fs.exists(beside) ?? false { .Some(beside) } else { .None }
+/// The program that reaches other computers: the one in this program, or in a build without one what lies beside it.
+pub fn edge() -> str needs { inside.Writes, std.sys.Env } fails { inside.No } {
+    if inside.edge_hash() is .Some(_) { return inside.edge()? }
+    let beside = "${place.folder(program() ?? "")}/phux-edge"
+    if std.sys.Fs.exists(beside) ?? false { beside } else { fail inside.No { why: "phux-edge, which reaches other computers, is not beside phux" } }
 }
 
-/// The server in Blood, if it lies beside `own`.
-pub fn daemon(own: str) -> Option<str> needs { std.sys.Fs } {
+/// Another server beside `own`, as tests put it there. A release has everything in itself, and runs nothing from there.
+pub fn daemon(own: str) -> Option<str> needs { inside.Program, std.sys.Fs } {
+    if inside.edge_hash() is .Some(_) { return .None }
     let beside = "${place.folder(own)}/phuxd"
     if std.sys.Fs.exists(beside) ?? false { .Some(beside) } else { .None }
 }

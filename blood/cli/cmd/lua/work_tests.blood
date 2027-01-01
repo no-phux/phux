@@ -49,7 +49,7 @@ test "the code of a script is that of the process when it can be" {
 }
 
 test "a question where nobody can be asked says why it has no answer" {
-    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, lua.Library } {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, lua.Library, inside.Place, inside.Own } {
         let rt = move lua.Runtime.open(lua.Options { is_script: true })?
         defer (move rt).close()
         let h = move Host.of(phux.calls.Calls { socket: "/nowhere" }, .None)

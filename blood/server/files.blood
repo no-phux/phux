@@ -374,7 +374,11 @@ pub fn tried(program: str, left: str, at: str = "") needs { std.sys.Process, std
 }
 
 /// The `phux` in the folder of this program.
-pub fn phux_beside(program: str) -> str { "${program[..program.rfind("/") ?? 0]}/phux" }
+/// The command line for what this server starts: a `phux` in the folder of `program`, or else `program`, which is one too.
+pub fn phux_beside(program: str) -> str needs { std.sys.Fs } {
+    let beside = "${place.folder(program)}/phux"
+    if std.sys.Fs.exists(beside) ?? false { beside } else { program.clone() }
+}
 
 priv fn unreadable(why: str) -> edge.No { edge.No { outcome: .Failed, ..edge.No.new(.InternalError, "failed", why) } }
 

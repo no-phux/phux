@@ -31,9 +31,9 @@ priv fn tried(computer: str, starts: bool, wait: u64, name: str) -> phux.line.Li
 
 /// Greets the server of `computer` at the end of a way that is being opened.
 pub fn by_way(computer: str, way: i32, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
-    let l = phux.line.way(way, wait, name)?
+    let l = match try phux.line.way(way, wait, name) { .Ok(l) => l, .Err(why) => { std.sys.close_quiet(std.os.from_raw(way)); fail why } }
     // 1.x may hang up before its refusal is out.
-    if (try l.enter()) is .Err(why) { fail if why.is_lost() && is_old(computer) { .Old } else { why } }
+    if (try l.enter()) is .Err(why) { l.close(); fail if why.is_lost() && is_old(computer) { .Old } else { why } }
     l
 }
 
@@ -54,8 +54,7 @@ pub fn opened(computer: str, starts: bool) -> i32 needs { phux.Io } fails { phux
 
 /// Whether a 1.x server runs there, over a way on which it can't say so itself.
 priv fn is_old(computer: str) -> bool needs { phux.Io } {
-    let edge = phux.place.edge() ?? { return false }
-    let c = std.sys.argv_command([edge, "is-old", computer.clone()])
+    let c = std.sys.argv_command(edge(["is-old", computer.clone()]) ?? { return false })
     c.stderr = .Null
     let done = std.sys.Process.run_status(c) ?? { return false }
     done.status is .Code { code: 0 }
