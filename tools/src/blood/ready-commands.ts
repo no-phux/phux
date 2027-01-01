@@ -1,7 +1,6 @@
 import { parseArgs } from "node:util";
 import { writeOutputs } from "../lib/actions.ts";
 import { required, UsageError, type Command } from "../lib/command.ts";
-import { check, plan, take } from "./edge-build.ts";
 import { edge, page, pageOfHead, phux, test, tests } from "./ready.ts";
 import { takeTests } from "./same-rust.ts";
 
@@ -15,19 +14,6 @@ export const ready: Record<string, Command> = {
       if (action !== "tests") throw new UsageError("tests");
       const [from, into] = [required(cpu, "CPU"), required(file, "FILE")];
       return takeTests(from, into, targets, e2e === "true", trial === "--trial");
-    },
-  },
-  "blood-edge": {
-    summary:
-      "Find the phux-edge that a build of phux carries, or say which are to be compiled (CI).",
-    usage: "plan all|linux|macos CHANNEL | take TARGET FILE CHANNEL | check PROGRAM",
-    help: "An edge is the same as long as nothing changed of what goes into it: its crates, the lock file, the compiler and what builds it. It comes from this run, or from a green package run whose commit is on origin/main; for the CHANNEL stable only from this run. plan says in output `missing` which systems have none, each with the name that its artifact has to get. take fails when there is none. check reads what cargo wrote beside a compiled one, and fails if it was made of a file that does not count.",
-    run([action, what, file, channel]) {
-      if (action === "plan") return plan(required(what, "HOSTS"), required(file, "CHANNEL"));
-      if (action === "take")
-        return take(required(what, "TARGET"), required(file, "FILE"), required(channel, "CHANNEL"));
-      if (action === "check") return check(required(what, "PROGRAM"));
-      throw new UsageError("plan, take or check");
     },
   },
   "blood-ready": {

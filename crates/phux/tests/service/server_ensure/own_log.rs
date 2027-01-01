@@ -7,7 +7,7 @@ fn a_started_server_writes_to_the_log_that_phux_log_names() {
     let mut fixture = Fixture::new();
     let log = fixture.dir.path().join("own.log");
     let mut command = fixture.command();
-    // The fixture turns the log off.
+    // The fixture turns off what a server in Rust says.
     command.env("PHUX_LOG", &log).env("RUST_LOG", "info");
     command.args(["server", "--ensure"]);
     assert_success(&bounded_output(&mut command));

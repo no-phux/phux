@@ -79,7 +79,7 @@ phux-client-runtime = { path = "crates/phux-client-runtime" }
 phux-config = { path = "crates/phux-config" }
 phux-config-core = { path = "crates/phux-config-core" }
 phux-design = { path = "crates/phux-design" }
-phux-work = { path = "crates/phux-work" }
+phux-work = { path = "crates/phux-work", default-features = false }
 phux-dial = { path = "crates/phux-dial" }
 phux-edge = { path = "crates/phux-edge" }
 phux-pairing = { path = "crates/phux-pairing" }
