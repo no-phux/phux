@@ -7,7 +7,7 @@ pub struct Not { pub why: str, pub crossed: bool = false }
 
 pub fn not(why: str) -> Not { Not { why: why.clone() } }
 
-/// Who has a run that a program wants.
+/// Who has a run that a program wants. With `HandsOver` it gets it, and is heard again once that is kept.
 @derive(Copy)
 priv enum Taken { Free, By(wire.CreatorGeneration), HandsOver }
 
@@ -60,9 +60,9 @@ priv fn clears(what: wire.Announce, one: wire.Clear) -> bool { what.clear.contai
 /// Its block is here: the run goes on, and what it says now counts unless a person chose it.
 priv fn Host.announces_again(mut h: Host, i: u64, key: wire.BlockKey, said: creator.AnnounceBlock) fails { Not } {
     let maker = h.makers[i].id
-    match h.kept_from(i, key)? {
+    match h.kept_from(i, key, .AnnounceBlock(said.clone()))? {
         .By(generation) => return h.says_announced(maker, said.request_id, .HeldElsewhere(wire.AnnouncedHeldElsewhere { block: h.here(key), generation })),
-        .HandsOver => return h.next(.Said { maker, what: .AnnounceBlock(said.clone()), cost: 0 }),
+        .HandsOver => return,
         .Free => {},
     }
     let (what, name) = (said.what.clone(), h.makers[i].name.clone())
@@ -92,6 +92,10 @@ pub fn Host.says_it_has_it(mut h: Host, then: Then) {
     match then {
         .Nobody | .Client { .. } => {},
         .Again { maker, what } => h.next(.Said { maker, what: what.clone(), cost: 0 }),
+        .TakenOver { maker, what, block, held } => {
+            h.says_taken_over(block, held)
+            h.next(.Said { maker, what: what.clone(), cost: 0 })
+        },
         .Resumed { maker, block, run } => {
             h.says_resumed(maker, block, run, .Kept(wire.RunAnswerKept {}))
             h.says_who_is_away([block])
@@ -118,9 +122,15 @@ pub fn Host.says_it_has_it(mut h: Host, then: Then) {
 pub fn Host.says_not_kept(mut h: Host, then: Then, why: str) {
     match then {
         .Resumed { maker, block, run } => h.says_resumed(maker, block, run, .Over),
-        .Announced { maker, what, .. } => if (h.makers.find_index { m => m.id == maker }) is .Some(i) { h.refuses(i, .AnnounceBlock(what.clone()), why) },
-        _ => {},
+        .Announced { maker, what, .. } => h.says_refused(maker, .AnnounceBlock(what.clone()), why),
+        .Again { maker, what } | .TakenOver { maker, what, .. } => h.says_refused(maker, what, why),
+        .Nobody | .Client { .. } => {},
     }
+}
+
+priv fn Host.says_refused(mut h: Host, maker: u64, what: wire.FromCreator, why: str) {
+    let .Some(i) = (h.makers.find_index { m => m.id == maker }) else { return }
+    if what is .RunResumed(said) { h.not_resumed(i, said, why) } else { h.refuses(i, what, why) }
 }
 
 // ---- Runs that go on ----
@@ -143,9 +153,9 @@ pub fn Host.resumes(mut h: Host, i: u64, said: creator.RunResumed) fails { Not }
         h.says_resumed(maker, key, id, .Over)
         return h.says_who_is_away([key])
     }
-    match h.kept_from(i, key)? {
+    match h.kept_from(i, key, .RunResumed(said.clone()))? {
         .By(generation) => return h.says_resumed(maker, key, id, .HeldElsewhere(wire.RunAnswerHeldElsewhere { generation })),
-        .HandsOver => return h.next(.Said { maker, what: .RunResumed(said.clone()), cost: 0 }),
+        .HandsOver => return,
         .Free => {},
     }
     let then: Then = .Resumed { maker, block: key, run: id }
@@ -160,8 +170,8 @@ priv fn Host.not_resumed(mut h: Host, i: u64, said: creator.RunResumed, why: str
     h.refuses(i, .RunResumed(said.clone()), why)
 }
 
-/// Whether another program has this block's run. Who began it gets it back from any other.
-pub fn Host.kept_from(mut h: Host, i: u64, key: wire.BlockKey) -> Taken fails { Not } {
+/// Whether another program has this block's run. Who began it gets it back from any other, and then `what` is heard again.
+pub fn Host.kept_from(mut h: Host, i: u64, key: wire.BlockKey, what: wire.FromCreator) -> Taken fails { Not } {
     let (line, generation) = (h.makers[i].line, h.makers[i].generation ?? { return .Free })
     let block = h.m.blocks.get_cloned(key) ?? { return .Free }
     let run = block.run ?? { return .Free }
@@ -181,16 +191,22 @@ pub fn Host.kept_from(mut h: Host, i: u64, key: wire.BlockKey) -> Taken fails { 
     if !began { h.wait_for(i, key); return .By(held) }
     let is_starting = run.state == .Starting
     let ask: state.Ask = if is_starting { .RunStarted { block: key, run: run.id, generation: held, proc: .None } } else { .HandOver { block: key, run: run.id, generation } }
-    match try h.change(state.Caller.server(), ask, Beside {}) {
-        .Ok(_) => {},
-        .Err(.NotTheOwner) => { h.wait_for(i, key); return .By(held) },
+    let (maker, what) = (h.makers[i].id, what.clone())
+    let then: Then = if is_starting { .Again { maker, what } } else { .TakenOver { maker, what, block: key, held } }
+    match try h.change_as(h.fresh_operation(), state.Caller.server(), state.Rights.owner(), ask, Beside {}, then) {
+        .Ok(_) => .HandsOver,
+        .Err(.NotTheOwner) => { h.wait_for(i, key); .By(held) },
         .Err(why) => fail not(why.text()),
     }
-    if !is_starting {
-        h.wait_for(other, key)
-        h.makers[other].told.push(.RunAnswered(creator.RunAnswered { generation: held, block: key, run: run.id, answer: .Known(.HeldElsewhere(wire.RunAnswerHeldElsewhere { generation })) }))
-    }
-    .HandsOver
+}
+
+/// Who had it under `held` may have it again when it is free.
+priv fn Host.says_taken_over(mut h: Host, key: wire.BlockKey, held: wire.CreatorGeneration) {
+    let .Some(block) = h.m.blocks.get_cloned(key) else { return }
+    let .Some(run) = block.run else { return }
+    let .Some(i) = (h.makers.find_index { m => m.name == block.made_by.creator && m.generation == Option.Some(held) }) else { return }
+    h.wait_for(i, key)
+    h.says_resumed(h.makers[i].id, key, run.id, .HeldElsewhere(wire.RunAnswerHeldElsewhere { generation: run.generation }))
 }
 
 // ---- Who somebody is, as a program says it ----

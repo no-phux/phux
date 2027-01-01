@@ -26,6 +26,8 @@ pub enum Then {
     Announced { maker: u64, what: creator.AnnounceBlock, is_new: bool },
     /// What a program said is heard again, before anything else.
     Again { maker: u64, what: wire.FromCreator },
+    /// The same, and the program that had the block under `held` hears that it is another's.
+    TakenOver { maker: u64, what: wire.FromCreator, block: wire.BlockKey, held: wire.CreatorGeneration },
 }
 
 /// What came with a request and is not in it.
