@@ -206,6 +206,8 @@ test("a push that is red elsewhere gives its compiler on, if that was tried", ()
     return triedCompiler(table({ ...run, ...over }), github, () => landed ?? undefined);
   };
   expect(gives()).toBe(true);
+  // phux 2.0 was made there, and what its compilers built was published.
+  expect(gives({ head_branch: "BLOOD" })).toBe(true);
   expect(gives({}, green.slice(1))).toBe(false);
   for (const conclusion of ["failure", "skipped", "cancelled", null]) {
     expect(gives({}, [...green.slice(1), { name: TRIED_COMPILER[0], conclusion }])).toBe(false);

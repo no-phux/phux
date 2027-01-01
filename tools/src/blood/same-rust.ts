@@ -141,18 +141,28 @@ function isBefore(note: unknown): (artifact: unknown) => boolean {
 function doubt(run: Table, landed: (sha: string) => string | undefined): string | undefined {
   const sha = str(run["head_sha"]) ?? "";
   const tree = landed(sha);
-  return tree === undefined ? "its commit is not on main" : refusal(run, sha, tree);
+  return tree === undefined ? "its commit did not land" : refusal(run, sha, tree);
 }
 
-/** The tree of SHA if main, as it was fetched last, has that commit. */
-function onMain(sha: string): string | undefined {
+/** The tree of SHA if BRANCH, as it was fetched last, has that commit. */
+function onBranch(branch: string, sha: string): string | undefined {
   if (!/^[0-9a-f]{40}$/.test(sha)) return undefined;
   try {
-    git(["merge-base", "--is-ancestor", sha, "refs/remotes/origin/main"], ROOT);
+    git(["merge-base", "--is-ancestor", sha, `refs/remotes/origin/${branch}`], ROOT);
     return git(["rev-parse", `${sha}^{tree}`], ROOT).trim();
   } catch {
     return undefined;
   }
+}
+
+const onMain = (sha: string): string | undefined => onBranch("main", sha);
+
+/** Where a commit had passed before it got there, and its compiler made what was published. phux 2.0 was on BLOOD. */
+const COMPILERS = ["main", "BLOOD"] as const;
+const isOfCompilers = (branch: unknown): boolean => COMPILERS.some((each) => each === branch);
+
+function onCompilers(sha: string): string | undefined {
+  return COMPILERS.map((branch) => onBranch(branch, sha)).find((tree) => tree !== undefined);
 }
 
 /** Take the one file NAME out of an artifact. */
@@ -173,9 +183,22 @@ function fetched(zip: string, digest: string, name: string, into: string): void 
   }
 }
 
-function fetchMain(): void {
-  const main = "+refs/heads/main:refs/remotes/origin/main";
-  git(["fetch", "-q", "--no-tags", "--depth=513", "origin", main]);
+function fetchBranch(branch: string): void {
+  const ref = `+refs/heads/${branch}:refs/remotes/origin/${branch}`;
+  git(["fetch", "-q", "--no-tags", "--depth=513", "origin", ref]);
+}
+
+const fetchMain = (): void => fetchBranch("main");
+
+/** One that is gone has no commits that count. */
+function fetchCompilers(): void {
+  for (const branch of COMPILERS) {
+    try {
+      fetchBranch(branch);
+    } catch (error) {
+      console.error(describe(error));
+    }
+  }
 }
 
 /** What of blood/ is in PHUX and changes without the Rust: each is replaced, or this fails. */
@@ -214,7 +237,7 @@ export function take(target: string, phux: string, client: string, page: string)
 }
 
 /**
- * Whose compiler counts, but for a green run on main's commits and a push that tried its own: this run's. A TRIAL, which nothing is published
+ * Whose compiler counts, but for a green run on main's or BLOOD's commits and a push that tried its own: this run's. A TRIAL, which nothing is published
  * from, takes that of any run of this repository, so that a new pin is compiled once and not in each trial.
  */
 export function compilerFrom(own: string, isTrial: boolean): (run: Table) => boolean {
@@ -237,7 +260,7 @@ export const TRIED_COMPILER = [
 ] as const;
 
 /**
- * Whether RUN, of a push to main, tried its compiler: what is red elsewhere in it says nothing of that, as the
+ * Whether RUN, of a push to main or BLOOD, tried its compiler: what is red elsewhere in it says nothing of that, as the
  * compiler is made of the pin alone. Never of a candidate, whose branch may have been anybody's.
  */
 export function triedCompiler(
@@ -247,7 +270,8 @@ export function triedCompiler(
 ): boolean {
   const { id, path, event, head_branch: branch, head_sha: sha } = run;
   const [head, here] = [run["head_repository"], run["repository"]].map((each) => table(each)["id"]);
-  if (here === undefined || head !== here || event !== "push" || branch !== "main") return false;
+  if (here === undefined || head !== here || event !== "push") return false;
+  if (!isOfCompilers(branch)) return false;
   if (str(path)?.split("@")[0] !== WORKFLOW || landed(str(sha) ?? "") === undefined) return false;
   const repository = process.env["GITHUB_REPOSITORY"] ?? "no-phux/phux";
   const said = github.json(`repos/${repository}/actions/runs/${String(id)}/jobs?per_page=100`);
@@ -262,10 +286,10 @@ export function triedCompiler(
 export function takeCompiler(name: string, file: string, isTrial: boolean): number {
   let run = "";
   try {
-    if (!isTrial) fetchMain();
+    if (!isTrial) fetchCompilers();
     const known = compilerFrom(process.env["GITHUB_RUN_ID"] ?? "", isTrial);
-    const trusted = (from: Table): boolean => known(from) || triedCompiler(from, api, onMain);
-    const found = find(name, api, onMain, trusted);
+    const trusted = (from: Table): boolean => known(from) || triedCompiler(from, api, onCompilers);
+    const found = find(name, api, onCompilers, trusted);
     if (found !== undefined) {
       fetched(found.zip, found.digest, "toolchain.tar", file);
       run = found.run;
