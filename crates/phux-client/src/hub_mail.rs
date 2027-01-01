@@ -97,6 +97,12 @@ impl HubLink {
         })
     }
 
+    /// The hub as the enrollment has it.
+    #[must_use]
+    pub fn hub(&self) -> &str {
+        &self.hub
+    }
+
     async fn connect(&self) -> Result<(quinn::Endpoint, quinn::Connection), String> {
         let resolved = phux_dial::addrs::lookup(&self.host, self.port)
             .await

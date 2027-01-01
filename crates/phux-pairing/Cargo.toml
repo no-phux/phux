@@ -12,6 +12,13 @@ authors.workspace = true
 [lints]
 workspace = true
 
+[[bin]]
+name = "phux-edge"
+path = "src/main.rs"
+# Only a shim over the library.
+test = false
+doc = false
+
 [features]
 testing = ["dep:tempfile"]
 
@@ -22,6 +29,7 @@ phux-core.workspace = true
 phux-config.workspace = true
 phux-client.workspace = true
 phux-client-runtime = { workspace = true, features = ["iroh"] }
+phux-work.workspace = true
 phux-dial = { workspace = true, features = ["relay"] }
 # One declaration drives parse, help, completions and the CLI reference.
 usage.workspace = true
