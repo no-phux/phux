@@ -367,6 +367,7 @@ impl Upgrade<'_> {
         how: How,
         may_end: &[wire::BlockKey],
     ) -> Result<Ready, Not> {
+        self.host.store_has_room().map_err(failed)?;
         let (runs, file) = self.carry(how, may_end).await?;
         let takes_lock = self.try_out(&program, &file, PROBE_TIMEOUT).await?;
         let mut open = FdFlagsGuard::new();

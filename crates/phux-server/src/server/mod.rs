@@ -174,7 +174,7 @@ pub use interpreter::{Interpreter, Speaks};
 pub use listeners::Listen;
 pub use makers::{Maker, Programs};
 pub use old::Old;
-pub use place::{SOCKET, dir_of};
+pub use place::{SOCKET, dir_of, store_has_room};
 pub use settings::Settings;
 pub use start::Start;
 pub use terminal::{
