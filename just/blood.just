@@ -107,9 +107,9 @@ _blood-member DIR ENTRY OUT:
 # Runs phux's end-to-end tests with the Rust command line and another server: the one in blood/server,
 # or the program that PHUX_TEST_SERVER names. Prints which pass. Those in
 # tools/src/blood/server-judge*.toml have to, and a new one that does is named. `--listed` runs only
-# those, and a nextest filterset only what it selects.
+# those, with `--shard M/N` one part of them, and a nextest filterset only what it selects.
 [group('test')]
-[doc('Judge a phux server by the end-to-end tests: just server-judge [--listed | FILTER].')]
+[doc('Judge a phux server by the end-to-end tests: just server-judge [--listed [--shard M/N] | FILTER].')]
 [positional-arguments]
 server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
     #!/usr/bin/env bash
@@ -127,9 +127,9 @@ server-judge *ARGS: worktree-claim && (worktree-verify "server-judge")
 # Runs phux's end-to-end tests with the command line in blood/cli, or the one that PHUX_TEST_CLI
 # names, wherever they run `phux`. tools/src/blood/cli-judge.toml names what goes to the Rust command
 # line, and the tests that do not pass yet; all others have to. Tests of web pages need CHROME, which
-# names a Chromium.
+# names a Chromium. CI names what it has built: PHUX_TEST_CLI, PHUX_TEST_EDGE and BPHUX.
 [group('test')]
-[doc('Judge the command line in Blood by the end-to-end tests: just cli-judge [FILTER].')]
+[doc('Judge the command line in Blood by the end-to-end tests: just cli-judge [--shard M/N] [FILTER].')]
 [positional-arguments]
 cli-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "cli-judge")
     #!/usr/bin/env bash
@@ -141,5 +141,5 @@ cli-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "cli-judge")
     fi
     export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     bun tools/main.ts old-phux
-    cargo build -p phux-edge
+    if [[ -z "${PHUX_TEST_EDGE:-}" ]]; then cargo build -p phux-edge; fi
     bun tools/main.ts cli-judge --cli "$cli" "$@"
