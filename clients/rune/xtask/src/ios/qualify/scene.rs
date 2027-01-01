@@ -18,6 +18,7 @@ pub(super) const HAND_PICTURES: &[&str] = &[
     "ios-hand",
     "ios-hand-away",
     "ios-hand-small",
+    "ios-hand-find",
     "ios-hand-small-list",
 ];
 const REPORT: &str = "blood-qualification.json";

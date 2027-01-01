@@ -99,6 +99,7 @@ extension HandSurface {
         try await reopens(probe)
         try await reopenKeepsTyping(probe)
         try await checkOnReturn(probe)
+        try await findStep(probe)
         // Last: the swipes leave three new panes, and nothing runs after them.
         // The resume launch reopens the session with the first launch's panes, so there is no room to split again.
         if !probe.resuming { try await swipeStep(probe) }
@@ -129,7 +130,7 @@ extension HandSurface {
     }
 
     /// A finger on what VoiceOver calls this.
-    private func press(_ name: String) async throws {
+    func press(_ name: String) async throws {
         var key: CGRect?
         try await wait("the key \(name)") {
             key = self.reader.elements.first { $0.accessibilityLabel == name }?.accessibilityFrameInContainerSpace
