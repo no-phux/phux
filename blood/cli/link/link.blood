@@ -80,8 +80,8 @@ pub fn Link.goes_on(mut l: Link, move line: phux.line.Line) needs { phux.Io } {
 /// How long a server that is replaced or started again may stay away.
 pub const BACK_WITHIN: u64 = 10 * phux.SECOND
 pub const LOOK_AGAIN: u64 = 100 * phux.MS
-/// The same for another computer, which also is away while the server here is replaced that it is linked to. The one here
-/// says so at once.
+/// The same for a computer behind a server that it is linked to, as it is away too while that one is replaced. The one
+/// here says so at once.
 priv const FAR_WITHIN: u64 = 60 * phux.SECOND
 priv const LOOK_FAR: u64 = 500 * phux.MS
 
@@ -89,7 +89,10 @@ priv fn Link.is_far(l: Link) -> bool needs { phux.Io } { !l.through.is_empty() |
 
 /// Until when a server that went away may come back, and how long it is between two tries.
 pub fn Link.patient(l: Link, until: Option<u64>) -> (u64, u64) needs { phux.Io } {
-    let (within, pause) = if l.is_far() { (FAR_WITHIN, LOOK_FAR) } else { (BACK_WITHIN, LOOK_AGAIN) }
+    // With a way of its own it is away only while its own server is replaced.
+    let has_own_way = !l.far.is_empty() && l.through.is_empty()
+    let pause = if l.is_far() { LOOK_FAR } else { LOOK_AGAIN }
+    let within = if l.is_far() && !has_own_way { FAR_WITHIN } else { BACK_WITHIN }
     let end = std.sys.Clock.now() + within
     for at in [until, l.ends_at] { if at is .Some(t) { end = std.num.min(end, t) } }
     (end, pause)
