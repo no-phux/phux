@@ -1,0 +1,165 @@
+/// How large a block is, which one of the views that look at it decides: the first in line that did not say that it
+/// gives way. Who types in it comes to the front, unless somebody keeps the place.
+namespace phuxd
+
+/// A size, and how dense the display is, in percent. Only one in pixels says that.
+@derive(Eq)
+pub struct Drawn { pub size: wire.Size, pub scale: Option<u16> = .None }
+
+priv struct Looks { at: At, size: Drawn, gives_way: bool, is_claimed: bool }
+
+priv struct Line {
+    views: Vec<Looks> = [],
+    is_pinned: bool = false,
+    /// What its creator was told last.
+    now: Option<Drawn> = .None,
+    /// The size to go back to: the last that somebody could read at.
+    keeps: Option<Drawn> = .None,
+}
+
+pub struct Sizes { priv all: std.BTreeMap<wire.BlockKey, Line> }
+
+pub fn Sizes.new() -> Sizes { Sizes { all: std.BTreeMap.new() } }
+pub fn Sizes.forget(mut s: Sizes, block: wire.BlockKey) { let _ = s.all.remove(block) }
+
+priv fn Sizes.edit(mut s: Sizes, block: wire.BlockKey, edit: (mut Line) -> ()) {
+    let one = s.all.remove(block) ?? Line {}
+    edit(mut one)
+    s.all.insert(block, one)
+}
+
+/// Each block that somebody chose a size for.
+pub fn Sizes.each_kept(s: Sizes, hears: (wire.BlockKey, Drawn) -> ()) {
+    s.all.for_each { block, line => if line.keeps is .Some(size) { hears(block, size) } }
+}
+
+/// Its creator hears it when somebody looks at the block again. It may have another size by now.
+pub fn Sizes.goes_back(mut s: Sizes, block: wire.BlockKey, size: Drawn) { s.edit(block) { line => line.keeps = .Some(size.clone()) } }
+
+/// Where a client stands in the line of a block: the first has typed there last.
+pub fn Sizes.place_of(s: Sizes, block: wire.BlockKey, client: u32) -> u64 {
+    let line = s.all.get_cloned(block) ?? { return std.u64.MAX }
+    line.views.find_index({ one => one.at.client == client }) ?? std.u64.MAX
+}
+
+/// What a run of it begins with.
+pub fn Sizes.wanted(s: Sizes, block: wire.BlockKey) -> Option<Drawn> { if s.all.get_view(block) is .Some(l) { either(l.now, l.keeps) } else { .None } }
+
+/// The smallest that anybody can use.
+priv fn is_readable(size: wire.Size) -> bool {
+    let (width, height): (u32, u32) = match size.unit { .Known(.Cells) => (10, 2), .Known(.Pixels) => (80, 32), _ => (0, 0) }
+    size.width >= width && size.height >= height
+}
+
+pub fn wrong_size() -> edge.No { edge.No.new(.InvalidCommand, "wrong_size", "that is no size for it") }
+
+pub fn fits(size: wire.Size, scale: Option<u16>, unit: wire.Open<wire.SizeUnit>) -> bool {
+    let is_scaled = if scale is .Some(n) { unit == .Known(.Pixels) && n >= 50 && n <= 400 } else { true }
+    size.unit == unit && size.width >= 1 && size.width <= 10_000 && size.height >= 1 && size.height <= 10_000 && is_scaled
+}
+
+priv fn Line.owner(l: Line) -> Option<u64> {
+    if l.views.is_empty() { return .None }
+    .Some(l.views.find_index({ v => !v.gives_way || v.is_claimed }) ?? 0)
+}
+priv fn Line.owner_client(l: Line) -> Option<u32> { let i = l.owner()?; .Some(l.views[i].at.client) }
+priv fn Line.to_front(mut l: Line, i: u64) { let one = l.views.remove(i) ?? { return }; l.views.insert(0, one) ?? {} }
+
+priv fn Line.wanted(mut l: Line) -> Option<Drawn> {
+    let .Some(i) = l.owner() else {
+        if l.keeps is .Some(size) { return .Some(size.clone()) }
+        let .Some(now) = l.now else { return .None }
+        return .Some(if now.size.unit == .Known(.Cells) { Drawn { size: wire.Size { width: 80, height: 24, ..now.size.clone() } } } else { now.clone() })
+    }
+    let size = l.views[i].size.clone()
+    if l.views[i].is_claimed || is_readable(size.size) { l.keeps = .Some(size.clone()) }
+    .Some(size)
+}
+
+/// A view says how large it is.
+pub fn Host.sized(mut h: Host, block: wire.BlockKey, at: At, size: wire.Size, scale: Option<u16> = .None) {
+    let size = Drawn { size: size.clone(), scale }
+    let gives_way = if h.views.all.get_view(at) is .Some(v) { v.gives_way } else { false }
+    h.sizes.edit(block, { l =>
+        if (l.views.find_index { v => v.at == at }) is .Some(i) { l.views[i].size = size.clone() } else { l.views.push(Looks { at, size: size.clone(), gives_way, is_claimed: false }) }
+    })
+    h.settle_size(block)
+}
+
+/// Somebody types in this view.
+pub fn Host.typed_in(mut h: Host, block: wire.BlockKey, at: At) {
+    let moved = false
+    h.sizes.edit(block, { l =>
+        let is_theirs = (l.owner_client() ?? at.client) == at.client
+        if (l.views.find_index { v => v.at == at }) is .Some(i) { if i > 0 && (is_theirs || !l.is_pinned) { l.to_front(i); moved = true } }
+    })
+    if moved { h.settle_size(block) }
+}
+
+/// A client takes the size or lets go of it. False if it does not show the block at a size of its own.
+pub fn Host.claim_size(mut h: Host, block: wire.BlockKey, client: u32, claim: wire.Hold) -> bool {
+    let done = false
+    h.sizes.edit(block, { l =>
+        let is_owner = l.owner_client() == Option.Some(client)
+        let .Some(i) = (l.views.find_index { v => v.at.client == client }) else { return }
+        match claim {
+            .Take | .Pin => { l.views[i].is_claimed = true; l.to_front(i); l.is_pinned = claim == .Pin || (is_owner && l.is_pinned) },
+            .Release => {
+                let (rest, theirs): (Vec<Looks>, Vec<Looks>) = ([], [])
+                for v in l.views { if v.at.client == client { theirs.push(Looks { is_claimed: false, ..v.clone() }) } else { rest.push(v.clone()) } }
+                rest.append_move(theirs)
+                l.views = rest
+                l.is_pinned = l.is_pinned && !is_owner
+            },
+            .Unpin => { l.is_pinned = l.is_pinned && !is_owner },
+            .Other(_) => return,
+        }
+        done = true
+    })
+    if done { h.settle_size(block) }
+    done
+}
+
+/// The view is gone.
+pub fn Host.unsized_by(mut h: Host, block: wire.BlockKey, at: At) {
+    if !h.sizes.all.contains(block) { return }
+    let changed = false
+    h.sizes.edit(block, { l =>
+        let (had, owner) = (l.views.len(), l.owner_client())
+        l.views.retain { v => v.at != at }
+        changed = l.views.len() < had
+        if changed { l.is_pinned = l.is_pinned && l.owner_client() == owner }
+    })
+    if changed { h.settle_size(block) }
+}
+
+/// A new run hears of the size that the one before had.
+pub fn Host.size_again(mut h: Host, block: wire.BlockKey) {
+    if h.sizes.all.get_view(block) is .Some(l) { if l.now is .Some(size) { let size = size.clone(); let _ = h.tell_size(block, size) } }
+}
+
+pub fn Host.tell_size(mut h: Host, block: wire.BlockKey, size: Drawn) -> bool {
+    let .Some(row) = h.m.blocks.get_cloned(block) else { return false }
+    let .Some(i) = h.maker_of(row) else { return false }
+    let (generation, run) = (h.makers[i].generation ?? { return false }, row.run ?? { return false })
+    h.makers[i].told.push(.BlockResize(creator.BlockResize { generation, block, run: run.id, size: size.size.clone(), scale: size.scale }))
+    true
+}
+
+pub fn Host.settle_size(mut h: Host, block: wire.BlockKey) {
+    let (wants, now): (Option<Drawn>, Option<Drawn>) = (.None, .None)
+    h.sizes.edit(block, { l => wants = l.wanted(); now = l.now.clone() })
+    if wants is .Some(size) { if now != wants && h.tell_size(block, size) { now = .Some(size.clone()); h.sizes.edit(block, { l => l.now = .Some(size.clone()) }) } }
+    let .Some(size) = now else { return }
+    let (ids, pinned): (Vec<u32>, bool) = ([], false)
+    h.sizes.edit(block, { l =>
+        pinned = l.is_pinned
+        if l.owner_client() is .Some(id) { ids.push(id) }
+        for v in l.views { if !ids.contains(v.at.client) { ids.push(v.at.client) } }
+    })
+    let all: Vec<wire.ClientRef> = []
+    for id in ids { if h.at(id) is .Some(i) { all.push(h.clients[i].reference()) } }
+    let owner: Option<wire.ClientRef> = if all.is_empty() { .None } else { .Some(all.remove(0) ?? { return }) }
+    let news = h.live.size(h.m, block, wire.SizeOwner { size: size.size.clone(), owner, pinned, waiting: all })
+    h.announce(news)
+}

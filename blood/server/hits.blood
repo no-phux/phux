@@ -1,0 +1,70 @@
+/// Finding a word in the text of a block. Nothing here knows what kind of block it is.
+namespace phuxd
+
+/// The most bytes that one line of an answer has.
+priv const LONGEST_HIT: u64 = 512
+
+/// Where a line with the word is: so many rows above the last one, and the word so many bytes into `text`.
+@derive(std.Json, Eq, Show)
+priv struct Hit { pane: u64, up: u64, text: str, at: u64, count: u64 }
+
+/// Text in small letters, of which each has as many bytes as before.
+priv fn folded(text: str, exact: bool) -> str {
+    if exact { return text.clone() }
+    if std.text.is_ascii(text) { return std.text.ascii_lower_str(text) }
+    let out = ""
+    for c in text.chars() {
+        let one = ""
+        one.push_char(c)
+        let small = std.text.lower(one)
+        out.push(if small.len() == one.len() { small } else { one })
+    }
+    out
+}
+
+/// What is looked for, already `folded`, and how many lines with it are wanted at most.
+priv struct Sought { word: str, exact: bool, pane: u64, room: u64 }
+
+/// Adds the lines with the word, the newest first, and says how many rows are done with.
+priv fn look_in(b: TextBlock, sought: Sought, mut hits: Vec<Hit>) -> u64 {
+    let (rows, hay) = (b.starts.len(), folded(b.text, sought.exact))
+    let (end, found) = (if hay.ends_with("\n") { hay.len() - 1 } else { hay.len() }, 0u64)
+    loop {
+        // The line that ends there.
+        let start = end
+        while start > 0 && hay.byte(start - 1) != '\n' { start -= 1 }
+        if first_in(hay[start..end], sought.word) is .Some(at) {
+            let (from, to) = cut_around(b.text[start..end], at, sought.word.len())
+            let below = rows - row_of(b.starts, start + at)
+            hits.push(Hit { pane: sought.pane, up: b.up.saturating_add(below - 1), text: b.text[start + from..start + to].clone(), at: at - from, count: times_in(hay[start + at..end], sought.word) })
+            found += 1
+            if found == sought.room { return rows - row_of(b.starts, start) }
+        }
+        if start == 0 { return rows }
+        end = start - 1
+    }
+}
+
+/// The row that has this byte in it.
+priv fn row_of(starts: [u64], byte: u64) -> u64 {
+    let (low, high) = (0u64, starts.len())
+    while low < high { let mid = (low + high) / 2; if starts[mid] <= byte { low = mid + 1 } else { high = mid } }
+    low.saturating_sub(1)
+}
+
+priv fn first_in(line: str, word: str) -> Option<u64> { .Some(line.find(word) ?? { return .None }) }
+
+priv fn times_in(line: str, word: str) -> u64 {
+    let (at, n) = (0u64, 0u64)
+    while first_in(line[at..], word) is .Some(next) { n += 1; at += next + word.len() }
+    n
+}
+
+/// The part of a long line with the word in it, and some of what is before.
+priv fn cut_around(line: str, at: u64, len: u64) -> (u64, u64) {
+    if line.len() <= LONGEST_HIT { return (0, line.len()) }
+    let before = LONGEST_HIT.saturating_sub(len) / 4
+    let start = std.num.min(at.saturating_sub(before), line.len() - LONGEST_HIT)
+    while !std.text.is_char_boundary(line, start) { start += 1 }
+    (start, std.text.floor_char_boundary(line, start + LONGEST_HIT))
+}

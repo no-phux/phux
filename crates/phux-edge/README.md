@@ -2,8 +2,8 @@
 
 `phux-edge` is everything of phux that touches a network: listeners, dialing, pairing, and the records of who may
 come in. It is the Rust code that was in `crates/phux-server`. The program itself is built from
-[`phux-pairing`](../phux-pairing), which has what the command line asks of it. `phuxd`, the server in Blood
-that is being written, knows no network. It sees connections on this computer, and for each one who is there.
+[`phux-pairing`](../phux-pairing), which has what the command line asks of it. `phuxd`, the server in [Blood](../../blood/server),
+knows no network. It sees connections on this computer, and for each one who is there.
 
 The edge reads frame lengths, and of a way to another computer the first message in each direction. It never looks at
 what kind of block a frame is about, so a new kind needs nothing here.

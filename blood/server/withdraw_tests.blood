@@ -1,0 +1,133 @@
+/// What a guest has open when its block goes where the guest may do less. As crates/phux-server/src/server/rights/tests.rs.
+namespace phuxd
+
+/// A host with a block that runs in the first session, and another session.
+pub struct Site { h: Host, block: wire.BlockKey, ours: wire.SessionKey, theirs: wire.SessionKey, owner: u32 }
+
+pub fn site() -> Site needs { std.sys.Random } fails { std.os.Errno, wire.Fault, Misread } {
+    let (h, at) = host_with_block()?
+    let theirs = wire.SessionKey { hi: 9, lo: 9 }
+    let row = h.m.sessions.get_cloned(h.m.intake) ?? { fail Misread { why: "no session" } }
+    h.m.sessions.insert(theirs, wire.Session { key: theirs, name: "theirs", ..row })
+    h.m.next_alias = wire.Alias { n: 2 }
+    let owner = h.join(client.Hello.new("owner"), Peer {})
+    Site { ours: h.m.intake, h, block: at.block, theirs, owner }
+}
+
+/// Puts the block into that session, and the store has it at once.
+pub fn Site.puts(mut s: Site, session: wire.SessionKey) needs { std.test.Asserts } {
+    s.h.change_or_note(state.Caller.server(), .Op(.Place(wire.OpPlace { block: s.block, at: .Detached(wire.PlaceAtDetached { session, why: .Hidden }) })), Beside {})
+    std.test.assert_eq(std.text.join(s.h.notes, ", "), s.h.notes.len(), 0)
+    let .Some(pending) = s.h.kept.pending else { return }
+    s.h.stored(pending.number, .Done)
+}
+
+/// Somebody with these grants, who heard nothing yet.
+pub fn Site.guest(mut s: Site, may: Vec<str>) -> u32 {
+    let id = s.h.clients[greets(mut s.h, who("may", std.json.encode(may)))].id
+    let _ = s.hears(id)
+    id
+}
+
+/// All that it hears now.
+pub fn Site.hears(mut s: Site, client: u32) -> Vec<wire.ToClient> {
+    let (out, all): (std.bytes.Bytes, Vec<wire.ToClient>) = (std.bytes.Bytes.new(), [])
+    s.h.take_out(client, mut out, 0)
+    while !out.is_empty() { all.push(first(mut out) ?? { break }) }
+    all
+}
+
+pub fn Site.opens(mut s: Site, client: u32) -> wire.StreamId {
+    let size = wire.Size { unit: .Known(.Cells), width: 90, height: 30 }
+    s.h.ask(client, .ViewOpen(client.ViewOpen { request_id: 1, block: s.h.here(s.block), output: "", formats: [terminal.OUTPUT], size: .Some(size) }))
+    let _ = s.hears(client)
+    let views = s.h.views.of_client(client)
+    if views.is_empty() { wire.StreamId { n: 0 } } else { views[0].stream }
+}
+
+pub fn Site.takes(mut s: Site, client: u32, for_ms: Option<u32>) {
+    s.h.ask(client, .LeaseClaim(client.LeaseClaim { request_id: 2, block: s.h.here(s.block), claim: .Take, for_ms }))
+    let _ = s.hears(client)
+}
+
+/// How many say how large it is.
+pub fn Site.sizes(s: Site) -> u64 { if s.h.sizes.all.get_view(s.block) is .Some(line) { line.views.len() } else { 0 } }
+
+pub fn Site.is_held(s: Site) -> bool { s.h.leases.all.contains(s.block) }
+
+test "a block that leaves is taken from who types in it" {
+    provide { std.sys.Host } {
+        for sees in [false, true] {
+            let s = site()?
+            s.puts(s.ours)
+            let may: Vec<str> = ["*@session:${s.ours.text()}"]
+            if sees { may.push("observe@session:${s.theirs.text()}") }
+            let guest = s.guest(may)
+            let stream = s.opens(guest)
+            s.takes(guest, .None)
+            assert s.is_held() && stream.n == 1 && s.sizes() == 1
+            s.h.makers[0].told = []
+            s.puts(s.theirs)
+            // It was sent before the guest could know.
+            s.h.input(At { client: guest, stream }, client.Input { stream, seq: 3, act: .Typed, format: 0, bytes: [13] })
+            assert !(s.h.makers[0].told.any({ one => one is .BlockInput(_) }))
+            let heard = s.hears(guest)
+            assert heard.len() == 1
+            if sees { assert heard[0] is .ViewRefused(_) } else {
+                let .ViewEnd(end) = heard[0] else { fail Misread { why: "its view goes on" } }
+                assert end.why == .BlockGone
+            }
+            assert s.h.views.of_client(guest).is_empty() == !sees
+            // Nor does it hold the keyboard still, or say how large it is.
+            assert !s.is_held() && s.sizes() == 0
+        }
+    }
+}
+
+test "a block that leaves is not held by who left" {
+    provide { std.sys.Host } {
+        for is_guest in [true, false] {
+            let s = site()?
+            s.puts(s.ours)
+            let holder = if is_guest { s.guest(["*@session:${s.ours.text()}"]) } else { s.owner }
+            s.takes(holder, .Some(3_600_000))
+            s.h.leave(holder)
+            s.puts(s.ours)
+            assert s.is_held()
+            s.puts(s.theirs)
+            assert s.is_held() == !is_guest
+        }
+    }
+}
+
+test "a grant on a block goes with it" {
+    provide { std.sys.Host } {
+        let s = site()?
+        s.puts(s.ours)
+        let guest = s.guest(["observe@resource:${s.block.text()}"])
+        let _ = s.opens(guest)
+        s.h.ask(guest, .Subscribe(client.Subscribe { request_id: 3, to: wire.Subscription { host: true, every_session: true, sessions: [], blocks: [] } }))
+        let _ = s.hears(guest)
+        s.puts(s.theirs)
+        // It sees another session now, and has to be told to read it.
+        let missed = s.hears(guest).any { one => if one is .EventSent(e) { e.session == Option.Some(s.theirs) && e.event.change is .Known(.Missed) } else { false } }
+        assert missed && s.h.views.of_client(guest).len() == 1
+    }
+}
+
+test "what was opened with a yes ends with it" {
+    provide { std.sys.Host } {
+        let s = site()?
+        s.puts(s.ours)
+        let guest = s.guest(["inventory@session:${s.ours.text()}"])
+        let i = s.h.at(guest) ?? { fail Misread { why: "no guest" } }
+        s.h.clients[i].viewer.rights = state.Rights { clauses: .Some([everywhere([.Inventory], [.Observe, .Input])]) }
+        assert s.opens(guest).n == 0
+        let own = s.h.lift(i)
+        assert s.opens(guest).n == 1
+        s.takes(guest, .None)
+        assert s.is_held()
+        s.h.lay_down(guest, own)
+        assert s.h.views.of_client(guest).is_empty() && !s.is_held()
+    }
+}

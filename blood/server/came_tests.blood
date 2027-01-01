@@ -1,0 +1,145 @@
+namespace phuxd
+
+/// What a server does at its start with a block that was over. The answer is whether that begins again, and its title.
+priv fn begins_after(outcome: wire.Outcome, begins: bool, took_over: bool, needs_owner: bool = false) -> (bool, Option<str>) fails { wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: outcome.clone(), why: .None }, Beside {})?
+    b.settle()
+    b.h.starts_again = begins
+    if took_over { b.h.was = .Bool(true) }
+    b.h.begins_what_ended()
+    b.h.names_what_is_over()
+    b.settle()
+    for told in b.h.makers[0].told.clone() {
+        if told is .Review(r) { b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["/bin/vi"] }, needs_owner }) }
+    }
+    b.settle()
+    (b.is_running(block), if b.h.live.blocks.get_cloned(block) is .Some(now) { if now.status is .Some(said) { said.title.clone() } else { .None } } else { .None })
+}
+
+/// What the creator says to all that it was asked about. With `late` it gave up reading.
+priv fn Bench.reviews(mut b: Bench, needs_owner: bool, late: bool = false) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for told in std.mem.take(mut b.h.makers[0].told) {
+        let .Review(r) = told else { continue }
+        all.push(r.request_id)
+        if late { b.h.calls.late.push((r.request_id, false)) }
+        b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["/bin/vi"] }, needs_owner })
+    }
+    b.settle()
+    all
+}
+
+/// One whose program ended with the server. Its creator is asked.
+priv fn ended_block() -> (Bench, wire.BlockKey) fails { wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Unobserved, why: .None }, Beside {})?
+    b.settle()
+    let _ = b.reviews(true)
+    b.h.starts_again = true
+    b.h.begins_what_ended()
+    b.settle()
+    (b, block)
+}
+
+/// The same, and what its creator was asked. It answers that a person has to begin it.
+priv fn left_block(late: bool) -> (Bench, wire.BlockKey, u32) fails { wire.Fault, state.Refusal } {
+    let (b, block) = ended_block()?
+    let asked = b.reviews(true, late)
+    (b, block, asked[0])
+}
+
+/// It was read after all.
+priv fn Bench.reads_late(mut b: Bench, number: u32) { b.h.asks_once_more(number); b.settle() }
+
+test "what was read too late begins after all, and once" {
+    let (b, block, asked) = left_block(true)?
+    assert !b.is_running(block)
+    b.reads_late(asked)
+    assert b.reviews(false).len() == 1 && b.is_running(block)
+    b.reads_late(asked)
+    assert b.reviews(false).is_empty()
+}
+
+test "what was read before its creator has answered begins as well, and who never answers is forgotten" {
+    let (b, block) = ended_block()?
+    let .Review(asked) = b.h.makers[0].told[0].clone() else { assert false; return }
+    b.h.calls.late = [(asked.request_id, false), (9999, false)]
+    b.h.forgets_late()
+    b.reads_late(asked.request_id)
+    let waits = b.h.calls.late == [(asked.request_id, true)] && b.h.makers[0].told.len() == 1
+    let first = b.reviews(true)
+    assert waits && first == [asked.request_id] && !b.is_running(block)
+    assert b.reviews(false).len() == 1 && b.is_running(block) && b.h.calls.late.is_empty()
+}
+
+test "what is late again is left to a person" {
+    let (b, block, asked) = left_block(true)?
+    b.reads_late(asked)
+    let again = b.reviews(true, true)
+    b.reads_late(again[0])
+    assert again.len() == 1 && b.reviews(false).is_empty() && !b.is_running(block) && b.h.calls.left.is_empty() && b.h.calls.late.is_empty()
+}
+
+test "what somebody touched, or what needs its owner, is not asked about again" {
+    let (b, block, asked) = left_block(true)?
+    b.h.change(state.Caller.server(), .Op(.BlockRename(wire.OpBlockRename { block, name: .Some("mine") })), Beside {})?
+    b.settle()
+    b.h.forgets_late()
+    let kept = b.h.calls.left.len()
+    b.reads_late(asked)
+    assert kept == 0 && b.reviews(false).is_empty()
+    let (other, _, number) = left_block(false)?
+    let none = other.h.calls.left.is_empty()
+    other.reads_late(number)
+    assert none && other.reviews(false).is_empty()
+}
+
+test "a review that is still read does not run out of time" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Unobserved, why: .None }, Beside {})?
+    b.settle()
+    b.h.review_for_itself(block)
+    b.settle()
+    let number = b.h.calls.last
+    b.h.calls.read_now = [number]
+    b.h.call_is_due(number)
+    let waits = b.h.reviews_for_itself()
+    b.h.calls.read_now = []
+    b.h.call_is_due(number)
+    assert waits && !b.h.reviews_for_itself()
+}
+
+test "nor does one whose answer waits for the store" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Unobserved, why: .None }, Beside {})?
+    b.settle()
+    b.h.review_for_itself(block, false)
+    b.settle()
+    let number = b.h.calls.last
+    let said = creator.Reviewed { request_id: number, generation: wire.CreatorGeneration { n: 1 }, options: wire.Opaque { format: "", bytes: [] }, summary: wire.StartSummary { argv: ["/bin/true"] }, needs_owner: false }
+    b.h.change(state.Caller.server(), .Op(.BlockRename(wire.OpBlockRename { block, name: .Some("mine") })), Beside {})?
+    // What another says with this number is no answer.
+    b.h.heard(b.h.makers[0].id + 77, .Reviewed(said.clone()))
+    assert b.h.is_busy() && !b.h.has_answer(number, b.h.makers[0].id)
+    b.h.heard(b.h.makers[0].id, .Reviewed(said))
+    b.h.call_is_due(number)
+    assert b.h.reviews_for_itself()
+    b.settle()
+    assert !b.h.reviews_for_itself()
+}
+
+test "only what ended with a server goes on at the next start, and the rest says what it was" {
+    let vi = Option.Some("vi")
+    assert begins_after(.Unobserved, true, false)?.0
+    // Nothing is to begin, or this is the same process after an upgrade, or only a person may.
+    assert begins_after(.Unobserved, false, false)? == (false, vi.clone())
+    assert begins_after(.Unobserved, true, true)? == (false, vi.clone())
+    assert begins_after(.Unobserved, true, false, true)? == (false, vi.clone())
+    // It had ended on its own.
+    assert begins_after(.Exited(wire.OutcomeExited { code: 0 }), true, false)? == (false, vi.clone())
+}

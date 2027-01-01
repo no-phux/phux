@@ -1,0 +1,71 @@
+namespace phuxd
+
+pub fn why_not(path: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } {
+    match try Address.claim(path) {
+        .Ok(a) => { a.leave(); "" },
+        .Err(no) => no.why,
+    }
+}
+
+/// A folder in which the path of a socket fits. The temporary one of a Mac is too long for that.
+pub fn short_dir() -> std.r#test.TempDir needs { std.sys.Fs } fails { std.sys.IoError } { std.r#test.TempDir.new_in("/tmp", "phux")? }
+
+/// Claims `path` and listens there, looks at it, and leaves.
+priv fn mode_while_held(path: str) -> u16 needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } fails { Refused, std.sys.IoError } {
+    let a = Address.claim(path)?
+    defer { a.leave() }
+    std.os.close_quiet(a.listen()?)
+    std.sys.Fs.lstat(path)?.mode & 0o777
+}
+
+test "the socket is private, and goes with the server" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let path = std.path.join(dir.path(), "run/phux2.sock")
+        assert mode_while_held(path)? == 0o600
+        assert std.sys.Fs.lstat(std.path.join(dir.path(), "run"))?.mode & 0o777 == 0o700
+        assert !std.sys.Fs.exists(path)?
+    }
+}
+
+test "what a dead server left is replaced, and nothing else is" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let path = std.path.join(dir.path(), "phux2.sock")
+        let live = std.os.unix_listen_with_mode(path, 1, 0o600)?
+        let refused = (try clear(path)).is_err()
+        std.os.close_quiet(move live)
+        assert refused
+        assert mode_while_held(path)? == 0o600
+        std.sys.write_text(path, "mine")?
+        assert why_not(path).contains("an ordinary file, not a socket")
+        assert std.sys.Fs.read_text(path)? == "mine"
+    }
+}
+
+test "a folder that others can write to is refused" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let open = std.path.join(dir.path(), "open")
+        std.sys.Fs.create_dir_mode(open, 0o700)?
+        let folder = std.sys.Fs.open(open, .Read)?
+        std.sys.set_file_mode(folder, 0o777) ?? {}
+        std.sys.Fs.close_quiet(move folder)
+        assert why_not(std.path.join(open, "phux2.sock")).contains("writable by other users")
+    }
+}
+
+test "the longest folder that a socket fits in works, and a longer one is refused with the reason" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let room = std.os.UNIX_PATH_MAX - dir.path().len() - "//.bs01234567/s".len()
+        assert mode_while_held(std.path.join(dir.path(), "${"d".repeat(room)}/phux2.sock"))? == 0o600
+        let long = std.path.join(dir.path(), "d".repeat(room + 2))
+        assert why_not("$long/phux2.sock").contains("is 2 bytes too long for a socket")
+        assert !std.sys.Fs.exists(long)?
+    }
+}

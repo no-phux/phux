@@ -1,0 +1,39 @@
+namespace phuxd
+
+test "a terminal's place has its one program, and stops after the server" {
+    let with = scope_call(4242, .Some("phux.service"))
+    let tail = with[8..].to_vec()
+    assert tail[..7].to_vec() == ["app-phux-pane-4242.scope", "fail", "4", "PIDs", "au", "1", "4242"]
+    assert with[with.len() - 5..].to_vec() == ["Before", "as", "1", "phux.service", "0"]
+    let alone = scope_call(4242, .None)
+    assert alone[10] == "3" && !alone.contains("Before") && alone[alone.len() - 1] == "0"
+}
+
+priv fn unit_in(rest: str) -> Option<str> { unit_of("0::/user.slice/user-1.slice/$rest\n") }
+
+test "the unit of the server is one of this person's systemd" {
+    assert unit_in("user@1.service/app.slice/phux.service") == Option.Some("phux.service")
+    assert unit_in("user@1.service/app.slice/app-x.slice/w.scope/sub") == Option.Some("w.scope")
+    assert unit_in("user@1.service") is .None && unit_in("session-4.scope") is .None && unit_of("") is .None
+}
+
+test "a server that is none of systemd's asks once who it runs as" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd, plugin.Carried } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let k = new_keeper(dir.path())?
+        for _ in 0..2 { k.asks_login(std.sys.Clock.now()) }
+        let asked = k.scopes.len()
+        for _ in 0..200 {
+            if k.login is .Some(_) { break }
+            k.runs.wait(std.sys.Clock.now() + 50_000_000)
+            k.step()
+        }
+        let (login, left) = (k.login.clone(), k.scopes.len())
+        (move k).close()
+        let c = std.sys.Command { args: ["-un"], stdout: .Capture, ..std.sys.command("id") }
+        assert asked == 1 && left == 0
+        assert login == Option.Some((std.sys.Process.run(c)?).stdout.trim().clone())
+        assert !lingers("") && !lingers("..") && !lingers("a/b")
+    }
+}
