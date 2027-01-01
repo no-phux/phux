@@ -4,6 +4,7 @@ focus
 size 900 560
 wait $
 sh p="$(dirname "$(command -v phux)")/gnome-screenshot"; printf '#!/bin/sh\ncp screenshot-pane.png "$3"\n' > "$p"; chmod +x "$p"
+wait ended 0
 shot screenshot-pane.png
 run paste-screenshot
 wait .png
