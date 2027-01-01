@@ -41,7 +41,7 @@ pub enum EdgeAnswer {
     Listeners(str),
     Computers { all: str, why: Option<str> },
     Config { why: Option<str> },
-    Everybody(Result<Everybody, str>),
+    Everybody { all: Result<Everybody, str>, tailnet_owner: bool },
     Door(Result<str, str>),
 }
 
@@ -90,7 +90,7 @@ priv fn EdgeAsk.line(a: EdgeAsk, number: u64) -> str {
 
 /// Whether that answers this.
 pub fn EdgeAsk.is_met_by(a: EdgeAsk, w: EdgeAnswer) -> bool {
-    match a { .Listeners => w is .Listeners(_), .Computers => w is .Computers { .. }, .Config => w is .Config { .. }, .Everybody => w is .Everybody(_), .Door { .. } => w is .Door(_) }
+    match a { .Listeners => w is .Listeners(_), .Computers => w is .Computers { .. }, .Config => w is .Config { .. }, .Everybody => w is .Everybody { .. }, .Door { .. } => w is .Door(_) }
 }
 
 /// What others ask of the edge, as JSON, and what it has to hear.
@@ -157,9 +157,14 @@ priv fn door_in(v: std.json.Value) -> Result<str, str> fails { Misread } {
     .Ok(door.encode())
 }
 
+priv fn yes_or_no_in(v: std.json.Value, name: str) -> bool fails { Misread } {
+    let said: Option<bool> = if v.get_view(name) is .Some(is) { is.as_bool() } else { .None }
+    said ?? { fail Misread { why: "'$name' is neither yes nor no" } }
+}
+
 /// Who is paired, and the links that start a block. Both are there, or why none can be read.
 priv fn everybody_in(v: std.json.Value) -> Result<Everybody, str> fails { Misread } {
-    exactly_these(v, ["paired", "starts", "why", "ask"], "'paired'")?
+    exactly_these(v, ["paired", "starts", "tailnet_owner", "why", "ask"], "'paired'")?
     let (paired, why, starts) = (paired_in(v)?, why_in(v)?, v.get_view("starts") ?? std.json.Value.Null)
     if why is .Some(no) { if paired is .Some(_) || !starts.is_null() { fail Misread { why: "'paired' does not fit its 'why'" } }; return .Err(no) }
     let .Some(paired) = paired else { fail Misread { why: "nobody is said to be paired, and no word why" } }
@@ -174,7 +179,7 @@ priv fn everybody_in(v: std.json.Value) -> Result<Everybody, str> fails { Misrea
 
 /// The names of all that an answer says, and what it is.
 priv fn answer_in(v: std.json.Value, what: str) -> EdgeAnswer fails { Misread } {
-    if what == "paired" { return .Everybody(everybody_in(v)?) }
+    if what == "paired" { return .Everybody { all: everybody_in(v)?, tailnet_owner: yes_or_no_in(v, "tailnet_owner")? } }
     if what == "listeners" { exactly_these(v, ["listeners", "ask"], "'listeners'")?; return .Listeners(list_in(v, "listeners")?) }
     exactly_these(v, [what.clone(), "why", "ask"], "'$what'")?
     match what {
@@ -182,9 +187,7 @@ priv fn answer_in(v: std.json.Value, what: str) -> EdgeAnswer fails { Misread } 
         "door" => .Door(door_in(v)?),
         _ => {
             let why = why_in(v)?
-            let is_read: Option<bool> = if v.get_view("config") is .Some(said) { said.as_bool() } else { .None }
-            let .Some(is_read) = is_read else { fail Misread { why: "'config' is neither yes nor no" } }
-            if is_read == (why is .Some(_)) { fail Misread { why: "'config' does not fit its 'why'" } }
+            if yes_or_no_in(v, "config")? == (why is .Some(_)) { fail Misread { why: "'config' does not fit its 'why'" } }
             .Config { why }
         },
     }

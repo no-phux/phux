@@ -51,7 +51,7 @@ pub enum Later {
     /// To run it again, as it ran when an earlier server ended.
     Again(wire.BlockKey),
     /// The edge said who is paired, or could not.
-    Decides(Option<Everybody>, Decides),
+    Decides(WhoIsPaired, Decides),
     /// The same for a run that its program, which was started for it, may have taken back.
     AgainIfOver(wire.BlockKey, wire.RunId),
 }
@@ -152,7 +152,7 @@ pub fn Host.go_on(mut h: Host) {
             .CameUp { maker, proof, was_proven, generation } => h.came_up(maker, proof, was_proven, generation),
             .Asks(client, ask) => h.ask(client, ask),
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
-            .Decides(all, what) => h.knowing(all, what),
+            .Decides(said, what) => h.knowing(said, what),
             .Again(block) => h.review_for_itself(block),
             .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
         }
