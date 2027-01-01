@@ -29,8 +29,8 @@ A line that can't be read ends the edge, and so does one of more than 1 MiB, bef
 exception. Where a line hands over a connection, and that connection's number (`comes` or `carry`) and its `fd` can be
 read, anything else wrong with it refuses that connection alone: its descriptor is taken and closed, and the others go on.
 
-[`words.jsonl`](words.jsonl) has examples for both directions, good and bad, and what becomes of each: `taken`,
-`refused` (that connection) or `ends` (the edge). The tests of both sides read it. A new word goes in there first.
+[`words/`](words) has examples for both directions, good and bad, and what becomes of each: `taken`, `refused` (that
+connection) or `ends` (the edge). The tests of both sides read them. A new word goes in there first.
 
 `phuxd` starts it as `phux-edge --socket PATH [--listen ADDR] [--quic ADDR] [--connect RELAY] [--resume]`. `PATH` is
 its own socket, from which the edge knows whether phux 1.x has the ports. The others are as `phuxd` got them, and

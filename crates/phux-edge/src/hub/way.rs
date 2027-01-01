@@ -6,8 +6,8 @@
 //!
 //! What is read here is the first message alone, which has to be `HELLO`: what
 //! only a server may write there is taken off, and for a paired device it says
-//! what that may do there at most ([`super::within`]). Nothing can be said before it or
-//! instead of it, and the server ends a connection on which a second one
+//! what that may do there at most ([`Pass::Within`]). Nothing can be said before
+//! it or instead of it, and the server ends a connection on which a second one
 //! comes. So a client that only looks does so there as well. Of what comes
 //! back the first message is looked at too: it says which host that is, and that
 //! the device is held to that. Nothing more is passed on before it.

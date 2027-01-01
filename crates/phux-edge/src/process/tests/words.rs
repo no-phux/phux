@@ -177,11 +177,15 @@ fn read<T: serde::de::DeserializeOwned>(line: &str) -> (&'static str, String) {
     }
 }
 
-/// The server's tests read the same file.
+/// The server's tests read the same files.
 #[test]
 fn each_example_is_read_as_it_says() -> Tested {
     let mut wrong = Vec::new();
-    for example in include_str!("../../../words.jsonl").lines() {
+    let examples = [
+        include_str!("../../../words/to-server.jsonl"),
+        include_str!("../../../words/to-edge.jsonl"),
+    ];
+    for example in examples.iter().flat_map(|file| file.lines()) {
         let example: Example = serde_json::from_str(example)?;
         let (then, why) = match example.to.as_str() {
             "edge" => read::<ToEdge>(&example.line),
