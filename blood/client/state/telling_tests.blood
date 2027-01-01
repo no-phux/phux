@@ -1,0 +1,146 @@
+namespace bphux.state
+
+/// The first pane is told things, and its creator is not known here.
+priv fn converses() -> Core fails { std.Malformed } {
+    let c = met()?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    let v = session_json().replace("\"facts\":{},\"made_by\":{\"creator\":\"phux.terminal\",\"flavor\":\"shell\"},\"name\":\"n1\"", "\"facts\":{\"converses\":true},\"made_by\":{\"creator\":\"acme.rooms\",\"flavor\":\"room\"},\"name\":\"n1\"")
+    c.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(v.replace("\"view\":4", "\"view\":5")))]))?
+    assert c.client.panes[i].converses
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 20, h: 5 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 21, w: 40, h: 5 } }])
+    let asked = gone_out(mut c)
+    let first = asked.find_index({ f => f.0 == bphux.server.VIEW_OPEN }) ?? { assert false; 0 }
+    c.apply(bphux.server.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (5, b"text/markdown".to_vec())]))?
+    c.settle()
+    c
+}
+
+priv fn puts_text(mut c: Core, text: str) { c.act(.Paste { text: std.bytes.of_str(text) }); c.settle() }
+
+priv fn puts_enter(mut c: Core) { c.act(.SendKey { key: Key { code: bphux.input.K_ENTER } }); c.settle() }
+
+/// What was told since the last look: the request, the operation and the arguments.
+priv fn says_out(mut c: Core) -> Vec<(Vec<u8>, Vec<u8>, str)> {
+    [((bphux.field(f.1, 1) ?? b"").to_vec(), (bphux.field(f.1, 8) ?? b"").to_vec(), std.text.from_utf8_lossy(bphux.field(f.1, 6) ?? b"")) for f in gone_out(mut c) if f.0 == bphux.server.BLOCK_CALL]
+}
+
+test "a tile that converses has a line at its end, and enter tells it what was typed" {
+    let c = converses()?
+    newest(mut c, "text/markdown", 1, b"1\n2\n3\n4\n5\nsix")?
+    // It begins at the end, as what is new there.
+    assert seen(c).trim_end().ends_with("six\n\n>")
+    puts_text(mut c, "is it\nready")
+    c.act(.SendKey { key: Key { code: 20, text: "?" } })
+    c.settle()
+    assert seen(c).trim_end().ends_with("> is it\nready?") && c.client.panes[0].replica.screen.cursor().visible
+    assert c.client.panes[0].replica.screen.cursor().col == 6 && says_out(mut c).is_empty()
+    puts_enter(mut c)
+    let first = says_out(mut c)
+    assert first.len() == 1 && first[0].2.ends_with("{\"text\":\"is it\\nready?\"}")
+    // Until it is answered it stands there still, over an empty line.
+    assert seen(c).trim_end().ends_with("> is it\nready?\n>")
+    puts_enter(mut c)
+    assert says_out(mut c).is_empty() && c.client.notices.is_empty()
+    c.apply(bphux.server.BLOCK_RESULT, frame([(1, first[0].0.clone())]))?
+    c.settle()
+    assert seen(c).trim_end().ends_with("six\n\n>") && c.contents[0].tells.is_empty()
+}
+
+test "what was refused is on the line again, before what was typed since" {
+    let c = converses()?
+    puts_text(mut c, "one")
+    puts_enter(mut c)
+    puts_text(mut c, "two")
+    let sent = says_out(mut c)
+    c.apply(bphux.ERROR, frame([(1, sent[0].0.clone()), (2, num(1, 2)), (3, b"it is full".to_vec())]))?
+    c.settle()
+    assert c.contents[0].draft.line.text == "one two" && c.contents[0].tells.is_empty()
+    assert c.client.notices.len() == 1 && c.client.notices[0].text.contains("it is full")
+}
+
+test "what has no answer is told again on a new connection, as the same" {
+    let c = converses()?
+    puts_text(mut c, "one")
+    puts_enter(mut c)
+    let before = says_out(mut c)
+    c.contents[0].tells_again()
+    c.settle()
+    let after = says_out(mut c)
+    assert after.len() == 1 && after[0].1 == before[0].1 && after[0].0 != before[0].0 && after[0].2 == before[0].2
+}
+
+test "a long line goes on in the next row, with the cursor where it is typed" {
+    for (text, back, at) in [("abcdefghijklmnopqrstuvwxyz", 0u64, (8u64, 0u64)), ("abcdefghijklmnopqr", 0u64, (0u64, 0u64)), ("abcdefghijklmnopqrstuvwxyz", 9u64, (19u64, 1u64)), ("日本", 1u64, (4u64, 0u64))] {
+        let c = converses()?
+        // The line ends on the last row, however little is above it.
+        let last = c.client.panes[0].replica.screen.cursor().row
+        assert last == c.client.panes[0].rows - 1
+        puts_text(mut c, text)
+        for _ in 0..back { c.act(.SendKey { key: Key { code: bphux.input.K_LEFT } }) }
+        c.settle()
+        let spot = c.client.panes[0].replica.screen.cursor()
+        assert (spot.col, last - spot.row) == at
+    }
+}
+
+test "someone who reads further up stays there, and one who types is at the end" {
+    let c = converses()?
+    newest(mut c, "text/plain", 1, b"1\n2\n3\n4\n5\n6\n7\n8\n9")?
+    c.act(.SendKey { key: Key { code: bphux.input.K_HOME } })
+    newest(mut c, "text/plain", 2, b"1\n2\n3\n4\n5\n6\n7\n8\n9\n10")?
+    assert seen(c).starts_with("1\n2\n")
+    puts_text(mut c, "x")
+    assert seen(c).trim_end().ends_with("10\n\n> x")
+}
+
+test "who only watches has no line" {
+    let c = converses()?
+    c.role = bphux.VIEWER
+    newest(mut c, "text/markdown", 1, b"one")?
+    assert !seen(c).contains(">")
+    puts_text(mut c, "x")
+    puts_enter(mut c)
+    assert says_out(mut c).is_empty() && c.contents[0].draft.line.text.is_empty()
+}
+
+priv fn pointed(mut c: Core, row: u64, col: u64, clicks: u64) { c.act(.PointLine { pane: PaneId.local(1), row, col, clicks }); c.settle() }
+
+test "the pointer selects on the line, and what is selected is copied, cut and brought back" {
+    let c = converses()?
+    let last = c.client.panes[0].rows - 1
+    // Twenty cells: "> " and eighteen letters, and the rest below.
+    puts_text(mut c, "abcdefghijklmnopqr well said")
+    assert c.client.panes[0].line_rows == 2
+    pointed(mut c, last - 1, 4, 1)
+    pointed(mut c, last - 1, 7, 0)
+    assert c.contents[0].draft.line.selected() == "cde"
+    // The letter is taken whose nearer edge it is, and beyond the text it is the end.
+    pointed(mut c, last, 2, 2)
+    assert c.contents[0].draft.line.selected() == "well"
+    pointed(mut c, last, 19, 0)
+    assert c.contents[0].draft.line.at == 28
+    pointed(mut c, last, 2, 2)
+    c.act(.SendKey { key: Key { code: bphux.input.K_C, mods: bphux.input.CTRL } })
+    assert std.text.from_utf8_lossy(c.tty.view_of()).contains(std.enc.base64_str(b"well", .Standard))
+    c.act(.SendKey { key: Key { code: bphux.input.K_X, mods: bphux.input.CTRL } })
+    assert c.contents[0].draft.line.text == "abcdefghijklmnopqr  said"
+    c.act(.EditLine { pane: PaneId.local(1), edit: .Undo })
+    assert c.contents[0].draft.line.selected() == "well"
+}
+
+test "a message has as many rows as lines, and the pointer finds each" {
+    let c = converses()?
+    let last = c.client.panes[0].rows - 1
+    puts_text(mut c, "ab\ncd")
+    c.act(.SendKey { key: Key { code: bphux.input.K_ENTER, mods: bphux.input.SHIFT } })
+    c.settle()
+    assert c.contents[0].draft.line.text == "ab\ncd\n" && says_out(mut c).is_empty()
+    assert c.client.panes[0].line_rows == 3 && c.client.panes[0].replica.screen.cursor().row == last
+    // Beyond the letters of a row it is the end of that row.
+    pointed(mut c, last - 2, 15, 1)
+    assert c.contents[0].draft.line.at == 2
+    pointed(mut c, last - 1, 15, 1)
+    assert c.contents[0].draft.line.at == 5
+    pointed(mut c, last - 1, 0, 1)
+    assert c.contents[0].draft.line.at == 3
+}

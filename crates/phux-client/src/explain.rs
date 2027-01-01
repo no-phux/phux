@@ -9,28 +9,6 @@ use std::path::Path;
 
 use phux_client_core::other_major::{Older, older_side};
 use phux_protocol::PROTOCOL_VERSION;
-use phux_protocol::wire::frame::CommandResult;
-
-/// Explain a [`CommandResult`] a caller did not expect, attributed to `verb`:
-/// `"{verb} failed: {message}"` for an `Error`, else [`unexpected_reply`].
-#[must_use]
-pub fn explain_unexpected(verb: &str, result: &CommandResult) -> String {
-    match result {
-        CommandResult::Error { message, .. } => format!("{verb} failed: {message}"),
-        _ => unexpected_reply(verb),
-    }
-}
-
-/// Explain a request withheld because the server does not advertise the
-/// `feature` bit it needs: the server is older than this client, so the
-/// remedy is `phux upgrade`, which hands it this phux in place.
-#[must_use]
-pub fn server_too_old(what: &str, feature: &str) -> String {
-    format!(
-        "the server is too old for {what} (it does not advertise {feature}), so nothing was \
-         sent; run `phux upgrade` to hand it this phux, then retry"
-    )
-}
 
 /// Lines for a live server that speaks another protocol than this binary.
 ///
@@ -92,16 +70,6 @@ pub fn other_version_lines(socket: &Path, message: &str, pid: Option<i32>) -> Ve
 const UPDATE_HERE: &str =
     "update phux here: `phux update`, or the package manager that installed it";
 
-/// The one-line advice for a server on another machine, `name`.
-#[must_use]
-pub fn other_version_remedy(name: &str, message: &str) -> String {
-    match older_side(message) {
-        Older::Client(_) => format!("phux on {name} is newer than this one; {UPDATE_HERE}"),
-        Older::Server(_) => format!("phux on {name} is older than this one; update it there"),
-        Older::Unknown => format!("update phux on {name} or here, whichever is older"),
-    }
-}
-
 /// The owner pid proven by this socket's peer credentials, when available.
 ///
 /// Peer credentials are an OS fact available on connect, before `HELLO`.
@@ -122,7 +90,7 @@ pub fn server_pid(socket: &Path) -> Option<i32> {
 /// needs a reactor: use the one already running, or a private current-thread
 /// runtime when the caller is synchronous.
 #[must_use]
-pub fn peer_pid(socket: &Path) -> Option<i32> {
+pub(crate) fn peer_pid(socket: &Path) -> Option<i32> {
     #[cfg(unix)]
     {
         use std::os::unix::net::UnixStream;
@@ -165,54 +133,7 @@ fn our_uid() -> u32 {
 
 #[cfg(test)]
 mod tests {
-    use phux_protocol::wire::frame::{CommandValue, ErrorCode};
-
     use super::*;
-
-    #[test]
-    fn error_message_passes_through_verbatim() {
-        let result = CommandResult::Error {
-            code: ErrorCode::TerminalNotFound,
-            message: "pane @9 does not exist".to_owned(),
-        };
-        assert_eq!(
-            explain_unexpected("kill", &result),
-            "kill failed: pane @9 does not exist",
-        );
-    }
-
-    #[test]
-    fn server_too_old_names_the_feature_and_the_upgrade() {
-        let sentence = server_too_old("kill --server", "SHUTDOWN");
-        assert!(sentence.contains("too old for kill --server"), "{sentence}");
-        assert!(sentence.contains("SHUTDOWN"), "{sentence}");
-        assert!(sentence.contains("`phux upgrade`"), "{sentence}");
-    }
-
-    /// An unknown reply kind names `phux doctor` and the protocol triple,
-    /// and never leaks a `Debug` render.
-    #[test]
-    fn unknown_kind_names_doctor_and_the_protocol_triple() {
-        let triple = format!(
-            "client protocol {}.{}.{}",
-            PROTOCOL_VERSION.major, PROTOCOL_VERSION.minor, PROTOCOL_VERSION.patch,
-        );
-        for sentence in [
-            explain_unexpected(
-                "GET_STATE",
-                &CommandResult::OkWith(CommandValue::Bytes(vec![1, 2, 3])),
-            ),
-            explain_unexpected("GET_STATE", &CommandResult::Ok),
-        ] {
-            assert!(
-                sentence.contains("unexpected GET_STATE reply"),
-                "{sentence}"
-            );
-            assert!(sentence.contains("run `phux doctor`"), "{sentence}");
-            assert!(sentence.contains(&triple), "{sentence}");
-            assert!(!sentence.contains('{'), "{sentence}");
-        }
-    }
 
     /// What a 2.0 server answers a 1.x client, word for word.
     const NEWER: &str = "incompatible protocol: client offered 1.4.0, server requires 2.x; update \
@@ -250,14 +171,6 @@ mod tests {
         assert!(!newer.contains("4242"), "{newer}");
         let older = other_version_lines(socket, OLDER, Some(0)).join("\n");
         assert!(!older.contains("process"), "{older}");
-    }
-
-    #[test]
-    fn a_remote_of_another_version_names_the_machine_to_update() {
-        let newer = other_version_remedy("studio", NEWER);
-        assert!(newer.contains("`phux update`"), "{newer}");
-        let older = other_version_remedy("studio", OLDER);
-        assert!(older.contains("update it there"), "{older}");
     }
 
     #[cfg(unix)]
@@ -312,18 +225,6 @@ mod tests {
             return Ok(());
         };
         let socket = Path::new(&socket);
-        let state = phux_config::instance::state_dir();
-        std::fs::create_dir_all(&state).expect("private state");
-        std::fs::write(
-            state.join("server-starts.log"),
-            format!("100 {} 0.9.0\n", std::process::id()),
-        )
-        .expect("private health log");
-        assert_eq!(
-            server_pid(&socket.with_extension("missing")),
-            None,
-            "a live same-uid health-record pid is not proof of socket ownership"
-        );
         let listener = std::os::unix::net::UnixListener::bind(socket).expect("bind child socket");
         std::fs::write(socket.with_extension("ready"), b"")?;
         // Keep this probe connected: macOS can no longer report peer credentials

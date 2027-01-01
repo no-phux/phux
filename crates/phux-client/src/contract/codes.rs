@@ -27,9 +27,6 @@ pub const SERVER_START_CANCELLED: &str = "server_start_cancelled";
 pub const SERVER_START_FAILED: &str = "server_start_failed";
 /// A selector resolved against a complete view and matched nothing.
 pub const NO_SUCH_TARGET: &str = "no_such_target";
-/// A selector miss against an incomplete fleet view — the target may
-/// exist on an unreachable satellite (see `partial::EXIT_PARTIAL_VIEW`).
-pub const PARTIAL_VIEW: &str = "partial_view";
 /// A `#tag` matched several panes and the verb acts on one. Exit 2.
 pub const AMBIGUOUS_TARGET: &str = "ambiguous_target";
 /// A selector that does not parse under the target grammar.
@@ -39,9 +36,6 @@ pub const INVALID_SELECTOR: &str = "invalid_selector";
 pub const INVALID_SESSION_NAME: &str = "invalid_session_name";
 /// `phux new` named a session that already exists.
 pub const SESSION_EXISTS: &str = "session_exists";
-/// The server did not confirm a session create (refused read-back, no
-/// registered result, or a missing capability for the requested shape).
-pub const SESSION_CREATE_FAILED: &str = "session_create_failed";
 /// The server refused a spawn (a missing command or cwd), or a placed
 /// spawn could not land at its target. Exit 1.
 pub const SPAWN_FAILED: &str = "spawn_failed";
@@ -53,13 +47,8 @@ pub const SPAWN_OUTCOME_UNKNOWN: &str = "spawn_outcome_unknown";
 pub const SELECTOR_NOT_SINGLE: &str = "selector_not_single";
 /// A spatial edit selector resolved to a satellite pane (local-only).
 pub const SATELLITE_TARGET: &str = "satellite_target";
-/// The server rejected a layout mutation for another reason.
-pub const LAYOUT_REJECTED: &str = "layout_rejected";
 /// The server predates cross-session moves (no `MOVE_RESOURCE` support).
 pub const SERVER_TOO_OLD: &str = "server_too_old";
-/// The server was updated under a running MCP tool server, and the installed
-/// phux took over. Call the tool again.
-pub const UPDATED: &str = "phux_updated";
 /// A local config-registry operation failed: a `[[plugins]]` /
 /// `[[remote]]` / `[[satellites]]` entry could not be read, validated,
 /// or written (phux-i0e8.8.3).
@@ -132,9 +121,6 @@ pub const UNKNOWN_AGENT_KIND: &str = "unknown_agent_kind";
 /// The pane declares no `phux.agent/v1` record, so there is no agent
 /// lifecycle to wait on and no occupant to verify. Exit 2.
 pub const NO_AGENT_RECORD: &str = "no_agent_record";
-/// `phux agent set` / `clear` could not confirm the write: the read-back
-/// showed it did not land, or the server refused the read. Exit 1.
-pub const AGENT_RECORD_UNCONFIRMED: &str = "agent_record_unconfirmed";
 /// The agent went away mid-wait: the record was deleted, or its state
 /// withdrew to `unknown`. Neither a completion nor a timeout. Exit 1.
 pub const AGENT_DEPARTED: &str = "agent_departed";
@@ -163,9 +149,6 @@ pub const UNSAFE_PASTE: &str = "unsafe_paste";
 pub const INVALID_INPUT_BATCH: &str = "invalid_input_batch";
 /// The authenticated peer is not allowed to perform the operation.
 pub const PERMISSION_DENIED: &str = "permission_denied";
-/// `phux agent start` could not mint the agent's delegated credential, so
-/// nothing was typed.
-pub const DELEGATION_FAILED: &str = "delegation_failed";
 /// PTY delivery is indeterminate; retrying under a new id risks a duplicate.
 pub const DELIVERY_UNKNOWN: &str = "delivery_unknown";
 /// PTY input definitely was not written (proven at a point other than
@@ -182,11 +165,6 @@ pub const UNKNOWN_OCCUPANT: &str = "unknown_occupant";
 /// grammar, or it is a per-kind manifest constant (`claude` on every
 /// Claude pane) rather than a name someone chose (ADR-0075 point 4).
 pub const INVALID_AGENT_NAME: &str = "invalid_agent_name";
-/// A `%name` handed to an input verb resolved to a record with the
-/// withdrawn shape (a `kind` and `state: unknown`): its producer gave the
-/// claim up, so who is in the pane is unknown (ADR-0075 point 5). Exit 2;
-/// read-only verbs skip the gate.
-pub const AGENT_WITHDRAWN: &str = "agent_withdrawn";
 /// The requested agent kind has no loaded detection manifest.
 pub const UNSUPPORTED_AGENT_KIND: &str = "unsupported_agent_kind";
 /// No detection manifests are available, so readiness is unenforceable.
@@ -209,32 +187,15 @@ pub const UNKNOWN_INTEGRATION: &str = "unknown_integration";
 /// More than one enabled integration's `[agent_identity]` claims the
 /// requested agent kind, so the `--integration` default is ambiguous.
 pub const AMBIGUOUS_INTEGRATION: &str = "ambiguous_integration";
-/// Agent startup failed before a readiness assertion could be made.
-pub const AGENT_START_FAILED: &str = "agent_start_failed";
 /// The detector published a different kind from the one requested.
 pub const AGENT_KIND_MISMATCH: &str = "agent_kind_mismatch";
-/// Startup input may have landed, but delivery cannot be established.
-pub const AGENT_START_UNKNOWN: &str = "agent_start_unknown";
 /// Agent readiness did not arrive before the startup deadline.
 pub const AGENT_START_TIMEOUT: &str = "agent_start_timeout";
 /// The pane carries no current identified ask to answer.
 pub const NO_ACTIVE_ASK: &str = "no_active_ask";
-/// The live ask id differs from the one the caller observed.
-pub const ASK_STALE: &str = "ask_stale";
-/// The live ask has no id and cannot be correlated safely.
-pub const ASK_UNIDENTIFIED: &str = "ask_unidentified";
-/// A numbered choice was requested for an ask with no suggestions.
-pub const NO_SUGGESTIONS: &str = "no_suggestions";
-/// A numbered choice lies outside the ask's suggestion list.
-pub const CHOICE_OUT_OF_RANGE: &str = "choice_out_of_range";
-/// Free-form answer text is outside a closed suggestion set.
-pub const UNLISTED_ANSWER: &str = "unlisted_answer";
-/// Answer text is empty, multiline, or too large to deliver safely.
-pub const INVALID_ANSWER: &str = "invalid_answer";
-/// Neither a numbered choice nor answer text was supplied.
-pub const NO_ANSWER: &str = "no_answer";
-/// Answer delivery is indeterminate after handoff.
-pub const ANSWER_DELIVERY_UNKNOWN: &str = "answer_delivery_unknown";
+/// `phux ask --wait` or `--result`: the question was taken back, or nobody has
+/// answered it yet. Exit 1.
+pub const NOT_ANSWERED: &str = "not_answered";
 /// The server refused an answer batch for another typed reason.
 pub const ANSWER_REFUSED: &str = "answer_refused";
 /// The server did not advertise the feature a verb needs
@@ -271,15 +232,9 @@ pub const PARENT_KIND_MISMATCH: &str = "parent_kind_mismatch";
 /// The server refused to spawn the `AgentSession` for another reason.
 /// Exit 1.
 pub const AGENT_SESSION_REFUSED: &str = "agent_session_refused";
-/// An `--after` value is not a cursor (`SERVER_ID_HEX:SEQ`). Exit 2,
-/// before any connection.
-pub const INVALID_CURSOR: &str = "invalid_cursor";
 /// An `--idempotency-key` is not 32 hex digits, or is all zero. Exit 2,
 /// before any connection.
 pub const INVALID_IDEMPOTENCY_KEY: &str = "invalid_idempotency_key";
-/// The idempotency key was already used for a different request inside
-/// the server's horizon, so nothing was spawned. Exit 2.
-pub const IDEMPOTENCY_CONFLICT: &str = "idempotency_conflict";
 /// A result document could not be serialized as JSON.
 pub const JSON_SERIALIZE: &str = "json_serialize";
 /// A local state-directory write failed (a bug-report bundle).
@@ -302,6 +257,9 @@ pub const UNKNOWN_EVENT_NAME: &str = "unknown_event_name";
 pub const STREAM_ENDED: &str = "stream_ended";
 /// `phux mail ack` named a message not sent to the reader. Exit 1.
 pub const MAIL_NOT_FOUND: &str = "mail_not_found";
+/// `phux mail send` named a machine that does not read its mail in this
+/// store, because it has not joined the hub. Exit 1; nothing was sent.
+pub const MAIL_NOT_JOINED: &str = "mail_not_joined";
 /// Renewal named an expired, foreign or superseded lease. Exit 1.
 pub const CLAIM_NOT_FOUND: &str = "claim_not_found";
 /// A bounded `run`, `wait`, `watch`, or `agent wait` gave up before its
@@ -309,15 +267,14 @@ pub const CLAIM_NOT_FOUND: &str = "claim_not_found";
 /// timed-out `run` delivered.
 pub const TIMED_OUT: &str = "timed_out";
 
-// The spatial edits' own refusal codes. `phux_client::spatial::codes`
-// re-exports them with the shared ones above.
-mod spatial;
-pub use spatial::*;
-
-// What `phux mission` refuses with.
+// What `phux mission`, mail and claims refuse with.
 mod mission;
 pub use mission::*;
 
 // What `phux preview-upgrade` refuses with.
 mod preview;
 pub use preview::*;
+
+/// The connection or the server went away during a request, so nobody can
+/// tell whether it was done. Look before asking again. Exit 2.
+pub const OUTCOME_UNKNOWN: &str = "outcome_unknown";

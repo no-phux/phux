@@ -1,0 +1,10 @@
+namespace bphux.net
+
+test "the agents filter is kept in the record the Rust client writes" {
+    let f = filter_of("{\"version\":1,\"scope\":\"attention\",\"host\":\"edge\"}")
+    assert f.scope == .NeedsYou && f.on == "edge"
+    let again = filter_of(filter_text(f))
+    assert again.scope == .NeedsYou && again.on == "edge"
+    assert filter_text(AgentFilter {}) == "{\"version\":1,\"scope\":\"all\",\"host\":\"all\"}"
+    for bad in ["", "no", "{\"version\":2,\"scope\":\"session\"}", "{\"scope\":\"session\"}"] { assert filter_of(bad).scope == .All && filter_of(bad).on.is_empty() }
+}

@@ -1,0 +1,192 @@
+/// Text being typed: a name, a filter, a search, a message. Only a message has more than one line.
+namespace bphux.input
+
+/// The cursor is at `at`. What is between it and `from` is selected.
+@derive(Eq)
+pub struct Line { pub text: str = "", pub at: u64 = 0, pub from: u64 = 0, priv many: bool = false }
+
+/// A letter as it is seen, a word, all up to a blank, or up to the end of its line.
+@derive(Copy)
+pub enum Unit { Letter, Word, Chunk, Line }
+
+/// What is done to a line, by whatever key, menu or pointer.
+pub enum Edit {
+    Insert { text: str },
+    Move { unit: Unit, right: bool, extend: bool },
+    Delete { unit: Unit, right: bool },
+    /// Bytes. The cursor comes to stand at `to`.
+    Select { from: u64, to: u64 },
+    /// The word there.
+    Word { at: u64 },
+    All,
+    // Those are for a draft: a line alone keeps nothing, and has no clipboard.
+    Undo,
+    Redo,
+    Copy,
+    Cut,
+}
+
+pub fn Line.of(text: str, at: u64) -> Line { let to = std.num.min(at, text.len()); Line { text: text.clone(), at: to, from: to } }
+
+/// An empty one that keeps the line breaks it is given.
+pub fn Line.message() -> Line { Line { many: true } }
+
+/// The selected bytes, in their order. Both are the cursor when nothing is.
+pub fn Line.span(l: Line) -> (u64, u64) { (std.num.min(l.at, l.from), std.num.max(l.at, l.from)) }
+
+pub fn Line.selected(l: Line) -> str { let s = l.span(); l.text[s.0..s.1].clone() }
+
+/// Where a cursor can stand: at the start, and after each letter as it is seen.
+priv fn stops(text: str) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    let run = bphux.screen.Joining.new()
+    let i: u64 = 0
+    for ch in text.chars() {
+        let joins = run.take(ch) == .Some(0) && ch != '\n'
+        if i > 0 && !joins { out.push(i) }
+        i += std.text.from_scalar(ch).len()
+    }
+    if i > 0 { out.push(i) }
+    out
+}
+
+/// What a double click takes together: letters and digits, blanks, or signs.
+priv fn kind_at(text: str, at: u64) -> u8 {
+    let c = std.text.decode_char(text, at).c
+    if c == ' ' || c == '\n' { 0 } else if c >= 128 || c == '_' || std.text.is_ascii_alnum(c.to_u8()) { 2 } else { 1 }
+}
+
+/// Where the cursor comes from there.
+priv fn Line.near(l: Line, unit: Unit, right: bool) -> u64 {
+    let all = stops(l.text)
+    let k = all.find_index({ n => n >= l.at }) ?? all.len() - 1
+    match unit {
+        .Line => if right { l.at + (l.text[l.at..].find("\n") ?? l.text.len() - l.at) } else if (try l.text[..l.at].rfind("\n")) is .Ok(i) { i + 1 } else { 0 },
+        .Letter => all[if right { std.num.min(k + 1, all.len() - 1) } else { k.saturating_sub(1) }],
+        .Chunk => all[over_word(l.text, all, k, right, 1)],
+        .Word => all[over_word(l.text, all, k, right, 2)],
+    }
+}
+
+/// From stop `at` past the next word, which is made of the kinds from `least` on, and past what is before it.
+priv fn over_word(text: str, all: [u64], at: u64, right: bool, least: u8) -> u64 {
+    let k = at
+    if right {
+        while k + 1 < all.len && kind_at(text, all[k]) < least { k += 1 }
+        while k + 1 < all.len && kind_at(text, all[k]) >= least { k += 1 }
+    } else {
+        while k > 0 && kind_at(text, all[k - 1]) < least { k -= 1 }
+        while k > 0 && kind_at(text, all[k - 1]) >= least { k -= 1 }
+    }
+    k
+}
+
+/// The bytes of the word there.
+priv fn whole_word(text: str, at: u64) -> (u64, u64) {
+    let all = stops(text)
+    if all.len() < 2 { return (0, 0) }
+    let k = std.num.min((all.find_index({ n => n > at }) ?? all.len() - 1), all.len() - 1) - 1
+    let kind = kind_at(text, all[k])
+    let end = k + 1
+    while k > 0 && kind_at(text, all[k - 1]) == kind { k -= 1 }
+    while end + 1 < all.len() && kind_at(text, all[end]) == kind { end += 1 }
+    (all[k], all[end])
+}
+
+priv fn Line.cut(mut l: Line, from: u64, to: u64) {
+    l.text = "${l.text[..from]}${l.text[to..]}"
+    l.at = from
+    l.from = from
+}
+
+/// In place of what is selected. Control characters are left out: a pasted line break does not end the line. In a
+/// message it stays one, and a tab is a blank.
+pub fn Line.insert(mut l: Line, text: str) {
+    let clean = ""
+    for c in (if l.many { text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", " ") } else { text }).chars() {
+        let n: u32 = c
+        if l.many && c == '\n' { clean.push("\n") }
+        if n >= 32 && !(n >= 127 && n < 160) { std.text.push_scalar(mut clean, n) }
+    }
+    let s = l.span()
+    let end = s.0 + clean.len()
+    l.text = "${l.text[..s.0]}${clean}${l.text[s.1..]}"
+    l.at = end
+    l.from = end
+}
+
+/// What a pointer means at a byte: a press puts the cursor there, two take the word, three take all, and none is a drag.
+pub fn Line.pointed(l: Line, at: u64, clicks: u64) -> Edit { match clicks { 0 => .Select { from: l.from, to: at }, 1 => .Select { from: at, to: at }, 2 => .Word { at }, _ => .All } }
+
+pub fn Line.does(mut l: Line, e: Edit) {
+    let s = l.span()
+    match e {
+        .Insert { text } => l.insert(text),
+        .Move { unit, right, extend } => {
+            // Out of a selection it goes to its end first.
+            l.at = if unit is .Letter && !extend && s.0 < s.1 { if right { s.1 } else { s.0 } } else { l.near(unit, right) }
+            if !extend { l.from = l.at }
+        },
+        .Delete { unit, right } => if s.0 < s.1 { l.cut(s.0, s.1) } else { let to = l.near(unit, right); l.cut(std.num.min(l.at, to), std.num.max(l.at, to)) },
+        .Select { from, to } => { l.from = std.text.floor_char_boundary(l.text, from); l.at = std.text.floor_char_boundary(l.text, to) },
+        .Word { at } => { let w = whole_word(l.text, at); l.from = w.0; l.at = w.1 },
+        .All => { l.from = 0; l.at = l.text.len() },
+        .Cut => l.cut(s.0, s.1),
+        .Copy | .Undo | .Redo => {},
+    }
+}
+
+/// False when `k` is not an editing key.
+pub fn Line.key(mut l: Line, k: bphux.state.Key) -> bool {
+    match edit_of(k) {
+        .None | .Some(.Undo | .Redo | .Copy | .Cut) => false,
+        .Some(e) => { l.does(e); true },
+    }
+}
+
+/// What a key does to a line. Those of Emacs work beside those of windows, as in a shell.
+pub fn edit_of(k: bphux.state.Key) -> Option<Edit> {
+    let extend = k.mods & SHIFT != 0
+    if by_name(k, extend) is .Some(e) { return .Some(e) }
+    if k.mods & CTRL != 0 { return with_ctrl(k.code, extend) }
+    if k.mods & SUPER != 0 { return with_super(k.code, extend) }
+    if k.mods & ALT != 0 { return with_alt(k.code) }
+    if k.text.is_empty() { .None } else { .Some(.Insert { text: k.text.clone() }) }
+}
+
+/// The arrows and their like.
+priv fn by_name(k: bphux.state.Key, extend: bool) -> Option<Edit> {
+    let unit: Unit = if k.mods & SUPER != 0 { .Line } else if k.mods & (CTRL | ALT) != 0 { .Word } else { .Letter }
+    .Some(match k.code {
+        K_LEFT => .Move { unit, right: false, extend }, K_RIGHT => .Move { unit, right: true, extend },
+        K_HOME => .Move { unit: .Line, right: false, extend }, K_END => .Move { unit: .Line, right: true, extend },
+        K_BACKSPACE => .Delete { unit, right: false }, K_DELETE => .Delete { unit, right: true },
+        _ => return .None,
+    })
+}
+
+priv fn with_ctrl(code: u32, extend: bool) -> Option<Edit> {
+    .Some(match code {
+        K_A => .Move { unit: .Line, right: false, extend }, K_E => .Move { unit: .Line, right: true, extend },
+        K_B => .Move { unit: .Letter, right: false, extend }, K_F => .Move { unit: .Letter, right: true, extend },
+        K_H => .Delete { unit: .Letter, right: false }, K_D => .Delete { unit: .Letter, right: true },
+        K_U => .Delete { unit: .Line, right: false }, K_K => .Delete { unit: .Line, right: true },
+        K_W => .Delete { unit: .Chunk, right: false },
+        // A terminal that cannot tell Shift there has the key of the shells, Ctrl+_.
+        K_Z => if extend { .Redo } else { .Undo },
+        K_MINUS | K_SLASH => .Undo, K_Y => .Redo, K_C => .Copy, K_X => .Cut,
+        _ => return .None,
+    })
+}
+
+priv fn with_super(code: u32, extend: bool) -> Option<Edit> {
+    .Some(match code { K_A => .All, K_C => .Copy, K_X => .Cut, K_Z => if extend { .Redo } else { .Undo }, _ => return .None })
+}
+
+priv fn with_alt(code: u32) -> Option<Edit> {
+    .Some(match code {
+        K_B => .Move { unit: .Word, right: false, extend: false }, K_F => .Move { unit: .Word, right: true, extend: false },
+        K_D => .Delete { unit: .Word, right: true },
+        _ => return .None,
+    })
+}

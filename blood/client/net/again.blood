@@ -1,0 +1,89 @@
+/// How a connection begins and what the next one keeps of it: the same for every client of this package.
+namespace bphux.net
+
+/// A client that has heard nothing yet, for a window of that many cells.
+pub fn fresh(cols: u64, rows: u64) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
+    let seed = std.sys.Random.bytes(12) ?? [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    let c = bphux.state.Core.new(std.num.max(cols, 1), std.num.max(rows, 1), seed)
+    c.now_ns = std.sys.Clock.now()
+    c
+}
+
+pub fn dial(path: str) -> Result<std.os.Fd, std.os.Errno> needs { std.os.Libc } { try std.os.unix_connect(path) }
+
+/// Whether nobody listens at a socket that is still there. A server that is stopped takes its socket away,
+/// so this one fell.
+pub fn fell(code: i32) -> bool { code == std.os.ECONNREFUSED }
+
+/// Starts a server that fell, for whoever is attached. It opens again what it had, and nothing else.
+pub fn raise() -> bphux.state.Errand {
+    bphux.state.Errand { args: ["server", "--ensure", "--no-seed"], then: .SayAfter { before: "the server ended by itself and was started again" }, failed: "the server could not be started again" }
+}
+
+/// The client of the next connection, with what of `old` outlives one: what the person saw and set,
+/// and the panes as they were last shown.
+pub fn renewed(mut old: bphux.state.Core, move link: Option<bphux.server.Link>, role: u8) -> bphux.state.Core needs { std.sys.Random, std.sys.Clock } {
+    let new = fresh(old.client.cols, old.client.rows)
+    carried(move new, mut old, move link, role)
+}
+
+/// The same for one that has a clock and random bytes of its own.
+pub fn carried(move new: bphux.state.Core, mut old: bphux.state.Core, move link: Option<bphux.server.Link>, role: u8) -> bphux.state.Core {
+    let core = move new
+    core.client.sidebar = old.client.sidebar
+    core.client.sidebar_from = old.client.sidebar_from
+    core.client.arranges = old.client.arranges
+    core.client.linked = std.mem.take(mut old.client.linked)
+    core.role = role
+    core.locked = old.locked
+    core.reads = old.reads
+    core.copies = old.copies
+    core.gives_notes = old.gives_notes
+    core.kind = old.kind
+    core.opens = old.opens
+    core.state_dir = old.state_dir.clone()
+    core.client.plugins = std.mem.take(mut old.client.plugins)
+    core.look_everywhere()
+    core.marks = std.mem.take(mut old.marks)
+    // Said of the start, or of the server that was left, and not read yet.
+    core.client.notices = std.mem.take(mut old.client.notices)
+    if move link is .Some(l) {
+        l.renew()
+        core.meet(move l)
+    }
+    core.client.panes = std.mem.take(mut old.client.panes)
+    core.contents = std.mem.take(mut old.contents)
+    for m in mut core.contents { m.tells_again() }
+    core.agent_talks = std.mem.take(mut old.agent_talks)
+    for t in mut core.agent_talks { t.again() }
+    core.keep_answers(mut old)
+    core.keep_sent(mut old)
+    core.keep_decided(mut old)
+    core.keep_shown(mut old)
+    core
+}
+
+/// How long a server may take to greet before that is said.
+priv const GREETS_NS: u64 = 1000000000
+
+/// Says of what is still on screen that the server which took the connection does not answer yet: one that is
+/// upgraded with much in it can take a minute. It is waited for as long as the connection stands.
+pub fn overdue(mut core: bphux.state.Core, since_ns: u64, typing: Typing) -> bool {
+    if core.placed || core.client.tabs.is_empty() || !(core.client.connection is .Connecting) || core.now_ns < since_ns + GREETS_NS { return false }
+    core.client.connection = .Lost { why: "the server does not answer yet${typing.fate(core.left_behind())}", tries: 0 }
+    true
+}
+
+/// A link to the session that is meant, from `l` when its server is spoken to already.
+/// `there` says what to do when nothing is open.
+pub fn link_to(t: bphux.Target, l: Option<bphux.server.Link>, there: bphux.server.Start) -> bphux.server.Link {
+    let (name, start) = match t {
+        .Name { name } => (name.clone(), there.clone()),
+        .Create { name, argv, cwd } => (name.clone(), bphux.server.Start.Makes { what: bphux.Launch { argv: argv.clone(), cwd: cwd.clone() } }),
+        .Last | .Id { .. } => ("", there.clone()),
+    }
+    match l { .Some(had) => had.towards(name, start), .None => bphux.server.Link.new(name, start) }
+}
+
+/// The folder this client was started in, for a server on this machine.
+pub fn here(host: str) -> str needs { std.sys.Env } { if host.is_empty() { var("PWD") } else { "" } }

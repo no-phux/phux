@@ -1,0 +1,94 @@
+/// A conversation as one document.
+namespace bphux.paper
+
+priv fn talk_of(said: Vec<bphux.server.Said>) -> bphux.server.Talk { bphux.server.Talk { said: said.clone() } }
+
+priv fn said(id: str, by: bphux.server.Speaker, text: str) -> bphux.server.Said { bphux.server.Said { id: id.clone(), by, text: text.clone() } }
+
+priv fn tool(id: str, about: str, went: bphux.server.Went) -> bphux.server.Said {
+    bphux.server.Said { id: id.clone(), by: .Tool, call: .Some(bphux.server.ToolCall { name: "Bash", about: about.clone(), went }) }
+}
+
+priv fn read_anew(t: bphux.server.Talk, open: [str]) -> Doc {
+    let out = Doc { grows: true }
+    let _ = out.goes_on(bphux.server.Talk {}, t, open)
+    out
+}
+
+/// The text of each line that has some.
+priv fn spoken(d: Doc) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in d.items {
+        if x.kind is .Space { continue }
+        let row = ""
+        for r in d.runs[x.from..x.to] { row.push(d.text[r.from..r.to]) }
+        out.push(row)
+    }
+    out
+}
+
+test "what one said does not go on in the next, and nobody else gets the person's voice" {
+    let d = read_anew(talk_of([said("1", .Person, "**do** it\nnow"), said("2", .Agent, "```\nnever closed"), said("3", .Agent, "**Done.** [x](phux:fold/1)")]), [])
+    std.test.assert_eq("rows", spoken(d), ["**do** it", "now", "never closed", "Done. x"])
+    let mine = [x.voice is .Person for x in d.items if !(x.kind is .Space)]
+    assert mine == [true, true, false, false]
+    // The link of a text is no fold.
+    assert !d.links.any({ l => fold_of(l) is .Some(_) })
+}
+
+test "links and tables keep to their own entry" {
+    let d = read_anew(talk_of([said("1", .Agent, "[a](https://a.example)\n\n| x | y |\n|---|---|\n| 1 | 2 |"), said("2", .Agent, "[b](https://b.example)\n\n| z |\n|---|\n| 3 |")]), [])
+    assert d.links == ["https://a.example", "https://b.example"] && d.tables.len() == 2
+    let last = d.items[d.items.len() - 1]
+    assert last.kind is .Cells { table: 1 }
+    let c = d.cells[last.from]
+    assert d.text[d.runs[c.from].from..d.runs[c.from].to] == "3"
+    for i in 1..d.items.len() { assert d.items[i].line >= d.items[i - 1].line }
+}
+
+test "tools in a row are one line that opens, whatever was thought between them" {
+    let all: Vec<bphux.server.Said> = [tool("t1", "just test", .Well), said("h", .Thinking, "hm"), tool("t2", "just lint", .Badly), said("a", .Agent, "Fixed."), tool("t3", "git\nstatus", .Running)]
+    let shut = read_anew(talk_of(all), [])
+    std.test.assert_eq("shut", spoken(shut), ["▸ Worked, 2 steps  1 failed", "Fixed.", "▸ Working: Bash  git status"])
+    assert fold_of(shut.links[0]) == .Some("t1") && fold_of(shut.links[1]) == .Some("t3")
+    let open = spoken(read_anew(talk_of(all), ["t1"]))
+    assert open[0].starts_with("▾") && open[1..3] == ["Bash  just test", "Bash  just lint  failed"]
+}
+
+priv fn same_paper(a: Doc, b: Doc) -> bool {
+    a.text == b.text && a.runs == b.runs && a.links == b.links && a.items.len() == b.items.len() && spoken(a) == spoken(b)
+        && [x.line for x in a.items] == [x.line for x in b.items] && [x.text for x in a.sections] == [x.text for x in b.sections]
+}
+
+test "a conversation that goes on is the one that is read anew, and only what changed is another part" {
+    let steps: Vec<(Vec<bphux.server.Said>, Vec<str>, u64)> = [
+        ([said("1", .Person, "go"), said("2", .Agent, "| a | b |\n|---|---|\n| 1 | 2 |")], [], 0),
+        ([said("1", .Person, "go"), said("2", .Agent, "| a | b |\n|---|---|\n| 1 | 2 |\n\n[x](https://x.example)")], [], 1),
+        ([said("1", .Person, "go"), said("2", .Agent, "ok"), said("h", .Thinking, "hm"), tool("t1", "just test", .Running)], [], 1),
+        ([said("1", .Person, "go"), said("2", .Agent, "ok"), said("h", .Thinking, "hm"), tool("t1", "just test", .Well)], [], 2),
+        // Another tool goes to the row that is there.
+        ([said("1", .Person, "go"), said("2", .Agent, "ok"), said("h", .Thinking, "hm"), tool("t1", "just test", .Well), tool("t2", "just lint", .Running)], [], 2),
+        ([said("1", .Person, "go"), said("2", .Agent, "ok"), said("h", .Thinking, "hm"), tool("t1", "just test", .Well), tool("t2", "just lint", .Running)], ["t1"], 2),
+        ([said("1", .Person, "go"), said("2", .Agent, "ok"), said("h", .Thinking, "hm"), tool("t1", "just test", .Well), tool("t2", "just lint", .Running), said("3", .Agent, "done")], ["t1"], 2),
+        // The first is gone.
+        ([said("2", .Agent, "ok"), said("3", .Agent, "done")], [], 0),
+    ]
+    let d = Doc { grows: true }
+    let was = bphux.server.Talk {}
+    for i in 0..steps.len() {
+        let now = talk_of(steps[i].0)
+        let ids = [s.id.clone() for s in d.sections]
+        let _ = d.goes_on(was, now, steps[i].1)
+        let kept: u64 = 0
+        while kept < ids.len() && kept < d.sections.len() && ids[kept] == d.sections[kept].id { kept += 1 }
+        assert same_paper(d, read_anew(now, steps[i].1)) && kept >= std.num.min(steps[i].2, ids.len())
+        was = move now
+    }
+}
+
+test "what is left out before it is said once, and what waits is quiet" {
+    let t = talk_of([bphux.server.Said { id: "1", by: .Person, text: "later", queued: true }])
+    t.older = true
+    let d = read_anew(t, [])
+    assert spoken(d) == ["What was said before this is only in the terminal.", "later"] && d.runs.all({ r => r.ink is .Quiet }) && d.sections.len() == 2
+}

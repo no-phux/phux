@@ -1,0 +1,219 @@
+/// Where this client has been, for `navigate-back`, `navigate-forward` and `last-session`, and the
+/// way to a pane that is not on screen yet.
+namespace bphux.input
+
+priv const MAX_PLACES: u64 = 64
+
+/// A pane and the session it is in.
+priv struct Place { pane: bphux.state.PaneId, session: u32 }
+
+/// The panes visited, oldest first, and which one this is.
+pub struct Visits {
+    priv places: Vec<Place> = [],
+    priv at: u64 = 0,
+    /// The session now and the one before it, 0 for none.
+    priv session: u32 = 0,
+    priv session_before: u32 = 0,
+}
+
+/// Arriving at `pane`. Arriving where it already is, as after a step back, changes nothing; anywhere
+/// else drops what lay forward.
+pub fn Visits.visit(mut v: Visits, pane: bphux.state.PaneId, session: u32) {
+    if session != v.session {
+        v.session_before = v.session
+        v.session = session
+    }
+    if v.at < v.places.len() && v.places[v.at].pane == pane { return }
+    v.places.truncate(v.at + 1)
+    v.places.push(Place { pane: pane.clone(), session })
+    if v.places.len() > MAX_PLACES { v.places = [Place { pane: p.pane.clone(), session: p.session } for p in v.places[1..]] }
+    v.at = v.places.len() - 1
+}
+
+/// The nearest place back or forward that is still there, and goes to it. Of another session only
+/// the session is known to be there.
+pub fn Visits.step(mut v: Visits, c: bphux.state.Client, back: bool) -> Option<Place> {
+    let i = v.at
+    loop {
+        if back { if i == 0 { return .None }; i -= 1 } else { i += 1; if i >= v.places.len() { return .None } }
+        let p = v.places[i]
+        let there = if p.session == c.session.id { shows(c, p.pane) } else { c.sessions.any({ s => s.id == p.session }) }
+        if !there { continue }
+        v.at = i
+        return .Some(Place { pane: p.pane.clone(), session: p.session })
+    }
+}
+
+priv fn shows(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { c.tabs.any({ t => t.root.holds(pane) }) }
+
+priv fn is_hidden(c: bphux.state.Client, pane: bphux.state.PaneId) -> bool { if c.pane(pane) is .Some(p) { p.hidden } else { false } }
+
+/// What to go to a pane for: it alone, its question, or a text in it, where `nth` counts from the last match.
+priv enum Errand { Pane, Question, Text { text: str, nth: u64 } }
+
+/// A pane to go to once it is there.
+priv struct Trip {
+    pane: bphux.state.PaneId,
+    errand: Errand,
+    /// It was hidden, and is asked for.
+    asked: bool = false,
+    /// When it is given up, and when it is next looked at.
+    until_ns: u64,
+    look_ns: u64,
+}
+
+priv const TRIP_NS: u64 = 10000000000
+priv const LOOK_NS: u64 = 50000000
+/// How long after its pane a question may come.
+priv const ASK_NS: u64 = 500000000
+
+/// Goes to `pane`, by way of its session when that is another one.
+pub fn Input.travel(mut i: Input, c: bphux.state.Client, pane: bphux.state.PaneId, session: str, errand: Errand) {
+    if !shows(c, pane) && !pane.host.is_empty() {
+        // Its session's name could be that of one here, so it is opened and not switched to.
+        i.out.push(.OpenPane { pane: pane.clone(), dir: .None, name: if session.is_empty() { pane.address() } else { "${pane.host}/${session}" } })
+    } else if !shows(c, pane) && !is_hidden(c, pane) {
+        if session.is_empty() || session == c.session.name {
+            i.out.push(.Say { text: "${pane.address()} is not on screen in any session" })
+            return
+        }
+        i.out.push(.SwitchSession { name: session.clone() })
+    }
+    i.trip = .Some(Trip { pane: pane.clone(), errand: errand.clone(), until_ns: i.now_ns + TRIP_NS, look_ns: i.now_ns })
+    i.arrive(c)
+}
+
+/// Ends the trip under way if its pane is there, or its time is up.
+pub fn Input.arrive(mut i: Input, c: bphux.state.Client) {
+    let .Some(t) = i.trip.clone() else { return }
+    let late = i.now_ns >= t.until_ns
+    if !shows(c, t.pane) {
+        if late {
+            i.trip = .None
+            i.out.push(.Say { text: "${t.pane.address()} is gone" })
+            if t.errand is .Question { i.miss() }
+            return
+        }
+        if !t.asked && is_hidden(c, t.pane) {
+            i.out.push(.ShowHidden { only: .Some(t.pane.clone()) })
+            t.asked = true
+            i.trip = .Some(t)
+        }
+        i.look_again()
+        return
+    }
+    if focus_of(c) != .Some(t.pane.clone()) { i.out.push(.FocusPane { pane: t.pane.clone() }) }
+    let (text, nth) = match t.errand {
+        .Pane => { i.trip = .None; return },
+        .Question => { i.arrive_at_question(c, t, late); return },
+        .Text { text, nth } => (text.clone(), nth),
+    }
+    let .Some(p) = c.pane(t.pane) else { i.look_again(); return }
+    let hits: Vec<vt.SearchMatch> = if p.replica.drawable() { matches_of(p.replica.screen, text) } else { [] }
+    // Older lines may still be on their way.
+    if hits.len() <= nth && !late { i.look_again(); return }
+    i.trip = .None
+    if hits.is_empty() { i.out.push(.Say { text: "\"${text}\" is no longer in ${t.pane.address()}" }); return }
+    let hit = hits[hits.len() - 1 - std.num.min(nth, hits.len() - 1)]
+    let row = hit.abs_row
+    let eye = Eye.of(p, p.scroll)
+    eye.show(row)
+    i.scroll_to(p, eye)
+    i.start(c, .SetCopy { copy: bphux.state.Copy {
+        pane: t.pane.clone(), search: text.clone(),
+        cursor: bphux.state.Pos { row, col: hit.start_col },
+        anchor: .Some(bphux.state.Pos { row, col: std.num.max(hit.end_col, hit.start_col + 1) - 1 }),
+    } })
+}
+
+priv fn Input.arrive_at_question(mut i: Input, c: bphux.state.Client, t: Trip, late: bool) {
+    let asked = if c.pane(t.pane) is .Some(p) { p.ask is .Some(_) } else { false }
+    if !asked && !late {
+        i.look_again()
+        if i.trip is .Some(u) { i.trip = .Some(Trip { until_ns: std.num.min(u.until_ns, i.now_ns + ASK_NS), ..u.clone() }) }
+        return
+    }
+    i.trip = .None
+    if question_of(c, t.pane) is .Some(ask) && asked { i.start(c, ask) } else { i.miss() }
+}
+
+/// There is no question. What was typed for it must not reach a program.
+priv fn Input.miss(mut i: Input) { if i.leave_out(false, i.now_ns) { i.out.push(.Say { text: bphux.state.LEFT_OUT }) } }
+
+/// Escape and Ctrl-C end the way to a question, with what was typed for it.
+pub fn Input.turns_back(mut i: Input) -> bool {
+    for n in i.done..i.queue.len() {
+        let stops = if i.queue[n] is .Key { key } { !(key.press is .Release) && (key.code == K_ESCAPE || key.code == K_C && key.mods == CTRL) } else { false }
+        if !stops { continue }
+        i.trip = .None
+        for m in i.done..n + 1 { if i.queue[m] is .Key { .. } | .Paste { .. } { i.queue[m] = Event.SchemeChanged } }
+        return true
+    }
+    false
+}
+
+pub fn Input.look_again(mut i: Input) { if i.trip is .Some(t) { let u = t.clone(); u.look_ns = i.now_ns + LOOK_NS; i.trip = .Some(u) } }
+
+/// A place in a session that is not on screen yet: a tab by its index, and a pane in it by its turn,
+/// both from 0.
+priv struct Pick { session: str, tab: u64, turn: Option<u64>, until_ns: u64, look_ns: u64 }
+
+/// `switch-session` that names more than the session: its `id`, a `tab` and `pane`, or a `resource`.
+pub fn Input.switch_to(mut i: Input, c: bphux.state.Client, a: Named) {
+    let name = a.str_arg("name") ?? ""
+    if a.args.any({ e => e.key == "id" }) {
+        match session_meant(c, a) { .Ok(s) => { name = s.name.clone() }, .Err(why) => { i.out.push(.Say { text: why }); return } }
+    }
+    if a.str_arg("resource") is .Some(text) {
+        let .Some(pane) = bphux.state.pane_named(text) else { i.out.push(.Say { text: "\"${text}\" is not a pane; nothing changed" }); return }
+        i.travel(c, pane, name, .Pane)
+        return
+    }
+    if name != c.session.name { i.out.push(.SwitchSession { name: name.clone() }) }
+    let tab = a.int_arg("tab") ?? a.int_arg("window") ?? return
+    if tab < 0 { return }
+    let turn: Option<u64> = if a.int_arg("pane") is .Some(n) { if n < 0 { .None } else { .Some(n.to_u64()) } } else { .None }
+    i.pick = .Some(Pick { session: name, tab: tab.to_u64(), turn, until_ns: i.now_ns + TRIP_NS, look_ns: i.now_ns })
+    i.land(c)
+}
+
+/// Ends the pick under way if its session is there, or its time is up.
+pub fn Input.land(mut i: Input, c: bphux.state.Client) {
+    let .Some(p) = i.pick else { return }
+    if c.session.name != p.session || c.tabs.is_empty() {
+        i.pick = if i.now_ns >= p.until_ns { .None } else { .Some(Pick { session: p.session.clone(), tab: p.tab, turn: p.turn, until_ns: p.until_ns, look_ns: i.now_ns + LOOK_NS }) }
+        return
+    }
+    if p.tab >= c.tabs.len() { i.out.push(.Say { text: "session ${quoted(p.session)} has no tab ${p.tab}" }) }
+    else {
+        i.out.push(.SelectTab { index: p.tab })
+        if p.turn is .Some(n) {
+            let slots = c.tabs[p.tab].root.slots()
+            if n < slots.len() { i.out.push(.FocusPane { pane: slots[n].pane().to_owned() }) }
+        }
+    }
+    i.pick = .None
+}
+
+/// Notes where the person is. Not on the way to somewhere: what is passed is not visited.
+pub fn Input.observe(mut i: Input, c: bphux.state.Client, now_ns: u64) {
+    i.now_ns = now_ns
+    if c.session.id == 0 || i.trip is .Some(_) || i.pick is .Some(_) { return }
+    if c.focus() is .Some(p) { i.visits.visit(p, c.session.id) }
+}
+
+/// `navigate-back` and `navigate-forward`.
+pub fn Input.navigate(mut i: Input, c: bphux.state.Client, back: bool) {
+    let .Some(p) = i.visits.step(c, back) else {
+        i.out.push(.Say { text: if back { "nowhere further back" } else { "nowhere further forward" } })
+        return
+    }
+    let name = if c.sessions.find_index({ s => s.id == p.session }) is .Some(n) { c.sessions[n].name.clone() } else { "" }
+    i.travel(c, p.pane, name, .Pane)
+}
+
+/// The session used before this one, while there still is one.
+pub fn Input.last_session(i: Input, c: bphux.state.Client) -> Option<str> {
+    let n = c.sessions.find_index({ s => s.id == i.visits.session_before && s.id != c.session.id }) ?? return .None
+    .Some(c.sessions[n].name.clone())
+}

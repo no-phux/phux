@@ -5,12 +5,12 @@
 //! run with `rex do`. This crate runs that Lua on phux. It implements the
 //! global `rex` table as Rex documents it, in a PUC Lua 5.1 like Rex's own,
 //! and turns every call into a [`Host`] call in Rex's vocabulary. A host
-//! maps those onto phux: [`PhuxHost`] covers what a phux server can do, and
+//! maps those onto phux: [`BlocksHost`] covers what a phux server can do, and
 //! a client adds what only a client can, such as focus, zoom, floating
 //! panes, and prompts.
 //!
 //! The runtime core (the Lua state, the `rex` table and its phase rules)
-//! knows phux only through [`Host`]. [`PhuxHost`] and phux's `rex` command
+//! knows phux only through [`Host`]. [`BlocksHost`] and phux's `rex` command
 //! sit behind the default `phux` feature; a host that brings its own
 //! [`Host`], such as Rune or the server, turns it off and builds without
 //! the phux client library.
@@ -20,8 +20,8 @@
 
 mod api;
 pub mod args;
-#[cfg(feature = "decision-inbox")]
-pub mod attention;
+#[cfg(feature = "phux")]
+mod blocks;
 pub mod caps;
 pub mod client;
 mod exec;
@@ -29,21 +29,24 @@ pub mod host;
 pub mod json;
 pub mod keys;
 #[cfg(feature = "phux")]
-mod phux;
+mod rex;
 mod runtime;
 mod sandbox;
 pub mod shim;
 pub mod worker;
 
+#[cfg(feature = "phux")]
+pub use blocks::BlocksHost;
 pub use caps::{Capabilities, Denied, Grant};
 pub use host::{
     Answer, ApiError, Args, EventSink, Host, HostEvent, Level, Listen, Origin, PickItem, Prompt,
     PromptText, Scope,
 };
 #[cfg(feature = "phux")]
-pub use phux::ids::{block_id, parse_block, session_id};
+pub use rex::ids::{block_id, parse_block};
 #[cfg(feature = "phux")]
-pub use phux::{CLIENT_METHODS, PhuxHost, default_socket};
+pub use rex::{CLIENT_METHODS, default_socket};
+
 /// The revision of the `rex` API this crate implements.
 ///
 /// A plugin manifest's

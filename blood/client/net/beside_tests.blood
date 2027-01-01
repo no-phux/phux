@@ -1,0 +1,73 @@
+namespace bphux.net
+
+test "what phux printed is read for the reason or the session" {
+    assert first_error(["trying", "phux: error: no such branch", "  hint: x"]) == "no such branch"
+    assert first_error(["it broke"]) == "it broke" && first_error([]) == ""
+    let json = "{\"schema_version\":1,\"session\":\"phux-x\"}"
+    assert json_words(json, "session", "") == "phux-x" && json_words(json, "error", "message") == ""
+    assert json_words("{\"error\":{\"code\":\"x\",\"message\":\"why\"}}", "error", "message") == "why" && json_words("phux: no", "session", "") == ""
+    assert reason("", "why") == "why" && reason("could not", "why") == "could not: why"
+}
+
+test "why phux failed is read where it says so" {
+    let json = Done { tag: 1, status: .Some(1), out: "", err: "{\"schema_version\":1,\"error\":{\"code\":\"x\",\"message\":\"not yours\"}}\n" }
+    assert failure(json, true) == "not yours"
+    let text = Done { tag: 1, status: .Some(1), out: "half of it\n", err: "phux: error: no such branch\n  hint: x\n" }
+    // One that failed before it knew it was to print JSON.
+    assert failure(text, false) == "no such branch" && failure(text, true) == "no such branch"
+    assert failure(Done { tag: 1, status: .Some(1), out: "", err: "" }, true) == "phux failed"
+}
+
+test "a report is asked for with the note as one word, and its path shown and copied" {
+    let c = bphux.state.Client.new(80, 24)
+    let r = report(c, "-it hangs")
+    assert r.args == ["report", "new", "--stdin", "--", "-it hangs"] && r.input.starts_with("{\"session\"")
+    assert report(c, " ").args == ["report", "new", "--stdin"]
+    let core = bphux.state.Core.new(80, 24, [])
+    for (home, shown) in [("/home/me", "~/state/r-1"), ("/home/m", "/home/me/state/r-1"), ("", "/home/me/state/r-1")] {
+        core.client.home = home.clone()
+        core.tty.clear()
+        reported("/home/me/state/r-1", mut core)
+        assert core.client.overlay is .Some(.Toast { lines, .. }) && lines[1] == shown
+        assert std.text.from_utf8_lossy(core.tty).contains("L2hvbWUvbWUvc3RhdGUvci0x")
+    }
+}
+
+test "phux is told the server, unless it asks none" {
+    assert phux_at("/opt/phux", "/run/s", ["rec", "mark"]) == ["/opt/phux", "--socket", "/run/s", "rec", "mark"]
+    assert phux_at("", "/run/s", ["report", "new"]) == ["phux", "report", "new"]
+    assert phux_at("", "/run/s", ["config", "set"]) == ["phux", "config", "set"]
+}
+
+test "a phux without the settings commands is said to be too old, and no page opens" {
+    let ask = bphux.state.Errand { args: [], failed: "", then: .Settings }
+    let old = Done { tag: 1, status: .Some(2), out: "", err: "{\"schema_version\":1,\"error\":{\"code\":\"usage_error\",\"message\":\"unrecognized subcommand 'settings'\"},\"remedy\":\"Usage\",\"exit_code\":2}\n" }
+    let core = bphux.state.Core.new(80, 24, [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    settings_done(ask, old, mut core)
+    assert core.client.overlay is .None && core.client.notices.len() == 1 && core.client.notices[0].text == TOO_OLD
+    // Any other failure is about the file, and the page says it.
+    let bad = Done { tag: 1, status: .Some(1), out: "", err: "{\"error\":{\"code\":\"invalid_config\",\"message\":\"line 3\"}}" }
+    settings_done(ask, bad, mut core)
+    assert core.client.overlay is .Some(.Settings { page }) && page.broken == "line 3"
+}
+
+test "a newer phux is said in one line, and a phux that says nothing is not heard" {
+    let core = bphux.state.Core.new(80, 24, [])
+    assert !newer_said(Done { tag: NEWER, status: .Some(0), out: "\n" }, mut core)
+    // One from before, which does not know the question.
+    assert !newer_said(Done { tag: NEWER, status: .Some(2), out: "usage: phux update" }, mut core)
+    assert core.client.notices.is_empty()
+    assert newer_said(Done { tag: NEWER, status: .Some(0), out: "phux 1.2.3 is out: phux update\n" }, mut core)
+    assert core.client.notices[0].text == "phux 1.2.3 is out: phux update"
+}
+
+test "a connection that breaks leaves no time that is past" {
+    let at: Option<u64> = .None
+    assert !newer_due(mut at, false, 5) && at is .None
+    assert !newer_due(mut at, true, 5) && at == .Some(5 + NEWER_FIRST_NS)
+    let late = 6 + NEWER_FIRST_NS
+    assert !newer_due(mut at, false, late) && at is .None
+    assert !newer_due(mut at, true, late)
+    assert newer_due(mut at, true, late + NEWER_FIRST_NS)
+    assert !newer_due(mut at, true, late + NEWER_FIRST_NS) && at == .Some(late + NEWER_FIRST_NS + NEWER_AGAIN_NS)
+}

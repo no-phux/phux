@@ -1,0 +1,41 @@
+/// The frames an attached client sends beyond the handshake. The server turns keys, mouse and paste
+/// into the bytes a pane's modes ask for, so none of that happens here.
+namespace bphux
+
+pub const DETACH: u8 = 3
+pub const COMMAND: u8 = 49
+pub const PING: u8 = 127
+pub const PONG: u8 = 255
+
+/// Which session to attach to.
+pub enum Target {
+    /// The one used last.
+    Last,
+    Name { name: str },
+    Id { id: u32 },
+    /// Named, and created when there is none.
+    /// The two others are for its first pane.
+    Create { name: str, argv: Vec<str> = [], cwd: str = "" },
+}
+
+/// Only watches, or attaches and takes the panes' input for itself.
+pub const VIEWER: u8 = 1
+pub const TAKE: u8 = 2
+
+pub fn detach(mut out: std.bytes.Bytes) { put_frame(mut out, DETACH, b"") }
+
+pub fn pong(mut out: std.bytes.Bytes, nonce: u64) {
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, be(nonce, 8))
+    put_frame(mut out, PONG, body)
+}
+
+/// Answered with the same `nonce` once everything sent before it was taken in.
+pub fn ping(mut out: std.bytes.Bytes, nonce: u64) {
+    let body = std.bytes.Bytes.new()
+    put_field(mut body, 1, be(nonce, 8))
+    put_frame(mut out, PING, body)
+}
+
+/// What a new terminal runs: the person's shell when `argv` is empty.
+pub struct Launch { pub argv: Vec<str> = [], pub cwd: str = "", pub env: Vec<(str, str)> = [] }

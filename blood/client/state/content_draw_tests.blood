@@ -1,0 +1,222 @@
+namespace bphux.state
+
+/// The first pane of a session shows `format`, and nothing of it came yet.
+priv fn shows_content(format: str) -> Core fails { std.Malformed } {
+    let c = met()?
+    c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 20, h: 5 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 21, w: 40, h: 5 } }])
+    // Before anybody knows what it is.
+    c.act(.SendKey { key: Key { code: 20, text: "a" } })
+    let asked = gone_out(mut c)
+    let first = asked.find_index({ f => f.0 == bphux.server.VIEW_OPEN }) ?? { assert false; 0 }
+    c.apply(bphux.server.VIEW_OPENED, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (5, std.bytes.of_str(format))]))?
+    c.settle()
+    c
+}
+
+priv fn newest(mut c: Core, format: str, version: u64, body: [u8]) fails { std.Malformed } {
+    cut_begins(mut c, format, version)?
+    let half = body.len / 2
+    cut_comes(mut c, version, body[..half])?
+    cut_comes(mut c, version, body[half..])?
+    c.apply(bphux.server.CUT_READY, frame([(2, num(9, 8)), (4, num(version, 4))]))?
+    c.settle()
+}
+
+priv fn cut_begins(mut c: Core, format: str, version: u64) fails { std.Malformed } {
+    c.apply(bphux.server.CUT_BEGIN, frame([(2, num(9, 8)), (4, num(version, 4)), (5, num(version, 8)), (7, std.bytes.of_str(format))]))?
+}
+
+priv fn cut_comes(mut c: Core, version: u64, part: [u8]) fails { std.Malformed } {
+    c.apply(bphux.server.CUT_CHUNK, frame([(2, num(9, 8)), (4, num(version, 4)), (6, part.to_vec())]))?
+    c.settle()
+}
+
+priv fn seen(c: Core) -> str { c.client.panes[c.pane_at(PaneId.local(1)) ?? 9].replica.text() }
+
+/// The head of a PNG that says it is so large.
+priv fn png(w: u8, h: u8) -> Vec<u8> {
+    let b = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00".to_vec()
+    for n in [w, 0u8, 0u8, 0u8, h, 0u8, 8u8, 6u8, 0u8, 0u8, 0u8, 1u8, 2u8, 3u8, 4u8] { b.push(n) }
+    b
+}
+
+test "how something is shown goes by its format alone" {
+    assert body_for("") == .Coming && body_for("image/PNG") == .Picture && body_for("image/svg+xml") == .Paper
+    assert body_for("text/plain; charset=utf-8") == .Paper && body_for("application/json") == .Paper
+    assert body_for("toy.bitmap/1") == .Other && body_for("kind/9") == .Other
+}
+
+test "a terminal is told how many cells it has here, and nothing else is while a cell has no pixels" {
+    for (format, told) in [("image/png", false), (bphux.server.VT, true)] {
+        let c = shows_content(format)?
+        let _ = gone_out(mut c)
+        c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 30, h: 9 } }, Spot { pane: PaneId.local(2), rect: Rect { x: 31, w: 30, h: 9 } }])
+        assert gone_out(mut c).any({ f => f.0 == bphux.server.RESIZE }) == told
+    }
+}
+
+test "a text is read in its pane, and nothing is typed there" {
+    let c = shows_content("text/plain")?
+    // What was typed for it is thrown away, and said.
+    assert c.client.notices.len() == 1 && !gone_out(mut c).any({ f => f.0 == bphux.server.INPUT })
+    newest(mut c, "text/plain", 1, b"one\n\x1b]52;c;aGk=\x07two\n3\n4\n5\n6\n7\n")?
+    assert seen(c).starts_with("one\n]52;c;aGk=two\n") && c.tty.is_empty()
+    c.act(.SendKey { key: Key { code: bphux.input.K_END } })
+    assert seen(c).trim_end().ends_with("7")
+    // A newer one of it leaves the person where they read.
+    newest(mut c, "text/plain", 2, b"one\ntwo\n3\n4\n5\n6\n8\n9\n")?
+    assert seen(c).starts_with("3\n") && !gone_out(mut c).any({ f => f.0 == bphux.server.INPUT })
+}
+
+test "what is shown stays until all of the next one is here, and one without end is left out" {
+    let c = shows_content("text/plain")?
+    newest(mut c, "text/plain", 1, b"first")?
+    cut_begins(mut c, "text/markdown", 2)?
+    cut_comes(mut c, 2, b"second")?
+    // A piece of one that was given up.
+    cut_comes(mut c, 1, b"old")?
+    assert seen(c).starts_with("first") && c.contents[0].format == "text/plain"
+    c.apply(bphux.server.CUT_READY, frame([(2, num(9, 8)), (4, num(2, 4))]))?
+    c.settle()
+    assert seen(c).starts_with("second") && !seen(c).contains("old") && c.contents[0].format == "text/markdown"
+    cut_begins(mut c, "text/plain", 3)?
+    let part: Vec<u8> = [120u8 for _ in 0u64..1024 * 1024]
+    for _ in 0..5 { cut_comes(mut c, 3, part)? }
+    assert c.contents[0].sent.len() == 0
+    c.apply(bphux.server.CUT_READY, frame([(2, num(9, 8)), (4, num(3, 4))]))?
+    c.settle()
+    assert seen(c).starts_with("second")
+}
+
+test "the server is told what the person saw, and nothing of what stands nowhere" {
+    let c = shows_content("text/plain")?
+    c.contents_shown()
+    newest(mut c, "text/plain", 1, b"one")?
+    newest(mut c, "text/plain", 2, b"two")?
+    let _ = gone_out(mut c)
+    c.contents_shown()
+    c.contents_shown()
+    let told = gone_out(mut c)
+    assert told.len() == 1 && told[0].0 == bphux.server.VIEW_SHOWN
+    assert bphux.uint(told[0].1, 2) == 9 && bphux.uint(told[0].1, 4) == 2
+    // The tab goes behind another, and the third is drawn for nobody.
+    c.fit([Spot { pane: PaneId.local(2), rect: Rect { w: 40, h: 5 } }])
+    newest(mut c, "text/plain", 3, b"three")?
+    c.contents_shown()
+    assert !gone_out(mut c).any({ f => f.0 == bphux.server.VIEW_SHOWN })
+}
+
+test "a picture is laid into the cells of its pane, and one that is no picture says so" {
+    let c = shows_content("image/png")?
+    assert seen(c).contains("Waiting")
+    newest(mut c, "image/png", 1, png(3, 1))?
+    let i = c.pane_at(PaneId.local(1)) ?? 9
+    let store: view vt.KittyGraphicsStore = c.client.panes[i].replica.screen.sink.kitty
+    assert store.images.len() == 1 && store.images[0].width == 768
+    assert store.placements.len() == 1 && store.placements[0].req_rows == 0 && store.placements[0].req_cols == 20
+    // A terminal takes no GIF, so it gets the same as a PNG: this one is a single pixel.
+    newest(mut c, "image/gif", 2, b"GIF89a\x01\x00\x01\x00\x80\x00\x00\xff\x00\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;")?
+    assert c.client.panes[i].replica.screen.sink.kitty.images[0].width == 1
+    // One line in words where no picture can be shown.
+    c.shows_pictures = false
+    c.settle()
+    assert seen(c).contains("image/gif")
+    c.shows_pictures = true
+    newest(mut c, "image/png", 3, b"\x89PNG and no more")?
+    assert seen(c).contains("image/png") && c.client.panes[i].replica.screen.sink.kitty.images.is_empty()
+}
+
+test "a tile is what it says it is, and what nobody knows is no terminal" {
+    let one = PaneId.local(1)
+    assert shows_content("text/markdown")?.shown_in(one) is .Paper
+    assert shows_content("toy.sheet/7")?.shown_in(one) is .Unknown
+    let c = shows_content("image/png")?
+    assert c.shown_in(one) is .Picture
+    c.shows(c.block_of(one) ?? { assert false; return }, "image/png", .Events)
+    assert c.shown_in(one) is .Page
+    let b = bphux.server.Block { key: bphux.server.Key {}, session: bphux.server.Key {}, creator: "acme.show" }
+    assert shown_by(b) is .Unknown
+    b.flavor = "folder"
+    assert shown_by(b) is .Folder
+    b.flavor = "window"
+    assert shown_by(b) is .Window
+    // It is shown as pages of text or as pictures, and stays what it is.
+    c.client.panes[c.pane_at(one) ?? 9].made = shown_by(b)
+    assert c.shown_in(one) is .Window
+    b.converses = true
+    assert shown_by(b) is .Talk
+    b.creator = bphux.server.TERMINAL
+    assert shown_by(b) is .Terminal
+}
+
+test "a kind that nobody heard of is a pane with a name" {
+    let c = shows_content("toy.sheet/7")?
+    let text = seen(c)
+    assert text.contains("n1") && text.contains("toy.sheet/7")
+    // It is a pane like any other.
+    c.act(.FocusDirection { to: .Right })
+    c.act(.FocusDirection { to: .Left })
+    assert c.client.focus() == .Some(PaneId.local(1))
+    c.act(.ToggleZoom)
+    assert c.client.tabs[0].zoomed && c.client.tabs[0].focus == PaneId.local(1)
+    let _ = gone_out(mut c)
+    c.act(.ClosePanes { panes: [PaneId.local(1)], undo: true })
+    assert gone_out(mut c).any({ f => f.0 == bphux.server.APPLY })
+}
+
+test "who only watches still turns the pages of a text" {
+    let c = shows_content("text/plain")?
+    newest(mut c, "text/plain", 1, b"1\n2\n3\n4\n5\n6\n7\n8\n")?
+    c.role = bphux.VIEWER
+    c.act(.SendKey { key: Key { code: bphux.input.K_END } })
+    assert seen(c).trim_end().ends_with("8")
+}
+
+test "who takes the panes does not take the keyboard of one that has none" {
+    for (format, claims) in [(bphux.server.VT, true), ("text/plain", false)] {
+        let c = met_as(bphux.TAKE)?
+        c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 20, h: 5 } }])
+        let asked = gone_out(mut c)
+        let first = asked.find_index({ f => f.0 == bphux.server.VIEW_OPEN }) ?? { assert false; 0 }
+        let opened: Vec<(u64, Vec<u8>)> = [(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(9, 8)), (5, std.bytes.of_str(format))]
+        if claims {
+            let input = std.bytes.Bytes.new()
+            input.push_u16_be(16)
+            input.push_str("terminal.event/1")
+            opened.push((7, input.view_of().to_vec()))
+        }
+        c.apply(bphux.server.VIEW_OPENED, frame(opened))?
+        assert gone_out(mut c).any({ f => f.0 == bphux.server.LEASE_CLAIM }) == claims
+    }
+}
+
+test "a picture stays while its server is away" {
+    provide { std.sys.Host } {
+        let c = shows_content("text/plain")?
+        newest(mut c, "text/plain", 1, b"first")?
+        let link = std.mem.take(mut c.link)
+        let again = bphux.net.renewed(mut c, move link, 0)
+        again.settle()
+        assert seen(again).starts_with("first")
+    }
+}
+
+test "a tile says that its creator left, keeps what was seen, and is asked for again once that is back" {
+    let c = shows_content("text/plain")?
+    newest(mut c, "text/plain", 1, b"kept")?
+    let block = bphux.server.Key.of(c.client.panes[c.pane_at(PaneId.local(1)) ?? 9].key)?
+    for down in [true, false] {
+        let l = std.mem.take(mut c.link) ?? { return }
+        let v = std.mem.take(mut l.mirror.view) ?? { return }
+        for r in mut v.blocks { if r.block.key == block { r.live.down = if down { .Some(bphux.server.Down { why: "creator_away" }) } else { .None } } }
+        l.mirror.view = .Some(move v)
+        if down { l.end(block) }
+        c.link = .Some(move l)
+        c.show_session()
+        let _ = gone_out(mut c)
+        c.fit([Spot { pane: PaneId.local(1), rect: Rect { w: 20, h: 5 } }])
+        assert gone_out(mut c).any({ f => f.0 == bphux.server.VIEW_OPEN }) != down
+        c.settle()
+        assert c.contents[0].gone && seen(c).starts_with("kept")
+    }
+}

@@ -3,7 +3,7 @@
 //! The CLI's `TARGET` grammar names sessions, arrangement groups, and panes,
 //! so selectors resolve client-side against a `GET_STATE` snapshot, plus the
 //! session's arrangement for group forms and the organization records for
-//! key prefixes ([`ResolveContext`]), to concrete [`ResourceId`]s.
+//! key prefixes, to concrete [`ResourceId`]s.
 //!
 //! | Form        | Meaning                                             |
 //! |-------------|-----------------------------------------------------|
@@ -16,8 +16,9 @@
 //! | `@N`        | an opaque local Terminal id (`ResourceId::local(N)`) |
 //! | `host/@N`   | an opaque satellite Terminal id owned by `host`      |
 //! | `#tag`      | every Terminal carrying L3 tag `tag` (`phux.tags/v1`) |
-//! | `%name`     | the one agent named `name` (ADR-0075); see [`resolve_agent`] |
+//! | `%name`     | the one agent named `name` (ADR-0075)                |
 //! | `^ab12cd`   | the session or resource whose key starts with `ab12cd` |
+//! | `phux://…`  | a link, which names what the text in it names ([`parse`]) |
 //!
 //! Group forms read the session's arrangement when the caller supplies it;
 //! without one (an older server, or a session never arranged) they fall back
@@ -30,27 +31,15 @@
 //! `host/@N` resolve a resource of any kind; every other form resolves
 //! Terminal-kind resources only, so an `AgentSession` never shifts a pane
 //! index (ADR-0102), and a session-addressed verb reaches the session's
-//! Terminal. [`Resolved`] reports the kind of what a selector named, so the
-//! read, wait and input verbs dispatch on it ([`crate::read`]).
+//! Terminal.
 
 use phux_protocol::ids::{KEY_MIN_PREFIX, KEY_TEXT_LEN, ResourceId};
 
-#[cfg(doc)]
-use crate::org::OrgInventory;
-
-mod agent;
+mod nearest;
 mod resolve;
-pub(crate) use resolve::group_index;
 
-pub use agent::{
-    AgentIndex, AgentResolveError, AgentTarget, agent_address, is_withdrawn_agent_record,
-    resolve_agent, resolve_agent_for_input,
-};
-pub(crate) use resolve::resolve_label;
-pub use resolve::{
-    Arrangements, ResolveContext, Resolved, TagIndex, ambiguous_tag, format_terminal_id,
-    pick_target_pane, resolve, resolve_in, resolve_with_tags, whole_session_name,
-};
+pub use nearest::nearest;
+pub use resolve::format_terminal_id;
 
 /// A parsed selector. Resolution happens later against a snapshot.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -72,15 +61,12 @@ pub enum Selector {
         /// Terminal id in the satellite server's local id space.
         id: u32,
     },
-    /// `#tag` — every Terminal carrying the L3 tag `tag`; see
-    /// [`resolve_with_tags`].
+    /// `#tag` — every Terminal carrying the L3 tag `tag`.
     Tag(String),
-    /// `%name` — one agent (ADR-0075), resolved only by [`resolve_agent`];
-    /// the set-valued [`resolve_with_tags`] yields nothing for it.
+    /// `%name` — one agent (ADR-0075).
     Agent(String),
     /// `^ab12cd` — the session or resource whose key starts with this
-    /// prefix (lowercase base32, at least six digits); see
-    /// [`OrgInventory::resolve_key_prefix`].
+    /// prefix (lowercase base32, at least six digits).
     Key(String),
 }
 
@@ -154,6 +140,8 @@ pub enum ParseError {
     LastUnsupported,
     /// `^` carried something other than 6 to 26 base32 digits.
     BadKeyPrefix(String),
+    /// A `phux://` link that names no pane, session or tab.
+    BadLink(String),
 }
 
 impl std::fmt::Display for ParseError {
@@ -179,6 +167,7 @@ impl std::fmt::Display for ParseError {
                 "'^{s}' is not a key prefix ({KEY_MIN_PREFIX} to {KEY_TEXT_LEN} base32 digits, \
                  a-z and 2-7)"
             ),
+            Self::BadLink(s) => write!(f, "'{s}' is not a link to a pane, session or tab"),
         }
     }
 }
@@ -187,6 +176,10 @@ impl std::error::Error for ParseError {}
 
 /// Parse one `TARGET` string into a [`Selector`].
 ///
+/// A link names what the text in it names: `phux://pane/` goes before `@N` or
+/// `host/@N`, `phux://session/` before `name`, `name:N` or `name:N.M`. The
+/// older `phux://tab/NAME/N` counts tabs from 1.
+///
 /// # Errors
 ///
 /// Returns [`ParseError`] for an empty selector or a malformed numeric
@@ -194,6 +187,9 @@ impl std::error::Error for ParseError {}
 pub fn parse(raw: &str) -> Result<Selector, ParseError> {
     if raw.is_empty() {
         return Err(ParseError::Empty);
+    }
+    if let Some(link) = raw.strip_prefix(LINK) {
+        return parse_link(link).ok_or_else(|| ParseError::BadLink(raw.to_owned()));
     }
     if raw == "." {
         return Ok(Selector::Current);
@@ -264,6 +260,30 @@ pub fn parse(raw: &str) -> Result<Selector, ParseError> {
     }
 }
 
+const LINK: &str = "phux://";
+
+/// `link` is without its `phux://`.
+fn parse_link(link: &str) -> Option<Selector> {
+    let (kind, to) = link.split_once('/')?;
+    let to = phux_protocol::text::percent_decode(to.trim_end_matches('/'))?;
+    if to.contains(phux_protocol::text::is_unseen) {
+        return None;
+    }
+    if kind == "tab" {
+        let (name, tab) = to.rsplit_once('/')?;
+        let index = tab.parse::<u16>().ok()?.checked_sub(1)?;
+        return Some(Selector::Group(name.to_owned(), GroupRef::Index(index)));
+    }
+    // A link in a link would be read again and again.
+    let selector = parse(Some(to.as_str()).filter(|to| !to.starts_with(LINK))?).ok()?;
+    let fits = match &selector {
+        Selector::ResourceId(_) | Selector::SatelliteResourceId { .. } => kind == "pane",
+        Selector::Session(_) | Selector::Group(..) | Selector::Pane(..) => kind == "session",
+        _ => false,
+    };
+    fits.then_some(selector)
+}
+
 /// A group locus is a [`GroupRef::Index`] when fully numeric, else a
 /// [`GroupRef::Tag`].
 fn parse_group_ref(part: &str) -> GroupRef {
@@ -273,7 +293,7 @@ fn parse_group_ref(part: &str) -> GroupRef {
 
 /// Longest agent name `%` can address (ADR-0075 point 4:
 /// `^[a-z][a-z0-9_-]{0,31}$`).
-pub const AGENT_NAME_MAX_LEN: usize = 32;
+pub(crate) const AGENT_NAME_MAX_LEN: usize = 32;
 
 /// Whether `name` is spellable after `%`: `^[a-z][a-z0-9_-]{0,31}$`
 /// (ADR-0075 point 4), narrower than the record's own `name` field.

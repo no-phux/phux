@@ -1,13 +1,15 @@
 //! [`BlockRow`]: a block as JSON, the same wherever one appears.
 
-use phux_client_core::blocks::{Activity, SessionView, State, card};
+use phux_client_core::blocks::{Activity, SessionView, State, Status, card};
 use phux_core::PrincipalId;
 use phux_core::block::{
-    ActsFor, Attribution, Block, BlockKey, BlockRef, Home, Open, Outcome, OutsideKind, Party, Why,
+    ActsFor, Attribution, Block, BlockKey, BlockRef, Home, Notices, Open, Outcome, OutsideKind,
+    Party, Why,
 };
+use phux_protocol::v2::terminal::Detail;
 use phux_protocol::v2::words::Place;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize as _, Serialize};
 
 /// One block. Every command and tool that shows one writes this, and leaves
 /// out no field: one that does not apply is `null`.
@@ -17,7 +19,8 @@ use serde::Serialize;
 pub struct BlockRow {
     /// Its key. It never changes and is never used again.
     pub id: String,
-    /// Its short number, for typing: `@7`. It is only good on this host.
+    /// Its short number, for typing: `@7`. It is only good on this host; the
+    /// CLI puts the computer before it when that is another one.
     pub at: Option<String>,
     /// The key of the host it runs on, this one's too. Only absent when that
     /// is not known.
@@ -32,6 +35,10 @@ pub struct BlockRow {
     /// What to call it: the name, else what it says of itself, else its
     /// flavor. It may change at any time; never use it to find the block.
     pub title: String,
+    /// What runs in it at this moment, such as `vim`, where its creator says.
+    pub program: Option<String>,
+    /// The folder it is in.
+    pub directory: Option<String>,
     /// `not_started`, `starting`, `running`, `stopping`, `ended`, `lost`,
     /// `down`, `closing`, `unmatched`, or `no_access` for one this caller may
     /// not see. More words may be added.
@@ -47,6 +54,9 @@ pub struct BlockRow {
     pub converses: bool,
     /// Whether it waits for a person.
     pub needs_you: bool,
+    /// What a person hears of it: `on`, `unread_only` or `off`. More words may
+    /// be added.
+    pub notices: &'static str,
     /// The key of its session.
     pub session: String,
     /// Where it is.
@@ -163,6 +173,7 @@ pub fn row(view: &SessionView, key: BlockKey) -> BlockRow {
     let block = view.block(key);
     let live = view.live_of(key);
     let made_by = block.map(|block| &block.made_by);
+    let status = live.and_then(|live| live.status.as_ref());
     let (state, activity) = state(&card.state);
     BlockRow {
         id: key.to_string(),
@@ -176,12 +187,15 @@ pub fn row(view: &SessionView, key: BlockKey) -> BlockRow {
         flavor: made_by.map(|made_by| made_by.flavor.to_string()),
         name: block.and_then(|block| block.name.clone()),
         title: card.title,
+        program: status.and_then(program),
+        directory: status.and_then(|status| status.directory.clone()),
         state,
         activity,
         outcome: block.and_then(outcome),
         note: card.note,
         converses: block.is_some_and(|block| block.facts.converses),
         needs_you: live.is_some_and(phux_client_core::blocks::Live::needs_you),
+        notices: block.map_or("on", |block| heard(&block.notices)),
         session: view.session().key.to_string(),
         place: place(view, key),
         runs_in: block.and_then(|block| Some(block.runs_in?.into())),
@@ -194,6 +208,22 @@ pub fn row(view: &SessionView, key: BlockKey) -> BlockRow {
             },
             _ => Who::UNKNOWN,
         },
+    }
+}
+
+/// A creator that has a program in front says so in the words of the terminal.
+fn program(status: &Status) -> Option<String> {
+    let detail = Detail::deserialize(status.detail.as_ref()?).ok()?;
+    let occupant = detail.occupant?;
+    Some(occupant.script.unwrap_or(occupant.foreground))
+}
+
+/// What a newer build made of it is heard, as nothing says otherwise here.
+const fn heard(notices: &Open<Notices>) -> &'static str {
+    match notices.known() {
+        Some(Notices::UnreadOnly) => "unread_only",
+        Some(Notices::Off) => "off",
+        Some(Notices::On) | None => "on",
     }
 }
 

@@ -10,15 +10,10 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
-use phux_protocol::wire::frame::{
-    Command, CommandResult, CommandValue, FileChunk, MAX_FILE_UPLOAD_CHUNK,
-};
+use phux_protocol::wire::frame::{FileChunk, MAX_FILE_UPLOAD_CHUNK};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::time::{Instant, timeout_at};
-
-use crate::attach::AttachError;
-use crate::attach::connection::Connection;
 
 /// Terminal download outcome. Only `Completed` proves a verified local file;
 /// `Refused` leaves nothing at the local path.
@@ -64,22 +59,17 @@ pub struct DownloadRequest {
     pub force: bool,
 }
 
-/// Download `request.remote_path` into `request.local_path`, publishing it
-/// only once the digest verifies.
-///
-/// Bytes accumulate in a fresh, randomly named sibling that is created
-/// exclusively (never through a pre-placed path or symlink) and removed on
-/// every failure, including a transport error and the `deadline` elapsing.
+/// Write what `piece` answers for each offset into the file: at most [`CHUNK`]
+/// bytes, or why there are none.
 ///
 /// # Errors
 ///
-/// Transport and decode failures on `conn`, after the partial file is
-/// removed; a server refusal is a `Refused` receipt, not an error.
-pub async fn download_on(
-    conn: &mut Connection,
+/// Those of `piece`, after the partial file is removed.
+pub async fn download_with<E>(
     request: DownloadRequest,
     deadline: Instant,
-) -> Result<DownloadReceipt, AttachError> {
+    piece: impl AsyncFnMut(u64) -> Result<Result<FileChunk, Refusal>, E>,
+) -> Result<DownloadReceipt, E> {
     let mut transfer = Transfer {
         host: request.host,
         remote_path: request.remote_path,
@@ -98,7 +88,7 @@ pub async fn download_on(
             return Ok(transfer.refused(None, format!("cannot create {}: {err}", part.display())));
         }
     };
-    let outcome = fetch(conn, &mut transfer, file, &part, request.force, deadline).await;
+    let outcome = fetch(piece, &mut transfer, file, &part, request.force, deadline).await;
     match outcome {
         Ok(Ok(())) => Ok(transfer.completed()),
         Ok(Err(Refusal { code, message })) => {
@@ -112,10 +102,13 @@ pub async fn download_on(
     }
 }
 
+/// Why there is no piece.
 #[derive(Debug)]
-struct Refusal {
-    code: Option<u16>,
-    message: String,
+pub struct Refusal {
+    /// Wire refusal code, if the server supplied one.
+    pub code: Option<u16>,
+    /// Display-only words.
+    pub message: String,
 }
 
 fn refusal(message: impl Into<String>) -> Refusal {
@@ -125,56 +118,41 @@ fn refusal(message: impl Into<String>) -> Refusal {
     }
 }
 
-/// Pull every chunk into `file`, then publish it. `Err(AttachError)` is a
+/// Pull every chunk into `file`, then publish it. `Err(E)` is a
 /// transport failure; `Ok(Err(_))` a refusal. Either way the caller removes
 /// the part file.
-async fn fetch(
-    conn: &mut Connection,
+async fn fetch<E>(
+    mut piece: impl AsyncFnMut(u64) -> Result<Result<FileChunk, Refusal>, E>,
     transfer: &mut Transfer,
     mut file: File,
     part: &Path,
     force: bool,
     deadline: Instant,
-) -> Result<Result<(), Refusal>, AttachError> {
+) -> Result<Result<(), Refusal>, E> {
     let mut hasher = Sha256::new();
-    let mut request_id = 1;
     loop {
-        let command = Command::GetFile {
-            host: transfer.host.clone(),
-            path: transfer.remote_path.clone(),
-            offset: transfer.bytes,
-            max_bytes: CHUNK,
-        };
-        let Ok(reply) = timeout_at(deadline, conn.request(request_id, command)).await else {
+        let Ok(answer) = timeout_at(deadline, piece(transfer.bytes)).await else {
             return Ok(Err(refusal("download deadline elapsed")));
         };
-        request_id = request_id.wrapping_add(1);
-        match reply?.into_result_ignoring_interleaved() {
-            CommandResult::OkWith(CommandValue::FileChunk(chunk)) => {
-                if let Err(refused) = write_chunk(&mut file, &mut hasher, transfer, &chunk) {
-                    return Ok(Err(refused));
-                }
-                if let Some(expected) = chunk.sha256 {
-                    if <[u8; 32]>::from(hasher.finalize()) != expected {
-                        return Ok(Err(refusal(
-                            "SHA-256 mismatch: the file changed during the download; retry",
-                        )));
-                    }
-                    return Ok(publish(file, part, &transfer.local_path, force));
-                }
-                if chunk.data.is_empty() {
-                    return Ok(Err(refusal(
-                        "the server returned an empty chunk before the end of the file",
-                    )));
-                }
+        let chunk = match answer? {
+            Ok(chunk) => chunk,
+            Err(refused) => return Ok(Err(refused)),
+        };
+        if let Err(refused) = write_chunk(&mut file, &mut hasher, transfer, &chunk) {
+            return Ok(Err(refused));
+        }
+        if let Some(expected) = chunk.sha256 {
+            if <[u8; 32]>::from(hasher.finalize()) != expected {
+                return Ok(Err(refusal(
+                    "SHA-256 mismatch: the file changed during the download; retry",
+                )));
             }
-            CommandResult::Error { code, message } => {
-                return Ok(Err(Refusal {
-                    code: Some(code.as_wire()),
-                    message,
-                }));
-            }
-            other => return Ok(Err(refusal(format!("unexpected reply: {other:?}")))),
+            return Ok(publish(file, part, &transfer.local_path, force));
+        }
+        if chunk.data.is_empty() {
+            return Ok(Err(refusal(
+                "the server returned an empty chunk before the end of the file",
+            )));
         }
     }
 }
@@ -184,7 +162,7 @@ async fn fetch(
     clippy::cast_possible_truncation,
     reason = "MAX_FILE_UPLOAD_CHUNK is 8 MiB, far below u32::MAX"
 )]
-const CHUNK: u32 = MAX_FILE_UPLOAD_CHUNK as u32;
+pub const CHUNK: u32 = MAX_FILE_UPLOAD_CHUNK as u32;
 
 /// Append one chunk, refusing before any write when the running total would
 /// exceed the server's reported size or, on the final chunk, not equal it.

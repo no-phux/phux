@@ -1,15 +1,12 @@
-//! The documents `phux send-keys|paste --json` print and the
-//! `phux_send_keys` and `phux_paste` MCP tools return. Their JSON Schemas are
-//! those tools' published output schemas.
+//! The documents `phux send-keys|paste --json` print.
 
 use phux_protocol::ResourceId;
-use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::agent::document::V1;
 
 /// Input the panes accepted.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct SentDocument {
     /// Document version.
     pub schema_version: V1,
@@ -43,7 +40,7 @@ impl SentDocument {
 }
 
 /// A paste the panes accepted.
-#[derive(Debug, Serialize, JsonSchema)]
+#[derive(Debug, Serialize)]
 pub struct PastedDocument {
     /// What was sent.
     #[serde(flatten)]

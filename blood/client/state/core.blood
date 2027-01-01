@@ -1,0 +1,232 @@
+/// One attached session: what the client shows, and what it has asked the server for. Frames and
+/// actions go in; bytes for the server and the terminal come out. No I/O.
+namespace bphux.state
+
+/// One run of phux without a terminal: `RunPhux`.
+pub struct Errand {
+    pub args: Vec<str>,
+    pub failed: str,
+    pub then: Then,
+    /// What it reads on its standard input.
+    pub input: str = "",
+}
+
+pub struct Core {
+    /// The connection is to be made anew.
+    pub retry: bool = false,
+    pub client: Client,
+    /// The server is on this computer.
+    pub near: bool = false,
+    /// Frames to send.
+    pub out: std.bytes.Bytes,
+    /// How many bells rang in its panes.
+    pub bells: u64 = 0,
+    /// Bytes for the person's terminal: bells and clipboard writes.
+    pub tty: std.bytes.Bytes,
+    /// Leave this session for another.
+    pub go: Option<bphux.Target> = .None,
+    /// A session of another machine to go to, by the machine's name and its own.
+    pub leave_for: Option<(str, str)> = .None,
+    /// The connection ended as it should: whatever is said about it is not a failure.
+    pub clean: bool = false,
+    /// The server has no session of the name that was asked for.
+    pub no_session: bool = false,
+    /// What a program that copies may do.
+    pub copies: Copies = .Allow,
+    pub reads: Copies = .Deny,
+    /// Whether the clipboard of the person can be set and read from here now.
+    pub copies_here: bool = true,
+    pub reads_here: bool = true,
+    priv reading: Option<Reading> = .None,
+    priv declines: bool = false,
+    pub opening: Option<Opening> = .None,
+    /// Where the panes that this client hid stood: on that side of that pane.
+    priv hid: Vec<(bphux.server.Key, PaneId, Direction)> = [],
+    pub signing: Signing = Signing {},
+    /// What is shown that is no terminal, and what was copied from it, for the app to take.
+    pub contents: Vec<Content> = [],
+    pub content_copy: Option<str> = .None,
+    priv buttons: bphux.paper.Buttons = bphux.paper.Buttons {},
+    /// What waits on that computer until its owner says yes, the oldest first.
+    pub approvals: Vec<bphux.input.ApprovalRow> = [],
+    /// What came of those that this client decided.
+    pub decided: Vec<ApprovalDecided> = [],
+    /// One of the two is another than when somebody last looked.
+    pub approvals_due: bool = false,
+    /// When to ask for them again, and what was seen last.
+    priv approvals_again: Option<(u64, Option<u64>)> = .None,
+    pub reach: Option<Reach> = .None,
+    /// The server said that it stops only to start again.
+    pub restarts: bool = false,
+    /// The server is back and runs another program where the keyboard was, and whether anything typed was lost.
+    pub other_program: Option<bool> = .None,
+    priv looking: Option<Looking> = .None,
+    /// A folder that was asked for, for the event loop to take.
+    pub listed: Option<Folder> = .None,
+    priv colors: Vec<u8> = [],
+    /// This view keeps its pane sizes, whoever else attaches.
+    pub locked: bool = false,
+    /// What phux itself is to be run for, for the event loop to take.
+    pub errands: Vec<Errand> = [],
+    /// The welcome is asked for, and a report with this note.
+    pub welcome: bool = false,
+    pub reporting: Option<str> = .None,
+    /// How this client attaches: `bphux.VIEWER`, `bphux.TAKE` or 0.
+    pub role: u8 = 0,
+    /// A search, which grows as the server answers, and its number.
+    pub hunt: Option<Hunt> = .None,
+    priv hunting: u64 = 0,
+    /// The panes of the search that `find-in-panes` began, each with its session.
+    pub find_in: Vec<(PaneId, str)> = [],
+    /// What `find-in-panes` looks for once every session of the server is read.
+    priv to_find: Option<str> = .None,
+    pub reload: bool = false,
+    /// `client.collapsed` changed, for the event loop to save.
+    pub folded: bool = false,
+    /// The same for `client.agents_shown` and `client.agents_on`.
+    pub filtered: bool = false,
+    /// A pane that was drawn empty has its first picture.
+    pub appeared: bool = false,
+    /// The server said something that can show, for the event loop to draw.
+    pub touched: bool = false,
+    /// A program wrote something. Whether it can be seen, its pane knows.
+    pub printed: bool = false,
+    /// Actions of plugins to run, for the event loop to take.
+    pub running: Vec<PluginRun> = [],
+    pub talking: Talking = Talking {},
+    /// What the person answered to a question of their Lua, and the box that was asked for or why there is
+    /// none, for the event loop to take.
+    pub answered: Option<Answered> = .None,
+    pub boxed: Option<(Option<PaneId>, str)> = .None,
+    priv talks: u64 = 0,
+    /// Where this machine keeps phux's state.
+    pub state_dir: str = "",
+    pub kind: Kind = .Terminal,
+    /// The cells panes share, for keys that move a divider. The event loop keeps it current.
+    pub area: Rect,
+    /// Only one pane of the tab in view is shown, in all of `area`, as on a phone.
+    pub one_pane: bool = false,
+    pub now_ns: u64 = 0,
+    /// Memory was freed and not yet given back.
+    priv loose: bool = false,
+    priv trimmed_ns: u64 = 0,
+    /// When there is more history to pack, or memory to give back. Not in `wake`, since nobody sees it.
+    pub packs_ns: Option<u64> = .None,
+    priv peers: Vec<Peer> = [],
+    priv elsewhere: Elsewhere = Elsewhere {},
+    /// What each session's record says of it, by its live number, and the one stored label.
+    priv origins: Vec<(u32, Vec<(str, str)>)> = [],
+    /// What `check_out` was asked for. The client takes them.
+    pub checked: Vec<CheckedOut> = [],
+    /// The directory last asked for with `Browse`, and what is in it.
+    pub browsed: Option<(str, Folder)> = .None,
+    /// The agents that are installed there, once `FindAgents` has found them.
+    pub installed: Vec<str> = [],
+    priv browsing: Option<(u32, str)> = .None,
+    priv waiting: Vec<Waiting> = [],
+    priv sending: Vec<Sending> = [],
+    /// Searches in tiles that look through themselves, and which do.
+    pub seeks: Vec<Seek> = [],
+    priv declares: Vec<Declares> = [],
+    /// What became of the files of `send_file`. The client takes them.
+    pub sent: Vec<Sent> = [],
+    /// Random bytes that keep this connection's operation ids apart from any other's.
+    priv seed: Vec<u8>,
+    /// `[chrome] new-tab-after-current`: a tab this client opens goes right after the one in view.
+    pub tab_next: bool = false,
+    /// The pixels of a cell, if the person's terminal tells.
+    pub cell: Option<(u64, u64)> = .None,
+    /// Of `server.Link`.
+    pub gives_way: bool = false,
+    /// Of `server.Link`.
+    pub display: Option<bphux.server.Display> = .None,
+    /// Whether what this client draws on can show a picture.
+    pub shows_pictures: bool = true,
+    /// The attach ended because the server stops. Another one may take its place.
+    pub stopping: bool = false,
+    /// The layout has been read once, so there is something to show.
+    pub placed: bool = false,
+    /// The unseen marks as the server has them, and the panes whose marks are followed.
+    pub marks: Vec<Mark> = [],
+    /// The agents that are read as conversations, or were.
+    pub agent_talks: Vec<AgentTalk> = [],
+    /// Notes that are for the person wherever they look, for the event loop to take.
+    pub notes: Vec<PaneNote> = [],
+    /// The client shows notes in its own way: all of them go to `notes`, and no box opens.
+    pub gives_notes: bool = false,
+    priv in_view: Vec<PaneId> = [],
+    /// What this client has of the server. `.None` before it is greeted, and while its part is at work.
+    pub link: Option<bphux.server.Link> = .None,
+    /// The other computers whose blocks have a tile in the session.
+    pub far: Vec<Far> = [],
+    /// Questions of a session that the person put away here, those answered here, and the answer being typed.
+    priv put_away: Vec<bphux.server.Asked> = [],
+    priv replied: Vec<bphux.server.Asked> = [],
+    priv typing: Option<Typing> = .None,
+    priv agreed: Vec<Agreed> = [],
+    /// Whether a page opened by this client reaches the person.
+    pub opens: bool = false,
+    /// Set when the server refused this version.
+    pub other_version: Option<OtherVersion> = .None,
+    /// What the server said of what this connection may do.
+    pub greeting: Told = .Nothing,
+    /// Why the server here, which passes this line on, does not get to the other computer.
+    pub unreached: str = "",
+    priv ahead: Option<Ahead> = .None,
+    /// What waits for the pane that has the keyboard after one that is about to go.
+    priv after: Option<Ahead> = .None,
+    priv no_landing: bool = false,
+    priv coming: Option<Coming> = .None,
+    /// The pane told it has the focus.
+    priv told: Option<PaneId> = .None,
+}
+
+pub const LEFT_OUT: str = "Some of what you typed did not arrive. Pause, or press Ctrl-U, to type again"
+priv const NOTICE_NS: u64 = 4000000000
+
+/// `seed` is 12 random bytes.
+pub fn Core.new(cols: u64, rows: u64, move seed: Vec<u8>) -> Core {
+    Core {
+        client: Client.new(cols, rows),
+        out: std.bytes.Bytes.new(),
+        tty: std.bytes.Bytes.new(),
+        area: Rect { w: cols, h: rows },
+        seed,
+    }
+}
+
+/// Takes the colours of the terminal this is in, empty while they are unknown.
+pub fn Core.host_colors(mut c: Core, colors: Vec<u8>) {
+    if colors == c.colors { return }
+    c.colors = colors.clone()
+    c.tell_colors()
+}
+
+pub fn Core.tell_colors(mut c: Core) {
+    let .Some(l) = std.mem.take(mut c.link) else { return }
+    l.recolor(mut c.out, c.colors)
+    c.link = .Some(move l)
+    let colors = c.colors.clone()
+    for i in 0..c.far.len() { c.on_far(i) { mut l, mut out => l.recolor(mut out, colors) } }
+}
+
+pub fn Core.say(mut c: Core, level: Level, text: str) {
+    c.touched = true
+    // The same again keeps the one there is.
+    if c.client.notices.find_index({ n => n.level == level && n.text == text }) is .Some(i) { let _ = c.client.notices.remove(i) ?? { return } }
+    c.client.notices.push(Notice { level, text: text.clone(), until_ns: c.now_ns + NOTICE_NS })
+}
+
+/// Whether the person was told of something wrong since then, and it still stands there.
+pub fn Core.warned_since(c: Core, at_ns: u64) -> bool { c.client.notices.any({ n => n.level != .Info && n.until_ns >= at_ns + NOTICE_NS }) }
+
+pub fn Core.pane_at(c: Core, id: PaneId) -> Option<u64> { c.client.panes.find_index { p => p.id == id } }
+
+/// Which run of its program a pane holds: a name and a number. Both stay the same over an upgrade in place, and
+/// one changes when the program is started again. A server never gives a block the same number twice.
+pub fn Core.run_of(c: Core, id: PaneId) -> Option<(bphux.server.Key, u64)> {
+    let b = c.block_of(id)?
+    // One of a linked computer is known by the link to it.
+    let r = c.link_of(b)?.records(b)?.row(b)?
+    if r.block.run is .Some(run) { .Some((b, run.id)) } else { .None }
+}

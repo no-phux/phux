@@ -1,0 +1,117 @@
+namespace bphux.net
+
+priv fn typed(mut t: Typing, up: bool) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    bphux.server.input(mut out, 1, 1, bphux.server.TYPED, 0, [0])
+    t.leaves(mut out, up, 0)
+    out
+}
+
+priv fn started() -> Typing {
+    let t = Typing { on: true }
+    t.greets()
+    t
+}
+
+test "one probe at a time vouches for what went before it" {
+    let t = started()
+    let first = typed(mut t, true)
+    assert typed_in(first) == 1 && t.probe == .Some(1)
+    let n = first.len()
+    assert typed(mut t, true).len() < n
+    let out = std.bytes.Bytes.new()
+    t.answered(1, mut out, 0)
+    assert t.sure == 1 && t.probe == .Some(2) && out.len() > 0
+    out.clear()
+    t.answered(2, mut out, 0)
+    assert t.sure == 2 && t.probe is .None && out.len() == 0
+    t.lost()
+    assert !t.broke_off()
+}
+
+test "a line that says nothing after a key is silent, and one that is only busy is not" {
+    let t = started()
+    let s = SECOND_NS
+    assert t.silent(100 * s) is .None && t.wake(100 * s) is .None
+    let _ = typed(mut t, true)
+    assert t.silent(2 * s) is .None && t.wake(2 * s) == .Some(3 * s)
+    assert t.silent(7 * s + 1) == .Some(7) && t.wake(7 * s + 1) == .Some(8 * s)
+    // Output still comes: the answer waits behind it.
+    t.heard_ns = 7 * s
+    assert t.silent(9 * s) is .None && t.silent(10 * s) == .Some(3)
+    let out = std.bytes.Bytes.new()
+    t.answered(1, mut out, 11 * s)
+    assert t.silent(60 * s) is .None
+}
+
+test "keys that a broken link may have lost are told of once" {
+    let t = started()
+    let _ = typed(mut t, true)
+    let _ = typed(mut t, true)
+    t.lost()
+    t.greets()
+    assert t.said == MAY_BE_LOST
+    t.said = ""
+    t.lost()
+    t.greets()
+    assert t.said.is_empty()
+}
+
+test "what was typed while the server was away is lost" {
+    let t = started()
+    t.lost()
+    let _ = typed(mut t, false)
+    // A connection that breaks before the server greets it changes nothing.
+    t.lost()
+    t.greets()
+    assert t.said == ARE_LOST
+}
+
+test "keys and pastes to the server count, its pointer does not" {
+    let out = std.bytes.Bytes.new()
+    for act in [bphux.server.TYPED, bphux.server.PASTED, bphux.server.POINTER, bphux.server.FOCUS] { bphux.server.input(mut out, 1, 1, act, 0, [1]) }
+    assert typed_in(out) == 2
+    let t = started()
+    t.leaves(mut out, true, 0)
+    assert t.sent == 2 && t.probe == .Some(2)
+}
+
+test "nothing is counted for this machine's own server" {
+    let t = Typing {}
+    let n = typed(mut t, true).len()
+    let t = Typing { on: true }
+    assert typed(mut t, true).len() > n
+}
+
+test "a server that does not listen yet is not waited for, and gets everything in order" {
+    provide { std.os.Libc } {
+        let (here, there) = std.os.unix_pair_nonblocking()?
+        defer std.os.close_quiet(move here)
+        defer std.os.close_quiet(move there)
+        let core = bphux.state.Core.new(80, 24, [])
+        let (typing, tx, got, all) = (Typing {}, std.bytes.Bytes.new(), std.bytes.Bytes.new(), std.bytes.Bytes.new())
+        for n in 0..100000u32 { all.push_u32_be(n) }
+        core.out.push_bytes(all)
+        send(.Some(here), mut core, mut typing, mut tx)
+        assert core.out.len() == 0 && tx.len() > 0
+        while got.len() < all.len() {
+            let _ = got.read_from_fd_upto(there, 65536)?
+            send(.Some(here), mut core, mut typing, mut tx)
+        }
+        assert tx.len() == 0 && got.view_of() == all.view_of()
+    }
+}
+
+test "a line that broke between keys keeps the next ones, and one that broke within them does not" {
+    let t = started()
+    t.lost()
+    assert !t.broke_off()
+    t.greets()
+    let _ = typed(mut t, true)
+    t.lost()
+    assert t.broke_off()
+    // It breaks again before that was said.
+    t.greets()
+    t.lost()
+    assert t.broke_off()
+}

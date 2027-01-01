@@ -1,0 +1,180 @@
+/// Going to a line by its address, and back to where an excursion began.
+namespace bphux.input
+
+test "find-jump goes to the match it numbers, from the newest" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"find-jump\", resource = \"@3\", text = \"boom\", nth = 1 }\n")
+    r.print(3, "boom\r\nboom\r\n")
+    r.send(F1)
+    assert r.core.client.focus() == .Some(pid(3))
+    assert r.core.client.copy is .Some(k) && k.pane == pid(3) && k.cursor.row == 0
+}
+
+test "find-jump crosses to the session it names, and opens a pane of another machine" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = { action = \"find-jump\", resource = \"@9\", text = \"boom\", session = \"two\" }\n\"F2\" = { action = \"find-jump\", resource = \"@9\", text = \"boom\" }\n\"F3\" = { action = \"find-jump\", resource = \"mac/@9\", text = \"boom\" }\n")
+    r.send(F2)
+    std.test.assert_eq("said ${r.said()}", r.said(), "@9 is not on screen in any session")
+    r.send(F3)
+    assert r.did.any({ a => if a is .OpenPane { pane, name, .. } { pane.host == "mac" && name == "mac/@9" } else { false } })
+    r.send(F1)
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+}
+
+priv fn Rig.puts_back(r: Rig, n: u32) -> u64 { r.did.count({ a => if a is .ShowHidden { only } { only == .Some(pid(n)) } else { false } }) }
+
+test "a line found in a hidden pane shows the pane again and is gone to, here and in another session" {
+    for (session, pane) in [("one", 3u32), ("two", 9)] {
+        let r = Rig.new("")
+        if session == "one" { r.hides("one", [[1, 2]], [3]) }
+        r.finds("boom", pid(pane), session, [(1, "boom")])
+        r.send("\r")
+        let asked = r.puts_back(pane)
+        if session == "two" { r.hides("two", [[2]], [9]); r.wait(50); asked += r.puts_back(pane) }
+        // It is asked for once, however long it takes.
+        r.wait(50)
+        asked += r.puts_back(pane)
+        std.test.assert_eq("asked for in ${session}", asked, 1)
+        r.goes_to(session, [[2, pane.to_u64()]])
+        r.print(2, "boom\r\n")
+        r.wait(50)
+        assert r.core.client.focus() == .Some(pid(pane))
+        assert r.core.client.copy is .Some(k) && k.pane == pid(pane) && k.cursor.row == 0
+    }
+}
+
+test "return-from-attention goes back to where the first question was opened from" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"return-from-attention\"\n")
+    r.send(F1)
+    std.test.assert_eq("said ${r.said()}", r.said(), "nowhere to return to")
+    r.asks(2, "one", [])
+    r.asks(3, "two", [])
+    r.send("\x01q\x1b")
+    r.wait(100)
+    r.send("\x01q\x1b")
+    r.wait(100)
+    assert r.core.client.focus() == .Some(pid(3))
+    r.send(F1)
+    assert r.core.client.focus() == .Some(pid(1))
+    // It goes back once.
+    r.send(F1)
+    std.test.assert_eq("said ${r.said()}", r.said(), "nowhere to return to")
+}
+
+test "a place that is gone is said and forgotten" {
+    let r = Rig.new("[keybindings.global]\n\"F1\" = \"return-from-attention\"\n")
+    r.asks(3, "two", [])
+    r.send("\x01q\x1b")
+    r.wait(100)
+    r.goes_to("one", [[2], [3]])
+    r.send(F1)
+    std.test.assert_eq("said ${r.said()}", r.said(), "@1 is gone")
+}
+
+pub fn Rig.marks(mut r: Rig, n: u32, mark: bphux.state.UnseenMark, since: u64) {
+    r.core.now_ns = since
+    r.core.unseen_is(n, .Some(mark))
+    r.still_asks()
+}
+
+/// Goes to the next one and looks at it, which takes its mark.
+pub fn Rig.unseen(mut r: Rig) -> u32 {
+    r.input.next_unseen(r.core.client)
+    r.wait(0)
+    let at = if focus_of(r.core.client) is .Some(p) { p } else { pid(0) }
+    r.core.unseen_is(at.id, .None)
+    r.still_asks()
+    at.id
+}
+
+/// Eight tabs of a pane each, the last in view.
+pub fn Rig.tabs() -> Rig {
+    let r = Rig.in_tabs("", [[n] for n in 1..9u64])
+    r.core.act(.SelectTab { index: 7 })
+    r
+}
+
+/// The Rust client's own walks (attach/unseen.rs).
+test "next-unseen takes what waits, then what finished or rang, then what printed, oldest first" {
+    let r = Rig.tabs()
+    r.asks(1, "Go?", [])
+    r.marks(3, .Finished, 2)
+    r.marks(2, .Bell, 1)
+    r.marks(5, .Output, 0)
+    // Shown nowhere this client could go.
+    r.marks(50, .Output, 0)
+    let walk: Vec<u32> = []
+    for _ in 0..5u64 { walk.push(r.unseen()) }
+    let said = std.text.join(["${n}" for n in walk], " ")
+    std.test.assert_eq("walk ${said}", said, "1 2 3 5 1")
+}
+
+test "next-unseen starts over from a pane it did not land on" {
+    let r = Rig.tabs()
+    r.asks(1, "Go?", [])
+    r.marks(2, .Output, 1)
+    r.marks(3, .Output, 2)
+    assert r.unseen() == 1 && r.unseen() == 2
+    r.core.act(.SelectTab { index: 7 })
+    r.still_asks()
+    assert r.unseen() == 1 && r.unseen() == 3 && r.unseen() == 1
+}
+
+test "next-unseen crosses to the session of a pane that waits there" {
+    let r = Rig.tabs()
+    r.core.client.waiting.push((pid(20), "two"))
+    let _ = r.unseen()
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+}
+
+test "next-attention goes to another session only when nothing asks in this one" {
+    let r = Rig.new("")
+    r.core.client.waiting.push((pid(20), "two"))
+    r.asks(3, "Go?", [])
+    r.send("\x01q")
+    assert r.core.client.focus() == .Some(pid(3)) && !r.did.any({ a => a is .SwitchSession { .. } })
+    r.send("\r")
+    r.asked.clear()
+    r.core.client.panes[2].ask = .None
+    r.send("\x01q")
+    assert r.did.any({ a => if a is .SwitchSession { name } { name == "two" } else { false } })
+}
+
+/// Pane 20 of the session "two" comes on screen, as after a switch.
+priv fn Rig.comes(mut r: Rig) { r.goes_to("two", [[20]]) }
+
+test "a question in another session is asked on arrival, and what was typed on the way answers it" {
+    let r = Rig.new("")
+    r.core.client.waiting.push((pid(20), "two"))
+    r.send("\x01q2")
+    assert r.typed().is_empty()
+    r.comes()
+    r.wait(50)
+    assert r.typed().is_empty() && r.core.client.overlay is .None
+    r.core.client.panes[0].ask = .Some(bphux.state.Question { id: "q", text: "Go?", answers: ["yes", "no"] })
+    r.wait(50)
+    std.test.assert_eq("answer ${r.answered()}", r.answered(), "@20 q no")
+    assert r.typed().is_empty()
+}
+
+test "what was typed for a question that is not there reaches no program, and Escape turns back at once" {
+    let r = Rig.new("")
+    r.core.client.waiting.push((pid(20), "two"))
+    r.send("\x01q")
+    r.comes()
+    r.wait(50)
+    r.send("x")
+    r.wait(600)
+    assert r.typed().is_empty() && r.did.any({ a => if a is .Say { text } { text == bphux.state.LEFT_OUT } else { false } })
+    r.wait(800)
+    r.send("y")
+    std.test.assert_eq("typed ${r.typed()}", r.typed(), "y")
+    // Its pane never comes.
+    let r = Rig.new("")
+    r.core.client.waiting.push((pid(20), "two"))
+    r.send("\x01q1\r")
+    r.wait(11000)
+    assert r.typed().is_empty()
+    r.core.client.waiting = [(pid(21), "two")]
+    r.wait(800)
+    r.send("\x01q1\x03z")
+    std.test.assert_eq("typed ${r.typed()}", r.typed(), "z")
+}

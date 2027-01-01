@@ -25,7 +25,9 @@ pub struct Row {
     /// The block in a tab whose spot it can be seen in, such as an agent's
     /// terminal. Only to draw them together; it may be absent.
     pub seen_in: Option<BlockKey>,
-    /// Whether it waits for a person.
+    /// Whether it waits for a person, or a part of it does
+    /// ([`SessionView::whole_of`]). The part has a row as well, and does not
+    /// say it once more.
     pub needs_you: bool,
     /// Whether it can be told things and can ask. A list of agents is the
     /// rows with this, whoever made them.
@@ -45,7 +47,10 @@ pub struct Row {
 #[must_use]
 pub fn rows(view: &SessionView) -> Vec<Row> {
     let finished = |key| view.live_of(key).is_some_and(super::Live::finished_unseen);
-    let needs_you = |key| view.live_of(key).is_some_and(super::Live::needs_you);
+    let waiting = view.blocks().map(|block| block.key);
+    let waiting = waiting.filter(|key| view.live_of(*key).is_some_and(super::Live::needs_you));
+    let waiting: BTreeSet<_> = waiting.map(|key| view.whole_of(key)).collect();
+    let needs_you = |key| waiting.contains(&key);
     let mut out = Vec::new();
     let mut listed = BTreeSet::new();
     for tab in view.tabs() {

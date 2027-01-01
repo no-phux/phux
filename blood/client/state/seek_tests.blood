@@ -1,0 +1,169 @@
+/// A search in a tile that looks through itself, whose creator is played here.
+namespace bphux.state
+
+/// The first pane is of `flavor`, which stands on a page.
+priv fn with_page(flavor: str) -> Core fails { std.Malformed } {
+    let c = met()?
+    let json = session_of(5, leaf_json(B), "").replace("\"creator\":\"phux.terminal\",\"flavor\":\"shell\"},\"name\":\"n1\"", "\"creator\":\"toy\",${flavor}},\"name\":\"n1\"")
+    let v = bphux.server.View.of(bphux.server.read_view(std.bytes.of_str(json)) ?? { fail std.Malformed { at: 0 } })
+    let l = std.mem.take(mut c.link) ?? { fail std.Malformed { at: 0 } }
+    l.mirror.view = .Some(move v)
+    c.link = .Some(move l)
+    let _ = gone_out(mut c)
+    c.show_session()
+    c
+}
+
+priv const PAGE: PaneId = PaneId.local(1)
+
+/// The creators of the server, in two parts. A page of the toy has `method`.
+priv fn declares(mut c: Core, method: str) -> bool fails { std.Malformed } {
+    let asked = out_of(mut c, bphux.server.CREATORS_READ)
+    if asked.len() != 1 { return false }
+    let n = (bphux.field(asked[0], 1) ?? b"").to_vec()
+    c.apply(bphux.server.CREATORS, frame([(1, n.clone()), (4, b"{\"creators\":[{\"name\":\"new\",\"declared\":null},{\"name\":\"other\",\"declared\":{\"flavors\":[{\"name\":\"page\",\"methods\":[{\"name\":\"find\"}]}]}}]}".to_vec()), (5, [1])]))?
+    assert c.finds_itself(PAGE) is .None
+    c.apply(bphux.server.CREATORS, frame([(1, n), (4, std.bytes.of_str("{\"creators\":[{\"name\":\"toy\",\"declared\":{\"flavors\":[{\"name\":\"page\",\"methods\":[{\"name\":\"look\"},{\"name\":\"${method}\"}]}]}}]}"))]))?
+    true
+}
+
+/// What went out for the page since: the arguments of each search, and the last request.
+priv fn sought(mut c: Core) -> (Vec<str>, Vec<u8>) {
+    let calls = [x.clone() for x in out_of(mut c, bphux.server.BLOCK_CALL) if (bphux.field(x, 5) ?? b"") == b"find"]
+    let last: Vec<u8> = if calls.is_empty() { [] } else { (bphux.field(calls[calls.len() - 1], 1) ?? b"").to_vec() }
+    ([std.text.from_utf8_lossy(bphux.field(x, 6) ?? b"") for x in calls], last)
+}
+
+priv fn says_found(mut c: Core, request: Vec<u8>, json: str) fails { std.Malformed } {
+    let answer = long_word("application/json")
+    answer.push_str(json)
+    c.apply(bphux.server.BLOCK_RESULT, frame([(1, request.clone()), (4, answer.view_of().to_vec())]))?
+}
+
+/// How the page of the toy is drawn once it declared `words`.
+priv fn declared_as(words: str) -> Shown fails { std.Malformed } {
+    let c = with_page("\"flavor\":\"page\"")?
+    assert c.shown_in(PAGE) is .Page
+    let n = (bphux.field(out_of(mut c, bphux.server.CREATORS_READ)[0], 1) ?? b"").to_vec()
+    c.apply(bphux.server.CREATORS, frame([(1, n), (4, std.bytes.of_str("{\"creators\":[{\"name\":\"toy\",\"declared\":{\"flavors\":[{\"name\":\"page\",${words}}]}}]}"))]))?
+    c.shown_in(PAGE)
+}
+
+test "a tile is drawn as what its flavor declares, and by its name while that says nothing" {
+    let (picture, input) = ("\"outputs\":[{\"formats\":[\"image/jpeg\"]}]", "\"input\":[\"x\"]")
+    assert declared_as(picture)? is .Picture
+    assert declared_as("${picture},${input}")? is .Window
+    assert declared_as("${picture},${input},\"methods\":[{\"name\":\"navigate\"}]")? is .Page
+    assert declared_as("\"outputs\":[{\"formats\":[\"text/plain\",\"image/png\"]}]")? is .Paper
+    assert declared_as("\"outputs\":[{\"formats\":[\"text/plain\"]}],\"methods\":[{\"name\":\"share.list\"}]")? is .Folder
+    assert declared_as("\"outputs\":[{\"formats\":[\"toy.sheet/7\"]}]")? is .Page
+}
+
+test "the server is asked once what a tile can do, and a preset does what it stands on does" {
+    let c = with_page("\"flavor\":\"page\"")?
+    assert c.finds_itself(PAGE) is .None && c.finds_itself(PaneId.local(2)) == .Some(false)
+    c.show_session()
+    assert declares(mut c, "find")?
+    assert c.finds_itself(PAGE) == .Some(true)
+    c.show_session()
+    assert !declares(mut c, "find")?
+    let preset = with_page("\"flavor\":\"notes\",\"from\":\"tools\",\"base\":\"page\"")?
+    assert declares(mut preset, "find")? && preset.finds_itself(PAGE) == .Some(true)
+    let other = with_page("\"flavor\":\"page\"")?
+    assert declares(mut other, "scroll")? && other.finds_itself(PAGE) == .Some(false)
+}
+
+test "a server that does not say what there is offers no search" {
+    let c = with_page("\"flavor\":\"page\"")?
+    let asked = out_of(mut c, bphux.server.CREATORS_READ)
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(asked[0], 1) ?? b"").to_vec()), (2, num(1, 2)), (3, b"no".to_vec())]))?
+    assert c.finds_itself(PAGE) == .Some(false) && c.client.notices.is_empty()
+}
+
+test "one search is on its way at a time, and only the newest text comes after it" {
+    let c = with_page("\"flavor\":\"page\"")?
+    let _ = declares(mut c, "find")?
+    c.seek(PAGE, "a", false)
+    c.seek(PAGE, "ab", false)
+    let _ = c.seek_step(PAGE, false)
+    c.seek(PAGE, "a\"c", true)
+    let _ = c.seek_step(PAGE, true)
+    let (first, one) = sought(mut c)
+    assert first.len() == 1 && first[0].ends_with("{\"text\":\"a\",\"exact\":false,\"step\":0}")
+    says_found(mut c, one, "{\"at\":1,\"of\":9,\"more\":false}")?
+    assert c.seeks[0].hits.of == 9 && c.seeks[0].busy()
+    let (second, two) = sought(mut c)
+    assert second.len() == 1 && second[0].ends_with("{\"text\":\"a\\\"c\",\"exact\":true,\"step\":0}")
+    says_found(mut c, two, "{\"at\":2,\"of\":4,\"more\":true}")?
+    let (third, three) = sought(mut c)
+    assert third.len() == 1 && third[0].ends_with("\"step\":-1}")
+    says_found(mut c, three, "{\"at\":1,\"of\":4,\"more\":true}")?
+    assert c.seeks[0].hits == Hits { at: 1, of: 4, more: true } && !c.seeks[0].busy()
+    // The same again asks nothing.
+    c.seek(PAGE, "a\"c", true)
+    assert sought(mut c).0.is_empty()
+}
+
+test "the end of a search takes the marks away, and an answer that comes late changes nothing" {
+    let c = with_page("\"flavor\":\"page\"")?
+    let _ = declares(mut c, "find")?
+    c.seek(PAGE, "a", false)
+    let (_, one) = sought(mut c)
+    c.seek_ends(PAGE)
+    let (end, two) = sought(mut c)
+    assert end.len() == 1 && end[0].contains("\"text\":\"\"") && c.seeks.is_empty()
+    c.seek(PAGE, "b", false)
+    says_found(mut c, one, "{\"at\":1,\"of\":9,\"more\":false}")?
+    says_found(mut c, two, "{\"at\":0,\"of\":0,\"more\":false}")?
+    assert c.seeks[0].hits.of == 0 && c.seeks[0].busy()
+    // Nothing was looked for, so nothing is marked.
+    let (_, three) = sought(mut c)
+    c.seek(PAGE, "", false)
+    says_found(mut c, three, "{}")?
+    let (none, four) = sought(mut c)
+    assert none.len() == 1
+    says_found(mut c, four, "{}")?
+    c.seek_ends(PAGE)
+    assert sought(mut c).0.is_empty()
+}
+
+test "a search that is refused says why, and one on a connection that is gone is forgotten" {
+    let c = with_page("\"flavor\":\"page\"")?
+    let _ = declares(mut c, "find")?
+    c.seek(PAGE, "a", false)
+    let (_, one) = sought(mut c)
+    c.apply(bphux.ERROR, frame([(1, one), (2, num(1, 2)), (3, b"the page does not answer".to_vec())]))?
+    assert !c.seeks[0].busy() && c.seeks[0].hits.of == 0 && c.client.notices.any({ n => n.text == "the page does not answer" })
+    c.line_over()
+    assert c.seeks.is_empty() && c.finds_itself(PAGE) is .None
+    c.seek(PAGE, "a", false)
+    assert c.seeks.is_empty() && sought(mut c).0.is_empty()
+}
+
+test "who only watches changes no tile" {
+    let c = with_page("\"flavor\":\"page\"")?
+    let _ = declares(mut c, "find")?
+    c.client.watches = true
+    assert c.finds_itself(PAGE) == .Some(false)
+}
+
+test "a tile of another computer is asked there" {
+    let c = with_guest()?
+    let json = session_of(6, leaf_json(GUEST), guest_json("{\"on\":\"${YONDER.text()}\"}", 7, S, "").replace("phux.terminal\",\"flavor\":\"shell", "toy\",\"flavor\":\"page"))
+    let l = std.mem.take(mut c.link) ?? { return }
+    l.mirror.view = .Some(bphux.server.View.of(bphux.server.read_view(std.bytes.of_str(json))?))
+    c.link = .Some(move l)
+    c.call_far(0)
+    let _ = sent_there(mut c)
+    c.hear_far(0, bphux.HELLO_OK, frame([(5, YONDER.bytes().view_of().to_vec()), (12, YONDER.bytes().view_of().to_vec()), (13, num(4, 4))]))?
+    let there = sent_there(mut c)
+    let k = there.find_index({ f => f.0 == bphux.server.CREATORS_READ }) ?? { assert false; return }
+    c.hear_far(0, bphux.server.CREATORS, frame([(1, (bphux.field(there[k].1, 1) ?? b"").to_vec()), (4, b"{\"creators\":[{\"name\":\"toy\",\"declared\":{\"flavors\":[{\"name\":\"page\",\"methods\":[{\"name\":\"find\"}]}]}}]}".to_vec())]))?
+    let i = c.pane_of(GUEST) ?? 9
+    let id = c.client.panes[i].id.clone()
+    assert c.finds_itself(id) == .Some(true)
+    c.seek(id, "a", false)
+    assert sent_there(mut c).any({ f => f.0 == bphux.server.BLOCK_CALL }) && !gone_out(mut c).any({ f => f.0 == bphux.server.BLOCK_CALL })
+    c.lose_far(0, "box went away")
+    assert c.seeks.is_empty()
+}

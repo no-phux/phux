@@ -1,0 +1,10 @@
+namespace bphux.net
+
+priv fn at(host: str, id: u32) -> Option<Start> { .Some(.Pane { pane: bphux.state.PaneId { host: host.clone(), id } }) }
+
+test "a pane to begin at is named as on this computer" {
+    assert start_of("@2", "") == at("", 2)
+    assert start_of("box/@2", "box") == at("", 2)
+    assert start_of("mill/@2", "box") == at("mill", 2)
+    for wrong in ["", "@", "2", "/@2", "box@2", "@x", "@4294967296"] { assert start_of(wrong, "") is .None }
+}

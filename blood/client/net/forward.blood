@@ -1,0 +1,37 @@
+/// Links that need a port of the server's machine.
+namespace bphux.net
+
+/// A forward is known by its port.
+priv const FORWARDS: u64 = 2000000000
+
+/// Opens what the person agreed to, now or once its port is here.
+pub fn Ui.open_for(mut ui: Ui, o: bphux.state.Opening, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+    if o.port is .Some(port) {
+        let phux = if var("PHUX_BIN").is_empty() { "phux" } else { var("PHUX_BIN") }
+        match ui.ports.bring(mut ui.jobs, FORWARDS + port.to_u64(), port, ui.far.name, forward_args(phux, port, ui.far.name), o.clone(), core.now_ns) {
+            .Here => {},
+            .Coming => return,
+            .No { why } => { core.refuse_forward(port, why); return },
+        }
+    }
+    core.open_page(o)
+}
+
+priv fn bphux.state.Core.open_page(mut core: bphux.state.Core, o: bphux.state.Opening) needs { std.sys.Process } {
+    if !open_link(o.url) { core.say(.Failure, "this computer has no program for links") }
+}
+
+/// Opens the links whose port is here now.
+pub fn Ui.tend_forwards(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Process } {
+    for o in ui.ports.arrived(mut ui.jobs) { core.open_page(o) }
+}
+
+/// A forward that ended is not there for the next link, and what waited for it is not opened.
+pub fn Ui.forward_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
+    let .Some(e) = ui.ports.ended(d) else { return }
+    if !e.waits.is_empty() { core.refuse_forward(e.port, e.why) }
+}
+
+priv fn bphux.state.Core.refuse_forward(mut core: bphux.state.Core, port: u16, why: str) {
+    core.say(.Failure, "port ${port} was not forwarded: ${why}")
+}

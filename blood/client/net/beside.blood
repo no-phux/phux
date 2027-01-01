@@ -1,0 +1,263 @@
+/// The programs that run beside the loop, and what becomes of what they print.
+namespace bphux.net
+
+priv const PLUGIN_LIST: u64 = 1
+priv const NOTIFIER: u64 = 2
+priv const NEWER: u64 = 5
+/// The bar's commands count from here, and plugins' actions from there.
+priv const COMMANDS: u64 = 1000
+priv const ACTIONS: u64 = 1000000
+priv const ERRANDS: u64 = 1000000000
+
+priv const LIST_NS: u64 = 10000000000
+/// Tidying up every session can take a model's time to think.
+priv const ERRAND_NS: u64 = 300000000000
+priv const MOST_LINE: u64 = 4096
+/// Whether a newer phux is out is asked once all is on the screen, and then as often as phux itself looks.
+priv const NEWER_FIRST_NS: u64 = 10000000000
+priv const NEWER_AGAIN_NS: u64 = 21600000000000
+/// It is said only once, so it stands longer than other notices.
+priv const NEWER_SAID_NS: u64 = 20000000000
+
+/// Asks the phux that started this client which plugins are on. False when none will say, as for a
+/// client run by hand.
+pub fn Ui.ask_plugins(mut ui: Ui, now_ns: u64) -> bool needs { std.sys.Env, std.sys.Process } {
+    ui.jobs.stop(PLUGIN_LIST)
+    let phux = var("PHUX_BIN")
+    if phux.is_empty() { return false }
+    ui.jobs.start(Task { tag: PLUGIN_LIST, argv: [phux, "plugin", "list", "--json"], limit_ns: LIST_NS }, now_ns)
+}
+
+/// Asks phux for a line about a newer one. It knows whether the policy and the config let it look, and says nothing otherwise.
+priv fn Ui.ask_newer(mut ui: Ui, core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+    if !newer_due(mut ui.newer_at, core.placed, core.now_ns) { return }
+    let phux = var("PHUX_BIN")
+    if !phux.is_empty() { let _ = ui.jobs.start(Task { tag: NEWER, argv: [phux, "update", "--notice"], limit_ns: ERRAND_NS, most: MOST_LINE }, core.now_ns) }
+}
+
+/// Whether to ask now. Until a session is shown there is no time for it: the loop would not wait for one that is past.
+priv fn newer_due(mut at: Option<u64>, placed: bool, now_ns: u64) -> bool {
+    let due = if at is .Some(t) { placed && now_ns >= t } else { false }
+    if !placed { at = .None } else if due { at = .Some(now_ns + NEWER_AGAIN_NS) } else if at is .None { at = .Some(now_ns + NEWER_FIRST_NS) }
+    due
+}
+
+priv fn newer_said(d: Done, mut core: bphux.state.Core) -> bool {
+    let line = bphux.state.one_line(d.out.trim())
+    if d.status != .Some(0) || line.is_empty() { return false }
+    core.client.notices.push(bphux.state.Notice { level: .Info, text: line, until_ns: core.now_ns + NEWER_SAID_NS })
+    true
+}
+
+/// Starts the bar's commands over, after the config was read.
+pub fn Ui.new_commands(mut ui: Ui) needs { std.sys.Process } {
+    for i in 0..ui.commands.len() { ui.jobs.stop(COMMANDS + i) }
+    ui.commands = ui.look.screen.commands()
+    ui.outputs.clear()
+    ui.due.clear()
+    for _ in ui.commands { ui.outputs.push(""); ui.due.push(0) }
+}
+
+/// Starts what is due and takes in what has ended.
+pub fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.os.Libc } {
+    let now = core.now_ns
+    for i in 0..ui.commands.len() {
+        if now < ui.due[i] || ui.jobs.busy(COMMANDS + i) { continue }
+        ui.due[i] = now + ui.commands[i].every_ns
+        let _ = ui.jobs.start(Task { tag: COMMANDS + i, argv: ui.commands[i].argv.clone(), limit_ns: ui.commands[i].limit_ns, most: MOST_LINE }, now)
+    }
+    ui.ask_newer(core)
+    for r in std.mem.take(mut core.running) { if r.plugin == bphux.state.LUA { ui.run_lua(r, mut core); continue }; ui.actions += 1; ui.acting.begin(r, ACTIONS + ui.actions, mut ui.jobs, mut core) }
+    for e in std.mem.take(mut core.errands) { ui.run_errand(e, mut core) }
+    let done = ui.jobs.look(now)
+    if ui.acting.tend(mut ui.jobs, mut core) { ui.dirty = true }
+    ui.tend_forwards(mut core)
+    if ui.agent.tend(mut ui.jobs, mut core) { ui.dirty = true }
+    ui.tend_lua(mut core)
+    for d in done {
+        if d.tag == NOTIFIER { continue }
+        if d.tag == NEWER { if newer_said(d, mut core) { ui.dirty = true }; continue }
+        if d.tag == LUA_HOST { ui.dirty = true; ui.lua_ended(d, mut core); continue }
+        if d.tag == AGENT { ui.dirty = true; ui.agent.ended(d, mut core); continue }
+        ui.dirty = true
+        if d.tag == PLUGIN_LIST {
+            ui.renew = if ui.renew is .Asked { .Due } else { .No }
+            let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { ui.unlisted(mut core); continue }
+            ui.plugins = move all
+            core.client.plugins = ui.all_plugins()
+            ui.input.plugin_keys(ui.plugins)
+            ui.look.keys(ui.input)
+            ui.retheme(mut core)
+        } else if d.tag >= FORWARDS { ui.forward_done(d, mut core) }
+        else if d.tag >= ERRANDS { ui.errand_done(d, mut core) }
+        else if d.tag >= ACTIONS { ui.acting.ended(d, mut core) }
+        else if !d.late {
+            ui.outputs[d.tag - COMMANDS] = d.out.split("\n")[0].clone()
+            core.client.outputs = ui.outputs.clone()
+        }
+    }
+    for f in std.mem.take(mut ui.acting.failed) { action_failed(f, mut core) }
+}
+
+/// When a job or a command is next to be looked after.
+pub fn Ui.tend_at(ui: Ui, now_ns: u64) -> Option<u64> {
+    let at = ui.jobs.wake(now_ns)
+    if ui.newer_at is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if ui.lua.wake(now_ns) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    for i in 0..ui.due.len() { if !ui.jobs.busy(COMMANDS + i) { at = .Some(std.num.min(at ?? ui.due[i], ui.due[i])) } }
+    at
+}
+
+/// Puts what went wrong with an action on the screen. The end of what it printed says most often why.
+priv fn action_failed(f: Failed, mut core: bphux.state.Core) {
+    if f.run.talk is .Some(_) { core.say(.Failure, "Plugin action ${f.how}${if f.said.is_empty() { "" } else { ": ${f.said[f.said.len() - 1]}" }}"); return }
+    if core.client.overlay is .Some(_) { core.say(.Failure, "${f.run.plugin} ${f.run.action}: ${f.how}"); return }
+    let lines: Vec<str> = ["${f.run.plugin} ${f.run.action}", f.how.clone()]
+    for l in f.said { lines.push(l.clone()) }
+    core.act(.Show { overlay: .Toast { title: "Plugin action failed", lines } })
+}
+
+/// A config that is wrong is why, and that has been said.
+priv fn Ui.unlisted(ui: Ui, mut core: bphux.state.Core) {
+    if !core.client.notices.any({ n => n.text.starts_with("config error") }) { core.say(.Warning, "the plugins could not be listed") }
+}
+
+/// The start of a command line of phux's. `report` and `config` ask no server, and refuse to be given one.
+priv fn phux_at(bin: str, socket: str, args: [str]) -> Vec<str> {
+    let argv: Vec<str> = [if bin.is_empty() { "phux" } else { bin.clone() }]
+    if args.len() == 0 || args[0] != "report" && args[0] != "config" { argv.push("--socket"); argv.push(socket.clone()) }
+    for a in args { argv.push(a.clone()) }
+    argv
+}
+
+/// Runs phux against this server for the person, who goes on typing meanwhile.
+priv fn Ui.run_errand(mut ui: Ui, e: bphux.state.Errand, mut core: bphux.state.Core) needs { std.sys.Env, std.sys.Process } {
+    let argv = phux_at(var("PHUX_BIN"), ui.path, e.args)
+    ui.actions += 1
+    let tag = ERRANDS + ui.actions
+    let limit_ns = if approves(e.then) || settles(e.then) { LIST_NS } else { ERRAND_NS }
+    if ui.jobs.start(Task { tag, argv, limit_ns, errors: true, listens: !e.input.is_empty() }, core.now_ns) {
+        if !e.input.is_empty() { ui.jobs.tell(tag, e.input, true) }
+        ui.out.push((tag, e.clone()))
+    }
+    else {
+        if approves(e.then) && core.client.overlay is .Some(.Wait { .. }) { core.act(.Dismiss) }
+        core.say(.Failure, reason(e.failed, "phux could not be started"))
+    }
+}
+
+priv fn approves(t: bphux.state.Then) -> bool { t is .Approvals | .Review { .. } | .Decided { .. } }
+priv fn reads_json(t: bphux.state.Then) -> bool { t is .GoToSession || approves(t) || settles(t) }
+priv fn settles(t: bphux.state.Then) -> bool { t is .Settings | .SettingSaved { .. } }
+
+/// While the config file is read or written, what is typed waits: it is meant for what comes of that.
+pub fn Ui.settling(ui: Ui, core: bphux.state.Core) -> bool { core.errands.any({ e => settles(e.then) }) || ui.out.any({ o => settles(o.1.then) }) }
+
+priv const TOO_OLD: str = "this phux is too old for the settings page; update phux"
+
+/// Shows the settings, or what became of the one that was written. Someone who has something else in
+/// front of them since is told only of a failure.
+priv fn settings_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core) {
+    let ok = d.status == .Some(0)
+    let why = if d.late { "phux took too long" } else { failure(d, true) }
+    match e.then {
+        // A phux from before these commands calls them a wrong use of `phux config`.
+        .Settings if !ok && json_words(d.err, "error", "code") == "usage_error" => core.say(.Failure, TOO_OLD),
+        .Settings => { if core.client.overlay is .None { core.act(.Show { overlay: if ok { bphux.input.settings_shown(d.out) } else { bphux.input.settings_broken(why) } }) } },
+        .SettingSaved { key, back } => {
+            if core.client.overlay is .Some(.Settings { page }) {
+                core.act(.Show { overlay: if ok { bphux.input.setting_saved(page, d.out, key, back) } else { bphux.input.setting_refused(page, key, why) } })
+            } else if !ok { core.say(.Failure, why) }
+            if ok { core.act(.ReloadConfig) }
+        },
+        _ => {},
+    }
+}
+
+/// Shows what came of an approval's list or decision in the place of the wait for it, or says it to
+/// someone who has gone on to something else.
+priv fn approval_done(e: bphux.state.Errand, d: Done, mut core: bphux.state.Core) {
+    let shown = if d.status != .Some(0) {
+        if d.late { bphux.input.approval_unknown() } else { bphux.input.approval_failed(failure(d, true), e.then is .Decided { .. }) }
+    } else {
+        match e.then {
+            .Review { id } => bphux.input.approvals_shown(d.out, .Some(id.clone())),
+            .Decided { id, approve } => bphux.input.decision_shown(id, approve),
+            .Nothing | .Reported | .SayLast | .SayAfter | .ShowAll | .GoToSession | .Approvals | .Settings | .SettingSaved => bphux.input.approvals_shown(d.out, .None),
+        }
+    }
+    if core.client.overlay is .Some(.Wait { .. }) { core.act(.Show { overlay: shown }); return }
+    if shown is .Toast { title, lines } { core.say(if d.status == .Some(0) && e.then is .Decided { .. } { .Info } else { .Failure }, "${title}: ${lines[0]}") }
+}
+
+priv fn report(c: bphux.state.Client, note: str) -> bphux.state.Errand {
+    let args: Vec<str> = ["report", "new", "--stdin"]
+    if !note.trim().is_empty() { args.push("--"); args.push(note.clone()) }
+    bphux.state.Errand { args, failed: "Bug report failed", then: .Reported, input: bphux.input.live_view(c) }
+}
+
+/// The path is shown as well: a terminal that takes no copies drops it, and it is the way back.
+priv fn reported(path: str, mut core: bphux.state.Core) {
+    core.to_clipboard(path)
+    let home = core.client.home
+    let shown = if !home.is_empty() && path.starts_with("${home}/") { "~${path[home.len()..]}" } else { path.clone() }
+    core.act(.Show { overlay: .Toast { title: "Bug report", lines: ["Saved; path copied:", shown] } })
+}
+
+priv fn reason(failed: str, why: str) -> str { if failed.is_empty() { why.clone() } else { "${failed}: ${why}" } }
+
+priv fn Ui.errand_done(mut ui: Ui, d: Done, mut core: bphux.state.Core) {
+    let .Some(i) = ui.out.find_index({ e => e.0 == d.tag }) else { return }
+    let e = (ui.out.remove(i) ?? { return }).1.clone()
+    if approves(e.then) { approval_done(e, d, mut core); return }
+    if settles(e.then) { settings_done(e, d, mut core); return }
+    let lines = said_lines(if d.out.trim().is_empty() { d.err } else { d.out })
+    let last = if lines.is_empty() { "" } else { lines[lines.len() - 1].clone() }
+    if d.status != .Some(0) {
+        core.say(.Failure, reason(e.failed, if d.late { "it took too long" } else { failure(d, reads_json(e.then)) }))
+        return
+    }
+    match e.then {
+        .Nothing => {},
+        .Reported => reported(last, mut core),
+        .SayLast => { if !last.is_empty() { core.say(.Info, last) } },
+        .SayAfter { before } => core.say(.Info, "${before}${last}"),
+        .Approvals | .Review { .. } | .Decided { .. } | .Settings | .SettingSaved { .. } => {},
+        .GoToSession => {
+            let name = json_words(d.out, "session", "")
+            if name.is_empty() { core.say(.Failure, reason(e.failed, "phux named no session")) } else { core.act(.SwitchSession { name }) }
+        },
+        .ShowAll => {
+            if core.client.overlay is .Some(_) { if !last.is_empty() { core.say(.Info, last) } }
+            else { core.act(.Show { overlay: .Sheet { title: "phux", lines, scroll: 0, keys: [], foot: "↑↓ scroll · esc" } }) }
+        },
+    }
+}
+
+priv fn said_lines(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in text.split("\n") { if !l.trim().is_empty() { out.push(l.clone()) } }
+    out
+}
+
+/// Why phux failed. It says so on its standard error, as a JSON object when it was asked for JSON.
+pub fn failure(d: Done, json: bool) -> str {
+    let why = if json { json_words(d.err, "error", "message") } else { "" }
+    if why.is_empty() { why = first_error(said_lines(if d.err.trim().is_empty() { d.out } else { d.err })) }
+    if why.is_empty() { "phux failed" } else { why }
+}
+
+/// `phux: error: WHY` among what it printed, else the last of it.
+priv fn first_error(lines: [str]) -> str {
+    for l in lines { if l.starts_with("phux: error: ") { return l[13..l.len()].clone() } }
+    if lines.len() == 0 { "" } else { lines[lines.len() - 1].clone() }
+}
+
+/// The text under `key` of the object in `json`, or under `then` of the object there.
+priv fn json_words(json: str, key: str, then: str) -> str {
+    let v = std.json.decode<std.json.Value>(json) ?? { return "" }
+    let .Some(x) = v.get_view(key) else { return "" }
+    if then.is_empty() { return x.as_str() ?? "" }
+    let .Some(y) = x.get_view(then) else { return "" }
+    y.as_str() ?? ""
+}

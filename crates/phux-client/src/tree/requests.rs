@@ -1,6 +1,6 @@
 //! The arguments of the document MCP tools, declared once.
 //!
-//! `phux_documents`, the tree and surface reads, the five `phux_document_*`
+//! The tree and surface reads, the five `phux_document_*`
 //! input intents and `phux_click_element` publish each struct's JSON Schema
 //! as their `inputSchema` and deserialize the call's arguments into it.
 //! Field docs are the property descriptions; a free string gets the bounds
@@ -10,21 +10,11 @@ use phux_protocol::wire::frame::MAX_DOCUMENT_INPUT_TEXT;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use super::DocumentKey;
-
-/// `phux_documents`: list the live document resources.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct DocumentsRequest {
-    /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
-    pub socket: Option<String>,
-}
-
 /// `phux_tree_snapshot` and `phux_surface_snapshot`: read one document.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DocumentReadRequest {
-    /// The document resource, by the `@N` id `phux_documents` lists.
+    /// The document resource, by its `@N` id.
     pub target: String,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
@@ -34,7 +24,7 @@ pub struct DocumentReadRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct TreeWaitRequest {
-    /// The document resource, by the `@N` id `phux_documents` lists.
+    /// The document resource, by its `@N` id.
     pub target: String,
     /// The text to wait for: a plain substring of the document's JSON text.
     pub until: String,
@@ -52,7 +42,7 @@ pub struct NavigateRequest {
     /// The URL to load.
     #[schemars(length(min = 1, max = MAX_DOCUMENT_INPUT_TEXT))]
     pub url: String,
-    /// The document resource (its surface or tree), by the `@N` id `phux_documents` lists.
+    /// The document resource (its surface or tree), by its `@N` id.
     pub target: String,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
@@ -68,7 +58,7 @@ pub struct ClickRequest {
     /// Pixels from the image's top edge.
     #[schemars(range(max = u32::MAX))]
     pub y: u32,
-    /// The document resource (its surface or tree), by the `@N` id `phux_documents` lists.
+    /// The document resource (its surface or tree), by its `@N` id.
     pub target: String,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
@@ -81,20 +71,21 @@ pub struct TypeRequest {
     /// The text to insert.
     #[schemars(length(min = 1, max = MAX_DOCUMENT_INPUT_TEXT))]
     pub text: String,
-    /// The document resource (its surface or tree), by the `@N` id `phux_documents` lists.
+    /// The document resource (its surface or tree), by its `@N` id.
     pub target: String,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
 }
 
-/// `phux_document_key`: press and release one named key.
+/// `phux_document_key`: press and release one key.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct KeyRequest {
-    /// The key to press.
-    #[schemars(extend("enum" = DocumentKey::ALL.map(DocumentKey::name)))]
+    /// The key, alone or with others held, such as `Enter`, `ArrowDown`, `a` or
+    /// `Control+Shift+Tab`.
+    #[schemars(length(min = 1, max = 64))]
     pub key: String,
-    /// The document resource (its surface or tree), by the `@N` id `phux_documents` lists.
+    /// The document resource (its surface or tree), by its `@N` id.
     pub target: String,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
@@ -110,7 +101,7 @@ pub struct ScrollRequest {
     /// Vertical pixels; positive scrolls down.
     #[schemars(range(min = i32::MIN, max = i32::MAX))]
     pub dy: i32,
-    /// The document resource (its surface or tree), by the `@N` id `phux_documents` lists.
+    /// The document resource (its surface or tree), by its `@N` id.
     pub target: String,
     /// Override the UDS path. Defaults to `PHUX_SOCKET` or the daemon default.
     pub socket: Option<String>,
@@ -120,7 +111,7 @@ pub struct ScrollRequest {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ClickElementRequest {
-    /// The accessibility tree, by the `@N` id `phux_documents` lists.
+    /// The accessibility tree, by its `@N` id.
     pub target: String,
     /// The node's `id`.
     #[schemars(length(min = 1, max = MAX_DOCUMENT_INPUT_TEXT))]

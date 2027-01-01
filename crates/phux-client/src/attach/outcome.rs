@@ -1,14 +1,12 @@
 //! The attach exit vocabulary.
 //!
-//! The error every attach path funnels into, and the "how did it end"
-//! explanation the CLI prints after teardown. A leaf module, so callers that
-//! need only these types import nothing heavier.
+//! The error every attach path funnels into. A leaf module, so callers that
+//! need only this import nothing heavier.
 
 use std::io;
 
 use phux_client_runtime::reconnect::is_fatal_refusal_detail;
 use phux_client_runtime::session::SessionError;
-use phux_protocol::wire::frame::DetachReason;
 use phux_protocol::wire::framing::FramingError;
 
 /// Errors an attach or control-plane connection can surface. Distinct from
@@ -43,22 +41,14 @@ pub enum AttachError {
     #[error("protocol error: server sent a malformed frame: {0}")]
     Framing(#[from] FramingError),
 
-    /// Could not put the outer terminal into the expected state.
-    #[error("terminal control error: {0}")]
-    Terminal(String),
-
-    /// Stdin is not a terminal; attach needs one for raw mode.
-    #[error("stdin is not a terminal; attach requires an interactive TTY")]
-    NotATty,
-
-    /// A libghostty operation failed on the client's local Terminal.
-    #[cfg(feature = "engine")]
-    #[error("libghostty: {0}")]
-    Ghostty(#[from] libghostty_vt::Error),
-
     /// The server answered with a structured `ERROR` instead of the reply.
     #[error("server refused the request: {0}")]
     Refused(String),
+
+    /// The first `ATTACH` of a connection named a session that is not there,
+    /// or `Last` when there is none. Same sentence as [`Self::Refused`].
+    #[error("server refused the request: {0}")]
+    NoSession(String),
 
     /// The server refused a facet command for the resource's kind
     /// (`WRONG_RESOURCE_KIND`): a Terminal command sent to a document. Same
@@ -73,32 +63,6 @@ pub enum AttachError {
     /// refusal without reading the message text.
     #[error("server refused the request: {0}")]
     IncompatibleProtocol(String),
-
-    /// `GET_SCREEN` asked for a rendered capture and the `Ok` reply carried
-    /// none: an older server ignores the `format` byte, or the server's own
-    /// render failed (see `snapshot::get_screen_scrollback_format`).
-    #[error("{0}")]
-    FormatUnsupported(String),
-
-    /// A create/ensure may have committed; redial must not replace its operation.
-    #[error("session operation outcome is unknown ({operation:?}); reconcile before retrying")]
-    OperationOutcomeUnknown {
-        /// The operation whose outcome is unknown, when one was minted.
-        operation: Option<phux_protocol::ids::OperationId>,
-    },
-
-    /// A session operation committed, but its exact key could not be selected.
-    #[error(
-        "session operation committed ({operation:?}, {session}); selection unavailable: {message}"
-    )]
-    CommittedSelectionUnavailable {
-        /// The committed operation.
-        operation: phux_protocol::ids::OperationId,
-        /// The session it committed.
-        session: phux_protocol::ids::SessionKey,
-        /// Why selecting it failed.
-        message: String,
-    },
 }
 
 impl From<io::Error> for AttachError {
@@ -131,17 +95,6 @@ pub const fn is_incompatible_protocol(err: &AttachError) -> bool {
 }
 
 impl AttachError {
-    /// A command's `ERROR` reply: [`Self::WrongResourceKind`] for
-    /// `WRONG_RESOURCE_KIND`, else [`Self::Refused`].
-    #[must_use]
-    pub fn refusal(code: phux_protocol::wire::frame::ErrorCode, message: String) -> Self {
-        if code == phux_protocol::wire::frame::ErrorCode::WrongResourceKind {
-            Self::WrongResourceKind(message)
-        } else {
-            Self::Refused(message)
-        }
-    }
-
     /// Whether the connection was lost (or never made) rather than refused,
     /// so redialing may succeed: a server upgrade closes every connection.
     #[must_use]
@@ -168,7 +121,7 @@ impl AttachError {
     /// Whether the installed deadline expired before the server answered
     /// (`connection::install_deadline`): the handshake or one request.
     #[must_use]
-    pub fn is_timeout(&self) -> bool {
+    pub(crate) fn is_timeout(&self) -> bool {
         matches!(self, Self::Io(io) if io.kind() == std::io::ErrorKind::TimedOut)
     }
 
@@ -191,54 +144,6 @@ impl AttachError {
             _ => false,
         }
     }
-}
-
-/// How a successful attach loop ended: an explanation, not an error, so the
-/// CLI can tell "you detached" from "your last pane died".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AttachEnd {
-    /// The server sent `DETACHED`, or the client tore its attach down.
-    Detached {
-        /// The `DETACHED` reason, or `None` when none was stated or known.
-        /// `None` and `Requested` are the quiet, expected endings.
-        reason: Option<DetachReason>,
-    },
-    /// The last pane's process exited, leaving nothing to attach to.
-    LastPaneClosed {
-        /// The pane's exit code, or `None` for signal kills / unknown causes.
-        exit_status: Option<i32>,
-    },
-}
-
-impl AttachEnd {
-    /// One-line explanation for the terminal after teardown, or `None` when
-    /// the ending needs no words (a detach the user asked for).
-    #[must_use]
-    pub fn explanation(self) -> Option<String> {
-        match self {
-            Self::Detached { reason } => match reason {
-                None | Some(DetachReason::Requested) => None,
-                Some(reason) => Some(format!("phux: detached: {}", reason.describe())),
-            },
-            Self::LastPaneClosed {
-                exit_status: Some(code),
-            } => Some(format!("phux: session ended: the last pane exited {code}")),
-            // No exit code: a signal, `kill-pane`, or an unknown cause.
-            Self::LastPaneClosed { exit_status: None } => {
-                Some("phux: session ended: the last pane was killed".to_owned())
-            }
-        }
-    }
-}
-
-/// Human phrase for a `RESOURCE_CLOSED` exit status, shared by every surface
-/// that reports a pane exit.
-#[must_use]
-pub fn describe_exit(exit_status: Option<i32>) -> String {
-    exit_status.map_or_else(
-        || "killed (signal or unknown)".to_owned(),
-        |code| format!("exited {code}"),
-    )
 }
 
 #[cfg(test)]

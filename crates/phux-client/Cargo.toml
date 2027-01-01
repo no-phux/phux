@@ -12,16 +12,6 @@ authors.workspace = true
 [lints]
 workspace = true
 
-[features]
-# Control-only consumers opt out to build without the native replica engine.
-default = ["engine"]
-engine = ["dep:libghostty-vt", "phux-client-runtime/engine"]
-# `phux_client::testkit`, the scripted server; enabled from dev-dependencies.
-testkit = ["phux-client-runtime/testing", "dep:phux-wire-fixtures"]
-# The unfinished 2.0 commands (`blocks`). No release turns it on
-# (tools/src/policy/line2.test.ts).
-line2 = ["phux-protocol/line2"]
-
 [dependencies]
 phux-protocol.workspace = true
 phux-core.workspace = true
@@ -30,12 +20,10 @@ phux-agent-rules.workspace = true
 # Asciicast codec only. By path: a member cannot disable a workspace
 # dependency's default features, and `phux` wants `render` on.
 phux-record = { path = "../phux-record", default-features = false }
-# The ratatui-free pane-interior substrate (ADR-0020), re-exported.
+# The pane-interior substrate (ADR-0020), re-exported.
 phux-client-core.workspace = true
 serde_json.workspace = true
 phux-config.workspace = true
-# `AttachError::Ghostty` names libghostty's error type.
-libghostty-vt = { workspace = true, optional = true }
 thiserror.workspace = true
 tracing.workspace = true
 tokio.workspace = true
@@ -61,16 +49,10 @@ regex = "1"
 uuid = { workspace = true }
 # `download`: verify the whole-file digest `GET_FILE` returns.
 sha2 = "0.11"
-# The scripted server's frames; test scaffolding behind `testkit` only.
-phux-wire-fixtures = { workspace = true, optional = true }
 
 [dev-dependencies]
 # Decode the bound pane's published resize snapshot in the QUIC acceptance test.
 phux-client-core = { workspace = true, features = ["native-engine"] }
-# `testkit` also compiles under `cfg(test)`, without the feature.
-phux-wire-fixtures.workspace = true
-# `testing`: the scripted `FnPolicy` HELLO engine.
-phux-server = { workspace = true, features = ["testing"] }
 phux-terminal.workspace = true
 # Wire-to-libghostty key conversions for the native encoder round trips.
 phux-vt.workspace = true
@@ -78,14 +60,9 @@ libghostty-vt.workspace = true
 # Regression properties for fixed input, send-keys and target bugs.
 proptest.workspace = true
 tempfile.workspace = true
-# The scripted QUIC and WebSocket servers in `tests/connection`.
-rustls = { workspace = true }
-futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
-tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 # `test-util` for paused clocks; `fs` for `command_isolation`.
 tokio = { workspace = true, features = ["test-util", "fs"] }
 
 [[test]]
 name = "blocks"
 path = "tests/blocks/main.rs"
-required-features = ["line2"]

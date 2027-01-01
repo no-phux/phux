@@ -1,4 +1,4 @@
-//! What every 2.0 command and tool shares: who is asking, that one block is
+//! What every command and tool shares: who is asking, that one block is
 //! meant, and how a block is written as JSON.
 //!
 //! The words themselves are read by [`phux_protocol::v2::words`]. Which block
@@ -14,17 +14,37 @@
 //! 3. [`only_one`] takes the server's one match, or lists them all.
 //! 4. [`row`] is the JSON of a block, wherever one appears.
 //!
-//! [`Link`] is a connection that keeps one session's records, for a client
-//! that draws.
+//! [`Link`] is a connection that asks all of this, and keeps one session's
+//! records for a client that draws. [`Computer`] is one that is kept, for a
+//! program that never waits.
 
+mod archived;
 mod asker;
+mod computer;
+mod document;
+pub mod forward;
+mod launch;
+mod line;
 mod link;
 mod only;
+mod requests;
 mod row;
+mod runs;
 mod same;
+pub mod search;
+mod sending;
+mod upgrade;
 
-pub use asker::{Asker, AskerError};
+pub use archived::{archived, from_archive};
+pub use asker::Asker;
+pub use computer::{Became, Computer, News, Once, Records, StandIn, State, Tries, Wake, Welcome};
+pub use document::{COPY, LOOK, TREE};
+pub use launch::{opening, terminal};
 pub use link::{Link, LinkError};
-pub use only::{Candidate, NotOne, only_one};
-pub use row::{BlockRow, Placed, RowOutcome, RowPlace, RowRef, Who, WhoKind, row};
-pub use same::{NotTheSame, changes, read, same};
+pub use only::{NotOne, only_one};
+pub use requests::{DataRow, Upload};
+pub use row::{BlockRow, Placed, RowPlace, Who, row};
+pub use runs::Runs;
+pub use same::{changes, read, same};
+pub use sending::Sending;
+pub use upgrade::{Upgraded, upgrade};
