@@ -202,8 +202,7 @@ jobs:
           MINUTES: ${{ inputs.minutes || 60 }}
         run: |
           export BPHUX="$GHOSTTY_DIR/bin/bphux" PHUX_TEST_SERVER="$RUNNER_TEMP/phux" PHUX_TEST_CLI="$RUNNER_TEMP/phux"
-          # A phone is paired by it, which the one in Blood can't yet: the Rust phux does that alone.
-          export PHUX_TEST_CLI_LACKS=workload PHUX_TEST_EDGE="$RUNNER_TEMP/phux-edge"
+          export PHUX_TEST_EDGE="$RUNNER_TEMP/phux-edge"
           nix develop .#browser -c just soak-server "$MINUTES"
 
   switch:
