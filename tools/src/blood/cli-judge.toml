@@ -10,7 +10,6 @@ rust = [
   "chat join",
   "claim",
   "creator",
-  "detach",
   "forward",
   "host",
   "host-pipe",
