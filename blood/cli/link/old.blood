@@ -11,9 +11,9 @@ priv const BACK: str = "phux update --channel stable --version v0.194.0"
 priv const PANE: [str; 4] = ["PHUX_TERMINAL_ID", "PHUX_PANE", "PHUX_SESSION", "PHUX_WINDOW"]
 
 /// The commands that are this program's own in some form, whichever server is named.
-priv const OURS: str = "agent-pipe audit bootstrap channel claim completion config creator gen-reference-docs host host-pipe keeper logs lua mail man pair plugin policy preview-upgrade project relay report runtime-info server service skill stdio-bridge target-pipe terminfo theme update upgrade workload"
+priv const OURS: str = "agent-pipe audit bootstrap channel claim completion config creator gen-reference-docs host host-pipe keeper logs lua mail man pair plugin policy preview-upgrade project relay report runtime-info server service skill stdio-bridge terminfo theme update upgrade workload"
 /// And in each of their forms.
-priv const WHOLE: str = "update upgrade channel service creator preview-upgrade theme stdio-bridge host-pipe agent-pipe target-pipe bootstrap pair relay"
+priv const WHOLE: str = "update upgrade channel service creator preview-upgrade theme stdio-bridge host-pipe agent-pipe bootstrap pair relay"
 
 /// Only who becomes the other program needs it.
 pub shareable extern service Stdin {
