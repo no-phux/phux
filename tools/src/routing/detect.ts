@@ -109,3 +109,13 @@ export function classifyDetection(
   console.error("Release metadata only; ci compile lanes skipped");
   return NO_LANES;
 }
+
+/** Where the working tree left main. */
+export const mainBase = (): string => git(["merge-base", "origin/main", "HEAD"]).trim();
+
+/** Files that differ between `base` and the working tree, untracked included. */
+export function workingChanges(base: string): string[] {
+  const tracked = git(["diff", "--no-renames", "--name-only", base, "--"]);
+  const untracked = git(["ls-files", "--others", "--exclude-standard"]);
+  return [...new Set(`${tracked}\n${untracked}`.split("\n").filter(Boolean))];
+}
