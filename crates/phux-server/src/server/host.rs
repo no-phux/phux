@@ -42,8 +42,8 @@ use super::watch::Passing;
 use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
 use crate::edge::Live;
 use crate::org_store::v2::{Claimed, RECEIPT_CAP, RECEIPT_HORIZON_MS};
+use crate::runtime::listeners::ListenerReport;
 use crate::ssh_agent::Broker;
-use crate::state::remote_listeners::ListenerReport;
 use crate::state::{OsKeys, now_stamp};
 
 /// The server's state. Clones are the same one.

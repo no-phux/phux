@@ -24,7 +24,7 @@ use super::audited::record_connection;
 use super::client::{Client, Out, Written};
 use super::door;
 use super::host::Host;
-use super::listeners::{self, Guests, SEATS, Visit, Who};
+use super::listeners::{self, Guests, Visit, Who};
 use super::peer::own_peer;
 use super::rights::{On, Rights};
 use super::same;
@@ -33,7 +33,10 @@ use super::way::{self, Ways};
 use super::within;
 use crate::auth::ConnectionIdentity;
 use crate::policy::WatchedConnection;
-use crate::runtime::note_accept_error;
+use crate::policy::seats::SEATS;
+pub(super) use crate::transport::last::{LAST_WITHIN, say_last};
+use crate::transport::last::{linger, over};
+use crate::transport::note_accept_error;
 use crate::transport::{FrameReader, FrameWriter, Incoming, UdsWriter};
 
 /// Most bytes of a picture in one message.
@@ -48,9 +51,6 @@ pub(super) const HELLO_WITHIN: Duration = Duration::from_secs(10);
 
 /// How long to wait when no connection can be taken.
 pub(super) const TRIES_AGAIN: Duration = Duration::from_millis(100);
-
-/// How long a client gets to read the last that is said to it.
-pub(super) const LAST_WITHIN: Duration = Duration::from_secs(2);
 
 /// Longest name of a client that is passed on to others.
 const NAME_CHARS: usize = 128;
@@ -269,41 +269,6 @@ async fn serve_client<R: FrameReader, W: FrameWriter + 'static>(
         return writer.abort();
     }
     linger(&mut reader).await;
-}
-
-/// The end of a connection, in words.
-fn over(reason: Option<DetachReason>, message: &str) -> BytesMut {
-    let mut last = BytesMut::new();
-    let over = Detached {
-        reason: reason.map(|reason| reason as u8),
-        message: Some(message.to_owned()),
-    };
-    drop(over.encode(&mut last));
-    last
-}
-
-/// Write the last that a connection hears, which may be nothing.
-pub(super) async fn say_last<R: FrameReader, W: FrameWriter>(
-    mut to: W,
-    reader: &mut R,
-    last: BytesMut,
-) {
-    let say = async {
-        if !last.is_empty() {
-            to.write_frame(&last).await?;
-            to.flush().await?;
-        }
-        to.close().await
-    };
-    if matches!(tokio::time::timeout(LAST_WITHIN, say).await, Ok(Ok(()))) {
-        linger(reader).await;
-    }
-}
-
-/// Wait for the other side to hang up. A network connection that ends before
-/// takes with it what was written last.
-async fn linger<R: FrameReader>(reader: &mut R) {
-    drop(tokio::time::timeout(LAST_WITHIN, reader.drain()).await);
 }
 
 /// What a connection may begin with.

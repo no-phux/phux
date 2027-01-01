@@ -5,7 +5,7 @@
 //! here, and what it may do comes from its record. The socket of this user goes
 //! through the same function, [`Guests::who`], and nothing else decides.
 
-use std::cell::{OnceCell, RefCell};
+use std::cell::OnceCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::rc::Rc;
@@ -26,17 +26,14 @@ use super::old::Old;
 use super::rights::{self, Rights};
 use super::socket::{Entry, accept_outside};
 use crate::audit::{self, AuditActor, Kind, Outcome, Transport, audit_actor};
-use crate::auth::{BearerAdmission, ConnectionIdentity, Link, LinkTo, Standing};
+use crate::auth::{BearerAdmission, ConnectionIdentity, Link, LinkTo};
 use crate::edge::No;
-use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy};
+use crate::policy::seats::{Seat, Seats};
+use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy, let_in};
 use crate::runtime::{Home, IsBehind, Listening, ServerEnv, ServerError};
 use crate::transport::Incoming;
 use crate::transport::quic::QuicListener;
 use crate::workload::{RegistryObservation, ReloadingWorkloadRegistry};
-
-/// How many connections one device may have at once. Each may keep up to 32 MB
-/// waiting that it does not read.
-pub(super) const SEATS: usize = 32;
 
 /// Who decides about whoever comes, and where they may. A server that `goes_on`
 /// from another keeps what runs in it whatever the config says, and is then
@@ -197,30 +194,7 @@ impl Home for Outside {
 #[derive(Debug)]
 pub(super) struct Guests {
     pub(super) policy: Arc<dyn PolicyEngine>,
-    seats: RefCell<BTreeMap<String, usize>>,
-}
-
-/// The place of one connection, until it is dropped.
-#[derive(Debug)]
-pub(super) struct Seat {
-    guests: Rc<Guests>,
-    /// The device that has it. The user's own programs need none.
-    of: Option<String>,
-}
-
-impl Drop for Seat {
-    fn drop(&mut self) {
-        let Some(of) = &self.of else {
-            return;
-        };
-        let mut seats = self.guests.seats.borrow_mut();
-        let left = seats.get(of).map_or(0, |taken| taken.saturating_sub(1));
-        if left == 0 {
-            seats.remove(of);
-        } else {
-            seats.insert(of.clone(), left);
-        }
-    }
+    pub(super) seats: Rc<Seats>,
 }
 
 /// Someone who is let in.
@@ -244,7 +218,7 @@ impl Guests {
     pub(super) fn new(policy: Arc<dyn PolicyEngine>) -> Rc<Self> {
         Rc::new(Self {
             policy,
-            seats: RefCell::default(),
+            seats: Rc::default(),
         })
     }
 
@@ -258,34 +232,18 @@ impl Guests {
             let credential = identity.credential.as_ref();
             credential.map_or_else(String::new, |credential| credential.id.clone())
         });
-        if let Some(of) = &of {
-            let mut seats = self.seats.borrow_mut();
-            let taken = seats.entry(of.clone()).or_default();
-            if *taken >= most {
-                return None;
-            }
-            *taken += 1;
-        }
-        Some(Seat {
-            guests: self.clone(),
-            of,
-        })
+        self.seats.take(of, most)
     }
 
     /// What that identity may do now, or `None` when it is not let in.
     pub(super) async fn who(&self, host: &Host, identity: &ConnectionIdentity) -> Option<Who> {
         let bearer = identity.bearer.clone();
-        let standing = bearer.as_ref().map(BearerAdmission::standing);
-        if standing.is_some_and(|now| !matches!(now, Some(Standing::Active { .. }))) {
-            return None;
-        }
         let credential = identity.credential.as_ref();
         let link = credential.and_then(Link::of);
         if link.is_some_and(|link| !host.with(|server, _| server.has_what_it_shows(link))) {
             return None;
         }
-        let grant = self.policy.authorize_hello(&identity.peer, credential);
-        let grant = grant.await.ok()?;
+        let grant = let_in(&*self.policy, identity).await?;
         let (caller, has_left) = if grant.is_owner() {
             let pid = pid_of(identity).unwrap_or(0);
             host.with(|server, _| {
