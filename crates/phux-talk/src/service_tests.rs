@@ -84,17 +84,32 @@ fn a_password_goes_nowhere_else() -> Tested {
     Ok(())
 }
 
+/// Says to [`stands_in_for_a_program`] that it is one.
+const STANDS_IN: &str = "TALK_TEST_STANDS_IN";
+
+/// What [`Running`] runs: it says something, and waits for its end.
+#[test]
+fn stands_in_for_a_program() -> Tested {
+    if std::env::var_os(STANDS_IN).is_some() {
+        std::io::stdin().read_to_end(&mut Vec::new())?;
+    }
+    Ok(())
+}
+
 /// A program that is called so, in front of a terminal of its own.
+///
+/// It is this one again. macOS tells nobody the environment of a program that
+/// came with it, so `/bin/sh` can't stand in for an agent.
 struct Running(Child);
 
 impl Running {
     fn new(called: &str, args: &[&str], home: Option<&str>) -> Tested<Self> {
-        let mut command = Command::new("/bin/sh");
-        command
-            .arg0(called)
-            .args(["-c", "echo; read x; :", "sh"])
-            .args(args);
-        command.env_clear().envs(home.map(|home| ("HOME", home)));
+        let mut command = Command::new(std::env::current_exe()?);
+        // After the `--` each is one more name of a test, and there is none.
+        let stands_in = ["--exact", "service::tests::stands_in_for_a_program", "--"];
+        command.arg0(called).args(stands_in).args(args);
+        command.env_clear().env(STANDS_IN, "");
+        command.envs(home.map(|home| ("HOME", home)));
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = command.process_group(0).spawn()?;
         // Until it runs, the system does not know what it is called.
