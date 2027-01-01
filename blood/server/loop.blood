@@ -117,6 +117,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.now = now
         host.at = wall()
         host.step()
+        host.looks_after_unheld()
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
@@ -263,6 +264,7 @@ priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u
     let at = other
     if host.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.ts.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if host.unheld_until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.outside.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.upgrades_at(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
