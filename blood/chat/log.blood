@@ -1,0 +1,202 @@
+/// What was said in one chat: a JSON object in each line of its file, as the chats of phux in Rust wrote it.
+namespace chat
+
+/// How many lines a client is shown, and how many are read at once.
+pub const SHOWS: u64 = 200
+/// About so many bytes of them, and for a search.
+priv const SHOWS_BYTES: u64 = 1024 * 1024
+priv const READS_BYTES: u64 = 64 * 1024
+/// Most bytes of one chat. Whoever is invited may write, and the disk is the owner's.
+priv const MOST_BYTES: u64 = 64 * 1024 * 1024
+/// A request that comes again within a day is the same one.
+priv const REMEMBERS_NS: i64 = 24 * 60 * 60 * 1_000_000_000
+
+/// An agent that gets what is said: the block that it runs in, and what it is called, which is where its mail goes.
+@derive(Eq, std.Json)
+pub struct Member { pub block: str, pub at: str }
+
+/// One thing that happened. One of the last three is there.
+@derive(Eq, std.Json)
+pub struct Line {
+    /// The first is 1, and none is left out.
+    pub seq: u64,
+    pub at: str,
+    /// Who, by the name that the server knows them by.
+    pub by: str,
+    @std.Json(omit_empty: true)
+    pub said: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub added: Option<Member> = .None,
+    @std.Json(omit_empty: true)
+    pub removed: Option<Member> = .None,
+}
+
+/// A line as it is kept.
+@derive(Eq, std.Json)
+pub struct Kept {
+    @std.Json(flatten: true)
+    pub line: Line,
+    /// The request that it came with, which adds it only once.
+    pub operation: str,
+    /// The block that asked.
+    @std.Json(omit_empty: true)
+    pub from: Option<str> = .None,
+    /// Whether an agent was added by who may type to it. That was not asked before this was kept.
+    @std.Json(omit_empty: true)
+    pub is_checked: Option<bool> = .None,
+}
+
+/// Something said, for the agents that were in the chat then.
+@derive(Eq)
+pub struct ToPost { pub line: Line, pub operation: str, pub to: Vec<str> }
+
+/// A line that a client is shown, and how far the clock here was from UTC then.
+pub struct Shown { pub line: Line, pub zone: i64 = 0 }
+
+pub struct Log {
+    /// Where each line begins.
+    priv begins: Vec<u64> = [],
+    /// How many rows were said up to the end of each line.
+    priv rows: Vec<u32> = [],
+    priv ends: u64 = 0,
+    pub newest: Vec<Shown> = [],
+    pub members: Vec<Member> = [],
+    /// Those that get nothing: whoever added them may have had no right to.
+    pub unknown: Vec<Member> = [],
+    /// The requests that may come again, and when each came.
+    priv done: std.BTreeMap<str, i64>,
+}
+
+pub fn Log.new() -> Log { Log { done: std.BTreeMap.new() } }
+
+pub fn nanos(at: str) -> i64 { (std.time.parse_rfc3339(at) ?? { return 0 }).ns }
+
+/// All of a file, which ends with a whole line. Gives back what its agents were to get.
+pub fn Log.read(bytes: [u8]) -> (Log, Vec<ToPost>) fails { tile.NotRun } {
+    let (log, posts, at): (Log, Vec<ToPost>, u64) = (Log.new(), [], 0)
+    while at < bytes.len() {
+        let end = std.bytes.find_byte(bytes, at, bytes.len(), '\n')
+        let kept = one(bytes[at..end]) catch { no => fail tile.NotRun { why: "line ${log.begins.len() + 1}: ${no.why}" } }
+        if log.take(kept, end + 1 - at, 0) is .Some(post) { posts.push(post) }
+        at = end + 1
+    }
+    (log, posts)
+}
+
+priv fn one(bytes: [u8]) -> Kept fails { tile.NotRun } {
+    let text = std.text.from_utf8(bytes.to_vec()) catch { _ => fail tile.NotRun { why: "it is not UTF-8" } }
+    let kept = std.json.decode<Kept>(text) catch { why => fail tile.NotRun { why: "$why" } }
+    let what: [bool; 3] = [kept.line.said is .Some(_), kept.line.added is .Some(_), kept.line.removed is .Some(_)]
+    if !(what == [true, false, false] || what == [false, true, false] || what == [false, false, true]) { fail tile.NotRun { why: "it says nothing that can happen in a chat" } }
+    kept
+}
+
+/// Counts a line that is in the file.
+pub fn Log.take(mut l: Log, kept: Kept, length: u64, zone: i64) -> Option<ToPost> {
+    l.begins.push(l.ends)
+    l.rows.push(l.said() + rows_of([kept.line.clone()]).len().to_u32())
+    l.ends += length
+    l.done.insert(kept.operation.clone(), nanos(kept.line.at))
+    l.newest.push(Shown { line: kept.line.clone(), zone })
+    if l.newest.len() > SHOWS { let _ = l.newest.remove(0) ?? { return .None } }
+    if kept.line.added is .Some(member) {
+        l.leaves(member)
+        // What runs in a block here is the owner's.
+        let is_known = kept.is_checked == Option.Some(true) || kept.from is .Some(_)
+        if is_known { l.members.push(member.clone()) } else { l.unknown.push(member.clone()) }
+    }
+    if kept.line.removed is .Some(member) { l.leaves(member) }
+    if kept.line.said is .None { return .None }
+    // A file may be older, or from somebody else. No other word of it gets among those of a command.
+    let to = [m.at.clone() for m in l.members if is_number(m.at) && kept.from != Option.Some(m.block.clone())]
+    if to.is_empty() { .None } else { .Some(ToPost { line: kept.line.clone(), operation: kept.operation.clone(), to }) }
+}
+
+/// What a block is called: `@7`.
+priv fn is_number(at: str) -> bool { at.starts_with("@") && at.len() > 1 && std.bytes.of_str(at[1..]).all { b => b >= '0' && b <= '9' } }
+
+priv fn Log.leaves(mut l: Log, member: Member) {
+    l.members.retain { one => one.block != member.block }
+    l.unknown.retain { one => one.block != member.block }
+}
+
+pub fn Log.last(l: Log) -> u64 { l.begins.len() }
+
+/// Whether that was done.
+pub fn Log.had(l: Log, operation: str) -> bool { l.done.contains(operation) }
+
+/// Lets go of requests that are too old to come again.
+pub fn Log.forgets(mut l: Log, now: i64) {
+    let old: Vec<str> = []
+    l.done.for_each { operation, at => if now - at >= REMEMBERS_NS { old.push(operation.clone()) } }
+    for operation in old { let _ = l.done.remove(operation) }
+}
+
+/// The line as its file gets it, unless that is too much.
+pub fn Log.written(l: Log, kept: Kept) -> Option<Vec<u8>> {
+    let bytes = std.bytes.of_str("${std.json.encode(kept)}\n")
+    if l.ends + bytes.len() > MOST_BYTES { .None } else { .Some(bytes) }
+}
+
+/// Where in the file the lines after that one are, or the newest: as many as are read at once. None when there are none.
+pub fn Log.after(l: Log, after: Option<u64>) -> Option<(u64, u64)> {
+    let first = after ?? l.begins.len().saturating_sub(SHOWS)
+    if first >= l.begins.len() { return .None }
+    let (begin, next) = (l.begins[first], first + 1)
+    while next < l.begins.len() && next - first < SHOWS && l.end_of(next) - begin <= SHOWS_BYTES { next += 1 }
+    .Some((begin, l.end_of(next - 1) - begin))
+}
+
+priv fn Log.end_of(l: Log, line: u64) -> u64 { if line + 1 < l.begins.len() { l.begins[line + 1] } else { l.ends } }
+
+/// Those lines, without what is only kept.
+pub fn lines_in(bytes: [u8]) -> Vec<Line> fails { tile.NotRun } {
+    let (out, at): (Vec<Line>, u64) = ([], 0)
+    while at < bytes.len() {
+        let end = std.bytes.find_byte(bytes, at, bytes.len(), '\n')
+        let Kept { line, .. } = one(bytes[at..end])?
+        out.push(move line)
+        at = end + 1
+    }
+    out
+}
+
+// ---- For a search ----
+
+/// How many rows were said.
+priv fn Log.said(l: Log) -> u32 { if l.rows.is_empty() { 0 } else { l.rows[l.rows.len() - 1] } }
+
+/// What a search reads: who said what, and nothing else that happened.
+priv fn rows_of(lines: [Line]) -> tile.Rows {
+    let all = std.bytes.Bytes.new()
+    for line in lines { if line.said is .Some(text) { all.push_str("${line.by}: ${text.trim_end()}\n") } }
+    tile.Rows.of(std.text.from_utf8_lossy(all.view_of()))
+}
+
+/// Which rows a search wants: those that end `up` rows above the last one there was when `then` were there.
+@derive(Copy)
+pub struct Wanted { pub at: u64, pub len: u64, priv up: u32, priv last: u32, priv above: u64 }
+
+pub fn Log.wants(l: Log, up: u32, then: u32) -> Wanted {
+    let last = l.said()
+    let up = up.saturating_add(if then == 0 { 0 } else { last.saturating_sub(then) })
+    if up >= last { return Wanted { at: 0, len: 0, up, last, above: 0 } }
+    let row = last - up - 1
+    // The line that this row is in, and those before it.
+    let line = l.first_beyond(row)
+    let (first, ends) = (line, l.end_of(line))
+    while first > 0 && ends - l.begins[first - 1] <= READS_BYTES { first -= 1 }
+    Wanted { at: l.begins[first], len: ends - l.begins[first], up, last, above: (up - (last - l.rows[line])).to_u64() }
+}
+
+/// The first line that has more than that many rows up to its end.
+priv fn Log.first_beyond(l: Log, row: u32) -> u64 {
+    let (from, to) = (0u64, l.rows.len())
+    while from < to {
+        let half = (from + to) / 2
+        if l.rows[half] <= row { from = half + 1 } else { to = half }
+    }
+    from
+}
+
+pub fn Wanted.rows(w: Wanted, bytes: [u8]) -> wire.Opaque fails { tile.NotRun } { rows_of(lines_in(bytes)?).part_of(w.above, w.up, w.last.to_u64()) }

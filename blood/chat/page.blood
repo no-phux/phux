@@ -1,0 +1,62 @@
+/// What a client shows of a chat: Markdown that reads well as plain text too.
+///
+/// Every line that somebody wrote is a quote, so none can pass for a heading or for another one's name.
+namespace chat
+
+priv const MOST_PAGE: u64 = 1024 * 1024
+/// Who takes out an agent when it is not on record that whoever added it may type to it.
+pub const NOT_KNOWING: str = "phux, not knowing who added it,"
+
+pub fn page(log: Log, chat: str) -> str {
+    if log.newest.is_empty() { return "Nobody has said anything yet. `phux chat invite $chat` lets somebody in.\n" }
+    let (texts, size): (Vec<(i64, str)>, u64) = ([], 0)
+    for i in 0..log.newest.len() {
+        let one = log.newest[log.newest.len() - 1 - i]
+        let (day, time) = here(one)
+        let text = block(one.line, chat, time)
+        size += text.len()
+        if size > MOST_PAGE { break }
+        texts.push((day, text))
+    }
+    let (out, day): (std.bytes.Bytes, Option<i64>) = (std.bytes.Bytes.new(), .None)
+    for i in 0..texts.len() {
+        let (on, text) = texts[texts.len() - 1 - i]
+        if day != Option.Some(on) { out.push_str(heading(on)); day = .Some(on) }
+        out.push_str(text)
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+priv const DAY: i64 = 24 * 60 * 60
+
+/// The day, counted from 1970, and the time, by the clock here.
+priv fn here(one: Shown) -> (i64, str) {
+    let seconds = nanos(one.line.at).div_floor(1_000_000_000) + one.zone
+    let day = seconds.div_floor(DAY)
+    let minutes = (seconds - day * DAY) / 60
+    (day, "${two(minutes / 60)}:${two(minutes % 60)}")
+}
+
+priv fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// The least heading, which clients draw quieter than what people say.
+priv fn heading(day: i64) -> str {
+    let d = std.time.civil_from_days(std.num.max(std.time.CIVIL_MIN_DAY, std.num.min(std.time.CIVIL_MAX_DAY, day)))
+    "###### ${std.time.weekday_long(std.time.weekday(d))}, ${d.day.to_u32()} ${std.time.month_long(d.month)} ${d.year}\n\n"
+}
+
+priv fn block(line: Line, chat: str, time: str) -> str {
+    if line.added is .Some(member) { return "$time ${line.by} added ${member.at}\n\n" }
+    if line.removed is .Some(member) { return "$time ${line.by} took ${member.at} out${undone_by(line, member, chat)}\n\n" }
+    let lines = (line.said ?? "").trim_end().split("\n")
+    // Two spaces keep a line of its own where Markdown would join them.
+    "**${line.by}** $time\n\n> ${std.text.join(lines, "  \n> ")}\n\n"
+}
+
+/// How to have an agent back that phux took out by itself. Its number is what somebody once wrote, and is no command
+/// unless it is one.
+priv fn undone_by(line: Line, member: Member, chat: str) -> str {
+    if line.by != NOT_KNOWING || !member.at.starts_with("@") { return "" }
+    let n = std.num.parse_u32(member.at[1..]) ?? { return "" }
+    ". `phux chat add $chat @$n` adds it again."
+}
