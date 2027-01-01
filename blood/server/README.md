@@ -3,7 +3,7 @@
 `phuxd` takes the arguments of `phux server` and listens where the one in `crates/phux-server` would. It keeps
 sessions, tabs and blocks in the [store](../store), runs terminals, lets other programs make blocks, and can be
 replaced by another build of itself while everything in it goes on. What it does not have yet: listeners beyond the
-Unix socket (`--quic` and its like are refused), devices and guests, questions that a block asks, and plugins.
+Unix socket (`--quic` and its like are refused), devices and guests, questions that a block asks, plugins that talk with agents, and settings in Lua.
 
 One thread owns all state and waits for everything in one poll. `Host` is that state: every step of it takes what
 happened and never waits, and it touches no socket, disk or program. Work that blocks has a thread of its own and wakes
@@ -19,7 +19,8 @@ the loop.
 | `views`, `shown`, `sizes`, `leases`, `typing`, `pace` | who looks, at what size, and who may type |
 | `makers`, `declared`, `terminals`, `screens` | who makes blocks. Only the last two know what a terminal is |
 | `door`, `spoken`, `written`, `declares`, `programs`, `programs_say`, `announced` | programs that make blocks ([docs/creators.md](../../docs/creators.md)) |
-| `starts` | phux's own programs for documents and windows, started when they are needed |
+| `starts` | which program makes what, phux's own and those of plugins, and who waits for one |
+| `beside/` | the programs that run beside the server: `runs` has them all, `keeper` decides for plugins (`plan`), `lasting` and `hooks` say when one runs, `orphans` ends those of a server that was killed, `report` says how they are |
 | `upgrades`, `handover`, `terminals_go` | the next server process, and the file that it gets |
 
 The rules of a change are in [`blood/state`](../state), what a client sees of it in [`blood/edge`](../edge), and every
