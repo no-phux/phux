@@ -38,7 +38,7 @@ impl Enrolled {
         let names = fs::read_dir(dir)?.map(|file| Ok(file?.file_name().into_string().ok()));
         let names = names.collect::<Tested<Vec<_>>>()?.into_iter().flatten();
         let mut names: Vec<_> = names
-            .filter(|name| !name.starts_with('.') && !name.ends_with(".token"))
+            .filter(|name| !name.starts_with('.') && Path::new(name).extension() != Some("token".as_ref()))
             .collect();
         names.sort();
         Ok(names)
