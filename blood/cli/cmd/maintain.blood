@@ -4,6 +4,7 @@ namespace phux
 @derive(Family)
 pub enum Maintain {
     Status(phux.status.Status),
+    Channel(phux.channel.Channel),
     Update(phux.update.Update),
     Upgrade(phux.upgrade.Upgrade),
     Version(phux.version.Version),
@@ -12,6 +13,7 @@ pub enum Maintain {
 pub fn Maintain.run(c: Maintain, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     match c {
         .Status(one) => phux.status.run(one, mut out)?,
+        .Channel(one) => phux.channel.run(one, mut out)?,
         .Update(one) => phux.update.run(one, mut out)?,
         .Upgrade(one) => phux.upgrade.run(one, mut out)?,
         .Version(one) => phux.version.run(one, mut out)?,
