@@ -26,10 +26,9 @@ pub struct State {
 @derive(Eq, Show)
 pub enum Update { Unknown, Current { now: str }, Newer { now: str, next: str }, Installed }
 
-priv const CHANNELS: [(str, str, str); 4] = [
-    ("blood", "Blood", "The newest, before a release"),
+priv const CHANNELS: [(str, str, str); 3] = [
     ("stable", "Stable", "Numbered releases"),
-    ("next", "Next", "Preview of the next release"),
+    ("next", "Next", "The newest, before a release"),
     ("lts", "LTS", "Long-term support"),
 ]
 
@@ -312,14 +311,18 @@ priv fn why_failed(err: str) -> str {
 
 priv fn text_at(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
 
+/// Next was called blood while phux 2.0 was made, and some still ask for it by that name.
 priv fn channel_name(key: str) -> str {
-    for c in CHANNELS { if c.0 == key { return c.1.clone() } }
+    for c in CHANNELS { if c.0 == key || (key == "blood" && c.0 == "next") { return c.1.clone() } }
     ""
 }
 
-pub fn channel_of(said: str) -> str {
-    channel_name(text_at(std.json.decode<std.json.Value>(said) ?? std.json.Value.Null, "channel"))
-}
+pub fn channel_of(said: str) -> str { channel_name(said_of(said, "channel")) }
+
+/// What phux called the channel before, when that has another name now and the person was not told.
+pub fn old_channel_of(said: str) -> str { said_of(said, "channel_was") }
+
+priv fn said_of(said: str, key: str) -> str { text_at(std.json.decode<std.json.Value>(said) ?? std.json.Value.Null, key) }
 
 priv fn State.checked_version(mut s: State, said: str) {
     s.update = checked(said)

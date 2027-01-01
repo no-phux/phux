@@ -183,7 +183,7 @@ pub fn App.update(mut a: App, move e: Event, mut cmds: ui.Cmds<Event>) {
 }
 
 pub fn App.heard(mut a: App, w: u64, to: Asker, move news: desk.base.News) {
-    if to.area == "places" { a.updates.manual(news) }
+    if to.area == "places" { a.heard_channel(news); a.updates.manual(news) }
     let out = desk.base.Out {}
     a.windows[w].heard(to.area, move news, mut out)
     a.carry_out(w, mut out)
