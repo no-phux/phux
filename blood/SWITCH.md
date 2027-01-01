@@ -10,6 +10,12 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 - On a Mac: who hung up looks like who only ended what it says, and a question with much in the answer fails (`port/mac-mends`).
 
+## To be built
+
+- Missions, as a plugin that is off by default and uses only what any plugin can. Until then this phux has no `phux mission` and no
+  board. The goal and the tasks stay with their sessions, untouched, but nobody sees them or hears where they went, but by
+  typing `phux mission`. The tests of `server::mission`, `mission_board` and `mission_auto` hold it then.
+
 ## To be seen
 
 - Every change to the server, the edge or the command line in Rust that came to main after this port was cut has its
@@ -64,6 +70,4 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 ## Decided by the owner, not by a commit
 
 - Whether an Intel Mac gets no phux any more.
-- What becomes of missions. This server has none: whoever has one loses it at the switch. `phux.mission` is part of the server
-  in Rust, and no program of its own. The tests of `server::mission_auto` are red here until that is decided.
 - The word to switch, for each of the two steps.
