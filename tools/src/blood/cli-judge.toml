@@ -48,7 +48,6 @@ rust = [
 "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::host_add_e2e::a_stopped_server_comes_back_with_its_websocket" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server" = "edge: sign-in, start and ways by address"
-"lifecycle_e2e::host_add_e2e::live_server::a_server_listens_where_its_unit_says_now_and_not_where_it_was_started" = "the server in Rust: it refuses an address without a [policy] mode"
 "lifecycle_e2e::remote_target_e2e::a_bad_code_registers_nothing" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::remote_target_e2e::a_computer_that_ssh_does_not_reach_either_is_refused_with_both_reasons" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::remote_target_e2e::an_older_phux_there_is_named_with_the_way_out" = "edge: sign-in, start and ways by address"

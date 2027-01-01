@@ -18,11 +18,11 @@ test("a change runs only the jobs that it can break", () => {
   expect(chosen(["docs/install.md"])).toBe("");
   expect(chosen([".github/workflows/blood-client.yml"])).toBe("client engine");
   expect(chosen(["clients/rune/src/main.rs"])).toBe("rune engine");
-  expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client rune e2e engine");
+  expect(chosen(["crates/phux-protocol/src/lib.rs"])).toBe("pool client judge rune e2e engine");
   // The iPhone app takes its colours as files, which a change of them writes again.
   expect(chosen(["clients/rune/ios/Assets/AccentColor.colorset/Contents.json"])).toContain("rune");
   // The desktop app does not compile the server.
-  expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client e2e engine");
+  expect(chosen(["crates/phux-server/src/lib.rs"])).toBe("pool client judge e2e engine");
 });
 
 test("Blood's window tests run for another Blood and a changed patch, and for nothing else of the app", () => {
@@ -43,12 +43,12 @@ test("a candidate's tests on x86_64 can be asked for alone, with phux's programs
 });
 
 test("the engine, an unknown path and no known base run everything", () => {
-  const all = "pool pool_x86 client desktop windows rune e2e engine";
+  const all = "pool pool_x86 client judge desktop windows rune e2e engine";
   // The counts do not hold back a push.
   expect(chosen(undefined)).toBe(all.replace("rune", "rune counts"));
   expect(chosen(["blood/engine/grid/grid.blood"])).toBe(all.replace(" windows", ""));
   expect(chosen([".config/blood-toolchain.json"])).toBe(all);
-  expect(chosen(["nobody/knows.this"])).toBe("pool client rune e2e engine");
+  expect(chosen(["nobody/knows.this"])).toBe("pool client judge rune e2e engine");
   // Another processor passes structs differently.
   expect(chosen(["crates/phux-vt/src/lib.rs"])).toContain("pool_x86");
 });
@@ -68,9 +68,31 @@ test("a change of one test runs that test", () => {
 test("a change of the pool's own jobs runs all of the pool", () => {
   const pool = ".github/workflows/blood-pool.yml";
   for (const paths of [[pool], [pool, "crates/phux/tests/far_links.rs"]]) {
-    expect(chosen(paths)).toBe("pool pool_x86 client e2e engine");
+    expect(chosen(paths)).toBe("pool pool_x86 client judge e2e engine");
     expect(lanes(paths, false)).toMatchObject({ unit_mode: "workspace", unit_targets: "" });
   }
+});
+
+test("the server and the command line in Blood are judged for what they are made of and judged by", () => {
+  const whole = { judge: true, unit_mode: "workspace", unit_targets: "" };
+  for (const path of [
+    "blood/server/loop.blood",
+    "blood/cli/main.blood",
+    "blood/words/words.blood",
+    "crates/phux-edge/src/main.rs",
+    "crates/phux-protocol/src/lib.rs",
+    "crates/phux/tests/server/page.rs",
+    "crates/phux/tests/git_e2e.rs",
+    "tools/src/blood/server-judge-edge.toml",
+    "tools/src/blood/cli-judge.toml",
+    ".github/workflows/blood-judge.yml",
+  ])
+    expect([path, lanes([path], false)]).toMatchObject([path, whole]);
+  for (const path of ["blood/desktop/main.blood", "blood/client/src/app.blood", "docs/install.md"])
+    expect([path, lanes([path], false).judge]).toEqual([path, false]);
+  // Alone, they have all of phux's tests and start nothing else.
+  const one = only(lanes(undefined, false), ["judge"]);
+  expect(one).toMatchObject({ ...whole, pool: false, client: false, rest: "", e2e: false });
 });
 
 test("the client's jobs get their programs without the whole workspace", () => {

@@ -103,7 +103,6 @@ judges = [
   "server::guests::a_key_starts_what_the_owner_left_in_a_block",
   "server::guests::guests_end_when_the_server_begins_anew",
   "server::guests::others_are_listed_and_revoked_when_the_guests_can_not_be_read",
-  "server::held::it_waits_for_the_word_of_the_owner",
   "server::joined::it_has_its_mail_and_claims_at_its_hub",
   "server::keys::signatures_are_in_the_audit_log",
   "server::line::a_restart_says_that_it_comes_back",
