@@ -1,0 +1,8 @@
+/// `phux`: the command line of phux, written in Blood.
+Package {
+    name: "phux"
+    version: "0.1.0"
+    entry: "phux.main"
+    deps: [Dep { name: "wire", caps: [] }]
+    ffi: Ffi {},
+}

@@ -1,0 +1,70 @@
+/// `phux snapshot`.
+namespace phux.snapshot
+
+/// Read a pane's screen, or a document, as text or JSON
+///
+/// Reads what is on screen as JSON (`--json`) or a boxed text view; piped, the text is the rows alone. The read
+/// neither attaches nor resizes the pane, so it is safe to poll a pane another client is using. Omit TARGET for the
+/// most-recently-focused session.
+///
+/// A TARGET naming a document resource (`@N` or `^key`) is read by its kind: an accessibility tree prints its JSON,
+/// a text document its content, and a pixel surface needs `--out FILE`. The screen flags apply to a pane only.
+@derive(phux.Verb)
+@phux.Verb(name: "snapshot", heading: "Tabs and panes", order: 31, tool: "reads",
+    examples: "phux snapshot work\nphux snapshot --scrollback @7\nphux snapshot --scrollback=40 work\nphux snapshot @7 --tail 40\nphux snapshot --to-cursor --tail 5 @7\nphux snapshot --since-agent --tail 200 @7\nphux snapshot --json @7")
+pub struct Snapshot {
+    /// Target selector. Omit for the most-recently-focused session.
+    @phux.Verb(value: "TARGET", complete: "targets")
+    pub session: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Screen>,
+    /// Include all retained history above the viewport. Use `--scrollback=N` for the most recent N rows; a following
+    /// word is TARGET, never N.
+    @phux.Verb(flag: "--scrollback", value: "N", bare: "0", joined: true)
+    pub scrollback: Option<u32>,
+    /// Populate the JSON `cells` array with per-cell styles and the prompt and command marks a shell reports (sparse).
+    /// No effect on the boxed view.
+    @phux.Verb(flag: "--cells")
+    pub cells: bool,
+    /// Return the last N rendered rows. Bare `--tail` returns 80; `--tail 0` returns all, capped at 10000. `--json`
+    /// keeps the whole viewport, so its row indices still address the grid; `truncated` reports any dropped rows.
+    @phux.Verb(flag: "--tail", value: "N", bare: "80")
+    pub tail: Option<u32>,
+    /// Join soft-wrapped rows into logical lines. Cannot be combined with `--cells`.
+    @phux.Verb(flag: "--unwrap", conflicts: "--cells")
+    pub unwrap: bool,
+    /// Drop the blank rows below the cursor, so the read ends at a shell's prompt. `--tail N` then counts its N rows
+    /// back from there.
+    @phux.Verb(flag: "--to-cursor")
+    pub to_cursor: bool,
+    /// Read only what the pane printed after its current agent registered: all of it, or what `--scrollback` or `--tail`
+    /// bounds. Refused when no agent is registered in the pane.
+    @phux.Verb(flag: "--since-agent")
+    pub since_agent: bool,
+    /// Read a whole session in one picture, its panes and the lines between them, as dense structured cells. `--cols` /
+    /// `--rows` size the picture; no pane is resized. Needs a 2.0 server.
+    @phux.Verb(flag: "--rendered", conflicts: "--cells, --scrollback, --tail, --unwrap, --to-cursor, --since-agent")
+    pub rendered: bool,
+    /// `text` is the default. `html` (inline-styled markup) and `vt` (re-playable escape sequences) render through the
+    /// server's formatter, verbatim to stdout; `--json` emits the document with `rendered` populated.
+    @phux.Verb(flag: "--format", value: "FMT", conflicts: "--cells, --rendered, --since-agent, --to-cursor")
+    pub format: Option<Format>,
+    /// Write a document resource's content to this file, as `phux agent surface|doc snapshot --out` does; a pixel
+    /// surface needs it. A terminal refuses it: its screen prints on stdout.
+    @phux.Verb(flag: "--out", value: "FILE", conflicts: "--rendered")
+    pub out: Option<str>,
+    /// Width of the picture for `--rendered`.
+    @phux.Verb(flag: "--cols", value: "COLS", default: "80")
+    pub cols: u16,
+    /// Height of the picture for `--rendered`.
+    @phux.Verb(flag: "--rows", value: "ROWS", default: "24")
+    pub rows: u16,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Screen { pub schema_version: u32 }
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Format { Text, Html, Vt }
+
+pub fn run(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux snapshot`") }

@@ -1,0 +1,38 @@
+/// `phux run`.
+namespace phux.run
+
+/// Run a command in a pane and capture its exit code
+///
+/// Reports the command's exit code, output, and duration. It drives sh, bash, zsh, and fish, and refuses (exit 2)
+/// when a shell is not what is reading the pane unless `--force` is given. The process exit code mirrors the
+/// command's, and is 125 when `phux` gives up on `--timeout`. Giving up does not stop the command or retract input
+/// already delivered. The pane is neither attached nor resized.
+///
+/// Flags (`--timeout`, `--force`, `--json`, `--socket`) MUST precede TARGET, or they are swallowed into the
+/// trailing command.
+@derive(phux.Verb)
+@phux.Verb(name: "run", heading: "Tabs and panes", order: 34, tool: "acts",
+    examples: "phux run build \"cargo test\"\nphux run --timeout 30 @7 \"cargo test\"")
+pub struct Run {
+    /// Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused). `=` is unsupported by headless
+    /// commands.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// The command line: all trailing args, joined with spaces.
+    @phux.Verb(greedy: true, required: true)
+    pub command: Vec<str>,
+    /// Give up after this long (exit 125), counted from the start of the command. A bare number is seconds. Default:
+    /// 10m. Pass 0 to wait indefinitely.
+    @phux.Verb(flag: "--timeout", value: "DURATION")
+    pub timeout: Option<phux.Seconds>,
+    /// Skip the available-shell precondition. Types the command line into the pane whatever is running there.
+    @phux.Verb(flag: "--force")
+    pub force: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Ran>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Ran { pub schema_version: u32 }
+
+pub fn go(c: Run, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux run`") }

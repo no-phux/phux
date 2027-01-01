@@ -1,0 +1,19 @@
+/// The commands under `Sessions`.
+namespace phux
+
+@derive(Family)
+pub enum Sessions {
+    New(phux.new.New),
+    Ls(phux.ls.Ls),
+    Kill(phux.kill.Kill),
+    Rename(phux.rename.Rename),
+}
+
+pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+    match c {
+        .New(c) => phux.new.run(c, mut out)?,
+        .Ls(c) => phux.ls.run(c, mut out)?,
+        .Kill(c) => phux.kill.run(c, mut out)?,
+        .Rename(c) => phux.rename.run(c, mut out)?,
+    }
+}

@@ -1,0 +1,39 @@
+/// Names and messages that come from elsewhere, made safe to print.
+namespace phux
+
+/// `'value'`. No character in it can move the cursor or turn the line around.
+pub fn quoted(value: str) -> str { "'${seen(value, "")}'" }
+
+/// A message with its own lines and tabs, and nothing else that a terminal acts on.
+pub fn plain(text: str) -> str { seen(text, "\n\t") }
+
+/// Characters that nobody sees are written out, apart from those in `keep`.
+priv fn seen(text: str, keep: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        if !std.text.is_term_hazard(c) || keep.contains(std.text.from_scalar(c)) { out.push_scalar(c); continue }
+        match c {
+            0x0a => out.push("\\n"),
+            0x0d => out.push("\\r"),
+            0x09 => out.push("\\t"),
+            _ => { out.push("\\u{"); std.text.push_hex_u64(mut out, c.to_u64(), 2); out.push("}") },
+        }
+    }
+    out
+}
+
+/// Without the characters that nobody sees.
+pub fn printable(text: str) -> str {
+    let out = ""
+    for c in text.chars() { if !std.text.is_term_hazard(c) { out.push_scalar(c) } }
+    out
+}
+
+/// A name in a table, in quotes when it would read as something else.
+pub fn name_cell(name: str) -> str {
+    let shown = printable(name)
+    let plain = !shown.is_empty() && !shown.contains("'") && !shown.contains("\"") && !shown.contains("\\")
+    for c in shown.chars() { if std.text.is_whitespace(c) { plain = false } }
+    if plain { return shown }
+    "'${shown.replace("\\", "\\\\").replace("'", "\\'")}'"
+}

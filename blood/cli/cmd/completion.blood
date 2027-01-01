@@ -1,0 +1,36 @@
+/// `phux completion`.
+namespace phux.completion
+
+/// Print or install a shell completion script
+///
+/// Prints the script on stdout, or with `--install` writes it where the shell looks. The script asks this binary
+/// for candidates on every Tab, so it does not go stale after an upgrade. Nothing here contacts a server or reads
+/// config. `--install` never edits a startup file: when the shell needs a line added once, it is printed. A script
+/// written by hand for zsh goes in a directory on `$fpath`.
+@derive(phux.Verb)
+@phux.Verb(name: "completion", heading: "Scripting", order: 143, alone: true,
+    examples: "phux completion zsh --install\nphux completion zsh > ~/.zfunc/_phux\nphux completion fish > ~/.config/fish/completions/phux.fish")
+pub struct Completion {
+    /// Shell dialect to generate for.
+    @phux.Verb(value: "SHELL")
+    pub shell: Shell,
+    /// Write the script where the shell looks for it instead of printing it.
+    @phux.Verb(flag: "--install")
+    pub install: bool,
+    /// With `--install`, replace a file phux did not generate. No backup is kept.
+    @phux.Verb(flag: "--force", needs: "--install")
+    pub force: bool,
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Shell {
+    Bash,
+    Elvish,
+    Zsh,
+    Fish,
+    Nu,
+    @cli.Value(name: "powershell", alias: "power-shell pwsh")
+    PowerShell,
+}
+
+pub fn run(c: Completion, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux completion`") }

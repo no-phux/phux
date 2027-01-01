@@ -1,0 +1,49 @@
+/// Why a command did not do what it was asked.
+namespace phux
+
+/// A refusal says what is wrong, what to do about it, and the exit code. Scripts go by `code`; those that there are
+/// stand in docs/scripting.md.
+@derive(Eq, Show)
+pub struct Refusal {
+    pub code: str,
+    pub message: str,
+    /// What to do, one thing on each line.
+    pub remedy: str = "",
+    pub exit: u8 = 1,
+    /// Why no server could be started, when that was tried.
+    pub not_started: str = "",
+    /// What the server calls it, when that says more than `code`.
+    pub cause: str = "",
+    /// What is known of a change whose answer never came, as JSON.
+    pub recovery: Option<std.json.Value> = .None,
+}
+
+/// A line `hint: ...` in a message goes to what can be done.
+pub fn refused(code: str, message: str, remedy: str, exit: u8) -> Refusal {
+    let said: Vec<str> = []
+    let hints: Vec<str> = []
+    for line in message.split("\n") {
+        let text = line.trim_start()
+        if text.starts_with("hint: ") { hints.push(text[6..].clone()) } else if hints.is_empty() { said.push(line.clone()) }
+    }
+    if !remedy.is_empty() { hints.push(remedy.clone()) }
+    Refusal { code: code.clone(), message: std.text.join(said, "\n"), remedy: std.text.join(hints, "\n"), exit }
+}
+
+/// What was typed can not work, whatever the server says.
+pub fn misused(message: str, remedy: str) -> Refusal { refused("usage_error", message, remedy, 2) }
+
+/// It is part of phux, and not of this program yet.
+pub fn not_here(what: str) -> Refusal { refused("cli_error", "${what} is not in this phux yet", "the phux of the stable channel has it", 1) }
+
+/// The one line that `--json` has instead of an answer.
+pub fn Refusal.document(r: Refusal, warnings: Vec<str>) -> str {
+    let out = "{\"schema_version\":1,\"error\":{\"code\":${std.json.encode(r.code)},\"message\":${std.json.encode(r.message)}"
+    if !r.not_started.is_empty() { out.push(",\"auto_start_error\":${std.json.encode(r.not_started)}") }
+    if r.recovery is .Some(v) { out.push(",\"recovery\":${std.json.encode(v)}") }
+    if !r.cause.is_empty() { out.push(",\"cause_code\":${std.json.encode(r.cause)}") }
+    out.push("},\"remedy\":${std.json.encode(r.remedy)},\"exit_code\":${r.exit}")
+    if !warnings.is_empty() { out.push(",\"warnings\":${std.json.encode(warnings)}") }
+    out.push("}")
+    out
+}

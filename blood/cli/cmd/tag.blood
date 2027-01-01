@@ -1,0 +1,56 @@
+/// `phux tag`.
+namespace phux.tag
+
+/// Read and write pane tags (address them with #tag)
+///
+/// Tags are freeform strings attached to panes. Once a pane is tagged, the `#tag` selector addresses every pane
+/// carrying that tag — e.g. `phux kill #build`, `phux send-keys #web C-c`. A command that reads one pane (`snapshot`,
+/// `wait`) refuses a tag on several.
+@derive(phux.Family)
+@phux.Family(name: "tag", heading: "Tabs and panes", order: 41,
+    examples: "phux tag add @7 build\nphux tag ls work\nphux tag rm @7 build")
+pub enum Tag { Ls(Ls), Add(Add), Rm(Rm) }
+
+/// List the tags on each pane a selector resolves to
+@derive(phux.Verb)
+@phux.Verb(name: "ls", also: "list", tool: "reads")
+pub struct Ls {
+    /// Target selector (session, `session:tab`, `@id`, `.`, `#tag`).
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Tagged>,
+}
+
+/// Add one or more tags to each pane a selector resolves to
+@derive(phux.Verb)
+@phux.Verb(name: "add", tool: "writes")
+pub struct Add {
+    /// Target selector.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Tags to add (the leading `#` is optional).
+    @phux.Verb(required: true)
+    pub tags: Vec<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Tagged>,
+}
+
+/// Remove one or more tags from each pane a selector resolves to
+@derive(phux.Verb)
+@phux.Verb(name: "rm", also: "remove", tool: "writes")
+pub struct Rm {
+    /// Target selector.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Tags to remove (the leading `#` is optional).
+    @phux.Verb(required: true)
+    pub tags: Vec<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Tagged>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Tagged { pub schema_version: u32 }
+
+pub fn run(c: Tag, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux tag`") }

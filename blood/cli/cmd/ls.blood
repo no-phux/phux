@@ -1,0 +1,41 @@
+/// `phux ls`.
+namespace phux.ls
+
+/// List sessions
+///
+/// Prints one line per session: how many panes run, and only what needs you. Sessions that need you come first; on
+/// a terminal, past twenty lines the quiet ones collapse into a count (a pipe gets every line). `SESSION` lists
+/// that session's panes. Does not start a server: with none running it says so and exits non-zero. `--json`
+/// includes pane details when given `SESSION` or `--detail`.
+@derive(phux.Verb)
+@phux.Verb(name: "ls", also: "list", heading: "Sessions", order: 12, tool: "reads",
+    examples: "phux ls\nphux ls -l work\nphux ls --all\nphux ls -q",
+    after: "See also: `phux status` reports on the server itself.")
+pub struct Ls {
+    /// List this session's panes.
+    @phux.Verb(conflicts: "--all")
+    pub session: Option<str>,
+    /// Show keys, lifetimes, tabs, and runs; never collapse.
+    @phux.Verb(flag: "-l, --detail")
+    pub detail: bool,
+    /// Print only names, one per line: session names, a SESSION's pane ids (`@N`), or with `--all` `HOST<TAB>SESSION`.
+    @phux.Verb(flag: "-q, --quiet", conflicts: "--json, --detail")
+    pub quiet: bool,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Listing>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+    /// List this machine and every registered host (`phux host ls`), grouped by machine. A host that does not answer is
+    /// listed as unreachable.
+    @phux.Verb(flag: "-a, --all", conflicts: "--remote")
+    pub all: bool,
+    /// Add each terminal's `process` to `--json`: the foreground process group's id, start time and name, as `phux
+    /// resource show` reports them. Reads every pane's state, so it costs one request per pane.
+    @phux.Verb(flag: "--process", conflicts: "--all", needs: "--json")
+    pub process: bool,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Listing { pub schema_version: u32 }
+
+pub fn run(c: Ls, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux ls`") }

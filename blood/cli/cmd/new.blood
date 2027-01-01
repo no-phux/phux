@@ -1,0 +1,52 @@
+/// `phux new`.
+namespace phux.new
+
+/// Create a session and attach to it
+///
+/// Starts a server if none is running. A name already in use is an error; omit the name to take the configured
+/// `session-name-template`. The session is persistent: it stays, empty, after its last process exits, until `phux
+/// rm` or `phux kill` deletes it (`--ephemeral` ends it with its last process instead).
+///
+/// With `--json`, creates the session without attaching and prints the seed pane's id. `--json` requires an
+/// explicit `-s NAME`.
+@derive(phux.Verb)
+@phux.Verb(name: "new", heading: "Sessions", order: 11, tool: "writes",
+    examples: "phux new work\nphux new work -- htop\nphux new --json -s build -c /tmp")
+pub struct New {
+    /// Session name. Omitted: the `session-name-template` (default: the cwd basename), disambiguated with a numeric
+    /// suffix.
+    @phux.Verb(value: "NAME")
+    pub name: Option<str>,
+    /// Session name in flag form, required by `--json`. An error if it conflicts with NAME.
+    @phux.Verb(flag: "-s, --session")
+    pub session: Option<str>,
+    /// Working directory for the seed pane.
+    @phux.Verb(flag: "-c, --cwd")
+    pub cwd: Option<str>,
+    @phux.Verb(with: true, needs: "--session")
+    pub json: phux.Json<Created>,
+    /// Environment assignment for the seed process. Repeat for multiple variables. Headless `--json` mode only.
+    @phux.Verb(flag: "-e, --env", value: "KEY=VALUE", needs: "--json")
+    pub env: Vec<phux.Assignment>,
+    /// Make the create safe to retry: a repeat with the same key (32 hex digits) answers the first create's result
+    /// instead of failing on the name. Headless `--json` mode only.
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", conflicts: "--empty", needs: "--json")
+    pub idempotency_key: Option<str>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+    /// Create the session with no process. Without `--json` the new session is attached and shows an empty state.
+    @phux.Verb(flag: "--empty", conflicts: "--command, --env, --cwd, --ephemeral")
+    pub empty: bool,
+    /// Make the session ephemeral: it ends when its last process exits.
+    @phux.Verb(flag: "--ephemeral")
+    pub ephemeral: bool,
+    /// Command (and arguments) to run in the seed pane instead of the default shell. Must follow `--`: `phux new work
+    /// -- htop`.
+    @phux.Verb(dashed: true)
+    pub command: Vec<str>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Created { pub schema_version: u32 }
+
+pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux new`") }

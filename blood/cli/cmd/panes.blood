@@ -1,0 +1,21 @@
+/// The commands under `Tabs and panes`.
+namespace phux
+
+@derive(Family)
+pub enum Panes {
+    Snapshot(phux.snapshot.Snapshot),
+    SendKeys(phux.send_keys.SendKeys),
+    Run(phux.run.Run),
+    Wait(phux.wait.Wait),
+    @Family(with: true) Tag(phux.tag.Tag),
+}
+
+pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+    match c {
+        .Snapshot(c) => phux.snapshot.run(c, mut out)?,
+        .SendKeys(c) => phux.send_keys.run(c, mut out)?,
+        .Run(c) => phux.run.go(c, mut out)?,
+        .Wait(c) => phux.wait.run(c, mut out)?,
+        .Tag(c) => phux.tag.run(c, mut out)?,
+    }
+}

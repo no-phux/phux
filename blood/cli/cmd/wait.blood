@@ -1,0 +1,52 @@
+/// `phux wait`.
+namespace phux.wait
+
+/// Block until a pane meets a condition
+///
+/// Polls the side-effect-free screen read, so it needs no shell integration. Exits 0 when the condition is met and
+/// 124 when `--timeout` expires first. Omit TARGET for the most-recently-focused session. Soft-wrapped rows are
+/// joined before matching.
+///
+/// A TARGET naming an accessibility tree or a text document by `@N` or `^key` waits on its text instead and needs
+/// `--until` or `--regex`; a binary document or a surface is refused (exit 2), and a document that closes before it
+/// matches exits 1.
+///
+/// A bare `--tail` reads the next word as N, so spell N out when TARGET follows it.
+@derive(phux.Verb)
+@phux.Verb(name: "wait", heading: "Tabs and panes", order: 35, tool: "reads",
+    examples: "phux wait --until \"BUILD SUCCESSFUL\" build\nphux wait --regex \"test result: (ok|FAILED)\" --output-only build\nphux wait --idle 750 repl")
+pub struct Wait {
+    /// Target selector. Omit for the most-recently-focused session.
+    @phux.Verb(value: "TARGET", complete: "targets")
+    pub session: Option<str>,
+    /// Succeed once any line contains this substring, including the echo of a command you just typed unless
+    /// `--output-only` is given.
+    @phux.Verb(flag: "--until", value: "TEXT", conflicts: "--regex")
+    pub until: Option<str>,
+    /// Succeed once any single line matches this Rust regular expression. An invalid pattern is a usage error (exit 2).
+    @phux.Verb(flag: "--regex", value: "PATTERN")
+    pub regex: Option<str>,
+    /// Match only within the last N lines with content, reading that much history. Bare `--tail` uses 80; `--tail 0`
+    /// uses all retained history, capped at 10000. Without it, only the viewport is read.
+    @phux.Verb(flag: "--tail", value: "N", bare: "80")
+    pub tail: Option<u32>,
+    /// Ignore lines the shell marked as your own typed input. Needs a shell that marks its prompts (`phux config
+    /// shell-integration`); with none, nothing is filtered and phux says so on stderr.
+    @phux.Verb(flag: "--output-only")
+    pub output_only: bool,
+    /// Succeed once the matched lines hold still for this long. A bare number is milliseconds. Default when neither
+    /// `--until` nor `--regex` is given.
+    @phux.Verb(flag: "--idle", value: "DURATION")
+    pub idle: Option<phux.Millis>,
+    /// Give up after this long (exit 124), counted from the start of the command. A bare number is seconds. The first
+    /// read always gets at least 2s, so 0 checks the condition once. Default: wait forever.
+    @phux.Verb(flag: "--timeout", value: "DURATION")
+    pub timeout: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Waited>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Waited { pub schema_version: u32 }
+
+pub fn run(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux wait`") }

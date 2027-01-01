@@ -1,0 +1,21 @@
+/// `phux status`.
+namespace phux.status
+
+/// Report the running server: pid, uptime, clients
+///
+/// Whether a server is running and as which pid, since when, its protocol version, attached clients, sessions, and
+/// where its logs live. Does not start a server: with none running it says so and exits non-zero (`--json` then
+/// prints `{"running": false, ...}`).
+@derive(phux.Verb)
+@phux.Verb(name: "status", heading: "Maintain", order: 110, tool: "reads",
+    examples: "phux status\nphux status --json",
+    after: "See also: `phux ls` lists the sessions the server holds.")
+pub struct Status {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Running>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Running { pub schema_version: u32 }
+
+pub fn run(c: Status, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux status`") }

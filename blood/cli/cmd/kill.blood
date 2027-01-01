@@ -1,0 +1,38 @@
+/// `phux kill`.
+namespace phux.kill
+
+/// Kill a session, tab, pane, or the server
+///
+/// `TARGET` uses the selector grammar (`phux help targets`): `name`, `name:TAB`, `@N`, `%name`, `^key`, `#tag`,
+/// `.`. A selector naming a whole session ends every pane in it and deletes the session; any other kills the panes
+/// it resolves to. `--server` stops the server process instead (local socket only).
+@derive(phux.Verb)
+@phux.Verb(name: "kill", heading: "Sessions", order: 13, tool: "ends",
+    examples: "phux kill work:logs\nphux kill --yes work\nphux kill --server",
+    after: "See also: `phux rm` removes a pane that has already stopped.")
+pub struct Kill {
+    /// What to kill (selector).
+    @phux.Verb(group: "kill_what", complete: "targets")
+    pub target: Option<str>,
+    /// Stop the running server, ending every session it holds. The next `phux attach`/`new` starts a fresh one. Cannot
+    /// combine with `--json`.
+    @phux.Verb(flag: "--server", group: "kill_what")
+    pub server: bool,
+    /// Make the kill safe to retry: a repeat with the same key (32 hex digits) answers the first kill's result and
+    /// kills nothing. Needs a server new enough to keep the key.
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", conflicts: "--server")
+    pub idempotency_key: Option<str>,
+    /// Kill without asking. Without it, `phux kill TARGET` asks on a terminal and refuses with exit 2 when stdin is not
+    /// one. `--server` never asks.
+    @phux.Verb(flag: "--yes")
+    pub yes: bool,
+    @phux.Verb(with: true, conflicts: "--server")
+    pub json: phux.Json<Killed>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Killed { pub schema_version: u32 }
+
+pub fn run(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux kill`") }

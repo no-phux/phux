@@ -1,0 +1,27 @@
+/// `phux rename`.
+namespace phux.rename
+
+/// Rename a session, a tab or a pane
+///
+/// `TARGET` is a session name, a tab as `SESSION:NAME`, a pane (`@N`), or the key of any of them (`^ab23cd`). `phux
+/// ls --json SESSION` has the key of a tab that has no name yet, as `place.tab` of what is in it. An unknown
+/// `TARGET`, or a session `NEW_NAME` already in use, is an error.
+@derive(phux.Verb)
+@phux.Verb(name: "rename", heading: "Sessions", order: 16, tool: "writes",
+    examples: "phux rename work build\nphux rename @7 server")
+pub struct Rename {
+    /// Session name, tab, pane or key.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// New name.
+    pub new_name: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Renamed>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Renamed { pub schema_version: u32 }
+
+pub fn run(c: Rename, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux rename`") }

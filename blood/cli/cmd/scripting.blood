@@ -1,0 +1,13 @@
+/// The commands under `Scripting`.
+namespace phux
+
+@derive(Family)
+pub enum Scripting {
+    Completion(phux.completion.Completion),
+}
+
+pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io } fails { Refusal } {
+    match c {
+        .Completion(c) => phux.completion.run(c, mut out)?,
+    }
+}

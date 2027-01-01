@@ -1,0 +1,21 @@
+/// `phux version`.
+namespace phux.version
+
+/// Show this client's and the server's versions
+///
+/// Prints the package and protocol versions of this `phux` and of the server it reaches (`--remote HOST`: that
+/// host's). Without a server it prints the client's lines and exits 1. Does not start a server.
+@derive(phux.Verb)
+@phux.Verb(name: "version", heading: "Maintain", order: 117,
+    examples: "phux version\nphux version --json\nphux version --remote mini")
+pub struct Version {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Versions>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Versions { pub schema_version: u32 }
+
+pub fn run(c: Version, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux version`") }

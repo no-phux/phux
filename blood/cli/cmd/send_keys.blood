@@ -1,0 +1,49 @@
+/// `phux send-keys`.
+namespace phux.send_keys
+
+/// Send keys to a pane
+///
+/// Each KEY is a named key or a literal string. A key is any `[keybindings]` name (`Enter`, `Tab`, `BackTab`,
+/// `Escape`, `Space`, `Backspace`, `Up`, `Down`, `Left`, `Right`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`,
+/// `Delete`, `F1`-`F24`) or tmux name (`PPage`, `NPage`, `IC`, `DC`, `BTab`, `BSpace`), in any case, optionally
+/// after `C-`, `M-` or `S-` (`C-c`, `M-x`, `C-Space`). A word written like a key name that is none (`PageUpp`,
+/// `F25`, `C-cc`) is refused with exit 2 and nothing is sent; any other word is text. A literal run immediately
+/// before `Enter` is delivered as a paste followed by the real key, and all the keys reach the pane as one unit
+/// that no other client's input can split. The pane is neither attached nor resized.
+///
+/// Flags (`--json`, `--socket`) MUST precede TARGET: anything after TARGET is taken as a key to send, and a word
+/// spelled like a flag there (`--json`) is refused with exit 2. Type such text with `phux paste`.
+///
+/// A failure partway carries `error.recovery` in `--json`: part of the keys reached the pane, so read it before
+/// sending again.
+///
+/// With `--when-quiet`, the server holds the keys until no attached client has typed into the pane for that long
+/// and no typed line is left unsubmitted, then writes them whole. If that does not happen within `--timeout`,
+/// nothing is sent and it exits 124.
+@derive(phux.Verb)
+@phux.Verb(name: "send-keys", heading: "Tabs and panes", order: 32, tool: "acts",
+    examples: "phux send-keys demo \"echo hi\" Enter\nphux send-keys @7 C-c\nphux send-keys --when-quiet 2 --timeout 5m @7 \"run the tests\" Enter")
+pub struct SendKeys {
+    /// Target selector: session, session:tab, session:tab.pane, @id, or `.` (focused). `=` is unsupported by headless
+    /// commands.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Keys to send: named keys and/or literal strings, in order.
+    @phux.Verb(greedy: true, required: true)
+    pub keys: Vec<str>,
+    /// Hold the keys until nobody has typed into the pane for this long and no typed line is pending, then send them
+    /// whole. A bare number is seconds. Use it when a person may be typing in the pane.
+    @phux.Verb(flag: "--when-quiet", value: "DURATION")
+    pub when_quiet: Option<phux.Seconds>,
+    /// With `--when-quiet`, give up after this long, send nothing, and exit 124. A bare number is seconds. Defaults to
+    /// 60s.
+    @phux.Verb(flag: "--timeout", value: "DURATION", needs: "--when-quiet")
+    pub timeout: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Sent>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Sent { pub schema_version: u32 }
+
+pub fn run(c: SendKeys, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } { fail phux.not_here("`phux send_keys`") }
