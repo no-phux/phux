@@ -1,0 +1,45 @@
+/// What an agent asks is read though nobody looks at its conversation.
+namespace phuxd
+
+/// Its records say what the agent does.
+priv fn Sessions.records(mut s: Sessions, kind: str, n: u64) fails { terminal.Refused } {
+    let args = wire.Opaque { format: RECORDS, bytes: std.bytes.of_str("{\"type\":\"$kind\",\"data\":{}}\n") }
+    let _ = s.add(creator.MethodCall { request_id: n.to_u32(), generation: TALK_MAKER, block: .Some(talk_key(2)), run: .Some(TALK_RUN), method: "add", args, by: state.Caller.server().attribution(), operation: wire.OperationId { hi: 4, lo: n } }, wire.Stamp { n: 5 })?
+    let _ = s.take_says()
+}
+
+test "a question is read though nobody looks, however long it takes" {
+    let s = with_talk()
+    s.records("prompt", 1)?
+    s.finds(talk_place([]))
+    std.test.assert_eq("it only works", s.short_tells(), "")
+    s.records("ask", 2)?
+    s.finds(talk_place([]))
+    std.test.assert_eq("it waits", s.short_tells(), "begins 3")
+    s.clock += 10 * OUTLASTS_NS
+    s.lets_talks_go()
+    std.test.assert_eq("still", s.short_tells(), "")
+    s.records("prompt", 3)?
+    s.clock += OUTLASTS_NS - 1
+    s.lets_talks_go()
+    std.test.assert_eq("it goes on", s.short_tells(), "")
+    s.clock += 1
+    s.lets_talks_go()
+    std.test.assert_eq("nobody wants it", s.short_tells(), "ends 3")
+}
+
+test "an agent that waits is looked for until it goes on" {
+    let s = with_talk()
+    s.finds(.Away)
+    s.records("ask", 1)?
+    s.finds(.Away)
+    std.test.assert_eq("it is not in front", s.short_tells(), "")
+    s.clock += SEEKS_NS
+    s.finds(talk_place([]))
+    std.test.assert_eq("now it is", s.short_tells(), "begins 3")
+    s.talk_is_over(3)
+    let _ = s.short_tells()
+    s.records("stop", 2)?
+    s.clock += 2 * SEEKS_NS
+    assert s.looks_for().is_empty() && s.until() is .None
+}
