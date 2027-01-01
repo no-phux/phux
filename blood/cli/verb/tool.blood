@@ -42,7 +42,9 @@ priv fn found(here: phux.Node, words: Vec<str>, above: Vec<phux.Take>) -> Vec<To
     for u in here.under {
         let below = words.clone()
         below.push(u.name())
-        out.append_cloned(found(u, below, [t.clone() for t in s.takes if t.said.shared && t.said.flag == "--json"]))
+        let under = u.clone()
+        under.spec.said.alone = under.spec.said.alone || s.said.alone
+        out.append_cloned(found(under, below, [t.clone() for t in s.takes if t.said.shared && t.said.flag == "--json"]))
     }
     out
 }

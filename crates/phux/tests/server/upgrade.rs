@@ -375,7 +375,7 @@ fn a_server_that_went_on_with_the_old_program_says_so() -> Tested {
     let kept = home.path().join(".phux-update-backup");
     std::fs::create_dir(&kept)?;
     let kept = kept.join("phux");
-    install(&kept, |at| std::fs::copy(built("phux"), at).map(|_| ()))?;
+    install(&kept, |at| std::fs::copy(serving(), at).map(|_| ()))?;
     let server = Server::run_by(home, &kept);
     let at = with(&server, "work", &["cat"]);
     let said = phux(&server, &["upgrade"]);
