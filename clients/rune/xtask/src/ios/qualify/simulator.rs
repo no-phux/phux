@@ -10,7 +10,9 @@ use anyhow::{Context as _, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::lane::{Lane, QUERY_ATTEMPTS, Stalled, XCRUN, copy_private, is_uuid, remove, text};
+use super::lane::{
+    Lane, QUERY_ATTEMPTS, STEP_SECS, Stalled, XCRUN, copy_private, is_uuid, remove, text,
+};
 use super::reports::SESSION;
 
 /// The data-container lookup: tries, of this many seconds each.
@@ -41,9 +43,6 @@ pub(crate) struct Runtime {
     #[serde(default)]
     supported_device_types: Vec<DeviceType>,
 }
-
-/// Per-attempt cap of the first, cold `simctl list runtimes` query.
-pub(crate) const COLD_QUERY_SECS: u64 = 60;
 
 /// `simctl list runtimes|devicetypes -j`.
 #[derive(Default, Deserialize)]
@@ -86,16 +85,15 @@ impl Lane {
     pub(crate) fn create_simulator(&mut self) -> Result<()> {
         // The first cold CoreSimulator query on a fresh runner keeps warming
         // across retries: hosted runners answered after 31-53s in total, and
-        // one never answered within 3 x 30s. It gets 3 x 60s; once it has
-        // answered, the service is warm and later queries keep 30s.
+        // one never answered within 3 x 30s.
         let runtimes: Lists = serde_json::from_str(&self.simctl_with(
             &["list", "runtimes", "-j"],
-            COLD_QUERY_SECS,
+            STEP_SECS,
             QUERY_ATTEMPTS,
         )?)?;
         let types: Lists = serde_json::from_str(&self.simctl_with(
             &["list", "devicetypes", "-j"],
-            30,
+            STEP_SECS,
             QUERY_ATTEMPTS,
         )?)?;
         let [runtime, device] = simulator_pair(&runtimes.runtimes, &types.devicetypes)?;
@@ -109,7 +107,7 @@ impl Lane {
             device.clone(),
             runtime.clone(),
         ];
-        self.run_with(&create, 30, None, |lane, created| {
+        self.run_with(&create, STEP_SECS, None, |lane, created| {
             let udid = created.trim().to_lowercase();
             ensure!(is_uuid(&udid), "simctl create returned no simulator UUID");
             lane.udid = Some(udid);

@@ -49,7 +49,7 @@ impl Lane {
     fn photo(&mut self) -> Result<PathBuf> {
         let (udid, path) = (self.owned()?, self.scratch.join("photo.heic"));
         let shot = text(&self.scratch.join("photo.png"));
-        self.simctl_with(&["io", &udid, "screenshot", &shot], 30, 1)?;
+        self.simctl_with(&["io", &udid, "screenshot", &shot], STEP_SECS, 1)?;
         let line = [
             "/usr/bin/sips",
             "-s",
@@ -79,7 +79,7 @@ impl Lane {
         self.host.clock.sleep(3.0);
         // It ends the file when it is interrupted.
         kill(Pid::from_raw(i32::try_from(film.id())?), Signal::SIGINT)?;
-        if wait_until(&mut film, 30)?.is_none() {
+        if wait_until(&mut film, STEP_SECS)?.is_none() {
             film.kill()?;
             film.wait()?;
         }
@@ -143,7 +143,7 @@ impl Lane {
         // A narrow pane breaks a long path.
         let list = strings([&phux, "--socket", &socket, "snapshot", SESSION]);
         let screen: String = self
-            .run(&list, 30, Some(&env))?
+            .run(&list, STEP_SECS, Some(&env))?
             .split_whitespace()
             .collect();
         let places = screen.matches("phux-upload-").count();
