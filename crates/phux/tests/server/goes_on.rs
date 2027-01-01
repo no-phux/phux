@@ -212,6 +212,35 @@ fn an_agent_goes_on_with_its_conversation() -> Tested {
     Ok(())
 }
 
+/// Nobody says it a second time, so it is not to wait to be written.
+#[test]
+fn a_crash_right_after_another_conversation_takes_that_one_up() -> Tested {
+    let mut home = Home::new("")?;
+    let agent = home.home.path().join("plugin/agent.sh");
+    let agent = agent.to_str().ok_or("no text")?;
+    let block = {
+        let mut client = Client::new(&home.socket());
+        let work = session(&mut client, "work");
+        let mut opening = command(&["/bin/sh", agent]);
+        opening.block.on_end = OnEnd::Keep;
+        made(&client.done(&Request::open_tab(work, None, &OpenTab::of(opening))))
+    };
+    home.ran(&["agent"]);
+    for id in ["one", "two", "three"] {
+        talks(&home, block, id, false)?;
+    }
+    home.again(libc::SIGKILL)?;
+    home.ran(&["agent", "agent --resume three"]);
+    // The server dies right after it has taken it up, too.
+    home.again(libc::SIGKILL)?;
+    let all = ["agent", "agent --resume three", "agent --resume three"];
+    home.ran(&all);
+    let upgraded = home.phux(&["upgrade", "--json"]);
+    assert_eq!(upgraded.code, Some(0), "{upgraded:?}");
+    home.ran(&all);
+    Ok(())
+}
+
 /// The hook of an integration says it by opening a session, and knows no more
 /// of the server.
 #[test]

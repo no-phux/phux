@@ -85,6 +85,16 @@ priv fn open_or_make(path: str, held: Option<i32>, at: wire.Stamp, of: str, seed
     (move opened).apart()
 }
 
+/// How much slower the disk is than it is, for `just server-judge --late`. Tests start a server with nothing of their own
+/// environment, so it is in a file beside this program (crates/phux/tests/common/runner.rs). Only a build that is in no
+/// release looks for it.
+pub fn waits_of_tests() -> u64 needs { std.sys.Process, std.sys.Fs, Bsd } {
+    if !place.is_dev() { return 0 }
+    let program = own_program()
+    let said = std.sys.Fs.read("${program[..program.rfind("/") ?? 0]}/phux-test-store-wait-ms") ?? { return 0 }
+    (std.num.parse_u64(std.text.from_utf8_lossy(said).trim()) ?? 0) * 1_000_000
+}
+
 /// Where people were, as the store has it.
 pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
     for one in kept.creators() ?? [] {

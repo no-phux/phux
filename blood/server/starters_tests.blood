@@ -139,9 +139,10 @@ test "with a key each run begins as the block was made" {
     let block = b.ended()?
     b.h.who.now = .Some(WhoIsPaired { all: .Some(Everybody {}) })
     assert b.h.starts_with(block, left).saved is .Some(_)
-    // So it is for a key, a link that was not used yet, and while nobody can say whether there is one.
-    for all in [Option.Some(Everybody { paired: [key_to(block)?] }), .Some(Everybody { starts: [("tkt-1", block)] }), .None] {
+    // So it is for a key, a link that starts it, for somebody in both lists, and while nobody can say whether there is one.
+    for all in [Option.Some(Everybody { paired: [key_to(block)?] }), .Some(Everybody { starts: [("tkt-1", block)] }), .Some(Everybody { paired: [key_to(block)?], starts: [(key_to(block)?.id, block)] }), .None] {
         b.h.who.now = .Some(WhoIsPaired { all: all.clone() })
+        assert (b.h.keys_to(block) ?? ["unknown"]).len() == 1
         let made = b.h.starts_with(block, left)
         assert made.options == launch_options(launch) && made.saved is .None
     }
@@ -152,10 +153,13 @@ test "with a key each run begins as the block was made" {
 
 test "the creator of a terminal hears once that it begins as it was made" {
     let b = new_bench()?
+    b.h.rules.now.restore.scrollback = 100
     for (all, is_made) in [(Option.Some(Vec<Guest>.new()), false), (.None, true)] {
+        b.says_paired(.Some([]))
+        let block = b.ended()?
         b.says_paired(all)
-        b.h.makers[0].told = []
-        let _ = b.opens(b.ours)?
+        let asked = b.again(b.owner(), block)
+        b.is_personal(asked)
         let .Some(start) = b.h.makers[0].told.find({ what => what is .Start(_) }) else { assert false; return }
         assert b.h.takes_as_made(start) == is_made && !b.h.takes_as_made(start)
     }

@@ -12,7 +12,7 @@ pub fn talk_again(launch: terminal.Launch, saved: Saved, hears: bool) -> Option<
     let all = installed_agents()
     let cwd = goes_on_in(launch, saved)?
     if launch.restore is .Some(given) { return given_again(all, launch, given, cwd) }
-    if saved.conversation is .Some(had) { if of_kind(all, had.provider, cwd) is .Some(l) { if with_talk(launch, l, had.native_id) is .Some(next) { return .Some(next) } } }
+    if saved.conversation is .Some(had) { if of_kind(all, had.provider, cwd) is .Some(l) { if resumed_as(launch, l, had.native_id) is .Some(next) { return .Some(next) } } }
     if !hears { return .None }
     reported_again(all, launch, saved.program?.argv, cwd)
 }
@@ -40,7 +40,7 @@ priv fn given_again(all: Vec<plugin.Found>, launch: terminal.Launch, given: Vec<
     let was = std.json.decode<Given>(std.text.from_utf8_lossy(given)) ?? { return .None }
     let l = plugin.launch_of(all, plugin.LaunchAsk { integration: was.integration_id, cwd: cwd.clone() }) ?? { return .None }
     if l.plugin != was.plugin_id { return .None }
-    let next = with_talk(launch, l, was.native_id)?
+    let next = resumed_as(launch, l, was.native_id)?
     // More was set than what names the conversation.
     if launch.env.is_empty() || launch.env == next.env { .Some(next) } else { .None }
 }
@@ -54,7 +54,7 @@ priv fn reported_again(all: Vec<plugin.Found>, launch: terminal.Launch, argv: Ve
     for id in args {
         let whole = own.with_id(l.argv, own.resume_args, id) ?? { continue }
         let words = whole[l.argv.len()..].to_vec()
-        if args.len() >= words.len() && args[..words.len()].to_vec() == words { return with_talk(launch, l, id) }
+        if args.len() >= words.len() && args[..words.len()].to_vec() == words { return resumed_as(launch, l, id) }
     }
     .None
 }
@@ -66,7 +66,7 @@ priv fn of_kind(all: Vec<plugin.Found>, kind: str, cwd: str) -> Option<plugin.La
     .Some(plugin.launch_of(all, plugin.LaunchAsk { integration: if named.is_empty() { kind.clone() } else { named[0].clone() }, cwd: cwd.clone() }) ?? { return .None })
 }
 
-priv fn with_talk(launch: terminal.Launch, l: plugin.Launch, id: str) -> Option<terminal.Launch> {
+priv fn resumed_as(launch: terminal.Launch, l: plugin.Launch, id: str) -> Option<terminal.Launch> {
     let own = l.session.clone()?
     let argv = own.with_id(l.argv, own.resume_args, id) ?? { return .None }
     .Some(terminal.Launch { argv, cwd: .Some(l.cwd.clone()), env: [(own.native_env.clone(), id.clone())], last_cwd: .None, resume: .None, ..launch.clone() })

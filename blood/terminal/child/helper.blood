@@ -31,6 +31,16 @@ pub fn Helper.start(argv: Vec<str>) -> Helper needs { Tty } fails { NotStarted }
     }
 }
 
+/// The same for a program that is never given a descriptor: its number, and the server's end of its words.
+pub fn start_writer(argv: Vec<str>) -> (i32, std.os.Fd) needs { Tty } fails { NotStarted } {
+    let list = listed(argv)?
+    let (words, its_words) = std.os.unix_pair() catch { e => fail not_spawned(e) }
+    let pid = try Sys.start_helper(list.view_of(), its_words.borrow().raw_fd(), -1)
+    std.os.close_quiet(move its_words)
+    set_waits(words, false)
+    match pid { .Ok(pid) => (pid, words), .Err(e) => { std.os.close_quiet(move words); fail not_spawned(e) } }
+}
+
 /// Ends it at once. `is_over` has to be asked until it says so.
 pub fn kill_helper(pid: i32) needs { Tty } { if pid > 1 { let _ = Sys.kill(pid, 9) ?? 0 } }
 
