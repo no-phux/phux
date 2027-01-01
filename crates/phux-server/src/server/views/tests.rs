@@ -51,6 +51,15 @@ fn who_was_not_there_gets_only_the_picture() {
     }
 }
 
+/// A program numbers its chunks itself.
+#[test]
+fn nothing_comes_after_the_largest_place() {
+    let mut behind = held(Some(u64::MAX - 1), &[u64::MAX]);
+    assert_eq!(seqs(&behind.before(u64::MAX)), [u64::MAX]);
+    let mut there = held(Some(u64::MAX), &[]);
+    assert_eq!(seqs(&there.before(u64::MAX)), [0; 0]);
+}
+
 #[test]
 fn a_picture_waits_for_what_it_stands_for() {
     assert!(held(Some(3), &[4]).is_early(5));

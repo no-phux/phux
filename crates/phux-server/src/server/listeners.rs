@@ -245,11 +245,10 @@ impl Guests {
         let grant = let_in(&*self.policy, identity).await?;
         let (caller, has_left) = if grant.is_owner() {
             let pid = pid_of(identity).unwrap_or(0);
-            host.with(|server, _| {
-                let caller = server.caller(pid);
-                let has_left = caller.block.is_none() && server.has_left_a_block(pid);
-                (caller, has_left)
-            })
+            let caller = host.caller(pid).await;
+            let has_left =
+                caller.block.is_none() && host.with(|server, _| server.has_left_a_block(pid));
+            (caller, has_left)
         } else {
             let caller = Caller {
                 actor: Actor {

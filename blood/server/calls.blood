@@ -32,7 +32,16 @@ priv struct Call { number: u32, what: What, maker: u64 = 0, named: Option<Named>
 @derive(Copy)
 pub struct Named { block: wire.BlockKey, alias: wire.Alias, ties: bool }
 
-pub struct Calls { priv all: Vec<Call> = [], priv last: u32 = 0 }
+pub struct Calls {
+    priv all: Vec<Call> = [],
+    priv last: u32 = 0,
+    /// Reviews whose creator reads how they go on. It gives up by itself.
+    pub read_now: Vec<u32> = [],
+    /// Reviews whose creator gave up reading.
+    pub late: Vec<u32> = [],
+    /// What the server itself would have begun, had it been read in time: the number, the block and how that was.
+    priv left: Vec<(u32, wire.BlockKey, wire.Revision)> = [],
+}
 
 pub fn Calls.new() -> Calls { Calls {} }
 /// But for who waits for something that may never come.
@@ -189,6 +198,11 @@ pub fn Host.is_asked(h: Host, number: u32, maker: u64) -> bool { h.calls.all.any
 pub fn Host.answers_no_more(mut h: Host, maker: u64) {
     for number in [c.number for c in h.calls.all if c.maker == maker] { h.call_is_lost(number, "its creator went away") }
     h.answers_are_lost()
+}
+
+/// Its time is over, but for one that is read.
+pub fn Host.call_is_due(mut h: Host, number: u32) {
+    if h.calls.read_now.contains(number) { h.timer(SLACK_MS * 1_000_000, .Call(number)) } else { h.call_is_lost(number) }
 }
 
 pub fn Host.call_is_lost(mut h: Host, number: u32, why: str = "it took too long") {

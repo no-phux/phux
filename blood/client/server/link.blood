@@ -58,6 +58,8 @@ pub struct Link {
     /// Nobody else types into what it draws, until it lets go.
     pub takes: bool = false,
     priv typed: u64 = 0,
+    /// This connection, for the one after it.
+    pub before: Before = Before {},
     /// The block that had the keyboard when the last connection ended, and its run.
     priv typed_at: Option<(Key, u64)> = .None,
     priv told: Option<Showing> = .None,
@@ -243,6 +245,7 @@ priv fn end_of(why: u64) -> str {
 
 pub fn Link.greeted(mut l: Link, mut out: std.bytes.Bytes, seed: [u8], body: [u8]) fails { std.Malformed } {
     let w = welcome(body)?
+    l.goes_on(body)
     // With the hello.
     let asked = l.arriving.reading != 0
     // Another server at the same socket has other sessions.

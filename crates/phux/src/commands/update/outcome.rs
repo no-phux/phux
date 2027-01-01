@@ -1,11 +1,14 @@
 //! Refusals, effects, handoff, and how an update reports what it did.
 
+use std::process::ExitCode;
+
 use super::desktop::Desktop;
 use super::{
     Asset, Build, Channel, DOCUMENT_SCHEMA_VERSION, Entry, Handoff, Install, InstallSource,
     PathBuf, Plan, ReleaseSource, Served, UnknownReason, UpdateError, Version, VersionChange,
     Which, codes, current_protocol, shared,
 };
+use crate::exit_codes::{EXIT_SUCCESS, EXIT_USAGE};
 
 /// Why `phux update` will not perform an update itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +169,13 @@ impl Outcome {
             use Handoff::{Behind, Current, Elsewhere};
             !matches!(went, Current | Behind(_) | Elsewhere(_))
         })
+    }
+
+    /// What is installed is not what serves, if a server went back.
+    pub(super) fn status(&self) -> ExitCode {
+        let went_back = |one: &Served| matches!(one.went, Handoff::WentBack(_));
+        let is_back = self.servers.iter().any(went_back);
+        ExitCode::from(if is_back { EXIT_USAGE } else { EXIT_SUCCESS })
     }
 
     /// The stable machine document.

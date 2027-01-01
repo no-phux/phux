@@ -4216,6 +4216,8 @@ Flags:
       --operation-id <KEY>  Durable retry identity: nonzero 32-hex. Reuse only
                             with identical sender, recipients, thread and body
                             in the same work store.
+      --letter-only         Only store it, and say it in no chat among the
+                            recipients.
       --as <ADDRESS>        Speak as this address instead of this pane.
       --json                Print JSON instead of text (`phux help json`).
   -h, --help                Print help

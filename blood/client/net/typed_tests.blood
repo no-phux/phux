@@ -57,6 +57,19 @@ test "keys that a broken link may have lost are told of once" {
     assert t.said.is_empty()
 }
 
+test "a server that knows how much came leaves no doubt" {
+    for (came, said) in [(2u64, ""), (1u64, ARE_LOST)] {
+        let t = started()
+        let _ = typed(mut t, true)
+        let _ = typed(mut t, true)
+        t.lost()
+        // One that breaks before it is greeted is not the one that is asked about.
+        t.lost()
+        t.greets(.Some(came))
+        assert t.said == said
+    }
+}
+
 test "what was typed while the server was away is lost" {
     let t = started()
     t.lost()

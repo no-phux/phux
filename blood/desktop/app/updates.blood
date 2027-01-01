@@ -9,6 +9,8 @@ priv const FIRST_NS: u64 = 10000000000
 priv const DAY_NS: u64 = 86400000000000
 
 pub struct Updates {
+    /// The version and the build of this app.
+    pub runs: str = desk.base.VERSION,
     /// When it looks next. None: never, as under a script.
     priv due: Option<u64> = .None,
     /// The settings allow it.

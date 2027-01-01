@@ -24,6 +24,15 @@ priv fn stand_ins(all: Vec<Slot>) -> Vec<str> {
     out
 }
 
+/// Which edge is in this program. Every release has one, and a build without one takes what lies beside it.
+priv fn edge() -> Check needs { inside.Writes, std.sys.Env } {
+    if inside.edge_hash() is .Some(hash) { return pass("edge", "phux-edge ${hash} is in this phux") }
+    match try phux.place.edge() {
+        .Ok(beside) => pass("edge", "no edge is in this phux; it takes ${beside}"),
+        .Err(_) => warn("edge", "no edge is in this phux, and no phux-edge is beside it: nobody can connect from outside, and this computer reaches no other", "a release of phux has one"),
+    }
+}
+
 priv fn listeners(socket: str, h: Heard) -> Check needs { phux.Io } {
     if h.absent { return warn("remote-listeners", "no server to ask about remote listeners", START) }
     if h.no is .Some(no) {
@@ -32,6 +41,7 @@ priv fn listeners(socket: str, h: Heard) -> Check needs { phux.Io } {
             if is_gone { "the socket may be stale — remove it and start a fresh server" } else { "see the server log for why this request failed" })
     }
     if !h.deaf.is_empty() { return warn("remote-listeners", "could not ask the server about remote listeners: ${h.deaf}", "see the server log for why this request failed") }
+    if !h.unavailable.is_empty() { return bad("remote-listeners", "nobody can connect from outside: ${h.unavailable}", "mend that, and then run `phux upgrade`") }
     listening(h.listeners, !may_be(in_state("PHUX_WS_TOKENS", "remote-tokens")))
 }
 

@@ -1,6 +1,7 @@
 # phux's server in Blood
 
-`phuxd` takes the arguments of `phux server` and listens where the one in `crates/phux-server` would. It keeps
+It is a part of the program `phux` ([`blood/cli`](../cli)): `phux server` is read there, and then the same process goes on
+as the server. What is called `phuxd` in the code and in these pages is that process. It listens where the one in `crates/phux-server` would. It keeps
 sessions, tabs and blocks in the [store](../store), runs terminals, lets other programs make blocks, and can be
 replaced by another build of itself while everything in it goes on. What it does not have yet: listeners beyond the
 Unix socket (`--quic` and its like are refused). Settings in Lua need nothing here: no server runs Lua, `phux lua` does.
@@ -49,14 +50,27 @@ server ends, is there again too.
 A new kind of block is a creator. No file but its own asks what kind a block is.
 
 `just server-judge` runs phux's own end-to-end tests with the Rust command line and this server. Those in
-`tools/src/blood/server-judge*.toml` have to pass. Those in `server-judge-edge.toml` need `phux-edge` beside the server.
+`tools/src/blood/server-judge*.toml` have to pass. Those in `server-judge-edge.toml` need `phux-edge` beside the server, or in it.
 `just server-judge --late` runs the listed ones with a disk that takes 300 ms more for each change: what counts on a quick
 one fails there. Run it before a part of the server lands.
 Those in `server-judge-browser.toml` count only where `CHROME` names a browser, which it has to in CI; that file says how to run them.
 CI judges this and the command line (`just cli-judge`) with each change: `.github/workflows/blood-judge.yml`.
 
-## When this and the command line are one program
+A run of a judge needs `PHUX_TEST_BLOOD_TUI` (the terminal client, `target/blood/bphux` from `just blood-tui-build`; without
+it 26 tests that attach fail) and `CHROME` (a Chromium; `CHROME_ARGS=--no-sandbox` too where the system forbids one its
+sandbox), and has to have `PHUX_PROFILE`, `PHUX_SOCKET` and `PHUX_TERMINAL_ID` unset. With a release build of
+`phux-edge` inside, `shared_home::each_computer_keeps_its_own` fails: only a debug build heeds the name that a test gives a
+computer.
 
-`read_policy` in `policy.blood` runs `phux policy show` from the folder of `phuxd` and trusts its answer. In one program
-it has to call the function that the command does, or start its own file again. `phux_beside` must not be asked then: what
-it finds could be another `phux`, and that one would say whether this server may run.
+A judge ends with the commands that the server started and only the Rust phux has: a `phux` without them can't ship, however
+many tests pass. `sh blood/server/alone.sh PHUX` tries the one file where no other phux is, and opens each kind of tile.
+
+## phux-edge and the policy
+
+`phux-edge` has the network and stays a program of its own. A release has it inside ([`blood/inside`](../inside)):
+`keeps_edge` in `builds.blood` puts it into a folder for this build beside the store, and its bytes are compared before each
+start. A build without one takes what lies beside it. Where it can't be unpacked the server serves this computer alone and
+`phux status` says why, and a server that would take over refuses before anything ends.
+
+`read_policy` in `policy.blood` starts this same file again for `phux policy show`, never another `phux`. The command line
+in Blood can't read a policy yet, so on a computer that has one this server does not start.

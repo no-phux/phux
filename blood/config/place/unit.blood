@@ -27,21 +27,25 @@ pub fn uid() -> u32 { std.os.current_euid() ?? 0 }
 
 pub fn launchd_target() -> str needs { std.sys.Env, std.sys.Process } { "gui/${uid()}/${label(profile())}" }
 
-/// Where the unit of this profile is, or why nobody knows.
-pub fn path(m: Manager) -> Result<str, str> needs { std.sys.Env, std.sys.Process } {
+/// Why nobody knows where the unit is.
+@derive(Eq, Show)
+pub struct NoPlace { pub why: str }
+
+/// Where the unit of this profile is.
+pub fn path(m: Manager) -> str needs { std.sys.Env, std.sys.Process } fails { NoPlace } {
     let home = std.sys.Env.var_non_empty("HOME")
-    let none = "HOME is not set; cannot determine the per-user unit directory"
+    let none = NoPlace { why: "HOME is not set; cannot determine the per-user unit directory" }
     if m is .Launchd {
-        let .Some(h) = home else { return .Err(none) }
-        return .Ok("${h}/Library/LaunchAgents/${label(profile())}.plist")
+        let .Some(h) = home else { fail none }
+        return "${h}/Library/LaunchAgents/${label(profile())}.plist"
     }
-    let base = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? if home is .Some(h) { "${h}/.config" } else { return .Err(none) }
-    .Ok("${base}/systemd/user/${systemd_unit()}")
+    let base = std.sys.Env.var_non_empty("XDG_CONFIG_HOME") ?? if home is .Some(h) { "${h}/.config" } else { fail none }
+    "${base}/systemd/user/${systemd_unit()}"
 }
 
 /// What stands in the unit of this profile.
 pub fn text(m: Manager) -> Option<str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let .Ok(path) = path(m) else { return .None }
+    let path = path(m) ?? { return .None }
     .Some(std.sys.Fs.read_text(path) ?? { return .None })
 }
 

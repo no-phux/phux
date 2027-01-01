@@ -16,6 +16,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::rights::Rights;
 use super::shown::Drawn;
+use super::typed_on::Typing;
 use crate::audit::AuditActor;
 use crate::auth::Link;
 use crate::edge::Viewer;
@@ -73,6 +74,8 @@ pub(super) struct Client {
     /// How many views it has opened.
     pub(super) streams: u64,
     pub(super) out: Out,
+    /// What it typed, for when it comes back on another connection.
+    pub(super) typing: Typing,
     /// Ends what is still looked up for it once it is gone.
     pub(super) gone: CancellationToken,
 }
@@ -283,6 +286,11 @@ impl Out {
     pub(super) fn part(&self, why: DetachReason) {
         self.say_why(why, why.describe());
         self.finish();
+    }
+
+    /// It is on another connection by now, and nobody reads this one.
+    pub(super) fn ends(&self) {
+        self.over.notify_one();
     }
 
     fn say_why(&self, reason: DetachReason, message: &str) {

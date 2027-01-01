@@ -355,6 +355,7 @@ fn handoff_tokens_are_stable() {
     assert_eq!(Handoff::Skipped.as_str(), "skipped");
     assert_eq!(Handoff::Refused(String::new()).as_str(), "refused");
     assert_eq!(Handoff::Failed(String::new()).as_str(), "failed");
+    assert_eq!(Handoff::WentBack(String::new()).as_str(), "went_back");
     assert_eq!(Handoff::Current.as_str(), "current");
     assert_eq!(Handoff::Behind(String::new()).as_str(), "behind");
     assert_eq!(

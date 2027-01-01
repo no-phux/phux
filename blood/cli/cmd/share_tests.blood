@@ -41,7 +41,7 @@ test "what is no text goes as base64, and has no lines" {
 }
 
 test "a folder that is missing is not made before it may be shared, and a file is shared alone" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let top = std.sys.Fs.resolve(dir.path())?

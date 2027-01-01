@@ -146,7 +146,7 @@ pub fn Line.intake(l: Line) -> Option<str> {
 }
 
 /// It shows its session, and what is sent now gets there.
-pub fn Line.is_up(l: Line) -> bool { l.core.placed && l.core.client.connection is .Attached }
+pub fn Line.is_up(l: Line) -> bool { l.core.placed && l.core.client.connection is .Attached && !l.server.is_cut() }
 
 /// Nothing is left to show of its session.
 pub fn Line.is_over(l: Line) -> bool {

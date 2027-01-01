@@ -50,7 +50,7 @@ priv fn last(lines: Vec<str>) -> str { lines[lines.len() - 1].clone() }
 priv fn failure(o: Outcome) -> str { if o.desktop is .Some(.Failed(why)) { why.clone() } else { "none" } }
 
 test "the app goes to the one that the channel names, and back without a network" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -81,7 +81,7 @@ test "the app goes to the one that the channel names, and back without a network
 }
 
 test "a dry run says that a newer app is ready, and changes nothing" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -106,7 +106,7 @@ test "a dry run says that a newer app is ready, and changes nothing" {
 }
 
 test "the app that is kept is the one from before the program" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let root = dir.path()
@@ -130,7 +130,7 @@ test "the app that is kept is the one from before the program" {
 }
 
 test "an app that is missing, foreign, of another build, older or damaged replaces nothing" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         for (case, part) in [("missing", "404"), ("foreign", "sign"), ("other", "is not Phux Blood of"), ("older", "older"), ("cut", "checksum mismatch"), ("empty", "checksum mismatch"), ("longer", "checksum mismatch")] {
             let dir = std.r#test.TempDir.new()?
             defer std.r#test.TempDir.close_quiet(move dir)
@@ -153,7 +153,7 @@ test "an app that is missing, foreign, of another build, older or damaged replac
 }
 
 test "the app follows the numbered releases, never backwards, and stays for a version that was asked for" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         for (build, at, from) in [("v0.0.1", 1u64, "0.0.1"), ("blood.newest", 4000000000, "newest"), ("v10.0.0", 4000000000, "")] {
             let dir = std.r#test.TempDir.new()?
             defer std.r#test.TempDir.close_quiet(move dir)

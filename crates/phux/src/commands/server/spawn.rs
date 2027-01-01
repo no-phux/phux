@@ -458,6 +458,7 @@ pub(super) fn skew_handover_lines(
         Ok(UpgradeAck::Upgrading) => vec![format!(
             "the running server is {theirs}, this binary is {ours} — upgrading it in place"
         )],
+        Ok(UpgradeAck::WentBack(told)) => vec![told.clone()],
         Ok(UpgradeAck::Refused(message) | UpgradeAck::Unexpected(message)) => vec![format!(
             "the server declined the upgrade ({message}); continuing on {theirs}"
         )],

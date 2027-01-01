@@ -1,7 +1,7 @@
 namespace phux.link
 
 test "a quick link to another computer asks once, and no more when the way breaks" {
-    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys } {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, inside.Place, inside.Own } {
         let (near, far) = std.sys.Unix.pair()?
         // The edge says that it got there, and then the way ends.
         let sent = try std.sys.Net.send(far, std.bytes.of_str("\n"))
@@ -23,7 +23,7 @@ priv fn way() -> (phux.line.Line, std.os.Fd) needs { Io } fails { std.sys.IoErro
 }
 
 test "a new connection keeps what ends a wait, and the old one is closed once" {
-    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys } {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, inside.Place, inside.Own } {
         let (first, far) = way()?
         defer { std.sys.close_quiet(move far) }
         let (second, end) = way()?

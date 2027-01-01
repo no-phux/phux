@@ -1,7 +1,8 @@
 # The edge
 
 `phux-edge` is everything of phux that touches a network: listeners, dialing, pairing, and the records of who may
-come in. It is the Rust code that was in `crates/phux-server`. `phuxd`, the server in [Blood](../../blood/server),
+come in. It is the Rust code that was in `crates/phux-server`. The program itself is built from
+[`phux-pairing`](../phux-pairing), which has what the command line asks of it. `phuxd`, the server in [Blood](../../blood/server),
 knows no network. It sees connections on this computer, and for each one who is there.
 
 The edge reads frame lengths, and of a way to another computer the first message in each direction. It never looks at
@@ -161,8 +162,7 @@ Its exit code is the answer, and stderr has the reason of 1 and 2:
 
 So only 0 means old, and only 3 means away.
 
-**Pairing and records** (`phux pair`, `host`, `workload`) are commands of `phux-edge` that work on the files, as they
-do now. The command line passes them on.
+**What the command line asks for** once (a first meeting, a key, a pairing) has [a page of its own](COMMANDS.md).
 
 ## The log
 

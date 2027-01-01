@@ -36,6 +36,7 @@ use super::rest::Rest;
 use super::send::Sent;
 use super::settings::Current;
 use super::sizes::Sizes;
+use super::typed_on::Gone;
 use super::views::Views;
 use super::watch::Passing;
 use crate::creators::{Asked, ConnId, Failed, Opening, Registry, Said};
@@ -90,6 +91,8 @@ pub(super) struct Server {
     pub(super) claimed: BTreeSet<OperationId>,
     pub(super) answers: Answers,
     pub(super) sent: Sent,
+    /// What was typed on connections that are over.
+    pub(super) gone: Gone,
     pub(super) approvals: Approvals,
     /// None before they are started, and when nobody wants any.
     pub(super) plugins: Option<Plugins>,
@@ -170,6 +173,7 @@ impl Host {
                 claimed: claimed.into_iter().map(|one| one.operation).collect(),
                 answers: Answers::new(judges_within),
                 sent: Sent::default(),
+                gone: Gone::default(),
                 approvals: Approvals::default(),
                 plugins: None,
                 last_client: 0,

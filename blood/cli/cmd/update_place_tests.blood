@@ -9,7 +9,7 @@ priv fn cut_off(place: str, name: str, marker: str) -> str needs { std.sys.Fs } 
 }
 
 test "an app that the power left aside comes back, and never over another" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let place = "${dir.path()}/a"
@@ -29,7 +29,7 @@ test "an app that the power left aside comes back, and never over another" {
 }
 
 test "a dry run and a look put no app back" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let (bin, place) = ("${dir.path()}/bin", "${dir.path()}/apps")
@@ -46,7 +46,7 @@ test "a dry run and a look put no app back" {
 }
 
 test "only a whole app in a folder of an update comes back" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let (place, elsewhere) = ("${dir.path()}/a", "${dir.path()}/b")
@@ -61,7 +61,7 @@ test "only a whole app in a folder of an update comes back" {
 }
 
 test "the app is where the installer noted it, and nowhere else" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let (bin, place) = ("${dir.path()}/bin", "${dir.path()}/my apps")
