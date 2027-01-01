@@ -330,6 +330,14 @@ test("Release Please and the press take turns changing the same release PR", () 
   expect(job(press, "press")["concurrency"]).toBe("phux-release-pr");
 });
 
+test("the integrations of a train wait until its phux is public", () => {
+  const integrations = job(workflow("release.yml"), "integrations");
+  expect(integrations["needs"]).toEqual(["plan", "cli"]);
+  expect(integrations["if"]).toContain(
+    "(needs.plan.outputs.phux_tag == '' || needs.cli.result == 'success')",
+  );
+});
+
 test("Release Please freezes PR rewriting only, keeps tag creation and fails closed", () => {
   const release = job(workflow("release.yml"), "release-please");
   const armed = steps(release).find((step) => step["id"] === "armed");

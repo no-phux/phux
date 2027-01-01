@@ -309,11 +309,13 @@ jobs:
       AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
 
   # npm trusted publishing trusts the entry workflow file, so the integration
-  # release is dispatched, never called.
+  # release is dispatched, never called. It may need the phux of its train, so that one is public first.
   integrations:
     name: publish integrations
-    needs: plan
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.integration_tags != '[]' && needs.plan.outputs.integration_tags != '' }}
+    needs: [plan, cli]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.integration_tags != '[]' && needs.plan.outputs.integration_tags != ''
+      && (needs.plan.outputs.phux_tag == '' || needs.cli.result == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
