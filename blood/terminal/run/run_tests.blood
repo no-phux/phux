@@ -80,7 +80,9 @@ test "who ignores the end is killed, with what runs in front" {
         let before = std.sys.Clock.now()
         assert(shell > 1 && front > 1 && shell != front)
         b.ts.stop(n, std.sys.Clock.now())
-        assert(b.ends(n)? == .Signaled(9))
+        // The one in front is killed first, and the shell may say so before it is killed itself.
+        let how = b.ends(n)?
+        assert(how == .Signaled(9) || how == .Exited(128 + 9))
         let took = std.sys.Clock.now() - before
         assert(took >= S / 2 && took < 3 * S)
         assert(is_soon_gone(shell) && is_soon_gone(front))
