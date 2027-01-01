@@ -153,6 +153,9 @@ priv fn Tool.only(t: Tool, part: phux.Spec, args: std.json.Value) fails { phux.R
 /// `--tail=5`, once for each that was given. An option without a value is on when it is true, or when it is named.
 priv fn option(x: phux.Take, args: std.json.Value) -> Vec<str> {
     let word = if x.long.is_empty() { "-${x.short}" } else { "--${x.long}" }
+    let any = phux.values.of(x.said.schema)
+    // What may be any JSON is given as JSON.
+    if phux.values.has(any, "type") && phux.values.at(any, "type") is .Null && phux.values.has(args, x.said.tool) { return ["${word}=${phux.values.at(args, x.said.tool).encode()}"] }
     let given = given_of(args, x.said.tool)
     if x.has_value() { return ["${word}=${g}" for g in given] }
     if given.any({ g => g == "true" || g == x.long }) { [word] } else { [] }

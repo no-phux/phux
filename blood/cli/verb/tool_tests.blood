@@ -14,6 +14,7 @@ test "a call of a tool is a command line" {
     assert words("phux_new", "{\"name\":\"a\",\"lifetime\":\"ephemeral\",\"command\":[\"-x\"]}")? == ["new", "--json", "--session=a", "--ephemeral", "--", "-x"]
     assert words("phux_new", "{\"name\":\"a\",\"lifetime\":\"persistent\"}")? == ["new", "--json", "--session=a"]
     assert words("phux_tag", "{\"action\":\"add\",\"target\":\"@1\",\"tags\":[\"a\",\"b\"],\"socket\":\"/x\"}")? == ["tag", "add", "--json", "--socket=/x", "--", "@1", "a", "b"]
+    assert words("phux_plugin_action", "{\"plugin_id\":\"a\",\"action_id\":\"b\",\"input\":\"5\"}")? == ["config", "run", "--json", "--input-json=\"5\"", "--", "a", "b"]
 }
 
 test "what does not fit is refused in words" {
