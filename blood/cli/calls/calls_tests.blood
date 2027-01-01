@@ -20,3 +20,10 @@ test "a value that anybody may have changed names no key" {
     assert lua.text_in(any_data(), "name") == .Some(DATA_CHANGED)
     assert lua.members(lua.part(any_data(), "fields")).is_empty()
 }
+
+test "who follows is told when no server runs" {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys } {
+        assert code(try linked("/nowhere/phux2.sock")) == "no_server"
+        assert code(try follow("/nowhere/phux2.sock", .None, .None)) == "no_server"
+    }
+}

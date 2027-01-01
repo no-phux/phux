@@ -50,7 +50,7 @@ pub fn follow(socket: str, only: Option<Vec<str>>, own: Option<str>) -> Follow n
         f.connect()?
         while !f.has_begun && std.sys.Clock.now() < end { f.take(.Some(end))? }
     }
-    if began is .Err(why) { fail wrong(phux.link.refusal(why)) }
+    if began is .Err(why) { fail wrong(phux.met.judged(socket, "", WELCOME, why)) }
     f
 }
 
