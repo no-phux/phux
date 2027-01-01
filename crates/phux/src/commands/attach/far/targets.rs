@@ -3,7 +3,7 @@
 use super::Asks;
 use crate::commands::agent::AgentAction as Agent;
 use crate::commands::agent::resource_session::SessionAction;
-use crate::commands::agent::tree::{PageAction, SurfaceAction, TreeAction};
+use crate::commands::agent::tree::{AppAction, PageAction, SurfaceAction, TreeAction};
 use crate::commands::chat::ChatAction as Chat;
 use crate::commands::share::ShareAction;
 use crate::commands::{
@@ -166,6 +166,9 @@ const fn of_agent(action: &mut Agent) -> (Option<&mut String>, bool) {
             TreeAction::Click { args } => (Some(&mut args.target), args.json),
             TreeAction::Open(_) | TreeAction::Publish(_) | TreeAction::Mirror(_) => (None, false),
         },
+        Agent::App {
+            action: AppAction::Run { pane, .. },
+        } => (pane.as_mut(), false),
         Agent::ReportState { target, json, .. }
         | Agent::Surface {
             action: SurfaceAction::Snapshot { target, json, .. },
@@ -289,6 +292,7 @@ mod tests {
             ("rename box/work new", vec!["box/work"]),
             ("resource show box/@1", vec!["box/@1"]),
             ("agent tree snapshot box/@1", vec!["box/@1"]),
+            ("agent app run --pane box/@1 xterm", vec!["box/@1"]),
             ("chat send box/plan -m hi", vec!["box/plan"]),
             ("chat add box/plan box/@1", vec!["box/@1", "box/plan"]),
             ("ls", vec![]),
