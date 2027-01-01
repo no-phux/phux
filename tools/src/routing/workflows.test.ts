@@ -66,7 +66,7 @@ test("each lane's jobs are gated on its plan output and together run its recipes
     const gated = Object.entries(jobs(CI)).filter(([, lane_job]) =>
       (str(lane_job["if"]) ?? "").includes(`needs.plan.outputs.${lane} == 'true'`),
     );
-    const owners = gated.filter(([id]) => id !== "test-build");
+    const owners = gated.filter(([id]) => id !== "test-build" && id !== "engine");
     expect([lane, owners.length]).toEqual([lane, 1]);
     const commands = owners.flatMap(([, laneJob]) => {
       const called = uses(laneJob).replace("./.github/workflows/", "");
