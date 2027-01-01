@@ -7,6 +7,8 @@ final class QualificationProbe: NSObject {
     let session: String
     let onList: Bool
     let resuming: Bool
+    /// How often the reopening step runs before its own turn: none, but for a run that looks for a rare failure.
+    let reopens: Int
     private var contracts: [String] = []
     private var keyID: String?
     private var transport: String?
@@ -24,6 +26,8 @@ final class QualificationProbe: NSObject {
         session = arguments[at + 1]
         resuming = arguments.contains("--qualification-resume")
         onList = !arguments.contains("--qualification-older")
+        let count = arguments.firstIndex(of: "--qualification-reopens").map { arguments.dropFirst($0 + 1).first }
+        reopens = count.flatMap { $0 }.flatMap(Int.init) ?? 0
         super.init()
         // Blood's renderer traces its frames to stderr when it is made, so stderr goes to a file this launch keeps.
         _ = setenv("BLOOD_UI_METAL_TRACE", "2", 1)
