@@ -1,0 +1,59 @@
+/// The conversation that an agent is started with, under a name that is known, so that it can go on later.
+namespace phux.launch
+
+priv const MOST_NAME: u64 = 120
+
+pub struct Talk {
+    pub argv: Vec<str>,
+    /// Tells the agent's hooks which conversation it is.
+    pub variable: phux.Assignment,
+    /// What the server keeps.
+    pub record: str,
+}
+
+/// What the server keeps of a conversation.
+@derive(std.Json)
+priv struct Record { plugin_id: str, integration_id: str, native_id: str }
+
+/// A new conversation, or the one that the variable of the template names. Nothing for an agent that takes no name.
+pub fn talk_for(l: plugin.Launch) -> Option<Talk> needs { phux.Io } fails { config.Trouble } {
+    let .Some(s) = l.session else { return .None }
+    if !s.resumes() { return .None }
+    if std.sys.Env.var(s.native_env) is .Some(id) { return .Some(named(l, s, s.with_id(l.argv, s.resume_args, id) catch { why => fail for_it(l, why) }, id)?) }
+    if !s.names_new() { return .None }
+    let id = new_id()
+    .Some(named(l, s, s.with_id(l.argv, s.fresh_args, id) catch { why => fail for_it(l, why) }, id)?)
+}
+
+/// The same for `argv`, which begins a copy of another conversation.
+pub fn talk_for_copy(l: plugin.Launch, argv: Vec<str>) -> Option<Talk> needs { phux.Io } fails { config.Trouble } {
+    let .Some(s) = l.session else { return .None }
+    if !s.names_new() { return .None }
+    let id = new_id()
+    .Some(named(l, s, s.with_id(argv, s.fresh_args, id)?, id)?)
+}
+
+priv fn for_it(l: plugin.Launch, why: config.Trouble) -> config.Trouble { plugin.trouble("integration ${phux.quoted(l.integration)}: ${why.message}") }
+
+priv fn named(l: plugin.Launch, s: plugin.Session, argv: Vec<str>, id: str) -> Talk fails { config.Trouble } {
+    check_name("plugin_id", l.plugin)?
+    check_name("integration_id", l.integration)?
+    Talk {
+        argv: argv.clone(), variable: phux.Assignment { key: s.native_env.clone(), value: id.clone() },
+        record: std.json.encode(Record { plugin_id: l.plugin.clone(), integration_id: l.integration.clone(), native_id: id.clone() }),
+    }
+}
+
+pub fn check_name(what: str, name: str) fails { config.Trouble } {
+    if name.is_empty() || name.len() > MOST_NAME { fail plugin.trouble("agent session ${what} must contain 1..=${MOST_NAME} UTF-8 bytes") }
+    if name.trim() != name || plugin.has_control(name) { fail plugin.trouble("agent session ${what} must be trimmed and control-free") }
+}
+
+/// A random UUID, of version 4.
+priv fn new_id() -> str needs { phux.Io } {
+    let (high, low) = (phux.link.chance() & 0xffffffffffff0fff | 0x4000, phux.link.chance() & 0x3fffffffffffffff | 0x8000000000000000)
+    let (a, b) = ("", "")
+    a.push_hex_u64(high, 16)
+    b.push_hex_u64(low, 16)
+    "${a[..8]}-${a[8..12]}-${a[12..]}-${b[..4]}-${b[4..]}"
+}

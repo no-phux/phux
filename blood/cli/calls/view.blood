@@ -1,0 +1,119 @@
+/// A session as `session.view` and the lists have it.
+namespace phux.calls
+
+/// A session with all that is in it, and which block somebody looked at last.
+pub struct Whole { pub view: wire.SessionView, pub shown: Option<wire.BlockKey> }
+
+/// The split that has one block on each side.
+pub struct Between { pub id: str, pub axis: wire.Axis, pub in_order: bool }
+
+/// The tab that was shown last, else the first.
+pub fn Whole.shown_tab(w: Whole) -> Option<wire.Tab> {
+    let tabs = phux.link.tabs_of(w.view)
+    if w.shown is .Some(block) { if phux.link.tab_with(w.view, block) is .Some(key) { for t in tabs { if t.key == key { return .Some(t.clone()) } } } }
+    if tabs.is_empty() { .None } else { .Some(tabs[0].clone()) }
+}
+
+pub fn Whole.tab(w: Whole, key: wire.TabKey) -> Option<wire.Tab> { for t in w.view.tabs { if t.key == key { return .Some(t.clone()) } }; .None }
+
+pub fn Whole.block(w: Whole, key: wire.BlockKey) -> Option<wire.BlockView> { for b in w.view.blocks { if b.block.key == key { return .Some(b.clone()) } }; .None }
+
+/// The block with the keyboard in a tab, else the first in front.
+pub fn Whole.focused(w: Whole, t: wire.Tab) -> wire.BlockKey {
+    let stacks = phux.link.stacks(t.layout)
+    if w.shown is .Some(key) && stacks.any({ s => s.blocks.contains(key) }) { return key }
+    phux.link.front_of(stacks[0])
+}
+
+/// How a script names it. Nothing for a block that this caller may not see.
+pub fn Whole.id(w: Whole, key: wire.BlockKey) -> std.json.Value { if w.block(key) is .Some(b) { lua.text(block_id(b.block.alias)) } else { .Null } }
+
+pub fn Whole.json(w: Whole) -> std.json.Value {
+    let session = w.view.session
+    let all: Vec<(str, std.json.Value)> = [("revision", std.json.Value.from_u64(w.view.r#view)), ("session_id", lua.text(session_id(session.key))), ("label", lua.text(session.name))]
+    if w.shown_tab() is .Some(t) { all.push(("active_window_id", lua.text(window_id(session.key, t.key)))) }
+    all.push(("windows", lua.list([w.window(t) for t in phux.link.tabs_of(w.view)])))
+    lua.object(all)
+}
+
+pub fn Whole.blocks(w: Whole) -> std.json.Value { lua.object([("blocks", lua.list([w.listed(b) for b in w.view.blocks]))]) }
+
+/// A block of a list.
+pub fn Whole.listed(w: Whole, b: wire.BlockView) -> std.json.Value {
+    let all = entry(b)
+    let tab = phux.link.tab_with(w.view, b.block.key)
+    all.push(("placement", lua.text(if tab is .Some(_) { "placed" } else { "detached" })))
+    if tab is .Some(key) { all.push(("window_id", lua.text(window_id(w.view.session.key, key)))) }
+    lua.object(all)
+}
+
+/// A tab, whose layout is its only layer.
+priv fn Whole.window(w: Whole, t: wire.Tab) -> std.json.Value {
+    let blocks: Vec<std.json.Value> = []
+    for s in phux.link.stacks(t.layout) { if w.block(phux.link.front_of(s)) is .Some(b) { blocks.push(lua.object(entry(b))) } }
+    let layer = lua.object([
+        ("layer_id", lua.text(layer_id(t.session, t.key))), ("kind", lua.text("tiled")), ("bounds", rect(WINDOW)), ("layout", w.layout(t, t.layout, WINDOW, "")),
+        ("blocks", lua.list(blocks)),
+    ])
+    lua.object([("window_id", lua.text(window_id(t.session, t.key))), ("label", lua.text(label(t))), ("focused_block_id", w.id(w.focused(t))), ("layers", lua.list([layer]))])
+}
+
+/// As parts of the window.
+@derive(Copy)
+priv struct Area { x: f64, y: f64, w: f64, h: f64 }
+priv const WINDOW: Area = Area { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }
+
+priv fn rect(a: Area) -> std.json.Value { lua.list([lua.number(a.x), lua.number(a.y), lua.number(a.w), lua.number(a.h)]) }
+
+priv fn Whole.layout(w: Whole, t: wire.Tab, node: wire.LayoutNodeStack, at: Area, path: str) -> std.json.Value {
+    match node {
+        .Leaf(stack) => lua.object([("block_id", w.id(phux.link.front_of(stack))), ("rect", rect(at))]),
+        .Split(s) => {
+            let ratio = s.share.n.to_f64() / WHOLE
+            let (first, second) = if s.axis is .Row {
+                let part = at.w * ratio
+                (Area { w: part, ..at }, Area { x: at.x + part, w: at.w - part, ..at })
+            } else {
+                let part = at.h * ratio
+                (Area { h: part, ..at }, Area { y: at.y + part, h: at.h - part, ..at })
+            }
+            lua.object([("rect", rect(at)), ("split", lua.object([
+                ("split_id", lua.text(split_id(t.session, t.key, path))), ("direction", lua.text(if s.axis is .Row { "horizontal" } else { "vertical" })),
+                ("ratio", lua.number(ratio)), ("before", w.layout(t, s.first, first, "${path}0")), ("after", w.layout(t, s.second, second, "${path}1")),
+            ]))])
+        },
+    }
+}
+
+/// The border between two blocks of one tab.
+pub fn Whole.between(w: Whole, a: wire.BlockKey, b: wire.BlockKey) -> Option<Between> {
+    let t = w.tab(phux.link.tab_with(w.view, a)?)?
+    between(t, t.layout, a, b, "")
+}
+
+priv fn between(t: wire.Tab, node: wire.LayoutNodeStack, a: wire.BlockKey, b: wire.BlockKey, path: str) -> Option<Between> {
+    let .Split(s) = node else { return .None }
+    if between(t, s.first, a, b, "${path}0") is .Some(found) { return .Some(found) }
+    if between(t, s.second, a, b, "${path}1") is .Some(found) { return .Some(found) }
+    let in_order = holds(s.first, a) && holds(s.second, b)
+    if !in_order && !(holds(s.first, b) && holds(s.second, a)) { return .None }
+    .Some(Between { id: split_id(t.session, t.key, path), axis: s.axis, in_order })
+}
+
+priv fn holds(node: wire.LayoutNodeStack, key: wire.BlockKey) -> bool { phux.link.stacks(node).any({ s => s.blocks.contains(key) }) }
+
+/// What every list says of a block. Scripts that were written for Rex look for the names that it has for a terminal.
+priv fn entry(b: wire.BlockView) -> Vec<(str, std.json.Value)> {
+    let (creator, flavor) = (b.block.made_by.creator.text(), b.block.made_by.flavor.text())
+    let is_ours = is_terminal(b)
+    [
+        ("block_id", lua.text(block_id(b.block.alias))), ("label", lua.text(called(b))), ("creator_name", lua.text(if is_ours { lua.TERMINAL } else { creator })),
+        ("flavor", lua.text(if is_ours { "${lua.TERMINAL}.shell" } else { flavor })), ("kind", lua.text("${creator}/${flavor}")),
+    ]
+}
+
+pub fn is_terminal(b: wire.BlockView) -> bool { b.block.made_by.creator.text() == phux.link.TERMINAL }
+
+pub fn called(b: wire.BlockView) -> str { b.block.name.clone() ?? b.block.made_by.flavor.text() }
+
+pub fn label(t: wire.Tab) -> str { t.name.clone() ?? "Window ${t.key.text()[..8]}" }

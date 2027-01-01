@@ -1,0 +1,29 @@
+/// What the address of a relay and its pin have to be: `plan_connector` in crates/phux-edge is the reference, in its words
+/// too.
+namespace phux.relay
+
+/// Refuses what no server could dial.
+pub fn may_dial(relay: str, pin: Option<str>) fails { phux.Refusal } {
+    if pin is .Some(p) && (config.authorities.authority(p) is .None || p.trim().starts_with("sha256:")) {
+        fail misuse("relay cert-fingerprint must be a SHA-256 fingerprint (64 hex digits, optionally colon-separated) as printed by `phux pair`")
+    }
+    let host = host_of(relay) catch { why => fail misuse("connector relay ${phux.quoted(relay)} is malformed: ${why.text}") }
+    if pin is .None && !is_here(host) { fail misuse("connector relay $relay is routable and requires cert-fingerprint") }
+}
+
+priv fn misuse(why: str) -> phux.Refusal { phux.refused("usage_error", "relay connect: $why", "see `phux relay connect --help`", 1) }
+
+priv fn host_of(relay: str) -> str fails { phux.Why } {
+    let is_v6 = relay.starts_with("[")
+    let at = if is_v6 { relay.find("]:") ?? { fail phux.Why { text: "bracketed IPv6 must end with ]:PORT" } } } else { relay.rfind(":") ?? { fail phux.Why { text: "expected HOST:PORT" } } }
+    let host = relay[if is_v6 { 1 } else { 0 }..at].clone()
+    if host.is_empty() { fail phux.Why { text: "host is empty" } }
+    let port = std.num.parse_u16(relay[at + if is_v6 { 2 } else { 1 }..]) ?? 0
+    if port == 0 { fail phux.Why { text: "port must be an integer from 1 to 65535" } }
+    host
+}
+
+priv fn is_here(host: str) -> bool {
+    if host.lower() == "localhost" { return true }
+    match try std.sys.IpAddr.parse(host) { .Ok(.V4(_)) => host.starts_with("127."), .Ok(ip) => ip == .V6(std.sys.Ipv6Addr.LOCALHOST), .Err(_) => false }
+}

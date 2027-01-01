@@ -1,0 +1,133 @@
+/// `phux completion`.
+namespace phux.completion
+
+/// Print or install a shell completion script
+///
+/// Prints the script on stdout, or with `--install` writes it where the shell looks. The script asks this binary
+/// for candidates on every Tab, so it does not go stale after an upgrade. Nothing here contacts a server or reads
+/// config. `--install` never edits a startup file: when the shell needs a line added once, it is printed. A script
+/// written by hand for zsh goes in a directory on `$fpath`.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "completion", heading: "Scripting", order: 143, alone: true,
+    examples: "phux completion zsh --install\nphux completion zsh > ~/.zfunc/_phux\nphux completion fish > ~/.config/fish/completions/phux.fish")
+pub struct Completion {
+    /// Shell dialect to generate for.
+    @phux.Verb(value: "SHELL")
+    pub shell: Shell,
+    /// Write the script where the shell looks for it instead of printing it.
+    @phux.Verb(flag: "--install")
+    pub install: bool,
+    /// With `--install`, replace a file phux did not generate. No backup is kept.
+    @phux.Verb(flag: "--force", needs: "--install")
+    pub force: bool,
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Shell {
+    Bash,
+    Elvish,
+    Zsh,
+    Fish,
+    Nu,
+    @cli.Value(name: "powershell", alias: "power-shell pwsh")
+    PowerShell,
+}
+
+pub fn run(c: Completion, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let script = match c.shell {
+        .Bash => "${phux.shells.BASH}\n",
+        .Elvish => "${phux.shells.ELVISH}\n",
+        .Zsh => "${phux.shells.ZSH}\n",
+        .Fish => "${phux.shells.FISH}\n",
+        .Nu => "${phux.shells.NU}\n",
+        .PowerShell => "${phux.shells.POWERSHELL}\n",
+    }
+    if !c.install { out.write(script); return 0 }
+    let to = place(c.shell)?
+    let did = written(to.path, script, c.force)?
+    std.sys.Stdio.write_err_bytes("${did} ${to.path}\n${to.next}") ?? {}
+    0
+}
+
+priv struct Place { path: str, next: str }
+
+priv const NO_FPATH: str = "no user directory is on zsh's default $$fpath, and $$fpath is not exported to a child process, so where to add this cannot be discovered — only reported. If completion still does not appear, compinit's cache predates the directory: `rm -f ~/.zcompdump*` and start a new shell."
+priv const NO_PROFILE: str = "PowerShell has no completion autoload directory, so the profile has to dot-source the file. `New-Item -ItemType File -Force $$PROFILE` first if there is no profile yet."
+
+/// Where the shell looks, and what somebody has to do once.
+priv fn place(shell: Shell) -> Place needs { phux.Io } fails { phux.Refusal } {
+    match shell {
+        .Bash => {
+            let (dir, _) = first("bash", [("BASH_COMPLETION_USER_DIR", "/completions"), ("XDG_DATA_HOME", "/bash-completion/completions"), ("HOME", "/.local/share/bash-completion/completions")])?
+            Place { path: "${dir}/phux", next: "bash loads this on demand through bash-completion, which has to be installed and sourced by your shell for it to be read at all.\n" }
+        },
+        .Zsh => {
+            let (dir, _) = first("zsh", [("XDG_DATA_HOME", "/zsh/site-functions"), ("HOME", "/.local/share/zsh/site-functions")])?
+            Place { path: "${dir}/_phux", next: once(NO_FPATH, "$${ZDOTDIR:-$$HOME}/.zshrc", "fpath+=(${phux.shell_quoted(dir)})\nautoload -Uz compinit && compinit") }
+        },
+        .Fish => {
+            let (dir, _) = first("fish", [("XDG_CONFIG_HOME", "/fish/completions"), ("HOME", "/.config/fish/completions")])?
+            Place { path: "${dir}/phux.fish", next: "" }
+        },
+        .Elvish => {
+            let (dir, _) = first("elvish", [("XDG_CONFIG_HOME", "/elvish/completions"), ("HOME", "/.config/elvish/completions")])?
+            let path = "${dir}/phux.elv"
+            Place { path, next: once("Elvish argument completers are registered by evaluating configuration, so its rc.elv must evaluate the generated file.",
+                "${place.folder(dir)}/rc.elv", "eval (slurp <${doubled(path)})") }
+        },
+        .Nu => {
+            let home = if std.os.macos() { "/Library/Application Support/nushell/completions" } else { "/.config/nushell/completions" }
+            let (dir, from) = first("nu", [("NU_VENDOR_AUTOLOAD_DIR", ""), ("XDG_CONFIG_HOME", "/nushell/completions"), ("HOME", home)])?
+            let path = "${dir}/phux.nu"
+            let next = if from == "NU_VENDOR_AUTOLOAD_DIR" {
+                "a config.nu that assigns $$env.config wholesale after autoload replaces the completer this script chained onto.\n"
+            } else { once("nushell autoloads only from a vendor autoload directory. Set NU_VENDOR_AUTOLOAD_DIR and install again to skip this step.", "$$nu.config-path", "source ${phux.shell_quoted(path)}") }
+            Place { path, next }
+        },
+        .PowerShell => {
+            let (dir, _) = first("powershell", [("XDG_CONFIG_HOME", "/powershell/completions"), ("HOME", "/.config/powershell/completions")])?
+            let path = "${dir}/phux.ps1"
+            Place { path, next: once(NO_PROFILE, "$$PROFILE", ". ${doubled(path)}") }
+        },
+    }
+}
+
+priv fn once(why: str, file: str, line: str) -> str { "${why}; add this to ${file}, once:\n${line}\n" }
+
+/// The first variable that has an absolute path, with what comes below it.
+priv fn first(shell: str, from: Vec<(str, str)>) -> (str, str) needs { std.sys.Env } fails { phux.Refusal } {
+    for (name, under) in from {
+        let .Some(said) = std.sys.Env.var_non_empty(name) else { continue }
+        let dir = if name == "BASH_COMPLETION_USER_DIR" { first_entry(said) } else { said }
+        if !dir.starts_with("/") { continue }
+        if under.is_empty() { return (dir, name.clone()) }
+        return ("${if dir.ends_with("/") { dir[..dir.len() - 1].clone() } else { dir }}${under}", name.clone())
+    }
+    let system = if std.os.macos() { "macOS" } else { "this system" }
+    fail phux.refused("cli_error", "nothing says where ${shell} keeps its completions on ${system}: none of ${std.text.join([f.0.clone() for f in from], ", ")} is set to an absolute path", "", 1)
+}
+
+priv fn first_entry(list: str) -> str {
+    for part in list.split(":") { if !part.is_empty() { return part.clone() } }
+    ""
+}
+
+priv fn doubled(text: str) -> str { "'${text.replace("'", "''")}'" }
+
+/// Writes it whole or not at all. What somebody wrote by hand stays, without `--force`.
+priv fn written(path: str, script: str, force: bool) -> str needs { phux.Io } fails { phux.Refusal } {
+    let dir = place.folder(path)
+    std.sys.Fs.make_dir_all(dir) ?? { fail failed("creating", dir) }
+    let did = "installed"
+    if std.sys.Fs.exists(path) ?? false {
+        let had = std.sys.Fs.read_text(path) ?? { fail failed("reading", path) }
+        if had == script { return "already up to date:" }
+        let is_ours = had.contains("@generated by usage")
+        if !is_ours && !force { fail phux.refused("cli_error", "${path} was not written by usage, so it was left alone", "", 1) }
+        did = if is_ours { "updated" } else { "replaced" }
+    }
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(script)) ?? { fail failed("writing", path) }
+    did
+}
+
+priv fn failed(doing: str, path: str) -> phux.Refusal { phux.refused("cli_error", "${doing} ${path} failed", "", 1) }

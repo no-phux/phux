@@ -1,0 +1,77 @@
+/// `phux plugin link`, `unlink`, `enable` and `disable`: the entries of the config.
+namespace phux.plugins
+
+priv fn word_of(on: bool) -> str { if on { "enabled" } else { "disabled" } }
+
+/// Puts `text` in the place of the config. A link there is not followed: this file decides which code the server runs.
+priv fn save(path: str, change: str -> Result<str, config.Trouble>) needs { phux.Io } fails { config.Trouble } {
+    let d = config.Document.open(path, .ProductionState, false)?
+    match change(d.text) { .Ok(text) => d.save(text)?, .Err(e) => { d.close(); fail e } }
+}
+
+priv fn link(c: Link, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let path = config.config_path()
+    let m = plugin.load(c.manifest, phux.VERSION) catch { e => fail plugin.trouble("could not load ${c.manifest}: ${e.text()}") }
+    config.Document.open(path, .ProductionState, false)?.close()
+    plugin.move_state(m.root, m.id, place.state_dir())?
+    let on = !c.disabled
+    let said = plugin.path_said(m.path, path)
+    let old: Option<str> = .None
+    for h in known()?.held()? { if h.manifest.id == m.id { old = .Some(h.at.clone()); break } }
+    save(path, { text =>
+        // One from a layer is not ours to change, so this gets an entry beside it.
+        let own: Option<plugin.Entry> = if old is .Some(at) { plugin.entry_of(text, path, at) } else { .None }
+        if own is .Some(e) { try plugin.with_entry(text, plugin.Entry { list: e.list.clone(), index: e.index, manifest: said.clone(), enabled: on }) } else { try plugin.with_new(text, plugin.LIST, said, on) }
+    })?
+    if out.json { out.answer(OnePlugin { plugin: .Some(shown(m, said, m.path, on)) }) } else { out.line("linked ${m.id} (${word_of(on)})") }
+}
+
+/// The plugin `id`, and its entry in the file itself.
+pub fn Known.entry(k: Known, id: str) -> (Held, plugin.Entry) needs { phux.Io } fails { config.Trouble } {
+    for h in k.held()? {
+        if h.manifest.id != id { continue }
+        let e = plugin.entry_of(k.text, k.path, h.at) ?? {
+            fail plugin.trouble("plugin ${phux.quoted(id)} comes from a config layer (`extends`), not ${k.path}; to drop it, assign `plugins = [...]` there listing the plugins to keep")
+        }
+        return (h.clone(), e)
+    }
+    fail plugin.trouble("plugin ${phux.quoted(id)} is not registered")
+}
+
+priv fn unlink(id: str, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let k = known()?
+    let (h, e) = k.entry(id)?
+    save(k.path, { text => try plugin.without_entry(text, e) })?
+    if out.json { out.answer(Unlinked { removed: shown(h.manifest, h.said, h.at, h.enabled) }) } else { out.line("unlinked ${h.manifest.id}") }
+}
+
+priv fn switch_to(id: str, on: bool, mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
+    let k = known()?
+    if k.own(id) is .Some(name) { return switch_own(k.path, name, on, mut out)? }
+    let (h, e) = k.entry(id)?
+    save(k.path, { text => try plugin.with_entry(text, plugin.Entry { list: e.list.clone(), index: e.index, manifest: e.manifest.clone(), enabled: on }) })?
+    ring(mut out, out.json)
+    if out.json { out.answer(OnePlugin { plugin: .Some(shown(h.manifest, h.said, h.at, on)) }) } else { out.line("${h.manifest.id} ${word_of(on)}") }
+}
+
+/// The name of one of phux's own, by that name or by its id, unless the file has an entry for it.
+priv fn Known.own(k: Known, id: str) -> Option<str> needs { phux.Io } {
+    if plugin.is_own(id) { return .Some(id.clone()) }
+    for h in k.held() ?? { return .None } {
+        if h.manifest.id != id { continue }
+        return if plugin.entry_of(k.text, k.path, h.at) is .None { plugin.own_name(h.at) } else { .None }
+    }
+    .None
+}
+
+priv fn with_switch(text: str, name: str, on: bool) -> str fails { config.Trouble } {
+    toml.set_value(text, "builtin-plugins.${config.toml_key(name)}", if on { "true" } else { "false" }) catch { _ => fail plugin.trouble("`builtin-plugins` in the config file is not a table") }
+}
+
+/// Its switch is a key of its own. What it runs from has to be there before the server looks.
+priv fn switch_own(path: str, name: str, on: bool, mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
+    save(path, { text => try with_switch(text, name, on) })?
+    if on && plugin.own_root() is .Some(root) { plugin.bring_held(root, phux.VERSION, place.state_dir())? }
+    ring(mut out, out.json)
+    if out.json { out.answer(OnePlugin { builtin: .Some(OwnOne { name: name.clone(), enabled: on }) }) } else { out.line("built-in plugin ${name} ${word_of(on)}") }
+}

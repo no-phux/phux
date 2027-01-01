@@ -1,0 +1,51 @@
+/// The size of a picture, from its first bytes alone.
+namespace phux.image
+
+/// Nothing of it is known when the bytes are no PNG or JPEG with an area.
+@derive(Copy, Eq, Show)
+pub struct Image { png: bool = false, width: u32 = 0, height: u32 = 0 }
+
+pub fn Image.format(i: Image) -> Option<phux.document.PictureKind> { if i.width == 0 { .None } else { .Some(if i.png { .Png } else { .Jpeg }) } }
+pub fn Image.width(i: Image) -> Option<u32> { if i.width == 0 { .None } else { .Some(i.width) } }
+pub fn Image.height(i: Image) -> Option<u32> { if i.width == 0 { .None } else { .Some(i.height) } }
+
+pub fn size(b: [u8]) -> Image {
+    let i = if is_png(b) { png(b) } else if b.len() > 2 && b[0] == 0xff && b[1] == 0xd8 { jpeg(b) } else { Image {} }
+    if i.width == 0 || i.height == 0 { Image {} } else { i }
+}
+
+priv const HEAD: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+
+priv fn is_png(b: [u8]) -> bool {
+    if b.len() < 24 { return false }
+    for i in 0..HEAD.len() { if b[i] != HEAD[i] { return false } }
+    std.text.from_utf8_lossy(b[12..16]) == "IHDR"
+}
+
+priv fn png(b: [u8]) -> Image { Image { png: true, width: std.bytes.load_u32_be(b, 16), height: std.bytes.load_u32_be(b, 20) } }
+
+/// Goes from one marker to the next until the one that has the size.
+priv fn jpeg(b: [u8]) -> Image {
+    let at: u64 = 2
+    while at < b.len() && b[at] == 0xff {
+        while at < b.len() && b[at] == 0xff { at += 1 }
+        if at >= b.len() { break }
+        let marker = b[at]
+        at += 1
+        // These have no length.
+        if marker == 0x01 || marker >= 0xd0 && marker <= 0xd7 { continue }
+        if has_size(marker) && at + 7 <= b.len() { return Image { height: two(b, at + 3), width: two(b, at + 5) } }
+        if is_end(marker) || at + 2 > b.len() || two(b, at) < 2 { break }
+        at += two(b, at).to_u64()
+    }
+    Image {}
+}
+
+priv fn has_size(marker: u8) -> bool { marker >= 0xc0 && marker <= 0xc2 }
+
+/// The data itself, or a frame of a kind that is not drawn.
+priv fn is_end(marker: u8) -> bool {
+    marker >= 0xd8 && marker <= 0xda || marker >= 0xc0 && marker <= 0xcf && marker != 0xc4 && marker != 0xc8 && marker != 0xcc
+}
+
+priv fn two(b: [u8], at: u64) -> u32 { b[at].to_u32() * 256 + b[at + 1].to_u32() }

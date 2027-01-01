@@ -1,0 +1,63 @@
+namespace phux.shims
+
+priv const MARKS: [str; 9] = ["shim", "marker", "schema", "name", "real", "phux", "settings", "subcommands", "flags"]
+
+/// The script in a file of the Rust program, with its placeholders as they are here.
+priv fn rust(name: str) -> str needs { std.sys.Fs } {
+    let all = phux.tool.repo_text("crates/phux/src/commands/agent/shim/${name}.rs")
+    let from = (all.find("r#\"#!/bin/sh") ?? { return "" }) + 3
+    let to = all.find_from("\"#", from) ?? all.len()
+    let script = all[from..to].clone()
+    for one in MARKS { script = script.replace("{${one}}", "@${one}@") }
+    script.replace("{{", "{").replace("}}", "}")
+}
+
+test "the scripts are those of the Rust program" {
+    provide { std.sys.Host } { assert CLAUDE == rust("wrapper") && LAUNCH == rust("agents") }
+}
+
+test "a path with a mark in it is put in once" {
+    assert filled("x @a@ @b@ @ @c@", [("a", "@b@"), ("b", "B")]) == "x @b@ B @ @c@"
+    let p = Paths { real: "/it's/@shim@", own: "/phux", shim: "/s", settings: "/j" }
+    for a in phux.skill.ALL {
+        let text = script(a, p)
+        assert schema_of(text) == schema_for(a) && text.contains("'/it'\\''s/@shim@'")
+        for name in MARKS { assert name == "shim" || !text.contains("@${name}@") }
+    }
+}
+
+priv fn wrote(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+
+test "a shim never stands for itself, however its folder is written" {
+    provide { std.sys.Host } {
+        let root = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move root)
+        let (dir, bin, copies) = ("${root.path()}/shims", "${root.path()}/bin", "${root.path()}/copies")
+        for d in [dir.clone(), bin.clone(), copies.clone()] { std.sys.Fs.make_dir_all(d)? }
+        for a in phux.skill.ALL {
+            let (name, shim) = (a.name(), "${dir}/${a.name()}")
+            let p = Paths { real: "${bin}/${name}", own: "/nowhere/phux", shim: shim.clone(), settings: "${dir}/claude-hooks.json" }
+            wrote(shim, script(a, p))?
+            wrote("${copies}/${name}", script(a, p))?
+            wrote("${bin}/${name}", "#!/bin/sh\necho itself\n")?
+            let _ = std.sys.Process.run(std.sys.argv_command(["chmod", "755", shim.clone(), "${copies}/${name}", "${bin}/${name}"]))?
+            std.sys.Fs.symlink(shim, "${root.path()}/${name}")?
+            for before in [dir.clone(), "${dir}/", "${root.path()}//shims/.", copies.clone(), root.path().clone()] {
+                assert first_real(before, name, dir) is .None
+                assert first_real("${before}:${bin}", name, dir) == .Some("${bin}/${name}")
+            }
+            assert is_shim("${root.path()}/shims//${name}", dir) && !is_shim("${bin}/${name}", dir)
+            // Without a limit one that starts itself would stay.
+            let started = std.sys.argv_command([shim.clone(), "--version"])
+            started.timeout_ns = 5 * phux.SECOND
+            started.stdout = .Capture
+            assert std.sys.Process.run(started)?.stdout == "itself\n"
+        }
+    }
+}
+
+test "only the block of the shims leaves a startup file" {
+    let block = "${BEGINS}\nexport PATH\n${ENDS}\n"
+    assert without_block("a\n${block}b\n")? == "a\nb\n" && without_block("a\n")? == "a\n"
+    assert (try without_block("a\n${BEGINS}\nb")) is .Err(_)
+}

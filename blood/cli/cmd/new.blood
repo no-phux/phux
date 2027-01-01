@@ -1,0 +1,106 @@
+/// `phux new`.
+namespace phux.new
+
+/// Create a session and attach to it
+///
+/// Starts a server if none is running. A name already in use is an error; omit the name to take the configured
+/// `session-name-template`. The session is persistent: it stays, empty, after its last process exits, until `phux
+/// rm` or `phux kill` deletes it (`--ephemeral` ends it with its last process instead).
+///
+/// With `--json`, creates the session without attaching and prints the seed pane's id. `--json` requires an
+/// explicit `-s NAME`.
+@derive(phux.Verb)
+@phux.Verb(name: "new", heading: "Sessions", order: 11, tool: "writes",
+    says: "Create a named session without attaching, returning its name and seed pane id through the canonical phux new --json surface. A named session is persistent: it stays, empty, after its last process exits, until phux_rm or phux_kill deletes it. Pass lifetime=ephemeral for one that ends with its last process.",
+    schema: r#"{"properties":{"socket":{"description":null}}}"#,
+    examples: "phux new work\nphux new work -- htop\nphux new --json -s build -c /tmp")
+pub struct New {
+    /// Session name. Omitted: the `session-name-template` (default: the cwd basename), disambiguated with a numeric
+    /// suffix.
+    @phux.Verb(value: "NAME")
+    pub name: Option<str>,
+    /// Session name in flag form, required by `--json`. An error if it conflicts with NAME.
+    @phux.Verb(flag: "-s, --session", tool: "name", schema: r#"{"required":true}"#, says: "Name for the new session. Required; a name already in use is rejected.")
+    pub session: Option<str>,
+    /// Working directory for the seed pane.
+    @phux.Verb(flag: "-c, --cwd", tool: "cwd")
+    pub cwd: Option<str>,
+    @phux.Verb(with: true, needs: "--session")
+    pub json: phux.Json<phux.link.Opened>,
+    /// Environment assignment for the seed process. Repeat for multiple variables. Headless `--json` mode only.
+    @phux.Verb(flag: "-e, --env", value: "KEY=VALUE", needs: "--json")
+    pub env: Vec<phux.Assignment>,
+    /// Make the create safe to retry: a repeat with the same key (32 hex digits) answers the first create's result
+    /// instead of failing on the name. Headless `--json` mode only.
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", conflicts: "--empty", needs: "--json", tool: "idempotency_key",
+        schema: r#"{"minLength":32,"maxLength":32,"pattern":"^[0-9a-fA-F]{32}$"}"#,
+        says: "Make the create safe to retry: a repeat with the same 32-hex-digit key returns the first create's result instead of failing on the name. The server must advertise spawn_idempotency (phux_status features); otherwise the call is refused with unsupported_server.")
+    pub idempotency_key: Option<str>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+    /// Create the session with no process. Without `--json` the new session is attached and shows an empty state.
+    @phux.Verb(flag: "--empty", conflicts: "--command, --env, --cwd, --ephemeral")
+    pub empty: bool,
+    /// Make the session ephemeral: it ends when its last process exits.
+    @phux.Verb(flag: "--ephemeral", tool: "lifetime", schema: r#"{"type":"string","enum":["persistent","ephemeral"]}"#,
+        says: "Whether the session survives its last process (persistent, the default) or ends with it (ephemeral).")
+    pub ephemeral: bool,
+    /// Command (and arguments) to run in the seed pane instead of the default shell. Must follow `--`: `phux new work
+    /// -- htop`.
+    @phux.Verb(dashed: true, tool: "command",
+        says: "Initial command (argv) for the seed pane. Omit or pass an empty array to use the server's default shell.")
+    pub command: Vec<str>,
+}
+
+pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    let operation = phux.link.keyed(c.idempotency_key)?
+    let name = match c.name {
+        .Some(name) => {
+            if c.session is .Some(flag) && name != flag {
+                fail phux.refused("usage_error", "conflicting session names: '${name}' (positional) vs '${flag}' (-s) — pass just one", "pass either the positional NAME or `-s NAME`, not both", 2)
+            }
+            name.clone()
+        },
+        .None => (c.session ?? "").clone(),
+    }
+    if !out.json {
+        if !name.is_empty() { phux.name.check(name)? }
+        out.needs_terminal()?
+    }
+    let is_named = c.name is .Some(_) || c.session is .Some(_)
+    if is_named { phux.name.check(name)? }
+    let to: Option<phux.attach.There> = if c.remote.remote is .Some(name) && !out.json { .Some(phux.attach.there(name, .None)?) } else { .None }
+    let l = if to is .Some(t) { t.met(mut out)? } else { phux.link.at(mut out, c.remote, true)? }
+    if !is_named { name = phux.cfg.first_session([row.session.name.clone() for row in l.host()?.sessions]).0 }
+    if !out.json { l.check_outside()? }
+    let is_far = c.remote.remote is .Some(_)
+    let cwd: Option<str> = if c.cwd is .None && is_far { .None } else { .Some((c.cwd ?? (std.sys.cwd() ?? "")).clone()) }
+    let attrs = wire.Attrs {}
+    if !is_far && cwd is .Some(dir) { attrs.repository = phux.checkout.find(dir, place.host()) }
+    let tabs: Vec<wire.NewTab> = []
+    let options: Vec<wire.Opaque> = []
+    if !c.empty {
+        let shell = phux.link.terminal(c.command, cwd, c.env)?
+        tabs.push(phux.link.tab_of(shell))
+        options.push(shell.options)
+    }
+    let lifetime: wire.SessionLifetime = if c.ephemeral { .Ephemeral } else { .Persistent }
+    let op = wire.Op.SessionCreate(wire.OpSessionCreate { name: name.clone(), lifetime, attrs, tabs })
+    let own = operation ?? phux.link.operation()?
+    match try l.change_as(own, op, options) {
+        .Ok(applied) => {
+            // Whoever looks at it sees what became of its program.
+            if !out.json { return l.present(phux.tui.What { session: .Some(name), far: if to is .Some(t) { t.far.clone() } else { phux.tui.Far {} } }, mut out)? }
+            out.answer(l.opened(applied)?)
+            0
+        },
+        .Err(no) => {
+            if no.cause == "name_taken" { fail taken(name) }
+            fail no
+        },
+    }
+}
+
+pub fn taken(name: str) -> phux.Refusal {
+    phux.refused("session_exists", "session '${name}' already exists", "attach it with `phux attach ${name}`, or pick another name", 1)
+}

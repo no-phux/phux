@@ -1,0 +1,129 @@
+/// What goes through the bridge, and what ssh says of where it comes from.
+namespace phux.bridge
+
+priv fn at(address: str, port: u16) -> wire.End { wire.End { address: address.clone(), port } }
+
+test "the origin is what sshd says" {
+    let v4 = wire.SshOrigin { client: at("203.0.113.5", 52144), server: .Some(at("198.51.100.7", 22)) }
+    assert origin(.Some("203.0.113.5 52144 198.51.100.7 22"), .Some("10.0.0.9 1 22")) == .Some(v4)
+    assert origin(.Some("2001:db8::1 40000 2001:db8::2 2222"), .None) == .Some(wire.SshOrigin { client: at("2001:db8::1", 40000), server: .Some(at("2001:db8::2", 2222)) })
+    // The name of an interface here says nothing elsewhere.
+    assert origin(.Some("fe80::1%en0 40000 fe80::2%en0 22"), .None) == .Some(wire.SshOrigin { client: at("fe80::1", 40000), server: .Some(at("fe80::2", 22)) })
+    for old in [Option<str>.None, .Some("garbage")] { assert origin(old, .Some("203.0.113.5 52144 22")) == .Some(wire.SshOrigin { client: at("203.0.113.5", 52144) }) }
+    for bad in ["", "203.0.113.5", "host 1 2 3", "203.0.113.5 99999 1.2.3.4 22"] { assert origin(.Some(bad.clone()), .Some(bad.clone())) is .None }
+}
+
+priv fn hello() -> std.bytes.Bytes fails { wire.Fault } {
+    let out = std.bytes.Bytes.new()
+    wire.encode(client.Hello.new("hub"), mut out)?
+    out
+}
+
+/// What goes on of these pieces.
+priv fn through(move from: Option<wire.SshOrigin>, pieces: Vec<Vec<u8>>) -> Vec<u8> {
+    let (o, to) = (Opening.of(move from), std.bytes.Bytes.new())
+    for p in pieces { o.takes(p, mut to) }
+    to.view_of().to_vec()
+}
+
+test "the greeting is stamped after any pings, and the rest is left alone" {
+    let from = wire.SshOrigin { client: at("203.0.113.5", 1) }
+    let all = std.bytes.Bytes.new()
+    wire.encode(client.Ping { nonce: 9 }, mut all)?
+    let want = all.view_of().to_vec()
+    all.push_bytes(hello()?.view_of())
+    all.push_bytes(b"after hello")
+    want.append_cloned((wire.stamped(hello()?.view_of(), .Some(from.clone())) ?? { assert false; return }).view_of().to_vec())
+    want.append_cloned(b"after hello".to_vec())
+    assert through(.Some(from.clone()), [all.view_of().to_vec()]) == want
+    assert through(.Some(from), [[b] for b in all.view_of()]) == want
+    // Outside ssh the same bytes come out.
+    assert through(.None, [all.view_of().to_vec()]) == all.view_of().to_vec()
+}
+
+test "what is no frame goes on at once, and one that is not whole waits" {
+    let from = wire.SshOrigin { client: at("203.0.113.5", 1) }
+    for bytes in [[0u8, 0, 0, 0, 1, 0xff].to_vec(), [0, 0, 0x40, 1, 1, 0xff]] { assert through(.Some(from.clone()), [bytes.clone()]) == bytes }
+    assert through(.Some(from), [hello()?.view_of()[..9].to_vec()]).is_empty()
+}
+
+/// What is at the other ends of the bridge.
+priv struct Ends { client_in: i32, client_out: i32, server: i32, s: Splice }
+
+priv fn pair() -> (i32, i32) needs { std.sys.Unix } fails { std.sys.IoError } {
+    let (a, b) = std.sys.Unix.pair()?
+    (std.os.into_raw(move a), std.os.into_raw(move b))
+}
+
+priv fn ends(patience: u64) -> Ends needs { std.sys.Unix } fails { std.sys.IoError } {
+    let ((client_in, input), (client_out, output), (far, server)) = (pair()?, pair()?, pair()?)
+    Ends { client_in, client_out, server: far, s: Splice { input, output, server, patience, opening: Opening.of(.None) } }
+}
+
+priv fn says(fd: i32, bytes: [u8]) needs { std.os.Libc } { assert (std.os.Libc.write(fd, bytes) ?? 0) == bytes.len().to_i64() }
+priv fn hangs_up(fd: i32) needs { std.os.Libc } { std.os.close_quiet(std.os.from_raw(fd)) }
+priv fn hears(fd: i32) -> str needs { std.os.Libc } {
+    let buf = std.Vec.filled<u8>(1 << 20, 0)
+    std.text.from_utf8_lossy(buf[..(std.os.Libc.read(fd, mut buf) ?? 0).to_u64()])
+}
+
+/// Frames that are none go through as they are.
+priv const PLAIN: [u8; 4] = [0, 0, 0, 0]
+
+test "it ends with either side, and what was said before arrives" provide { std.sys.Host, std.os.Libc } {
+    let e = ends(phux.SECOND)?
+    says(e.server, b"last words")
+    hangs_up(e.server)
+    e.s.runs()?
+    assert hears(e.client_out) == "last words"
+
+    let f = ends(phux.SECOND)?
+    says(f.client_in, PLAIN)
+    says(f.client_in, b"asks")
+    hangs_up(f.client_in)
+    f.s.runs()?
+    assert hears(f.server) == "\u{0}\u{0}\u{0}\u{0}asks"
+}
+
+test "a refusal arrives when the server stopped reading" provide { std.sys.Host, std.os.Libc } {
+    std.sys.Process.ignore_sigpipe()
+    let e = ends(phux.SECOND)?
+    says(e.client_in, PLAIN)
+    says(e.server, b"why it refuses")
+    hangs_up(e.server)
+    assert match try e.s.runs() { .Err(no) => no.is_gone, .Ok(_) => true }
+    assert hears(e.client_out) == "why it refuses"
+}
+
+test "who takes nothing does not keep the bridge" provide { std.sys.Host, std.os.Libc } {
+    let e = ends(50 * phux.MS)?
+    std.os.fcntl_nonblocking(e.server, true) ?? {}
+    let much = std.Vec.filled<u8>(1 << 20, 'x')
+    let _ = std.os.Libc.write(e.server, much) ?? 0
+    // Fill what the client has room for, so that the next piece waits.
+    std.os.fcntl_nonblocking(e.s.output, true) ?? {}
+    while (std.os.Libc.write(e.s.output, much) ?? -1) > 0 {}
+    std.os.fcntl_nonblocking(e.s.output, false) ?? {}
+    let begun = std.sys.Clock.now()
+    assert (try e.s.runs()) is .Err(no) && !no.is_gone && no.why == "stdio bridge write stalled"
+    assert std.sys.Clock.now() - begun >= 50 * phux.MS
+}
+
+test "the answer for the other side is one line with both versions" {
+    let line = document("{\"schema_version\":1,\"port\":60123,\"cert_fingerprint\":\"AB:CD\",\"token\":\"00ff\"}") ?? { assert false; return }
+    assert !line.contains("\n")
+    let doc = phux.values.of(line)
+    assert phux.values.at(doc, "port").encode() == "60123"
+    assert phux.values.text(doc, "token") == .Some("00ff") && phux.values.text(doc, "phux_version") == .Some(phux.VERSION) && phux.values.text(doc, "protocol_version") == .Some("2.0.0")
+    for bad in ["", "null", "[]"] { assert document(bad) is .None }
+}
+
+test "a range of ports is two numbers or one" {
+    assert ports("60000-61000")? == (60000, 61000) && ports("60000")? == (60000, 60000) && ports(" 1 - 2 ")? == (1, 2)
+    for bad in ["", "0", "0-5", "65536", "a-b", "1-", "61000-60000", "1-2-3"] { assert (try ports(bad)).is_err() }
+}
+
+test "a build is older by its version alone" {
+    assert phux.upgrade.is_older("2.0.0", "2.0.1") && !phux.upgrade.is_older("2.0.1", "2.0.0") && !phux.upgrade.is_older("2.0.1", "2.0.1")
+    assert !phux.upgrade.is_older("2.0.1+next.aaaaaaa", "2.0.1+next.bbbbbbb") && phux.upgrade.is_older("dev", "2.0.1")
+}

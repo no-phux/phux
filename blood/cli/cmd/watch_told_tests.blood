@@ -1,0 +1,26 @@
+namespace phux.watch
+
+priv fn had() -> Had { Had { key: wire.BlockKey { hi: 0, lo: 7 }, at: "@7" } }
+
+test "a creator can say anything and not change which event it is" {
+    let h = had()
+    let body = wire.Opaque { format: "x/1", bytes: std.bytes.of_str("{\"event\":\"bell\",\"exit_code\":3,\"terminal\":9}") }
+    let said = h.custom("loaded", .Some(body))[0]
+    assert said.json() == "{\"event\":\"loaded\",\"exit_code\":3,\"terminal\":\"@7\"}"
+    assert said.text() == "@7\tloaded exit=3"
+    assert h.custom("loaded", .Some(wire.Opaque { format: "x/1", bytes: [0xff] }))[0].json() == "{\"event\":\"loaded\",\"terminal\":\"@7\"}"
+}
+
+test "a command that a reading already had is not told twice" {
+    let h = had()
+    let body = wire.Opaque { format: "x/1", bytes: std.bytes.of_str("{\"over\":2,\"exit_code\":1}") }
+    assert h.finished(.Some(Commands { over: 2, exit_code: .Some(1) })).len() == 1
+    assert h.custom("command_finished", .Some(body)).is_empty()
+}
+
+test "what a reading finds ended is told as the end and the close" {
+    let said: Vec<str> = [l.text() for l in had().closed(.Some(End { killed: false, code: .Some(4) }))]
+    assert said == ["@7\texited exit=4", "@7\tpane_closed exit=4"]
+    let said: Vec<str> = [l.json() for l in had().closed(.None)]
+    assert said == ["{\"exit_status\":null,\"event\":\"pane_closed\",\"terminal\":\"@7\"}"]
+}

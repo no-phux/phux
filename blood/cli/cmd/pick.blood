@@ -1,0 +1,157 @@
+/// `phux pick`: a list for scripts. It is drawn on the terminal that it was typed in, and in a block its title offers the
+/// same as a question, so that a client can answer it. Either way the answer is a line that is typed there, or Escape.
+namespace phux.pick
+
+/// Offer a list in the attached client and print the choice
+///
+/// Items are the arguments, else stdin's lines. The list is drawn on this terminal; inside a phux pane it is also
+/// raised as a `phux-ask` question (at most 16 items) that `phux agent answer` can answer, and an attached TUI with
+/// the pane focused offers it as a picker that filters as you type. The choice is printed on stdout with exit 0;
+/// Escape, Ctrl-C or Ctrl-D cancel with exit 1; with no terminal it exits 2.
+@derive(phux.Verb)
+@phux.Verb(name: "pick", heading: "Agents", order: 71, alone: true, examples: "phux pick mini macbook powerhouse-1\ngit branch --format='%(refname:short)' | phux pick --prompt Branch")
+pub struct Pick {
+    /// The question shown above the list.
+    @phux.Verb(flag: "--prompt", value: "TEXT", default: "Pick one")
+    pub prompt: str,
+    /// Items to choose from. Omit to read one per line from stdin.
+    @phux.Verb(greedy: true)
+    pub items: Vec<str>,
+}
+
+priv enum Step { More, Picked(str), Cancel }
+
+/// What was typed so far.
+priv struct Picker { items: Vec<str>, line: Vec<u8> = [] }
+
+pub fn run(c: Pick, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let items = if c.items.is_empty() { from_stdin()? } else { c.items.clone() }
+    if items.is_empty() { fail phux.refused("cli_error", "nothing to pick: pass items as arguments or one per line on stdin", "", 2) }
+    let tty = match try std.sys.Fs.open("/dev/tty", .ReadWrite) {
+        .Ok(tty) => move tty,
+        .Err(e) => fail phux.refused("cli_error", "phux pick needs a terminal to show the list on: /dev/tty: ${phux.line.in_words(e)}", "", 2),
+    }
+    let is_in_block = !(std.sys.Env.var("PHUX_TERMINAL_ID") ?? "").is_empty()
+    let title: Option<str> = if is_in_block { .Some(asking("pick-${std.sys.Process.pid()}", c.prompt, items)) } else { .None }
+    let step = try picked(tty, c.prompt, items, title)
+    std.sys.Fs.close_quiet(move tty)
+    match step {
+        .Ok(.Picked(item)) => { out.line(item); 0 },
+        .Ok(_) => 1,
+        .Err(e) => fail phux.failed("phux pick: ${phux.line.in_words(e)}"),
+    }
+}
+
+/// Lines with nothing in them are none.
+priv fn from_stdin() -> Vec<str> needs { std.sys.Stdio } fails { phux.Refusal } {
+    match try std.sys.Stdio.read_all_bytes(std.u64.MAX) {
+        .Ok(all) => {
+            let text = std.text.from_utf8(all.view_of().to_vec()) ?? { fail phux.failed("cannot read items from stdin: stream did not contain valid UTF-8") }
+            [(l.strip_suffix("\r") ?? l).clone() for l in text.split("\n") if !l.trim().is_empty()]
+        },
+        .Err(e) => fail phux.failed("cannot read items from stdin: ${phux.line.in_words(e)}"),
+    }
+}
+
+/// Draws the list and takes keys until one is chosen. Then the terminal is as it was, and the question is gone.
+priv fn picked(tty: std.os.Fd, prompt: str, items: Vec<str>, title: Option<str>) -> Step needs { std.sys.Tty, std.os.Libc } fails { std.sys.IoError } {
+    // Ctrl-C is a key here, so that the title does not stay behind.
+    let before = std.sys.Tty.raw_mode(tty)?
+    let step = try chosen(tty, prompt, items, title)
+    if title is .Some(_) { say(tty, "\x1b]2;\x07\x1b[23;0t") ?? {} }
+    std.sys.Tty.restore(tty, before) ?? {}
+    step?
+}
+
+priv fn chosen(tty: std.os.Fd, prompt: str, items: Vec<str>, title: Option<str>) -> Step needs { std.os.Libc } fails { std.sys.IoError } {
+    // No bracketed paste, so that what a client types for a person comes as plain text.
+    let screen = "\x1b[?2004l"
+    if title is .Some(t) { screen.push("\x1b[22;0t${t}") }
+    screen.push("${prompt}\r\n")
+    for i in 0..items.len() { screen.push("  ${i + 1}) ${items[i]}\r\n") }
+    say(tty, "${screen}> ")?
+    let p = Picker { items: items.clone() }
+    let keys: [u8; 1024] = [0; 1024]
+    loop {
+        let n = match try std.os.read(tty, mut keys) { .Ok(n) => n, .Err(e) => fail std.sys.io_of(e.code, "") }
+        if n == 0 { return .Cancel }
+        let (step, echo) = p.feed(keys[..n].to_vec())
+        put(tty, echo)?
+        if !(step is .More) { return step }
+    }
+}
+
+priv fn say(tty: std.os.Fd, text: str) needs { std.os.Libc } fails { std.sys.IoError } { put(tty, std.bytes.of_str(text))? }
+
+priv fn put(tty: std.os.Fd, bytes: [u8]) needs { std.os.Libc } fails { std.sys.IoError } {
+    match try std.os.write_all(tty, bytes) { .Ok(_) => {}, .Err(e) => fail std.sys.io_of(e.code, "") }
+}
+
+/// Takes what one read gave, and says what to draw for it.
+priv fn Picker.feed(mut p: Picker, keys: Vec<u8>) -> (Step, Vec<u8>) {
+    let echo: Vec<u8> = []
+    for at in 0..keys.len() {
+        match keys[at] {
+            // Escape alone ends it. A key that begins with one comes with the rest of it in the same read.
+            0x1b => return (if at + 1 == keys.len() { .Cancel } else { .More }, echo),
+            0x03 | 0x04 => return (.Cancel, echo),
+            0x0d | 0x0a => {
+                let typed = std.text.from_utf8_lossy(p.line)
+                p.line = []
+                if meant(p.items, typed) is .Some(item) { echo.append_cloned(std.bytes.of_str("\r\n")); return (.Picked(item), echo) }
+                if !typed.trim().is_empty() { echo.append_cloned(std.bytes.of_str("\r\n  no such choice")) }
+                echo.append_cloned(std.bytes.of_str("\r\n> "))
+            },
+            0x7f | 0x08 => if p.rub_out() { echo.append_cloned(std.bytes.of_str("\x08 \x08")) },
+            b if b >= 0x20 => { p.line.push(b); echo.push(b) },
+            _ => {},
+        }
+    }
+    (.More, echo)
+}
+
+/// Takes a whole character away, which may have several bytes.
+priv fn Picker.rub_out(mut p: Picker) -> bool {
+    loop { let last = p.line.pop() ?? { return false }; if last & 0xc0 != 0x80 { return true } }
+}
+
+/// By its text, as a client types it, or by its number in the list.
+priv fn meant(items: Vec<str>, typed: str) -> Option<str> {
+    let said = plain_answer(typed)
+    for item in items { if plain_answer(item) == said { return .Some(item.clone()) } }
+    let n = std.num.parse_u64(said) ?? 0
+    if n >= 1 && n <= items.len() { .Some(items[n - 1].clone()) } else { .None }
+}
+
+priv const MOST: u64 = 16
+priv const LONGEST: u64 = 512
+
+/// The title that asks. An item with a `|` and what is past the sixteenth are only in the terminal.
+priv fn asking(id: str, prompt: str, items: Vec<str>) -> str {
+    let offered: Vec<str> = []
+    for item in items {
+        let one = plain_answer(item)
+        if item.contains("|") || one.is_empty() || one.len() > LONGEST || offered.len() == MOST { continue }
+        offered.push(one)
+    }
+    let question = ""
+    for c in prompt.chars() { if c >= 32 && !(c >= 127 && c < 160) { question.push_scalar(c) } }
+    "\x1b]2;phux-ask[${id}]:${question.replace("?s=", "? s=")}?s=${std.text.join(offered, "|")}\x07"
+}
+
+/// On one line, as it is shown and sent: one space for each run of blanks, and nothing that nobody sees.
+priv fn plain_answer(text: str) -> str {
+    let words: Vec<str> = [""]
+    for c in text.chars() {
+        if is_blank(c) { words.push("") } else if !is_bidi(c) { words[words.len() - 1].push_scalar(c) }
+    }
+    std.text.join([w.clone() for w in words if !w.is_empty()], " ")
+}
+
+/// It shows as a gap, or as nothing at all.
+priv fn is_blank(c: std.text.Char) -> bool {
+    std.text.is_whitespace(c) || c < 32 || c >= 127 && c < 160 || c == 0x200b || c == 0x2800 || c == 0x115f || c == 0x1160 || c == 0x3164 || c == 0xffa0 || c == 0xfeff
+}
+
+/// It turns the line around.
+priv fn is_bidi(c: std.text.Char) -> bool { c == 0x061c || c == 0x200e || c == 0x200f || c >= 0x202a && c <= 0x202e || c >= 0x2066 && c <= 0x2069 }

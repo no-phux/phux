@@ -1,0 +1,114 @@
+/// What can be recorded: a block that writes for a terminal, or a whole session in one picture. Whoever records only
+/// looks, so no size changes for it.
+namespace phux.rec
+
+/// How long the server may take to say how a program ended.
+priv const SAID_WITHIN: u64 = 2 * phux.SECOND
+/// What the screen starts with in a picture, after the lines above it.
+priv const SCREEN: str = "\u{1b}[!p\u{1b}[2J\u{1b}[H"
+
+pub struct Source {
+    /// One of the two, and the other is empty: what is in an `Option` or an enum would be copied to change it.
+    priv film: Vec<phux.film.Film> = [],
+    priv block: Vec<One> = [],
+}
+
+priv struct One { link: phux.link.Link, view: phux.link.View, of: phux.link.Found }
+
+pub fn whole(move l: phux.link.Link, target: str, size: (u16, u16)) -> Source needs { phux.Io } fails { phux.Refusal } {
+    let (session, at) = l.session_or_shown(target)?
+    Source { film: [phux.film.open(l, session, at, size.0, size.1)?] }
+}
+
+/// A view of a block that writes for a terminal, whatever made it.
+pub fn one(move l: phux.link.Link, target: Option<str>, mut out: phux.Out) -> Source needs { phux.Io } fails { phux.Refusal } {
+    let found = l.block_to_read(target, mut out)?
+    let output = l.writes(found)? ?? {
+        fail phux.refused("wrong_resource_kind", "${found.at.there()} is a ${found.made_by.flavor.text()}, and a recording is of what a terminal shows", "read what it shows now with `phux snapshot --out FILE`", 2)
+    }
+    let seen = l.look(found.block, output, [phux.link.VT])?
+    Source { block: [One { link: l, view: seen, of: found }] }
+}
+
+/// From now on `next` also ends with a signal that was held back.
+pub fn Source.stops_on(mut s: Source, signals: std.sys.SignalWatcher) needs { phux.Io } {
+    if s.film.is_empty() { s.block[0].link.stops_on(signals) } else { s.film[0].link.stops_on(signals) }
+}
+
+/// What it shows next. `.None`: nothing until then, or a signal came.
+pub fn Source.next(mut s: Source, until: Option<u64>) -> Option<Heard> needs { phux.Io } fails { phux.Refusal } {
+    if s.film.is_empty() { s.block[0].next(until)? } else { framed(mut s.film[0], until)? }
+}
+
+priv fn framed(mut f: phux.film.Film, until: Option<u64>) -> Option<Heard> needs { phux.Io } fails { phux.Refusal } {
+    let is_first = f.is_new()
+    match f.next_frame(until)? {
+        .Frame(text) => .Some(if is_first { .Picture((f.cols, f.rows), std.bytes.of_str(text)) } else { .Output(std.bytes.of_str(text)) }),
+        .Nothing => .None,
+        .Over => .Some(.Over),
+    }
+}
+
+priv fn One.next(mut o: One, until: Option<u64>) -> Option<Heard> needs { phux.Io } fails { phux.Refusal } {
+    let seen = match try o.view.next(mut o.link, until) {
+        .Ok(seen) => seen?,
+        // What is recorded so far is worth keeping.
+        .Err(why) => if why.is_lost() { return .Some(.Over) } else { fail phux.link.refusal(why) },
+    }
+    .Some(match seen {
+        .Picture(p) => .Picture(if p.size is .Some(s) { (side(s.width), side(s.height)) } else { (0, 0) }, screen_of(p.bytes)),
+        .Output(bytes) => .Output(bytes.clone()),
+        .Ended(.RunEnded) | .Ended(.BlockGone) => .Ended(o.link.status(o.of) ?? .None),
+        .Ended(_) => .Over,
+    })
+}
+
+priv fn side(n: u32) -> u16 { std.num.min(n, 65535).to_u16() }
+
+/// Without the lines above the screen. All of it when it can't be told.
+priv fn screen_of(picture: Vec<u8>) -> Vec<u8> {
+    let start = std.bytes.of_str(SCREEN)
+    let at = picture.len()
+    while at > 0 { at -= 1; if picture[at..].starts_with(start) { return picture[at..].to_vec() } }
+    picture.clone()
+}
+
+/// The cells for a size in pixels of the letters that a recording is drawn with.
+pub fn cells_of(size: Option<str>) -> (u16, u16) fails { phux.Refusal } {
+    let text = size ?? "1920x1080"
+    let parts = text.trim().lower().split("x")
+    let (w, h): (u32, u32) = if parts.len() == 2 { (pixels(parts[0]), pixels(parts[1])) } else { (0, 0) }
+    if w == 0 || h == 0 { fail phux.refused("io", "--size ${phux.quoted(text)} is not WIDTHxHEIGHT pixels", "pass a size such as 1920x1080; both numbers must be greater than 0", 2) }
+    (side(std.num.max(w / 8, 1)), side(std.num.max(h / 16, 1)))
+}
+
+/// 0 for what is no number of them.
+priv fn pixels(text: str) -> u32 {
+    let n = if phux.is_digits(text) { std.num.parse_u64(text) ?? 0 } else { 0 }
+    if n > 0xffffffff { 0 } else { n.to_u32() }
+}
+
+/// The status that the program of a block ended with, if it has one and the server says so soon.
+priv fn phux.link.Link.status(mut l: phux.link.Link, of: phux.link.Found) -> Option<i32> needs { phux.Io } fails { phux.Refusal } {
+    l.watch(of.session)?
+    let until = std.sys.Clock.now() + SAID_WITHIN
+    loop {
+        if ended(l.current()?, of.block.block) is .Some(how) { return if how is .Exited(e) { .Some(e.code) } else { .None } }
+        if !l.news(.Some(until))? { return .None }
+    }
+}
+
+/// How its run ended, also if it is gone since.
+priv fn ended(s: wire.SessionView, key: wire.BlockKey) -> Option<wire.Outcome> {
+    let how: Option<wire.Open<wire.Outcome>> = .None
+    if phux.link.view_of(s, key) is .Some(b) {
+        let run = b.block.run?
+        if run.state is .Starting || run.state is .Running || run.state is .Stopping { return .None }
+        how = run.outcome.clone()
+    } else {
+        let left: Option<wire.Left> = .None
+        for one in s.left { if one.block == key { left = .Some(one.clone()) } }
+        if (left?).why is .Known(.Ended(e)) { how = .Some(e.outcome.clone()) }
+    }
+    .Some(if how is .Some(.Known(o)) { o.clone() } else { .Unobserved })
+}

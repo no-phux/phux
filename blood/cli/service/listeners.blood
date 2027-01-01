@@ -1,0 +1,128 @@
+/// The listeners that a unit names, and those that a running server has.
+/// crates/phux/src/commands/service/live_unit.rs is the reference.
+namespace phux.service
+
+/// `phux host add` knows it over ssh by these words.
+priv const PORT_TAKEN: str = "another program on this machine already uses"
+
+/// So long may a server that began again take for its listeners.
+priv const BINDS_WITHIN: u64 = 15 * phux.SECOND
+
+/// One of them as a server tells it.
+@derive(std.Json)
+pub struct Slot {
+    pub transport: str,
+    pub bound: bool,
+    pub addr: Option<str>,
+    pub disabled_reason: Option<str>,
+    pub waiting: Option<str>,
+}
+
+@derive(std.Json)
+priv struct Report { listeners: Vec<Slot> }
+
+pub fn Plan.asks_for(p: Plan) -> Vec<(str, str)> {
+    let all: Vec<(str, str)> = []
+    if p.listen is .Some(a) { all.push(("wss", a.clone())) }
+    if p.quic is .Some(a) { all.push(("quic", a.clone())) }
+    all
+}
+
+/// Nothing when the server can not be asked.
+priv fn slots(socket: str) -> Option<Vec<Slot>> needs { phux.Io } {
+    let .Ok(l) = try phux.link.quick(socket, 10 * phux.SECOND) else { return .None }
+    let .Ok(.Ok(said)) = try l.read_host_json("host.listeners") else { return .None }
+    match try std.json.decode<Report>(said) { .Ok(r) => .Some(r.listeners), .Err(_) => .None }
+}
+
+/// Every address of the plan, before anything is written.
+pub fn Plan.reads(p: Plan) fails { phux.Why } {
+    for (_, addr) in p.asks_for() {
+        if (try std.sys.SocketAddr.parse(addr)) is .Err(_) { fail phux.Why { text: "invalid listener ${addr}: invalid socket address syntax" } }
+    }
+}
+
+/// The port that another program has: the server could only wait for it. Its own port is not another's.
+pub fn Plan.taken_port(p: Plan, runs: bool) -> Option<str> needs { phux.Io } {
+    let have = if runs { slots(p.at) ?? { return .None } } else { [] }
+    for (kind, text) in p.asks_for() {
+        let .Ok(addr) = try std.sys.SocketAddr.parse(text) else { continue }
+        let held = have.any({ s => s.transport == kind && s.bound && is_at(s, addr.port()) })
+        // Where it may not listen, or a plugin does, that is said first or is not for this to look at.
+        let ruled = rule(kind, addr)
+        if held || ruled.no is .Some(_) || ruled.by_plugin || !in_use(kind, addr) { continue }
+        return .Some("${PORT_TAKEN} ${if kind == "wss" { "TCP" } else { "UDP" }} port ${addr.port()}")
+    }
+    .None
+}
+
+/// What the administrator's rules say of a listener.
+priv fn rule(kind: str, addr: std.sys.SocketAddr) -> phux.policy.Ruled needs { phux.Io } { phux.policy.ruled(if kind == "wss" { "ws" } else { "quic" }, .Some(addr)) }
+
+priv fn is_at(s: Slot, port: u16) -> bool {
+    let .Some(text) = s.addr else { return true }
+    match try std.sys.SocketAddr.parse(text) { .Ok(a) => a.port() == port, .Err(_) => true }
+}
+
+priv fn in_use(kind: str, addr: std.sys.SocketAddr) -> bool needs { std.sys.Net } {
+    if kind == "wss" {
+        match try std.sys.Net.listen(addr, std.sys.ListenOptions {}) {
+            .Ok(fd) => { std.sys.Net.close_quiet(move fd); return false },
+            .Err(e) => return is_taken(e),
+        }
+    }
+    let .Ok(fd) = try std.sys.Net.socket(addr.family(), .Datagram) else { return false }
+    let got = try std.sys.Net.bind(fd, addr)
+    std.sys.Net.close_quiet(move fd)
+    got is .Err(e) && is_taken(e)
+}
+
+priv fn is_taken(e: std.sys.IoError) -> bool { e.kind is .Other { code } && code == std.os.EADDRINUSE }
+
+/// What the running server has not opened, in words, and whether it gave up.
+priv struct Missing { words: str, given_up: bool }
+
+priv fn Plan.missing(p: Plan) -> Option<Vec<Missing>> needs { phux.Io } {
+    let have = slots(p.at) ?? { return .None }
+    let out: Vec<Missing> = []
+    for (kind, addr) in p.asks_for() {
+        let words = "${kind} on ${addr}"
+        let given_up = false
+        let there = false
+        for s in have {
+            if s.transport != kind || there { continue }
+            if s.bound { there = true; break }
+            words = "${kind} on ${addr}: ${s.why()}"
+            let no = s.disabled_reason ?? ""
+            given_up = s.waiting is .None && (no == "tls_setup_failed" || no == "cert_provision_failed" || no == "bind_failed" || no == "policy_mode_refused")
+            break
+        }
+        if !there { out.push(Missing { words, given_up }) }
+    }
+    .Some(out)
+}
+
+priv fn Slot.why(s: Slot) -> str {
+    if s.waiting is .Some(w) { "waiting to bind (${w})" } else { "disabled (${s.disabled_reason ?? "unknown"})" }
+}
+
+/// Has the running server begin again in place when it lacks a listener of the plan, and waits for that one. Its panes
+/// stay. Gives back whether it did.
+pub fn Plan.bound(p: Plan, mut out: phux.Out) -> bool needs { phux.Io } fails { phux.Why } {
+    if p.asks_for().is_empty() { return false }
+    let first = p.missing() ?? { return false }
+    if first.is_empty() { return false }
+    phux.upgrade.in_place(p.at, out.json)?
+    let begun = std.sys.Clock.now()
+    loop {
+        let late = std.sys.Clock.now() - begun >= BINDS_WITHIN
+        match p.missing() {
+            .Some(left) => {
+                if left.is_empty() { return true }
+                if late || left.any({ m => m.given_up }) { fail phux.Why { text: "the running server could not open ${std.text.join([m.words.clone() for m in left], ", ")}" } }
+            },
+            .None => if late { fail phux.Why { text: "the server did not answer after it reloaded" } },
+        }
+        phux.probe.pause(100 * phux.MS)
+    }
+}

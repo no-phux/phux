@@ -1,0 +1,99 @@
+/// `phux pair --only BLOCK`: a link for one person and one block.
+namespace phux.pair
+
+/// Who made a block that is a chat.
+priv const CHAT: str = "phux.chat"
+
+pub struct Whom {
+    pub block: wire.BlockRef,
+    pub called: str,
+    pub may: May,
+    pub name: Option<str>,
+    /// What they type is said there, and never run.
+    pub is_chat: bool,
+    /// Nobody asks from inside of a block.
+    pub is_outside: bool,
+}
+
+/// Whom to let into the block that `only` means now.
+pub fn invited(only: str, c: Mint, mut out: phux.Out) -> Whom needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let found = l.block(only)?
+    let called = if found.name is .Some(name) { "${phux.plain(name)} (@${found.at.number})" } else { "@${found.at.number}" }
+    if found.block.host != l.host()?.host { fail phux.refused("usage_error", "${called} lives on another computer", "run `phux pair --only` there", 2) }
+    l.watch(found.session)?
+    let row = phux.link.view_of(l.current()?, found.block.block)
+    if !(row is .Some(b) && b.block.reach is .Granted) { fail phux.refused("usage_error", "${called} is only for you, so nobody can be invited to it", "", 2) }
+    if c.may is .Start && !(row is .Some(b) && b.block.on_end is .Keep && b.block.facts.can_run_again) {
+        fail phux.refused("usage_error", "${called} can't be started again once its program has ended", "`phux spawn --retain -- COMMAND` makes one that stays", 2)
+    }
+    Whom {
+        block: found.block, called, may: c.may, name: c.as_name.clone(), is_chat: found.made_by.creator.text() == CHAT,
+        is_outside: is_outside(mut l)?,
+    }
+}
+
+/// An owner at a terminal of their own, and no program that left the block it was started in.
+priv fn is_outside(mut l: phux.link.Link) -> bool needs { phux.Io } fails { phux.Refusal } {
+    if !(l.asker() is .NoBlock(_)) { return false }
+    if l.hello().you is .Some(you) && you.party is .Known(.Principal(.Known(.Credential(_)))) { return false }
+    l.pane_problem()? is .None
+}
+
+/// How long a key that starts things lasts, if nobody says: programs use it, and nobody watches them.
+priv const STARTS_FOR: u64 = 2592000
+
+/// The ticket of the link. What comes of it lasts so many seconds.
+pub fn Whom.ticket(w: Whom, mut e: Edge, browser: bool, lasts: Option<u64>) -> Ticket needs { phux.Io } fails { phux.Refusal } {
+    let guest = phux.values.record([
+        ("host", phux.values.word(w.block.host.text())), ("block", phux.values.word(w.block.block.text())), ("called", phux.values.word(w.called)),
+        ("may", phux.values.word(w.may.word())), ("name", maybe(w.name)),
+    ])
+    let lasts: Option<u64> = if lasts is .None && w.may is .Start && !browser { .Some(STARTS_FOR) } else { lasts }
+    ticket_of(e.ask_store("ticket", [("guest", guest), ("browser", phux.values.flag(browser)), ("lasts", number(lasts))])?)
+}
+
+/// What they start. It is read when the ticket is there: from then on nobody else changes it. Without it there is no link.
+pub fn Whom.starts(w: Whom, mut e: Edge, t: Ticket, mut out: phux.Out) -> Option<phux.link.Reviewed> needs { phux.Io } fails { phux.Refusal } {
+    if !(w.may is .Start) { return .None }
+    match try w.read(mut out) {
+        .Ok(read) => .Some(read),
+        .Err(no) => {
+            let _ = e.ask_store("end_guest", [("id", phux.values.word(t.id))])?
+            fail phux.failed("no link, as it can't be shown what ${w.called} runs: ${no.message}")
+        },
+    }
+}
+
+priv fn Whom.read(w: Whom, mut out: phux.Out) -> phux.link.Reviewed needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false) catch { _ => fail phux.failed("phux's server does not answer") }
+    let found = l.block("^${w.block.block.text()}")?
+    l.watch(found.session)?
+    let row = phux.link.view_of(l.current()?, w.block.block) ?? { fail phux.failed("it has just gone") }
+    let read = match l.review(row)? { .Ok(read) => read, .Err(no) => fail no }
+    if read.is_cut { fail phux.failed("it is too long to read, so make it shorter or put it in a script file") }
+    read
+}
+
+/// What the link lets them do, for a program.
+pub fn Whom.document(w: Whom, starts: Option<phux.link.Reviewed>) -> std.json.Value {
+    let v = phux.values.record([("block", phux.values.word(w.block.block.text())), ("called", phux.values.word(w.called)), ("may", phux.values.word(w.may.word()))])
+    let .Some(r) = starts else { return v }
+    phux.values.with(v, "runs", phux.values.record([
+        ("argv", phux.values.words(r.argv)), ("directory", maybe(r.directory)), ("env_names", phux.values.words(r.env_names)), ("note", maybe(r.note)), ("whole", maybe(r.whole)),
+    ]))
+}
+
+/// The same in words.
+pub fn Whom.opens(w: Whom) -> str {
+    let does = match w.may { .Look => "see it", .Type => "see it and type into it, as you do", .Start => "see it and start again what is in it now, and nothing else" }
+    "only ${w.called}: whoever pairs may ${does}"
+}
+
+/// Whoever has a link that types, and no more than that, runs commands as the owner does. So the owner says yes, and no
+/// program in a block can.
+pub fn Whom.may_type(w: Whom, yes: bool, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    if !(w.may is .Type) || w.is_chat { return }
+    if !w.is_outside { fail refuse("whoever has such a link types into ${w.called} as you, and only a person may say so: run this in a terminal that is not in phux") }
+    out.confirm(yes, "make a link with which whoever has it types into ${w.called} and runs commands there as you")?
+}

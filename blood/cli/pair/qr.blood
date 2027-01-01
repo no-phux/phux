@@ -1,0 +1,42 @@
+/// The link as a QR code, as large as the terminal has room for.
+namespace phux.pair
+
+/// Two squares above each other are one character. On a dark screen the light ones are drawn, as a camera expects them.
+priv const BLOCKS: [str; 4] = [" ", "▄", "▀", "█"]
+/// The empty border that a camera needs, in squares.
+priv const BORDER: u64 = 4
+
+/// False when it could not be drawn.
+pub fn show_qr(link: str, mut out: phux.Out) -> bool needs { phux.Io } {
+    let .Some(squares) = bphux.qr.lines(link) else { out.say(.Warn, "pair: could not encode pairing QR: data too long"); return false }
+    let squares_wide = squares.len() + 2 * BORDER
+    let scale = if out.screen { scale_for(squares_wide, out.wide) } else { 1 }
+    let wide = squares_wide * scale
+    out.line("Scan to pair (module scale ${scale}, ${wide} columns). The code must not wrap.")
+    if out.screen && wide > out.wide { out.say(.Warn, "pair: the QR is ${wide} columns and the terminal is ${out.wide}; widen the window or it will not scan") }
+    out.line("\n${drawn(squares, scale)}\n")
+    true
+}
+
+/// The largest of three that fits.
+pub fn scale_for(squares: u64, columns: u64) -> u64 { if squares * 3 <= columns { 3 } else if squares * 2 <= columns { 2 } else { 1 } }
+
+pub fn drawn(squares: Vec<Vec<bool>>, scale: u64) -> str {
+    let all = squares.len() + 2 * BORDER
+    let lines: Vec<str> = []
+    for row in 0..(all * scale + 1) / 2 {
+        let line = ""
+        for x in 0..all * scale {
+            let below = 2 * row + 1 < all * scale && is_light(squares, x / scale, (2 * row + 1) / scale)
+            line.push(BLOCKS[(if is_light(squares, x / scale, 2 * row / scale) { 2 } else { 0 }) + (if below { 1 } else { 0 })])
+        }
+        lines.push(line)
+    }
+    std.text.join(lines, "\n")
+}
+
+/// The border is light too.
+priv fn is_light(squares: Vec<Vec<bool>>, x: u64, y: u64) -> bool {
+    let end = squares.len() + BORDER
+    x < BORDER || y < BORDER || x >= end || y >= end || !squares[y - BORDER][x - BORDER]
+}

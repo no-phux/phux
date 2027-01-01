@@ -1,0 +1,112 @@
+/// `phux relay`: a computer that others can reach, for a server that they can't. `phux-edge relay` has the keys.
+/// crates/phux/src/commands/relay.rs is the reference.
+namespace phux.relay
+
+/// Run a relay, enroll routes, or connect a server to one
+///
+/// The relay is a separate rendezvous process for reaching a phux server that cannot accept inbound connections: the
+/// server dials out and registers a tunnel for a named route, consumers dial in naming that route, and the relay splices
+/// the two as opaque bytes. `run` serves, `pair` enrolls a route and mints its token, and `connect` hands that token to
+/// the server's `[[connector]]`.
+@derive(phux.Family)
+@phux.Family(name: "relay", heading: "Machines", order: 99, alone: true,
+    examples: "phux relay run --listen 0.0.0.0:7443\nphux relay pair --route studio\nphux relay connect relay.example.com:7443")
+pub enum Relay { Connect(Connect), Pair(Pair), Run(Run) }
+
+@derive(Copy, Eq, Show)
+pub struct AtLeastOne { pub n: u64 }
+
+impl cli.Value for AtLeastOne {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> AtLeastOne fails { cli.ValueError } {
+        let said = texts[texts.len() - 1].clone()
+        let n = std.text.parse_u64(said) ?? { fail phux.unfit(said, "expected a whole number") }
+        if n == 0 { fail phux.unfit(said, "must be at least 1") }
+        AtLeastOne { n }
+    }
+}
+
+/// Run the relay in the foreground
+///
+/// Binds one QUIC endpoint on LISTEN and serves both relay legs on it: phux servers dial out from behind NAT and
+/// register a tunnel for their enrolled route, and remote consumers dial in naming a route, each spliced onto that
+/// route's live tunnel as opaque bytes. Enroll routes with `phux relay pair`; the token store is re-read whenever it
+/// changes, so pairing a new route (or revoking one by deleting its line) needs no restart. Logs each tunnel and
+/// bridged consumer on stderr. Serves until Ctrl-C.
+@derive(phux.Verb)
+@phux.Verb(name: "run")
+pub struct Run {
+    /// Address the relay's QUIC endpoint binds (e.g. `0.0.0.0:4433`). Always explicit — there is no default
+    /// listen address, so exposing the relay requires typing where.
+    @phux.Verb(flag: "--listen", value: "HOST:PORT")
+    pub listen: phux.HostPort,
+    /// Maximum concurrent connections, tunnels and consumers combined. An over-cap connection is refused after
+    /// its handshake completes; existing connections are unaffected.
+    @phux.Verb(flag: "--max-conns", value: "N", default: "64")
+    pub max_conns: AtLeastOne,
+}
+
+/// Enroll a route and mint (or rotate) its tunnel token
+///
+/// Writes one entry binding a fresh secret token to NAME in the relay's route-token store and prints the token once,
+/// with the relay certificate's SHA-256 fingerprint and the `phux relay connect` command that hands both to the phux
+/// server. Pairing a route that is already enrolled REPLACES its token (rotation) — exactly one token per route.
+/// Revoke a route by deleting its line from the store. This never contacts a running relay; a running relay picks the
+/// change up at the next tunnel handshake.
+@derive(phux.Verb)
+@phux.Verb(name: "pair")
+pub struct Pair {
+    /// Route name the token is bound to. Consumers select the route via the TLS server name, so it must be a
+    /// lowercase DNS label: `[a-z0-9-]`, at most 63 characters, no leading or trailing hyphen. Anything else is
+    /// rejected, never normalized.
+    @phux.Verb(flag: "--route", value: "NAME")
+    pub route: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+/// Have this machine's server dial a relay with a route's token
+///
+/// Reads the tunnel token `phux relay pair` printed from stdin (paste it at the prompt, or pipe it), stores it
+/// owner-only under the state directory, and writes the `[[connector]]` entry for RELAY, replacing one for the same
+/// relay. A connector needs `[policy] mode = "paired"`, so an unset mode is set. A running server is restarted in
+/// place, panes kept, and the command waits for the tunnel; otherwise the server dials when it next starts. Then
+/// `phux pair --relay-route ROUTE` mints device links.
+@derive(phux.Verb)
+@phux.Verb(name: "connect")
+pub struct Connect {
+    /// The relay's `HOST:PORT`, as consumers and this server reach it.
+    @phux.Verb(value: "HOST:PORT")
+    pub relay: str,
+    /// The relay certificate's SHA-256 fingerprint `phux relay pair` printed. Required unless RELAY is loopback.
+    @phux.Verb(flag: "--cert-fingerprint", value: "FP")
+    pub cert_fingerprint: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<std.json.Value>,
+}
+
+pub fn run(c: Relay, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Connect(one) => connect(one, mut out)?,
+        .Pair(one) => pair(one, mut out)?,
+        .Run(one) => phux.there.becomes_edge(["relay", "run", "--listen", one.listen.text.clone(), "--max-conns", "${one.max_conns.n}"])?,
+    }
+}
+
+/// The token is what was asked for. It is shown once.
+priv fn pair(c: Pair, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if phux.pair.misfit(c.route) is .Some(why) { fail phux.refused("usage_error", "relay pair: invalid route name \"${c.route}\": ${why}", "name the route with a lowercase DNS label such as `home` or `lab-1`", 1) }
+    let made = phux.there.edge_says(["relay", "pair", "--route", c.route.clone()])?
+    if out.json { out.answer(made); return 0 }
+    out.line("Tunnel token for route \"${c.route}\" (a secret, shown once):\n  ${phux.values.text(made, "token") ?? ""}\n")
+    let pin = ""
+    if phux.values.text(made, "cert_fingerprint") is .Some(fingerprint) {
+        out.line("Relay certificate SHA-256:\n  ${fingerprint}\n")
+        pin = " --cert-fingerprint ${fingerprint}"
+    }
+    out.line("On the phux server that will dial this relay, run this and paste the token:\n  phux relay connect RELAY_HOST:PORT${pin}")
+    out.line("Then mint each device's link there:\n  phux pair --relay-route ${c.route}\n")
+    out.line("Pairing \"${c.route}\" again replaces its token. Route tokens: ${phux.values.text(made, "tokens_path") ?? ""}")
+    0
+}

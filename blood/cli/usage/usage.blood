@@ -1,0 +1,157 @@
+/// `phux agent usage`: what each AI plan on this computer has left. Every sign-in is only read, and goes to its own
+/// vendor alone. With `--publish` the usage plugin keeps it at the server for every client.
+namespace phux.usage
+
+/// Show the AI plan limits this host can see
+///
+/// Reads each signed-in subscription's usage limits from the vendor's own credentials (Claude Code, Codex, Grok Build)
+/// and prints utilization and reset times per plan. Credentials are only read, never refreshed, and go only to the
+/// vendor that issued them; requests are spaced at least two minutes apart per vendor.
+///
+/// `--publish` also writes the result to the server's `phux.usage/v1` Global metadata key; the usage plugin runs this
+/// from its hooks. Does not start a server.
+@derive(Copy, phux.Verb)
+@phux.Verb(name: "usage", order: 245)
+pub struct Usage {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Snapshot>,
+    /// Write the snapshot to the server's `phux.usage/v1` key.
+    @phux.Verb(flag: "--publish")
+    pub publish: bool,
+    /// Ask every vendor now instead of reusing a reading under two minutes old (a rate-limit backoff still applies).
+    @phux.Verb(flag: "--refresh")
+    pub refresh: bool,
+}
+
+priv const KEY: str = "com.phux.usage/v1"
+/// A client that wants a new reading writes something else there.
+priv const WISH: str = "com.phux.usage.refresh/v1"
+priv const MOST_BYTES: u64 = 16384
+
+pub fn run(c: Usage, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let now = std.sys.Clock.wall().ns / 1000000
+    let dir = "${place.state_dir()}/usage"
+    // Hooks come many at once, and none waits for another.
+    let .Some((store, state)) = open(dir, !c.publish)? else { out.say(.Info, "usage: another publish is running; nothing to do"); return 0 }
+    let did = try told(c, mut out, store, mut state, dir, now)
+    store.end()
+    match did { .Ok(_) => 0, .Err(no) => fail no }
+}
+
+priv fn told(c: Usage, mut out: phux.Out, store: Store, mut state: State, dir: str, now: i64) needs { phux.Io } fails { phux.Refusal } {
+    if c.publish && !c.refresh && state.ran_just_now(now) { out.say(.Info, "usage: published moments ago; nothing to do (pass --refresh to force)"); return }
+    let server: Vec<phux.link.Link> = []
+    if c.publish { server.push(phux.link.here(mut out, false)?) }
+    let (had, wish): (Option<Snapshot>, Option<str>) = (.None, .None)
+    for l in mut server { let (h, w) = kept(mut l)?; had = h; wish = w }
+    let is_new = wish is .Some(_) && wish != state.refresh_seen
+    if is_new { state.refresh_seen = wish.clone() }
+    state.last_run_ms = now
+    // Kept before anybody is asked: a hook that can keep nothing would ask every vendor each time.
+    let can_keep = try store.save(state)
+    if c.publish && !c.refresh && can_keep is .Err(e) { out.say(.Warn, unsaved(dir, e)); return }
+    let s = Snapshot { host: host_name(), observed_at_ms: now, plans: collected(Places.found(), mut state, now, c.refresh || is_new) }
+    if (try store.save(state)) is .Err(e) { out.say(.Warn, unsaved(dir, e)) }
+    if c.refresh || s.is_news(had) { for l in mut server { keeps(mut l, s)? } }
+    if out.json { out.line(std.json.encode(s)) } else { out.write(s.text(now)) }
+}
+
+priv fn unsaved(dir: str, e: std.sys.IoError) -> str { "usage: could not save state in ${dir}: ${phux.line.in_words(e)}" }
+
+/// What is there now, and the last wish of a client.
+priv fn kept(mut l: phux.link.Link) -> (Option<Snapshot>, Option<str>) needs { phux.Io } fails { phux.Refusal } {
+    let wish = phux.published.here(mut l, WISH)?
+    let text = phux.published.here(mut l, KEY)? ?? { return (.None, wish) }
+    let had: Option<Snapshot> = try std.json.decode<Snapshot>(text)
+    (had, wish)
+}
+
+priv fn keeps(mut l: phux.link.Link, s: Snapshot) needs { phux.Io } fails { phux.Refusal } {
+    let text = std.json.encode(s)
+    if text.len() > MOST_BYTES { fail phux.refused("transport", "the usage document is ${text.len()} bytes, over the ${MOST_BYTES}-byte limit", "report this as a bug", 1) }
+    phux.published.keep(mut l, KEY, text)?
+}
+
+/// Where the vendors' programs keep their files.
+pub struct Places { pub claude: phux.usage.claude.Files, pub codex: str, pub grok: str, pub proxy: str }
+
+priv fn Places.found() -> Places needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let claude = std.sys.Env.var_non_empty("CLAUDE_CONFIG_DIR") ?? "${home}/.claude"
+    let beside = std.sys.Env.var_non_empty("CLAUDE_CONFIG_DIR") ?? home.clone()
+    let proxy = std.sys.Env.var("GROK_CLI_CHAT_PROXY_BASE_URL") ?? ""
+    Places {
+        claude: phux.usage.claude.Files { dir: claude, account: "${beside}/.claude.json", keychain: std.os.target() is .MacOs },
+        codex: std.sys.Env.var_non_empty("CODEX_HOME") ?? "${home}/.codex", grok: "${home}/.grok",
+        proxy: if proxy.trim().is_empty() { phux.usage.grok.PROXY.clone() } else { proxy },
+    }
+}
+
+/// What a look at the files of a vendor's program says.
+pub enum Look { Nothing, Known(Plan), Asks(Plan, Ask) }
+
+/// Asks the vendor, if it may be asked now.
+pub fn Source.asks(mut s: Source, who: Plan, move ask: Ask, now: i64, eager: bool) -> Look {
+    if !s.is_due(now, eager) { return .Known(s.last(who, now)) }
+    s.last_attempt_ms = now
+    s.identity = .Some(who.clone())
+    .Asks(who.clone(), ask)
+}
+
+priv fn Look.ask(l: Look) -> Option<Ask> { if l is .Asks(_, a) { .Some(Ask { url: a.url.clone(), headers: a.headers.clone() }) } else { .None } }
+
+/// One after the other is looked at, and all are asked at once.
+pub fn collected(at: Places, mut state: State, now: i64, eager: bool) -> Vec<Plan> needs { phux.Io } {
+    let looks: Vec<Look> = []
+    provide { System } { looks.push(phux.usage.claude.looks(at.claude, mut state.sources.claude, now, eager)) }
+    let (codex, before) = phux.usage.codex.looks(at.codex, mut state.sources.codex, now, eager)
+    looks.push(codex)
+    looks.push(phux.usage.grok.looks(at.grok, at.proxy, mut state.sources.grok, now, eager))
+    let said = asked([l.ask() for l in looks])
+    let out: Vec<Plan> = []
+    for i in 0..3u64 {
+        match looks[i] {
+            .Nothing => {},
+            .Known(p) => out.push(if i == 1 { phux.usage.codex.better(p, before) } else { p.clone() }),
+            .Asks(who, _) => match i {
+                0 => out.push(state.sources.claude.takes(who, read_by(said[0], "Anthropic", phux.usage.claude.windows), now)),
+                1 => out.push(phux.usage.codex.better(state.sources.codex.takes(who, read_by(said[1], "ChatGPT", phux.usage.codex.windows), now), before)),
+                _ => out.push(state.sources.grok.takes(who, read_by(said[2], "xAI", phux.usage.grok.windows), now)),
+            },
+        }
+    }
+    out
+}
+
+pub fn read_by(got: Result<Reply, str>, vendor: str, read: fn(std.json.Value) -> Result<Vec<Window>, Trouble>) -> Result<Vec<Window>, Trouble> {
+    match body_of(got, vendor) { .Ok(v) => read(v), .Err(why) => .Err(why) }
+}
+
+pub const JSON: (str, str) = ("Accept", "application/json")
+pub fn agent() -> (str, str) { ("User-Agent", "phux-usage/${phux.VERSION}") }
+
+/// The Keychain of a Mac.
+pub service Keychain { fn secret(name: str) -> Option<str>; }
+
+/// Not one that is locked and asks somebody: that would hold up a hook.
+priv layer System: Keychain needs { std.sys.Process } {
+    fn secret(name: str) -> Option<str> {
+        let cmd = std.sys.argv_command(["/usr/bin/security", "find-generic-password", "-s", name.clone(), "-w"])
+        cmd.timeout_ns = 5 * phux.SECOND
+        cmd.stdout = .Capture
+        cmd.stderr = .Null
+        let done = std.sys.run_bytes(cmd, 65536) ?? { return .None }
+        if done.status is .Code { code: 0 } { .Some(std.text.from_utf8_lossy(done.stdout)) } else { .None }
+    }
+}
+
+/// What this computer is called, without its network.
+pub fn host_name() -> str needs { std.os.UnameSys } {
+    let all = std.os.UtsName { bytes: [0; 1536] }
+    if std.os.UnameSys.uname(mut all) != 0 { return "local" }
+    // The second field of several that are this long.
+    let long: u64 = if std.os.target() is .MacOs { 256 } else { 65 }
+    let field: [u8] = all.bytes[long..2 * long]
+    let end = field.find_index({ b => b == 0 || b == '.' }) ?? long
+    if end == 0 { "local" } else { std.text.from_utf8_lossy(field[..end]) }
+}

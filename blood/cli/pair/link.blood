@@ -1,0 +1,44 @@
+/// What a connect link says: where the server is, what to trust there, and the secrets.
+namespace phux.pair
+
+pub const CONNECT: str = "https://phux.sh/connect"
+/// What an app opens that the system does not ask about web addresses.
+pub const OLD_CONNECT: str = "phux://connect"
+
+/// How long a link for one device waits for it: as long as the ticket in it.
+pub const LINK_SECONDS: u64 = 600
+
+pub struct Pins { pub leaf: Option<str> = .None, pub authority: Option<str> = .None, pub ticket: Option<str> = .None }
+
+/// `way` says where the server is. The secrets stand after the `#`, which a browser sends to nobody.
+pub fn link(way: str, name: str, pins: Pins, token: str) -> str {
+    let out = "${CONNECT}?${way}&name=${escaped(name)}"
+    if pins.leaf is .Some(leaf) { out.push("&fp=${leaf}") }
+    if pins.authority is .Some(authority) { out.push("&ca=${authority}") }
+    out.push("#")
+    if pins.ticket is .Some(ticket) { out.push("enroll=${ticket}&") }
+    out.push("token=${token}")
+    out
+}
+
+/// The same for an app that does not open web addresses.
+pub fn old_link(link: str) -> str { "${OLD_CONNECT}${link[CONNECT.len()..]}" }
+
+/// Everything but letters, digits and `-._~` as `%XX`.
+pub fn escaped(text: str) -> str {
+    let hex = "0123456789ABCDEF"
+    let out = ""
+    for b in std.bytes.of_str(text) {
+        let plain = b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '-' || b == '.' || b == '_' || b == '~'
+        if plain { out.push(std.text.from_utf8_lossy([b])); continue }
+        let (high, low) = ((b / 16).to_u64(), (b % 16).to_u64())
+        out.push("%${hex[high..high + 1]}${hex[low..low + 1]}")
+    }
+    out
+}
+
+/// What the device calls this computer: as the person says, or as its tailnet or the system does.
+pub fn name_for(said: Option<str>, called: Option<str>) -> str needs { std.sys.Env } {
+    let name = said.clone() ?? (if called is .Some(c) { c[..c.find(".") ?? c.len()].clone() } else { "" })
+    if name.is_empty() { place.host() } else { name }
+}

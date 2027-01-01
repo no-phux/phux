@@ -1,0 +1,97 @@
+/// A screen as cells: what one terminal shows, or several that are drawn on it.
+namespace phux.frame
+
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(tag: "kind", rename_all: "snake_case")
+pub enum Colour { Default, Palette { index: u8 }, Rgb { r: u8, g: u8, b: u8 } }
+
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+pub struct Style {
+    pub bold: bool = false,
+    pub faint: bool = false,
+    pub italic: bool = false,
+    pub underline: bool = false,
+    pub blink: bool = false,
+    pub inverse: bool = false,
+    pub invisible: bool = false,
+    pub strikethrough: bool = false,
+    pub overline: bool = false,
+    pub fg: Colour = .Default,
+    pub bg: Colour = .Default,
+}
+
+/// The right half of a wide letter has an empty text.
+@derive(std.Json, std.JsonSchema, Eq)
+pub struct Cell { pub grapheme: str = " ", pub style: Style = Style {} }
+
+@derive(std.Json, std.JsonSchema, Eq)
+pub struct Frame {
+    pub schema_version: u32 = 1,
+    pub cols: u16,
+    pub rows: u16,
+    /// Nothing when it shows none.
+    pub cursor: Option<phux.screen.Cursor> = .None,
+    /// Row after row.
+    pub cells: Vec<Cell>,
+}
+
+pub fn blank(cols: u16, rows: u16) -> Frame { Frame { cols, rows, cells: Vec.filled(cols.to_u64() * rows.to_u64(), Cell {}) } }
+
+priv fn Frame.at(f: Frame, x: u64, y: u64) -> Option<u64> { if x < f.cols.to_u64() && y < f.rows.to_u64() { .Some(y * f.cols.to_u64() + x) } else { .None } }
+
+pub fn Frame.cell(f: Frame, x: u64, y: u64) -> Option<Cell> { .Some(f.cells[f.at(x, y)?].clone()) }
+
+pub fn Frame.style(f: Frame, x: u64, y: u64) -> Style { if f.at(x, y) is .Some(i) { f.cells[i].style } else { Style {} } }
+
+/// What is outside of it is left out.
+pub fn Frame.put(mut f: Frame, x: u64, y: u64, move cell: Cell) { if f.at(x, y) is .Some(i) { f.cells[i] = cell } }
+
+pub fn Frame.text(mut f: Frame, text: str, x: u64, y: u64, style: Style) {
+    let at = x
+    for c in text.chars() { f.put(at, y, Cell { grapheme: std.text.from_scalar(c), style }); at += 1 }
+}
+
+/// Puts the upper left corner of another at a place. What does not fit in that size is left out, also half a letter.
+pub fn Frame.draw(mut f: Frame, one: Frame, x: u64, y: u64, cols: u64, rows: u64) {
+    let (w, h) = (std.num.min(cols, one.cols.to_u64()), std.num.min(rows, one.rows.to_u64()))
+    for row in 0..h {
+        for col in 0..w {
+            let .Some(cell) = one.cell(col, row) else { continue }
+            if col + 1 == w && one.is_wide(col, row) { cell.grapheme = " " }
+            f.put(x + col, y + row, move cell)
+        }
+    }
+}
+
+/// Whether the letter there goes on in the next cell.
+pub fn Frame.is_wide(f: Frame, x: u64, y: u64) -> bool { if f.at(x + 1, y) is .Some(i) { f.cells[i].grapheme.is_empty() } else { false } }
+
+pub fn Frame.row(f: Frame, y: u64) -> str {
+    let out = ""
+    for x in 0..f.cols.to_u64() { if f.at(x, y) is .Some(i) { out.push(f.cells[i].grapheme) } }
+    out
+}
+
+/// What a terminal shows now.
+pub fn of(t: vt.Terminal) -> Frame {
+    let (rows, cols) = (t.rows(), t.cols())
+    let cells: Vec<Cell> = []
+    for y in 0..rows { for x in 0..cols { cells.push(cell_of(t, x, y)) } }
+    let at = t.cursor()
+    let cursor: Option<phux.screen.Cursor> = if at.row < rows && at.col < cols { .Some(phux.screen.Cursor { x: at.col.to_u16(), y: at.row.to_u16(), visible: at.visible }) } else { .None }
+    Frame { cols: cols.to_u16(), rows: rows.to_u16(), cursor, cells }
+}
+
+priv fn cell_of(t: vt.Terminal, x: u64, y: u64) -> Cell {
+    let c = t.cell(y, x)
+    let s = vt.resolve_cell_style(c, t.style_at(y, x))
+    let style = Style {
+        bold: s.has_attr(vt.ATTR_BOLD), faint: s.has_attr(vt.ATTR_DIM), italic: s.has_attr(vt.ATTR_ITALIC), underline: !(s.underline() is .None),
+        blink: s.has_attr(vt.ATTR_BLINK), inverse: s.has_attr(vt.ATTR_REVERSE), invisible: s.has_attr(vt.ATTR_HIDDEN),
+        strikethrough: s.has_attr(vt.ATTR_STRIKE), overline: s.has_attr(vt.ATTR_OVERLINE), fg: colour(s.fg()), bg: colour(s.bg()),
+    }
+    if c.width_bits() == vt.WIDE_TAIL { return Cell { grapheme: "", style } }
+    Cell { grapheme: match c.content() { .Scalar(n) => std.text.from_scalar(n), .Grapheme(_) => t.grapheme_at(y, x), _ => " " }, style }
+}
+
+priv fn colour(c: vt.Color) -> Colour { match c { .Default => .Default, .Indexed(index) => .Palette { index }, .Rgb { r, g, b } => .Rgb { r, g, b } } }

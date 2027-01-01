@@ -1,0 +1,25 @@
+/// `--json`, and the record that it prints.
+namespace phux
+
+pub const JSON_HELP: str = "Print JSON instead of text (`phux help json`)."
+
+/// `pub json: Json<Listing>`: the command takes `--json` and then prints a `Listing`. Its schema is that of the MCP
+/// tool too.
+@derive(Copy)
+pub struct Json<T> { pub on: bool }
+
+impl<T: std.JsonSchema> Verb for Json<T> {
+    fn declare(mut s: Spec) {
+        one<bool>(mut s, "json", JSON_HELP, Said { flag: "--json" })
+        s.answer = .Some(T.json_schema())
+    }
+    fn take(mut g: Given) -> Json<T> fails { Misuse } { Json<T> { on: taken<bool>(mut g, "json")? } }
+}
+
+/// A command that prints the one or the other.
+@derive(Copy)
+pub struct Either<A, B> {}
+
+impl<A: std.JsonSchema, B: std.JsonSchema> std.JsonSchema for Either<A, B> {
+    fn json_schema() -> std.json.Value { phux.values.record([("anyOf", phux.values.list([A.json_schema(), B.json_schema()]))]) }
+}

@@ -1,0 +1,87 @@
+/// `phux config plugins` and `phux config agents`.
+namespace phux.cfg
+
+/// List plugin manifests declared by `[[plugins]]`
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "plugins", alone: true)
+pub struct Plugins {
+    @phux.Verb(with: true)
+    pub json: phux.Json<PluginRows>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct PluginRows { pub schema_version: u32 = 1, pub plugins: Vec<std.json.Value> }
+
+/// The profiles that plugins declare, for the tool.
+@derive(phux.Verb)
+@phux.Verb(name: "profiles", hidden: true, tool: "reads", tool_name: "phux_plugin_profile",
+    says: "List configured plugin profiles: the manifest-level agents, actions, events, and pane roles that compose an agent bench.",
+    schema: r#"{"properties":{"socket":null}}"#)
+pub struct Profiles {
+    /// Optional configured plugin id filter.
+    @phux.Verb(flag: "--plugin", value: "ID", tool: "plugin_id")
+    pub plugin: Option<str>,
+    /// Optional plugin-local profile id filter.
+    @phux.Verb(flag: "--profile", value: "ID", tool: "profile_id")
+    pub profile: Option<str>,
+    /// Override config.toml path. Defaults to the normal phux config path.
+    @phux.Verb(flag: "--config", value: "PATH", tool: "config")
+    pub config: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<ProfileRows>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct ProfileRows { pub schema_version: u32 = 1, pub profiles: Vec<ProfileRow>, pub count: u64 }
+
+@derive(std.Json, std.JsonSchema)
+pub struct ProfileRow { pub plugin_id: str, pub plugin_name: str, pub enabled: bool, pub profile: std.json.Value }
+
+/// A plugin that is in the config, and that could be read.
+pub struct Held { pub enabled: bool, pub manifest: plugin.Manifest }
+
+/// Every plugin of the config. One that can not be read fails all of it.
+pub fn held(path: str) -> Vec<Held> needs { phux.Io } fails { phux.Refusal } {
+    let c = try { config.load_text(own_text(path)?, path, config.Limits {})?.config } catch { e => fail phux.failed(e.text()) }
+    let out: Vec<Held> = []
+    for p in plugin.configured(c, path, phux.VERSION) {
+        match p.manifest {
+            .Ok(m) => out.push(Held { enabled: p.enabled, manifest: m.clone() }),
+            .Err(e) => fail phux.failed("could not load ${p.at}: ${e.text()}"),
+        }
+    }
+    out
+}
+
+priv fn plugins(c: Plugins, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let _ = c
+    let all = held(config.config_path())?
+    if out.json { out.answer(PluginRows { plugins: [record_of(p) for p in all] }); return 0 }
+    for p in all { out.line("${p.manifest.id} ${p.manifest.version} (${if p.enabled { "enabled" } else { "disabled" }})") }
+    0
+}
+
+priv fn record_of(p: Held) -> std.json.Value {
+    let m = p.manifest
+    phux.values.record([
+        ("id", phux.values.word(m.id)), ("name", phux.values.word(m.name)), ("version", phux.values.word(m.version)), ("min_phux_version", phux.values.word(m.min_phux_version)),
+        ("description", config.Setting.write(m.description)), ("manifest_path", phux.values.word(m.path)), ("plugin_root", phux.values.word(m.root)), ("enabled", phux.values.flag(p.enabled)),
+        ("platforms", config.Setting.write(m.platforms)), ("build", config.Setting.write(m.build)), ("agents", config.Setting.write(m.agents)), ("actions", config.Setting.write(m.actions)),
+        ("events", config.Setting.write(m.events)), ("panes", config.Setting.write(m.panes)), ("links", config.Setting.write(m.links)), ("profiles", config.Setting.write(m.profiles)),
+    ])
+}
+
+priv fn profiles(c: Profiles, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let found: Vec<ProfileRow> = []
+    for p in held(c.config ?? config.config_path())? {
+        let m = p.manifest
+        if (c.plugin ?? m.id) != m.id { continue }
+        for one in m.profiles {
+            if (c.profile ?? one.id) == one.id { found.push(ProfileRow { plugin_id: m.id.clone(), plugin_name: m.name.clone(), enabled: p.enabled, profile: config.Setting.write(one) }) }
+        }
+    }
+    if found.is_empty() && (c.plugin is .Some(_) || c.profile is .Some(_)) { fail phux.failed("no matching plugin profile") }
+    if out.json { let count = found.len(); out.answer(ProfileRows { profiles: found, count }); return 0 }
+    for f in found { out.line("${f.plugin_id}:${phux.values.text(f.profile, "id") ?? ""}") }
+    0
+}

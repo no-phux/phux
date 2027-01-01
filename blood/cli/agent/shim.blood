@@ -1,0 +1,168 @@
+/// Makes plain `claude`, `codex`, `opencode` and `pi` open in phux: a script of that name in a folder of phux, which one
+/// block in the startup file of the shell puts first on `PATH`. The program of the agent is never touched.
+namespace phux.shims
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Shell { Zsh, Bash, Fish }
+
+@derive(phux.Family)
+pub enum Shims { InstallClaude(InstallClaude), UninstallClaude(UninstallClaude), InstallShim(InstallShim), UninstallShim(UninstallShim) }
+
+/// Make plain `claude` launch inside phux and declare its identity
+@derive(phux.Verb)
+@phux.Verb(name: "install-claude", order: 70)
+pub struct InstallClaude {
+    /// Shell rc file to activate (auto-detected from SHELL).
+    @phux.Verb(flag: "--shell", value: "SHELL")
+    pub shell: Option<Shell>,
+    /// Absolute path to the real Claude executable (auto-detected from PATH).
+    @phux.Verb(flag: "--real", value: "PATH")
+    pub real: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Remove the claude-in-phux shim and shell activation
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "uninstall-claude", order: 230)
+pub struct UninstallClaude {
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.Lines>,
+}
+
+/// Make plain agent commands (`claude`, `codex`, `opencode`, `pi`) launch inside phux
+///
+/// Claude gets the same hook-fed shim as `install-claude`. Codex, `OpenCode` and pi get a launch-only shim that declares
+/// the pane's agent identity. One-shot runs go straight to the real binary. Every shim lives in
+/// `~/.local/share/phux/shims`, activated by one shell rc block.
+@derive(phux.Verb)
+@phux.Verb(name: "install-shim", order: 80)
+pub struct InstallShim {
+    /// Only this agent (repeatable).
+    @phux.Verb(flag: "--agent", value: "AGENT")
+    pub agent: Vec<phux.skill.Agent>,
+    /// Every agent installed on this machine; one not on `PATH` is skipped.
+    @phux.Verb(flag: "--all")
+    pub all: bool,
+    /// Shell rc file to activate (auto-detected from SHELL).
+    @phux.Verb(flag: "--shell", value: "SHELL")
+    pub shell: Option<Shell>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Report>,
+}
+
+/// Remove agent shims; the shell rc block goes with the last one
+@derive(phux.Verb)
+@phux.Verb(name: "uninstall-shim", order: 240)
+pub struct UninstallShim {
+    /// Only this agent (repeatable). Default: all of them.
+    @phux.Verb(flag: "--agent", value: "AGENT")
+    pub agent: Vec<phux.skill.Agent>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Report>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Row {
+    pub agent: str,
+    /// `installed`, `upgraded`, `reinstalled`, `removed`, `not_installed`, `skipped` (with `--all`, not on `PATH`), or
+    /// `failed`.
+    pub state: str,
+    @std.Json(omit_empty: true)
+    pub path: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub rc: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub reason: Option<str> = .None,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Report { pub schema: str = "phux.agent-shims/v1", pub action: str, pub agents: Vec<Row> }
+
+pub fn run(c: Shims, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .InstallClaude(one) => { out.collect(); out.told("agent install-claude", try claude(one, mut out))? },
+        .UninstallClaude(_) => { out.collect(); out.told("agent uninstall-claude", try no_claude(mut out))? },
+        .InstallShim(one) => {
+            if !one.all && one.agent.is_empty() { fail wrong("name an agent with --agent, or pass --all for every installed agent", 2) }
+            let shell = one.shell ?? own_shell()
+            finish(Report { action: "install", agents: [installed(a, shell, one.all) for a in chosen(one.agent, one.all)] }, mut out)
+        },
+        .UninstallShim(one) => finish(Report { action: "uninstall", agents: [removed(a) for a in chosen(one.agent, false)] }, mut out),
+    }
+}
+
+priv fn wrong(why: str, exit: u8 = 1) -> phux.Refusal { let r = phux.failed("agent: ${why}"); r.exit = exit; r }
+
+priv fn chosen(named: Vec<phux.skill.Agent>, all: bool) -> Vec<phux.skill.Agent> {
+    [a for a in phux.skill.ALL if all || named.is_empty() || named.any({ n => n == a })]
+}
+
+priv fn own_shell() -> Shell needs { std.sys.Env } {
+    match std.path.file_name(std.sys.Env.var("SHELL") ?? "") ?? "" { "bash" => .Bash, "fish" => .Fish, _ => .Zsh }
+}
+
+priv fn claude(c: InstallClaude, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let made = made(.Claude, c.shell ?? own_shell(), c.real) catch { Unfit { why, .. } => fail wrong(why) }
+    match made.replaced {
+        .None => out.line("installed claude-in-phux shim at ${made.shim}"),
+        .Some(was) if was >= CLAUDE_SCHEMA => out.line("reinstalled claude-in-phux shim at ${made.shim} (schema ${CLAUDE_SCHEMA})"),
+        .Some(was) => {
+            out.line("upgraded claude-in-phux shim at ${made.shim} (schema ${was} -> ${CLAUDE_SCHEMA})")
+            out.line("schema ${was} ${did(was)}; a Claude already running picks the new shim up on its next session")
+        },
+    }
+    out.line("activated it in ${made.rc}")
+    out.line("open a new shell, then plain `claude` launches inside phux")
+    0
+}
+
+priv fn no_claude(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let gone = no_more(.Claude) catch { Unfit { why, .. } => fail wrong(why) }
+    out.line(if gone is .Some(rc) { "removed claude-in-phux shim and activation from ${rc}" } else { "claude-in-phux shim is not installed" })
+    0
+}
+
+/// What was wrong with an older one.
+priv fn did(schema: u32) -> str {
+    match schema {
+        0 | 1 => "declared an agent state on every Claude hook, which stood the server-side detector down for the whole session",
+        2 => "rewrote the agent record on every Claude hook, which reset the detected state at the end of every turn and made `phux agent wait` report the agent as departed",
+        3 => "left lifecycle timing to screen detection and could not publish the Claude Stop hook's exact `done` edge",
+        4 => "reported lifecycle edges to the detector but never read the hook payload, so it could not open or feed the pane's agent session stream",
+        _ => "fed the agent session stream lifecycle records only, so phones and other stream readers could not show the conversation",
+    }
+}
+
+/// With `all`, one that is not here is no failure.
+priv fn installed(a: phux.skill.Agent, shell: Shell, all: bool) -> Row needs { phux.Io } {
+    match try made(a, shell, .None) {
+        .Ok(m) => {
+            let state = if m.replaced is .Some(was) { if was >= schema_for(a) { "reinstalled" } else { "upgraded" } } else { "installed" }
+            Row { agent: a.name(), state, path: .Some(m.shim.clone()), rc: .Some(m.rc.clone()) }
+        },
+        .Err(no) if all && no.is_absent => Row { agent: a.name(), state: "skipped", reason: .Some("not on PATH") },
+        .Err(no) => Row { agent: a.name(), state: "failed", reason: .Some(no.why.clone()) },
+    }
+}
+
+priv fn removed(a: phux.skill.Agent) -> Row needs { phux.Io } {
+    match try no_more(a) {
+        .Ok(.Some(rc)) => Row { agent: a.name(), state: "removed", rc: .Some(rc.clone()) },
+        .Ok(.None) => Row { agent: a.name(), state: "not_installed" },
+        .Err(no) => Row { agent: a.name(), state: "failed", reason: .Some(no.why.clone()) },
+    }
+}
+
+priv fn finish(move r: Report, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let exit: u8 = if r.agents.any({ a => a.state == "failed" }) { 1 } else { 0 }
+    if out.json { out.answer(r); return exit }
+    let rc: Option<str> = .None
+    for a in r.agents {
+        let more = if a.reason is .Some(why) { " (${why})" } else if a.path is .Some(path) { " (${path})" } else { "" }
+        out.line("${a.agent}: ${a.state.replace("_", " ")}${more}")
+        if rc is .None { rc = a.rc.clone() }
+    }
+    if r.action == "install" && rc is .Some(path) { out.line("activated in ${path}; open a new shell to use them") }
+    exit
+}

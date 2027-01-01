@@ -1,0 +1,72 @@
+namespace phux.doctor
+
+priv fn slot(transport: str, addr: str, is_bound: bool) -> Slot {
+    Slot { transport: transport.clone(), expected: true, bound: is_bound, addr: .Some(addr.clone()), disabled_reason: .None, waiting: .None, reply_failure: .None, instead_of: .None }
+}
+
+priv fn hears(s: Slot) -> Heard { Heard { listeners: .Some([s.clone()]) } }
+
+test "no agent, one that tells nothing, and one that is read from its screen" {
+    let shim = pass("agent-shim", "")
+    assert agents_item([], shim).reason == "no coding agent found on this host"
+    let (good, silent, screen) = (Agent { name: "Claude Code", tells: .Some(true), install: "a" }, Agent { name: "OpenCode", tells: .Some(false), install: "opencode plugin add @phux/opencode" }, Agent { name: "Codex", tells: .None, install: "" })
+    let fine = agents_item([good, screen], shim)
+    assert fine.status == "ok" && fine.reason == "reported by the Claude Code integration; Codex read from the screen (no integration exists yet)"
+    let off = agents_item([silent], warn("agent-shim", "", ""))
+    assert off.status == "off" && off.reason == "no agent integration for OpenCode; the claude-in-phux wrapper is out of date"
+    assert off.fix_command == .Some("opencode plugin add @phux/opencode\nphux agent install-claude")
+}
+
+test "the JSON of an item is what other programs read" {
+    assert std.json.encode(item(("skill", "Agent skill"), "ok", "fine", "")) == "{\"id\":\"skill\",\"title\":\"Agent skill\",\"status\":\"ok\",\"reason\":\"fine\",\"fix_command\":null,\"fix_action\":null}"
+    assert std.json.encode(notifications(Heard {})).ends_with("\"fix_action\":null,\"push_devices\":[]}")
+}
+
+test "without a server nothing of it works, and it is told how to start one" {
+    let none = Heard { absent: true }
+    for i in [notifications(none), reach(none), files(none)] { assert i.status == "unknown" && i.fix_command == .Some("phux server --ensure") }
+    assert restore(.Unsupervised, false).fix_command == .Some("phux service install")
+    assert restore(.Unsupervised, true).fix_command == .Some("phux service install --adopt")
+}
+
+test "a server that answers is not called missing" {
+    let up = Heard { deaf: "no" }
+    for i in [notifications(up), reach(up), files(up)] { assert i.reason != NO_SERVER && i.fix_command is .None }
+}
+
+test "listeners that are open, closed, or on their way" {
+    let open = reach(hears(slot("wss", "100.64.0.1:8787", true)))
+    assert open.status == "ok" && open.reason == "listening on wss 100.64.0.1:8787"
+    assert reach(Heard { listeners: .Some([]) }).fix_command == .Some("phux pair --enable")
+    let failed = slot("quic", "100.64.0.1:8788", false)
+    failed.disabled_reason = .Some("bind_failed")
+    let off = reach(hears(failed))
+    assert off.status == "off" && off.fix_command == .Some("phux upgrade")
+    assert off.reason == "quic listener not bound: the address could not be bound; the server log says why"
+    assert listening(.Some([failed.clone()]), true).status == "fail"
+    let late = slot("quic", "100.64.0.1:8788", false)
+    late.waiting = .Some("Cannot assign requested address (os error 99)")
+    let waits = reach(hears(late))
+    assert waits.status == "waiting" && waits.fix_command is .None && waits.reason == "quic listener waiting to bind: address not available yet"
+    assert listening(.Some([late.clone()]), true).status == "warn"
+}
+
+test "one in the place of a server of 1.x is no trouble" {
+    let other = slot("wss", "1.2.3.4:5", false)
+    other.instead_of = .Some("1.2.3.4:4")
+    assert listening(.Some([slot("wss", "1.2.3.4:4", true), other]), true).status == "pass"
+}
+
+test "only a dial tells whether others reach it" {
+    assert reachable(hears(slot("wss", "127.0.0.1:1", true))).status == "pass"
+    assert reachable(hears(slot("wss", "100.64.0.1:1", true))).status == "warn"
+    assert reachable(Heard { deaf: "no" }).status == "warn"
+}
+
+test "replies that do not leave" {
+    let s = slot("quic", "1.2.3.4:5", true)
+    assert replies(hears(s)) is .None
+    s.reply_failure = .Some("no route")
+    let one = replies(hears(s)) ?? pass("", "")
+    assert one.status == "warn" && one.detail.contains("quic at 1.2.3.4:5: no route")
+}

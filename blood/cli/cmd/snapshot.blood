@@ -1,0 +1,149 @@
+/// `phux snapshot`.
+namespace phux.snapshot
+
+/// Read a pane's screen, or a document, as text or JSON
+///
+/// Reads what is on screen as JSON (`--json`) or a boxed text view; piped, the text is the rows alone. The read
+/// neither attaches nor resizes the pane, so it is safe to poll a pane another client is using. Omit TARGET for the
+/// most-recently-focused session.
+///
+/// A TARGET naming a document resource (`@N` or `^key`) is read by its kind: an accessibility tree prints its JSON,
+/// a text document its content, and a pixel surface needs `--out FILE`. The screen flags apply to a pane only.
+@derive(phux.Verb)
+@phux.Verb(name: "snapshot", heading: "Tabs and panes", order: 31, tool: "reads",
+    says: "Capture a pane as structured screen data (side-effect-free; does not attach or resize). Reads a terminal only: a document resource is refused with `wrong_resource_kind` naming the tool that reads it (phux_tree_snapshot for an accessibility tree, phux_surface_snapshot for a pixel surface).",
+    examples: "phux snapshot work\nphux snapshot --scrollback @7\nphux snapshot --scrollback=40 work\nphux snapshot @7 --tail 40\nphux snapshot --to-cursor --tail 5 @7\nphux snapshot --since-agent --tail 200 @7\nphux snapshot --json @7")
+pub struct Snapshot {
+    /// Target selector. Omit for the most-recently-focused session.
+    @phux.Verb(value: "TARGET", complete: "targets", tool: "target")
+    pub session: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.screen.Screen>,
+    /// Include all retained history above the viewport. Use `--scrollback=N` for the most recent N rows; a following
+    /// word is TARGET, never N.
+    @phux.Verb(flag: "--scrollback", value: "N", bare: "0", joined: true, tool: "scrollback", schema: r#"{"type":"integer","minimum":0}"#,
+        says: "Include scrollback history. 0 = all retained history; N = the most-recent N rows. Omit for the viewport only.")
+    pub scrollback: Option<u32>,
+    /// Populate the JSON `cells` array with per-cell styles and the prompt and command marks a shell reports (sparse).
+    /// No effect on the boxed view.
+    @phux.Verb(flag: "--cells", tool: "cells", says: "When true, include per-cell OSC-133 marks and styles. Default false.")
+    pub cells: bool,
+    /// Return the last N rendered rows. Bare `--tail` returns 80; `--tail 0` returns all, capped at 10000. `--json`
+    /// keeps the whole viewport, so its row indices still address the grid; `truncated` reports any dropped rows.
+    @phux.Verb(flag: "--tail", value: "N", bare: "80", tool: "tail", schema: r#"{"type":"integer","minimum":0}"#,
+        says: "Return only the last N rendered rows (history, then viewport). 0 = all, capped at 10000. The viewport is a floor — a grid is never returned in part — so a client narrower than the viewport returns more rows than asked, never fewer, and `truncated` reports what was dropped. With `format`, this instead bounds how far back the rendered capture reaches (same request as `scrollback`).")
+    pub tail: Option<u32>,
+    /// Join soft-wrapped rows into logical lines. Cannot be combined with `--cells`.
+    @phux.Verb(flag: "--unwrap", conflicts: "--cells", tool: "unwrap",
+        says: "Join soft-wrapped rows into logical lines (rows as written, not as painted), so a match straddling a wrap is findable. Cannot be combined with `cells`: cell coordinates are grid coordinates and do not survive the join. With `format`, this instead asks the server's Formatter to join soft-wrapped rows in the rendered capture.")
+    pub unwrap: bool,
+    /// Drop the blank rows below the cursor, so the read ends at a shell's prompt. `--tail N` then counts its N rows
+    /// back from there.
+    @phux.Verb(flag: "--to-cursor")
+    pub to_cursor: bool,
+    /// Read only what the pane printed after its current agent registered: all of it, or what `--scrollback` or `--tail`
+    /// bounds. Refused when no agent is registered in the pane.
+    @phux.Verb(flag: "--since-agent")
+    pub since_agent: bool,
+    /// Read a whole session in one picture, its panes and the lines between them, as dense structured cells. `--cols` /
+    /// `--rows` size the picture; no pane is resized. Needs a 2.0 server.
+    @phux.Verb(flag: "--rendered", conflicts: "--cells, --scrollback, --tail, --unwrap, --to-cursor, --since-agent")
+    pub rendered: bool,
+    /// `text` is the default. `html` (inline-styled markup) and `vt` (re-playable escape sequences) render through the
+    /// server's formatter, verbatim to stdout; `--json` emits the document with `rendered` populated.
+    @phux.Verb(flag: "--format", value: "FMT", conflicts: "--cells, --rendered, --since-agent, --to-cursor", tool: "format", schema: r#"{"enum":["html","vt"]}"#,
+        says: "Render through the server's libghostty-vt Formatter instead of the lines/cells projection: 'html' for inline-styled markup, 'vt' for re-playable VT escape sequences (base64 in the `rendered.data` field). Populates the reply's `rendered` field. Cannot be combined with `cells`.")
+    pub format: Option<Format>,
+    /// Write a document resource's content to this file, as `phux agent surface|doc snapshot --out` does; a pixel
+    /// surface needs it. A terminal refuses it: its screen prints on stdout.
+    @phux.Verb(flag: "--out", value: "FILE", conflicts: "--rendered")
+    pub out: Option<str>,
+    /// Width of the picture for `--rendered`.
+    @phux.Verb(flag: "--cols", value: "COLS", default: "80")
+    pub cols: u16,
+    /// Height of the picture for `--rendered`.
+    @phux.Verb(flag: "--rows", value: "ROWS", default: "24")
+    pub rows: u16,
+}
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Format { Text, Html, Vt }
+
+pub fn run(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.rendered { return c.session_drawn(mut out)? }
+    let (l, target) = if c.session is .Some(typed) { phux.link.of_read(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
+    let of = l.block_to_read(if target.is_empty() { .None } else { .Some(target) }, mut out)?
+    if phux.screen.without_one(mut l, of)? is .Some(flavor) {
+        if c.of_a_screen() is .Some(flag) {
+            fail phux.refused("usage_error", "`${flag}` applies to a terminal only, and ${of.at.there()} is a ${flavor.name.text()}", "drop `${flag}`, or name a terminal", 2)
+        }
+        phux.document.read(mut l, of, flavor)?.print(c.out, mut out)?
+        return 0
+    }
+    if c.out is .Some(_) {
+        fail phux.refused("usage_error", "`--out` writes a document's content to a file, and ${of.at.there()} is a terminal", "drop `--out`; a terminal's screen prints on stdout", 2)
+    }
+    let s = match try phux.screen.read(mut l, of, c.ask()) {
+        .Ok(s) => s,
+        .Err(no) => {
+            if !c.since_agent || no.code != "cli_error" { fail no }
+            fail phux.refused("no_agent_record", no.message, "read the pane without --since-agent only if what it printed before the agent is safe to see", 2)
+        },
+    }
+    if c.to_cursor { s.to_cursor() }
+    if c.unwrap { s.unwrap() }
+    if c.tail is .Some(n) { s.keep(n) }
+    if out.json { out.answer(s); return 0 }
+    if c.is_rendered() { return rendered(s, mut out)? }
+    if c.tail is .Some(n) { s.clip(n) }
+    s.print(of, out.screen && !c.unwrap, mut out)
+    0
+}
+
+/// The first option that only a terminal has an answer to.
+priv fn Snapshot.of_a_screen(c: Snapshot) -> Option<str> {
+    let given: [(str, bool); 7] = [
+        ("--scrollback", c.scrollback is .Some(_)), ("--cells", c.cells), ("--tail", c.tail is .Some(_)), ("--unwrap", c.unwrap),
+        ("--to-cursor", c.to_cursor), ("--format", c.is_rendered()), ("--since-agent", c.since_agent),
+    ]
+    for (flag, is_given) in given { if is_given { return .Some(flag.clone()) } }
+    .None
+}
+
+priv fn Snapshot.is_rendered(c: Snapshot) -> bool { c.format == .Some(Format.Html) || c.format == .Some(Format.Vt) }
+
+/// What the server is asked for. The bits of `format` are its own: which, joined rows, and only since the agent came.
+priv fn Snapshot.ask(c: Snapshot) -> phux.screen.Ask {
+    let scrollback: Option<u32> = if c.scrollback is .Some(_) { c.scrollback } else if c.tail is .Some(_) { c.tail } else if c.since_agent { .Some(0) } else { .None }
+    let which: u8 = match c.format { .Some(.Html) => 1, .Some(.Vt) => 2, _ => 0 }
+    let joined: u8 = if which != 0 && c.unwrap { 0x80 } else { 0 }
+    let since: u8 = if c.since_agent { 0x40 } else { 0 }
+    phux.screen.Ask { scrollback, cells: c.cells, format: which | joined | since }
+}
+
+priv fn rendered(s: phux.screen.Screen, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let .Some(r) = s.rendered else { fail phux.refused("cli_error", "snapshot: server returned no rendered capture", "", 1) }
+    if r.format != "vt" { out.write(r.data); return 0 }
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(r.data), .Standard) ?? { fail phux.refused("cli_error", "snapshot: malformed base64 in rendered VT capture", "", 1) }
+    out.bytes(bytes)
+    0
+}
+
+/// The session in one picture, in cells.
+priv fn Snapshot.session_drawn(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.of_read(mut out, c.session ?? "")?
+    let (session, at) = l.session_or_shown(target)?
+    let film = phux.film.open(l, session, at, c.cols, c.rows)?
+    if film.next_frame(.None)? is .Over { fail phux.refused("no_such_target", "the session has nothing to show", "", 1) }
+    let f = film.frame()
+    if out.json { out.answer(f); return 0 }
+    // Like the plain read: the box and the line below it are for a person.
+    let bar = "─".repeat(f.cols.to_u64())
+    if out.screen { out.line("┌${bar}┐") }
+    for y in 0..f.rows.to_u64() { out.line(if out.screen { "│${f.row(y)}│" } else { f.row(y).trim_end() }) }
+    if out.screen {
+        out.line("└${bar}┘")
+        out.line("${f.cols}x${f.rows} cursor=${if f.cursor is .Some(at) { "${at.x},${at.y}" } else { "none" }}")
+    }
+    0
+}

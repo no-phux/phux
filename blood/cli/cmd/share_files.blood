@@ -1,0 +1,112 @@
+/// The verbs of `phux share` that work with files.
+namespace phux.shares
+
+/// What goes with a method. `base` is `"any"`, `"absent"` or `{"is": VERSION}`.
+@derive(std.Json)
+priv struct AtPath { path: str, base: std.json.Value = .Null }
+@derive(std.Json)
+priv struct Replace { path: str, old: str, new: str, base: std.json.Value }
+@derive(std.Json)
+priv struct Rename { from: str, to: str, base: std.json.Value }
+
+priv fn based(seen: Seen) -> std.json.Value {
+    if seen.base is .Some(v) { phux.values.record([("is", phux.values.word(v))]) } else { phux.values.word("any") }
+}
+
+pub fn write(c: Write, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let named = phux.link.keyed(c.idempotency_key)?
+    let bytes = to_write(c)?
+    let head = AtPath { path: c.path.clone(), base: if c.if_absent { phux.values.word("absent") } else { based(c.base) } }
+    let all = std.bytes.of_str("${std.json.encode(head)}\n")
+    all.append_move(move bytes)
+    change(c.name, ToChange { path: c.path.clone(), did: "wrote", method: "share.write", args: wire.Opaque { format: share.WITH_BYTES, bytes: all }, named }, mut out)?
+}
+
+/// What is said, or what is in a file or on standard input.
+priv fn to_write(c: Write) -> Vec<u8> needs { phux.Io } fails { phux.Refusal } {
+    let read: Result<Vec<u8>, std.sys.IoError> = if c.text is .Some(text) { .Ok(std.bytes.of_str(text)) } else if c.from is .Some(path) { try phux.file_of(path, share.MOST_BYTES) } else { try phux.taken_in(share.MOST_BYTES) }
+    let bytes = match read {
+        .Ok(all) => all.clone(),
+        .Err(e) => fail phux.refused("usage_error", "could not read ${c.from ?? "standard input"}: ${phux.line.in_words(e)}", "nothing was sent", 2),
+    }
+    if bytes.len() > share.MOST_BYTES { fail phux.refused("usage_error", "a share takes files up to ${share.MOST_BYTES >> 20} MiB", "nothing was sent", 2) }
+    bytes
+}
+
+pub fn edit(c: Edit, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    change(c.name, ToChange { path: c.path.clone(), did: "edited", method: "share.edit", args: as_json(Replace { path: c.path.clone(), old: c.old.clone(), new: c.new.clone(), base: based(c.base) }) }, mut out)?
+}
+
+pub fn mv(c: Mv, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    change(c.name, ToChange { path: c.to.clone(), did: "moved it to", method: "share.move", args: as_json(Rename { from: c.from.clone(), to: c.to.clone(), base: based(c.base) }) }, mut out)?
+}
+
+pub fn rm(c: Rm, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    change(c.name, ToChange { path: c.path.clone(), did: "removed", method: "share.remove", args: as_json(AtPath { path: c.path.clone(), base: based(c.base) }) }, mut out)?
+}
+
+pub fn restore(c: Restore, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    change(c.name, ToChange { path: c.path.clone(), did: "restored", method: "share.restore", args: as_json(share.ToPath { path: c.path.clone() }) }, mut out)?
+}
+
+@derive(std.Json)
+priv struct Listed { schema_version: u32 = 1, path: str, entries: Vec<share.Entry>, more: bool }
+
+pub fn ls(c: Ls, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, name) = phux.link.of_read(mut out, c.name)?
+    let path = (c.path ?? "").clone()
+    let all = phux.link.read_json<share.Listing>(asked(mut l, name, "share.list", as_json(share.ToPath { path: path.clone() }))?)?
+    if out.json { out.answer(Listed { path, entries: all.entries.clone(), more: all.more }); return 0 }
+    for e in all.entries { out.line("${to_see(out, e.name)}${match e.kind { "folder" => "/", "link" => "@", _ => "" }}") }
+    if all.more { out.say(.Warn, "there are more than ${share.MOST_NAMES} names") }
+    0
+}
+
+/// A terminal would do what control characters say, so there they are written out.
+priv fn to_see(out: phux.Out, text: str) -> str { if out.screen { phux.shown(text) } else { text.clone() } }
+
+pub fn read(c: Read, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, name) = phux.link.of_read(mut out, c.name)?
+    let said = asked(mut l, name, "share.read", as_json(share.ToPath { path: c.path.clone() }))?
+    let all = said.bytes
+    let end = std.bytes.find(all, 0, all.len(), std.bytes.of_str("\n"))
+    if end == all.len() { fail phux.link.refusal(.Nonsense("there is no line before the bytes")) }
+    let version = std.json.decode_bytes<share.Version>(all[..end]) ?? { fail phux.link.refusal(.Nonsense("what goes before the bytes can't be read")) }
+    let part = part_of(c, out.json)
+    let bytes = all[end + 1..]
+    if out.json { out.answer(part.described(c.path, version, bytes)?); return 0 }
+    let (from, to, _) = part.cut(bytes)
+    out.bytes(bytes[from..to])
+    0
+}
+
+@derive(std.Json)
+priv struct Found { schema_version: u32 = 1, hits: Vec<share.Hit>, more: bool }
+
+pub fn grep(c: Grep, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, name) = phux.link.of_read(mut out, c.name)?
+    let ask = share.Grep { path: (c.path ?? "").clone(), pattern: c.pattern.clone(), fixed: c.fixed, context: c.context }
+    let all = phux.link.read_json<share.Hits>(asked(mut l, name, "share.grep", as_json(ask))?)?
+    if out.json { out.answer(Found { hits: all.hits.clone(), more: all.more }); return 0 }
+    for h in all.hits { out.line("${to_see(out, h.path)}:${h.line}:${to_see(out, h.text)}") }
+    if all.more { out.say(.Warn, "not everything was searched; name a folder to search less") }
+    // As grep says it.
+    if all.hits.is_empty() { 1 } else { 0 }
+}
+
+@derive(std.Json)
+priv struct Came { schema_version: u32 = 1, changes: Vec<share.Change>, next: u64, missed: bool }
+
+pub fn changes(c: Changes, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, name) = phux.link.of_read(mut out, c.name)?
+    let wait_secs = phux.Seconds { ns: c.wait.ns }.up().to_u32()
+    let news = phux.link.read_json<share.News>(asked(mut l, name, "share.changes", as_json(share.Since { after: c.after, wait_secs }))?)?
+    if out.json { out.answer(Came { changes: news.changes.clone(), next: news.next, missed: news.missed }); return 0 }
+    if news.missed { out.say(.Warn, "some changes before these are not kept any more; read the files again") }
+    for one in news.changes {
+        let by = if one.by is .Some(who) { "  by ${to_see(out, who)}" } else { "" }
+        out.line("${one.number} ${one.what} ${to_see(out, one.path)}${by}")
+    }
+    out.say(.Info, "`--after ${news.next}` asks for what comes next")
+    0
+}

@@ -1,0 +1,104 @@
+/// The address of a server, as it stands in a list.
+namespace phux.host
+
+/// What stands between the scheme and a path, without who signs in.
+priv fn place_in(endpoint: str) -> Option<str> {
+    let at = endpoint.find("://") ?? { return .None }
+    let rest = endpoint[at + 3..].clone()
+    for sign in ["/", "?"] { rest = rest[..rest.find(sign) ?? rest.len()].clone() }
+    .Some(behind_who(rest))
+}
+
+priv fn behind_who(text: str) -> str { if text.contains("@") { text[(text.rfind("@") ?? 0) + 1..].clone() } else { text.clone() } }
+
+/// The computer, without the brackets of an IPv6 address.
+priv fn computer_in(endpoint: str) -> Option<str> {
+    let all = place_in(endpoint)?
+    let end = if all.starts_with("[") { all.find("]") ?? { return .None } } else if all.split(":").len() == 2 { all.find(":") ?? 0 } else { all.len() }
+    let name = all[if all.starts_with("[") { 1 } else { 0 }..end].clone()
+    if name.is_empty() { .None } else { .Some(name) }
+}
+
+priv fn port_in(endpoint: str) -> Option<u16> {
+    let all = place_in(endpoint)?
+    let at = all.rfind(":") ?? { return .None }
+    let digits = all[at + 1..]
+    if !phux.is_digits(digits) || digits.len() > 5 { return .None }
+    let port = std.text.parse_u64(digits) ?? 0
+    if port == 0 || port > 65_535 { .None } else { .Some(port.to_u16()) }
+}
+
+priv fn name_from(role: Role, endpoint: str) -> str needs { phux.Io } fails { phux.Refusal } {
+    let .Some(name) = computer_in(endpoint) else { fail phux.refused("registry", "could not derive a name from ${phux.quoted(without_secret(endpoint))}", "pass --name NAME, or `phux host add NAME ENDPOINT`", 2) }
+    name_at(role, name, port_in(endpoint))
+}
+
+/// A server at another port of a computer that is there already is one of its own: `mini-9788`.
+priv fn name_at(role: Role, name: str, at: Option<u16>) -> str needs { phux.Io } {
+    let .Some(port) = at else { return name.clone() }
+    let all: Vec<Row> = rows() ?? []
+    if all.any({ r => r.role == role && r.name == name && (port_in(r.endpoint) ?? port) != port }) { "${name}-${port}" } else { name.clone() }
+}
+
+/// The key that an iroh address is.
+priv fn iroh_key(endpoint: str) -> Option<str> {
+    let rest = endpoint.trim().strip_prefix("iroh://") ?? { return .None }
+    let key = std.text.lower(rest.trim())
+    while key.ends_with("/") { key = key[..key.len() - 1].clone() }
+    if key.len() == 64 && key.skip_bytes(0, { b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' }) == 64 { .Some(key) } else { .None }
+}
+
+/// What comes behind `?` or `#` may be a key.
+priv fn without_secret(text: str) -> str {
+    let bare = text.trim()
+    let at = std.num.min(bare.find("?") ?? bare.len(), bare.find("#") ?? bare.len())
+    if at == bare.len() { bare.clone() } else { "${bare[..at + 1]}…" }
+}
+
+/// Whether the address can be dialed. Only with a token and a pin where a person has to have paired: then it is `true`.
+priv fn is_paired_way(endpoint: str) -> bool fails { phux.Refusal } {
+    let at = endpoint.trim()
+    if at.starts_with("quic://") {
+        if !at["quic://".len()..].contains(":") { fail misfit("quic:// endpoint needs HOST:PORT (e.g. quic://mini.tailnet.ts.net:8788)", 1) }
+        return true
+    }
+    if at.starts_with("wss://") || at.starts_with("ws://") { return true }
+    if at.starts_with("ssh://") { fits_ssh(at["ssh://".len()..].clone())?; return false }
+    if at.starts_with("iroh://") {
+        if iroh_key(at) is .None { fail misfit("iroh:// endpoint needs the server's endpoint id (64 hex digits)", 1) }
+        return false
+    }
+    fail misfit("remote endpoint ${phux.quoted(without_secret(at))} must start with quic://, wss://, ws://, ssh://, or iroh://", 1)
+}
+
+priv fn fits_ssh(typed: str) fails { phux.Refusal } {
+    let rest = typed.strip_suffix("/") ?? typed.clone()
+    let name = behind_who(rest)
+    if name.is_empty() { fail misfit("ssh:// endpoint needs a host (e.g. ssh://mini)", 1) }
+    if rest.contains("/") { fail misfit("${without_secret("ssh://${rest}")}: an ssh:// endpoint takes no path", 1) }
+    if name.starts_with("[") && !name.ends_with("]") {
+        fail misfit("${without_secret("ssh://${rest}")}: ssh takes no port beside an IPv6 address; name the machine in ~/.ssh/config (HostName, Port) and use ssh://NAME", 1)
+    }
+}
+
+/// What ssh takes for an address that fits: the whole of it only where nothing else can say it.
+priv fn for_ssh(endpoint: str) -> str {
+    let rest = endpoint.trim()["ssh://".len()..].clone()
+    if rest.ends_with("/") { rest = rest[..rest.len() - 1].clone() }
+    let name = behind_who(rest)
+    if name.starts_with("[") { return rest.replace("[", "").replace("]", "") }
+    if rest.contains("%") || name.contains(":") { "ssh://${rest}" } else { rest }
+}
+
+/// A name that TLS can offer, which an address is not.
+priv fn fits_tls(name: str) fails { phux.Refusal } {
+    if (try std.sys.IpAddr.parse(name)) is .Ok(_) { fail misfit("TLS server name \"${name}\" is an IP address; TLS offers no SNI for one", 1) }
+    if name.len() > 253 || !name.split(".").all({ part => is_label(part) }) {
+        fail misfit("TLS server name ${std.json.encode(name)} must be a DNS name: dot-separated labels of letters, digits, and inner hyphens, each at most 63 characters", 1)
+    }
+}
+
+priv fn is_label(part: str) -> bool {
+    !part.is_empty() && part.len() <= 63 && !part.starts_with("-") && !part.ends_with("-")
+        && part.skip_bytes(0, { b => b >= '0' && b <= '9' || b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b == '-' }) == part.len()
+}

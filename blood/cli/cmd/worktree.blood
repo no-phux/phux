@@ -1,0 +1,175 @@
+/// `phux worktree`: git's worktrees and their sessions. The server knows nothing of git.
+namespace phux.worktree
+
+/// Manage git worktrees and their bound sessions
+///
+/// A worktree's session is the one made in its directory, whatever it is called now. A new one is named after the
+/// directory; phux stores no worktree state.
+@derive(phux.Family)
+@phux.Family(name: "worktree", heading: "Sessions", order: 22, examples: "phux worktree new feature/login\nphux worktree list\nphux worktree open feature/login")
+pub enum Worktree { List(List), New(New), Open(Open), Remove(Remove) }
+
+/// List the repository's worktrees and their bound sessions
+///
+/// The `bound` column reads `live` when a session by the derived name exists, `-` when it does not, and `?` when no
+/// server is running — "no server" and "no session" are different facts.
+@derive(phux.Verb)
+@phux.Verb(name: "list", also: "ls")
+pub struct List {
+    /// Path inside the repository or worktree to list from.
+    @phux.Verb(default: ".")
+    pub path: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Rows>,
+}
+
+/// Create a worktree and a session rooted in it
+///
+/// An existing local branch is checked out; a missing one is created, from `--from` when given and from the current HEAD
+/// otherwise. The worktree lands beside the repository as `<repo>-<branch>` unless `--path` says otherwise.
+@derive(phux.Verb)
+@phux.Verb(name: "new")
+pub struct New {
+    /// Branch to check out, or to create when it does not exist.
+    pub branch: str,
+    /// Where to put the worktree. Defaults to a sibling of the repo.
+    @phux.Verb(flag: "--path", value: "PATH")
+    pub path: Option<str>,
+    /// Start point for a newly created branch (default: current HEAD).
+    @phux.Verb(flag: "--from", value: "REF")
+    pub from: Option<str>,
+    /// Session name, overriding the name derived from the path.
+    @phux.Verb(flag: "-s, --session", value: "NAME")
+    pub session: Option<str>,
+    /// Path inside the repository the worktree belongs to.
+    @phux.Verb(flag: "--repo", value: "PATH", default: ".")
+    pub repo: str,
+    /// Attach to the new session instead of creating it headlessly.
+    @phux.Verb(flag: "--attach")
+    pub attach: bool,
+    @phux.Verb(with: true, conflicts: "--attach")
+    pub json: phux.Json<Bound>,
+    /// Command to run in the new session instead of the default shell.
+    @phux.Verb(greedy: true)
+    pub command: Vec<str>,
+}
+
+/// Open the session bound to an existing worktree, creating it if absent
+///
+/// Idempotent: an already-live session is reported and left alone, so scripts and keybindings can call this without
+/// checking first. Refuses when a session made in another directory has the worktree's name.
+@derive(phux.Verb)
+@phux.Verb(name: "open")
+pub struct Open {
+    /// Worktree path, branch, or derived session name.
+    @phux.Verb(names: true)
+    pub target: str,
+    /// Path inside the repository the worktree belongs to.
+    @phux.Verb(flag: "--repo", value: "PATH", default: ".")
+    pub repo: str,
+    /// Attach to the session instead of only reporting its name.
+    @phux.Verb(flag: "--attach")
+    pub attach: bool,
+    @phux.Verb(with: true, conflicts: "--attach")
+    pub json: phux.Json<Bound>,
+}
+
+/// Remove a worktree, killing the session bound to it first
+///
+/// The session is killed before git runs, because a shell sitting in the directory holds it open. A session of the same
+/// name made elsewhere is left running. Refuses the worktree you are standing in, and one with several sessions. Also
+/// refuses to end a session that `phux worktree` did not make and that has another name (`--end-session`), to lose
+/// uncommitted work (`--discard-changes`), and to leave a session that may be the worktree's own.
+@derive(phux.Verb)
+@phux.Verb(name: "remove", also: "rm")
+pub struct Remove {
+    /// Worktree path, branch, or derived session name.
+    @phux.Verb(names: true)
+    pub target: str,
+    /// End the session made there, whatever its name and whoever made it.
+    @phux.Verb(flag: "--end-session")
+    pub end_session: bool,
+    /// Remove it although it has uncommitted or untracked files.
+    @phux.Verb(flag: "--discard-changes")
+    pub discard_changes: bool,
+    /// Both of these, and leave a session that may be its own running.
+    @phux.Verb(flag: "--force")
+    pub force: bool,
+    /// Path inside the repository the worktree belongs to.
+    @phux.Verb(flag: "--repo", value: "PATH", default: ".")
+    pub repo: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Removed>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Rows { pub schema_version: u32 = 1, pub worktrees: Vec<Row> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Row {
+    pub path: str,
+    pub branch: Option<str>,
+    pub head: Option<str>,
+    pub detached: bool,
+    pub current: bool,
+    pub session: str,
+    /// `null` when no server runs.
+    pub bound: Option<bool>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Bound {
+    pub schema_version: u32 = 1,
+    pub branch: Option<str>,
+    pub path: str,
+    pub session: str,
+    /// The first block of the session.
+    pub terminal_id: u32,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Removed {
+    pub schema_version: u32 = 1,
+    pub branch: Option<str>,
+    pub path: str,
+    pub session: str,
+    pub killed_session: bool,
+    /// Sessions with the name of the worktree that were not touched.
+    pub left_running: Vec<str>,
+    pub removed: bool = true,
+}
+
+pub fn run(c: Worktree, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.Refusal } {
+    match c { .List(one) => { list(one, mut out)?; 0 }, .New(one) => new(one, mut out)?, .Open(one) => open(one, mut out)?, .Remove(one) => { remove(one, mut out)?; 0 } }
+}
+
+priv const POINT_AT_ONE: str = "run this inside a git repository, or point --repo at one"
+
+priv fn list(c: List, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let all = try { phux.repo.worktrees(phux.repo.top(c.path)?)? } catch { e => fail phux.refused("workspace", e.why, "run this inside a git repository, or pass a path to one") }
+    // Without a server the worktrees are there all the same.
+    let live = phux.repo.sessions(mut out)
+    let rows: Vec<Row> = []
+    for w in all {
+        let name = phux.repo.session_name(w.path)
+        let found: Option<str> = if live is .Some(s) { phux.repo.binding(s, w.path).session(name) } else { .None }
+        let bound: Option<bool> = if live is .Some(_) { .Some(found is .Some(_)) } else { .None }
+        rows.push(Row { path: w.path.clone(), branch: w.branch.clone(), head: w.head.clone(), detached: w.detached, current: w.current, session: found ?? name, bound })
+    }
+    if out.json { out.answer(Rows { worktrees: rows }); return }
+    for r in rows {
+        let bound = if r.bound is .Some(live) { if live { "live" } else { "-" } } else { "?" }
+        out.line("${if r.current { "*" } else { " " }} ${phux.repo.wide(r.session, 24)} ${phux.repo.wide(r.branch ?? "(detached)", 24)} ${r.path} [${bound}]")
+    }
+}
+
+/// The one worktree that a path, a branch or the name of its session means, and the checkout that it was asked from.
+priv fn meant(target: str, repo: str) -> (str, phux.repo.Worktree) needs { phux.Io } fails { phux.Refusal } {
+    let (top, all) = try { let t = phux.repo.top(repo)?; (t, phux.repo.worktrees(t)?) } catch { e => fail phux.refused("workspace", e.why, POINT_AT_ONE) }
+    let real: Option<str> = try std.sys.Fs.resolve(target)
+    if real is .Some(at) { for w in all { if (std.sys.Fs.resolve(w.path) ?? "") == at { return (top, w.clone()) } } }
+    for w in all { if w.branch == .Some(target.clone()) { return (top, w.clone()) } }
+    for w in all { if phux.repo.session_name(w.path) == target { return (top, w.clone()) } }
+    fail phux.refused("no_such_target", "no worktree matches '${target}' — `phux worktree list` shows the paths, branches, and session names that do",
+        "`phux worktree list` shows the paths, branches, and session names that resolve", 1)
+}

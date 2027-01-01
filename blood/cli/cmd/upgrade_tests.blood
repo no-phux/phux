@@ -1,0 +1,148 @@
+namespace phux.upgrade
+
+priv const CHANGED: str = "upgrade failed: server state changed while collecting upgrade handoffs; retry the upgrade"
+priv const EXITING: str = "upgrade failed: pane ResourceId(3v1) is exiting and not yet reaped; retry the upgrade"
+priv const LATE: str = "upgrade failed: pane upgrade handoffs did not complete within the aggregate deadline"
+priv const BAD: str = "upgrade failed: new binary failed validation: config check failed"
+
+/// A server that says what is in the files `0`, `1` and so on, and a log of what was asked and waited for.
+priv layer Script(root: str): Seam needs { phux.Io } {
+    fn send() -> Ack fails { phux.line.Trouble } {
+        let n = entries(root, "sent").len()
+        add(root, "sent", "${n}")
+        let text = std.sys.Fs.read_text("${root}/${n}") ?? "gone"
+        if text == "gone" { fail .Over("the server hung up") }
+        if text == "yes" { .Upgrading } else { .Refused(text) }
+    }
+    fn pause(ms: u64) { add(root, "paused", "${ms}") }
+    fn say(line: str) { add(root, "said", line) }
+}
+
+priv fn entries(root: str, name: str) -> Vec<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("${root}/${name}") ?? ""
+    [l.clone() for l in std.text.lines(text)]
+}
+
+priv fn add(root: str, name: str, line: str) needs { std.sys.Fs } {
+    let had = std.sys.Fs.read_text("${root}/${name}") ?? ""
+    std.sys.Fs.write_atomic("${root}/${name}", std.bytes.of_str("${had}${line}\n")) ?? {}
+}
+
+/// What is said in the end, and how often it was asked, waited and spoken.
+priv fn played(answers: Vec<str>) -> (str, u64, Vec<str>, u64) needs { phux.Io, std.os.Libc } fails { std.sys.IoError } {
+    let dir = std.r#test.TempDir.new_in("/tmp", "phux-up")?
+    defer std.r#test.TempDir.close_quiet(move dir)
+    let root = dir.path()
+    for i in 0..answers.len() { std.sys.Fs.write_atomic("${root}/${i}", std.bytes.of_str(answers[i]))? }
+    let end = provide { Script(root) } { try asked() }
+    let text: str = match end { .Ok(.Upgrading) => "yes", .Ok(.WentBack(told)) => told.clone(), .Ok(.Refused(why)) => why.clone(), .Ok(.Unexpected(what)) => what.clone(), .Err(_) => "gone" }
+    (text, entries(root, "sent").len(), entries(root, "paused"), entries(root, "said").len())
+}
+
+test "only what passes is asked again, four times within five seconds" {
+    for why in [CHANGED, EXITING, LATE] { assert is_passing(why) }
+    for why in [BAD, "upgrade failed: pane ResourceId(2v1) did not provide an upgrade handoff: actor dropped its reply", "upgrade failed: server not ready for upgrade (no listener context)"] { assert !is_passing(why) }
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        assert played([CHANGED, EXITING, "yes"])? == ("yes", 3, ["500", "1500"], 1)
+        assert played([LATE, LATE, LATE, LATE, "yes"])? == (LATE, 4, ["500", "1500", "3000"], 1)
+        assert played([BAD, "yes"])? == (BAD, 1, [], 0)
+        assert played([CHANGED])? == ("gone", 2, ["500"], 1)
+    }
+}
+
+test "the line of a restart names both versions" {
+    assert restart_line(.Some("0.186.0"), .Some("0.187.0")) == ("server restarted on the binary installed on disk: phux 0.186.0 -> 0.187.0; sessions preserved", false)
+    assert restart_line(.Some("0.186.0"), .Some("0.186.0")) == ("server restarted on the binary installed on disk, still phux 0.186.0 (no newer binary was installed); sessions preserved", true)
+    let (now, _) = restart_line(.None, .Some("0.187.0"))
+    assert now == "server restarted on the binary installed on disk, now phux 0.187.0; sessions preserved"
+    let (was, _) = restart_line(.Some("0.186.0"), .None)
+    assert was == "server restarting on the binary installed on disk (was phux 0.186.0); sessions preserved"
+    let (neither, _) = restart_line(.None, .None)
+    assert neither == "server restarting on the binary installed on disk; sessions preserved"
+}
+
+test "a server is of an installation by its folder, the one from before and its app" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "phux-up")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        let bin = "${root}/bin"
+        for name in ["bin/${phux.update.BACKUP}", "other", "links", "bin/project"] {
+            std.sys.Fs.make_dir_all("${root}/${name}")?
+            phux.update.put_file("${root}/${name}/phux", "x", 0o755)?
+        }
+        phux.update.put_file("${bin}/phux", "x", 0o755)?
+        std.sys.Fs.symlink("${bin}/phux", "${root}/links/linked")?
+        for name in ["bin/phux", "bin/${phux.update.BACKUP}/phux", "links/linked"] { assert is_from("${root}/${name}", bin, .None) }
+        for name in ["other/phux", "bin/project/phux"] { assert !is_from("${root}/${name}", bin, .None) }
+    }
+}
+
+test "the words of a server that was asked are those that scripts know" {
+    let all = [(Went.Upgrading, "upgrading"), (.NoServer, "no_server"), (.Skipped, "skipped"), (.WentBack("why"), "went_back"), (.Refused("why"), "refused"), (.Failed("why"), "failed"), (.Current, "current"), (.Behind("why"), "behind"), (.Elsewhere(.Some("why")), "other_installation")]
+    for (one, name) in all {
+        assert one.name() == name
+        let has_more = one is .Refused(_) | .WentBack(_) | .Failed(_) | .Behind(_) | .Elsewhere(_)
+        assert (one.detail() is .Some(_)) == has_more
+    }
+}
+
+test "a server that says nothing is not waited for" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "phux-up")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let socket = "${dir.path()}/s"
+        let listens = std.os.unix_listen(socket, 4)?
+        let end = try sent(socket, true, 100 * phux.MS)
+        std.os.close_quiet(move listens)
+        assert end is .Err(.Silent(_))
+    }
+}
+
+test "a server that stopped during the upgrade is not one that never ran" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "phux-up")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let socket = "${dir.path()}/s"
+        let listens = std.os.unix_listen(socket, 4)?
+        std.os.close_quiet(move listens)
+        let why: str = match try followed(socket, wire.InstanceId { hi: 1, lo: 1 }, log_now("${dir.path()}/log")) { .Ok(.Unexpected(said)) => said.clone(), _ => "" }
+        assert why == "upgrade: the server stopped during the upgrade; its `server.log` says why"
+    }
+}
+
+test "the program that was put aside is known" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "phux-up")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = phux.update.real(dir.path())
+        for v in ["v1", "v2"] { std.sys.Fs.make_dir_all("${root}/Versions/${v}")? }
+        std.sys.Fs.symlink("v2", "${root}/Versions/Current")?
+        for (program, is) in [("bin/.phux-update-backup/phux", true), ("bin/phux", false), ("state/builds/1-2-3/phux", true), ("Versions/v1/phux Server.app/Contents/MacOS/phux", true), ("Versions/v2/phux Server.app/Contents/MacOS/phux", false)] {
+            assert is_put_aside("${root}/${program}", .Some(root.clone())) == is
+        }
+    }
+}
+
+priv fn said_of(why: str) -> str { "phux: error: server: ${CAN_NOT}${why}\n" }
+
+test "the reason is the last one since it was asked" {
+    provide { std.sys.Host } {
+        let dir = std.r#test.TempDir.new_in("/tmp", "phux-up")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let path = "${dir.path()}/server.log"
+        phux.update.put_file(path, said_of("long ago"), 0o600)?
+        let log = log_now(path)
+        assert log.why() is .None && log_now("${dir.path()}/none").why() is .None
+        phux.update.put_file(path, "${said_of("long ago")}${said_of("no edge")}more\n", 0o600)?
+        assert log.why() == .Some("no edge")
+        phux.update.put_file(path, "", 0o600)?
+        assert log.why() is .None && told(log.why()).ends_with("went on with the old one: its log says why")
+    }
+}
+
+test "a server says itself why it was not replaced" {
+    assert told_in("\"/mnt/gone does not answer\"") is .Why(.Some(why)) && why == "/mnt/gone does not answer"
+    assert told_in("null") is .Why(.None)
+    assert told_in("") is .Nothing
+}

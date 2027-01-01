@@ -1,0 +1,28 @@
+namespace phux.cfg.tmux
+
+priv fn became(line: str) -> (str, str) {
+    let b = binding(line) ?? { return ("no binding", "") }
+    let found = meaning(b.command, b.key, "C-b", [("base-index", "1")])
+    if found is .Some((value, note)) { (config.toml_text(value), note ?? "") } else { ("", "") }
+}
+
+test "a command of tmux is taken over only when all of it is known" {
+    assert became("bind-key -T prefix | split-window -h").0 == "{ action = \"split-pane\", direction = \"vertical\" }"
+    assert became("bind-key -r -T prefix H resize-pane -L 5").0 == "{ action = \"resize-pane\", amount = 5, direction = \"left\" }"
+    assert became("bind-key -T prefix 3 select-window -t :=3").0 == "{ action = \"select-tab\", index = 2 }"
+    assert became("bind-key -T prefix r source-file ~/.tmux.conf \\; display \"again\"").0 == "\"reload-config\""
+    for line in [
+        "bind-key -T prefix | split-window -h -c x", "bind-key -T prefix 0 select-window -t :=0", "bind-key -T prefix H resize-pane -L 0",
+        "bind-key -T prefix c new-window \\; display \"#(reboot)\"", "bind-key -T prefix x run-shell reboot",
+    ] { assert became(line).0.is_empty() }
+}
+
+test "what tmux says becomes a layer that can be read" {
+    provide { std.sys.Host } {
+        let p = plan("prefix C-b\nmouse on\nstatus-position middle\n@x y\n", "mode-keys vi\n", "bind-key -T prefix X detach-client\nbind-key -T prefix S-x kill-pane\nbind-key -T root M-Left select-pane -L\nbind-key -T copy-mode q cancel\n")?
+        let c = config.load_text(p.toml, "/t.toml", config.Limits {})?.config
+        assert c.keybindings.prefix == "C-b" && c.defaults.mouse && c.keybindings.prefix_table.get("S-x") is .None
+        assert [e.status.clone() for e in p.entries] == ["mapped", "mapped", "unsupported", "unsupported", "unsupported", "unsupported", "unsupported", "mapped", "unsupported"]
+        assert (try plan("mouse on\n", "", "")) is .Err(_)
+    }
+}

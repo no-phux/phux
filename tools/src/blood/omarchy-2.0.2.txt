@@ -1,0 +1,39 @@
+What `phux omarchy setup` of phux 2.0.2 wrote into empty files, below the name of each file.
+=== .config/hypr/bindings.lua
+-- >>> phux: managed by `phux omarchy setup`; `phux omarchy remove` deletes it
+hl.unbind("SUPER + CTRL + RETURN")
+o.bind("SUPER + CTRL + RETURN", "Phux", "omarchy-launch-terminal {PHUX}")
+hl.unbind("SUPER + CTRL + K")
+o.bind("SUPER + CTRL + K", "Phux keybindings", [[sh -c '{PHUX} omarchy keys | omarchy-menu-select "Phux keybindings" -- --width 800']])
+o.window("sh\\.phux\\.(rune|blood(\\.quick)?)", { tag = "+terminal" })
+-- <<< phux
+=== .config/hypr/autostart.lua
+-- >>> phux: managed by `phux omarchy setup`; `phux omarchy remove` deletes it
+o.launch_on_start("{PHUX} server --ensure")
+-- <<< phux
+=== .config/omarchy/extensions/omarchy-menu.jsonc
+{
+// >>> phux: managed by `phux omarchy setup`; `phux omarchy remove` deletes it
+"install.ai.phux-rune": {"icon":"","label":"Phux","description":"phux sessions and agents in one window","when":"! omarchy-cmd-present phux-rune && [[ ! -x $HOME/.local/bin/phux-rune ]]","action":"omarchy-launch-floating-terminal-with-presentation 'curl -fsSL https://phux.sh/install | sh -s -- --rune'"},
+"learn.phux-keybindings": {"icon":"","label":"Phux","action":"sh -c '{PHUX} omarchy keys | omarchy-menu-select \"Phux keybindings\" -- --width 800'"},
+// <<< phux
+}
+=== .config/omarchy/hooks/theme-set.d/phux
+#!/bin/bash
+# Written by `phux omarchy setup` to repaint phux in the new Omarchy theme.
+# `phux omarchy remove` deletes it.
+phux='{PHUX}'
+[[ -x $phux ]] || phux=$(command -v phux) || exit 0
+"$phux" config reload >/dev/null 2>&1 || true
+=== .config/hypr/bindings.conf
+# >>> phux: managed by `phux omarchy setup`; `phux omarchy remove` deletes it
+unbind = SUPER CTRL, RETURN
+bindd = SUPER CTRL, RETURN, Phux, exec, uwsm-app -- xdg-terminal-exec {PHUX}
+unbind = SUPER CTRL, K
+bindd = SUPER CTRL, K, Phux keybindings, exec, sh -c '{PHUX} omarchy keys | omarchy-menu-select "Phux keybindings" -- --width 800'
+windowrule = tag +terminal, class:^(sh\.phux\.(rune|blood(\.quick)?))$
+# <<< phux
+=== .config/hypr/autostart.conf
+# >>> phux: managed by `phux omarchy setup`; `phux omarchy remove` deletes it
+exec-once = uwsm-app -- {PHUX} server --ensure
+# <<< phux

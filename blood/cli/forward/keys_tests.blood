@@ -1,0 +1,76 @@
+/// The terminal of a lent ssh-agent. `phux.lend` has the tests of what gets to the agent.
+namespace phux.forward
+
+priv fn key(name: str) -> phux.lend.Key { phux.lend.Key { blob: std.bytes.of_str(name), comment: std.bytes.of_str("me@here") } }
+priv fn to_sign(name: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes([phux.lend.SIGN])
+    for text in [name.clone(), "data"] { out.push_u32_be(text.len().to_u32()); out.push_str(text) }
+    std.bytes.Bytes.into_vec(move out)
+}
+
+/// Does what there is to do, with an agent that has one key and signs at once. Returns the first byte of each answer.
+priv fn goes_on(mut f: Lends, now: u64) -> Vec<(u64, u8)> needs { std.sys.Stdio } {
+    let out = phux.Out.silent()
+    let said: Vec<(u64, u8)> = []
+    loop {
+        let _ = f.lent.asks.late(now)
+        if f.lent.asks.todo.is_empty() { return said }
+        for what in std.mem.take(mut f.lent.asks.todo) {
+            if what is .Send { id, message } { f.lent.asks.answered(id, .Some(if message[0] == phux.lend.LIST { phux.lend.list_of([key("mine")]) } else { [14] })) }
+            if f.does(what, now, mut out) is .Some((id, message)) { said.push((id, message[0])) }
+        }
+    }
+}
+
+priv fn types(mut f: Lends, text: str, now: u64) needs { std.sys.Stdio } {
+    let out = phux.Out.silent()
+    f.typed.push(text)
+    f.is_told(now, mut out)
+}
+
+priv fn number(f: Lends) -> u64 { if f.asked is .Some((id, _)) { id } else { 0 } }
+
+test "only a yes signs, one question is asked at a time, and what was typed before is no answer" {
+    provide { std.sys.Host } {
+        let f = lends("", "mini", .None, .Ask)
+        types(mut f, "yes\n", 0)
+        for id in [1u64, 2] { f.lent.asks.takes(id, to_sign("mine"), 0) }
+        assert goes_on(mut f, 0) == [] && number(f) == 1
+        types(mut f, "y", 0)
+        assert number(f) == 1
+        types(mut f, "\n", 0)
+        assert goes_on(mut f, 0) == [(1, 14)] && number(f) == 2
+        types(mut f, "no\n", 0)
+        assert goes_on(mut f, 0) == [(2, 5)] && number(f) == 0
+    }
+}
+
+test "a yes for a question that ran out is not one for the next" {
+    provide { std.sys.Host } {
+        let f = lends("", "mini", .None, .Ask)
+        f.lent.asks.takes(1, to_sign("mine"), 0)
+        f.lent.asks.takes(2, to_sign("mine"), 30 * phux.SECOND)
+        let _ = goes_on(mut f, 30 * phux.SECOND)
+        types(mut f, "y", 30 * phux.SECOND)
+        let end = phux.lend.WAITS
+        assert goes_on(mut f, end) == [(1, 5)] && number(f) == 0
+        // The rest of the line, and another one.
+        types(mut f, "\n", end + 1)
+        types(mut f, "y\n", end + 2)
+        assert goes_on(mut f, end + 2) == [] && number(f) == 0
+        assert goes_on(mut f, end + phux.lend.PAUSE) == [] && number(f) == 2
+    }
+}
+
+test "without somebody to ask nothing is signed, and with --yes it is at once" {
+    provide { std.sys.Host } {
+        for (consent, said) in [(Consent.Never, 5u8), (Consent.Always, 14u8)] {
+            let f = lends("", "mini", .None, consent)
+            f.lent.asks.takes(1, to_sign("mine"), 0)
+            f.lent.asks.takes(2, to_sign("another"), 0)
+            let all = goes_on(mut f, 0)
+            assert all.contains((1, said)) && all.contains((2, 5)) && all.len() == 2
+        }
+    }
+}

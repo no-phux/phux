@@ -1,0 +1,230 @@
+/// `phux host add` over ssh and with a link. The edge talks to the other computer and makes the keys;
+/// the entry is written here. No step takes back a key that an entry still names.
+namespace phux.host
+
+/// What `phux-edge enroll` and `enroll-link` say of a computer whose entry is not written yet.
+@derive(std.Json)
+pub struct Enrolled {
+    endpoint: str,
+    direct: Option<str> = .None,
+    token_file: Option<str> = .None,
+    cert_fingerprint: Option<str> = .None,
+    tls_server_name: Option<str> = .None,
+    client_cert: Option<str> = .None,
+    client_key: Option<str> = .None,
+    remote_phux: Option<str> = .None,
+    supervision: Option<str> = .None,
+    tried: Vec<str> = [],
+    quic_port: Option<u16> = .None,
+    certificate: Option<Certificate> = .None,
+    warnings: Vec<str> = [],
+}
+
+@derive(std.Json)
+priv struct Certificate { status: str, error: Option<str> = .None }
+
+priv fn unread() -> phux.Refusal { phux.refused("cli_error", "phux-edge answered what this phux can't read", "`phux doctor` says whether both are of one version", 1) }
+
+/// Both parts of a key, or none.
+priv fn Enrolled.pair(e: Enrolled) -> Option<config.registry.Pair> {
+    if e.client_cert is .Some(cert) && e.client_key is .Some(key) { .Some(config.registry.Pair { cert: cert.clone(), key: key.clone() }) } else { .None }
+}
+
+/// What the entry has of it, when it is one that a person attaches to.
+priv fn Enrolled.fields(e: Enrolled, session: Option<str>, ssh: Option<str>) -> Vec<(str, Option<toml.Value>)> {
+    let fields = remote_fields(e.endpoint, session, ssh, e.remote_phux)
+    for (key, text) in [
+        ("token-file", e.token_file.clone()), ("cert-fingerprint", e.cert_fingerprint.clone()), ("tls-server-name", e.tls_server_name.clone()),
+        ("direct", e.direct.clone()), ("client-cert", e.client_cert.clone()), ("client-key", e.client_key.clone()),
+    ] { for i in 0..fields.len() { if fields[i].0 == key { fields[i].1 = word_of(text) } } }
+    fields
+}
+
+/// What became of the key, for who asked with `--json`.
+priv fn Enrolled.report(e: Enrolled, cert: Option<str>) -> Enrollment needs { phux.Io } {
+    let said = Enrollment.of(if e.certificate is .Some(c) { c.status } else { "skipped" }, cert)
+    if e.certificate is .Some(c) { said.error = c.error.clone() }
+    said.warnings = e.warnings.clone()
+    said
+}
+
+/// Of the certificate that the entry names now.
+pub fn Enrollment.of(status: str, cert: Option<str>) -> Enrollment needs { phux.Io } {
+    let said = Enrollment { status: status.clone() }
+    if cert is .Some(path) {
+        said.credential_id = phux.cert.credential_at(path)
+        if phux.cert.span_at(path) is .Some(s) { said.expires_at = .Some(s.ends()) }
+    }
+    said
+}
+
+pub fn Enrollment.settles(mut e: Enrollment, s: Settled) {
+    e.previous_credential_id = s.previous_credential_id.clone()
+    e.previous_revoked = s.previous_revoked
+    e.warnings.append_cloned(s.warnings)
+}
+
+/// Sets a computer up that ssh reaches, and adds it.
+priv fn set_up(c: Add, there: phux.there.Place, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let to = if there.user.is_empty() { there.host.clone() } else { "${there.user}@${there.host}" }
+    let name = (c.name ?? name_at(c.role, there.host, there.port)).trim().clone()
+    if c.role is .Satellite {
+        if !is_name(name) { fail misfit(BAD_NAME, 1) }
+        return link_up(c, name, to, there.port, mut out)?
+    }
+    if !is_remote_name(name) { fail misfit(BAD_REMOTE_NAME, 1) }
+    let a = Adding.begin(name)?
+    a.put_right(mut out)
+    let done = try a.over_ssh(c, to, there.port, mut out)
+    a.ends()
+    done?
+}
+
+priv fn Add.enrolls(c: Add, name: str, to: str, port: Option<u16>, is_quiet: bool) -> Enrolled needs { phux.Io } fails { phux.Refusal } {
+    let args: Vec<str> = ["enroll", "--ssh", to.clone(), "--role", c.role.word(), "--remote-phux", c.remote_phux.clone()]
+    if c.endpoint_override is .Some(at) { args.append_cloned(["--endpoint", at.clone()]) }
+    if (if port is .Some(_) { port } else { c.quic_port }) is .Some(n) { args.append_cloned(["--quic-port", "$n"]) }
+    for (flag, is_there) in [("--no-service", c.no_service), ("--install", c.install), ("--accept-new-host-key", c.accept_new_host_key), ("--hardware-key", c.hardware_key), ("--quiet", is_quiet)] {
+        if is_there { args.push(flag.clone()) }
+    }
+    args.append_cloned(["--", name.clone()])
+    std.json.decode<Enrolled>(phux.there.asked(args)?) ?? { fail unread() }
+}
+
+/// A peer of the server here. It gets no key of this computer.
+priv fn link_up(c: Add, name: str, to: str, port: Option<u16>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let e = c.enrolls(name, to, port, out.json)?
+    put(.Satellite, name, [
+        ("endpoint", word_of(.Some(e.endpoint.clone()))), ("enabled", .Some(.Bool(true))), ("token-file", word_of(e.token_file)),
+        ("cert-fingerprint", word_of(e.cert_fingerprint)), ("link", .Some(.Str("full"))), ("mail-only", .None),
+    ])?
+    let hub = phux.service.be_hub(mut out)
+    registered(found(name, .Some(.Satellite), "show")?, e.how(), mut out, Registered { hub: .Some(hub), notes: e.notes(to), key: e.report(.None) })
+}
+
+priv fn Enrolled.how(e: Enrolled) -> str {
+    let runs = e.supervision ?? "no server could be started"
+    if e.endpoint.starts_with("ssh://") { "paired; no direct route answered, so attaches ride ssh; ${runs}" } else { "paired; ${runs}" }
+}
+
+priv fn Enrolled.notes(e: Enrolled, to: str) -> Vec<str> {
+    if !e.endpoint.starts_with("ssh://") { return [] }
+    let notes: Vec<str> = []
+    if !e.tried.is_empty() { notes.push("tried ${std.text.join(e.tried, ", ")}") }
+    notes.push("rerun `phux host add ${phux.shell_word(to)}` once UDP ${e.quic_port ?? QUIC} is open between here and there; an attach also tries the direct route first and upgrades the entry when it answers")
+    notes
+}
+
+pub fn Adding.over_ssh(a: Adding, c: Add, to: str, port: Option<u16>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let before = phux.there.entry_of(a.name)
+    if before is .Some(had) && answers(had, c.hardware_key, mut out) {
+        return registered(found(a.name, .Some(.Remote), "show")?, "already registered and answering; nothing to do", mut out, Registered { key: Enrollment.of("kept", had.client_cert) })
+    }
+    let program = if c.remote_phux == "phux" && before is .Some(had) { had.remote_phux.clone() ?? "phux" } else { c.remote_phux.clone() }
+    a.notes(.Some(to.clone()), program, before)?
+    let e = match try c.enrolls(a.name, to, port, out.json) { .Ok(e) => e, .Err(no) => { a.put_right(mut out); fail no } }
+    a.records(e, e.fields(c.session, .Some(to.clone())), mut out)?
+    let said = e.report(e.client_cert)
+    if noted(a.name).begun is .Some(b) { a.settles(b, mut said, mut out) }
+    registered(found(a.name, .Some(.Remote), "show")?, e.how(), mut out, Registered { notes: e.notes(to), key: said })
+}
+
+/// The entry names the new key, so the one before it goes.
+pub fn Adding.settles(a: Adding, b: Begun, mut said: Enrollment, mut out: phux.Out) needs { phux.Io } {
+    if b.is_shared(a.name) { said.warnings.push("the key before this one stays for now: another entry names it") }
+    let .Some(fresh) = b.unsettled(a.name) else { a.put_right(mut out); return }
+    if b.is_shared(a.name) { a.put_right(mut out); return }
+    let .Some(s) = a.settled(b, fresh, mut out) else { said.warnings.push("the key before this one is not taken back"); return }
+    said.settles(s)
+}
+
+/// Writes the entry, and the new key into each linked computer that showed the one before. What is not written is taken back.
+pub fn Adding.records(a: Adding, e: Enrolled, fields: Vec<(str, Option<toml.Value>)>, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let old = named_cert(a.name)
+    let is_new = if old is .Some(path) { !is_cert(e.client_cert, path) } else { true }
+    let linked = if is_new { shown_to(old) } else { [] }
+    let written = match e.pair() {
+        .Some(pair) => try config.registry.put_with(config.config_path(), a.name, fields, pair, linked),
+        .None => try config.registry.put(config.config_path(), .Remote, a.name, fields),
+    }
+    if written is .Err(no) { a.put_right(mut out); fail registry_failure(no.message) }
+    if e.pair() is .Some(pair) { tell_linked(linked, old, pair, mut out) }
+}
+
+/// The linked computers that are dialed with this key as well.
+priv fn shown_to(cert: Option<str>) -> Vec<str> needs { phux.Io } {
+    let .Some(path) = cert else { return [] }
+    let c = phux.cfg.in_use() ?? { return [] }
+    [s.name.clone() for s in c.satellites if s.client_cert is .Some(its) && is_same(its, path)]
+}
+
+priv fn tell_linked(linked: Vec<str>, old: Option<str>, now: config.registry.Pair, mut out: phux.Out) needs { phux.Io } {
+    if linked.is_empty() { return }
+    for name in shown_to(old) {
+        out.say(.Warn, "the [[satellites]] entry ${phux.quoted(name)} is in another file and still names the replaced certificate; set its client-cert to ${now.cert} and its client-key to ${now.key}")
+    }
+    if tell_server() is .Failed(why) { out.say(.Warn, "the hub link has the new certificate: ${Told.Failed(why).words()}") }
+}
+
+/// Whether it can be left alone: it answers with the key that it has, and that one is good for a while.
+priv fn answers(e: config.RemoteConfigEntry, hardware_key: bool, mut out: phux.Out) -> bool needs { phux.Io } {
+    let .Some(cert) = e.client_cert else { return false }
+    if e.client_key is .None || hardware_key && kind_of(e.client_key) != .Some("hardware") { return false }
+    if !e.endpoint.trim().starts_with("quic://") || (std.sys.Fs.read_text(e.token_file ?? "") ?? "").trim().is_empty() { return false }
+    if (phux.there.unanswered(e.name, e.endpoint) ?? { return false }) is .Some(why) {
+        out.narrate("${e.name}: ${e.endpoint} did not answer (${why}; setting the machine up again over ssh)")
+        return false
+    }
+    let .Some(why) = phux.cert.due_at(cert) else { return true }
+    out.narrate("${e.name}: the workload client certificate ${why}; enrolling a new one")
+    false
+}
+
+/// Who reads JSON is told of it there.
+priv fn phux.Out.narrate(mut o: phux.Out, text: str) needs { phux.Io } { if !o.json { o.say(.Warn, text) } }
+
+/// Adds the computer that made `link`, as `typed`. `-` reads the link from the input.
+priv fn add_linked(c: Add, typed: str, link: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let secret = if link == "-" { from_input()? } else { link.clone() }
+    let typed = if typed.is_empty() { name_in(secret) ?? { fail phux.refused("registry", "the connect link names no machine to register it under", "pass the name first: `phux host add NAME --code LINK`", 1) } } else { typed.clone() }
+    let there = phux.there.read(typed, "host add") catch { no => fail phux.refused("registry", no.message, "name the machine with a plain word: `phux host add mini --code LINK`", 2) }
+    let name = name_at(.Remote, there.host, there.port)
+    if !is_remote_name(name) { fail misfit(BAD_REMOTE_NAME, 1) }
+    let a = Adding.begin(name)?
+    a.put_right(mut out)
+    let done = try a.with_link(c, secret, mut out)
+    a.ends()
+    done?
+}
+
+pub fn Adding.with_link(a: Adding, c: Add, link: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let e = a.linked(c.hardware_key, link, mut out)?
+    registered(found(a.name, .Some(.Remote), "show")?, "from the connect link", mut out, Registered { key: e.report(e.client_cert) })
+}
+
+/// Uses the link up, and writes the entry.
+pub fn Adding.linked(a: Adding, hardware_key: bool, link: str, mut out: phux.Out) -> Enrolled needs { phux.Io } fails { phux.Refusal } {
+    // Nobody is asked over ssh to take it back.
+    a.notes(.None, "phux", phux.there.entry_of(a.name))?
+    let args: Vec<str> = ["enroll-link"]
+    if hardware_key { args.push("--hardware-key") }
+    if out.json { args.push("--quiet") }
+    args.append_cloned(["--", a.name.clone()])
+    let said = match try phux.there.asked(args, .Some(link.clone())) { .Ok(said) => said, .Err(no) => { a.put_right(mut out); fail no } }
+    let e = std.json.decode<Enrolled>(said) ?? { fail unread() }
+    a.records(e, e.fields(.None, .None), mut out)?
+    a.put_right(mut out)
+    e
+}
+
+/// What the computer that made the link calls itself. Its fields stand behind `?` or `#`.
+priv fn name_in(link: str) -> Option<str> {
+    let bare = link.trim().replace("'", "").replace("\"", "").replace("#", "&")
+    let at = (bare.find("?") ?? (bare.find("&") ?? { return .None })) + 1
+    let fields = bare[at..]
+    let seen: u64 = 0
+    loop {
+        let p = std.url.next_param(fields, mut seen) ?? { return .None }
+        if p.key == "name" && !p.value.trim().is_empty() { return .Some(p.value.trim().clone()) }
+    }
+}

@@ -1,0 +1,103 @@
+/// `phux relaunch`.
+namespace phux.relaunch
+
+/// Start a stopped pane again
+///
+/// Starts a new run of `TARGET` through a current trusted host template. An archived raw command requires
+/// `--approve-raw`: print its exact recipe and explicitly confirm it on the local owner socket. Never replaces a
+/// running or uncertain execution.
+@derive(phux.Verb)
+@phux.Verb(name: "relaunch", heading: "Sessions", order: 20, tool: "writes",
+    says: "Start a stopped pane again, with the command, directory, and environment it was launched with, in the same session. Refused while it runs.",
+    examples: "phux relaunch @7\nphux relaunch --approve-raw ^3fga2c\nphux relaunch build/@7 --after 3 --json",
+    after: "See also: `phux restore` relaunches every pane a server restart ended.")
+pub struct Relaunch {
+    /// The pane to start again.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// Review the complete raw archived recipe and explicitly approve this one operation interactively. Local owner
+    /// only; never implied by --json.
+    @phux.Verb(flag: "--approve-raw")
+    pub approve_raw: bool,
+    /// Start it only if its last run is still this one, the `run` of `--json`. Whoever got no answer can ask again:
+    /// nothing is started twice.
+    @phux.Verb(flag: "--after", value: "RUN")
+    pub after: Option<u64>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Relaunched>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Relaunched {
+    pub schema_version: u32 = 1,
+    pub verb: str = "relaunch",
+    pub target: str,
+    pub key: str,
+    pub terminal_id: str,
+    pub run: Option<u64>,
+}
+
+pub fn run(asked: Relaunch, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if asked.approve_raw && !out.asks {
+        fail unread("running a command again needs a typed yes", "nothing was started; run it from an interactive terminal (there is no --yes)")
+    }
+    let (l, target) = phux.link.of(mut out, asked.target)?
+    let c = asked.clone()
+    c.target = target
+    let found = l.block(c.target)?
+    let view = l.session(found.session)?
+    let b = phux.link.view_of(view, found.block.block) ?? { fail phux.refused("no_such_target", "it has just gone", "", 1) }
+    let last = last_run(b)
+    if c.after is .Some(after) && last != .Some(after) { fail ran_since(c.target, after, last) }
+    let digest = agreed(mut l, c, b, mut out)?
+    l.done(.RunAgain(wire.OpRunAgain { block: b.block.key, expected: b.block.revision, options_digest: digest }), view)?
+    let at = found.at.there()
+    if !out.json { out.line("relaunched ${c.target} as ${at}"); return 0 }
+    // It was started all the same if this read fails.
+    let now: Option<wire.BlockView> = match try l.session(found.session) { .Ok(s) => phux.link.view_of(s, b.block.key), .Err(_) => .None }
+    out.answer(Relaunched { target: c.target.clone(), key: "^${b.block.key.text()}", terminal_id: at, run: if now is .Some(n) { last_run(n) } else { .None } })
+    0
+}
+
+priv fn last_run(b: wire.BlockView) -> Option<u64> { if b.block.run is .Some(r) { .Some(r.id.n) } else { .None } }
+
+/// It ran since the run `after`.
+priv fn ran_since(target: str, after: u64, last: Option<u64>) -> phux.Refusal {
+    let was = if last is .Some(n) { "its last run is ${n}" } else { "it never ran" }
+    let r = phux.refused("cli_error", "relaunch: ${target} was not started: ${was}, and not ${after}",
+        "whoever asked for it before may have started it: look at how that run went", 1)
+    r.cause = "ran_since"
+    r
+}
+
+priv fn unread(why: str, hint: str) -> phux.Refusal { phux.refused("confirmation_required", "relaunch: ${why}", hint, 2) }
+
+/// Exactly what is to be started, once whoever has to agree to it did.
+priv fn agreed(mut l: phux.link.Link, c: Relaunch, b: wire.BlockView, mut out: phux.Out) -> Option<wire.Digest> needs { phux.Io } fails { phux.Refusal } {
+    // The server says why not. It would do so too if it ended meanwhile.
+    if phux.link.may_run(b) { return .None }
+    let read = match l.review(b)? {
+        .Ok(read) => read,
+        // Who may start it may not read what it runs, and then the server knows whether they may.
+        .Err(no) => if no.code == "permission_denied" && !c.approve_raw { return .None } else { fail phux.refused(no.code, "relaunch: ${no.message}", "", 2) },
+    }
+    if read.needs_owner { agree(l, c, b.block.key, read, mut out)? }
+    .Some(read.digest()?)
+}
+
+/// A person who has to agree reads all of it first.
+priv fn agree(l: phux.link.Link, c: Relaunch, key: wire.BlockKey, read: phux.link.Reviewed, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    if !read.may_agree && read.why_not is .Some(why) { fail unread("only a person has ${c.target} run again, and ${why}", "") }
+    if !read.may_agree && l.asker() is .Unconfirmed {
+        fail unread("only a person has it run again, and phux can't tell which program asks", "run phux's server where it sees your processes: not in another container")
+    }
+    if !read.may_agree {
+        fail unread("only a person has ${c.target} run again, and not a program that was started in a block", "press Enter in it, or relaunch it from a terminal outside of phux")
+    }
+    if !c.approve_raw {
+        fail unread("only a person has ${c.target} run again", "see what it runs and approve it at a terminal: `${phux.link.how_to_agree("^${key.text()}")}`")
+    }
+    std.sys.Stdio.eprintln("This runs again on this computer:")
+    for line in read.lines() { std.sys.Stdio.eprintln("  ${line}") }
+    out.confirm(false, "run ${c.target} again")?
+}

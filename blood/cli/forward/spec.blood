@@ -1,0 +1,107 @@
+/// What `phux forward` was asked to forward.
+namespace phux.forward
+
+/// One `-L` or `-R`: where it listens, and what it reaches.
+@derive(Eq, Show)
+pub struct Spec {
+    pub bind: str,
+    pub listen_port: u16,
+    pub host: str,
+    pub port: u16,
+    /// What it reaches is a Unix socket: `host` is its path, and `port` 0. Only how it was typed decides that.
+    pub is_unix: bool = false,
+}
+
+/// Why it is none, for a person.
+pub struct Wrong { pub why: str }
+
+priv const USAGE: str = "expected PORT, [BIND_ADDR:]LOCAL_PORT:REMOTE_HOST:REMOTE_PORT, or [BIND_ADDR:]LOCAL_PORT:/SOCKET"
+priv const HERE: str = "127.0.0.1"
+
+/// An IPv6 address stands in brackets, as for ssh. A port alone is `PORT:localhost:PORT`.
+pub fn Spec.read(text: str) -> Spec fails { Wrong } {
+    if (try text.find(":/")) is .Ok(at) { return unix(text[..at].clone(), text[at + 1..].clone())? }
+    let parts = split(text)?
+    let (bind, listen, host, port) = match parts.len() {
+        1 => (HERE.clone(), parts[0].clone(), "localhost", parts[0].clone()),
+        3 => (HERE.clone(), parts[0].clone(), parts[1].clone(), parts[2].clone()),
+        4 => (parts[0].clone(), parts[1].clone(), parts[2].clone(), parts[3].clone()),
+        _ => fail Wrong { why: USAGE },
+    }
+    if bind.is_empty() || host.is_empty() { fail Wrong { why: USAGE } }
+    Spec { bind, listen_port: port_in(listen)?, host, port: port_in(port)? }
+}
+
+priv fn unix(head: str, path: str) -> Spec fails { Wrong } {
+    let parts = split(head)?
+    if parts.is_empty() || parts.len() > 2 || parts[0].is_empty() { fail Wrong { why: USAGE } }
+    Spec { bind: if parts.len() == 2 { parts[0].clone() } else { HERE }, listen_port: port_in(parts[parts.len() - 1])?, host: path.clone(), port: 0, is_unix: true }
+}
+
+priv fn port_in(text: str) -> u16 fails { Wrong } {
+    let n = if phux.is_digits(text) { std.num.parse_u64(text) ?? 65536 } else { 65536 }
+    if n > 65535 { fail Wrong { why: "${phux.quoted(text)} is not a port; $USAGE" } }
+    n.to_u16()
+}
+
+/// The parts between colons, with an address in brackets as one.
+priv fn split(text: str) -> Vec<str> fails { Wrong } {
+    let parts: Vec<str> = []
+    let rest = text.clone()
+    while !rest.is_empty() {
+        let is_quoted = rest.starts_with("[")
+        let end = if is_quoted { rest.find("]") ?? { fail Wrong { why: USAGE } } } else { rest.find(":") ?? rest.len() }
+        parts.push(rest[if is_quoted { 1 } else { 0 }..end].clone())
+        rest = rest[if is_quoted { end + 1 } else { end }..].clone()
+        if rest.is_empty() { break }
+        if !rest.starts_with(":") || rest.len() == 1 { fail Wrong { why: USAGE } }
+        rest = rest[1..].clone()
+    }
+    parts
+}
+
+/// The server listens for others only on its own loopback.
+pub fn Spec.for_server(s: Spec) fails { Wrong } {
+    if s.bind != "localhost" && s.bind != HERE && s.bind != "::1" {
+        fail Wrong { why: "the server listens only on its loopback (localhost, 127.0.0.1, or [::1]), not ${s.bind}" }
+    }
+}
+
+/// `localhost:80`, `[::1]:80`, or the path of a socket.
+pub fn label(host: str, port: u16) -> str { if host.starts_with("/") { host.clone() } else if host.contains(":") { "[$host]:$port" } else { "$host:$port" } }
+
+/// A pane, and the one port of it that is meant.
+@derive(Eq, Show, Copy)
+pub struct OfPane { pub pane: u32, pub port: Option<u16> = .None }
+
+priv const PANE_USAGE: str = "expected @N or @N:PORT"
+
+pub fn OfPane.read(text: str) -> OfPane fails { Wrong } {
+    let no = Wrong { why: PANE_USAGE }
+    let rest = text.strip_prefix("@") ?? { fail no }
+    let at = rest.find(":") ?? rest.len()
+    let pane = if phux.is_digits(rest[..at]) { std.num.parse_u64(rest[..at]) ?? std.u64.MAX } else { std.u64.MAX }
+    if pane > 0xffff_ffff { fail no }
+    if at == rest.len() { return OfPane { pane: pane.to_u32() } }
+    let port = port_in(rest[at + 1..]) catch { _ => fail no }
+    if port == 0 { fail no }
+    OfPane { pane: pane.to_u32(), port: .Some(port) }
+}
+
+pub fn OfPane.text(p: OfPane) -> str { "@${p.pane}" }
+
+/// Which to forward of what a pane listens on: the one that was asked for, else each that the server gets to, which are
+/// those on its loopback and on every address.
+pub fn OfPane.pick(p: OfPane, called: str, listening: Vec<(str, u16)>) -> Vec<u16> fails { Wrong } {
+    let ports: Vec<u16> = []
+    for (address, port) in listening { if is_near(address) && !ports.contains(port) { ports.push(port) } }
+    ports.sort()
+    if p.port is .Some(port) {
+        if !ports.contains(port) { fail Wrong { why: "$called does not listen on port $port where the server can reach it" } }
+        return [port]
+    }
+    if ports.is_empty() { fail Wrong { why: "$called listens on no port the server can reach (loopback or every address)" } }
+    ports
+}
+
+priv fn is_near(address: str) -> bool { address.starts_with("127.") || address == "::1" || address == "0.0.0.0" || address == "::" || address.starts_with("::ffff:127.") }

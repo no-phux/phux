@@ -1,0 +1,7 @@
+/// Ctrl-C for what goes on until somebody ends it: it then ends well, and not as a program that was killed.
+namespace phux.stop
+
+/// Holds Ctrl-C back until `close`. `Link.stops_on` makes waiting end with it.
+pub fn held() -> std.sys.SignalWatcher needs { std.sys.Signals } fails { phux.Refusal } {
+    std.sys.Signals.open([.Int]) ?? { fail phux.refused("cli_error", "signals cannot be watched", "", 1) }
+}

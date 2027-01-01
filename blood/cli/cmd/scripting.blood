@@ -1,0 +1,45 @@
+/// The commands under `Scripting`.
+namespace phux
+
+@derive(Family)
+pub enum Scripting {
+    Mcp(phux.mcp.Mcp),
+    @Family(with: true) Tools(phux.tools.Tools),
+    Completion(phux.completion.Completion),
+    GenReference(phux.gen_reference.GenReference),
+    @Family(with: true) Creator(phux.creator.Creator),
+    @Family(with: true) Resource(phux.resource.Resource),
+    RuntimeInfo(phux.runtime_info.RuntimeInfo),
+    Whoami(phux.whoami.Whoami),
+    Man(phux.man.Man),
+    @Family(with: true) Skill(phux.skill.Skill),
+    LendPipe(phux.lend.Pipe),
+    StdioBridge(phux.bridge.Stdio),
+    HostPipe(phux.bridge.HostPipe),
+    Bootstrap(phux.bridge.Bootstrap),
+    AgentsWorker(phux.stats.AgentsWorker),
+    HostWorker(phux.stats.host.Worker),
+    @Family(with: true) Gone(phux.gone.Alone),
+}
+
+pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io, phux.old.Stdin, phux.creator.Starts } fails { Refusal } {
+    match c {
+        .Mcp(one) => phux.mcp.run(one, mut out),
+        .Tools(one) => phux.tools.run(one, mut out)?,
+        .Completion(one) => phux.completion.run(one, mut out)?,
+        .GenReference(one) => phux.gen_reference.run(one, mut out)?,
+        .Creator(one) => phux.creator.run(one, mut out),
+        .Resource(one) => phux.resource.run(one, mut out)?,
+        .RuntimeInfo(one) => phux.runtime_info.run(one, mut out),
+        .Whoami(one) => phux.whoami.run(one, mut out)?,
+        .Man(one) => phux.man.run(one, mut out),
+        .Skill(one) => phux.skill.run(one, mut out)?,
+        .LendPipe(one) => phux.lend.run(one, mut out)?,
+        .StdioBridge(_) => phux.bridge.stdio(out)?,
+        .HostPipe(one) => phux.bridge.host_pipe(one)?,
+        .Bootstrap(one) => phux.bridge.bootstrap(one, mut out)?,
+        .AgentsWorker(one) => phux.stats.run(one.publish, mut out)?,
+        .HostWorker(one) => phux.stats.host.run(one, mut out)?,
+        .Gone(one) => phux.gone.alone(one)?,
+    }
+}

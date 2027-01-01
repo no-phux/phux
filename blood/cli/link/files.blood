@@ -1,0 +1,32 @@
+/// Small text files, and why they can not be read or written, in words.
+namespace phux.files
+
+/// Nothing when it is not there, can not be read or is no text.
+pub fn read(path: str) -> Option<str> needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text(path)
+    text
+}
+
+/// Puts `text` in the place of what stands there, and goes through a link.
+pub fn write(path: str, text: str) needs { std.sys.Fs } fails { phux.Why } {
+    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { e => fail phux.Why { text: phux.line.in_words(e) } }
+}
+
+/// Says who may read, write or run a file.
+pub fn with_mode(path: str, mode: u32) needs { std.sys.Fs, std.os.Libc } fails { phux.Why } {
+    let fd = std.sys.Fs.open(path, .Read) catch { e => fail phux.Why { text: phux.line.in_words(e) } }
+    let raw = std.os.into_raw(move fd)
+    let done = try std.os.fchmod(raw, mode)
+    std.sys.Fs.close_quiet(std.os.from_raw(raw))
+    if done is .Err(e) { fail phux.Why { text: "${e}" } }
+}
+
+/// What is read of a program, in bytes.
+priv const SAYS: u64 = 1048576
+
+/// Runs a program to its end, for what it says.
+pub fn said(words: Vec<str>) -> std.sys.BytesOutput needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.argv_command(words)
+    cmd.stdout = .Capture
+    std.sys.run_bytes(cmd, SAYS)?
+}

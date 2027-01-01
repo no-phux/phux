@@ -1,0 +1,107 @@
+/// One block of a film.
+namespace phux.film
+
+/// Of which run a view is, and whether that is about to start. There is nothing to look at then.
+@derive(Copy, Eq)
+pub struct Of { run: Option<wire.RunId>, starts: bool }
+
+pub fn Of.now(b: Option<wire.BlockView>) -> Of {
+    let .Some(seen) = b else { return Of { run: .None, starts: true } }
+    let .Some(run) = seen.block.run else { return Of { run: .None, starts: true } }
+    Of { run: .Some(run.id), starts: run.state is .Starting }
+}
+
+pub struct Pane {
+    key: wire.BlockKey,
+    of: Option<Of> = .None,
+    /// A view that was asked for, by the number of the question.
+    asked: Option<u32> = .None,
+    stream: Option<wire.StreamId> = .None,
+    /// None or one, and the same of `term`: one in an `Option` would be copied to change it.
+    view: Vec<phux.link.View> = [],
+    /// The size it has here, for a picture that does not say its own.
+    size: (u32, u32),
+    term: Vec<vt.Terminal> = [],
+    /// What it shows, until there is more of it.
+    seen: Option<phux.frame.Frame> = .None,
+    /// Why there is no view of it any more.
+    why: Option<str> = .None,
+    /// Why there is no more to see, on top of what it shows.
+    note: Option<str> = .None,
+}
+
+pub fn Pane.is_over(p: Pane) -> bool { p.asked is .None && p.stream is .None }
+
+/// It has a picture.
+pub fn Pane.is_here(p: Pane) -> bool { !p.term.is_empty() }
+
+pub fn Pane.ask(mut p: Pane, id: u32, of: Of, area: phux.link.Area) {
+    p.asked = .Some(id)
+    p.of = .Some(of)
+    p.why = .None
+    p.size = (area.width, area.height)
+}
+
+pub fn Pane.end(mut p: Pane, why: str) {
+    p.asked = .None
+    p.stream = .None
+    p.view = []
+    p.why = .Some(why.clone())
+}
+
+/// Takes a message that is for it, and says whether there is something new to draw. `.None`: it is for another.
+pub fn Pane.hear(mut p: Pane, m: wire.ToClient) -> Option<bool> {
+    match m {
+        .ViewOpened(v) => if p.asked is .Some(id) && v.request_id == id {
+            p.asked = .None
+            p.stream = .Some(v.stream)
+            p.view = [phux.link.on(v.stream)]
+            return .Some(true)
+        },
+        .Failed(no) => if p.asked is .Some(_) && no.request_id == p.asked { p.end(no.message); return .Some(true) },
+        .ViewEnd(e) => if p.stream == .Some(e.stream) { p.end(e.message ?? over(e.why)); return .Some(true) },
+        _ => if of_stream(m) == p.stream && !p.view.is_empty() { return .Some(if p.view[0].take(m.clone()) is .Some(seen) { p.show(seen); true } else { false }) },
+    }
+    .None
+}
+
+priv fn of_stream(m: wire.ToClient) -> Option<wire.StreamId> {
+    match m { .CutBegin(c) => .Some(c.stream), .CutChunk(c) => .Some(c.stream), .CutReady(c) => .Some(c.stream), .Output(o) => .Some(o.stream), .ViewRefused(r) => .Some(r.stream), _ => .None }
+}
+
+pub fn Pane.show(mut p: Pane, seen: phux.link.Seen) {
+    p.seen = .None
+    match seen {
+        .Picture(one) => {
+            let (cols, rows) = if one.size is .Some(s) { (s.width, s.height) } else { p.size }
+            p.term = [terminal(std.num.max(cols, 1).to_u64(), std.num.max(rows, 1).to_u64())]
+            p.term[0].feed(one.bytes)
+        },
+        .Output(bytes) => if p.is_here() { p.term[0].feed(bytes) },
+        .Ended(_) => {},
+    }
+}
+
+/// One without lines above its screen.
+pub fn terminal(cols: u64, rows: u64) -> vt.Terminal { vt.Terminal.with_config(vt.Config { size: vt.GridSize.new(rows, cols), scrollback: .Lines(0) }) }
+
+priv fn over(why: wire.EndWhy) -> str {
+    match why {
+        .RunEnded => "It ended.",
+        .BlockGone => "It is gone.",
+        .CreatorAway => "What runs it is away.",
+        .HostUnreachable => "Its host can't be reached.",
+        .NotAllowed => "You may no longer see it.",
+        _ => "It is no longer shown.",
+    }
+}
+
+/// Draws it, and says where its cursor is, if that is to be seen.
+pub fn Pane.draw(mut p: Pane, mut on: phux.frame.Frame, area: phux.link.Area) -> Option<phux.screen.Cursor> {
+    if p.seen is .None && p.is_here() { p.seen = .Some(phux.frame.of(p.term[0])) }
+    let (x, y, w, h) = (area.x.to_u64(), area.y.to_u64(), area.width.to_u64(), area.height.to_u64())
+    if p.seen is .Some(f) { on.draw(f, x, y, w, h) }
+    if p.note is .Some(n) { put(mut on, n, x, y, w, h); return .None }
+    let c = (p.seen?).cursor?
+    if c.visible && c.x.to_u64() < w && c.y.to_u64() < h { .Some(phux.screen.Cursor { x: c.x + x.to_u16(), y: c.y + y.to_u16(), visible: true }) } else { .None }
+}

@@ -1,0 +1,113 @@
+/// What a call gives back.
+namespace phux.mcp
+
+/// A document, and whether the tool failed.
+@derive(Eq, Show)
+pub struct Answer { pub document: std.json.Value, pub bad: bool = false }
+
+/// `why` is a sentence, or the error document of a command.
+pub fn failed(why: str) -> Answer {
+    let said = phux.values.of(why)
+    if said is .Object { .. } { return Answer { document: said, bad: true } }
+    let error = phux.values.record([("code", phux.values.word("tool_error")), ("message", phux.values.word(why))])
+    Answer { document: phux.values.record([("schema_version", phux.values.of("1")), ("error", error)]), bad: true }
+}
+
+/// One without a code is only a sentence.
+pub fn refused(no: phux.Refusal) -> Answer { failed(if no.code.is_empty() { no.message.clone() } else { no.document([]) }) }
+
+/// What a command prints a picture under, which is a part of the answer of its own and not of the document.
+pub const IMAGE: str = "_mcp_image_content"
+
+/// `format` is `png` or `jpeg`.
+pub fn image(format: str, bytes: [u8]) -> std.json.Value {
+    phux.values.record([("type", phux.values.word("image")), ("data", phux.values.word(std.enc.base64_str(bytes, .Standard))), ("mimeType", phux.values.word("image/${format}"))])
+}
+
+/// The result of `tools/call`. Programs read `structuredContent`; the text is the same for those that do not.
+pub fn Answer.content(a: Answer) -> std.json.Value {
+    let whole = if a.document is .Object { .. } { a.document.clone() } else { phux.values.record([("result", a.document.clone())]) }
+    let picture = phux.values.at(whole, IMAGE)
+    whole = phux.values.without(whole, IMAGE)
+    let part = phux.values.record([("type", phux.values.word("text")), ("text", phux.values.word(std.json.encode_pretty(whole)))])
+    let parts: Vec<std.json.Value> = if picture is .Object { .. } { [part, picture] } else { [part] }
+    phux.values.record([("content", phux.values.list(parts)), ("structuredContent", whole), ("isError", phux.values.flag(a.bad))])
+}
+
+/// What a command that ended says. 124 is that the time was over: what it saw until then is the answer.
+pub fn heard(t: phux.tool.Tool, args: std.json.Value, done: Done) -> Answer {
+    if !done.wrong.is_empty() { return failed(done.wrong) }
+    let is_good = match done.how { .Code { code } => code == 0 || code == 124 || t.said.said.any_exit, _ => false }
+    match try std.json.Value.parse(done.out) {
+        .Ok(document) => if is_good { Answer { document: placed(t, args, document) } } else { Answer { document, bad: true } },
+        .Err(_) => failed(complaint(done)),
+    }
+}
+
+/// The error document is the last line, and warnings may stand before it.
+priv fn complaint(done: Done) -> str {
+    let all = done.err.trim()
+    let lines = all.split("\n")
+    let last = lines[lines.len() - 1]
+    if phux.values.at(phux.values.of(last), "error") is .Object { .. } { return last.clone() }
+    if !all.is_empty() { return all.clone() }
+    match done.how {
+        .Code { code } => "phux CLI exited with exit status: ${code}",
+        .Signal { number } => "phux CLI exited with signal: ${number}",
+        .Unknown => "phux CLI ended, and nobody knows how",
+    }
+}
+
+/// `@3` or `box/@3`, and the computer in it.
+priv fn exact(target: str) -> Option<str> {
+    let (computer, rest) = match try target.rfind("/") { .Ok(at) => (target[..at].clone(), target[at + 1..].clone()), .Err(_) => ("", target.clone()) }
+    if !rest.starts_with("@") || !phux.is_digits(rest[1..]) || (std.text.parse_u64(rest[1..]) ?? MANY) >= MANY { return .None }
+    if computer.is_empty() && target.contains("/") { .None } else { .Some(computer) }
+}
+
+priv const MANY: u64 = 4294967296
+
+/// The document with the block that it is about as `resource_id`, and the computer if that is another one. Of `box/@2` it
+/// is certain where it is. `box/work` may be a session here, so its numbers get no name.
+priv fn placed(t: phux.tool.Tool, args: std.json.Value, document: std.json.Value) -> std.json.Value {
+    let far = ""
+    for x in t.takes() {
+        // What is put in beside a target has the target's computer in the answer.
+        if x.said.complete != "targets" || x.said.tool == "new_pane" { continue }
+        let target = phux.values.text(args, x.said.tool) ?? ""
+        if far.is_empty() && target.contains("/") { far = target }
+    }
+    if far.is_empty() { return named(document) }
+    let .Some(computer) = exact(far) else { return document.clone() }
+    let out = phux.values.with(named(document), "computer", phux.values.word(computer))
+    match phux.values.text(out, "resource_id") {
+        .Some(id) if !id.contains("/") => phux.values.with(out, "resource_id", phux.values.word("${computer}/${id}")),
+        _ => out,
+    }
+}
+
+/// Where a document says which block it is about.
+pub const SAYS_WHICH: [str; 4] = ["resource", "terminal", "pane", "terminal_id"]
+
+priv fn named(document: std.json.Value) -> std.json.Value {
+    if !(document is .Object { .. }) { return phux.values.record([("result", document.clone())]) }
+    for key in SAYS_WHICH {
+        let id = phux.values.text(document, key) ?? ""
+        if exact(id) is .Some(_) { return phux.values.with(document, "resource_id", phux.values.word(id)) }
+    }
+    let number = phux.values.at(document, "terminal_id")
+    if !(number is .Number { .. }) { return document.clone() }
+    let id = match phux.values.text(document, "satellite") { .Some(computer) => "${computer}/@${number.encode()}", .None => "@${number.encode()}" }
+    if exact(id) is .None { document.clone() } else { phux.values.with(document, "resource_id", phux.values.word(id)) }
+}
+
+/// The arguments with a `resource_id` as the `target` that it stands for.
+pub fn aimed(args: std.json.Value) -> std.json.Value fails { phux.Refusal } {
+    if !(args is .Object { .. }) { fail phux.refused("", "tool arguments must be an object", "", 2) }
+    let .Some(given) = args.get_view("resource_id") else { return args.clone() }
+    if phux.values.has(args, "target") { fail phux.refused("", "`resource_id` conflicts with `target`", "", 2) }
+    let .Some(id) = given.as_str() else { fail phux.refused("", "`resource_id` must be an exact resource ID", "", 2) }
+    if id.len() > 4096 { fail phux.refused("", "`resource_id` must be an exact resource ID", "", 2) }
+    if exact(id) is .None { fail phux.refused("", "`resource_id` must be @N or host/@N, not a selector", "", 2) }
+    phux.values.with(phux.values.without(args, "resource_id"), "target", given)
+}

@@ -1,0 +1,31 @@
+/// For who asks much at once and waits for all of it in a poll of its own. Nothing here waits.
+namespace phux.line
+
+pub fn Line.socket(l: Line) -> i32 { l.socket }
+
+/// From now on `gives` and `arrived` take what goes at once. Everything else waits, so nobody uses it after this.
+pub fn Line.never_waits(l: Line) needs { std.os.Libc } fails { Trouble } {
+    std.os.fcntl_nonblocking(l.socket, true) catch { e => fail .Broke(e.message()) }
+}
+
+/// Goes out with the next `gives`.
+pub fn Line.puts<M: wire.Message>(mut l: Line, m: M) fails { Trouble } {
+    match try wire.encode(m, mut l.owed) { .Ok(_) => {}, .Err(why) => fail .Nonsense(why.text()) }
+}
+
+pub fn Line.owes(l: Line) -> bool { !l.owed.is_empty() }
+
+pub fn Line.gives(mut l: Line) needs { std.os.Libc } fails { Trouble } {
+    let done: u64 = 0
+    let fd = std.os.from_raw(l.socket)
+    let no: Option<Trouble> = .None
+    while done < l.owed.len() {
+        match try std.os.send(fd, l.owed.view_of()[done..]) {
+            .Ok(n) => done += n,
+            .Err(e) => { if e.code == std.os.EINTR { continue }; if e.code != std.os.EAGAIN { no = .Some(.Broke(e.message())) }; break },
+        }
+    }
+    let _ = std.os.into_raw(move fd)
+    l.owed.consume(done)
+    if no is .Some(why) { fail why }
+}
