@@ -14,7 +14,7 @@ pub fn run(_c: Man, mut out: phux.Out) -> u8 needs { phux.Io } { out.write(page(
 /// What a reader looks for first. docs/reference/files.md has the rest.
 priv const FILES: [(str, str); 3] = [
     ("$$XDG_CONFIG_HOME/phux/config.toml", "The configuration (`phux config path`); ~/.config when unset."),
-    ("$$XDG_RUNTIME_DIR/phux/phux2.sock", "The server socket, unless PHUX_SOCKET or --socket names another."),
+    ("$$XDG_RUNTIME_DIR/phux/${phux.place.LINE_TWO}", "The server socket, unless PHUX_SOCKET or --socket names another."),
     ("$$XDG_STATE_HOME/phux/server.log", "The server log; ~/.local/state when XDG_STATE_HOME is unset."),
 ]
 
