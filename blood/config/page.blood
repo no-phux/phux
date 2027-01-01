@@ -10,7 +10,8 @@ pub fn reference_page() -> str {
         value_lines(key, key.name, mut values)
     }
     for lab in LABS { values.push(value_line("labs.${lab.id}", "unset — ${lab.unset}")) }
-    values.sort_by { (a: str, b: str) -> std.Ordering => a.cmp(b) }
+    // By the key, which ends at the mark.
+    values.sort_by_key({ line => line.split("` |")[0].clone() })
     let gone = std.text.join(["| `${r.key}` | ${r.instead} |\n" for r in RETIRED], "")
     "${HEAD}${std.text.join(sections, "")}${VALUES}${std.text.join(values, "")}${GONE}${gone}${ANNOTATED}${shipped()}```\n"
 }

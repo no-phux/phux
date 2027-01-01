@@ -29,6 +29,10 @@ pub struct Run {
     pub json: phux.Json<ActionDone>,
 }
 
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum ActionEnd { Completed, TimedOut }
+
 @derive(std.Json, std.JsonSchema)
 pub struct ActionDone {
     pub schema_version: u16 = 1,
@@ -36,7 +40,7 @@ pub struct ActionDone {
     pub action_id: str,
     pub command: Vec<str>,
     pub cwd: str,
-    pub outcome: str,
+    pub outcome: ActionEnd,
     pub exit_code: Option<i32>,
     pub stdout: str,
     pub stderr: str,
@@ -70,7 +74,7 @@ priv fn run_action(c: Run, mut out: phux.Out) -> u8 needs { phux.Io } fails { ph
     let late = done.ran.how is .TooSlow
     if out.json {
         out.answer(ActionDone {
-            plugin_id: c.plugin.clone(), action_id: c.action.clone(), command: done.command.clone(), cwd: done.cwd.clone(), outcome: if late { "timed_out" } else { "completed" },
+            plugin_id: c.plugin.clone(), action_id: c.action.clone(), command: done.command.clone(), cwd: done.cwd.clone(), outcome: if late { .TimedOut } else { .Completed },
             exit_code: if code is .Some(n) { .Some(n.to_i32()) } else { .None }, stdout: done.ran.out.clone(), stderr: done.ran.err.clone(), duration_ms: done.ran.ms,
         })
     } else {

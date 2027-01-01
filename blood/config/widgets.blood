@@ -49,7 +49,7 @@ pub fn widget_options(kind: str) -> Vec<WidgetOption> {
 priv fn of(name: str, kind: OptionKind) -> WidgetOption { WidgetOption { name: name.clone(), kind: kind } }
 
 /// Two options were written with `_` before.
-priv fn older_name(name: str) -> str { match name { "max-len" => "max_len", "parse-ansi" => "parse_ansi", _ => "" } }
+pub fn older_name(name: str) -> str { match name { "max-len" => "max_len", "parse-ansi" => "parse_ansi", _ => "" } }
 
 /// What is wrong with the options of `w`, whose kind is one of `WIDGETS`.
 pub fn widget_fault(w: Widget) -> Option<str> {

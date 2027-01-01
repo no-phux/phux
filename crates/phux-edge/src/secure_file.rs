@@ -87,6 +87,12 @@ pub(crate) struct Stamp {
     ctime_nsec: i64,
 }
 
+/// The file at `path` as it is now, whoever may write to it. `None`: nothing can
+/// be told of it.
+pub(crate) fn seen(path: &Path) -> Option<Stamp> {
+    Some(Stamp::of(&fs::symlink_metadata(path).ok()?))
+}
+
 impl Stamp {
     fn of(meta: &fs::Metadata) -> Self {
         Self {

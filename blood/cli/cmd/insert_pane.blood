@@ -25,7 +25,17 @@ pub struct InsertPane {
         says: "Fraction of the split `target` keeps, strictly between 0 and 1. Default 0.5.")
     pub ratio: phux.layout.Ratio,
     @phux.Verb(with: true)
-    pub json: phux.Json<phux.layout.Placed>,
+    pub json: phux.Json<Inserted>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Inserted {
+    pub schema_version: u32 = 1,
+    pub operation: str,
+    pub target_terminal_id: u32,
+    pub target_block: str,
+    pub new_terminal_id: u32,
+    pub new_block: str,
 }
 
 pub fn run(c: InsertPane, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
@@ -42,13 +52,10 @@ pub fn run(c: InsertPane, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
     phux.layout.done(mut l, op, new, told(target, new), "inserted ${new.at.there()} beside ${target.at.there()}", mut out)?
 }
 
-priv fn told(target: phux.link.Found, new: phux.link.Found) -> phux.layout.Placed {
-    let said = phux.layout.placed("insert-pane")
-    said.target_terminal_id = phux.layout.number(target)
-    said.target_block = phux.layout.key(target)
-    said.new_terminal_id = phux.layout.number(new)
-    said.new_block = phux.layout.key(new)
-    said
+priv fn told(target: phux.link.Found, new: phux.link.Found) -> Inserted {
+    let (target_terminal_id, target_block) = phux.layout.named(target)
+    let (new_terminal_id, new_block) = phux.layout.named(new)
+    Inserted { operation: "insert-pane", target_terminal_id, target_block, new_terminal_id, new_block }
 }
 
 priv fn is_linked(text: str) -> bool needs { phux.Io } {

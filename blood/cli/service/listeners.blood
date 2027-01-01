@@ -48,11 +48,16 @@ pub fn Plan.taken_port(p: Plan, runs: bool) -> Option<str> needs { phux.Io } {
     for (kind, text) in p.asks_for() {
         let .Ok(addr) = try std.sys.SocketAddr.parse(text) else { continue }
         let held = have.any({ s => s.transport == kind && s.bound && is_at(s, addr.port()) })
-        if held || !in_use(kind, addr) { continue }
+        // Where it may not listen, or a plugin does, that is said first or is not for this to look at.
+        let ruled = rule(kind, addr)
+        if held || ruled.no is .Some(_) || ruled.by_plugin || !in_use(kind, addr) { continue }
         return .Some("${PORT_TAKEN} ${if kind == "wss" { "TCP" } else { "UDP" }} port ${addr.port()}")
     }
     .None
 }
+
+/// What the administrator's rules say of a listener.
+priv fn rule(kind: str, addr: std.sys.SocketAddr) -> phux.policy.Ruled needs { phux.Io } { phux.policy.ruled(if kind == "wss" { "ws" } else { "quic" }, .Some(addr)) }
 
 priv fn is_at(s: Slot, port: u16) -> bool {
     let .Some(text) = s.addr else { return true }
