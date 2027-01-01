@@ -34,7 +34,8 @@ same commit. `stable` changes when the list is empty.
 - All that `phux` is packed as: Nix, deb, rpm, the archives, and the list of parts (SBOM) with Blood and the edge in it.
 - `phux update` from what is out to this one, with a phone, a paired computer, an open question, a page, a chat and mail.
 - Both phuxes give the same answers in `just beside-stable`, also for approvals, and for a question with `until`.
-- `blood.yml` with its judge, and `server-mac` in `blood-rest.yml`, are green on main, on both Linuxes and a Mac, with its edge as small as `build-edge.yml` wants it.
+- `blood.yml` with its judge, and `server-mac` in `blood-rest.yml`, are green on main, on both Linuxes and a Mac, with its edge
+  as small as `build-edge.yml` wants it.
 - `switch.yml` is green for the archives that would go out, and the time until a typed letter is seen is no longer than in Rust.
 - The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Seen with the files of a release
   rehearsal before `next` switches, and not first with what `next` gives out.
@@ -42,9 +43,7 @@ same commit. `stable` changes when the list is empty.
 
 ## Goes in with the switch itself
 
-- The way back in `stable-update.sh`, and the comparison of typing with the build that is out.
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
-- Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
 - The docs of the new command `data`, which keeps values for scripts, and of `open`, `call` and `made` under `resource`, which make
   a tile of any kind, use it, and say what an earlier request made.
 - The docs of `host.kept`, which says which values of a session a plugin keeps there, by what its manifest declares. A client asks it before it
