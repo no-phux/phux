@@ -15,4 +15,5 @@ test "a shell is offered what the declaration has" {
     assert told("phux kill m") == "my\\ repo\n"
     assert told("phux kill 'm") == "my repo\n\u{1}quoted\n"
     assert told("phux run @1 l") == "\u{1}commands\n"
+    assert told("phux agent app run --pane m") == "my\\ repo\n"
 }
