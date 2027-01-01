@@ -331,3 +331,21 @@ test "a computer that is not reached is asked nothing, and the person hears why"
     c.drive(id, .Do { method: "take", args: "{}" })
     assert c.waiting.is_empty() && c.client.notices.any({ n => n.text.ends_with("is not reached: it went away") })
 }
+
+test "what was typed on a way that broke and never came there is told when that computer is back" {
+    let c = with_guest()?
+    answers(mut c, YONDER, RUNS)?
+    shows_there(mut c, "$")?
+    c.far[0].link.before.name = [7u8; 16].to_vec()
+    let _ = c.focus_pane(PaneId { host: "box", id: 3 })
+    for text in ["a", "b"] { c.act(.SendKey { key: Key { code: 20, text: text.clone() } }) }
+    let _ = sent_there(mut c)
+    c.lose_far(0, "it went away")
+    c.call_far(0)
+    let greeting = sent_there(mut c)
+    assert bphux.field(greeting[1].1, 16) == .Some([7u8; 16])
+    assert !c.client.notices.any { n => n.text.contains("didn't arrive") }
+    let host = YONDER.bytes().view_of().to_vec()
+    c.hear_far(0, bphux.HELLO_OK, frame([(5, host.clone()), (11, num(1, 8)), (12, host.clone()), (13, num(4, 4))]))?
+    assert c.client.notices.any { n => n.text.contains("what was typed last on box didn't arrive") }
+}
