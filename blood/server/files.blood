@@ -24,6 +24,8 @@ pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), st
 pub struct Files {
     priv asked: std.sync.Channel<Chore>,
     priv looks: std.sync.Channel<(u32, machine.Look)>,
+    /// What is done one after the other.
+    priv turns: std.sync.Channel<(u32, machine.Look)>,
     /// What was found in a folder serves the next search too.
     priv known: machine.Known,
     priv read: std.sync.Channel<Fetched>,
@@ -31,7 +33,7 @@ pub struct Files {
 }
 
 pub fn Files.new(waker: std.sys.Waker) -> Files needs { std.os.Libc } {
-    Files { asked: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(), waker: waker.share() }
+    Files { asked: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(), waker: waker.share() }
 }
 
 pub fn Files.give(f: Files, move chore: Chore) { let _ = f.asked.send(move chore) }
@@ -53,23 +55,31 @@ pub fn Files.keep(f: Files) needs { std.sys.Fs, std.os.Libc, std.sys.Process } {
 /// So many threads look. More than one kind may ask for, so that a folder that hangs holds up no other kind.
 pub const LOOKERS: u64 = 32
 
-pub fn Files.look(f: Files, number: u32, move look: machine.Look) { let _ = f.looks.send((number, move look)) }
+pub fn Files.look(f: Files, number: u32, move look: machine.Look) {
+    let _ = if look.is_in_turn() { f.turns.send((number, move look)) } else { f.looks.send((number, move look)) }
+}
 
 /// One of these threads.
-pub fn Files.looks(f: Files, around: machine.Around) needs { machine.Sight } {
+pub fn Files.looks(f: Files, around: machine.Around) needs { machine.Sight } { f.finds(f.looks, around) }
+
+/// The one thread for the others.
+pub fn Files.in_turn(f: Files, around: machine.Around) needs { machine.Sight } { f.finds(f.turns, around) }
+
+priv fn Files.finds(f: Files, from: std.sync.Channel<(u32, machine.Look)>, around: machine.Around) needs { machine.Sight } {
     loop {
-        let (number, look) = f.looks.recv() ?? { return }
+        let (number, look) = from.recv() ?? { return }
         let _ = f.read.send(.Found(number, look.find(around, f.known)))
         f.waker.wake()
     }
 }
 
-pub fn Files.finish(f: Files) { f.asked.close(); f.looks.close() }
+pub fn Files.finish(f: Files) { f.asked.close(); f.looks.close(); f.turns.close() }
 
 pub fn Files.release(move f: Files) needs { std.os.Libc } {
-    let Files { asked, looks, known, read, waker } = move f
+    let Files { asked, looks, turns, known, read, waker } = move f
     asked.release()
     looks.release()
+    turns.release()
     known.release()
     read.release()
     waker.release()

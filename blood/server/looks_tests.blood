@@ -118,3 +118,27 @@ test "only who may do everything hears what macOS allows, and how that was when 
         assert next.allowed == at_start
     }
 }
+
+/// A call that writes, as the operation with this number.
+priv fn writes(mut h: Host, i: u64, method: str, args: wire.Opaque, operation: u64) -> str {
+    h.clients[i].out = Out.new()
+    h.ask(h.clients[i].id, .BlockCall(client.BlockCall { request_id: 1, to: .Host, method: method.clone(), args: args.clone(), operation: wire.OperationId { hi: 77, lo: operation } }))
+    answer_of(mut h, i)
+}
+
+test "a file comes from who may type on the computer, and under the name of who sends it" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let piece = wire.Opaque { format: machine.PUT_PIECE, bytes: [] }
+        for _ in 0..16 { piece.bytes.push(0) }
+        piece.bytes.push_bytes([0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 97, 0, 0, 0, 1, 98, 0])
+        let refused = [greets(mut h, "", .None, .Some(true)), greets(mut h, who("may", "[\"*@resource:${at.block.text()}\"]")), greets(mut h, "", .Some(["inventory,observe@global"]))]
+        for n in 0..refused.len() { std.test.assert_eq("nobody", writes(mut h, refused[n], "host.put", piece, n + 1), "not_allowed") }
+        let (own, other) = (greets(mut h, ""), greets(mut h, who()))
+        assert writes(mut h, own, "host.put", wire.Opaque { format: JSON, ..piece.clone() }, 4).contains("is asked in host.put/1")
+        assert writes(mut h, own, "host.put", wire.Opaque { format: machine.PUT_PIECE, bytes: [1] }, 5).contains("can't be read") && h.lookups.asked.is_empty()
+        for i in [own, other] { assert writes(mut h, i, "host.put", piece, 6 + i) == "" }
+        let names = [if one.1 is .Put(whose, _) { whose.clone() } else { "" } for one in h.lookups.asked]
+        assert names.len() == 2 && names[0] == "owner" && names[1].starts_with("credential:")
+    }
+}

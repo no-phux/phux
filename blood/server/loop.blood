@@ -93,6 +93,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         let copies = fork { worker.make_copies() }
         let reads = fork { files.keep() }
         let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
+        let turns = fork { files.in_turn(around) }
         worker.give(0, .CopyEachDay, host.at)
         end = try l.rounds(mut host, worker, files, signals, alone_ns)
         worker.finish()
@@ -101,6 +102,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         copies.join()
         reads.join()
         for one in move lookers { one.join() }
+        turns.join()
     }
     l.close()
     worker.release()

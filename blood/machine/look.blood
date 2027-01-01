@@ -16,6 +16,8 @@ pub enum Look {
     Permissions(Phux, str, Option<str>),
     /// The same for the server itself, when it begins.
     Allowed(Phux),
+    /// A piece of a file from somebody.
+    Put(str, Put),
 }
 
 /// Why one is answered that was not found out.
@@ -36,8 +38,14 @@ pub fn Look.rules(l: Look) -> Rules {
         .Checklist(_) => Rules { kind: 4, at_once: 4, within_ms: 31_000 },
         .Permissions(_, _, _) => Rules { kind: 5, at_once: 1, within_ms: 3_000 },
         .Allowed(_) => Rules { kind: 6, at_once: 1, within_ms: 3_000 },
+        .Put(_, _) => Rules { kind: PUT, at_once: 16, within_ms: 99_000 },
     }
 }
+
+priv const PUT: u8 = 7
+
+/// Whether only one of these is done at a time, after the one before it.
+pub fn Look.is_in_turn(l: Look) -> bool { l.rules().kind == PUT }
 
 /// What looking takes.
 pub bundle Sight = { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process }
@@ -52,6 +60,7 @@ pub fn Look.find(l: Look, around: Around, known: Known) -> Result<Said, str> nee
         .Checklist(phux) => match try phux.checklist(around) { .Ok(list) => .Ok(in_json(list)), .Err(why) => .Err(why.message) },
         .Permissions(phux, program, at_start) => .Ok(in_json(permissions(program, phux.allowed(around), at_start))),
         .Allowed(phux) => .Ok(in_json(phux.allowed(around))),
+        .Put(whose, piece) => .Ok(said_landed(try { around.uploads()?.take(whose, piece)? })),
     }
 }
 
@@ -62,6 +71,7 @@ pub fn Look.unfound(l: Look, why: Unfound) -> Result<Said, str> {
         .Checkout(_, _) => .Ok(said_answer(.Refused(if why == .Busy { trouble("busy", "too many checkout operations are running; retry") } else { trouble("timeout", "the checkout operation did not finish in time") }))),
         .Stamp(_, _) => .Ok(said_answer(.Refused(trouble("timeout", "the folder does not answer")))),
         .Checklist(_) => .Err(if why == .Busy { "this host is checked already; retry" } else { "checking this host took too long" }),
+        .Put(_, _) => if why == .Busy { .Ok(said_landed(.Err(trouble(FULL, "file upload worker budget exhausted; retry this chunk")))) } else { .Err("writing it took too long") },
         .Permissions(_, _, _) | .Allowed(_) => .Err(if why == .Busy { "an earlier privacy check is still running; retry later" } else { "the privacy check did not answer in time" }),
     }
 }

@@ -29,6 +29,7 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
         spec_of("host.paths", .Read, needs(.Input)),
         spec_of("host.checkout", .Read, needs(.Input)),
         spec_of("host.checklist", .Read, needs(.Input)),
+        spec_of("host.put", .Write, needs(.Input)),
         // Each block says by itself who may read it.
         spec_of("host.search", .Read, nothing()),
         spec_of("host.permissions", .Read, all_verbs()),
@@ -65,6 +66,7 @@ pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
         },
         "host.checkout" => h.checkout(i, ask)?,
         "host.checklist" => h.looks_for(i, ask, .Checklist(h.own_phux()))?,
+        "host.put" => h.looks_for(i, ask, .Put(whose(h.clients[i].caller), put_in(ask)?))?,
         "host.search" => h.search(i, ask)?,
         "host.permissions" => h.looks_for(i, ask, .Permissions(h.own_phux(), h.program.clone(), h.allowed.clone()))?,
         _ => fail not_yet(ask.method),
@@ -94,3 +96,13 @@ pub fn Host.say_json(mut h: Host, i: u64, ask: Use, json: str) {
 }
 
 pub fn json_of(json: str) -> wire.Opaque { wire.Opaque { format: JSON, bytes: std.bytes.of_str(json) } }
+
+priv fn put_in(ask: Use) -> machine.Put fails { edge.No } {
+    if ask.args.format != machine.PUT_PIECE { fail misasked("host.put is asked in ${machine.PUT_PIECE}") }
+    machine.Put.read(ask.args.bytes) catch { why => fail misasked(why.message) }
+}
+
+/// Two with this same name send the same file.
+priv fn whose(c: state.Caller) -> str {
+    match c.actor.principal { .Owner => "owner", .System => "system", .Credential(name) => "credential:$name" }
+}
