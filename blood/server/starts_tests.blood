@@ -84,3 +84,60 @@ test "what ended with a server runs again with the next one, if nobody had stopp
         }
     }
 }
+
+
+/// Processes by their numbers, the nearest first. All began at the same time.
+priv fn by(pids: [i32]) -> Peer { Peer { above: [proc(pid, 5) for pid in pids] } }
+priv fn chats_declared() -> str { "{\"name\":\"phux.chat\",\"version\":\"1\",\"contract\":1,\"flavors\":[]}" }
+
+test "only the process that the server started for it has a name of phux" {
+    provide { std.sys.Host } {
+        let (h, _) = host_with_block()?
+        let chats = wire.CreatorName.new("phux.chat")?
+        // Another one comes before the one that the server started has registered, or is there.
+        assert (try h.comes(1, chats_declared(), .None, by([70, 7]))).is_err()
+        h.starts_program(chats)
+        assert h.is_about_to_start() && told_now(mut h) == ["start phux.chat"]
+        h.program_began(chats, proc(8, 5))
+        assert !h.is_about_to_start() && (try h.comes(1, chats_declared(), .None, by([70, 7]))).is_err()
+        // The real one gets in all the same, and so does what it was started by.
+        assert h.is_phuxs_own(chats, false, by([80, 8, 7]))
+        assert (try h.comes(2, chats_declared(), .None, by([8, 7]))).is_ok()
+        // A later process with its number is another one.
+        assert !h.is_phuxs_own(chats, false, Peer { above: [proc(8, 6)] })
+        // After its end its number says nothing, and the next one has its own.
+        h.program_went(2, "")
+        h.program_ended(chats, .None)
+        assert (try h.comes(3, chats_declared(), .None, by([8, 7]))).is_err()
+        h.starts_program(chats)
+        h.program_began(chats, proc(9, 5))
+        assert (try h.comes(4, chats_declared(), .None, by([8, 7]))).is_err() && (try h.comes(5, chats_declared(), .None, by([9, 7]))).is_ok()
+    }
+}
+
+test "after a start of the server it is who has the proof" {
+    provide { std.sys.Host } {
+        let (h, _) = host_with_block()?
+        let (chats, proof) = (wire.CreatorName.new("phux.chat")?, wire.Secret { bytes: [5; 32] })
+        // The store says whether the proof is right, and whoever has a wrong one goes.
+        assert (try h.comes(1, chats_declared(), .Some(proof), by([70]))).is_ok()
+        h.proven(1, chats_declared(), .Some(proof), .Registrations([]))
+        assert !h.has_programs()
+        // What went on over an upgrade is known by its process.
+        h.knows_running(chats, 7)
+        h.program_began(chats, proc(7, 5))
+        assert h.is_phuxs_own(chats, false, by([7])) && !h.is_phuxs_own(chats, false, by([70]))
+        // What runs in a block has neither, also if it has read the proof.
+        for block in h.m.blocks_where({ b => b.run is .Some(_) }) {
+            let row = h.m.blocks.get_cloned(block) ?? { continue }
+            let run = wire.Run { state: .Running, proc: .Some(proc(60, 5)), ..row.run ?? { continue } }
+            h.m.blocks.insert(block, wire.Block { run: .Some(run), ..row })
+        }
+        let inside = Peer { leaders: [proc(60, 5)], above: [proc(61, 5), proc(60, 5), proc(7, 5)] }
+        assert h.led_by(inside.leaders) is .Some(_) && !h.is_phuxs_own(chats, true, inside) && !h.is_phuxs_own(chats, false, inside)
+        for other in ["phux.terminal", "phux.agent", "phux.mine"] { assert !h.is_phuxs_own(wire.CreatorName.new(other)?, true, by([7])) }
+        // Nor has a plugin that says it makes chats.
+        h.took_offers([Offer { name: chats.clone(), argv: ["mine"], owner: .Some(Owner { id: "t.web", name: "", version: "1", root: "/p" }) }])
+        assert !h.is_phuxs_own(chats, true, by([7]))
+    }
+}

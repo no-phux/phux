@@ -40,6 +40,8 @@ pub enum Say {
     /// Who can be started, in the order of whom a link or a file goes to first, and whether somebody wants to hear of
     /// what happens.
     Offers(Vec<Offer>, bool),
+    /// A creator was started, or goes on, and this is its process.
+    Began(wire.CreatorName, wire.ProcIdentity),
     /// A creator that was started has ended, or could not be started and why.
     Ended(wire.CreatorName, Option<str>),
     /// Everything has ended that had to. These go on.
@@ -134,7 +136,7 @@ pub fn Keeper.told(mut k: Keeper, move what: Tell) needs { Keeps } {
         .LookFor(shell, names) => k.look_for(shell, names),
         .Start(name) => match k.mode { .Goes | .Pauses => k.start_creator(name), .Rests => k.late.push(name.clone()), .Stops => {} },
         .End(name) => if k.creators.find({ c => c.0 == name }) is .Some(c) { k.runs.stop(c.1, ENDS_NS, now) },
-        .Had(name, pid) => if k.runs.take_up(pid) is .Some(n) { k.creators.push((name, n)) },
+        .Had(name, pid) => if k.runs.take_up(pid) is .Some(n) { k.has_creator(name, n, pid) } else { k.says.push(.Ended(name, .None)) },
         .TalkBegins(what) => if k.mode is .Goes { k.begin_talk(what, now) } else { k.says.push(.TalkOver(what.number)) },
         .TalkWants(number, wish) => k.talk_wants(number, wish),
         .TalkTook(number) => k.talk_was_taken(number),
@@ -280,13 +282,19 @@ pub fn without_ours(env: std.sys.EnvMap) -> std.sys.EnvMap {
 priv fn Keeper.start_creator(mut k: Keeper, name: wire.CreatorName) needs { Keeps } {
     if k.creators.any({ c => c.0 == name }) { return }
     let offer = k.plan.offers.find({ o => o.name == name }) ?? own_offers().find({ o => o.name == name }) ?? { return k.says.push(.Ended(name.clone(), .Some("nothing starts ${name.text()} here"))) }
-    match try k.began_creator(offer) { .Ok(n) => k.creators.push((name.clone(), n)), .Err(no) => k.says.push(.Ended(name.clone(), .Some("${name.text()} can't be started: ${no.why}"))) }
+    match try k.began_creator(offer) { .Ok((n, pid)) => k.has_creator(name, n, pid), .Err(no) => k.says.push(.Ended(name.clone(), .Some("${name.text()} can't be started: ${no.why}"))) }
 }
 
-priv fn Keeper.began_creator(mut k: Keeper, offer: Offer) -> u64 needs { Keeps } fails { Refused } {
+/// Nobody has waited for it yet, so its number is still its own.
+priv fn Keeper.has_creator(mut k: Keeper, name: wire.CreatorName, n: u64, pid: i32) needs { Keeps } {
+    k.creators.push((name.clone(), n))
+    if identity_of(pid) is .Some(proc) { k.says.push(.Began(name.clone(), proc)) }
+}
+
+priv fn Keeper.began_creator(mut k: Keeper, offer: Offer) -> (u64, i32) needs { Keeps } fails { Refused } {
     let errand = k.errand(offer.owner, offer.argv, [("PHUX_CREATOR_SERVER", k.a.socket.clone())])?
     errand.is_bound = false
-    let (n, _) = k.runs.start(errand, .Nowhere, false) catch { no => fail refused(reason_not(no)) }
+    let (n, pid) = k.runs.start(errand, .Nowhere, false) catch { no => fail refused(reason_not(no)) }
     k.runs.goes(n)
-    n
+    (n, pid)
 }

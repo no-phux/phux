@@ -6,7 +6,7 @@ namespace phuxd
 pub fn own_offers() -> Vec<Offer> {
     let formats: Vec<str> = ["text/markdown", "text/plain", "application/json", "image/png", "image/jpeg", "image/gif", "image/webp"]
     let out: Vec<Offer> = []
-    for (name, does, flavor) in [(OWN_DOCUMENTS, "document", "document"), ("sh.phux.window", "window", "")] {
+    for (name, does, flavor) in [(OWN_DOCUMENTS, "document", "document"), ("phux.chat", "chat", ""), ("sh.phux.window", "window", "")] {
         let opens: Vec<wire.Opens> = []
         if flavor != "" { opens.push(wire.Opens { flavor: wire.FlavorName.new(flavor) ?? { continue }, formats: formats.clone() }) }
         out.push(Offer { name: wire.CreatorName.new(name) ?? { continue }, argv: ["phux", "creator", does.clone()], opens })
@@ -41,14 +41,16 @@ priv const AWAY: str = "creator_away"
 /// A request that waits for the programs that it needs. It may be a yes to what somebody else asked.
 priv struct Coming { number: u32, client: u32, ask: wire.FromClient, creators: Vec<wire.CreatorName>, says_yes_to: Option<str> }
 
+/// One that was started and has not ended since.
+priv struct Running { name: wire.CreatorName, proc: Option<wire.ProcIdentity> = .None }
+
 pub struct Starts {
     /// Who can be started. Before the plugins were read nobody knows, and then whoever starts them says.
     priv offers: Vec<Offer> = offers_by_name(own_offers()),
     pub is_known: bool = true,
     /// What the loop passes on to who starts them.
     pub tells: Vec<Tell> = [],
-    /// Started, and not ended since.
-    priv running: Vec<wire.CreatorName> = [],
+    priv running: Vec<Running> = [],
     /// Those that were started for who waits now.
     priv fresh: Vec<wire.CreatorName> = [],
     /// Those that were told to end as no plugin names them any more.
@@ -62,6 +64,29 @@ pub struct Starts {
 priv fn Host.offer_of(h: Host, name: wire.CreatorName) -> Option<Offer> { h.starts.offers.find { o => o.name == name } }
 pub fn Host.can_start(h: Host, name: wire.CreatorName) -> bool { !h.starts.is_known || h.offer_of(name) is .Some(_) }
 
+priv fn Host.is_running(h: Host, name: wire.CreatorName) -> bool { h.starts.running.any { one => one.name == name } }
+
+/// Whether this name is one of phux's own programs, and no plugin has taken it.
+priv fn Host.is_from_phux(h: Host, name: wire.CreatorName) -> bool {
+    let .Some(offer) = h.offer_of(name) else { return false }
+    offer.owner is .None && own_offers().any { o => o.name == name }
+}
+
+/// Whether this can be a program that phux itself is, by a name that no other may have: it is the process that the server
+/// started for that name, or one below it, as the system says, or it comes back and has a proof to show, which is looked at
+/// later. What runs in a block is neither, whatever it has read.
+pub fn Host.is_phuxs_own(h: Host, name: wire.CreatorName, has_proof: bool, peer: Peer) -> bool {
+    if !h.is_from_phux(name) || h.led_by(peer.leaders) is .Some(_) { return false }
+    has_proof || h.starts.running.any { one => one.name == name && (if one.proc is .Some(proc) { peer.above.any({ it => it.pid == proc.pid && it.start_raw == proc.start_raw && it.boot_id == proc.boot_id }) } else { false }) }
+}
+
+/// Whether a program was just started and its process is not known yet. Until then it can't be told from another.
+pub fn Host.is_about_to_start(h: Host) -> bool { h.starts.running.any { one => one.proc is .None } }
+
+pub fn Host.program_began(mut h: Host, name: wire.CreatorName, proc: wire.ProcIdentity) {
+    if (h.starts.running.find_index { one => one.name == name }) is .Some(i) { h.starts.running[i].proc = .Some(proc.clone()) }
+}
+
 /// Which flavors open what, before any of the programs ran.
 pub fn Host.opens_of(h: Host, name: wire.CreatorName) -> Vec<wire.Opens> { if h.offer_of(name) is .Some(o) { o.opens.clone() } else { [] } }
 
@@ -72,7 +97,7 @@ pub fn Host.took_offers(mut h: Host, offers: Vec<Offer>) {
     let all = offers.clone()
     all.append_move(own_offers())
     let before = std.mem.replace(mut h.starts.offers, offers_by_name(all))
-    for name in h.starts.running.clone() { if h.offer_of(name) is .None { h.starts.tells.push(.End(name.clone())); h.starts.unnamed.push(name.clone()) } }
+    for name in [one.name.clone() for one in h.starts.running] { if h.offer_of(name) is .None { h.starts.tells.push(.End(name.clone())); h.starts.unnamed.push(name.clone()) } }
     let was_known = std.mem.replace(mut h.starts.is_known, true)
     // These wait for somebody who does not exist.
     for number in [one.number for one in h.starts.all if !one.creators.all({ name => h.is_ready(name) || h.can_start(name) })] {
@@ -84,9 +109,9 @@ pub fn Host.took_offers(mut h: Host, offers: Vec<Offer>) {
 
 pub fn Host.is_ready(h: Host, name: wire.CreatorName) -> bool { h.makers.any { m => m.name == name && m.has_listed() } }
 
-priv fn Host.starts_program(mut h: Host, name: wire.CreatorName) {
-    if h.starts.running.contains(name) || h.has_come(name) || !h.can_start(name) { return }
-    h.starts.running.push(name.clone())
+pub fn Host.starts_program(mut h: Host, name: wire.CreatorName) {
+    if h.is_running(name) || h.has_come(name) || !h.can_start(name) { return }
+    h.starts.running.push(Running { name: name.clone() })
     h.starts.fresh.push(name.clone())
     h.starts.tells.push(.Start(name.clone()))
 }
@@ -96,14 +121,14 @@ priv fn Host.has_come(h: Host, name: wire.CreatorName) -> bool { h.makers.any { 
 
 /// What the process before this one had started.
 pub fn Host.knows_running(mut h: Host, name: wire.CreatorName, pid: i32) {
-    h.starts.running.push(name.clone())
+    h.starts.running.push(Running { name: name.clone() })
     h.starts.tells.push(.Had(name.clone(), pid))
 }
 
 /// One that was started has ended, or could not be started. Who waits for it hears that, unless it was an earlier one
 /// that had just ended: then another is started for them.
 pub fn Host.program_ended(mut h: Host, name: wire.CreatorName, why: Option<str>) {
-    h.starts.running.retain { one => one != name }
+    h.starts.running.retain { one => one.name != name }
     let (was_fresh, was_unnamed) = (h.starts.fresh.contains(name), h.starts.unnamed.contains(name))
     h.starts.unnamed.retain { one => one != name }
     h.starts.fresh.retain { one => one != name }
@@ -165,7 +190,7 @@ pub fn Host.did_not_come(mut h: Host, number: u32) {
     h.fails_to_come(number, "${name.text()} was started and does not answer")
     h.starts.fresh.retain { one => one != name }
     // It hangs. The next who needs it gets another one.
-    if h.starts.running.contains(name) && !h.has_come(name) { h.starts.tells.push(.End(name)) }
+    if h.is_running(name) && !h.has_come(name) { h.starts.tells.push(.End(name)) }
 }
 
 /// Programs that were here before, and what of theirs went on, are started again if they do not come by themselves.

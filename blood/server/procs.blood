@@ -200,6 +200,7 @@ pub fn peer_of(pid: Option<i32>, socket: str, server: i32) -> Peer needs { std.s
         if at <= 1 { p.is_certain = at == 1 && !all.is_empty(); break }
         let .Some(one) = proc_of(at) else { break }
         all.push(at)
+        if identity_of(at) is .Some(it) { p.above.push(it) }
         if !sessions.contains(one.session) {
             sessions.push(one.session)
             // One that is there and can not be told from a later process with its number leaves it open who this is.

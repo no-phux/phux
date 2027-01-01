@@ -58,15 +58,15 @@ pub fn Host.turns_away(mut h: Host, maker: u64, code: str, move why: Vec<str>) {
     h.program_went(maker, "it was refused: ${std.text.join(why, "; ")}")
 }
 
-/// A program wants to register. `leaders` are the processes that it was started by.
-pub fn Host.comes(mut h: Host, maker: u64, declared: str, proof: Option<wire.Secret>, leaders: Vec<wire.ProcIdentity>) fails { Turned } {
+/// A program wants to register.
+pub fn Host.comes(mut h: Host, maker: u64, declared: str, proof: Option<wire.Secret>, peer: Peer) fails { Turned } {
     let declaration = read_declaration(declared)?
     let name = declaration.name.clone()
     if h.makers.any({ m => !m.has_door && m.name == name }) { fail turned("name", "${name.text()} belongs to a creator built into this server") }
-    if name.text().starts_with("phux.") { fail turned("name", "${name.text()} is reserved for creators built into phux") }
+    if name.text().starts_with("phux.") && !h.is_phuxs_own(name, proof is .Some(_), peer) { fail turned("name", "${name.text()} is reserved for creators built into phux") }
     if proof is .None && h.makers.any({ m => m.is_there() && m.name == name }) { fail turned("name", "${name.text()} is connected already; register with its proof") }
     if h.makers.count({ m => m.is_there() }) >= MOST_PROGRAMS { fail turned("other", "$MOST_PROGRAMS creator programs are connected already") }
-    let p = Program { runs_in: if h.led_by(leaders) is .Some(block) { .Some(block.block) } else { .None } }
+    let p = Program { runs_in: if h.led_by(peer.leaders) is .Some(block) { .Some(block.block) } else { .None } }
     h.makers.push(Maker { id: maker, name, declaration, line: [0; 32], has_door: true, p })
     h.later(.Registers { maker, declared: declared.clone(), proof })
 }

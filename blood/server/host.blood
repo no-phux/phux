@@ -44,6 +44,8 @@ pub struct Client {
 pub struct Peer {
     /// The first processes of the sessions that it runs in, the nearest first.
     pub leaders: Vec<wire.ProcIdentity> = [],
+    /// Itself and the processes that it was started by, the nearest first.
+    pub above: Vec<wire.ProcIdentity> = [],
     /// Whether all of its ancestors could be seen.
     pub is_certain: bool = true,
     pub has_left: bool = false,

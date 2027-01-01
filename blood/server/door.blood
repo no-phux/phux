@@ -98,7 +98,7 @@ priv fn Conn.hear_line(mut c: Conn, mut host: Host, line: [u8], now_ns: u64) {
     match said {
         .Registers { declaration, proof } => if d.maker is .None {
             let id = PROGRAMS + c.id
-            match try host.comes(id, declaration, proof, c.peer.leaders) {
+            match try host.comes(id, declaration, proof, c.peer) {
                 .Ok(_) => { d.maker = .Some(id); d.holds = true; c.stage = .In },
                 .Err(no) => { c.tx.push_bytes(turned_away(no.code, no.why).view_of()); c.leaves(now_ns) },
             }
