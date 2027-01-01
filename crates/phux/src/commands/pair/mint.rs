@@ -77,7 +77,7 @@ pub(crate) fn run(args: crate::commands::PairArgs, socket: Option<PathBuf>) -> E
     if matches!(
         action,
         None | Some(PairAction::Rotate { .. } | PairAction::Confirm { .. })
-    ) && let Some(err) = crate::commands::policy::locked(Feature::Pairing)
+    ) && let Some(err) = crate::commands::locked::locked(Feature::Pairing)
     {
         return crate::commands::json_err::emit(json, &err, 2);
     }
