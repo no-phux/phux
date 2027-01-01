@@ -31,10 +31,10 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
 | 1.x → Rust 2.0, first start (`came.rs`) | sessions, tabs, splits, names, folders; pairings, which both read in the same files | programs (they stay in the old server), tags, scrollback, panes elsewhere, documents, missions | `phux`, `status`: what came or why nothing did; a tile says that its program still runs there | works | `server::came`, `migrate/tests`, `line::old`, `tools/src/blood/upgrades.ts` |
 | 1.x beside 2.0 | both run. 2.0 listens two ports further on until 1.x is gone for three minutes; `phux --socket OLD` runs the old program (`own_program.rs`) | | `phux update` names what only 1.x has | works | `line::old`, `came`, `listeners/tests/beside.rs` |
 | 1.x → `phuxd`, without Rust 2.0 | the same as the first line | the same | the same | **nothing comes**: `phuxd` begins empty | nothing |
-| Rust 2.0 → `phuxd`, running | terminals with programs, screen and history, sizes, leases, what was typed; the store: sessions, tabs, splits, names, tags, grants, receipts. With port/agents and port/plugins also sessions of agents, answers, programs beside the server. Pairings and links are files that the edge reads | what a client was just copying or forwarding | `phux upgrade`, and its windows come back by themselves | **works once the four answers are there** (a counting program and its history went along), but see below | nothing |
-| Rust 2.0 → `phuxd`, cold (reboot, service, crash) | the store; shells and what may begin again | programs | as after any restart | the store opens. No copy is kept for good | `made_tests` of `blood/store` |
+| Rust 2.0 → `phuxd`, running | terminals with programs, screen and history, sizes, leases, what was typed; the store: sessions, tabs, splits, names, tags, grants, receipts. With port/agents and port/plugins also sessions of agents, answers, programs beside the server. Pairings and links are files that the edge reads | what a client was just copying or forwarding | `phux upgrade`, and its windows come back by themselves | **works once the four answers are there** (a counting program and its history went along), but see below | `server::takes_over` |
+| Rust 2.0 → `phuxd`, cold (reboot, service, crash) | the store; shells and what may begin again | programs | as after any restart | **works**: tried on a copy first, and a copy of before stays | `made_tests` and `trial_tests` of `blood/store`; five times there and back by hand |
 | `phuxd` → Rust 2.0, running | | | `missing field host`: refused, nothing changes | **refused** | nothing |
-| `phuxd` → Rust 2.0, cold | the store | programs | as after any restart | same format, never tried | nothing |
+| `phuxd` → Rust 2.0, cold | the store | programs | as after any restart | works: five times there and back, each block still there | by hand |
 
 ## Where a person could lose something before this
 
@@ -111,6 +111,30 @@ An old store is only read, or worked on as a copy, until the step called *for go
   stores of the computer are not even read. Linux first; before the switch the same on a Mac, where the server runs from
   `phux Server.app`.
 
+**When the process itself is killed in the middle** (`kill -9`, no memory, no power, at any step from a to h) there is no way
+back, and there never was one: the terminals belong to that process, in Rust and here alike.
+
+| | |
+| --- | --- |
+| Lost | every program that ran, what it had not saved, what was on its screen, and its history unless `restore.scrollback` keeps lines; what was typed just then |
+| Kept | sessions, tabs, splits, names, tags, grants, receipts, pairings, settings; the store is whole at every step, and the copy of before too |
+| A person sees | windows lose the server and look for it. `phux upgrade` waits for 30 s and says `no server running at …`, and how to start one |
+| The next start | whichever program is installed, old or new, opens the store. Shells begin again in their folders. Anything else is there as *ended*, and runs again when a person says so (`phux relaunch`, Enter in its tile) |
+
+### What was seen
+
+Tried on 2027-01-01 on Linux, with a real server in Rust that runs a program that counts each 5 ms, a `cat` that is typed
+into, a shell and a `sleep`. `crates/phux/tests/server/takes_over.rs` does most of it again.
+
+| What happens in e to g | Who serves then | Same process | Lines of the program that counts | Without an answer |
+| --- | --- | --- | --- | --- |
+| nothing | `phuxd` | yes | all | 0.2 to 0.3 s |
+| fails at one of six steps | Rust | yes | all | 0.2 to 0.4 s |
+| **hangs** at one of six steps, or while the edge starts | Rust | yes | all, from the first to the last | 20.3 s, the limit |
+| the edge ends at once, or says nothing | Rust, with its port again | yes | all | 0.4 s, 5.4 s |
+| fails at a step, and no old program is there | `phuxd`, with a store beside | yes | all | 0.2 to 0.4 s |
+| killed at one of six steps | nobody | | the program is gone | until somebody starts one |
+
 ### 2. The store at a cold start
 
 The same e to g without a file: copy, check, keep the copy, open. If the store can't be read, it does not start, changes
@@ -118,8 +142,10 @@ nothing and names `phux server restore`, as Rust does.
 
 A copy `backups/v2.sqlite3/before-phuxd-TIME.sqlite3` is made **whenever another program than `phuxd` wrote the store
 last**, here and in f. `phuxd` notes in the store which generation it registered as last; a later one is somebody else's.
-The first of these copies stays for good, and of the others the last three. Half a copy has another name and is removed.
-Test: killed at each step, and a start with both programs after each; there and back twice, and three copies.
+The first of these copies stays for good, and of the others the last three. Half a copy has another name and is removed, and so has
+each copy until the store in it was opened and found whole: a damaged one is never offered as the newest backup.
+Tried by hand: five times there and back, and a damaged store, which neither program changes. Still to do: killed at each
+step of a cold start.
 
 ### 3. `phuxd` → Rust 2.0
 

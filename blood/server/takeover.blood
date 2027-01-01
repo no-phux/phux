@@ -37,8 +37,8 @@ pub fn own_name() -> wire.CreatorName fails { Refused } { wire.CreatorName.new(t
 
 /// Starts with a copy of the store, as it is done with the store itself afterwards, and looks whether it knows all that
 /// goes on.
-priv fn starts_with(copy: str, runs: [GoesOn], memory: std.json.Value) needs { Io, std.sys.Random } fails { Refused } {
-    let (kept, host) = open_at(copy, .None)?
+priv fn starts_with(copy: str, of: str, runs: [GoesOn], memory: std.json.Value) needs { Io, std.sys.Random } fails { Refused } {
+    let (kept, host) = open_at(copy, .None, of)?
     let done = try {
         host.registers(mut kept)?
         for one in runs { if !host.has_run(one.block, one.run) { fail refused("the store does not know what runs in ${one.block.text()}") } }
@@ -64,7 +64,7 @@ pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
     has_edge(asked)?
     let path = store_at(absolute(named_in(asked)))?
     let trial = store.try_in_use(path) catch { why => fail refused(why.text()) }
-    let done = try starts_with(trial.path, before.runs, before.memory)
+    let done = try starts_with(trial.path, path, before.runs, before.memory)
     trial.done()
     done?
 }
@@ -96,7 +96,8 @@ pub fn open(socket: str) -> (store.Store, Host) needs { Io, std.sys.Random } fai
     if !store.is_from_another(path, name) { return open_at(path, .None)? }
     let lock = store.Lock.take(path) catch { why => fail refused(why.text()) }
     let trial = match try store.try_alone(path, name) { .Ok(t) => t, .Err(why) => { lock.release(); fail refused(why.text()) } }
-    if (try starts_with(trial.path, [], .Null)) is .Err(no) { trial.failed(); lock.release(); fail no }
+    if (try starts_with(trial.path, path, [], .Null)) is .Err(no) { trial.failed(); lock.release(); fail no }
+    if (try trial.keeps()) is .Err(why) { trial.failed(); lock.release(); fail refused(why.text()) }
     let opened = open_at(path, .Some(lock.leave()))?
     trial.taken()
     opened
@@ -140,7 +141,8 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<Told>) -> Begun need
     let trial = store.try_alone(path, name) catch { why => fail refused(why.text()) }
     let rest = try {
         stops_at("copied", named)?
-        starts_with(trial.path, before.runs, before.memory)?
+        starts_with(trial.path, path, before.runs, before.memory)?
+        trial.keeps() catch { why => fail refused(why.text()) }
         let _ = told.send(.Reads)
         stops_at("tried", named)?
         Address.claim(named)?

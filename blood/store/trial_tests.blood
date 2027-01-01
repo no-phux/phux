@@ -33,6 +33,10 @@ test "a copy is kept whenever another program had the store, and the first one f
         // The store is as it was, and the copy opens with all that is in it.
         assert files_beside(path)? == was
         assert names_of(look_in(trial.path)?.rows).contains("rust")
+        // Until it is known to be whole nobody is offered it.
+        assert backups(path).is_empty() && copies_of_before(path).is_empty()
+        trial.keeps()?
+        assert backups(path).len() == 1
         trial.taken()
         let first = copies_of_before(path)
         assert first.len() == 1 && names_in(copies_dir(path))?.len() == 1
@@ -44,7 +48,9 @@ test "a copy is kept whenever another program had the store, and the first one f
         again.taken()
         for i in 0..6 {
             serves(path, false, "back $i")?
-            try_alone(path, own()?)?.taken()
+            let one = try_alone(path, own()?)?
+            one.keeps()?
+            one.taken()
             serves(path, true, "forth $i")?
         }
         let all = copies_of_before(path)
@@ -53,8 +59,12 @@ test "a copy is kept whenever another program had the store, and the first one f
         // One that came to nothing leaves nothing.
         serves(path, false, "last")?
         let before = copies_of_before(path)
+        let files = names_in(copies_dir(path))?.len()
         try_alone(path, own()?)?.failed()
-        assert copies_of_before(path) == before
+        let late = try_alone(path, own()?)?
+        late.keeps()?
+        late.failed()
+        assert copies_of_before(path) == before && names_in(copies_dir(path))?.len() == files
     }
 }
 

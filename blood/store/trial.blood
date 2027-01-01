@@ -4,6 +4,8 @@ namespace store
 
 /// How the names begin of copies that something is tried on.
 priv const TRYING: str = ".trying-"
+/// How the name ends of a copy that nobody may go back to yet. With any other ending it is offered as a backup.
+priv const WAITS: str = ".waits"
 /// How the names begin of copies of what another program wrote last.
 priv const BEFORE: str = "before-phuxd-"
 /// So many of these stay, besides the first one.
@@ -14,7 +16,7 @@ priv const OURS: str = "phux.phuxd"
 /// A copy that may be opened and changed as the store would be.
 pub struct Trial {
     pub path: str,
-    /// The copy that was made for good, if another program wrote the store last.
+    /// The copy of what another program wrote last, if one did. It has the name of a trial until `keeps`.
     pub kept: Option<str> = .None,
 }
 
@@ -28,7 +30,7 @@ pub fn try_in_use(path: str) -> Trial needs { Io } fails { Error } {
 }
 
 /// Copies the store at `path`, byte for byte, with what it has not folded in yet. Only for who has its lock. If anyone but
-/// `creator` in this program registered last, another copy is kept for good.
+/// `creator` in this program registered last, there is another copy, for `keeps`.
 pub fn try_alone(path: str, creator: wire.CreatorName) -> Trial needs { Io } fails { Error } {
     check_place(path)?
     if find(path)? != .Ours { fail .Missing(path.clone()) }
@@ -56,6 +58,18 @@ pub fn Trial.done(t: Trial) needs { std.os.Libc } {
 pub fn Trial.failed(t: Trial) needs { std.os.Libc } {
     t.done()
     if t.kept is .Some(at) { for part in PARTS { remove("$at$part") ?? {} } }
+}
+
+/// The store is whole, so the copy of it is one to go back to. Before the store itself is opened.
+pub fn Trial.keeps(mut t: Trial) needs { std.os.Libc } fails { Error } {
+    let .Some(at) = t.kept else { return }
+    let (dir, name) = split(at)
+    let to = "$dir/${name[TRYING.len()..name.len() - WAITS.len()]}"
+    // The store goes last: without it nobody takes the rest for a copy.
+    for part in PARTS { if part != "" && is_there("$at$part") { rename("$at$part", "$to$part")? } }
+    rename(at, to)?
+    t.kept = .Some(to)
+    sync_dir(dir)?
 }
 
 /// The store is this program's now. Of the copies of before, the first and the last ones stay.
@@ -104,11 +118,11 @@ priv fn copy_parts(from: str, to: str) needs { std.os.Libc } fails { Error } {
 /// One whole file if it can be read whole, or else the bytes as they are.
 priv fn keep(copy: str, dir: str) -> str needs { Io } fails { Error } {
     let c = Conn.open(copy, .ReadOnly)?
-    let whole = try copy_of(c, dir, BEFORE[..BEFORE.len() - 1], { _ => true })
+    let whole = try copy_of(c, dir, "$TRYING${BEFORE[..BEFORE.len() - 1]}", { _ => true })
     c.close()
-    if whole is .Ok(at) { return at.clone() }
+    if whole is .Ok(at) { rename(at, "$at$WAITS")?; return "$at$WAITS" }
     let now = std.time.utc(std.time.Timestamp { ns: std.time.wall_ns() })
-    let to = "$dir/$BEFORE${std.time.format_civil(now, "%Y%m%dT%H%M%SZ")}-${random_name()?}.sqlite3"
+    let to = "$dir/$TRYING$BEFORE${std.time.format_civil(now, "%Y%m%dT%H%M%SZ")}-${random_name()?}.sqlite3$WAITS"
     copy_parts(copy, to)?
     sync_dir(dir)?
     to
@@ -130,10 +144,10 @@ pub fn Lock.leave(move l: Lock) -> i32 needs { std.os.Libc } {
     std.os.into_raw(move fd)
 }
 
-/// The copy becomes a store of its own.
+/// The copy becomes a store of its own. The one that it is of stays as it is, so nothing else is kept.
 pub fn Trial.settles(t: Trial, path: str) needs { std.os.Libc } fails { Error } {
     for part in PARTS { if part != "" && part != "-shm" && is_there("${t.path}$part") { rename("${t.path}$part", "$path$part")? } }
     rename(t.path, path)?
     sync_dir(split(path).0)?
-    t.done()
+    t.failed()
 }

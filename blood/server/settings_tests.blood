@@ -26,7 +26,7 @@ test "a browser stands in only where nothing reaches a screen" {
     assert !has_no_screen((move none).set("DISPLAY", ":0")?)
 }
 
-priv fn heads(all: Vec<Tell>) -> Vec<str> {
+pub fn heads(all: Vec<Tell>) -> Vec<str> {
     [match t { .Follow(c) => "follow ${c.defaults.attach_session ?? "-"}", .Unread(_) => "unread", .Asked => "asked", .Start(name) => "start ${name.text()}", .End(name) => "end ${name.text()}", _ => "else" } for t in all]
 }
 
