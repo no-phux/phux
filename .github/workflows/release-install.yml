@@ -12,6 +12,7 @@ on:
         default: true
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
@@ -38,6 +39,8 @@ jobs:
           pattern: "*-${{ matrix.target }}"
           path: dist
           merge-multiple: true
+          run-id: 53091850408
+          github-token: ${{ github.token }}
       - name: Install minisign, and on Linux what a desktop has
         run: |
           if [ "$RUNNER_OS" = macOS ]; then brew install --quiet minisign; exit; fi

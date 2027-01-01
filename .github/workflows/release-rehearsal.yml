@@ -5,14 +5,7 @@ name: release-rehearsal
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths:
-      - .github/workflows/release.yml
-      - .github/workflows/release-*.yml
-      - .github/workflows/build-cli.yml
-      - .github/workflows/desk-build.yml
-      - packaging/*.sh
-      - packaging/blood-desktop/*.sh
+    branches: [trial/rehearsal-4]
 
 permissions:
   actions: read
@@ -23,65 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  plan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      tag: ${{ steps.version.outputs.tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: version
-        run: sed -n 's/^version = "\(.*\)"$/tag=v\1/p' Cargo.toml | head -1 >>"$GITHUB_OUTPUT"
-
-  cli-build:
-    needs: plan
-    uses: ./.github/workflows/build-cli.yml
-    with:
-      ref: ${{ github.sha }}
-      id: ${{ needs.plan.outputs.tag }}
-      channel: stable
-      sign: false
-
-  desk-build:
-    needs: plan
-    uses: ./.github/workflows/desk-build.yml
-    with:
-      ref: ${{ github.sha }}
-      id: ${{ needs.plan.outputs.tag }}
-      channel: stable
-      sign: false
-
   install:
-    needs: [cli-build, desk-build]
     uses: ./.github/workflows/release-install.yml
     with:
       signed: false
-
-  stage:
-    needs: [plan, cli-build, desk-build]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: "{cli,desk}-*"
-          path: dist
-          merge-multiple: true
-      - name: Package, sign and see that all is there
-        env:
-          TAG: ${{ needs.plan.outputs.tag }}
-        run: |
-          set -euo pipefail
-          bash packaging/install-release-tools.sh minisign
-          minisign -G -W -f -p key.pub -s key >/dev/null
-          KEY="$(tail -n 1 key.pub)" perl -pi -e "s/^RELEASE_KEYS='.*'\$/RELEASE_KEYS='\$ENV{KEY}'/" scripts/install.sh
-          grep -qF "$(tail -n 1 key.pub)" scripts/install.sh
-          # Made from the lockfile alone, by a job of release.yml.
-          echo '{}' >"dist/phux-$TAG.cdx.json"
-          PHUX_MINISIGN_SECRET_KEY="$(cat key)" bash packaging/stage-release.sh "$TAG" dist no-image
-          ls -l dist
