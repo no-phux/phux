@@ -1,5 +1,6 @@
 //! A connection to a satellite on which this server says nothing itself.
 
+use super::net_conn::NotReached;
 use super::{
     DialSpec, HubEntry, LINK_KEEPALIVE_INTERVAL, NetLinkReader, NetLinkTransport, NetLinkWriter,
     SatelliteHost, plan_link, read_link_token, send_bounded,
@@ -11,7 +12,7 @@ pub(crate) async fn dial_raw(
     transport: &NetLinkTransport,
     host: &SatelliteHost,
     entry: &HubEntry,
-) -> Result<(RawReader, RawWriter), String> {
+) -> Result<(RawReader, RawWriter), NotReached> {
     let spec = plan_link(entry).map_err(|why| why.to_string())?;
     let token = read_link_token(spec.token_file())?;
     let conn = match spec {
