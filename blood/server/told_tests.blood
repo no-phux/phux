@@ -90,6 +90,10 @@ test "a person is told where they were, and nobody else" {
     assert b.place_of(owner)? == (true, true) && b.place_of(phone)? == (false, false)
     b.was_in(phone, b.ours, tab, block)
     assert b.place_of(phone)? == (true, true)
+    // Nothing of a session is kept that has ended.
+    b.does(closes(.Session(b.ours)))?
+    assert b.h.places.of.len() == 2
+    b.h.places.of.for_each { _k, was => assert was.shown.is_empty() && was.places.is_empty() }
 }
 
 priv fn Bench.was_in(mut b: Bench, client: u32, session: wire.SessionKey, tab: wire.TabKey, block: wire.BlockKey) {
