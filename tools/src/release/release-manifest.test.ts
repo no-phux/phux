@@ -57,7 +57,7 @@ describe("manifest", () => {
   test("names cover every target on every channel", () => {
     for (const channel of CHANNELS) {
       const products = table(fixture(channel)["products"]);
-      expect(Object.keys(products)).toEqual(channel === "next" ? ["phux"] : ["phux", "phux-blood"]);
+      expect(Object.keys(products)).toEqual(["phux", "phux-blood"]);
       const artifacts = table(table(products["phux"])["artifacts"]);
       const identity = isCommitChannel(channel) ? `${channel}.${"a".repeat(40)}` : "v9.8.7";
       expect(Object.keys(artifacts)).toEqual([...TARGETS]);
@@ -248,15 +248,15 @@ describe.each([...COMMIT_CHANNELS])("%s", (channel) => {
     const stale = desktopAssetNames(channel, old);
     expect(staleAssets(channel, [...names, ...stale], [sha])).toEqual([]);
     const cli = assetName(channel, old, TARGETS[0]);
-    expect(staleAssets(channel, [...names, ...stale, cli], [sha], ["phux-desktop-"])).toEqual(
-      stale,
-    );
+    // The desktop app before this one had such a name on next, and whoever has it still asks for it.
+    const other = `phux-desktop-${channel}.${old}-linux-x64.tar.gz`;
+    const all = [...names, ...stale, cli, other];
+    expect(staleAssets(channel, all, [sha], ["phux-desktop-"])).toEqual(stale);
     // A publish of the CLI carries it over.
-    expect(desktopOf(fixture("blood"))).toEqual({
+    expect(desktopOf(fixture(channel))).toEqual({
       version: "9.8.6",
       sha: "b".repeat(40),
     });
-    expect(desktopOf(fixture("next"))).toBeUndefined();
     expect(desktopOf(undefined)).toBeUndefined();
   });
 
