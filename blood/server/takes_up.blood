@@ -89,7 +89,7 @@ pub fn Talks.until(t: Talks) -> Option<u64> { if t.waits.is_empty() { .None } el
 pub fn Shells.gives_talks(mut s: Shells, mut h: Host, f: Files) needs { std.sys.Clock } {
     let next = s.to_talk(f.rules_still_at(s.clock.ns), f.rests.load(.Acquire))
     if !next.is_empty() { f.give(.Talks(next)) }
-    h.calls.late.append_move(std.mem.take(mut s.talks.late))
+    for number in std.mem.take(mut s.talks.late) { h.calls.late.push((number, false)) }
     h.forgets_late()
     h.calls.read_now = [one.review.request_id for one in s.talks.waits]
 }
