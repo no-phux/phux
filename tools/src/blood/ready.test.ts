@@ -117,8 +117,9 @@ test("nothing that CI builds or publishes takes what a side branch made", async 
       .filter((file) => file.isFile())
       .map((file) => join(file.parentPath, file.name)),
   );
-  const users = files.filter((file) =>
-    /blood-ready (?!page-name)|just (?:build|run|test)-blood/.test(readFileSync(file, "utf8")),
-  );
+  // CI's own tests have a phux too, which looks for nothing: its edge is of that run, or there is none.
+  const says =
+    /blood-ready (?!page-name|phux target\/blood\/phux --without-page --(?:without-edge|edge target\/debug\/phux-edge)$)|just (?:build|run|test-blood)\b/m;
+  const users = files.filter((file) => says.test(readFileSync(file, "utf8")));
   expect(users).toEqual([]);
 });

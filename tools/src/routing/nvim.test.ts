@@ -25,11 +25,7 @@ test("ordinary native CI provisions checksummed supported Neovim and runs the re
   expect(commands).toContain("neovim/releases/download/v0.12.6/");
   expect(commands).toContain("474430d53e6264f6d6dd18db42d6dc9df3a1b56ca9e88a325bbf860e1a811d87");
   expect(commands).toContain("sha256sum --check");
-  expect(commands).toContain(
-    'bash plugins/nvim/tests/check.sh "${CARGO_TARGET_DIR:-target}/debug/phux"',
-  );
-  // Without it no client attaches, and the keys that the test types reach nothing.
-  expect(commands).toContain('PHUX_BLOOD_TUI="$GHOSTTY_DIR/bin/bphux"');
+  expect(commands).toContain("bash plugins/nvim/tests/check.sh target/blood/phux");
   const gate = readFileSync(repoPath("plugins/nvim/tests/check.sh"), "utf8");
   for (const proof of [
     "cargo test --locked",

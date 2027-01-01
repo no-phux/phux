@@ -83,10 +83,12 @@ jobs:
       # The simulator journeys talk to this server, built from the same commit.
       - name: Build and stage the same-source dev server
         run: |
-          cargo build --locked -p phux
+          cargo build --locked -p phux-pairing --bin phux-edge
+          strip target/debug/phux-edge
+          bun tools/main.ts blood-ready phux target/blood/phux --without-page --edge target/debug/phux-edge
           server="$RUNNER_TEMP/ios-sim-server"
           mkdir -p "$server"
-          cp "$PWD/target/debug/phux" "$server/phux"
+          cp "$PWD/target/blood/phux" "$server/phux"
           git rev-parse HEAD > "$server/phux.commit"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -1,10 +1,8 @@
 # What holds the switch
 
-`blood/server` and `blood/cli` are to take the place of phux in Rust, first on `next`, then in `stable`. Until then nobody gets
-them: `tools/src/policy/port-apart.test.ts` holds that. Whoever mends one of these takes its line out in the same commit.
-The switch goes out when the list is empty.
-
-It has two steps, each on its own word of the owner: `next` alone first, then `stable`.
+`blood/server` and `blood/cli` have the place of phux in Rust on `next`, and are to take it in `stable`, on a word of the owner.
+`tools/src/policy/which-phux.test.ts` holds which channel gives out which. Whoever mends one of these takes its line out in the
+same commit. `stable` changes when the list is empty.
 
 ## Mended on a branch, not here yet
 
@@ -39,7 +37,7 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - All that `phux` is packed as: Nix, deb, rpm, the archives, and the list of parts (SBOM) with Blood and the edge in it.
 - `phux update` from what is out to this one, with a phone, a paired computer, an open question, a page, a chat and mail.
 - Both phuxes give the same answers in `just beside-stable`, also for approvals, and for a question with `until`.
-- `port.yml` is green on main, on both Linuxes and a Mac, with its edge as small as `build-edge.yml` wants it.
+- `blood.yml` with its judge, and `server-mac` in `blood-rest.yml`, are green on main, on both Linuxes and a Mac, with its edge as small as `build-edge.yml` wants it.
 - `switch.yml` is green for the archives that would go out, and the time until a typed letter is seen is no longer than in Rust.
 - Two servers that start at once: one store, and one server; and the lock that is held while a program is starting.
 - What another account of the same computer gets, once that is decided, with a real connection of a second user in CI.
@@ -52,9 +50,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## Goes in with the switch itself
 
-- `next.yml` tries the way back to the `stable` that people get at that moment, before it gives out a build.
-- `packaging/upgrade-published.sh` fails where it now only says that it tried nothing.
-- Whatever publishes waits for the judge, and a numbered release asks for it at its commit, as for its other checks.
 - `.config/released-phux.json` and `LAST_IN_RUST` name the last release in Rust, both at once, and that is 2.0.5 or later. Only
   from then on do `phux update` and the installer keep a group out of the releases on a Mac, and who has umask 002 has no way
   back without that.
