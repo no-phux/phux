@@ -24,3 +24,10 @@ test "the system says where a person's folder is" {
     assert home_in("ann:********:501:20::0:0:Ann B.:/Volumes/homes/ann:/bin/zsh\n") == Option.Some("/Volumes/homes/ann")
     assert home_in("") is .None && home_in("ann:x:1:1::nowhere:/bin/sh") is .None
 }
+
+test "only a build that a channel gives out as the phux in Blood may have the place of the one in use" {
+    for channel in ["next"] { assert may_take_over(.Release, channel) }
+    // A numbered release has no channel in its name.
+    for channel in ["", "stable", "lts"] { assert !may_take_over(.Release, channel) }
+    for channel in ["", "next"] { assert !may_take_over(.Local, channel) && !may_take_over(.Dev, channel) }
+}
