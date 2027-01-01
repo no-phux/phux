@@ -90,6 +90,7 @@ enum { kCVPixelFormatType_32BGRA = 0x42475241, SCStreamOutputTypeScreen = 0, NSA
     CALL(unsigned char, AXIsProcessTrusted, void) \
     CALL(AXUIElementRef, AXUIElementCreateApplication, int32_t) \
     CALL(int32_t, AXUIElementCopyAttributeValue, AXUIElementRef, CFStringRef, CFTypeRef *) \
+    CALL(int32_t, AXUIElementSetAttributeValue, AXUIElementRef, CFStringRef, CFTypeRef) \
     CALL(int32_t, AXUIElementPerformAction, AXUIElementRef, CFStringRef) \
     CALL(unsigned long, AXUIElementGetTypeID, void) \
     CALL(unsigned long, AXValueGetTypeID, void) \
@@ -126,6 +127,7 @@ APPLE @interface NSString : NSObject
 @end
 
 APPLE @interface NSNumber : NSObject
++ (NSNumber *)numberWithBool:(BOOL)value;
 + (NSNumber *)numberWithInt:(int)value;
 + (NSNumber *)numberWithLong:(long)value;
 + (NSNumber *)numberWithUnsignedLong:(unsigned long)value;

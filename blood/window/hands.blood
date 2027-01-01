@@ -4,6 +4,15 @@ namespace window
 /// A program needs a moment until it is in front, and how long that is waited for.
 priv const COMES_WITHIN_MS: u64 = 150
 priv const GIVES_UP_AFTER: u64 = 1000 * tile.MS
+/// How a program is brought to the front, one after the other until it is there. macOS may pass over the first, as this program
+/// is never in front itself. The last is what phux in Rust did: a new program of the system's own asks for it.
+priv const WAYS: [str; 3] = ["AppKit", "accessibility", "osascript"]
+priv const TO_FRONT: str = r#"function run(argv) {
+  ObjC.import("AppKit");
+  const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(argv[0]));
+  return app.isNil() ? "-1" : app.activateWithOptions(2) ? "1" : "0";
+}"#
+priv const ASKS_WITHIN: u64 = 5000 * tile.MS
 /// Two clicks within this time and at one place are one double click.
 priv const TWICE_WITHIN: u64 = 400 * tile.MS
 
@@ -34,6 +43,8 @@ priv struct Doing {
     button: Option<u32> = .None,
     /// When and where it was pressed last, and how often in a row.
     clicked: Option<(u64, (f64, f64), i64)> = .None,
+    /// Its window lies on top, and still macOS does not count it as the one that takes keys, whatever is asked.
+    stays_behind: bool = false,
 }
 
 /// The thread. Fork it.
@@ -65,19 +76,47 @@ priv fn Doing.comes(mut d: Doing, types: bool) -> Place needs { OnMac } fails { 
     d.place = .None
     let there = d.seen()?
     let is_ready = d.is_ready(there, types)?
-    if !is_ready && d.target.pid() != 0 {
-        if d.target is .Window(_, _) { if d.target.shown() is .Some(shown) { shown.meant.raises()? } }
-        let _ = Mac.to_front(d.target.pid())
-        let ends = std.sys.Clock.now() + GIVES_UP_AFTER
-        while !is_ready && std.sys.Clock.now() < ends {
-            rests_ms(COMES_WITHIN_MS)
-            there = d.seen()?
-            is_ready = d.is_ready(there, types)?
-        }
+    if d.target.pid() != 0 && !(is_ready && d.is_active(types)) {
+        let (now, comes) = d.goes_to_front(types)?
+        there = now
+        is_ready = comes
     }
     if !is_ready { fail gone("another window stays in front of it") }
     d.place = .Some(there)
     there
+}
+
+/// A window on top is not enough to type: its program has to be the one that takes keys.
+priv fn Doing.is_active(d: Doing, types: bool) -> bool needs { OnMac } { !types || d.stays_behind || Mac.is_active(d.target.pid()) != 0 }
+
+priv fn Doing.goes_to_front(mut d: Doing, types: bool) -> (Place, bool) needs { OnMac } fails { Gone } {
+    if d.target is .Window(_, _) { if d.target.shown() is .Some(shown) { shown.meant.raises()? } }
+    let (there, is_ready) = (d.seen()?, false)
+    for way in WAYS {
+        let said = asked_to_front(way, d.target.pid())
+        let ends = std.sys.Clock.now() + GIVES_UP_AFTER
+        let is_there = false
+        while !is_there && std.sys.Clock.now() < ends {
+            rests_ms(COMES_WITHIN_MS)
+            there = d.seen()?
+            is_ready = d.is_ready(there, types)?
+            is_there = is_ready && d.is_active(types)
+        }
+        std.sys.Stdio.eprintln("to the front by way of $way: $said, and it is ${if is_there { "there" } else if is_ready { "on top, but takes no keys" } else { "not there" }}")
+        if is_there { return (there, true) }
+    }
+    d.stays_behind = is_ready
+    (there, is_ready)
+}
+
+/// What macOS said to it. Below zero it does not know that program.
+priv fn asked_to_front(way: str, pid: i32) -> str needs { OnMac } {
+    if !(std.os.target() is .MacOs) { return "" }
+    if way == WAYS[0] { return "${Mac.to_front(pid)}" }
+    if way == WAYS[1] { return "${Mac.leads(pid)}" }
+    let asks = std.sys.Command { timeout_ns: ASKS_WITHIN, ..std.sys.argv_command(["/usr/bin/osascript", "-l", "JavaScript", "-e", TO_FRONT, "$pid"]) }
+    let ran = std.sys.Process.run_status(asks) catch { why => return "$why" }
+    "${ran.stdout.trim()}${ran.stderr.trim()}"
 }
 
 priv fn Doing.does(mut d: Doing, what: Does) needs { OnMac } fails { Gone } {
