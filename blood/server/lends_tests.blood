@@ -236,7 +236,9 @@ test "a program that is full of requests still gets the rest of a long answer on
         d.goes_round()
         let (left, watched) = (d.k.lines[0].tx.len(), d.k.lines[0].watched)
         let (got, buf) = (0u64, Vec.zeroed_u8(65536))
-        for _ in 0..20 {
+        // A socket of a Mac holds less.
+        for _ in 0..100 {
+            if got >= 255_004 { break }
             while (try std.os.recv(slow, mut buf)) is .Ok(n) { got += n }
             d.goes_round()
         }
@@ -255,7 +257,9 @@ test "who asks before the store has its block waits for that, and is then known 
         let fd = d.comes()?
         defer std.os.close_quiet(move fd)
         d.goes_round()
-        // Whoever asks in this test is who leads the block.
+        // Whoever asks in this test is who leads the block. A Mac says nothing of who leads its own session, which a runner is in.
+        let own = std.sys.Process.pid().to_i32()
+        if is_of_the_system(own) { d.k.lines[0].leaders.push(identity_of(own) ?? { assert false; return }) }
         let me = d.k.lines[0].leaders[0].clone()
         d.b.h.change_or_note(state.Caller.server(), .Op(.SessionCreate(wire.OpSessionCreate { name: "other", lifetime: .Persistent, attrs: wire.Attrs {}, tabs: [] })), Beside {})
         d.b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: d.b.run_of(block), proc: .Some(me) }))
