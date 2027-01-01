@@ -1,0 +1,45 @@
+# Throwaway: from the public phux to the archives of #4418 and back, by hand, on each system.
+name: there-and-back
+on:
+  push:
+    branches: [try/pr1-there-and-back]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    env:
+      TARGET: ${{ matrix.target }}
+      GH_TOKEN: ${{ github.token }}
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          mkdir new v2.0.3 v2.0.4
+          gh run download 53191230952 -R "$GITHUB_REPOSITORY" -n "cli-$TARGET" -D new
+          for tag in v2.0.3 v2.0.4; do gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "phux-$tag-$TARGET.tar.gz" -D "$tag"; done
+          for one in new v2.0.3 v2.0.4; do (cd "$one" && tar -xzf ./*.tar.gz --strip-components 1 && ls -l phux && shasum -a 256 phux); done
+      - run: bash trial/there-and-back.sh "$RUNNER_TEMP/v2.0.4/phux" "$RUNNER_TEMP/new/phux"
+      - if: ${{ !cancelled() }}
+        run: bash trial/there-and-back.sh "$RUNNER_TEMP/v2.0.3/phux" "$RUNNER_TEMP/new/phux"
+  mac:
+    runs-on: macos-26
+    timeout-minutes: 20
+    concurrency:
+      group: mac-side-2
+      queue: max
+    env:
+      TARGET: aarch64-apple-darwin
+      GH_TOKEN: ${{ github.token }}
+    steps: *steps
