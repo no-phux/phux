@@ -65,6 +65,8 @@ priv fn Keys.lets_in(mut k: Keys, host: Host, socket: str) needs { std.os.Libc, 
 
 priv fn KeyLine.hears(mut l: KeyLine, mut host: Host) needs { std.os.Libc } {
     if l.is_last { return }
+    // It has asked for more than one request can be, and none of it was heard yet.
+    if l.rx.len() > 2 * LONGEST_KEY_MESSAGE { l.is_gone = true; return }
     match try l.rx.read_from_fd_upto(l.fd, READS_KEYS) {
         .Ok(n) => if n == 0 { l.is_gone = true },
         .Err(e) => l.is_gone = e.code != std.os.EAGAIN && e.code != std.os.EINTR,
@@ -72,19 +74,22 @@ priv fn KeyLine.hears(mut l: KeyLine, mut host: Host) needs { std.os.Libc } {
     l.asks(mut host)
 }
 
-/// Its next message, once that is whole and the one before is answered.
+/// Its next messages, once they are whole and the one before is answered. Who does not read its answers is not heard.
 priv fn KeyLine.asks(mut l: KeyLine, mut host: Host) {
-    while !l.is_gone && !l.is_last && l.waits is .None && l.rx.len() >= 4 {
-        let len = std.bytes.load_u32_be(l.rx.view_of(), 0).to_u64()
+    let at: u64 = 0
+    while !l.is_gone && !l.is_last && l.waits is .None && l.tx.len() <= LONGEST_KEY_MESSAGE && l.rx.len() >= at + 4 {
+        let len = std.bytes.load_u32_be(l.rx.view_of(), at).to_u64()
         // Nobody knows where the next one begins.
-        if len == 0 || len > LONGEST_KEY_MESSAGE { l.is_last = true; return l.says([KEYS_REFUSED]) }
-        if l.rx.len() < 4 + len { return }
-        l.waits = host.asks_keys(l.block, l.rx.view_of()[4..4 + len])
-        let rest = std.bytes.Bytes.new()
-        rest.push_bytes(l.rx.view_of()[4 + len..])
-        l.rx = move rest
+        if len == 0 || len > LONGEST_KEY_MESSAGE { l.is_last = true; l.says([KEYS_REFUSED]); break }
+        if l.rx.len() < at + 4 + len { break }
+        l.waits = host.asks_keys(l.block, l.rx.view_of()[at + 4..at + 4 + len])
+        at += 4 + len
         if l.waits is .None { l.says([KEYS_REFUSED]) }
     }
+    if at == 0 { return }
+    let rest = std.bytes.Bytes.new()
+    rest.push_bytes(l.rx.view_of()[at..])
+    l.rx = move rest
 }
 
 priv fn KeyLine.says(mut l: KeyLine, body: [u8]) { l.tx.push_u32_be(body.len().to_u32()); l.tx.push_bytes(body) }
@@ -101,7 +106,7 @@ pub fn Keys.step(mut k: Keys, mut host: Host, mut poll: std.sys.Poller) needs { 
     }
     let i: u64 = 0
     while i < k.lines.len() {
-        k.lines[i].writes()
+        if k.lines[i].writes() { k.lines[i].asks(mut host); let _ = k.lines[i].writes() }
         k.lines[i].watch(mut poll)
         if !k.lines[i].is_gone { i += 1; continue }
         let line = k.lines.remove(i) ?? { continue }
@@ -110,18 +115,20 @@ pub fn Keys.step(mut k: Keys, mut host: Host, mut poll: std.sys.Poller) needs { 
     }
 }
 
-priv fn KeyLine.writes(mut l: KeyLine) needs { std.os.Libc } {
-    if l.is_gone || l.tx.is_empty() { return }
+/// Whether there is room for another answer now.
+priv fn KeyLine.writes(mut l: KeyLine) -> bool needs { std.os.Libc } {
+    if l.is_gone || l.tx.is_empty() { return false }
     match try std.os.send(l.fd, l.tx.view_of()) {
         .Ok(n) => { let rest = std.bytes.Bytes.new(); rest.push_bytes(l.tx.view_of()[n..]); l.tx = move rest },
         .Err(e) => l.is_gone = e.code != std.os.EAGAIN && e.code != std.os.EINTR,
     }
     if l.is_last && l.tx.is_empty() { l.is_gone = true }
+    l.tx.is_empty() && !l.is_gone
 }
 
 /// It is always heard, so that its end is known while it waits.
 priv fn KeyLine.watch(mut l: KeyLine, mut poll: std.sys.Poller) needs { std.sys.Poll } {
-    let wants: Option<Wants> = if l.is_gone { .None } else if l.tx.is_empty() { .Some(.Read) } else { .Some(.Both) }
+    let wants: Option<Wants> = if l.is_gone { .None } else if l.is_last { .Some(.Write) } else if l.tx.is_empty() { .Some(.Read) } else { .Some(.Both) }
     if wants == l.watched { return }
     let token = Whose.Key(l.id).token()
     if wants is .Some(now) {

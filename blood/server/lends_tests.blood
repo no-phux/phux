@@ -171,3 +171,39 @@ test "no socket is there unless the settings want it, and a file with its name s
         assert path.ends_with("/s.ssh-agent") && !is_left && is_off && is_blocked && (std.sys.Fs.read_text(path) ?? "") == "mine"
     }
 }
+
+test "whoever asked is told when its lender went, also if another program asks at that time" {
+    let b = new_bench()?
+    b.h.lends.is_on = true
+    b.h.now = 1
+    let client = b.owner()
+    let (_, request_id) = b.next()
+    b.asks(client, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.ssh_next", args: json_of("{}") }))
+    let first = b.h.asks_keys(.None, [11]) ?? 0
+    b.h.leave(client)
+    let second = b.h.asks_keys(.None, [11])
+    b.h.settles_lends()
+    let answers = b.h.lends.take_answers()
+    assert first == 1 && second is .None && answers.len() == 1 && answers[0].0 == 1 && b.h.lends.until() is .None
+}
+
+test "a program that asks for ever without an answer is not listened to for ever, and one that asks ahead gets all" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-keys")?
+        defer at.close() ?? {}
+        let d = new_desk(at.path())?
+        defer (move d).close()
+        let _ = d.offers(d.b.owner())
+        let (many, ahead) = (d.comes()?, d.comes()?)
+        defer std.os.close_quiet(move many)
+        defer std.os.close_quiet(move ahead)
+        std.os.set_nonblocking(many) ?? {}
+        asks_agent(many, [11])
+        let more = Vec.zeroed_u8(65536)
+        for _ in 0..40 { let _ = std.os.send(many, more) ?? 0; d.goes_round() }
+        let left = d.k.lines.count({ one => one.waits is .Some(_) })
+        for _ in 0..3 { asks_agent(ahead, [19]) }
+        d.goes_round()
+        assert left == 0 && says_agent(ahead) == "000000010500000001050000000105" && d.k.lines.len() == 1
+    }
+}

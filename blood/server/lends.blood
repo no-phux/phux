@@ -106,7 +106,7 @@ priv fn Host.may_lend(h: Host, client: u32) -> bool { if h.at(client) is .Some(i
 
 /// Ends what waits for a client that is gone, and what waited long enough.
 pub fn Host.settles_lends(mut h: Host) {
-    if h.lends.offers.is_empty() { return }
+    if h.lends.offers.is_empty() && h.lends.asked.is_empty() && h.lends.nexts.is_empty() { return }
     h.drops_offers()
     for one in std.mem.take(mut h.lends.nexts) {
         if h.now >= one.2 { h.answered(one.1, .Ok(wire.Opaque { format: SSH_AGENT, bytes: [] })) } else if h.calls.has(one.1) { h.lends.nexts.push(one) }

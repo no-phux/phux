@@ -193,14 +193,14 @@ pub fn Link.until(l: Link) -> u64 {
 
 /// Tells the poll what it waits for: nothing while nobody asks for bytes or sends any, as an end that is known would
 /// wake the loop without rest.
-pub fn Link.watch(mut l: Link, mut poll: std.sys.Poller) needs { std.sys.Poll } {
+pub fn Link.watch(mut l: Link, mut host: Host, mut poll: std.sys.Poller) needs { std.sys.Poll } {
     let wants: Option<Wants> = if l.is_over { .None } else if !l.sends.is_empty() { .Some(if l.reads.is_empty() { .Write } else { .Both }) } else if l.reads.is_empty() { .None } else { .Some(.Read) }
     if wants == l.watched { return }
     let token = Whose.Port(l.id).token()
     if wants is .Some(now) {
         let done = if l.watched is .Some(_) { try std.sys.Poll.modify_fd(mut poll, l.fd.borrow(), token, interest(now)) } else { try std.sys.Poll.register_fd(mut poll, l.fd.borrow(), token, interest(now)) }
         // Nobody would hear of its bytes.
-        if done.is_err() { l.is_over = true }
+        if done.is_err() { l.ends(mut host) }
     } else { std.sys.Poll.deregister_fd(mut poll, l.fd.borrow()) ?? {} }
     l.watched = wants
 }

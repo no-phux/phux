@@ -259,7 +259,7 @@ pub fn Ports.step(mut p: Ports, mut host: Host, mut poll: std.sys.Poller, now: u
     for i in 0..p.links.len() { if now >= p.links[i].until() { p.links[i].step(mut host, now) } }
     for one in std.mem.take(mut p.making) { if now >= one.until { host.answered(one.call, .Err(misasked("no answer from ${one.to} within ${DIALS_NS / 1_000_000_000} s"))) } else { p.making.push(one.clone()) } }
     for n in 0..p.hears.len() { p.tells(mut host, n, now) }
-    p.watches(mut poll, now)
+    p.watches(mut host, mut poll, now)
 }
 
 priv fn Ports.is_idle(p: Ports) -> bool { p.links.is_empty() && p.listeners.is_empty() && p.making.is_empty() && p.hears.is_empty() && p.ends.is_empty() }
@@ -299,10 +299,10 @@ priv fn Ports.tells(mut p: Ports, mut host: Host, n: u64, now: u64) {
     host.answered(call, .Ok(json_of(text)))
 }
 
-priv fn Ports.watches(mut p: Ports, mut poll: std.sys.Poller, now: u64) needs { std.os.Libc, std.sys.Poll } {
+priv fn Ports.watches(mut p: Ports, mut host: Host, mut poll: std.sys.Poller, now: u64) needs { std.os.Libc, std.sys.Poll } {
     let i: u64 = 0
     while i < p.links.len() {
-        p.links[i].watch(mut poll)
+        p.links[i].watch(mut host, mut poll)
         if !p.links[i].is_over { i += 1; continue }
         let link = p.links.remove(i) ?? { continue }
         let (came, went) = link.carried()
