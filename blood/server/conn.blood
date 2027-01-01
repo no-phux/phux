@@ -150,6 +150,7 @@ pub fn Conn.hear(mut c: Conn, mut host: Host, now_ns: u64) {
     if c.has_to_wait { return }
     if c.is_program() { return c.hear_lines(mut host, now_ns) }
     c.hear_held(mut host)
+    c.waits_for_who(host)
     let heard: u64 = 0
     while heard < AT_ONCE && c.has_more() {
         heard += 1
@@ -159,9 +160,13 @@ pub fn Conn.hear(mut c: Conn, mut host: Host, now_ns: u64) {
             c.leaves(now_ns)
         }
         c.take_from(mut host, now_ns)
+        c.waits_for_who(host)
     }
-    if c.ended && c.held is .None && !c.has_more() && c.waits() <= BEHIND { c.leaves(now_ns) }
+    if c.ended && !c.has_to_wait && c.held is .None && !c.has_more() && c.waits() <= BEHIND { c.leaves(now_ns) }
 }
+
+/// What it asked last may depend on who is paired. Until that is known nothing behind it has its turn.
+priv fn Conn.waits_for_who(mut c: Conn, host: Host) { if c.client is .Some(id) { c.has_to_wait = host.holds_up(id) } }
 
 /// Takes the last that it sent. From now on it can send nothing, so nothing is taken from it and lost.
 pub fn Conn.last_words(mut c: Conn, mut host: Host) needs { std.os.Libc } {
@@ -169,8 +174,10 @@ pub fn Conn.last_words(mut c: Conn, mut host: Host) needs { std.os.Libc } {
     c.keeps = false
     let _ = std.os.Libc.shutdown(c.fd.borrow().raw_fd(), SHUT_RD) ?? 0
     while (c.rx.read_from_fd_upto(c.fd, READ) ?? 0) > 0 {}
+    // What is behind one that still waits was meant for what that one does.
+    if host.holds_up(id) { return }
     if std.mem.take(mut c.held) is .Some(ask) { host.ask(id, move ask) }
-    while (wire.frame_len(c.rx.view_of(), wire.MAX_FRAME_LEN) ?? { return }) is .Some(len) {
+    while !host.holds_up(id) && (wire.frame_len(c.rx.view_of(), wire.MAX_FRAME_LEN) ?? { return }) is .Some(len) {
         let said = try wire.ToServer.decode(c.rx.view_of()[..len])
         c.rx.consume(len)
         if said is .Ok(.Client(ask)) { if ask is .Input(_) { host.ask(id, ask) } }
