@@ -60,7 +60,7 @@ pub fn came_from(text: str) -> Option<Came> {
 /// What came to the server that keeps its store in `dir`, if there was anything.
 pub fn came_to(dir: str) -> Option<Came> needs { std.sys.Fs } { came_from(std.sys.Fs.read_text("$dir/$CAME") ?? { return .None }) }
 
-priv fn Came.write(c: Came, path: str) needs { std.sys.Fs, std.sys.Stdio } {
+pub fn Came.write(c: Came, path: str) needs { std.sys.Fs, std.sys.Stdio } {
     plugin.write_whole("${place.folder(path)}/$CAME", c.text()) catch { why => std.sys.Stdio.eprintln("phux: warning: server: what came along can't be written down: ${why.text()}") }
 }
 

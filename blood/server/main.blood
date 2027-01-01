@@ -12,6 +12,7 @@ pub fn main() -> u8 {
 priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
     let given = std.os.args()
     if given.contains("--version") { return says_version() }
+    if given.len() > 0 { if given[0] == "restore" { return restores(given.slice(1, given.len())) } }
     let asked = match try Asked.of(given) {
         .Ok(a) => a,
         .Err(no) => { say_line("error", no.why); return 2 },
@@ -70,7 +71,7 @@ priv const DAMAGED: str = "the 2.0 store is damaged"
 priv fn says_why(why: str, socket: str) needs { std.sys.Stdio } {
     if why.starts_with(DAMAGED) {
         say_line("error", "server failed: $why")
-        let command = "phux server restore --socket $socket"
+        let command = restore_command(socket)
         let back = if why.contains("there is no backup") { "" } else { "`$command` puts that back; " }
         return std.sys.Stdio.eprintln("  hint: $back`$command --empty` begins with no sessions; the damaged files are kept")
     }
