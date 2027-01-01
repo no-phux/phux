@@ -30,9 +30,16 @@ on:
       - rust-toolchain.toml
       - .config/zig-toolchain.json
       - .config/blood-toolchain.json
-      - blood/engine/**
-      - blood/workspace.blood
-      - blood/package.lock
+      - .config/lua.json
+      - .config/sqlite.json
+      - blood/**
+      - "!blood/desktop/**"
+      - "!blood/dev/**"
+      - "!blood/model/**"
+      - "!blood/phone/**"
+      - "!blood/voice/**"
+      - tools/src/blood/**
+      - clients/rune/assets/fonts/**
       - .github/workflows/nix-package.yml
   pull_request:
     # `closed` builds nothing: it cancels the run of a merged pull request.

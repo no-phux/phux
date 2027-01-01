@@ -421,21 +421,18 @@
 
         packages =
           let
-            phux = pkgs.callPackage ./nix/package.nix {
-              inherit toolchain zigPinned;
-              crane = crane.mkLib pkgs;
+            phux = pkgs.callPackage ./nix/phux-blood.nix {
+              # Of it: the engine with its compiler, and phux-edge.
+              rust = pkgs.callPackage ./nix/package.nix {
+                inherit toolchain zigPinned;
+                crane = crane.mkLib pkgs;
+              };
+              bun = bunPinned;
             };
           in
           {
             inherit phux;
             default = phux;
-          }
-          # Blood publishes no compiler that runs on an Intel Mac.
-          // pkgs.lib.optionalAttrs (system != "x86_64-darwin") {
-            phux-blood = pkgs.callPackage ./nix/phux-blood.nix {
-              inherit phux;
-              bun = bunPinned;
-            };
           };
 
         formatter = pkgs.nixfmt-rfc-style;
