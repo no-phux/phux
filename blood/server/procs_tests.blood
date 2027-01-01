@@ -153,3 +153,27 @@ test "a program that ended is not there, also while nobody waited for it" {
         assert began && ended && folder is .None
     }
 }
+
+/// What it starts, once it did.
+priv fn first_below(pid: i32) -> Option<i32> needs { std.sys.Clock, std.sys.Fs, Bsd } {
+    let until = std.sys.Clock.now() + 5_000_000_000
+    while std.sys.Clock.now() < until {
+        let below = children_of(pid)
+        if !below.is_empty() { return .Some(below[0]) }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    .None
+}
+
+test "a child that is not its program yet is nobody" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        // The shell makes a copy of itself, which has the same words.
+        let c = std.sys.Command { args: ["-c", "(sleep 3; :) & wait"], ..std.sys.command("sh") }
+        let child = std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, detached: false, reset_sigpipe: true })?
+        let pid = child.pid().to_i32()
+        let copy = first_below(pid)
+        let (none, one) = (group_in_front(copy ?? 0, copy ?? 0), group_in_front(pid, pid))
+        std.sys.IoChild.abort(move child)
+        assert copy is .Some(_) && none is .None && one is .Some(_)
+    }
+}
