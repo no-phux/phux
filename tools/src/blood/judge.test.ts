@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { repoPath } from "../lib/repo.ts";
-import { readJudges, verdict } from "./judge.ts";
+import { lacksEdge, readJudges, verdict } from "./judge.ts";
 
 test("a listed test that fails or did not run is an error", () => {
   const all = new Map([
@@ -37,5 +39,19 @@ test("the list has tests that exist, each once and in order", () => {
     expect(readFileSync(repoPath(at ?? `${base}.rs`), "utf8")).toContain(
       `fn ${parts.at(-1) ?? ""}(`,
     );
+  }
+});
+
+test("a run of everything does not begin without the edge beside the server", () => {
+  const folder = mkdtempSync(join(tmpdir(), "phux-judge-"));
+  const server = join(folder, "phuxd");
+  try {
+    expect(lacksEdge(server, "listed")).toContain(join(folder, "phux-edge"));
+    expect(lacksEdge(server, "all()")).toContain("cargo build -p phux-edge");
+    expect(lacksEdge(server, "test(/lease/)")).toBeUndefined();
+    writeFileSync(join(folder, "phux-edge"), "");
+    expect(lacksEdge(server, "listed")).toBeUndefined();
+  } finally {
+    rmSync(folder, { recursive: true });
   }
 });

@@ -1,6 +1,6 @@
 // phux's own end-to-end tests, against another server than the one in crates/phux-server.
 import { existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
 import { strings, table } from "../lib/value.ts";
@@ -34,6 +34,13 @@ function forget(): void {
   rmSync(join(target, "debug/judged"), { recursive: true, force: true });
 }
 
+/** What is wrong with a run of everything, in which each test that comes in from outside would fail. */
+export function lacksEdge(server: string, what: string): string | undefined {
+  const edge = join(dirname(server), "phux-edge");
+  if ((what !== "listed" && what !== "all()") || existsSync(edge)) return undefined;
+  return `there is no ${edge}: nobody gets in from outside. Put it there (cargo build -p phux-edge), or select tests`;
+}
+
 /** What to say, and the exit status. `all` is every outcome, `idle` what passes without a server too. */
 export function verdict(
   listed: readonly string[],
@@ -57,6 +64,8 @@ export function verdict(
 /** Run the tests that `what` selects against `server`. Listed ones that fail are an error. */
 export async function judge(server: string, what: string): Promise<number> {
   if (!existsSync(server)) throw new Failure(`there is no ${server}`);
+  const lacks = lacksEdge(server, what);
+  if (lacks !== undefined) throw new Failure(lacks);
   const listed = readJudges();
   if (what === "listed" && listed.length === 0) throw new Failure(`${LIST} names no test`);
   const filter = what === "listed" ? filterset(listed) : `kind(test) & (${what})`;
