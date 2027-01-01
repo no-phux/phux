@@ -96,7 +96,7 @@ priv struct No { code: Option<u16> = .None, why: str }
 priv fn fetched(mut l: phux.link.Link, mut r: Receipt, force: bool) -> Option<No> needs { phux.Io } fails { phux.Refusal } {
     let random = std.sys.Random.bytes(16) ?? { fail phux.refused("cli_error", "the system gives no random numbers", "", 1) }
     let part = "${r.local_path}.${std.enc.hex_str(random)}.phux-part"
-    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, 0o600) catch { e => return .Some(No { why: "cannot create ${part}: ${phux.line.in_words(e)}" }) }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(part), .CreateNew, 0o600) catch { e => return .Some(No { why: if e.kind is .NotFound { "there is no folder ${place.folder(r.local_path)}" } else { "cannot create ${part}: ${phux.line.in_words(e)}" } }) }
     let got = try pulled(mut l, fd, mut r)
     std.sys.Fs.close_quiet(move fd)
     let no = match got {

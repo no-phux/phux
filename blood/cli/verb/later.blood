@@ -8,8 +8,8 @@ namespace phux.later
 /// - `forward` and every other way out ask `MachinePolicy::transport`. `phux-edge` does so for `--remote` and `box/@1`.
 ///
 /// The same as `rust` in tools/src/blood/cli-judge.toml, without those that only phux itself runs.
-pub const NAMES: [str; 17] = [
-    "agent stats", "bootstrap", "claim", "detach", "forward", "host",
+pub const NAMES: [str; 15] = [
+    "bootstrap", "claim", "forward", "host",
     "mail", "migrate", "mission", "omarchy", "pair", "policy", "preview-upgrade", "relay", "share", "web",
     "workload",
 ]
