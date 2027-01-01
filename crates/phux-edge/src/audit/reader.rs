@@ -5,8 +5,8 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader};
 use std::path::{Path, PathBuf};
 
+use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use base64::Engine as _;
-use ring::signature::{ED25519, UnparsedPublicKey};
 use serde::Serialize;
 
 use super::writer::rotated;

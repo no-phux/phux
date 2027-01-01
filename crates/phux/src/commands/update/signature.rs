@@ -56,8 +56,8 @@ pub(crate) fn trust_manifest(
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
     use blake2::{Blake2b512, Digest};
-    use ring::signature::{Ed25519KeyPair, KeyPair};
 
     use super::{RELEASE_KEYS, signed_digest};
     use crate::commands::update::UpdateError;

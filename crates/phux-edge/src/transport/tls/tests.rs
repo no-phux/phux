@@ -103,7 +103,7 @@ fn an_existing_cert_is_never_widened() {
 fn every_listener_refuses_tls_1_2() {
     let (_dir, cert, key) = fresh_pair();
     // Not phux's own provider: its key exchange does not exist in TLS 1.2.
-    let old = Arc::new(rustls::crypto::ring::default_provider());
+    let old = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let client = rustls::ClientConfig::builder_with_provider(old)
         .with_protocol_versions(&[&rustls::version::TLS12])
         .expect("TLS 1.2 is compiled in beside iroh")

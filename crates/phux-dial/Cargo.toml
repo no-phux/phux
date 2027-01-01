@@ -22,7 +22,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["fs"] }
 quinn.workspace = true
 rustls.workspace = true
-tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws_lc_rs", "logging"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
 sha2 = "0.11"

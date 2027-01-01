@@ -19,7 +19,7 @@ url = "2"
 
 [dev-dependencies]
 # A QUIC server that refuses, as `phux-dial` tests with.
-quictun = { git = "https://github.com/no-phux/quictun", tag = "v0.3.0", default-features = false, features = ["provision", "testing"] }
+quictun = { git = "https://github.com/no-phux/quictun", tag = "v0.3.1", default-features = false, features = ["provision", "testing"] }
 tempfile = "3"
 
 [lints.rust]

@@ -144,7 +144,7 @@ fn client(chain: &Path, key: &rcgen::KeyPair) -> quinn::Endpoint {
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     let key_der = PrivateKeyDer::from_pem_slice(key.serialize_pem().as_bytes()).unwrap();
-    let signer = rustls::crypto::ring::sign::any_supported_type(&key_der).unwrap();
+    let signer = rustls::crypto::aws_lc_rs::sign::any_supported_type(&key_der).unwrap();
     let mut crypto = phux_dial::tls::client_config_with_identity(
         &phux_dial::CertTrust::SkipVerify,
         &phux_dial::TlsClientIdentity::None,

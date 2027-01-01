@@ -2,14 +2,15 @@ import { expect, test } from "bun:test";
 import { parseTree, violations } from "./build-features.ts";
 
 const CLEAN = `phux v0.102.0 (/repo/crates/phux)|default
-rustls v0.23.0|ring,std
-rustls v0.23.0|ring,std (*)
+rustls v0.23.0|aws_lc_rs,std
+rustls v0.23.0|aws_lc_rs,std (*)
 `;
 
 const HOST = {
   protocol: parseTree("phux-protocol v0.120.1|\n"),
   server: parseTree("phux-server v0.120.1|\nphux-config v0.120.1|\n"),
   serverAlone: parseTree("phux-server v0.120.1|\n"),
+  shipped: parseTree(CLEAN),
   terminalApi: parseTree("phux-terminal-api v0.120.1|\nphux-config v0.120.1|\n"),
   config: parseTree("phux-config v0.120.1|\n"),
 };
@@ -21,13 +22,23 @@ test("clean graphs hold every boundary", () => {
 
 test("iroh may bring TLS 1.2, and only iroh", () => {
   const clean = parseTree(CLEAN);
-  const full = parseTree(`${CLEAN.replaceAll("ring,std", "ring,std,tls12")}iroh v1.6.0|\n`);
+  const full = parseTree(
+    `${CLEAN.replaceAll("aws_lc_rs,std", "aws_lc_rs,std,tls12")}iroh v1.6.0|\n`,
+  );
   expect(violations({ full, mcp: clean, ...HOST })).toEqual([]);
+});
+
+test("ring stays out of the programs", () => {
+  const clean = parseTree(CLEAN);
+  const shipped = parseTree(`${CLEAN}ring v0.17.14|default\n`);
+  expect(violations({ full: clean, mcp: clean, ...HOST, shipped })).toEqual([
+    "ring is back, which has no post-quantum algorithms: use AWS-LC",
+  ]);
 });
 
 test("each broken boundary is reported", () => {
   const full = parseTree(CLEAN);
-  const mcp = parseTree(CLEAN.replaceAll("ring,std", "tls12"));
+  const mcp = parseTree(CLEAN.replaceAll("aws_lc_rs,std", "tls12"));
   expect(violations({ full, mcp, ...HOST })).toEqual(["mcp: TLS 1.2 re-enabled without iroh"]);
 });
 
