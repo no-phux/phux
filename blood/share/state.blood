@@ -6,7 +6,7 @@ namespace share
 priv const MOST_IN_ALL: u64 = 10 * 1024 * 1024 * 1024
 /// How much one guest may write in so long.
 priv const MOST_WRITTEN: u64 = 32 * 1024 * 1024
-priv const WINDOW_MS: u64 = 10_000
+pub const WINDOW_MS: u64 = 10_000
 /// So many operations are remembered, for so long.
 priv const MOST_REMEMBERED: u64 = 4096
 priv const REMEMBER_MS: u64 = 24 * 60 * 60 * 1000
@@ -145,10 +145,10 @@ pub fn State.draw(mut s: State, f: Folder, root: std.os.DirFd) -> Said needs { D
     match try f.read(root, f.only) { .Ok(bytes) => page_of(f.only, bytes), .Err(why) => Said { format: TEXT, bytes: std.bytes.of_str(why.why) } }
 }
 
-priv const PNG_START: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+pub const PNG_START: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
 
 /// How a file is shown. HTML and the like are text: what is in a share is not to be trusted.
-priv fn page_of(name: str, bytes: Vec<u8>) -> Said {
+pub fn page_of(name: str, bytes: Vec<u8>) -> Said {
     if bytes.len() > MOST_PAGE { return Said { format: TEXT, bytes: std.bytes.of_str("$name is too large to show") } }
     if bytes.len() > 8 && bytes[..8] == PNG_START[..] { return Said { format: PNG, bytes: bytes.clone() } }
     let text = std.text.from_utf8(bytes) ?? "\0"

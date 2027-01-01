@@ -4,7 +4,7 @@ namespace share
 
 priv const TRASH: str = "trash"
 priv const KEPT_DAYS: u64 = 7
-priv const DAY_MS: u64 = 86_400_000
+pub const DAY_MS: u64 = 86_400_000
 /// How deep it is looked through, which is as deep as a path can be.
 priv const DEEPEST_TRASH: u64 = 2048
 

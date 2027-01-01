@@ -37,17 +37,17 @@ priv fn Home.edits(h: Home, path: str, old: str, new: str, base: Base = .Any) ->
 priv fn Home.moves(h: Home, from: str, to: str) -> str needs { Disk } { word_of(try h.folder.rename(h.root, from, to, .Any)) }
 priv fn Home.drops(h: Home, path: str, now: u64, room: Room = Room {}) -> bool needs { Disk } { (try h.folder.remove(h.root, path, room, now)).is_ok() }
 priv fn Home.brings(h: Home, path: str, now: u64) -> bool needs { Disk } { (try h.folder.restore(h.root, path, now)).is_ok() }
-priv fn Home.does(h: Home, mut s: State, call: Call, now: u64) -> str needs { Disk } { match try s.change(h.folder, h.root, call, now) { .Ok(said) => said, .Err(_) => "no" } }
+pub fn Home.does(h: Home, mut s: State, call: Call, now: u64) -> str needs { Disk } { match try s.change(h.folder, h.root, call, now) { .Ok(said) => said, .Err(_) => "no" } }
 
-priv fn Home.text(h: Home, path: str) -> str needs { Disk } { std.text.from_utf8_lossy(h.folder.read(h.root, path) ?? { return "-" }) }
+pub fn Home.text(h: Home, path: str) -> str needs { Disk } { std.text.from_utf8_lossy(h.folder.read(h.root, path) ?? { return "-" }) }
 
-priv fn Home.names(h: Home) -> str needs { Disk } {
+pub fn Home.names(h: Home) -> str needs { Disk } {
     let all = std.json.decode<Listing>(h.folder.list(h.root, "") ?? { return "-" }) ?? { return "?" }
     std.text.join(["${one.name}:${one.kind}" for one in all.entries], " ")
 }
 
 /// Runs a line in the folder, for links and what else there is no name for here.
-priv fn Home.runs(h: Home, line: str) -> bool needs { std.sys.Process } {
+pub fn Home.runs(h: Home, line: str) -> bool needs { std.sys.Process } {
     let c = std.sys.Command { args: ["-c", line.clone()], cwd: h.notes.clone(), ..std.sys.command("/bin/sh") }
     (std.sys.Process.run_status(c) ?? { return false }).status == .Code(0)
 }
@@ -176,7 +176,7 @@ test "what is removed comes back, and a full trash refuses and deletes nothing" 
     }
 }
 
-priv fn told(news: News) -> str { std.text.join(["${one.what} ${one.path} ${one.by ?? "-"}" for one in news.changes], ", ") }
+pub fn told(news: News) -> str { std.text.join(["${one.what} ${one.path} ${one.by ?? "-"}" for one in news.changes], ", ") }
 
 test "changes tell who and what, also of another program, and only the owner reads who" {
     provide { std.sys.Host, std.os.Libc, Renames } {

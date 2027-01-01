@@ -83,7 +83,7 @@ pub fn Feed.look(mut f: Feed, folder: Folder, root: std.os.DirFd, mine: Option<M
     f.told.last != last
 }
 
-priv fn Feed.tell(mut f: Feed, path: str, what: str, mine: Option<Mine>, now: u64) {
+pub fn Feed.tell(mut f: Feed, path: str, what: str, mine: Option<Mine>, now: u64) {
     f.told.last += 1
     let change = Change { number: f.told.last, path: path.clone(), what: what.clone(), now: .None, by: .None, at: now }
     if mine is .Some(m) { change.by = .Some(m.by.clone()); if what != "removed" { change.now = m.version.clone() } }

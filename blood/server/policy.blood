@@ -14,10 +14,16 @@ priv struct Explained { decisions: Vec<Decision> }
 @derive(std.Json)
 priv struct Judged { warnings: Vec<str>, explain: Explained }
 
-/// Whether this server may run, and what there is to say of the policy.
-pub fn read_policy(phux: str) -> Vec<str> needs { std.sys.Fs, std.sys.Process } fails { Refused } {
+/// What there is to say of the policy, and why nothing is shared or forwarded from here, if that is so.
+pub struct Policy { pub warnings: Vec<str> = [], pub no_share: Option<str> = .None, pub no_forward: Option<str> = .None }
+
+/// What holds where nobody can read it: all that it could forbid to a server that runs already.
+pub fn untrusted(why: str) -> Policy { Policy { no_share: .Some(why.clone()), no_forward: .Some(why.clone()) } }
+
+/// Whether this server may run, and what it may do.
+pub fn read_policy(phux: str) -> Policy needs { std.sys.Fs, std.sys.Process } fails { Refused } {
     for path in POLICIES { if may_be_there(path) { return judged_by(phux)? } }
-    []
+    Policy {}
 }
 
 /// A folder that others can write to is for the command line to refuse, so it is enough that there is one.
@@ -26,12 +32,17 @@ pub fn may_be_there(path: str) -> bool needs { std.sys.Fs } {
 }
 
 /// What nobody can read may forbid anything.
-pub fn judged_by(phux: str) -> Vec<str> needs { std.sys.Process } fails { Refused } {
-    let ask = std.sys.Command { args: ["policy", "show", "--transport", "unix", "--json"], timeout_ns: READS_NS, ..std.sys.command(phux) }
+pub fn judged_by(phux: str) -> Policy needs { std.sys.Process } fails { Refused } {
+    let ask = std.sys.Command { args: ["policy", "show", "--explain", "--json"], timeout_ns: READS_NS, ..std.sys.command(phux) }
     let said = std.sys.Process.run_status(ask) catch { _ => fail Refused { why: "the machine policy can not be read: $phux does not start" } }
     if said.status != .Code(0) { fail Refused { why: "the machine policy can not be trusted" } }
     let judged = std.json.decode<Judged>(said.stdout) ?? { fail Refused { why: "the machine policy can not be read: $phux says something else" } }
-    let unix = judged.explain.decisions.find({ d => d.transport == "unix" }) ?? { fail Refused { why: "the machine policy can not be read: $phux says nothing of this server" } }
-    if !unix.allowed { fail Refused { why: unix.reason.clone() } }
-    judged.warnings
+    if judged.forbids("unix")? is .Some(why) { fail Refused { why } }
+    Policy { no_share: judged.forbids("share")?, no_forward: judged.forbids("forward")?, warnings: judged.warnings }
+}
+
+/// Why not, or `.None` where it is allowed.
+priv fn Judged.forbids(j: Judged, what: str) -> Option<str> fails { Refused } {
+    let said = j.explain.decisions.find({ d => d.transport == what }) ?? { fail Refused { why: "the machine policy can not be read: it says nothing of $what" } }
+    if said.allowed { .None } else { .Some(said.reason.clone()) }
 }

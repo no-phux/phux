@@ -26,7 +26,7 @@ pub fn open_folder(options: Options, home: str) -> (Folder, std.os.DirFd) needs 
 }
 
 /// From the root of all files, so that a name that became a link meanwhile is not followed.
-priv fn opened(path: str) -> std.os.DirFd needs { Disk } fails { No } {
+pub fn opened(path: str) -> std.os.DirFd needs { Disk } fails { No } {
     let root = std.os.DirFd.open_dir("/") catch { _ => fail no("it can't be opened") }
     defer std.os.DirFd.close_quiet(move root)
     folder_for(root, path[1..], path) catch { _ => fail no("it can't be opened") }

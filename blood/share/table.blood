@@ -30,7 +30,7 @@ priv fn escaped(text: str) -> str {
 }
 
 /// A usual name stays as it is, so that it can be copied from the text too. Strangers choose the others.
-priv fn shown(name: str) -> str { if is_usual(name) { name.clone() } else { escaped(name) } }
+pub fn shown(name: str) -> str { if is_usual(name) { name.clone() } else { escaped(name) } }
 
 /// Whether Markdown and a terminal read `name` as nothing but itself. `_` is a mark at the edge of a word, and `www.`
 /// begins a link.

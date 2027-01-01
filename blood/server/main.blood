@@ -6,7 +6,7 @@ priv shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, std.sys.ProcSys, machine.Libproc, machine.OneList, Bsd } { start() }
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, std.sys.ProcSys, machine.Libproc, share.Renames, machine.OneList, Bsd } { start() }
 }
 
 priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
@@ -23,17 +23,18 @@ priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } 
         return 2
     }
     // Before anything is opened.
-    match try read_policy(phux_beside(own_program())) {
-        .Ok(warnings) => for one in warnings { say_line("warning", one) },
+    let policy = match try read_policy(phux_beside(own_program())) {
+        .Ok(says) => { for one in says.warnings { say_line("warning", one) }; says },
         // After an upgrade its programs would be lost with it.
         .Err(no) => {
             say_line(if asked.resume is .Some(_) { "warning" } else { "error" }, "server: ${no.why}")
             if asked.resume is .None { std.sys.Stdio.eprintln("  hint: ${REMEDY}"); return 1 }
+            untrusted(no.why)
         },
     }
     if asked.daemonize { let _ = phuxd.Session.setsid() }
     raises_open_limit()
-    beside(asked)
+    beside(asked, policy)
 }
 
 /// So long the threads beside the loop have to come to an end. By then the store, its lock and the socket are free.
@@ -41,7 +42,7 @@ priv const CALMS_NS: u64 = 1_000_000_000
 
 /// The server, and the threads beside it that read files and look at the computer. One of them may hang in a folder that
 /// is gone, and this process ends without it.
-priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
+priv fn beside(asked: Asked, policy: Policy) -> u8 needs { Io, std.sys.Random } {
     // Before there is another thread: one that does not know of it would let a signal end the process.
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { says_why("can not listen for signals"); return 1 }
     let (files, around, code) = (Files.new(), machine.Around.here(home_of()), 0u8)
@@ -50,7 +51,8 @@ priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
         let (tries, rules) = (fork { files.tries_servers() }, fork { files.reads_rules() })
         let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
         let turns = fork { files.in_turn(around) }
-        if (try run(asked, signals, files)) is .Err(no) { says_why(no.why); code = 1 }
+        let sharers = [fork { files.works_in_shares() } for _ in 0..SHARERS]
+        if (try run(asked, policy, signals, files)) is .Err(no) { says_why(no.why); code = 1 }
         files.finish()
         if !files.calms(CALMS_NS) { std.sys.Process.exit(code) }
         for one in move reads { one.join() }
@@ -58,6 +60,7 @@ priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
         rules.join()
         for one in move lookers { one.join() }
         turns.join()
+        for one in move sharers { one.join() }
     }
     files.release()
     std.sys.Signals.close(move signals) ?? {}
@@ -80,22 +83,22 @@ priv fn says_version() -> u8 needs { Io } {
     0
 }
 
-priv fn run(asked: Asked, signals: std.sys.SignalWatcher, files: Files) needs { Io, std.sys.Random } fails { Refused } {
+priv fn run(asked: Asked, policy: Policy, signals: std.sys.SignalWatcher, files: Files) needs { Io, std.sys.Random } fails { Refused } {
     let named = if asked.socket.is_empty() { place.socket() } else { asked.socket.clone() }
     say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
-    at(named, signals, asked, files)?
+    at(named, signals, asked, policy, files)?
     say_line("info", "server: shutting down cleanly")
 }
 
-priv fn at(named: str, signals: std.sys.SignalWatcher, asked: Asked, files: Files) needs { Io, std.sys.Random } fails { Refused } {
+priv fn at(named: str, signals: std.sys.SignalWatcher, asked: Asked, policy: Policy, files: Files) needs { Io, std.sys.Random } fails { Refused } {
     if place.guard.in_use_at(place.state_dir()) is .Some(root) { fail Refused { why: "$root is the phux that you use, and this server is in no release: name another with PHUX_PROFILE=dev" } }
     let address = Address.claim(named)?
-    let end = try in_place(address, signals, asked, files)
+    let end = try in_place(address, signals, asked, policy, files)
     address.leave()
     move end?
 }
 
-priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked, files: Files) needs { Io, std.sys.Random } fails { Refused } {
+priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked, policy: Policy, files: Files) needs { Io, std.sys.Random } fails { Refused } {
     let before: Option<Before> = if asked.resume is .Some(fd) { .Some(inherited(fd)?) } else { .None }
     let lock: Option<i32> = if before is .Some(b) { either(b.lock, said_lock()) } else { .None }
     let seed = std.enc.hex_str(std.sys.Random.bytes(32) ?? { fail Refused { why: "the system has no chance to give" } })
@@ -108,6 +111,8 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked,
     let ready = try {
         host.register_own(mut kept, TERMINALS, declaration() catch { _ => fail odd_name() })?
         host.register_own(mut kept, LOGS, sessions_declared() catch { _ => fail odd_name() })?
+        // Without it there is nothing that could be shared, whatever the settings say when they are read again.
+        if policy.no_share is .Some(why) { notes.push("nothing is shared: $why") } else { host.register_own(mut kept, FOLDERS, shares_declared() catch { _ => fail odd_name() })? }
         if before is .Some(b) { std.os.from_raw(b.listener) } else { address.listen()? }
     }
     let door = match move ready { .Ok(door) => door, .Err(no) => { kept.close(); fail no } }

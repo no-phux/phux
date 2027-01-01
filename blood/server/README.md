@@ -15,6 +15,9 @@ the loop.
 | `guests` | who comes from another computer |
 | `settings`, `panes` | what the settings say, when they are read again, and what programs in terminals meet |
 | `looks`, `checkouts`, `files` | what the computer is asked ([`blood/machine`](../machine) finds it out), on threads beside the loop |
+| `finds`, `buttons`, `clipboards`, `awake` | search in folders, mouse buttons of who leaves, copy and paste of linked computers, and no sleep |
+| `away` | what a phone hears while it is away |
+| `shares` | folders that several work in ([`blood/share`](../share) does what is asked), on threads too |
 | `searches`, `hits` | text in what blocks hold, a part at a time |
 | `loop`, `conn`, `out` | the loop, one connection, and what waits to be written to it |
 | `host`, `asks`, `calls`, `asked`, `data` | who is connected, what they ask, and the methods of blocks and of the host |

@@ -8,7 +8,7 @@ priv const LONGEST_PATTERN: u64 = 4096
 pub const DEEPEST: u64 = 64
 
 /// A hit that waits for the lines after it.
-priv struct Open { pub hit: Hit, pub wants: u64 }
+pub struct Open { pub hit: Hit, pub wants: u64 }
 
 priv enum Pattern { Text(Vec<u8>), Regex(regex.Matcher) }
 
@@ -69,7 +69,7 @@ pub fn Search.fits(s: Search, line: [u8]) -> bool {
     }
 }
 
-priv fn Search.lines(mut s: Search, all: [u8], path: str) {
+pub fn Search.lines(mut s: Search, all: [u8], path: str) {
     let (open, before): (Vec<Open>, Vec<str>) = ([], [])
     let (at, number, feed) = (0u64, 0u64, std.bytes.of_str("\n"))
     while at < all.len() {

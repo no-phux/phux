@@ -20,7 +20,7 @@ pub enum Chore {
 }
 
 /// What became of one.
-pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<config.Config, Refused>), Found(For, Result<machine.Said, machine.Unsaid>) }
+pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<config.Config, Refused>), Found(For, Result<machine.Said, machine.Unsaid>), Shared(u64, share.Did) }
 
 /// Who something is found out for.
 @derive(Copy, Eq)
@@ -43,6 +43,8 @@ pub struct Files {
     priv looks: std.sync.Channel<(For, machine.Look)>,
     /// What is done one after the other.
     priv turns: std.sync.Channel<(For, machine.Look)>,
+    /// What is done in the folders that are shared.
+    priv shares: std.sync.Channel<ToShare>,
     /// What was found in a folder serves the next search too.
     priv known: machine.Known,
     priv read: std.sync.Channel<Fetched>,
@@ -59,7 +61,7 @@ pub struct Files {
 
 pub fn Files.new() -> Files {
     Files {
-        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
+        reads: std.sync.Channel.unbounded(), tries: std.sync.Channel.unbounded(), rules: std.sync.Channel.unbounded(), looks: std.sync.Channel.unbounded(), turns: std.sync.Channel.unbounded(), shares: std.sync.Channel.unbounded(), known: machine.Known.new(), read: std.sync.Channel.unbounded(),
         wakes: std.sync.Mutex.new([]), writing: std.sync.Atomic.new(0), busy: std.sync.Atomic.new(0), rests: std.sync.Atomic.new(false), doing: std.sync.Mutex.new([]),
     }
 }
@@ -112,11 +114,20 @@ priv const READ_NS: u64 = 20_000_000_000
 
 /// Does it, and has it known meanwhile where.
 pub fn Files.at<T>(f: Files, place: str, within_ns: u64, does: || -> T) -> T needs { std.sys.Clock } {
+    let since = f.enters(place, within_ns)
+    let out = does()
+    f.leaves(place, since)
+    out
+}
+
+priv fn Files.enters(f: Files, place: str, within_ns: u64) -> u64 needs { std.sys.Clock } {
     let since = std.sys.Clock.now()
     f.doing.with { all => all.push(Visit { place: place.clone(), since, late_at: since + within_ns }) }
-    let out = does()
+    since
+}
+
+priv fn Files.leaves(f: Files, place: str, since: u64) {
     f.doing.with { all => if (all.find_index { one => one.since == since && one.place == place }) is .Some(i) { let _ = all.remove(i) ?? { return } } }
-    out
 }
 
 /// The file or folder where a thread hangs: one that took longer than anybody waits for it, or `.None`. With `any` the
@@ -153,6 +164,33 @@ priv fn Files.finds(f: Files, from: std.sync.Channel<(For, machine.Look)>, count
     }
 }
 
+/// So many threads work in shared folders. One share has a few of them at most, so that a folder that hangs holds up no
+/// other for long.
+pub const SHARERS: u64 = 16
+
+/// The end waits longer for what is written.
+priv fn Files.did_share(f: Files, writes: bool) { if writes { f.did(f.writing) } else { f.did(f.busy) } }
+
+pub fn Files.share(f: Files, move one: ToShare) {
+    let writes = one.work.writes()
+    let _ = if writes { f.writing.fetch_add(1, .AcqRel) } else { f.busy.fetch_add(1, .AcqRel) }
+    if f.shares.send(move one).is_err() { f.did_share(writes) }
+}
+
+/// One of these threads.
+pub fn Files.works_in_shares(f: Files) needs { Chores, share.Renames } {
+    loop {
+        let ToShare { id, place, work } = f.shares.recv() ?? { return }
+        let writes = work.writes()
+        let rests: Option<str> = if f.rests.load(.Acquire) { .Some(NOT_NOW) } else { .None }
+        let since = f.enters(place, READ_NS)
+        let did = (move work).does(rests, std.time.wall_ns().to_u64() / 1_000_000)
+        f.leaves(place, since)
+        let _ = f.read.send(.Shared(id, move did))
+        f.did_share(writes)
+    }
+}
+
 /// From now on nothing is begun, also nothing of what waits, or everything again.
 pub fn Files.rest(f: Files, rests: bool) needs { machine.Helpers } { f.rests.store(rests, .Release); machine.Helpers.allows(!rests) }
 
@@ -164,11 +202,13 @@ pub fn Files.finish(f: Files) needs { machine.Helpers } {
     f.rules.close()
     f.looks.close()
     f.turns.close()
+    f.shares.close()
     while f.reads.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.tries.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.rules.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.looks.try_recv() is .Ok(_) { f.did(f.busy) }
     while f.turns.try_recv() is .Ok(_) { f.did(f.writing) }
+    while f.shares.try_recv() is .Ok(one) { f.did_share(one.work.writes()) }
 }
 
 priv const CALMS_AGAIN_NS: u64 = 10_000_000
@@ -205,13 +245,14 @@ pub fn end_helpers() needs { Ending } {
 }
 
 pub fn Files.release(move f: Files) needs { std.os.Libc } {
-    let Files { reads, tries, rules, looks, turns, known, read, wakes, writing: _, busy: _, rests: _, doing } = move f
+    let Files { reads, tries, rules, looks, turns, shares, known, read, wakes, writing: _, busy: _, rests: _, doing } = move f
     let _ = std.sync.Mutex.into_inner(move doing)
     reads.release()
     tries.release()
     rules.release()
     looks.release()
     turns.release()
+    shares.release()
     known.release()
     read.release()
     let all = std.sync.Mutex.into_inner(move wakes)

@@ -118,7 +118,7 @@ pub fn all_of(fd: std.os.Fd, path: str, most: u64) -> Vec<u8> needs { Disk } fai
     std.bytes.Bytes.into_vec(move out)
 }
 
-priv fn taken(path: str) -> No { No { why: "$path already exists", fault: .Taken } }
+pub fn taken(path: str) -> No { No { why: "$path already exists", fault: .Taken } }
 
 /// Gives a file another name, which nothing may have yet.
 pub fn rename_new(from_dir: std.os.DirFd, from: str, to_dir: std.os.DirFd, to: str, path: str) needs { Disk } fails { No } {
@@ -185,4 +185,4 @@ priv fn drop_left_over(dir: std.os.DirFd) needs { Disk } {
     }
 }
 
-priv fn runs(pid: i32) -> bool needs { Renames } { match try Renames.kill(pid, 0) { .Ok(_) => true, .Err(e) => e.code != std.os.ESRCH } }
+pub fn runs(pid: i32) -> bool needs { Renames } { match try Renames.kill(pid, 0) { .Ok(_) => true, .Err(e) => e.code != std.os.ESRCH } }

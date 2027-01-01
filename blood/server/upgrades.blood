@@ -167,11 +167,12 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     match up.step {
         .Calms => if host.is_done() {
             l.shells.leaves(now)
+            l.shares.leave()
             // With nothing typed that waits, nothing else would wake the loop.
-            if l.shells.can_all_go() { return l.carries(mut host, move up, files, now) }
+            if l.shells.can_all_go() && l.shares.can_go() { return l.carries(mut host, move up, files, now) }
             up.step = .Leaves { until: now + CARRIES_NS }
         },
-        .Leaves { until } => if host.is_done() && (now >= until || l.shells.can_all_go()) { return l.carries(mut host, move up, files, now) },
+        .Leaves { until } => if host.is_done() && (now >= until || l.shells.can_all_go() && l.shares.can_go()) { return l.carries(mut host, move up, files, now) },
         .Answers { until } => if now >= until || host.owes_nothing() {
             host.returns = .Some(now)
             host.parts()
@@ -239,6 +240,9 @@ priv fn Loop.shuts_door(mut l: Loop) needs { Io } {
 priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files, now: u64) needs { Io } {
     let (runs, stays) = l.shells.carry(now)
     runs.append_move(l.sessions.carry())
+    let (folders, hang) = l.shares.carry()
+    runs.append_move(folders)
+    stays.append_move(hang)
     let ends: Vec<WouldEnd> = []
     for one in stays {
         let row = host.m.blocks.get_cloned(one.0) ?? { continue }
@@ -266,6 +270,7 @@ priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<e
     let Upgrade { call, file, step, .. } = move up
     if move file is .Some(fd) { std.os.close_quiet(move fd); let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {} }
     l.shells.stays()
+    l.shares.stay()
     if step is .Parts { .. } || step is .Edge || step is .Helpers { .. } { l.rests = false; host.starts.tells.push(.Resume) }
     l.outside.stays(now)
     l.outside.tell(.Hold(false))
@@ -351,6 +356,10 @@ pub fn Loop.take_up(mut l: Loop, move runs: Vec<GoesOn>, mut host: Host) -> Vec<
         let generation = maker.generation ?? { continue }
         if maker.id == LOGS {
             match try l.sessions.goes_on(block, run, generation, carried) { .Ok(_) => there.push((block, run)), .Err(no) => host.notes.push("the session of an agent does not go on: ${no.why}") }
+            continue
+        }
+        if maker.id == FOLDERS {
+            match try l.shares.goes_on(block, run, generation, carried) { .Ok(_) => there.push((block, run)), .Err(no) => host.notes.push("a shared folder does not go on: ${no.why}") }
             continue
         }
         let taken = match fd {
