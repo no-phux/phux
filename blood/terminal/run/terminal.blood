@@ -183,12 +183,12 @@ priv fn Terminal.tell_typed(t: Terminal, move told: Vec<(u64, Verdict)>, mut new
     for (ticket, verdict) in move told { t.tell(.Typed { ticket, verdict }, mut news) }
 }
 
-/// The program in front says that it is `name`, or nothing any more.
+/// The program in front is called `name`, or nobody there is known. Who says that has made sure that it is no shell, which
+/// reads for everybody.
 pub fn Terminal.set_reader(mut t: Terminal, name: Option<str>) needs { Tty } {
     t.reader = .None
     let .Some(name) = name else { return }
-    // The shell reads for everybody.
-    if t.child.leader() is .Some(front) { if front != t.child.pid { t.reader = .Some((name.clone(), front)) } }
+    if t.child.leader() is .Some(front) { t.reader = .Some((name.clone(), front)) }
 }
 
 // ---- Size ----

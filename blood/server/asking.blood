@@ -26,7 +26,8 @@ pub fn Shells.hear_words(mut s: Shells, i: u64) needs { Shelled } {
     if s.all[i].seat.is_titled(about.title) { s.all[i].seat.title_asks(s.agent_in_front(i), s.clock) }
     if !about.statuses.is_empty() || s.all[i].seat.says_itself() {
         let front: Option<(i32, Option<u64>)> = .None
-        if s.ts.processes(s.all[i].n) is .Some(p) { if p.1 is .Some(pgid) { if pgid != p.0 { front = .Some((pgid, began_at(pgid))) } } }
+        // A shell passes on what others say, so it is not who says it.
+        if s.ts.processes(s.all[i].n) is .Some(p) { if p.1 is .Some(pgid) { if group_in_front(p.0, pgid) is .Some(g) { if !agents.is_shell_to_type_in(g.argv) { front = .Some((pgid, g.started)) } } } }
         s.all[i].seat.speaks(about.statuses, front)
     }
     s.tells(i)
