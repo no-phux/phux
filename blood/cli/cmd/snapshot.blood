@@ -73,7 +73,13 @@ pub fn run(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
     if c.rendered { fail phux.not_here("`phux snapshot --rendered`") }
     let (l, target) = if c.session is .Some(typed) { phux.link.of(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
     let of = l.block_to_read(if target.is_empty() { .None } else { .Some(target) }, mut out)?
-    if !phux.screen.has_one(mut l, of)? { fail phux.not_here("reading what is no terminal") }
+    if phux.screen.without_one(mut l, of)? is .Some(flavor) {
+        if c.of_a_screen() is .Some(flag) {
+            fail phux.misused("`${flag}` applies to a terminal only, and ${of.at.text()} is a ${flavor.name.text()}", "drop `${flag}`, or name a terminal")
+        }
+        phux.document.read(mut l, of, flavor)?.print(c.out, mut out)?
+        return 0
+    }
     if c.out is .Some(_) {
         fail phux.misused("`--out` writes a document's content to a file, and ${of.at.text()} is a terminal", "drop `--out`; a terminal's screen prints on stdout")
     }
@@ -92,6 +98,16 @@ pub fn run(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
     if c.tail is .Some(n) { s.clip(n) }
     s.print(of, out.screen && !c.unwrap, mut out)
     0
+}
+
+/// The first option that only a terminal has an answer to.
+priv fn Snapshot.of_a_screen(c: Snapshot) -> Option<str> {
+    let given: [(str, bool); 7] = [
+        ("--scrollback", c.scrollback is .Some(_)), ("--cells", c.cells), ("--tail", c.tail is .Some(_)), ("--unwrap", c.unwrap),
+        ("--to-cursor", c.to_cursor), ("--format", c.is_rendered()), ("--since-agent", c.since_agent),
+    ]
+    for (flag, is_given) in given { if is_given { return .Some(flag.clone()) } }
+    .None
 }
 
 priv fn Snapshot.is_rendered(c: Snapshot) -> bool { c.format == .Some(Format.Html) || c.format == .Some(Format.Vt) }
