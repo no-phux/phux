@@ -166,6 +166,8 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
         major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch,
         server: h.server, host: h.m.host, client: id, max_chunk_bytes: chunk,
         you: .Some(caller.attribution()), program: "phux ${VERSION}", may: .Some(move may), held: .Some(move held), within: hello.within.clone(),
+        // Input goes in only for the reader and the run that it names.
+        features: .Some(["for_reader", "for_run"]),
     })
     let line = client.line()
     h.clients.push(client)
