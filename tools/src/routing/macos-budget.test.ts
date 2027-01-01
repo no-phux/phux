@@ -61,6 +61,29 @@ test("macOS jobs stay on the budget", () => {
   expect(found).toEqual([...MACOS_BUDGET].toSorted());
 });
 
+test("side branches share two of the five Macs, and main waits behind none of them", () => {
+  // These run on main or a tag alone. blood.yml holds build-cli.yml to it, as it is the one that branches start.
+  const own = new Set(["release.yml", "next.yml", "blood-tip.yml", "claude-talk-release.yml"]);
+  const groups = (lane: Table) => {
+    const limit = table(lane["concurrency"]);
+    // Without this a third run that waits would cancel the second.
+    expect(limit["queue"]).toBe("max");
+    const group = str(limit["group"]) ?? "";
+    expect(group).toMatch(/^\$\{\{ \(?github\.ref == 'refs\/heads\/main' .*github\.run_id/);
+    return group.match(/mac-side-\d/g) ?? [];
+  };
+  const shared = new Set(groups(jobs(workflow("blood.yml"))["cli-mac"] ?? {}));
+  for (const file of workflowNames().filter((name) => !own.has(name) && name !== "build-cli.yml")) {
+    for (const [id, lane] of Object.entries(jobs(workflow(file)))) {
+      if (calledWorkflow(uses(lane)) !== undefined || appleLegs(id, lane).length === 0) continue;
+      const found = groups(lane);
+      expect(found).not.toEqual([]);
+      for (const group of found) shared.add(group);
+    }
+  }
+  expect([...shared].toSorted()).toEqual(["mac-side-1", "mac-side-2"]);
+});
+
 test("the budget counts each Apple matrix row regardless of how the runner is selected", () => {
   const include = [
     { lane: "first", os: "macos-26" },
