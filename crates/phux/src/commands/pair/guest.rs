@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use usage::ValueEnum;
 
 use super::format_rfc3339;
-use crate::commands::verbs;
+use crate::commands::around::{Invited, around};
 
 /// What a guest may do: `--may`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -51,12 +51,12 @@ pub(super) fn invite(
     name: Option<String>,
     socket: &Path,
 ) -> Result<Whom, ExitCode> {
-    let verbs::Invited {
+    let Invited {
         block,
         called,
         is_chat,
         is_outside,
-    } = verbs::guests_block(only, may == MayArg::Start, socket)?;
+    } = around().invited(only, may == MayArg::Start, socket)?;
     Ok(Whom {
         invite: Invite {
             host: block.host,
@@ -95,7 +95,7 @@ impl Whom {
             "make a link with which whoever has it types into {called} and runs commands there as \
              you"
         );
-        crate::commands::confirm::confirmed_for(json, yes, &action)
+        crate::commands::consent::confirmed_for(json, yes, &action)
     }
 }
 
@@ -121,7 +121,7 @@ pub(super) fn mint(
     let ticket = tickets::invite(&registry, &whom.invite, seconds, ticket);
     let ticket = ticket.map_err(|why| why.to_string())?;
     if whom.invite.may == May::Start {
-        match verbs::what_starts(whom.invite.block, &whom.socket) {
+        match around().starts(whom.invite.block, &whom.socket) {
             Ok(read) => drop(whom.starts.set(read)),
             Err(why) => {
                 let called = &whom.invite.called;
@@ -161,7 +161,7 @@ pub(super) fn document(whom: &Whom) -> Value {
 
 /// What they start, in lines for a person.
 pub(super) fn runs(whom: &Whom) -> Vec<String> {
-    whom.starts.get().map_or_else(Vec::new, verbs::what_it_runs)
+    whom.starts.get().map_or_else(Vec::new, super::what_it_runs)
 }
 
 /// What the link lets them do, in words.

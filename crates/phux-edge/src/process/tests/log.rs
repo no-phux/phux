@@ -20,6 +20,7 @@ struct Server {
     to: OwnedWriteHalf,
     from: BufReader<OwnedReadHalf>,
     log: JoinHandle<std::io::Result<()>>,
+    counted: Vec<u64>,
 }
 
 impl Server {
@@ -29,7 +30,12 @@ impl Server {
         let log = tokio::spawn(async move { keep(its_words, &dir, "1").await });
         let (from, to) = words.into_split();
         let from = BufReader::new(from);
-        let mut server = Self { to, from, log };
+        let mut server = Self {
+            to,
+            from,
+            log,
+            counted: Vec::new(),
+        };
         assert_eq!(server.hears().await?, json!({ "log": "1" }));
         Ok(server)
     }
@@ -52,6 +58,22 @@ impl Server {
             assert!(wrote <= number, "{wrote} is too much");
             if wrote == number {
                 return Ok(());
+            }
+        }
+    }
+
+    /// Hear of it up to `number`, and give the lines that are still needed.
+    async fn keeps(&mut self, number: u64) -> Tested<Vec<u64>> {
+        loop {
+            let said = self.hears().await?;
+            if said["settled"] == json!(true) {
+                self.counted.clear();
+            }
+            let counted = said["counted"].as_array().ok_or_else(|| said.to_string())?;
+            self.counted
+                .extend(counted.iter().filter_map(Value::as_u64));
+            if said["wrote"] == json!(number) {
+                return Ok(self.counted.clone());
             }
         }
     }
@@ -135,10 +157,10 @@ async fn what_is_only_counted_is_not_said_to_be_written() -> Tested {
         server.says(&done(n, 1000, "HOST_READ")).await?;
     }
     server.says(&done(5, 2000, "APPLY move")).await?;
-    server.wrote(1).await?;
+    assert_eq!(server.keeps(5).await?, [2, 3, 4]);
     // The minute after has the next one alone.
     server.says(&done(6, 61_000, "HOST_READ")).await?;
-    server.wrote(5).await?;
+    assert_eq!(server.keeps(6).await?, [6]);
     server.ends().await?;
     let records = kept(dir.path())?;
     assert_eq!(

@@ -15,7 +15,7 @@ pub(crate) struct Stopped {
 }
 
 impl Stopped {
-    pub(super) fn new(target: &RemoteTarget, entry: &RemoteEntry) -> Self {
+    pub(crate) fn new(target: &RemoteTarget, entry: &RemoteEntry) -> Self {
         let ssh_host = entry.ssh.clone().unwrap_or_else(|| {
             if target.user.is_some() {
                 target.registry_name()

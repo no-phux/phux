@@ -48,8 +48,8 @@ pub async fn keep(words: UnixStream, dir: &Path, build: &str) -> io::Result<()> 
                 Ok(goes_on)
             });
             // Also when the next one failed, or the server says these again.
-            if let Some(wrote) = kept.news() {
-                say(&mut to, &FromLog::Wrote { wrote }).await;
+            if let Some(news) = kept.news() {
+                say(&mut to, &news).await;
             }
             if !goes_on? {
                 return Ok(());
@@ -82,9 +82,13 @@ struct Kept {
     log: AuditLog,
     /// The last line that was read.
     last: u64,
-    /// The first line that is only counted so far.
-    counted: Option<u64>,
-    /// The last that the server knows of.
+    /// The lines that are only counted so far, and the server does not know it.
+    counted: Vec<u64>,
+    /// Whether it knows of some.
+    knows_counted: bool,
+    /// Whether those are written now.
+    is_settled: bool,
+    /// The last line that the server knows of.
     said: u64,
     /// Lines that were no good, until that is written down.
     unread: u64,
@@ -101,7 +105,9 @@ impl Kept {
         Self {
             log,
             last: 0,
-            counted: None,
+            counted: Vec::new(),
+            knows_counted: false,
+            is_settled: false,
             said: 0,
             unread: 0,
             old: 0,
@@ -190,7 +196,9 @@ impl Kept {
         }
         tracing::error!(count, what, "lines for the audit log are left out");
         let entry = left_out(what, count, None);
-        self.append(|log| log.append_at(entry, None, false, Timestamp::now()))?;
+        self.append(None, |log| {
+            log.append_at(entry, None, false, Timestamp::now())
+        })?;
         *of(self) = 0;
         Ok(())
     }
@@ -200,46 +208,56 @@ impl Kept {
         number: u64,
         write: impl FnOnce(&mut AuditLog) -> io::Result<()>,
     ) -> io::Result<()> {
-        self.append(write)?;
+        self.append(Some(number), write)?;
         self.last = number;
-        if self.log.only_counts() {
-            self.counted.get_or_insert(number);
-        }
         Ok(())
     }
 
     /// That can also write what was counted before.
-    fn append(&mut self, write: impl FnOnce(&mut AuditLog) -> io::Result<()>) -> io::Result<()> {
-        let before = self.log.times_settled();
+    fn append(
+        &mut self,
+        number: Option<u64>,
+        write: impl FnOnce(&mut AuditLog) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let before = self.log.times();
         write(&mut self.log)?;
-        if self.log.times_settled() != before {
-            self.counted = None;
+        let now = self.log.times();
+        if now.0 != before.0 {
+            self.counted.clear();
+            self.is_settled = true;
+        }
+        if now.1 != before.1 {
+            self.counted.extend(number);
         }
         Ok(())
     }
 
     /// Write what was counted in the minutes before `now`.
     fn at(&mut self, now: Timestamp) -> io::Result<()> {
-        self.log.flush_due_at(now)?;
-        if !self.log.only_counts() {
-            self.counted = None;
-        }
-        Ok(())
+        self.append(None, |log| log.flush_due_at(now))
     }
 
     /// Write all that there is.
     fn settle(&mut self) -> io::Result<()> {
-        self.log.flush_summaries()?;
-        self.counted = None;
+        self.append(None, AuditLog::flush_summaries)?;
         self.log.sync()
     }
 
-    /// Up to where nothing is needed again, if that is news.
-    fn news(&mut self) -> Option<u64> {
-        let counted = self.counted.map_or(self.last, |first| first - 1);
-        let wrote = self.before_left.map_or(counted, |left| left.min(counted));
+    /// What is written now, if that is news.
+    fn news(&mut self) -> Option<FromLog> {
+        let wrote = self
+            .before_left
+            .map_or(self.last, |left| left.min(self.last));
         let wrote = wrote.max(self.said);
-        (std::mem::replace(&mut self.said, wrote) != wrote).then_some(wrote)
+        let counted = std::mem::take(&mut self.counted);
+        let settled = std::mem::take(&mut self.is_settled) && self.knows_counted;
+        let is_further = std::mem::replace(&mut self.said, wrote) != wrote;
+        self.knows_counted = !counted.is_empty() || (self.knows_counted && !settled);
+        (is_further || settled || !counted.is_empty()).then_some(FromLog::Wrote {
+            wrote,
+            counted,
+            settled,
+        })
     }
 }
 
