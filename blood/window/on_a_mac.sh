@@ -99,6 +99,8 @@ pictured() { "$phux" agent surface snapshot "$at" --out "$here/picture" && [ "$(
 check "its picture comes" pictured
 ls -l "$here/picture"
 check "its tree has what is in the file" has "what is in this file" "$phux" agent tree snapshot "$at"
+front() { lsappinfo info -only name "$(lsappinfo front)"; }
+echo "before it is typed in front: $(front)"
 "$phux" agent page type "$at" "typed from phux "
 said $? "it takes what is typed"
 check "and shows it" has "typed from phux" "$phux" agent tree snapshot "$at"
@@ -108,9 +110,9 @@ said $? "the helper goes on"
 "$phux" agent page key "$at" Meta+c
 check "what it copies comes back" has "typed from phux" "$phux" agent page copy "$at"
 
-# What its helper complained of, and which program is in front.
+# What its helper complained of, with the way that brought TextEdit to the front, and which program is in front.
 cat "$(ps -o args= -p "$one" | sed 's/.* --holds //')/log"
-lsappinfo info -only name "$(lsappinfo front)"
+front
 
 edits() { pgrep -x TextEdit; }
 check "TextEdit runs" edits
@@ -118,6 +120,14 @@ kill -9 "$one"
 said $? "the helper is killed"
 check "it ends with a helper that is killed" none edits
 check "and the tile says so" has '"ended"' record "$at"
+# macOS may start a program after its tile is gone. It has to end then too.
+"$phux" spawn --app TextEdit >"$here/late" 2>&1 &
+check "the helper of another tile runs" helper_runs
+kill -9 "$(helper)"
+sleep 5
+starter() { ps -axo args= | awk -v app="$app" 'index($0, app) && / --starts$/ { found = 1 } END { exit !found }'; }
+check "what started its TextEdit ends" none starter
+check "and no TextEdit stays" none edits
 "$phux" relaunch "$at" >/dev/null
 said $? "it is run again"
 check "and its picture comes" pictured
