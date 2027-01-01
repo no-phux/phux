@@ -248,7 +248,7 @@ platforms reject `--open` with exit 2.
 | `binaries`, `backup` | Binary names and nullable backup path |
 | `servers` | Each server of this installation, 1.x and 2.0 and of every profile: `socket`, `result` and `detail`. `current` runs the installed phux already; `behind` runs another one and was not asked (`--check`); `other_installation` runs the program in `detail`, null if nobody can tell, and is left alone; the rest as below. With `up-to-date`, one that is behind is upgraded |
 | `server_handoff` | `result` (`upgrading`, `no_server`, `skipped`, `refused`, `failed`) and `detail` of the first of them that was asked; else null. Check on exit 0. |
-| `desktop` | For an installed Phux Blood on the blood channel: `result` (`updated`, `current`, `failed`; `available` with `--check`, its short commit in `detail`) and `detail`; else null. Check on exit 0. |
+| `desktop` | For an installed Phux Blood: `result` (`updated`, `current`, `failed`; `available` with `--check`, its short commit in `detail`) and `detail`; else null. Check on exit 0. |
 | `path_shadowed_by` | First `phux` on `PATH` if it resolves to a different file from the release install; else null |
 
 Only `direct-release` is mutable. Other sources allow `--check` but refuse

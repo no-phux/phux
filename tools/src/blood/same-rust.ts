@@ -207,8 +207,14 @@ export function renew(phux: string, client: string, page: string): void {
   put("page", phux, page);
 }
 
-/** Make PHUX of an earlier one with CLIENT and PAGE in it. Whatever is missing or in doubt, and it is compiled. */
-export function take(target: string, phux: string, client: string, page: string): number {
+/** Make PHUX of CHANNEL of an earlier one with CLIENT and PAGE in it. Whatever is missing or in doubt, and it is compiled. */
+export function take(
+  channel: string,
+  target: string,
+  phux: string,
+  client: string,
+  page: string,
+): number {
   if (existsSync(phux)) throw new Failure(`${phux} is there already`);
   const next = `${phux}.same`;
   let run = "";
@@ -220,7 +226,7 @@ export function take(target: string, phux: string, client: string, page: string)
       // An artifact does not keep it.
       chmodSync(next, 0o755);
       renew(next, client, page);
-      nameBuild(next, "blood", "HEAD");
+      nameBuild(next, channel, "HEAD");
       renameSync(next, phux);
       run = found.run;
     }

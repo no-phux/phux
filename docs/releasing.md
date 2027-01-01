@@ -92,7 +92,8 @@ a successful upload to one does not establish availability on the other.
 
 `next.yml` runs every four hours and by dispatch, one at a time. It publishes
 the newest `main` commit whose push `ci` is green, and rebuilds the CLI only
-when its inputs changed since the commit `next.json` names.
+when its inputs changed since the commit `next.json` names. The desktop app
+follows when it changed and that commit's push `blood` is green too.
 
 ## Blood
 
