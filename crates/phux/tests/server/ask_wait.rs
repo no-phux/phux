@@ -7,6 +7,7 @@ use std::time::Duration;
 use nix::sys::signal::Signal;
 use serde_json::Value;
 
+use crate::box_there::Any;
 use crate::cli::{Said, claude, phux, phux_command, shows, with};
 use crate::cli_asks::{answer, asks_in, open_in};
 use crate::client::Client;
@@ -115,6 +116,42 @@ fn a_question_without_an_answer_says_what_became_of_it() {
     assert_eq!(back.code, Some(1), "{back:?}");
     assert!(back.err.contains("taken back"), "{back:?}");
     assert_eq!(open_in(&server, &at), Value::Null);
+}
+
+/// The way to another computer hears the signals too, and must not end the
+/// command before it took its question back.
+#[test]
+fn a_question_on_another_computer_is_taken_back_as_one_here() {
+    // phux in Rust does not do it yet.
+    if std::env::var_os("PHUX_TEST_SERVER").is_none() {
+        return;
+    }
+    let (near, far) = (Any::start(2), Any::start(2));
+    near.links(&far);
+    far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
+    let open = || {
+        let listed = far.does(&["agent", "questions", "@1"]);
+        serde_json::from_str::<Value>(&listed).unwrap()["questions"][0]["question"].clone()
+    };
+    let mut signals = vec![Signal::SIGINT, Signal::SIGTERM];
+    // Whoever runs the tests under `nohup` has it ignored here too.
+    if !phux_resource::proc_query::ignores(Signal::SIGHUP as i32) {
+        signals.push(Signal::SIGHUP);
+    }
+    for signal in signals {
+        let question = format!("{signal}?");
+        let mut command = near.command(&["ask", "--wait", "--id", "go", "box/@1", &question]);
+        command.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let child = command.spawn().unwrap();
+        until("the question", || {
+            (open() == question.as_str()).then_some(())
+        });
+        send(&child, signal);
+        let back = ended(child);
+        assert_eq!(back.code, Some(1), "{signal}: {back:?}");
+        assert!(back.err.contains("taken back"), "{signal}: {back:?}");
+        assert_eq!(open(), Value::Null, "{signal}");
+    }
 }
 
 fn send(child: &Child, signal: Signal) {
