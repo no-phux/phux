@@ -258,4 +258,7 @@ judges = [
   "server::forward_calls::whoever_listens_hears_of_connections_and_that_another_ended_it",
   "server::keys::a_program_uses_the_keys_of_the_client_that_offers_them",
   "server::keys::keys_are_lent_only_where_the_config_says_so_and_by_who_may_type",
+  "lifecycle_e2e::added_computer_e2e::a_long_temporary_folder_is_no_hindrance",
+  "lifecycle_e2e::upgrade_e2e::agent_session_and_its_log_survive_graceful_upgrade",
+  "lifecycle_e2e::upgrade_e2e::child_and_scrollback_survive_graceful_upgrade",
 ]
