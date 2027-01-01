@@ -1,0 +1,90 @@
+/// A block that one program has and another one wants, and what a program hears when it has one again.
+namespace phuxd
+
+priv const HAS_IT: [u8; 32] = [6; 32]
+priv const ANOTHER: [u8; 32] = [5; 32]
+
+/// A host whose block the program 1 has, and the program 2, which began its run.
+pub struct Two { h: Host, at: wire.BlockRef, run: wire.RunId }
+
+priv fn wanted_by_two() -> Two needs { std.sys.Random } fails { std.os.Errno, wire.Fault, Misread } {
+    let (h, at) = host_with_block()?
+    let name = wire.CreatorName.new("test.other")?
+    let row = h.m.blocks.get_cloned(at.block) ?? { fail Misread { why: "no block" } }
+    let run = (row.run ?? { fail Misread { why: "no run" } }).id
+    h.m.next_alias = wire.Alias { n: 50 }
+    h.m.blocks.insert(at.block, wire.Block {
+        made_by: wire.FlavorRef { creator: name.clone(), ..row.made_by.clone() }, detached: .Some(wire.Detached { since: wire.Stamp { n: 1 }, why: .Known(.NotPlaced) }), ..row
+    })
+    for (id, line) in [(1u64, ANOTHER), (2, HAS_IT)] {
+        h.is_up(Maker { id: id + 10, name: name.clone(), declaration: declaration()?, generation: .Some(wire.CreatorGeneration { n: id }), line, has_door: true, p: Program { is_listed: true } })
+    }
+    h.homes.insert((at.block, run), store.Lines { block: at.block, run, began: HAS_IT, last: ANOTHER })
+    Two { h, at, run }
+}
+
+pub fn Two.index(t: Two, maker: u64) -> u64 { (t.h.makers.find_index { m => m.line == (if maker == 1 { ANOTHER } else { HAS_IT }) }) ?? 99 }
+
+pub fn Two.resumes(mut t: Two) { t.h.hear_program(t.index(2), .RunResumed(creator.RunResumed { generation: wire.CreatorGeneration { n: 2 }, block: t.at.block, run: t.run, proc: .None }), 0) }
+
+/// Has the store answer until nobody waits for it. How many changes it was asked for.
+pub fn Two.settles(mut t: Two, answer: store.Answer) -> u64 needs { std.test.Asserts } {
+    let changes = 0u64
+    while t.h.is_busy() {
+        changes += 1
+        assert changes < 10
+        t.h.stored(t.h.kept.numbered(), answer.clone())
+    }
+    changes
+}
+
+pub fn Two.was_told(t: Two, maker: u64, is_it: (wire.ToCreator) -> bool) -> bool { t.h.makers[t.index(maker)].told.any({ one => is_it(one) }) }
+
+test "a program that began a run gets it back, once that is kept" {
+    provide { std.sys.Host } {
+        let t = wanted_by_two()?
+        t.resumes()
+        // Who has it hears nothing while it may still keep it.
+        assert t.h.is_busy() && !t.was_told(1, { one => one is .RunAnswered(_) })
+        let _ = t.settles(.Done)
+        assert t.was_told(1, { one => if one is .RunAnswered(a) { a.answer is .Known(.HeldElsewhere(_)) } else { false } })
+        assert t.was_told(2, { one => if one is .RunAnswered(a) { a.answer is .Known(.Kept(_)) } else { false } })
+        assert t.h.owner(t.at.block) == Option.Some(t.index(2))
+    }
+}
+
+test "a program is refused once when the store can't keep what it takes over" {
+    provide { std.sys.Host } {
+        let t = wanted_by_two()?
+        t.resumes()
+        assert t.settles(.Failed(.Full("no room"))) == 1
+        assert t.was_told(2, { one => one is .NotTaken(_) }) && !t.was_told(1, { one => one is .RunAnswered(_) })
+        assert t.h.owner(t.at.block) == Option.Some(t.index(1))
+    }
+}
+
+test "a program that has a run again hears who looks at it" {
+    provide { std.sys.Host } {
+        let t = wanted_by_two()?
+        let id = t.h.join(client.Hello.new("one"), Peer {})
+        t.h.ask(id, .ViewOpen(client.ViewOpen { request_id: 1, block: t.at, output: "", formats: [terminal.OUTPUT] }))
+        assert t.was_told(1, { one => one is .OutputWatched(_) }) && !t.was_told(2, { one => one is .OutputWatched(_) })
+        t.resumes()
+        let _ = t.settles(.Done)
+        assert t.was_told(2, { one => if one is .OutputWatched(w) { w.watched && w.run == t.run } else { false } })
+    }
+}
+
+test "who looks at a block hears that its program is away before the view ends" {
+    provide { std.sys.Host } {
+        let t = wanted_by_two()?
+        let id = t.h.join(client.Hello.new("one"), Peer {})
+        t.h.ask(id, .Subscribe(client.Subscribe { request_id: 1, to: wire.Subscription { host: true, every_session: true, sessions: [], blocks: [] } }))
+        t.h.ask(id, .ViewOpen(client.ViewOpen { request_id: 2, block: t.at, output: "", formats: [terminal.OUTPUT] }))
+        t.h.program_went(t.h.makers[t.index(1)].id, "its connection ended")
+        let (out, said): (std.bytes.Bytes, Vec<str>) = (std.bytes.Bytes.new(), [])
+        t.h.take_out(id, mut out, 0)
+        while !out.is_empty() { match first(mut out) ?? { break } { .EventSent(_) => said.push("away"), .ViewEnd(_) => said.push("over"), _ => {} } }
+        std.test.assert_eq("in this order", std.text.join(said, ", "), "away, over")
+    }
+}

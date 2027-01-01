@@ -1,0 +1,28 @@
+/// What hooks hear of the whole host, from clients and blocks that come and go.
+namespace phuxd
+
+priv fn Bench.hooks_heard(mut b: Bench) -> Vec<str> {
+    b.settle()
+    ["${e.name} ${std.text.join(["${f.0}=${f.1}" for f in e.facts], " ")}" for e in std.mem.take(mut b.h.ears.heard)]
+}
+
+test "hooks hear of blocks, clients and agents what they did on 1.x" {
+    let b = new_bench()?
+    let old = b.block(b.ours)?
+    b.h.ears = Ears.new(b.h.m).wanted(true, b.h.m, b.h.live)
+    assert b.hooks_heard().is_empty()
+    let block = b.block(b.ours)?
+    assert b.hooks_heard() == ["after-new-pane terminal-id=2 session=ours"]
+    let ask = wire.Ask { id: wire.AskId.new("q")?, revision: 1, title: "Go on?", form: .Known(.Confirm), answerable: true, answer_by: .Known(.Anyone), exact: false }
+    b.h.heard(1, .Asked(creator.Asked { generation: wire.CreatorGeneration { n: 1 }, block: old, run: b.run_of(old), ask }))
+    let waits = b.hooks_heard()
+    assert waits.len() == 1 && waits[0].starts_with("agent-state-changed terminal-id=1 ") && waits[0].ends_with(" to=blocked")
+    let owner = b.owner()
+    assert b.hooks_heard().is_empty()
+    b.asks(owner, .Showing(client.Showing { session: .Some(b.ours), block: .Some(block) }))
+    assert b.hooks_heard() == ["client-attached client-id=$owner session=ours", "focus-changed terminal-id=2 client-id=$owner"]
+    b.h.leave(owner)
+    assert b.hooks_heard() == ["client-detached client-id=$owner session=ours"]
+    b.does(closes(.Block(block)))?
+    assert b.hooks_heard() == ["pane-exit terminal-id=2"]
+}

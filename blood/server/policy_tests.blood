@@ -1,0 +1,71 @@
+namespace phuxd
+
+priv fn policy_answer(allowed: bool, reason: str, more: str = "") -> str {
+    "{\"is_trusted\":true,\"document\":{\"store\":\"valid\",\"warnings\":[\"odd\"],\"explain\":{\"sources\":[],\"decisions\":[{\"transport\":\"unix\",\"allowed\":$allowed$reason},{\"transport\":\"forward\",\"allowed\":false,\"reason\":\"no tunnels\"},{\"transport\":\"share\",\"allowed\":true}]}$more}}"
+}
+
+/// What a server hears of the policy from an edge that says this.
+priv fn said_with(root: str, script: str) -> str needs { std.sys.Fs, std.sys.Process, std.os.Libc } fails { std.sys.IoError } {
+    let edge = "$root/phux-edge"
+    std.sys.Fs.write(edge, std.bytes.of_str("#!/bin/sh\n$script\n"))?
+    set_mode(edge, 0o755)?
+    match try judged_by(["/usr/bin/env", edge]) { .Ok(says) => "goes on, ${std.text.join(says.warnings, ", ")}, ${says.no_share ?? "shares"}, ${says.no_forward ?? "forwards"}${if says.has_full_log { ", each read" } else { "" }}", .Err(no) => no.why }
+}
+
+test "a server does not start against the machine policy, nor against one that nobody can read" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.r#test.TempDir.with_prefix("phux-policy")?
+        let at = root.path().clone()
+        let all = try { [said_with(at, script)? for script in [
+            "echo '${policy_answer(true, "")}'", "echo '${policy_answer(false, ",\"reason\":\"network.deny-transports\"")}'", "echo '${policy_answer(true, "")}'; exit 1", "echo no", "echo '{\"is_trusted\":true,\"document\":{\"warnings\":[],\"explain\":{\"decisions\":[]}}}'",
+            "echo '${policy_answer(true, "", ",\"audit_reads\":\"full\"")}'", "echo '${policy_answer(true, "", ",\"audit_reads\":null")}'",
+            "[ \"$*\" = 'policy --explain' ] && echo '${policy_answer(true, "")}'",
+            "echo '${policy_answer(true, "")}' | sed s/is_trusted.:true/is_trusted\\\":false/",
+        ]] }
+        root.close()?
+        let all = all?
+        assert all[0] == "goes on, odd, shares, no tunnels" && all[1] == "network.deny-transports" && all[2] == "the machine policy can not be trusted"
+        assert all[3].starts_with("the machine policy can not be read") && all[4].ends_with("says nothing of unix") && all[7] == all[0] && all[8] == all[2]
+        assert all[5] == "${all[0]}, each read" && all[6] == all[0]
+        assert (try judged_by(["$at/none/phux-edge"])).is_err()
+    }
+}
+
+priv fn forbidden_by(rule: str) -> str {
+    "{\"is_trusted\":true,\"document\":{\"warnings\":[],\"explain\":{\"decisions\":[{\"transport\":\"forward\",\"allowed\":false,\"reason\":\"machine policy managed by IT: network.$rule in /etc/phux/policy.toml\"}]}}}"
+}
+
+test "a client is forwarded where the policy allows it, and a rule for places that were not named forbids nothing" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.r#test.TempDir.with_prefix("phux-policy")?
+        let edge = "${root.path()}/phux-edge"
+        let asks: Vec<str> = [edge.clone()]
+        let script = "#!/bin/sh\necho \"$$*\" >'${root.path()}/asked'\ncase \"$$*\" in *--host*) echo '${forbidden_by("deny-hosts")}';; *--peer*) echo '${forbidden_by("deny-egress")}';; *) echo '${forbidden_by("allow-hosts")}';; esac\n"
+        std.sys.Fs.write(edge, std.bytes.of_str(script)) ?? {}
+        set_mode(edge, 0o755) ?? {}
+        let ip: std.sys.IpAddr = .V4(std.sys.Ipv4Addr.LOCALHOST)
+        let all = [forwards_by(asks, .Some("-x"), .Some(ip), .Dials) ?? .Some("?"), forwards_by(asks, .None, .Some(ip), .Listens) ?? .Some("?"), forwards_by(asks, .None, .None, .Dials) ?? .Some("?")]
+        let _ = forwards_by(asks, .Some("-x"), .Some(ip), .Dials) ?? .None
+        let asked = std.sys.Fs.read_text("${root.path()}/asked") ?? ""
+        root.close()?
+        assert (all[0] ?? "").contains("deny-hosts") && (all[1] ?? "").contains("deny-egress") && all[2] is .None
+        assert asked == "policy --explain --transport forward --host -x --peer 127.0.0.1:1\n"
+    }
+}
+
+test "a server does not start if its edge says that it would not" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.r#test.TempDir.with_prefix("phux-check")?
+        defer { root.close_quiet() }
+        let at = "${root.path()}/phux-edge"
+        let all: Vec<str> = []
+        for script in ["[ \"$*\" = '--check --socket s' ] || { echo no >&2; exit 1; }", "echo 'phux-edge: no mode' >&2; exit 1", "exit 2"] {
+            std.sys.Fs.write(at, std.bytes.of_str("#!/bin/sh\n$script\n"))?
+            set_mode(at, 0o755)?
+            let said: str = match try is_allowed([at.clone(), "--socket", "s"]) { .Ok(.None) => "starts", .Ok(.Some(why)) => "starts, as $why", .Err(no) => no.why.clone() }
+            all.push(said)
+        }
+        assert all == ["starts", "no mode", "starts, as $at ended without an answer"]
+        assert is_allowed([])? is .None && is_allowed(["/no/edge"])? is .Some(_)
+    }
+}

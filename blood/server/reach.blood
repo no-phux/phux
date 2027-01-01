@@ -1,0 +1,184 @@
+/// Where a client elsewhere gets to from this computer, and where this computer listens for one (docs/ssh.md). It waits
+/// for other computers, so it runs on a thread.
+namespace phuxd
+
+/// So long a connection has to be made.
+pub const DIALS_NS: u64 = 10_000_000_000
+priv const PROBES_NS: u64 = 250_000_000
+priv const PENDING: i32 = 1024
+pub const LONGEST_HOST: u64 = 253
+
+@derive(Eq)
+pub enum Target {
+    /// Tried in this order.
+    Addrs(Vec<std.sys.SocketAddr>),
+    /// The settings name it, so it is looked up.
+    Name(str, u16),
+    Unix(str),
+}
+
+pub struct ToDial { pub host: str, pub target: Target }
+
+/// What a client asks to connect to.
+pub enum ToReach { Tcp(str, u16), Unix(str) }
+
+pub bundle Dials = { inside.Program, std.os.Libc, std.sys.Fs, std.sys.Process, std.sys.Dns, std.sys.Net, std.sys.Clock }
+
+pub fn reach_in(text: str) -> ToReach fails { edge.No } {
+    let all = std.json.Value.parse(text) ?? { fail misasked("that is nothing to connect to") }
+    if all.get_view("unix") is .Some(path) { if path is .Str(path) { return .Unix(path.clone()) } }
+    let tcp = all.get_view("tcp") ?? { fail misasked("that is nothing to connect to") }
+    let port = std.json.decode<Port>(tcp.encode()) ?? { fail misasked("that is nothing to connect to") }
+    .Tcp(port.host, port.port)
+}
+
+@derive(std.Json)
+priv struct Port { host: str, port: u16 }
+
+/// As the settings and the log spell it.
+pub fn literal(host: str, port: u16) -> str { if host.contains(":") { "[$host]:$port" } else { "$host:$port" } }
+
+pub fn ToReach.text(t: ToReach) -> str { match t { .Tcp(host, port) => literal(host, port), .Unix(path) => "unix:$path" } }
+
+/// A name of this computer itself (RFC 6761). Nobody is asked for it.
+pub fn is_localhost(host: str) -> bool {
+    let name = std.text.ascii_lower_str(if host.ends_with(".") { host[..host.len() - 1].clone() } else { host.clone() })
+    if name == "localhost" { return true }
+    name.ends_with(".localhost") && !name.starts_with(".") && !name.contains("..")
+}
+
+/// Where that is, if this server goes there: to its own ports, and to what the settings spell out. Nothing that a client
+/// names is looked up or followed.
+pub fn ToReach.allowed(t: ToReach, allow: Vec<str>) -> ToDial fails { edge.No } {
+    match t {
+        .Unix(path) => {
+            if !path.starts_with("/") { fail misasked("a Unix socket forward names an absolute path") }
+            if !allow.contains(path) { fail misasked("$path is not a Unix socket this server's `[forward] allow` lists: phux reaches only the socket paths that list spells out") }
+            ToDial { host: "", target: .Unix(path.clone()) }
+        },
+        .Tcp(host, port) => {
+            if port == 0 { fail misasked("a forward needs a port") }
+            let (v4, v6) = (std.sys.SocketAddr.localhost(port), std.sys.SocketAddr.localhost_v6(port))
+            let own: Vec<std.sys.SocketAddr> = if is_localhost(host) { [v4, v6] } else if host == "127.0.0.1" { [v4] } else if host == "::1" { [v6] } else { [] }
+            if !own.is_empty() { return ToDial { host: host.clone(), target: .Addrs(own) } }
+            let at = literal(host, port)
+            if !allow.contains(at) { fail misasked("$at is not on this server's loopback: phux forwards only to localhost, 127.0.0.1, or ::1 unless the server's `[forward] allow` lists the target") }
+            ToDial { host: host.clone(), target: if (try std.sys.SocketAddr.parse(at)) is .Ok(addr) { .Addrs([addr]) } else { .Name(host.clone(), port) } }
+        },
+    }
+}
+
+/// Connects, if whoever manages this computer allows each address that is tried.
+pub fn ToDial.dial(d: ToDial, edge: Vec<str>) -> std.os.Fd needs { Dials } fails { Refused } {
+    let until = std.sys.Clock.now() + DIALS_NS
+    let addrs: Vec<std.sys.SocketAddr> = match d.target {
+        .Unix(path) => {
+            let no = may_forward(edge, .None, .None, .Dials)?
+            if no is .Some(why) { fail Refused { why } }
+            return std.os.unix_connect(path) catch { e => fail Refused { why: e.message() } }
+        },
+        .Addrs(all) => all.clone(),
+        .Name(host, port) => looked_up(host, port)?,
+    }
+    // Of a name all of them have to be allowed: it is the one that the settings say.
+    for addr in addrs { if may_forward(edge, .Some(d.host.clone()), .Some(addr.ip()), .Dials)? is .Some(why) { fail Refused { why } } }
+    let last = "no address"
+    for addr in addrs {
+        let now = std.sys.Clock.now()
+        if now >= until { break }
+        let left = (until - now).to_i64()
+        match try std.os.tcp_connect_addr(addr, .Some(std.os.Timespec { sec: left / 1_000_000_000, nsec: left % 1_000_000_000 })) {
+            .Ok(fd) => { sends_at_once(fd); return fd },
+            .Err(e) => last = e.message(),
+        }
+    }
+    fail Refused { why: last }
+}
+
+priv fn looked_up(host: str, port: u16) -> Vec<std.sys.SocketAddr> needs { std.sys.Dns } fails { Refused } {
+    let all = std.sys.Dns.resolve(host) catch { _ => fail Refused { why: "nobody knows the name $host" } }
+    std.sys.SocketAddr.from_dns(all, port) ?? { fail Refused { why: "nobody knows the name $host" } }
+}
+
+/// What is small goes at once, as somebody may be typing.
+pub fn sends_at_once(fd: std.os.Fd) needs { std.os.Libc } { std.os.set_option(fd, IPPROTO_TCP, TCP_NODELAY, 1) ?? {} }
+
+pub const IPPROTO_TCP: i32 = 6
+pub const TCP_NODELAY: i32 = 1
+
+/// Who is at the other end of a connection to this computer itself.
+pub fn from_where(fd: std.os.Fd) -> std.sys.IpAddr needs { std.os.Libc } {
+    match try std.os.peer_addr(fd) { .Ok(addr) => .V4(std.sys.Ipv4Addr { addr }), .Err(_) => std.sys.SocketAddr.localhost_v6(1).ip() }
+}
+
+/// Only for the log. Nothing else tells two connections of one program apart.
+pub fn port_of_peer(fd: std.os.Fd) -> u16 needs { std.os.Libc } {
+    let (at, len) = (std.os.SockAddrIn { len: 0, family: 0, port: 0, addr: 0, zero: [0; 120] }, std.os.SockLen { len: 128 })
+    let _ = std.os.Libc.getpeername(fd.borrow().raw_fd(), mut at, mut len) ?? { return 0 }
+    (std.os.sockaddr_decode(at, len.len) ?? { return 0 }).port()
+}
+
+// ---- Listening ----
+
+/// What listens, as raw descriptors, and where that is.
+pub struct Bound { pub sockets: Vec<i32>, pub port: u16, pub host: str }
+
+/// The addresses of this computer itself that are meant, and nothing else. The second is used if it can be.
+pub fn families(host: str) -> Vec<str> fails { edge.No } {
+    match host {
+        "localhost" => ["127.0.0.1", "::1"],
+        "127.0.0.1" | "::1" => [host.clone()],
+        _ => fail misasked("a server listener binds only loopback (`localhost`, `127.0.0.1`, or `::1`), not ${std.json.encode(host)}"),
+    }
+}
+
+/// Listens there. The first decides the port when none is named.
+pub fn listens_at(all: Vec<str>, port: u16, edge: Vec<str>) -> Bound needs { Dials } fails { Refused } {
+    let bound = Bound { sockets: [], port, host: all[0].clone() }
+    for host in all {
+        let ip = (std.sys.SocketAddr.parse_ip(host, port) ?? { fail Refused { why: "no address" } }).ip()
+        if may_forward(edge, .None, .Some(ip), .Listens)? is .Some(why) { if bound.sockets.is_empty() { fail Refused { why } }; continue }
+        match try listens_on(host, bound.port) {
+            .Ok(fd) => {
+                if bound.port == 0 { bound.port = std.sys.Net.local_port(fd) ?? 0 }
+                bound.sockets.push(std.os.into_raw(move fd))
+            },
+            // It stays with the first.
+            .Err(why) => if bound.sockets.is_empty() { fail why },
+        }
+    }
+    if bound.sockets.len() == 2 { bound.host = "localhost" }
+    bound
+}
+
+/// Never beside a listener of another program. Linux shares no port for the asking, and only steps over the rest of a
+/// connection that is gone. A Mac would share it, so there it is asked for alone first.
+priv fn listens_on(host: str, port: u16) -> std.os.Fd needs { Dials } fails { Refused } {
+    let addr = std.sys.SocketAddr.parse_ip(host, port) ?? { fail Refused { why: "no address" } }
+    if std.os.target() is .MacOs {
+        match try bound_to(addr, .Alone) {
+            .Ok(fd) => return fd,
+            .Err(why) => if !is_taken(why) { fail Refused { why: words_of(why) } },
+        }
+        if (try std.os.tcp_connect_addr(addr, .Some(std.os.Timespec { sec: 0, nsec: PROBES_NS.to_i64() }))) is .Ok(fd) {
+            std.os.close_quiet(move fd)
+            fail Refused { why: TAKEN }
+        }
+    }
+    bound_to(addr, .OverOld) catch { why => fail Refused { why: words_of(why) } }
+}
+
+@derive(Copy, Eq)
+priv enum Alongside { Alone, OverOld }
+
+priv const TAKEN: str = "Address already in use"
+
+priv fn bound_to(addr: std.sys.SocketAddr, how: Alongside) -> std.os.Fd needs { std.sys.Net } fails { std.sys.IoError } {
+    let fd = std.sys.Net.listen(addr, std.sys.ListenOptions { reuse_addr: how == .OverOld, backlog: PENDING, v6_only: if addr.is_v6() { .Some(true) } else { .None } })?
+    std.sys.Net.set_nonblocking(fd, true) ?? {}
+    fd
+}
+
+priv fn is_taken(why: std.sys.IoError) -> bool { if why.kind is .Other { code } { code == std.os.EADDRINUSE } else { false } }
+
+priv fn words_of(why: std.sys.IoError) -> str { if is_taken(why) { TAKEN } else if why.kind is .Denied { "Permission denied" } else { "${why.kind}" } }

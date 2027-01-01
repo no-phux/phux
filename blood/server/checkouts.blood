@@ -1,0 +1,63 @@
+/// `host.checkout`: what Git says of a folder, and waiting until something is written there.
+namespace phuxd
+
+@derive(std.Json)
+priv struct CheckoutAsked { folder: str, request: machine.Wanted }
+
+/// So long a client waits for news. That is less than a hub gives a question.
+priv const WAIT_NS: u64 = 20_000_000_000
+/// A look that began in time may end so much later. One at a folder of a computer that is gone never ends.
+priv const LATE_NS: u64 = 5_000_000_000
+/// The least time between two looks, and how many times longer than a look the rest after it is.
+priv const PAUSE_NS: u64 = 1_000_000_000
+priv const REST: u64 = 20
+
+priv struct Awaited { number: u32, look: machine.Look, seen: str, until: u64, next: u64, begun: Option<u64> = .None }
+
+pub fn Host.checkout(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    let CheckoutAsked { folder, request } = asked_in<CheckoutAsked>(ask)?
+    if !request.is_whole() { fail misasked("its arguments can't be read") }
+    if request.changes_it() { fail misasked("that changes the checkout, and this only reads it") }
+    if !folder.starts_with("/") { fail misasked("a folder is named by its whole path") }
+    if request.op != "wait" { return h.looks_for(i, ask, .Checkout(folder, request))? }
+    let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+    h.lookups.waits.push(Awaited { number, look: .Stamp(folder, request.path), seen: request.seen ?? "", until: h.now + WAIT_NS, next: h.now })
+    h.timer(WAIT_NS + LATE_NS, .Unanswered(number))
+    h.stamps()
+}
+
+/// Looks for those whose turn it is, as many as may look at once. The others come when one of them is done.
+pub fn Host.stamps(mut h: Host) {
+    h.lookups.waits.retain { one => h.calls.has(one.number) }
+    for n in 0..h.lookups.waits.len() {
+        let one = h.lookups.waits[n].clone()
+        if one.begun is .Some(_) || one.next > h.now { continue }
+        if !h.has_room(one.look) { return }
+        h.lookups.waits[n].begun = .Some(h.now)
+        h.lookups.runs.push((one.number, one.look.clone()))
+        h.lookups.asked.push((one.number, one.look.clone()))
+    }
+}
+
+/// Whether this was a look for somebody who waits. It is news if it is not as it was.
+pub fn Host.stamped(mut h: Host, number: u32, said: Result<machine.Said, machine.Unsaid>) -> bool {
+    let n = h.lookups.waits.find_index({ one => one.number == number }) ?? { h.stamps(); return false }
+    let one = h.lookups.waits[n].clone()
+    let is_news = said != Result.Ok(machine.said_stamp(one.seen))
+    if is_news || h.now >= one.until {
+        h.answered(number, of_found(said))
+    } else {
+        let next = std.num.min(one.until, h.now + std.num.max(PAUSE_NS, (h.now - (one.begun ?? h.now)) * REST))
+        h.lookups.waits[n].begun = .None
+        h.lookups.waits[n].next = next
+        h.timer(next - h.now, .Stamps)
+    }
+    h.stamps()
+    true
+}
+
+pub fn Host.no_stamp(mut h: Host, number: u32) {
+    let one = h.lookups.waits.find({ one => one.number == number }) ?? { return }
+    h.answered(number, of_found(try one.look.unfound(.Late)))
+    h.stamps()
+}

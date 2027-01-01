@@ -1,0 +1,163 @@
+/// `phux clipboard`: a program in a block copies to the clipboard of the person who has that block in front, or pastes
+/// from it. One client is asked, and what it gives goes to nobody else. Its own settings decide, as for what the program
+/// of a terminal writes (OSC 52).
+namespace phuxd
+
+/// So long a client has to answer, and so long one waits for a request before it asks again.
+priv const CLIPBOARD_NS: u64 = 60_000_000_000
+priv const MOST_COPIED: u64 = 1024 * 1024
+priv const LEFT: str = "the person's client left, or went to something else"
+
+/// What a program asked for.
+priv struct Reaches {
+    /// Never used again while this server runs.
+    id: u64,
+    block: wire.BlockKey,
+    /// Who asks, and the call that waits for the answer.
+    by: u32, call: u32,
+    /// Who is asked.
+    client: u32,
+    /// None: it pastes.
+    copy: Option<str>,
+    /// Its client has the request.
+    is_sent: bool = false,
+}
+
+pub struct Clipboards {
+    /// The clients that answer such requests.
+    pub offers: std.BTreeSet<u32>,
+    priv asked: Vec<Reaches> = [],
+    /// The calls that wait for the next request, and whose they are.
+    priv nexts: Vec<(u32, u32)> = [],
+    priv last: u64 = 0,
+}
+
+pub fn Clipboards.new() -> Clipboards { Clipboards { offers: std.BTreeSet.new() } }
+
+@derive(std.Json)
+priv struct ToCopy { block: str, text: str }
+@derive(std.Json)
+priv struct ToPaste { block: str }
+@derive(std.Json)
+priv struct ClipboardReply { id: u64, text: Option<str> = .None, refused: Option<str> = .None }
+
+pub fn Host.clipboard(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    h.settles_clipboards()
+    match ask.method {
+        "host.clipboard_copy" => {
+            let asked = asked_in<ToCopy>(ask)?
+            h.reaches(i, ask, asked.block, .Some(asked.text))?
+        },
+        "host.clipboard_paste" => h.reaches(i, ask, asked_in<ToPaste>(ask)?.block, .None)?,
+        "host.clipboard_next" => {
+            h.clipboards.offers.insert(h.clients[i].id)
+            let call = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+            h.clipboards.nexts.push((h.clients[i].id, call))
+            h.timer(CLIPBOARD_NS, .Clipboard(call))
+        },
+        _ => h.clipboard_replied(i, ask, asked_in<ClipboardReply>(ask)?)?,
+    }
+    h.hands_out()
+}
+
+// ---- Who is asked ----
+
+/// As on 1.x it takes the right to type: the person may paste what is copied here into a shell.
+priv fn Host.may_reach(h: Host, client: u32, block: wire.BlockKey) -> bool {
+    let i = h.at(client) ?? { return false }
+    (try h.seen_block(i, h.here(block))).is_ok() && h.lacks(i, needs(.Input), block, "reach the clipboard there") is .None
+}
+
+/// Whether the person at this client has that block in front and may type into it.
+priv fn Host.has_in_front(h: Host, client: u32, block: wire.BlockKey) -> bool {
+    let i = h.at(client) ?? { return false }
+    if !h.clients[i].viewer.is_person || h.clients[i].caller.block is .Some(_) { return false }
+    let shown = if h.live.clients.get_view(client) is .Some(line) { line.block == Option.Some(h.here(block)) } else { false }
+    shown && h.may_reach(client, block) && h.held_from(block, client) is .None
+}
+
+/// The client that a request of that block goes to: of several, the one that typed there last.
+priv fn Host.whose_clipboard(h: Host, block: wire.BlockKey) -> u32 fails { edge.No } {
+    let there = [c.id for c in h.clients if h.has_in_front(c.id, block)]
+    if there.is_empty() { fail misasked("nobody who may type into this pane has it in front") }
+    // A program in a block could say that it is a person too, and be given what is copied.
+    there.retain { one => if h.at(one) is .Some(i) { h.clients[i].doubt() is .None } else { false } }
+    if there.is_empty() { fail misasked("phux can't tell whether the client that has this pane in front is a person's") }
+    there.retain { one => h.clipboards.offers.contains(one) }
+    there.sort_by_key { one => h.sizes.place_of(block, one) }
+    if there.is_empty() { fail misasked("the client that has this pane in front runs an older phux: update it there") }
+    there[0]
+}
+
+// ---- Requests ----
+
+/// Asks for the clipboard, for a program in `block`.
+priv fn Host.reaches(mut h: Host, i: u64, ask: Use, block: str, copy: Option<str>) fails { edge.No } {
+    let (by, block) = (h.clients[i].id, wire.BlockKey.from_text(block) ?? { fail misasked("that is no block") })
+    if !h.may_reach(by, block) { fail misasked("this client may not do that for that pane") }
+    if copy is .Some(text) {
+        if text.len() > MOST_COPIED { fail misasked("that is more than 1 MiB") }
+        if text.is_empty() { fail misasked("there is nothing to copy") }
+    }
+    if h.clipboards.asked.any({ one => one.block == block }) { fail misasked("this pane waits for the clipboard already") }
+    let client = h.whose_clipboard(block)?
+    let call = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+    h.timer(CLIPBOARD_NS, .Clipboard(call))
+    h.clipboards.last += 1
+    h.clipboards.asked.push(Reaches { id: h.clipboards.last, block, by, call, client, copy: copy.clone() })
+}
+
+/// Gives each client that waits what is asked of it.
+priv fn Host.hands_out(mut h: Host) {
+    let waits: Vec<(u32, u32)> = []
+    for (client, call) in std.mem.take(mut h.clipboards.nexts) {
+        let .Some(n) = (h.clipboards.asked.find_index { one => one.client == client && !one.is_sent }) else { waits.push((client, call)); continue }
+        h.clipboards.asked[n].is_sent = true
+        let one = h.clipboards.asked[n].clone()
+        let copy = if one.copy is .Some(text) { ",\"copy\":${std.json.encode(text)}" } else { "" }
+        h.answered(call, .Ok(json_of("{\"id\":${one.id},\"block\":${text_of(one.block)}$copy}")))
+    }
+    h.clipboards.nexts = waits
+}
+
+priv fn Host.clipboard_replied(mut h: Host, i: u64, ask: Use, said: ClipboardReply) fails { edge.No } {
+    let client = h.clients[i].id
+    let .Some(n) = (h.clipboards.asked.find_index { one => one.id == said.id && one.client == client }) else { fail misasked("nobody waits for that any more") }
+    let one = h.clipboards.asked.remove(n) ?? { return }
+    let answer = reply_for(one.copy is .Some(_), said)
+    if answer is .Ok(_) { if said.text is .Some(text) { h.logs_clipboard(client, one.block, text.len(), h.doer(one.by)) } }
+    h.answered(one.call, answer)
+    h.say_json(i, ask, "null")
+}
+
+/// What whoever asked is told.
+priv fn reply_for(copies: bool, said: ClipboardReply) -> Result<wire.Opaque, edge.No> {
+    if said.refused is .Some(why) {
+        return .Err(misasked(match why {
+            "disabled" => "defaults.${if copies { "clipboard-write" } else { "clipboard-read" }} is deny in the config of the person's client",
+            "declined" => "the person said no",
+            _ => "the person's client can't reach the clipboard now",
+        }))
+    }
+    if copies != (said.text is .None) { return .Err(misasked("the person's client answered something else")) }
+    let .Some(text) = said.text else { return .Ok(json_of("null")) }
+    if text.len() > MOST_COPIED { return .Err(misasked("what is on the clipboard is more than 1 MiB")) }
+    .Ok(json_of(std.json.encode(text)))
+}
+
+/// Ends what waits for a client that is gone, or has something else in front by now, and what nobody may ask for or
+/// waits for any more. With every step, so that whoever asked hears it at once.
+pub fn Host.settles_clipboards(mut h: Host) {
+    if !h.clipboards.nexts.is_empty() { h.clipboards.nexts.retain { one => h.calls.has(one.1) } }
+    if h.clipboards.asked.is_empty() { return }
+    for one in std.mem.take(mut h.clipboards.asked) {
+        if !h.calls.has(one.call) { continue }
+        if h.has_in_front(one.client, one.block) && h.may_reach(one.by, one.block) { h.clipboards.asked.push(one.clone()) } else { h.answered(one.call, .Err(misasked(LEFT))) }
+    }
+}
+
+/// It waited long enough: for a request, or for an answer.
+pub fn Host.clipboard_late(mut h: Host, call: u32) {
+    if h.clipboards.nexts.any({ one => one.1 == call }) { return h.answered(call, .Ok(json_of("null"))) }
+    if h.clipboards.asked.any({ one => one.call == call }) { h.answered(call, .Err(misasked("the person's client did not answer in time"))) }
+}

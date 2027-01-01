@@ -1,0 +1,187 @@
+/// Which programs of plugins run, as the settings change.
+namespace phuxd
+
+priv fn told_now(mut h: Host) -> Vec<str> { heads(std.mem.take(mut h.starts.tells)) }
+
+test "a plugin that is put back before its program has ended has it again" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let name = wire.CreatorName.new("t.web")?
+        let row = h.m.blocks.get_cloned(at.block) ?? { assert false; return }
+        h.m.blocks.insert(at.block, wire.Block { made_by: wire.FlavorRef { creator: name.clone(), ..row.made_by }, ..row })
+        let offer = Offer { name: name.clone(), argv: ["web"] }
+        h.took_offers([offer.clone()])
+        assert told_now(mut h) == ["start t.web"]
+        h.took_offers([])
+        assert told_now(mut h) == ["end t.web"]
+        h.took_offers([offer.clone()])
+        assert told_now(mut h).is_empty()
+        h.program_ended(name, .None)
+        assert told_now(mut h) == ["start t.web"]
+        // One that ends by itself again and again is not started again and again.
+        h.program_ended(name, .None)
+        assert told_now(mut h).is_empty()
+        // And what is gone for good stays gone.
+        h.took_offers([])
+        h.program_ended(name, .None)
+        assert told_now(mut h).is_empty()
+    }
+}
+
+/// A host after a restart, whose block was a document. Nobody has it.
+priv fn with_document() -> (Host, wire.BlockKey) needs { std.sys.Random } fails { std.os.Errno, wire.Fault, Misread } {
+    let (h, at) = host_with_block()?
+    let row = h.m.blocks.get_cloned(at.block) ?? { fail Misread { why: "no block" } }
+    let name = wire.CreatorName.new("sh.phux.document")?
+    h.m.next_alias = wire.Alias { n: 50 }
+    h.m.blocks.insert(at.block, wire.Block {
+        made_by: wire.FlavorRef { creator: name, ..row.made_by.clone() }, detached: .Some(wire.Detached { since: wire.Stamp { n: 1 }, why: .Known(.NotPlaced) }), ..row
+    })
+    (h, at.block)
+}
+
+/// Its program comes, with this run or without one. Whether how it was started is read, which is how it runs again.
+pub fn Host.runs_again(mut h: Host, block: wire.BlockKey, takes_it: bool) -> bool fails { wire.Fault } {
+    let (run, generation) = (wire.RunId { n: 1 }, wire.CreatorGeneration { n: 5 })
+    h.is_up(Maker {
+        id: 7, name: wire.CreatorName.new("sh.phux.document")?, declaration: declaration()?, generation: .Some(generation), line: [7; 32], has_door: true, p: Program { expected: [(block, run)] },
+    })
+    let i = h.makers.len() - 1
+    if takes_it { h.hear_program(i, .RunResumed(creator.RunResumed { generation, block, run, proc: .None }), 0) }
+    while h.is_busy() { h.stored(h.kept.numbered(), .Done) }
+    h.list_done(i)
+    let is_read = false
+    for _ in 0..20u64 {
+        for job in h.take_jobs() { if job.job is .Payload(_) { is_read = true } else if h.is_busy() { h.stored(job.number, .Done) } }
+    }
+    is_read
+}
+
+test "what a program was started for and does not have runs again" {
+    provide { std.sys.Host } {
+        for (is_started, takes_it) in [(true, false), (true, true), (false, false)] {
+            let (h, block) = with_document()?
+            if is_started { h.programs_come_back() }
+            assert told_now(mut h).len() == (if is_started { 1 } else { 0 })
+            assert h.runs_again(block, takes_it)? == (is_started && !takes_it)
+        }
+    }
+}
+
+test "what ended with a server runs again with the next one, if nobody had stopped it" {
+    provide { std.sys.Host } {
+        for (is_stopped, is_wanted) in [(false, true), (true, true), (false, false)] {
+            let (h, block) = with_document()?
+            let row = h.m.blocks.get_cloned(block) ?? { assert false; return }
+            let stop: Option<wire.Open<wire.StopBy>> = if is_stopped { .Some(.Known(.Asking)) } else { .None }
+            let run = wire.Run { state: .Ended, outcome: .Some(.Known(.Unobserved)), stop, ..row.run ?? { assert false; return } }
+            h.m.blocks.insert(block, wire.Block { run: .Some(run), ..row })
+            h.starts_again = is_wanted
+            h.begins_what_ended()
+            let goes_on = is_wanted && !is_stopped
+            assert told_now(mut h).len() == (if goes_on { 1 } else { 0 })
+            assert h.runs_again(block, false)? == goes_on
+        }
+    }
+}
+
+
+/// Processes by their numbers, the nearest first. All began at the same time.
+priv fn by(pids: [i32]) -> Peer { Peer { above: [proc(pid, 5) for pid in pids] } }
+priv fn chats_declared() -> str { "{\"name\":\"phux.chat\",\"version\":\"1\",\"contract\":1,\"flavors\":[]}" }
+priv fn waits(h: Host) -> Vec<u64> { [(t.at - h.now) / 1_000_000_000 for t in h.timers if t.due == .OwnAgain] }
+
+test "only the process that the server started for it has a name of phux" {
+    provide { std.sys.Host } {
+        let (h, _) = host_with_block()?
+        let chats = wire.CreatorName.new("phux.chat")?
+        // Another one comes before the one that the server started has registered, or is there.
+        assert (try h.comes(1, chats_declared(), .None, by([70, 7]))).is_err()
+        h.starts_program(chats)
+        assert h.is_about_to_start() && told_now(mut h) == ["start phux.chat"]
+        h.program_began(chats, proc(8, 5))
+        assert !h.is_about_to_start() && (try h.comes(1, chats_declared(), .None, by([70, 7]))).is_err()
+        // The real one gets in all the same, and so does what it was started by.
+        assert h.is_phuxs_own(chats, false, by([80, 8, 7]))
+        assert (try h.comes(2, chats_declared(), .None, by([8, 7]))).is_ok()
+        // A later process with its number is another one.
+        assert !h.is_phuxs_own(chats, false, Peer { above: [proc(8, 6)] })
+        // After its end its number says nothing, and the next one has its own.
+        h.program_went(2, "")
+        h.program_ended(chats, .None)
+        assert (try h.comes(3, chats_declared(), .None, by([8, 7]))).is_err()
+        h.starts_program(chats)
+        h.program_began(chats, proc(9, 5))
+        assert (try h.comes(4, chats_declared(), .None, by([8, 7]))).is_err() && (try h.comes(5, chats_declared(), .None, by([9, 7]))).is_ok()
+    }
+}
+
+test "after a start of the server it is who has the proof" {
+    provide { std.sys.Host } {
+        let (h, _) = host_with_block()?
+        let (chats, proof) = (wire.CreatorName.new("phux.chat")?, wire.Secret { bytes: [5; 32] })
+        // The store says whether the proof is right, and whoever has a wrong one goes.
+        assert (try h.comes(1, chats_declared(), .Some(proof), by([70]))).is_ok()
+        h.proven(1, chats_declared(), .Some(proof), .Registrations([]))
+        assert !h.has_programs()
+        // What went on over an upgrade is known by its process.
+        h.knows_running(chats, 7)
+        h.program_began(chats, proc(7, 5))
+        assert h.is_phuxs_own(chats, false, by([7])) && !h.is_phuxs_own(chats, false, by([70]))
+        // What runs in a block has neither, also if it has read the proof.
+        for block in h.m.blocks_where({ b => b.run is .Some(_) }) {
+            let row = h.m.blocks.get_cloned(block) ?? { continue }
+            let run = wire.Run { state: .Running, proc: .Some(proc(60, 5)), ..row.run ?? { continue } }
+            h.m.blocks.insert(block, wire.Block { run: .Some(run), ..row })
+        }
+        let inside = Peer { leaders: [proc(60, 5)], above: [proc(61, 5), proc(60, 5), proc(7, 5)] }
+        assert h.led_by(inside.leaders) is .Some(_) && !h.is_phuxs_own(chats, true, inside) && !h.is_phuxs_own(chats, false, inside)
+        // Nor who may be in one: what started it can't be seen, or its block is gone.
+        for hidden in [Peer { is_certain: false, ..by([7]) }, Peer { is_of_a_run: true, has_left: true, ..by([7]) }] { assert !h.is_phuxs_own(chats, true, hidden) && !h.is_phuxs_own(chats, false, hidden) }
+        assert h.is_phuxs_own(chats, true, Peer { has_left: true, ..by([7]) })
+        for other in ["phux.terminal", "phux.agent", "phux.mine"] { assert !h.is_phuxs_own(wire.CreatorName.new(other)?, true, by([7])) }
+        // Nor has a plugin that says it makes chats.
+        h.took_offers([Offer { name: chats.clone(), argv: ["mine"], owner: .Some(Owner { id: "t.web", name: "", version: "1", root: "/p" }) }])
+        assert !h.is_phuxs_own(chats, true, by([7]))
+    }
+}
+
+test "one of phux's own that dies rests as every program does, and is given up like one" {
+    provide { std.sys.Host } {
+        let (h, block) = with_document()?
+        let name = wire.CreatorName.new("sh.phux.document")?
+        h.knows_running(name, 7)
+        let _ = told_now(mut h)
+        // It ends, or there was no room to start it.
+        for (rests, why) in [(1u64, Option<str>.None), (2, .Some("out of memory")), (4, .Some("out of memory")), (8, .None), (16, .Some("out of memory"))] {
+            h.program_ended(name, why)
+            // Its connection ends too, and that changes nothing.
+            h.own_comes_again(name, 0)
+            assert told_now(mut h).is_empty() && waits(h)[0] == rests
+            h.now += 60_000_000_000
+            h.step()
+            assert told_now(mut h) == ["start sh.phux.document"] && waits(h).is_empty()
+        }
+        h.program_ended(name, .None)
+        assert told_now(mut h).is_empty() && waits(h).is_empty()
+    }
+}
+
+test "one of phux's own stays gone if nothing of its goes on" {
+    provide { std.sys.Host } {
+        for why in ["closed", "asked to stop"] {
+            let (h, block) = with_document()?
+            let name = wire.CreatorName.new("sh.phux.document")?
+            h.knows_running(name, 7)
+            let _ = told_now(mut h)
+            if why == "closed" { h.m.blocks.remove(block) }
+            if why == "asked to stop" {
+                let row = h.m.blocks.get_cloned(block) ?? { assert false; return }
+                let run = wire.Run { stop: .Some(.Known(.Asking)), ..row.run ?? { assert false; return } }
+                h.m.blocks.insert(block, wire.Block { run: .Some(run), ..row })
+            }
+            h.program_ended(name, .None)
+            assert told_now(mut h).is_empty() && waits(h).is_empty()
+        }
+    }
+}

@@ -1,0 +1,224 @@
+/// Input to a block: typed into a view, or sent by a request that hears what became of it.
+namespace phuxd
+
+/// The last inputs by request that are remembered, so that the same one twice is typed once.
+priv const KEPT: u64 = 512
+/// How many may wait for one block.
+priv const WAITING: u64 = 32
+priv const TAKES_NS: u64 = 5_000_000_000
+
+/// What a creator says of an input.
+@derive(Eq)
+pub struct Said { verdict: wire.InputVerdict, why: Option<str> = .None }
+
+priv struct One {
+    operation: wire.OperationId,
+    by: wire.PrincipalId,
+    block: wire.BlockKey,
+    /// Who was sent it, and alone can say what became of it.
+    maker: u64 = 0,
+    /// Who hears of it, and with which request.
+    waiting: Vec<(u32, u32)>,
+    said: Option<Said> = .None,
+}
+
+/// What was typed into a view and is not answered yet. Only bad news is told.
+@derive(Copy)
+priv struct Typed { operation: wire.OperationId, block: wire.BlockKey, maker: u64, at: At, seq: u64 }
+
+pub struct Sent { priv all: Vec<One> = [], priv typed: Vec<Typed> = [], priv numbered: u64 = 0 }
+
+pub fn Sent.new() -> Sent { Sent {} }
+
+/// All of them, for the next server. It can't tell what became of one that its block did not answer yet, and types none
+/// of them again.
+pub fn Sent.texts(s: Sent) -> Vec<str> {
+    let out: Vec<str> = []
+    for one in s.all {
+        let said = one.said.clone() ?? Said { verdict: .Unknown }
+        out.push("{\"operation\":${text_of(one.operation)},\"by\":${text_of(one.by)},\"block\":${text_of(one.block)},\"verdict\":${said.for_next()}}")
+    }
+    out
+}
+
+/// As the server in Rust writes it, which has no `held` and does not go on from a word that it does not know.
+pub fn Said.for_next(s: Said) -> str {
+    match s.verdict {
+        .Taken => "\"taken\"",
+        .Refused => "{\"refused\":{\"why\":${std.json.encode(s.why.clone() ?? "")}}}",
+        .NoReader => "{\"no_reader\":{\"name\":${std.json.encode(s.why.clone() ?? "")}}}",
+        .NotTaken | .Held => "\"not_taken\"",
+        _ => "\"unknown\"",
+    }
+}
+
+pub fn said_before(was: std.json.Value) -> Option<Said> {
+    if was.get_view("refused") is .Some(no) { return .Some(Said { verdict: .Refused, why: word(no, "why") }) }
+    if was.get_view("no_reader") is .Some(no) { return .Some(Said { verdict: .NoReader, why: word(no, "name") }) }
+    match was.as_str()? { "taken" => .Some(Said { verdict: .Taken }), "not_taken" => .Some(Said { verdict: .NotTaken }), "unknown" => .Some(Said { verdict: .Unknown }), _ => .None }
+}
+
+priv fn part_in(v: std.json.Value, name: str) -> str { if v.get_view(name) is .Some(part) { part.encode() } else { "null" } }
+
+pub fn Sent.know(mut s: Sent, one: std.json.Value) {
+    let said = said_before(one.get_view("verdict").cloned() ?? { return }) ?? { return }
+    s.all.push(One {
+        operation: wire.part_from<wire.OperationId>(part_in(one, "operation")) ?? { return }, by: wire.part_from<wire.PrincipalId>(part_in(one, "by")) ?? { return },
+        block: wire.part_from<wire.BlockKey>(part_in(one, "block")) ?? { return }, waiting: [], said: .Some(said),
+    })
+}
+
+/// Whether everybody heard what became of what they sent.
+pub fn Sent.is_told(s: Sent) -> bool { s.all.all { one => one.waiting.is_empty() } }
+
+/// Whether the one with the most in here lets go of their oldest.
+priv fn Sent.makes_room(mut s: Sent) -> bool {
+    if s.all.len() < KEPT { return true }
+    let most: Option<(u64, wire.PrincipalId)> = .None
+    for one in s.all {
+        if one.said is .None { continue }
+        let theirs = s.all.count({ o => o.said is .Some(_) && o.by == one.by })
+        let has_more = if most is .Some(m) { theirs > m.0 } else { true }
+        if has_more { most = .Some((theirs, one.by.clone())) }
+    }
+    let .Some(most) = most else { return false }
+    let .Some(i) = (s.all.find_index { o => o.said is .Some(_) && o.by == most.1 }) else { return false }
+    let _ = s.all.remove(i) ?? { return false }
+    true
+}
+
+priv fn is_typing(act: wire.Act) -> bool { act == .Typed || act == .Pasted || act is .Other(_) }
+
+/// Gives it to whoever made the block, and says who that is. None if nobody is there.
+pub fn Host.tell_input(mut h: Host, block: wire.BlockKey, act: wire.Act, format: str, bytes: [u8], operation: wire.OperationId, quiet_ms: Option<u32>, for_reader: Option<str>) -> Option<u64> {
+    let row = h.m.blocks.get_cloned(block)?
+    let i = h.maker_of(row)?
+    let (generation, run) = (h.makers[i].generation?, row.run?)
+    h.makers[i].told.push(.BlockInput(creator.BlockInput { generation, block, run: run.id, act, format: format.clone(), bytes: bytes.to_vec(), operation: .Some(operation), quiet_ms, for_reader: for_reader.clone() }))
+    .Some(h.makers[i].id)
+}
+
+priv fn no_reader(agent: str) -> edge.No {
+    edge.No.new(.PreconditionFailed, "no_reader", "the agent it was for, $agent, does not read there now; nothing was typed")
+}
+
+/// `SEND_INPUT`.
+pub fn Host.send_input(mut h: Host, i: u64, ask: client.SendInput) fails { edge.No } {
+    let row = h.seen_block(i, ask.block)?
+    let (block, by) = (row.key, h.clients[i].caller.actor.principal.clone())
+    let waiter = (h.clients[i].id, ask.request_id)
+    if (h.sent.all.find_index { o => o.operation == ask.operation }) is .Some(at) {
+        let one = h.sent.all[at].clone()
+        if one.by != by || one.block != block { fail edge.No.new(.InvalidCommand, "id_used", "other input had this id") }
+        if one.said is .Some(said) { h.say_became(waiter, one.operation, block, said) } else { h.sent.all[at].waiting.push(waiter) }
+        return
+    }
+    if ask.run is .Some(meant) {
+        let is_it = if row.run is .Some(run) { run.id == meant } else { false }
+        if !is_it { fail edge.No.new(.PreconditionFailed, "other_run", "another program is there now; nothing was typed") }
+    }
+    let flavor = h.flavor_of(block) ?? { fail h.nothing_of(block) }
+    if !flavor.input.contains(ask.input.format) { fail edge.No.new(.InvalidCommand, "no_input", "that block takes no such input") }
+    let for_reader = ask.for_reader.clone()
+    if for_reader is .Some(agent) { if !flavor.knows_reader {
+        if !flavor.facts.converses { fail edge.No.new(.Unsupported, "not_supported", "nobody can say there which agent reads it, so nothing was sent") }
+        if h.agent_of(block) != Option.Some(agent.clone()) { fail no_reader(agent) }
+        for_reader = .None
+    } }
+    if h.held_from(block, waiter.0) is .Some(no) { fail no }
+    let waits = h.sent.all.count({ o => o.block == block && o.said is .None })
+    if waits >= WAITING || !h.sent.makes_room() { fail edge.No.new(.ResourceExhausted, "busy", "too much input waits to be taken") }
+    let .Some(maker) = h.tell_input(block, ask.act, ask.input.format, ask.input.bytes, ask.operation, ask.quiet_ms, for_reader) else { fail edge.No.new(.PreconditionFailed, "away", "its creator is away") }
+    h.sent.all.push(One { operation: ask.operation, by, block, maker, waiting: [waiter] })
+    h.timer(TAKES_NS, .Sent(ask.operation))
+}
+
+/// The agent that a block which converses says it is.
+pub fn Host.agent_of(h: Host, block: wire.BlockKey) -> Option<str> {
+    let now = h.live.blocks.get_cloned(block)?
+    let detail = now.status?.detail?
+    (std.json.decode<Reader>(detail.text()) ?? { return .None }).agent
+}
+
+/// Who reads there, as a flavor that converses says it.
+@derive(std.Json)
+priv struct Reader { agent: Option<str> = .None }
+
+/// The creator `by` says what became of an input to this block, or nobody did in time. What it was not sent is not its
+/// to answer.
+pub fn Host.input_became(mut h: Host, operation: wire.OperationId, by: Option<(u64, wire.BlockKey)>, verdict: wire.InputVerdict, why: Option<str>) {
+    let said = Said { verdict, why: why.clone() }
+    if (h.sent.typed.find_index { t => t.operation == operation && (by is .None || by == Option.Some((t.maker, t.block))) }) is .Some(i) {
+        let one = h.sent.typed.remove(i) ?? { return }
+        if verdict == .Taken { return }
+        let (reason, message): (str, str) = match verdict {
+            .Refused => ("refused", why.clone() ?? "that can't be typed there"),
+            .NotTaken | .NoReader | .Held => ("not_taken", "there was no room for it"),
+            _ => ("unknown", "nobody can tell whether it arrived"),
+        }
+        return h.refuse_view(one.at, .Some(one.seq), edge.No.new(.InvalidCommand, reason, message))
+    }
+    let .Some(i) = (h.sent.all.find_index { o => o.operation == operation && (by is .None || by == Option.Some((o.maker, o.block))) }) else { return }
+    if h.sent.all[i].said is .Some(_) { return }
+    let waiting = std.mem.take(mut h.sent.all[i].waiting)
+    h.sent.all[i].said = .Some(said.clone())
+    let block = h.sent.all[i].block
+    for one in waiting { h.say_became(one, operation, block, said) }
+}
+
+pub fn Host.say_became(mut h: Host, waiter: (u32, u32), operation: wire.OperationId, block: wire.BlockKey, said: Said) {
+    let no = match said.verdict {
+        .Taken => return h.say(waiter.0, server.Done { request_id: waiter.1, operation: .Some(operation) }),
+        .Refused => edge.No.new(.InvalidCommand, "refused", said.why.clone() ?? "it was refused"),
+        .NotTaken | .Held => h.not_taken(block),
+        .NoReader => no_reader(said.why.clone() ?? "it"),
+        _ => edge.No { code: .InternalError, ..edge.No.unknown("unknown", "nobody can tell whether it arrived") },
+    }
+    h.fails(waiter.0, waiter.1, .Some(operation), no)
+}
+
+pub fn Host.not_taken(h: Host, block: wire.BlockKey) -> edge.No {
+    let has_ended = if h.m.blocks.get_view(block) is .Some(row) { if row.run is .Some(run) { run.state == .Ended } else { false } } else { false }
+    if has_ended { return edge.No.new(.PreconditionFailed, "ended", "what ran there has ended, so nothing was typed") }
+    edge.No.new(.PreconditionFailed, "not_taken", "there was no room for it, or someone had just typed")
+}
+
+/// For what the server sends by itself. No two are the same, and nobody has to guess them.
+pub fn Host.next_operation(mut h: Host) -> wire.OperationId {
+    h.sent.numbered += 1
+    wire.OperationId { hi: h.server.hi, lo: h.sent.numbered }
+}
+
+/// `INPUT`: typed into a view.
+pub fn Host.input(mut h: Host, at: At, ask: client.Input) {
+    let .Some(v) = h.views.all.get_cloned(at) else { return }
+    let .Some(i) = h.at(at.client) else { return }
+    let n = ask.format.to_u64()
+    if n >= v.input.len() { return h.refuse_view(at, .Some(ask.seq), edge.No.new(.InvalidCommand, "no_input", "this view takes no such input")) }
+    if h.may_type(i, v.block) is .Some(no) { return h.refuse_view(at, .Some(ask.seq), no) }
+    if h.held_from(v.block, at.client) is .Some(no) { if is_typing(ask.act) { h.refuse_view(at, .Some(ask.seq), no) }; return }
+    if is_typing(ask.act) { h.clients[i].out.typed = .Some(at.stream); h.typed_in(v.block, at) }
+    h.holds_button(at, v.input[n], ask.bytes)
+    let operation = h.next_operation()
+    let .Some(maker) = h.tell_input(v.block, ask.act, v.input[n], ask.bytes, operation, .None, .None) else {
+        return h.refuse_view(at, .Some(ask.seq), edge.No.new(.InvalidCommand, "not_taken", "its creator is away"))
+    }
+    if h.sent.typed.len() == KEPT { let _ = h.sent.typed.remove(0) ?? { return } }
+    h.sent.typed.push(Typed { operation, block: v.block, maker, at, seq: ask.seq })
+}
+
+pub fn Host.refuse_view(mut h: Host, at: At, input: Option<u64>, no: edge.No) {
+    h.say(at.client, server.ViewRefused { stream: at.stream, input, refusal: no.refusal.clone(), message: no.message.clone() })
+}
+
+/// `RESIZE`: a view says how large it is.
+pub fn Host.resize(mut h: Host, at: At, ask: client.Resize) {
+    let .Some(v) = h.views.all.get_cloned(at) else { return }
+    let .Some(i) = h.at(at.client) else { return }
+    let what = "say how large it is"
+    if v.only_looks { return h.refuse_view(at, .None, not_allowed(what)) }
+    let .Some(flavor) = h.flavor_of(v.block) else { return h.refuse_view(at, .None, not_allowed(what)) }
+    if h.lacks(i, needs(.Bind), v.block) is .Some(_) { return h.refuse_view(at, .None, not_allowed(what)) }
+    if !fits(ask.size, ask.scale, flavor.size) { return h.refuse_view(at, .None, wrong_size()) }
+    h.sized(v.block, at, ask.size, ask.scale)
+}

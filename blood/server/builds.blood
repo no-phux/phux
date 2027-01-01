@@ -1,0 +1,104 @@
+/// What belongs to the program that runs here stays until another one has taken over, also when `phux update` put the next
+/// version in its place: the edge has to be of the same build, and one that stops is started again at any time. An upgrade
+/// that goes back needs it too. Each build has a folder of its own beside the store, with links that take no room.
+namespace phuxd
+
+priv const EDGE: str = "phux-edge"
+/// It may be beside a store that is still to be made, as the edge is asked before.
+priv const BUILDS: str = "builds"
+
+priv fn builds_of(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.store(socket)}/$BUILDS" }
+
+/// The program of this process, whatever is in its place by now. On a Mac nobody can tell that.
+pub fn own_file() -> str needs { std.sys.Fs, Bsd } { if std.os.target() is .MacOs { own_program() } else { "/proc/self/exe" } }
+
+/// The folder for this build in `all`.
+priv fn own_build(all: str) -> str needs { std.sys.Fs, std.os.Libc, Bsd } {
+    let program = own_program()
+    // A Mac goes back to a program that is there.
+    if program.starts_with("$all/") { return place.folder(program) }
+    // That of the file, and not of the link that leads to it.
+    let is = seen(own_file()) ?? { return "$all/unknown" }
+    "$all/${build_of(is)}"
+}
+
+/// A link more or less is no other file.
+pub fn build_of(is: std.sys.Stat) -> str { "${is.inode}-${is.len}-${is.modified.ns}" }
+pub fn built(path: str) -> Option<str> needs { std.os.Libc } { .Some(build_of(seen(path)?)) }
+
+/// The edge for this program. Who has one inside keeps it with this build, and there it is once `keeps_edge` was there.
+/// Else it is the one beside the program, unless there is another program in its place.
+pub fn own_edge(socket: str) -> str needs { inside.Program, std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, Bsd } {
+    let program = own_program()
+    if inside.edge_hash() is .Some(_) { return "${own_build(builds_of(socket))}/$EDGE" }
+    let beside = "${place.folder(program)}/$EDGE"
+    if store.is_same_file(program, own_file()) { return beside }
+    let kept = "${own_build(builds_of(socket))}/$EDGE"
+    if std.sys.Fs.exists(kept) ?? false { kept } else { beside }
+}
+
+/// Keeps the edge with these words, and says where that is. Where nothing can be kept or run, one from beside the program
+/// stays where it was, and one from inside fails.
+pub fn keeps_edge(socket: str, words: Vec<str>) -> Vec<str> needs { inside.Writes, std.sys.Env, Bsd } fails { Refused } {
+    let all = builds_of(socket)
+    let is_inside = inside.edge_hash() is .Some(_)
+    if words.is_empty() || !is_inside && words[0].starts_with("$all/") { return words.clone() }
+    let dir = own_build(all)
+    for one in [all.clone(), dir.clone()] { std.sys.Fs.create_dir_mode(one, 0o700) ?? {} }
+    if std.os.target() is .MacOs { let _ = keeps(own_program(), "$dir/${place.leaf(own_program())}") }
+    if is_inside { puts_edge(words[0])?; return words.clone() }
+    let kept = "$dir/$EDGE"
+    if !keeps(words[0], kept) { return words.clone() }
+    let out = [kept]
+    out.append_move(words[1..].to_vec())
+    out
+}
+
+/// Before each start of the edge: the one from inside is at `path`, whole and unchanged, also if somebody took it away.
+pub fn puts_edge(path: str) -> bool needs { inside.Writes } fails { Refused } {
+    if inside.edge_hash() is .None { return false }
+    inside.edge_at(path) catch { no => fail refused(no.why) }
+}
+
+/// Whether the edge from inside could be there, for a server that asks before it ends.
+pub fn could_keep_edge(socket: str) needs { inside.Writes, std.sys.Env, Bsd } fails { Refused } { tries_edge(own_edge(socket))? }
+
+/// What this writes does not stay, and all else does: the folder of the build that runs has its program too, on a Mac.
+pub fn tries_edge(path: str) needs { inside.Writes } fails { Refused } {
+    if !puts_edge(path)? { return }
+    std.sys.Fs.remove(path) ?? {}
+    let dir = place.folder(path)
+    if (std.sys.Fs.list(dir) ?? { return }).is_empty() { std.sys.Fs.remove_tree(dir) ?? {} }
+}
+
+priv fn keeps(from: str, to: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    if store.is_same_file(from, to) { return true }
+    let partial = "$to.new"
+    std.sys.Fs.remove(partial) ?? {}
+    // Another disk has no link to it.
+    if (try std.os.link(from, partial)) is .Err(_) { let _ = std.sys.Fs.copy_file(from, partial) ?? { return false } }
+    if may_run(partial) { if (try std.sys.Fs.rename(partial, to)) is .Ok(_) { return true } }
+    std.sys.Fs.remove(partial) ?? {}
+    false
+}
+
+/// Whether the system lets a program run from there, which it does not on every disk.
+priv fn may_run(path: str) -> bool needs { std.os.Libc } {
+    let dir = std.os.DirFd.open_dir(place.folder(path)) ?? { return false }
+    let may = dir.access_bytes(std.bytes.of_str(place.leaf(path)), std.os.X_OK)
+    dir.close_quiet()
+    may
+}
+
+/// The copy of this program for a Mac, which starts no open file.
+pub fn kept_program(socket: str, began: std.sys.Stat) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, Bsd } {
+    let at = "${builds_of(socket)}/${build_of(began)}/${place.leaf(own_program())}"
+    if std.sys.Fs.exists(at) ?? false { .Some(at) } else { .None }
+}
+
+/// Nobody goes back any more, so those of all other builds go.
+pub fn drops_builds(socket: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, Bsd } {
+    let all = builds_of(socket)
+    let own = place.leaf(own_build(all))
+    for one in std.sys.Fs.list(all) ?? { return } { if one.name != own { std.sys.Fs.remove_tree("$all/${one.name}") ?? {} } }
+}

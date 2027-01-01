@@ -1,0 +1,18 @@
+/// What answering takes, next to what `Host.may_send` says of each message.
+namespace phuxd
+
+/// Who was given just this block may type into it, and answers nothing that is asked there.
+pub fn Host.may_answer(h: Host, i: u64, key: wire.BlockKey, need: wire.Need) fails { edge.No } {
+    let .Some(row) = h.m.blocks.get_view(key) else { fail not_found("that block") }
+    let (rights, on) = (h.clients[i].viewer.rights.to_answer(), state.On.block(row))
+    let class: Option<wire.ControlClass> = .None
+    if need.class is .Some(named) { let .Known(known) = named else { fail not_allowed("answer it") }; class = .Some(known) }
+    let is_held = false
+    for verb in need.verbs {
+        let .Known(verb) = verb else { fail not_allowed("answer it") }
+        match rights.may(verb, on, class) { .Yes => {}, .Held => is_held = true, .No => fail not_allowed("answer it") }
+    }
+    if is_held { fail needs_yes("answer it") }
+}
+
+pub fn needs_yes(what: str) -> edge.No { edge.No.new(.PermissionDenied, "needs_approval", "the owner has to approve that you $what") }

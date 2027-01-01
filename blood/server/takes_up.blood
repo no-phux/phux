@@ -1,0 +1,119 @@
+/// Agents that go on once it was read how. A thread reads that (`files.blood`): the folder of a plugin may be huge, or on a
+/// computer that is gone.
+namespace phuxd
+
+/// What ran in such a block.
+pub struct Talked { pub launch: terminal.Launch, pub saved: Saved, pub hears: bool }
+
+/// What goes on with its conversation, if anything does, and whether it is an agent at all.
+pub struct TakenUp { pub with: Option<terminal.Launch> = .None, pub is_agent: bool = false }
+
+priv struct Talk { review: creator.Review, of: Talked, asked: u64 }
+
+priv struct Talks {
+    /// To be read, once what is read now has come back.
+    priv next: Vec<(u32, Talked)> = [],
+    /// How many are read now.
+    priv read: u64 = 0,
+    priv waits: Vec<Talk> = [],
+    /// Who was answered without.
+    priv late: Vec<u32> = [],
+    /// When the reading has stood still for too long, unless it goes on.
+    priv still_at: u64 = 0,
+}
+
+/// So long the reading may stand still: who asked waits longer. Then a person has to say that it runs, as if it could not
+/// go on.
+priv const TALKS_NS: u64 = 3_000_000_000
+
+priv const WARNED: u64 = 0xffff_ffff_ffff_ffff
+
+/// When it is time to say that the settings, or the files of a plugin, are not read.
+pub fn Files.rules_late_at(f: Files) -> Option<u64> {
+    let since = f.rules_since.load(.Acquire)
+    if since == 0 || since == WARNED { .None } else { .Some(since + TALKS_NS) }
+}
+
+/// That, once each time. Until it goes on, agents wait for a person, and the settings stay as they are.
+pub fn Files.rules_hang(f: Files, now: u64) -> Option<str> {
+    let since = f.rules_since.load(.Acquire)
+    if since == 0 || since == WARNED || now < since + TALKS_NS { return .None }
+    if !f.rules_since.compare_exchange(since, WARNED, .AcqRel, .Acquire).1 { return .None }
+    .Some("the settings, or the files of a plugin, take longer than ${TALKS_NS / 1_000_000_000} s to read: does their folder answer?")
+}
+
+/// It is at the next file, or the next agent.
+pub fn Files.rules_move(f: Files) needs { std.sys.Clock } { f.rules_since.store(std.sys.Clock.now(), .Release) }
+
+/// When the reading has stood still for too long, if it does not go on.
+pub fn Files.rules_still_at(f: Files, now: u64) -> u64 {
+    let since = f.rules_since.load(.Acquire)
+    if since == WARNED { 0 } else if since == 0 { now + TALKS_NS } else { since + TALKS_NS }
+}
+
+/// How all of these go on. The integrations are read once for them. Each is answered as soon as it is known, since the next
+/// one may be in a folder that hangs.
+pub fn Files.reads_talks(f: Files, all: Vec<(u32, Talked)>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let agents: Option<Vec<plugin.Found>> = .None
+    for (number, one) in all {
+        let goes: Option<TakenUp> = .None
+        if !f.rests.load(.Acquire) {
+            let found = agents ?? f.at(config.config_path(), READ_NS, { => installed_agents({ => f.rules_move() }) })
+            agents = .Some(found.clone())
+            f.rules_move()
+            goes = .Some(f.at(one.launch.cwd ?? "the folder of an agent", READ_NS, { => goes_on_with(found, one) }))
+        }
+        let _ = f.read.send(.Talk(number, goes))
+        f.wakes.with { all => for one in all { one.wake() } }
+    }
+}
+
+pub fn goes_on_with(all: Vec<plugin.Found>, one: Talked) -> TakenUp needs { std.sys.Fs, std.sys.Env } {
+    let with = talk_again(all, one.launch, one.saved, one.hears)
+    TakenUp { is_agent: with is .Some(_) || starts_agent(all, one.launch.argv), with }
+}
+
+/// So many wait to be read while the reading hangs. Whoever comes then is only answered without.
+priv const MOST_TO_READ: u64 = 4096
+
+pub fn Talks.asks(mut t: Talks, review: creator.Review, of: Talked, now: u64) {
+    if t.next.len() < MOST_TO_READ { t.next.push((review.request_id, of.clone())) }
+    t.waits.push(Talk { review: review.clone(), of: of.clone(), asked: now })
+}
+
+pub fn Talks.has_any(t: Talks) -> bool { !t.waits.is_empty() }
+
+pub fn Talks.until(t: Talks) -> Option<u64> { if t.waits.is_empty() { .None } else { .Some(std.num.max(t.waits[0].asked + TALKS_NS, t.still_at)) } }
+
+/// Gives what waits to be read to the thread for that. Until then the host keeps its question open.
+pub fn Shells.gives_talks(mut s: Shells, mut h: Host, f: Files) needs { std.sys.Clock } {
+    let next = s.to_talk(f.rules_still_at(s.clock.ns), f.rests.load(.Acquire))
+    if !next.is_empty() { f.give(.Talks(next)) }
+    for number in std.mem.take(mut s.talks.late) { h.calls.late.push((number, false)) }
+    h.forgets_late()
+    h.calls.read_now = [one.review.request_id for one in s.talks.waits]
+}
+
+/// What is to be read now. Who waited too long is answered without, if the reading stands still since `still_at`. Many that
+/// wait for each other are not late.
+pub fn Shells.to_talk(mut s: Shells, still_at: u64, rests: bool) -> Vec<(u32, Talked)> {
+    s.talks.still_at = still_at
+    if s.clock.ns >= still_at {
+        for one in move std.mem.take(mut s.talks.waits) { if s.clock.ns >= one.asked + TALKS_NS { s.talks.late.push(one.review.request_id); s.talk_goes_on(one, TakenUp {}) } else { s.talks.waits.push(move one) } }
+    }
+    if rests || s.talks.read > 0 { return [] }
+    let next = std.mem.take(mut s.talks.next)
+    s.talks.read = next.len()
+    next
+}
+
+/// What was read for the review with this number, or nothing while nothing is begun: then it is read again. Whether it
+/// comes too late.
+pub fn Shells.talks_on(mut s: Shells, number: u32, goes: Option<TakenUp>) -> bool {
+    s.talks.read = s.talks.read.saturating_sub(1)
+    let i = s.talks.waits.find_index({ one => one.review.request_id == number }) ?? { return goes is .Some(_) }
+    let .Some(known) = goes else { s.talks.next.push((number, s.talks.waits[i].of.clone())); return false }
+    let one = s.talks.waits.remove(i) ?? { return false }
+    s.talk_goes_on(one, known)
+    false
+}

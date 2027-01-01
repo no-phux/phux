@@ -1,0 +1,133 @@
+/// The arguments of `phux server`, as the command line and the tests give them.
+namespace phuxd
+
+/// What a server is asked to be.
+@derive(Eq)
+pub struct Asked {
+    /// Empty when none was named.
+    pub socket: str = "",
+    /// It ends once nobody was connected for so long.
+    pub alone_ns: Option<u64> = .None,
+    /// It leaves the terminal of whoever started it.
+    pub daemonize: bool = false,
+    /// It names a file for the sessions, as a service of phux 1.x does.
+    pub autosave: bool = false,
+    /// The open file that the server before left for this one.
+    pub resume: Option<i32> = .None,
+    /// No program of before could go on with that file: whether the store can be copied (`copy`), or is left alone (`new`).
+    pub anyhow: str = "",
+    /// What the edge gets: where it listens, and to whom it connects.
+    pub outside: Vec<str> = [],
+    /// The session that it begins with, unless it is to begin with none.
+    pub first: Option<First> = .Some(First {}),
+    /// The version with the build, which only the whole program knows.
+    pub label: str = VERSION,
+    /// What the administrator of this computer lets no server do.
+    pub policy: Policy = Policy {},
+    /// What this program is beside its server.
+    pub own: Vec<Offer> = [],
+}
+
+/// What the edge at `program` is started with. `phux` keeps the mail of the computers that joined this one. The computers that are linked are always reached, so it is not told.
+pub fn Asked.edge_args(asked: Asked, program: str, socket: str, phux: str) -> Vec<str> {
+    let out: Vec<str> = [program.clone(), "--socket", socket.clone(), "--phux", phux.clone()]
+    for one in asked.outside { if one != "--hub" { out.push(one.clone()) } }
+    if asked.resume is .Some(_) { out.push("--resume") }
+    out
+}
+
+/// What the edge is asked for besides, by the option and by the variable of a unit.
+pub const LISTENERS: [(str, str); 2] = [("--listen", "PHUX_WS_ADDR"), ("--quic", "PHUX_QUIC_ADDR")]
+
+/// Listens where the unit says, unless an option says another address. A process that began again in place has the
+/// environment from before the unit was written anew, so that one counts last: the edge reads it where nothing else says.
+pub fn Asked.listens(mut asked: Asked, unit: str -> Option<str>) {
+    for (option, name) in LISTENERS {
+        if asked.outside.contains(option) { continue }
+        let at = unit(name) ?? { continue }
+        if (try std.sys.SocketAddr.parse(at)) is .Ok(_) { asked.outside.append_move([option.clone(), at]) }
+    }
+}
+
+/// Why it does not start. `usage` is for a mistake in the arguments.
+@derive(Eq, Show)
+pub struct Refused {
+    pub why: str,
+    pub usage: bool = false,
+    /// It was not done in time, or something killed it. That says nothing against it.
+    pub cut: bool = false,
+    /// The run that it crashed at, by its place in what was left.
+    pub at: Option<u64> = .None,
+}
+
+/// Each takes a value.
+priv const VALUES: [str; 13] = ["--socket", "--exit-after-idle", "--session", "--seed-command", "--seed-cwd", "--log-level", "--autosave", "--webtransport", "--listen", "--quic", "--connect", "--resume", ANYHOW]
+/// These are for the edge. Who asks for one counts on it, so a server without an edge must not start.
+priv const NEEDED: [str; 4] = ["--listen", "--quic", "--connect", "--hub"]
+priv const FLAGS: [str; 3] = ["--daemonize", "--no-seed", "--hub"]
+
+priv fn usage(why: str) -> Refused { Refused { why: why.clone(), usage: true } }
+
+priv fn one_of(names: [str], name: str) -> bool {
+    for n in names { if n == name { return true } }
+    false
+}
+
+/// `a` is without the name of the program.
+pub fn Asked.of(a: [str]) -> Asked fails { Refused } {
+    let asked = Asked {}
+    let (first, no_seed) = (First {}, false)
+    let i: u64 = 0
+    while i < a.len() {
+        let whole = a[i].clone()
+        i += 1
+        if whole == "server" { continue }
+        let eq = if whole.starts_with("--") { whole.find("=") ?? whole.len() } else { whole.len() }
+        let name = whole[..eq].clone()
+        if one_of(FLAGS, whole) {
+            if one_of(NEEDED, name) { asked.outside.push(name.clone()) }
+            if name == "--daemonize" { asked.daemonize = true }
+            if name == "--no-seed" { no_seed = true }
+            continue
+        }
+        if !one_of(VALUES, name) { fail usage("unexpected argument ${whole}") }
+        let value = ""
+        if eq < whole.len() { value = whole[eq + 1..].clone() } else {
+            if i == a.len() { fail usage("${name} needs a value") }
+            value = a[i].clone()
+            i += 1
+        }
+        if one_of(NEEDED, name) { asked.outside.append_move([name, value]); continue }
+        if name == "--socket" { asked.socket = value }
+        else if name == "--exit-after-idle" { asked.alone_ns = .Some(duration_ns(value)?) }
+        else if name == "--resume" { asked.resume = .Some(std.num.parse_i32(value) ?? { fail usage("--resume takes the number of an open file") }) }
+        else if name == ANYHOW { asked.anyhow = value }
+        else if name == "--autosave" { asked.autosave = true }
+        else if name == "--session" { first.session = value }
+        else if name == "--seed-command" { first.command = .Some(value) }
+        else if name == "--seed-cwd" { first.cwd = .Some(value) }
+    }
+    if no_seed && first.command is .Some(_) { fail usage("--no-seed and --seed-command can not go together") }
+    asked.first = if no_seed { .None } else { .Some(first) }
+    asked
+}
+
+priv const SECOND_NS: u64 = 1000000000
+priv const DAY_NS: u64 = 86400000000000
+
+/// `90`, `90s`, `1500ms`, `5m`, `2h` or `1d`: from a second to a day.
+priv fn duration_ns(text: str) -> u64 fails { Refused } {
+    let digits: u64 = 0
+    while digits < text.len() && text.byte(digits) >= '0' && text.byte(digits) <= '9' { digits += 1 }
+    let n = std.num.parse_u64(text[..digits]) ?? { fail usage("--exit-after-idle takes a time such as 30s") }
+    let unit = match text[digits..] {
+        "" | "s" => SECOND_NS,
+        "ms" => 1000000,
+        "m" => 60 * SECOND_NS,
+        "h" => 3600 * SECOND_NS,
+        "d" => DAY_NS,
+        _ => fail usage("--exit-after-idle takes a time such as 30s"),
+    }
+    if n > DAY_NS / unit || n * unit < SECOND_NS { fail usage("--exit-after-idle takes from 1s to 24h") }
+    n * unit
+}

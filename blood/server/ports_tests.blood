@@ -1,0 +1,342 @@
+/// Forwarded ports, on real sockets of this computer and with no other server than the one of the test.
+namespace phuxd
+
+priv linear struct Net { b: Bench, p: Ports, poll: std.sys.Poller, now: u64, policy: Option<str> = .None }
+
+priv bundle OnNet = { Dials, std.sys.Poll }
+
+priv fn new_net() -> Net needs { OnNet } fails { std.sys.IoError, wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    b.h.rules = Rules {}
+    Net { b, p: Ports.new(), poll: std.sys.Poll.open()?, now: 1 }
+}
+
+priv fn Net.close(move n: Net) needs { OnNet } {
+    let Net { p, poll, .. } = move n
+    (move p).close()
+    std.sys.Poll.close(mut poll) ?? {}
+}
+
+/// An edge that allows all, for a computer on which there can be a policy, as on a Mac of GitHub.
+priv fn allows() -> Vec<str> { ["/bin/sh", "-c", "echo '{\"is_trusted\":true,\"document\":{\"warnings\":[],\"explain\":{\"decisions\":[{\"transport\":\"forward\",\"allowed\":true}]}}}'", "sh"] }
+
+/// What the loop does, with the threads' part of it in between, until nothing is under way.
+priv fn Net.goes_round(mut n: Net) needs { OnNet } {
+    for _ in 0..3 {
+        for one in std.mem.take(mut n.b.h.ports) { n.p.asked(mut n.b.h, one, n.now) }
+        for one in n.p.take_work() {
+            n.p.did(mut n.b.h, match one {
+                .Dial(id, to) => .Dialed(id, if n.policy is .Some(why) { .Err(why.clone()) } else { match try to.dial(allows()) { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) } }),
+                .Ask(id, _) => .Asked(id, if n.policy is .Some(why) { .Err(why.clone()) } else { .Ok(()) }),
+                .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, allows()) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
+            }, n.now)
+        }
+        let ready: Vec<std.sys.PollEvent> = []
+        n.p.step(mut n.b.h, mut n.poll, n.now)
+        let _ = std.sys.Poll.wait(mut n.poll, mut ready, .Some(20_000_000)) ?? 0
+        for e in ready { if Whose.of(e.token) is .Port(id) { n.p.ready(mut n.b.h, id, n.now) } }
+    }
+    n.p.step(mut n.b.h, mut n.poll, n.now)
+}
+
+/// What came back, why not, or that it waits.
+priv fn Net.asks(mut n: Net, client: u32, method: str, args: str) -> str needs { OnNet } fails { wire.Fault } {
+    n.says(client, method, json_of(args))
+    n.hears(client)?
+}
+
+priv fn Net.says(mut n: Net, client: u32, method: str, args: wire.Opaque) {
+    let name = "host.forward.$method"
+    if method == "read" || method == "list" || method == "next" {
+        let (_, request_id) = n.b.next()
+        n.b.asks(client, .BlockRead(client.BlockRead { request_id, to: .Host, method: name, args: args.clone() }))
+    } else { n.b.calls(client, .Host, name, args) }
+}
+
+priv fn Net.hears(mut n: Net, client: u32) -> str needs { OnNet } fails { wire.Fault } {
+    n.goes_round()
+    let told = n.b.heard(client)?
+    if told.fails.len() > 0 { told.fails[0].message.clone() } else if told.results.len() > 0 { told.results[0].clone() } else { "waits" }
+}
+
+priv fn is_open_at(port: u16) -> bool needs { OnNet } {
+    let fd = std.os.tcp_connect_addr(std.sys.SocketAddr.localhost(port), .None) ?? { return false }
+    std.os.close_quiet(move fd)
+    true
+}
+
+/// Another program here that listens, and its port.
+priv fn a_program() -> (std.os.Fd, u16) needs { OnNet } fails { std.sys.IoError } {
+    let fd = std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})?
+    let port = std.sys.Net.local_port(fd) ?? 0
+    (fd, port)
+}
+
+priv fn to_send(id: u64, at: u64, text: str, is_last: bool = false) -> wire.Opaque {
+    let out = std.bytes.Bytes.new()
+    for n in [id, at] { out.push_u64_be(n) }
+    out.push_byte(if is_last { 1 } else { 0 })
+    out.push_bytes(std.bytes.of_str(text))
+    wire.Opaque { format: PIECES, bytes: std.bytes.Bytes.into_vec(move out) }
+}
+
+/// The bytes of an answer, behind how many came before and whether it is the last.
+priv fn of_piece(said: str) -> str { if said.len() >= 9 { said[9..].clone() } else { said.clone() } }
+
+test "a connection to a port here carries bytes both ways, in order, and ends with its client" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let (program, port) = a_program()?
+        defer std.os.close_quiet(move program)
+        let n = new_net()?
+        defer (move n).close()
+        let (ours, other) = (n.b.owner(), n.b.owner())
+        let id = n.asks(ours, "open", "{\"tcp\":{\"host\":\"localhost\",\"port\":$port}}")?
+        let there = std.os.accept(program) catch { e => fail std.sys.io_of(e.code, "") }
+        defer std.os.close_quiet(move there)
+        let number = std.num.parse_u64(id) ?? 0
+        n.says(ours, "write", to_send(number, 0, "ping"))
+        let wrote = n.hears(ours)?
+        let buf = [0u8; 16]
+        let got = std.os.recv(there, mut buf) ?? 0
+        let first = n.asks(ours, "read", "{\"id\":$id}")?
+        let _ = std.os.send(there, std.bytes.of_str("pong")) ?? 0
+        let came = n.hears(ours)?
+        let theirs = n.asks(other, "read", "{\"id\":$id}")?
+        n.says(ours, "write", to_send(number, 9, "late"))
+        let late = n.hears(ours)?
+        let after = n.asks(ours, "read", "{\"id\":$id}")?
+        assert number > 0 && wrote == "null" && std.text.from_utf8_lossy(buf[..got]) == "ping"
+        assert first == "waits" && of_piece(came) == "pong"
+        assert theirs == "no connection $id is open" && late.contains("out of order") && after == theirs
+        assert n.p.links.is_empty()
+    }
+}
+
+test "without an edge to ask, a client hears that the policy can't be read, and the next one gets through" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let (program, port) = a_program()?
+        defer std.os.close_quiet(move program)
+        let n = new_net()?
+        defer (move n).close()
+        let owner = n.b.owner()
+        let to = "{\"tcp\":{\"host\":\"localhost\",\"port\":$port}}"
+        let no = match try forwards_by([], .None, .None, .Dials) { .Ok(_) => "allowed", .Err(why) => why.why }
+        n.policy = .Some(no.clone())
+        let refused = n.asks(owner, "open", to)?
+        n.policy = .None
+        let id = n.asks(owner, "open", to)?
+        assert no.ends_with("there is no phux-edge") && refused.contains(no) && (std.num.parse_u64(id) ?? 0) > 0
+    }
+}
+
+test "nothing but ports of this computer and what the settings list is reached" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let n = new_net()?
+        defer (move n).close()
+        let owner = n.b.owner()
+        n.b.h.rules.now.forward.allow = ["build.example:443", "/run/ok.sock"]
+        let said: Vec<str> = []
+        for to in ["{\"tcp\":{\"host\":\"example.com\",\"port\":80}}", "{\"tcp\":{\"host\":\"localhost.example\",\"port\":80}}", "{\"tcp\":{\"host\":\"build.example\",\"port\":80}}", "{\"tcp\":{\"host\":\"0.0.0.0\",\"port\":80}}", "{\"tcp\":{\"host\":\"localhost\",\"port\":0}}", "{\"unix\":\"/run/ok.sock/../other\"}", "{\"unix\":\"run/ok.sock\"}", "{}"] { said.push(n.asks(owner, "open", to)?) }
+        for no in said { assert no.contains("allow") || no.contains("a port") || no.contains("an absolute path") || no.contains("nothing to connect to") }
+        let listed = (ToReach.Tcp("build.example", 443).allowed(n.b.h.rules.now.forward.allow) ?? { return }).target
+        assert listed == .Name("build.example", 443)
+        assert is_localhost("App.LOCALHOST.") && !is_localhost(".localhost") && !is_localhost("a..localhost") && !is_localhost("localhost.a")
+        let off = n.b.h.rules.now.clone()
+        off.forward.tcp = false
+        n.b.h.took_rules(.Ok(off))
+        assert n.asks(owner, "open", "{\"tcp\":{\"host\":\"localhost\",\"port\":9}}")?.contains("tcp = false")
+        // What the policy forbids stays so, whatever the settings say when they are read again.
+        n.b.h.no_forward = .Some("the administrator says no")
+        n.b.h.took_rules(.Ok(config.Config {}))
+        for (method, args) in [("open", "{\"tcp\":{\"host\":\"localhost\",\"port\":9}}"), ("listen", SPEC), ("announce", SPEC)] { assert n.asks(owner, method, args)? == "the administrator says no" }
+    }
+}
+
+priv const SPEC: str = "{\"listen_host\":\"127.0.0.1\",\"listen_port\":0,\"host\":\"localhost\",\"port\":9}"
+
+test "who listens here hears of each connection, and only the owner ends the listener of another" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let n = new_net()?
+        defer (move n).close()
+        let (owner, device, other) = (n.b.owner(), n.b.guest([everywhere([.Inventory, .Input])]), n.b.guest([everywhere([.Inventory, .Input])]))
+        if n.b.h.at(other) is .Some(i) { n.b.h.clients[i].caller.actor.principal = .Credential("other") }
+        let wrong = n.asks(device, "listen", "{\"listen_host\":\"0.0.0.0\",\"listen_port\":0,\"host\":\"localhost\",\"port\":9}")?
+        let all = std.json.decode<Listed>(n.asks(device, "listen", SPEC)?) ?? { return }
+        let waits = n.asks(device, "next", "{}")?
+        let twice = n.asks(device, "next", "{}")?
+        let fd = std.os.tcp_connect_addr(std.sys.SocketAddr.localhost(all.spec.listen_port), .None) catch { e => fail std.sys.io_of(e.code, "") }
+        defer std.os.close_quiet(move fd)
+        let heard = n.hears(device)?
+        let list = n.asks(other, "list", "{}")?
+        let no = n.asks(other, "stop", "{\"id\":${all.id}}")?
+        let stopped = n.asks(owner, "stop", "{\"id\":${all.id}}")?
+        let told = n.asks(device, "next", "{}")?
+        let is_there = is_open_at(all.spec.listen_port)
+        assert wrong.contains("only loopback") && waits == "waits" && twice.contains("waits for that already")
+        assert heard.contains("\"accepted\":{\"listener\":${all.id}") && list.contains("\"active\":1") && list.contains("\"remote\"")
+        assert no.contains("only the owner") && stopped == "null" && told == "{\"stopped\":{\"listener\":${all.id}}}"
+        assert !is_there && n.p.links.len() == 1
+    }
+}
+
+test "what a client forwards ends with its right to it, and it can have so much" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let (program, port) = a_program()?
+        defer std.os.close_quiet(move program)
+        let n = new_net()?
+        defer (move n).close()
+        let (device, looks) = (n.b.guest([everywhere([.Inventory, .Input])]), n.b.guest([everywhere([.Inventory, .Observe])]))
+        let open = "{\"tcp\":{\"host\":\"127.0.0.1\",\"port\":$port}}"
+        let no = n.asks(looks, "open", open)?
+        let first = n.asks(device, "open", open)?
+        for _ in 1..MOST_OPEN { let _ = n.asks(device, "open", open)? }
+        let more = n.asks(device, "open", open)?
+        for _ in 0..MOST_PIECES { let _ = n.asks(device, "read", "{\"id\":$first}")? }
+        let fifth = n.asks(device, "read", "{\"id\":$first}")?
+        // It may still ask other things.
+        let list = n.asks(device, "list", "{}")?
+        if n.b.h.at(device) is .Some(i) { n.b.h.clients[i].viewer.rights.clauses = .Some([everywhere([.Inventory])]) }
+        let last = n.hears(device)?
+        assert no != "waits" && !no.contains("\"") && more.contains("close one") && fifth.contains("wait already") && list == "[]"
+        assert n.p.links.is_empty() && last != "waits"
+    }
+}
+
+test "nobody waits without end: for bytes, for news, or for who never answers" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let (program, port) = a_program()?
+        defer std.os.close_quiet(move program)
+        let n = new_net()?
+        defer (move n).close()
+        let owner = n.b.owner()
+        let id = n.asks(owner, "open", "{\"tcp\":{\"host\":\"127.0.0.1\",\"port\":$port}}")?
+        let waits = [n.asks(owner, "read", "{\"id\":$id}")?, n.asks(owner, "next", "{}")?]
+        let due = n.p.until() ?? 0
+        n.now += ASKS_AGAIN_NS
+        n.goes_round()
+        let told = n.b.heard(owner)?
+        n.now += UNUSED_NS
+        n.goes_round()
+        let over = n.p.links.is_empty()
+        n.b.h.ports.push(PortCall { call: 99, client: owner, ask: .Open("x:1", ToDial { host: "x", target: .Name("x", 1) }) })
+        for one in std.mem.take(mut n.b.h.ports) { n.p.asked(mut n.b.h, one, n.now) }
+        let asked = n.p.take_work().len()
+        n.now += DIALS_NS
+        n.goes_round()
+        let late = std.os.tcp_connect_addr(std.sys.SocketAddr.localhost(port), .None) catch { e => fail std.sys.io_of(e.code, "") }
+        n.p.did(mut n.b.h, .Dialed(n.p.last, .Ok(std.os.into_raw(move late))), n.now)
+        assert waits[0] == "waits" && waits[1] == "waits" && due == 1 + ASKS_AGAIN_NS
+        assert told.results.len() == 2 && told.results.contains("null") && over
+        assert asked == 1 && n.p.making.is_empty() && n.p.links.is_empty()
+    }
+}
+
+test "a policy that is written while somebody listens counts from the next connection" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let n = new_net()?
+        defer (move n).close()
+        let client = n.b.owner()
+        let all = std.json.decode<Listed>(n.asks(client, "listen", SPEC)?) ?? { return }
+        let waits = n.asks(client, "next", "{}")?
+        n.policy = .Some("the administrator says no")
+        let at = std.sys.SocketAddr.localhost(all.spec.listen_port)
+        let first = std.os.tcp_connect_addr(at, .None) catch { e => fail std.sys.io_of(e.code, "") }
+        defer std.os.close_quiet(move first)
+        let none = n.hears(client)?
+        let buf = [0u8; 4]
+        let end = std.os.recv(first, mut buf) ?? 9
+        let guessed = n.asks(client, "read", "{\"id\":${all.id + 1}}")?
+        let refused = n.b.h.notes.any({ one => one.contains("the administrator says no") })
+        n.policy = .None
+        let second = std.os.tcp_connect_addr(at, .None) catch { e => fail std.sys.io_of(e.code, "") }
+        defer std.os.close_quiet(move second)
+        let told = n.hears(client)?
+        assert waits == "waits" && none == "waits" && end == 0 && refused
+        assert guessed.contains("no connection") && told.contains("\"accepted\"") && n.p.links.len() == 1
+    }
+}
+
+test "what is forwarded is sent at once, also when it is small" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let (program, port) = a_program()?
+        defer std.os.close_quiet(move program)
+        let n = new_net()?
+        defer (move n).close()
+        let client = n.b.owner()
+        let _ = n.asks(client, "open", "{\"tcp\":{\"host\":\"localhost\",\"port\":$port}}")?
+        let all = std.json.decode<Listed>(n.asks(client, "listen", SPEC)?) ?? { return }
+        let fd = std.os.tcp_connect_addr(std.sys.SocketAddr.localhost(all.spec.listen_port), .None) catch { e => fail std.sys.io_of(e.code, "") }
+        defer std.os.close_quiet(move fd)
+        n.goes_round()
+        let count: u64 = 0
+        for one in n.p.links {
+            if (std.os.get_option(one.fd, IPPROTO_TCP, TCP_NODELAY) ?? 0) != 0 { count += 1 }
+        }
+        assert count == 2
+    }
+}
+
+test "the log has each connection with what it carried and why it ended, and each listener" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let (program, port) = a_program()?
+        defer std.os.close_quiet(move program)
+        let n = new_net()?
+        defer (move n).close()
+        let (owner, device) = (n.b.owner(), n.b.guest([everywhere([.Inventory, .Input])]))
+        let _ = n.b.logged_forwards()
+        let _ = n.asks(owner, "open", "{\"tcp\":{\"host\":\"example.com\",\"port\":80}}")?
+        let id = std.num.parse_u64(n.asks(owner, "open", "{\"tcp\":{\"host\":\"127.0.0.1\",\"port\":$port}}")?) ?? 0
+        n.says(owner, "write", to_send(id, 0, "ping"))
+        let _ = n.hears(owner)?
+        let _ = n.asks(owner, "close", "{\"id\":$id}")?
+        let first = n.b.logged_forwards()
+        let all = std.json.decode<Listed>(n.asks(device, "listen", SPEC)?) ?? { return }
+        let fd = std.os.tcp_connect_addr(std.sys.SocketAddr.localhost(all.spec.listen_port), .None) catch { e => fail std.sys.io_of(e.code, "") }
+        defer std.os.close_quiet(move fd)
+        let from = std.sys.Net.local_port(fd) ?? 0
+        n.goes_round()
+        let _ = n.asks(owner, "stop", "{\"id\":${all.id}}")?
+        n.b.h.leave(device)
+        n.goes_round()
+        let (to, at) = ("127.0.0.1:$port", "127.0.0.1:${all.spec.listen_port}")
+        std.test.assert_eq("first", first, [
+            "open example.com:80 denied {\"client\":$owner}",
+            "open $to allowed {\"client\":$owner,\"forward\":$id}",
+            "close $to allowed {\"client\":$owner,\"forward\":$id,\"sent\":4,\"received\":0,\"reason\":\"closed\"}",
+        ])
+        std.test.assert_eq("then", n.b.logged_forwards(), [
+            "listen $at allowed {\"client\":$device,\"listener\":${all.id},\"direction\":\"remote\"}",
+            "open $at allowed {\"client\":$device,\"listener\":${all.id},\"forward\":${all.id + 1},\"peer_port\":$from,\"reason\":null}",
+            "stop $at allowed {\"client\":$owner,\"owner\":$device,\"listener\":${all.id},\"direction\":\"remote\",\"reason\":\"stopped\"}",
+            "close $at allowed {\"client\":$device,\"forward\":${all.id + 1},\"sent\":0,\"received\":0,\"reason\":\"disconnected\"}",
+        ])
+    }
+}
+
+test "the log has who was turned away because too much is open, and a listener that went with its client" {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
+        let (program, port) = a_program()?
+        defer std.os.close_quiet(move program)
+        let n = new_net()?
+        defer (move n).close()
+        let owner = n.b.owner()
+        let all = std.json.decode<Listed>(n.asks(owner, "announce", "{\"listen_host\":\"127.0.0.1\",\"listen_port\":7,\"host\":\"localhost\",\"port\":9}")?) ?? { return }
+        let here = std.json.decode<Listed>(n.asks(owner, "listen", SPEC)?) ?? { return }
+        for _ in 0..MOST_OPEN { let _ = n.asks(owner, "open", "{\"tcp\":{\"host\":\"127.0.0.1\",\"port\":$port}}")? }
+        let _ = n.b.logged_forwards()
+        let fd = std.os.tcp_connect_addr(std.sys.SocketAddr.localhost(here.spec.listen_port), .None) catch { e => fail std.sys.io_of(e.code, "") }
+        defer std.os.close_quiet(move fd)
+        let from = std.sys.Net.local_port(fd) ?? 0
+        n.goes_round()
+        n.b.h.leave(owner)
+        n.goes_round()
+        let lines = n.b.logged_forwards()
+        let at = "127.0.0.1:${here.spec.listen_port}"
+        std.test.assert_eq("lines", lines[..3].to_vec(), [
+            "open $at denied {\"client\":$owner,\"listener\":${here.id},\"forward\":null,\"peer_port\":$from,\"reason\":\"full\"}",
+            "stop 127.0.0.1:7 allowed {\"client\":$owner,\"owner\":$owner,\"listener\":${all.id},\"direction\":\"local\",\"reason\":\"disconnected\"}",
+            "stop $at allowed {\"client\":$owner,\"owner\":$owner,\"listener\":${here.id},\"direction\":\"remote\",\"reason\":\"disconnected\"}",
+        ])
+        assert lines.len() == 3 + MOST_OPEN
+    }
+}
