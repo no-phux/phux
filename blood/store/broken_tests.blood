@@ -28,8 +28,8 @@ priv fn ids(path: str, table: str) -> Vec<(i64, str)> needs { Sqlite } fails { E
 priv fn settles(path: str, what: str) -> Seen needs { Io } fails { Error } {
     let first = look_in(path)?
     let second = look_in(path)?
-    so(!second.mended, "$what: mended again")
-    so(second.rows == first.rows, "$what: it reads otherwise the second time")
+    assert wrong(!second.mended, "$what: mended again") == ""
+    assert wrong(second.rows == first.rows, "$what: it reads otherwise the second time") == ""
     Seen { rows: second.rows.clone(), mended: first.mended, unseen: second.unseen.clone(), journal_seq: first.journal_seq, backups: [] }
 }
 
@@ -45,7 +45,7 @@ test "any one row may be damaged in any way" {
         let (all, damaged) = (count_of(was), 0u64)
         for table in RECORDS {
             let rows = ids(path, table)?
-            so(!rows.is_empty(), "no row in $table")
+            assert wrong(!rows.is_empty(), "no row in $table") == ""
             for (rowid, said) in rows {
                 let values: [(str, Value); 6] = [
                     ("cut", words(said[0..said.len() / 2].clone())), ("empty", words("")), ("not a record", words("null")),
@@ -57,12 +57,12 @@ test "any one row may be damaged in any way" {
                     let _ = busy(path)?
                     behind(path, "UPDATE $table SET record = ?1 WHERE rowid = ?2", [value.clone(), .Integer(rowid)])?
                     let now = settles(path, what)?
-                    so(now.mended, what)
+                    assert wrong(now.mended, what) == ""
                     let kept = now.unseen.filter { one => one.table == table && one.record == as_bytes(value) }
-                    so(kept.len() == 1 && now.unseen.all({ one => !one.reason.is_empty() }), what)
+                    assert wrong(kept.len() == 1 && now.unseen.all({ one => !one.reason.is_empty() }), what) == ""
                     // The row, what orders or names it, and for a tab the blocks that lost their place.
-                    so(same_rows(was, now.rows) + (if table == "tabs" { 6 } else { 4 }) >= all, what)
-                    so(has_all_blocks(was, now.rows), what)
+                    assert wrong(same_rows(was, now.rows) + (if table == "tabs" { 6 } else { 4 }) >= all, what) == ""
+                    assert wrong(has_all_blocks(was, now.rows), what) == ""
                     damaged += 1
                 }
             }
@@ -93,8 +93,8 @@ test "any one row may be missing, and every row of a table or of all damaged at 
                 behind(path, "UPDATE ${RECORDS[i]} SET record = '{'", [])?
             }
             let now = settles(path, "turn $turn")?
-            so(now.unseen.filter({ one => one.record == ['{'] }).len() == damaged, "turn $turn")
-            so(now.rows.blocks.map({ b => (b.key, b.alias) }) == was.blocks.map({ b => (b.key, b.alias) }), "turn $turn")
+            assert wrong(now.unseen.filter({ one => one.record == ['{'] }).len() == damaged, "turn $turn") == ""
+            assert wrong(now.rows.blocks.map({ b => (b.key, b.alias) }) == was.blocks.map({ b => (b.key, b.alias) }), "turn $turn") == ""
         }
     }
 }
@@ -140,8 +140,8 @@ test "a row that disagrees with its columns is put right from its text" {
             let was = busy(path)?
             behind(path, change, [])?
             let now = settles(path, change)?
-            so(now.rows == was, change)
-            so(now.unseen.any({ one => one.reason.contains("its $column column") }), change)
+            assert wrong(now.rows == was, change) == ""
+            assert wrong(now.unseen.any({ one => one.reason.contains("its $column column") }), change) == ""
         }
     }
 }
@@ -159,9 +159,9 @@ test "a damaged text that still reads is not believed" {
             let old = was.blocks.find({ b => b.name is .None }) ?? { assert false; continue }
             behind(path, "UPDATE blocks SET record = replace(record, ?1, ?2) WHERE key = ?3 AND instr(record, ?1) > 0", [words(from), words(to), of_block(old.key)])?
             let now = settles(path, from)?
-            so(now.mended && now.unseen.any({ one => std.text.from_utf8_lossy(one.record).contains(to) }), from)
+            assert wrong(now.mended && now.unseen.any({ one => std.text.from_utf8_lossy(one.record).contains(to) }), from) == ""
             let new = now.rows.blocks.find({ b => b.key == old.key }) ?? { assert false; continue }
-            so(new.name is .None && new.alias == old.alias && (new.run is .Some(r) && r.state is .Lost), from)
+            assert wrong(new.name is .None && new.alias == old.alias && (new.run is .Some(r) && r.state is .Lost), from) == ""
         }
     }
 }
@@ -217,8 +217,8 @@ test "a damaged receipt never lets its request run twice" {
             for turn in 0..2u64 {
                 let (store, read) = (move Store.open(path, NOW)?).apart()
                 store.close()
-                so(read.claimed.any({ one => one.operation == id }) || read.rows.receipts.any({ one => one.operation == id }), change)
-                so(read.mended == (turn == 0) && read.unseen.len() == 1, change)
+                assert wrong(read.claimed.any({ one => one.operation == id }) || read.rows.receipts.any({ one => one.operation == id }), change) == ""
+                assert wrong(read.mended == (turn == 0) && read.unseen.len() == 1, change) == ""
             }
         }
     }
@@ -245,11 +245,11 @@ test "a damaged counter locks nobody out and gives no generation twice" {
                 behind(path, change, [])?
                 let (store, read) = (move Store.open(path, NOW)?).apart()
                 defer store.close()
-                so(read.mended && !read.unseen.is_empty(), change)
+                assert wrong(read.mended && !read.unseen.is_empty(), change) == ""
                 let last = 3u64
                 for proof in 4..8u8 {
                     let next = store.register(asked(proof, if is_held { [1, 2] } else { [] })?, NOW)?.n
-                    so(next > last, "$change: $next after $last")
+                    assert wrong(next > last, "$change: $next after $last") == ""
                     last = next
                 }
             }

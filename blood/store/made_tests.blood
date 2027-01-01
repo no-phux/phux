@@ -66,11 +66,8 @@ priv fn again(path: str) -> Store needs { Io } fails { Error } {
     store
 }
 
-/// Says what it was about when it is not so.
-priv fn so(is_so: bool, what: str) {
-    let wrong = if is_so { "" } else { what }
-    assert wrong == ""
-}
+/// What it was about when it is not so: `assert wrong(..) == ""` shows that.
+priv fn wrong(is_so: bool, what: str) -> str { if is_so { "" } else { what.clone() } }
 
 /// A store with some of everything: each kind of record, runs that were kept and replaced, options and receipts. The
 /// server in Rust made it (2.0.3). What is in it.
@@ -91,5 +88,5 @@ priv fn behind(path: str, sql: str, values: [Value]) needs { Sqlite } fails { Er
     c.wait(BUSY_MS)
     let done = try c.run(sql, values)
     c.close()
-    so(done? > 0, sql)
+    assert wrong(done? > 0, sql) == ""
 }
