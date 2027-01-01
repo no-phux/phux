@@ -107,6 +107,7 @@ pub struct Host {
     /// What is read of files, and for which call. The loop takes it out after each step.
     pub reads: Vec<(u32, Piece)> = [],
     pub lookups: Lookups = Lookups {},
+    pub searches: Searches = Searches {},
     /// What macOS allowed when this server began, over all upgrades.
     pub allowed: Option<str> = .None,
     /// For the log, which the loop writes.

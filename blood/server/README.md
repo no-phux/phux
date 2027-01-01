@@ -14,6 +14,7 @@ the loop.
 | --- | --- |
 | `main`, `args`, `place`, `home` | the start: arguments, the socket and its lock, the folder of the store |
 | `looks`, `checkouts`, `files` | what the computer is asked ([`blood/machine`](../machine) finds it out), on threads beside the loop |
+| `searches`, `hits` | text in what blocks hold, a part at a time |
 | `loop`, `conn`, `out` | the loop, one connection, and what waits to be written to it |
 | `host`, `asks`, `calls`, `asked`, `data` | who is connected, what they ask, and the methods of blocks and of the host |
 | `kept`, `again`, `timers` | changes on their way to the disk, runs that start again, what is due later |

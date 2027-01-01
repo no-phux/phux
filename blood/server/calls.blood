@@ -21,6 +21,8 @@ priv enum What {
     /// A client asked for it.
     Method { client: u32, request_id: u32, operation: Option<wire.OperationId>, to: wire.Target, spec: wire.MethodSpec },
     Review(Review),
+    /// The text of a block, for the search with this number.
+    Text(u32),
 }
 
 /// A question that a creator did not answer yet.
@@ -184,7 +186,7 @@ pub fn Host.answers_no_more(mut h: Host, maker: u64) {
 
 pub fn Host.call_is_lost(mut h: Host, number: u32, why: str = "it took too long") {
     let .Some(i) = (h.calls.all.find_index { c => c.number == number }) else { return }
-    let only_reads = match h.calls.all[i].what { .Method { operation, .. } => operation is .None, .Review(_) => true }
+    let only_reads = match h.calls.all[i].what { .Method { operation, .. } => operation is .None, .Review(_) | .Text(_) => true }
     h.answered(number, .Err(lost(only_reads, why)))
 }
 
@@ -193,6 +195,7 @@ pub fn Host.answered(mut h: Host, number: u32, said: Result<wire.Opaque, edge.No
     let call = h.calls.all.remove(i) ?? { return }
     match call.what {
         .Review(review) => if said is .Err(no) { h.not_reviewed(review, no) },
+        .Text(search) => h.text_came(search, said),
         .Method { client, request_id, operation, to, spec } => {
             let .Some(at) = h.at(client) else { return }
             h.clients[at].calls -= 1
