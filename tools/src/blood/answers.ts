@@ -1,82 +1,139 @@
 // Whether the tools of `phux mcp` answer as their schemas say: each is called against a server of its own.
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { isTable, list, str, table, type Table } from "../lib/value.ts";
 import { misfits } from "./schema.ts";
 
-/** Why some are not called: what they ask is not there. */
-const NOT_CALLED: Readonly<Record<string, string>> = {
-  phux_agent_answer: "needs an agent that asks something",
-  phux_agent_prompt: "needs an agent",
-  phux_agent_send_keys: "needs an agent",
-  phux_agent_start: "needs an agent",
-  phux_app_close: "needs a browser",
-  phux_app_open: "needs a browser",
-  phux_approve: "needs a question of the server",
-  phux_click_element: "needs a page",
-  phux_document_click: "needs a page",
-  phux_document_key: "needs a page",
-  phux_document_navigate: "needs a page",
-  phux_document_scroll: "needs a page",
-  phux_document_type: "needs a page",
-  phux_operation_status: "its schema is the same text in both programs",
-  phux_plugin_action: "needs a plugin",
-  phux_relaunch: "only a person may",
-  phux_show: "needs who shows documents",
-  phux_surface_snapshot: "needs a page",
-  phux_tree_snapshot: "needs a page",
-  phux_tree_wait: "needs a page",
-};
+/** What only a person may do. */
+const FOR_A_PERSON = ["phux_approve", "phux_relaunch"];
+
+/** `as` is what the block that it opens is called in the calls after it. */
+type Call = readonly [tool: string, given: Table, as?: string];
+
+const [SHELL, OTHER, AGENT, READER, PAGE] = ["<1>", "<2>", "<3>", "<4>", "<5>"];
+
+/** A program that says itself that it is an agent and waits for a line. */
+const READS = String.raw`printf '\033]7501;state=idle:app=mytool\033\\'; while read -r line; do :; done`;
 
 /** Each tool with what it is given, in an order in which every one finds what it asks for. */
-function calls(home: string): readonly (readonly [string, Table])[] {
-  const work = { target: "@2" };
+function calls(home: string): readonly Call[] {
+  const at = { target: SHELL };
+  const later = { idempotency_key: "0123456789abcdef".repeat(2) };
   return [
-    ["phux_new", { name: "work", cwd: home }],
-    ["phux_spawn", { ...work, command: ["/bin/sh"], retain_secs: 60 }],
+    ["phux_new", { name: "work", cwd: home }, SHELL],
+    ["phux_spawn", { ...at, command: ["/bin/sh"], retain_secs: 60 }, OTHER],
     ["phux_ls", {}],
-    ["phux_snapshot", work],
-    ["phux_snapshot", { ...work, cells: true, scrollback: 10 }],
-    ["phux_send_keys", { target: "@2", keys: ["true", "Enter"] }],
-    ["phux_send_keys", { target: "@2", keys: ["Enter"], when_quiet: 0.1, timeout: 5 }],
-    ["phux_paste", { target: "@2", text: "true", submit: true }],
-    ["phux_upload", { target: "@2", path: join(home, "picture.png") }],
-    ["phux_run", { target: "@2", command: "echo hi" }],
-    ["phux_wait", { target: "@2", idle_ms: 50, timeout_secs: 5 }],
-    ["phux_wait", { target: "@2", until: "never there", timeout_secs: 1 }],
-    ["phux_watch", { target: "@2", timeout_secs: 1, max_events: 1 }],
-    ["phux_ask", { target: "@2", id: "a", question: "yes?" }],
+    ["phux_snapshot", at],
+    ["phux_snapshot", { ...at, cells: true, scrollback: 10 }],
+    ["phux_send_keys", { ...at, keys: ["true", "Enter"] }],
+    ["phux_send_keys", { ...at, keys: ["Enter"], when_quiet: 0.1, timeout: 5 }],
+    ["phux_send_keys", { ...at, ...later, keys: ["Enter"], background: true }],
+    ["phux_operation_status", later],
+    ["phux_paste", { ...at, text: "true", submit: true }],
+    ["phux_upload", { ...at, path: join(home, "picture.png") }],
+    ["phux_run", { ...at, command: "echo hi" }],
+    ["phux_wait", { ...at, idle_ms: 50, timeout_secs: 5 }],
+    ["phux_wait", { ...at, until: "never there", timeout_secs: 1 }],
+    ["phux_watch", { ...at, timeout_secs: 1, max_events: 1 }],
     ["phux_launch", { list: true }],
     ["phux_status", {}],
     ["phux_doctor", {}],
     ["phux_whoami", {}],
     ["phux_approvals", {}],
     ["phux_plugin_profile", {}],
-    ["phux_resource_show", { target: "@2" }],
-    ["phux_resource_methods", { target: "@2" }],
-    ["phux_git", { target: "@2", op: "status" }],
-    ["phux_agent_set", { target: "@2", name: "one", kind: "claude" }],
-    ["phux_agent_list", {}],
-    ["phux_agent_show", { target: "@2" }],
-    ["phux_agent_explain", { target: "@2" }],
-    ["phux_agent_wait", { target: "@2", until: ["idle"], timeout_secs: 2 }],
-    ["phux_agent_session_open", { target: "@2", provider: "claude", native_id: "n" }],
-    ["phux_agent_emit", { target: "@2", type: "prompt", data: {} }],
-    ["phux_agent_log", { target: "@2" }],
-    ["phux_agent_session_close", { target: "@2" }],
-    ["phux_agent_clear", { target: "@2" }],
-    ["phux_swap_pane", { first: "@2", second: "@3" }],
-    ["phux_insert_pane", { target: "@2", new_pane: "@3" }],
-    ["phux_move_pane", { source: "@3", target: "@2", direction: "vertical" }],
-    ["phux_signal", { target: "@3", signal: "kill", confirm: true }],
-    ["phux_resource_wait", { target: "@3", timeout_secs: 5 }],
-    ["phux_rm", { target: "@3", confirm: true }],
-    ["phux_kill", { target: "@2", confirm: true }],
+    ["phux_plugin_action", { plugin_id: "test", action_id: "says" }],
+    ["phux_resource_show", at],
+    ["phux_resource_methods", at],
+    ["phux_git", { ...at, op: "status" }],
+    ["phux_swap_pane", { first: SHELL, second: OTHER }],
+    ["phux_insert_pane", { ...at, new_pane: OTHER }],
+    ["phux_move_pane", { source: OTHER, ...at, direction: "vertical" }],
+    ["phux_signal", { target: OTHER, signal: "kill", confirm: true }],
+    ["phux_resource_wait", { target: OTHER, timeout_secs: 5 }],
+    ["phux_rm", { target: OTHER, confirm: true }],
+    ...agentCalls(at),
+    ["phux_show", { ...at, what: join(home, "page.md") }],
+    ["phux_kill", { target: AGENT, confirm: true }],
     ["phux_rename", { session: "work", new_name: "play" }],
     ["phux_detach", { session: "play", confirm: true }],
   ];
+}
+
+function agentCalls(at: Table): readonly Call[] {
+  const agent = { target: AGENT };
+  const reader = { target: READER };
+  const ask = { ...at, id: "a", question: "yes?", suggestions: ["yes", "no"] };
+  return [
+    ["phux_agent_set", { ...at, name: "one", kind: "claude" }],
+    ["phux_ask", ask],
+    ["phux_agent_answer", { ...at, id: "a", choice: 1 }],
+    ["phux_agent_wait", { ...at, until: ["idle"], timeout_secs: 2 }],
+    ["phux_agent_session_open", { ...at, provider: "claude", native_id: "n" }],
+    ["phux_agent_emit", { ...at, type: "prompt", data: {} }],
+    ["phux_agent_log", at],
+    ["phux_agent_session_close", at],
+    ["phux_agent_clear", at],
+    ["phux_spawn", { ...at, command: ["/bin/sh"] }, AGENT],
+    ["phux_agent_start", { ...agent, name: "two", kind: "claude", force: true }],
+    ["phux_agent_list", {}],
+    ["phux_agent_show", agent],
+    ["phux_agent_explain", agent],
+    ["phux_spawn", { ...at, command: ["/bin/sh", "-c", READS] }, READER],
+    ["phux_agent_wait", { ...reader, until: ["idle"], timeout_secs: 20 }],
+    ["phux_agent_send_keys", { ...reader, keys: ["a"] }],
+    ["phux_agent_prompt", { ...reader, text: "b", until: ["idle"], timeout_secs: 2 }],
+  ];
+}
+
+const HTML = "<!doctype html><button>press</button><input><p style='height:5000px'>";
+
+/** What needs a browser. `HTML` is at `url`. */
+function pageCalls(url: string): readonly Call[] {
+  const at = { target: PAGE };
+  return [
+    ["phux_app_open", { name: "chrome", url }, PAGE],
+    ["phux_tree_wait", { ...at, until: "press", timeout_secs: 20 }],
+    ["phux_tree_wait", { ...at, until: "never there", timeout_secs: 1 }],
+    ["phux_tree_snapshot", at],
+    ["phux_surface_snapshot", at],
+    ["phux_click_element", { ...at, name: "press", role: "button" }],
+    ["phux_document_click", { ...at, x: 20, y: 20 }],
+    ["phux_document_type", { ...at, text: "a" }],
+    ["phux_document_key", { ...at, key: "Enter" }],
+    ["phux_document_scroll", { ...at, dx: 0, dy: 70 }],
+    ["phux_document_navigate", { ...at, url: `${url}?again` }],
+    ["phux_app_close", { pane: PAGE, confirm: true }],
+  ];
+}
+
+/** A plugin with an action, and an agent: a shell that is called as one. */
+function furnish(home: string, browser: readonly string[]): void {
+  const write = (name: string, text: string): void => {
+    mkdirSync(dirname(join(home, name)), { recursive: true });
+    writeFileSync(join(home, name), text);
+  };
+  write("picture.png", "no picture");
+  write("page.md", "# A page\n");
+  const manifest = join(home, "plugin/phux-plugin.toml");
+  write(
+    "plugin/phux-plugin.toml",
+    `id = "test"\nname = "Test"\nversion = "0.0.1"\nmin_phux_version = "0.0.1"\n
+[[actions]]\nid = "says"\ntitle = "Says"\ncommand = ["/bin/echo", "done"]\n`,
+  );
+  symlinkSync("/bin/sh", join(home, "claude"));
+  write(
+    "plugin/integrations/fake.toml",
+    `id = "fake"\ndisplay_name = "Fake"\n
+[agent_identity]\nname = "claude"\nkind = "claude"\n
+[launch]\ncommand = [${JSON.stringify(join(home, "claude"))}, "-c", "while read line; do :; done"]\n`,
+  );
+  write(
+    ".config/phux/config.toml",
+    `[defaults]\nbrowser = ${JSON.stringify(browser)}\n
+[[plugins]]\nmanifest = ${JSON.stringify(manifest)}\nenabled = true\n`,
+  );
 }
 
 /** `phux mcp`, a question at a time. */
@@ -88,7 +145,13 @@ class Mcp {
     this.#out = program.stdout[Symbol.asyncIterator]();
   }
 
+  /** What it says to that, or that it says nothing. */
   async ask(method: string, params: Table): Promise<Table> {
+    const late = Bun.sleep(60_000).then(() => ({ isError: true, error: "no answer in a minute" }));
+    return Promise.race([this.#answer(method, params), late]);
+  }
+
+  async #answer(method: string, params: Table): Promise<Table> {
     const id = ++this.#asked;
     await this.program.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", id, method, params })}\n`);
     for (;;) {
@@ -124,17 +187,24 @@ function promised(cli: string, env: Record<string, string>): ReadonlyMap<string,
   );
 }
 
-async function answers(mcp: Mcp, home: string, all: ReadonlyMap<string, Table>): Promise<string[]> {
+async function answers(
+  mcp: Mcp,
+  called: readonly Call[],
+  all: ReadonlyMap<string, Table>,
+): Promise<string[]> {
   const out: string[] = [];
   await mcp.ask("initialize", {
     protocolVersion: "2025-06-18",
     capabilities: {},
     clientInfo: { name: "answers", version: "1" },
   });
-  for (const [name, given] of calls(home)) {
-    const result = await mcp.ask("tools/call", { name, arguments: given });
+  const blocks = new Map<unknown, string>();
+  for (const [name, given, as] of called) {
+    const words = Object.entries(given).map(([key, one]) => [key, blocks.get(one) ?? one] as const);
+    const result = await mcp.ask("tools/call", { name, arguments: Object.fromEntries(words) });
     const answer = result["structuredContent"];
     const schema = all.get(name);
+    if (as !== undefined) blocks.set(as, str(table(answer)["resource_id"]) ?? as);
     if (schema === undefined) out.push(`${name} says nowhere what it answers`);
     else if (result["isError"] === true)
       out.push(`${name} did not work: ${JSON.stringify(answer ?? result).slice(0, 300)}`);
@@ -155,9 +225,15 @@ export async function judgeAnswers(cli: string, server: string): Promise<number>
     XDG_RUNTIME_DIR: home,
     PHUX_SOCKET: socket,
   };
-  mkdirSync(join(home, ".config"));
-  writeFileSync(join(home, "picture.png"), "no picture");
+  const browser = [process.env["CHROME"] ?? "", ...(process.env["CHROME_ARGS"] ?? "").split(" ")];
+  const hasBrowser = browser[0] !== "";
+  furnish(home, browser.filter(Boolean));
   Bun.spawnSync(["git", "init", "-q", home], { env });
+  const site = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: () => new Response(HTML, { headers: { "content-type": "text/html" } }),
+  });
   const runs = Bun.spawn([server, "server", "--socket", socket], {
     env,
     stdout: Bun.file(join(home, "log")),
@@ -166,23 +242,27 @@ export async function judgeAnswers(cli: string, server: string): Promise<number>
   try {
     for (let n = 0; n < 200 && !existsSync(socket); n++) await Bun.sleep(50);
     const all = promised(cli, env);
-    const called = new Set(calls(home).map(([name]) => name));
-    const left = [...all.keys()].filter((name) => !called.has(name) && !(name in NOT_CALLED));
+    const pages = pageCalls(site.url.href);
+    const called = [...calls(home), ...(hasBrowser ? pages : [])];
+    const known = new Set([...FOR_A_PERSON, ...[...called, ...pages].map(([name]) => name)]);
+    const left = [...all.keys()].filter((name) => !known.has(name));
     const mcp = new Mcp(
       Bun.spawn([cli, "mcp"], { env, stdin: "pipe", stdout: "pipe", stderr: "inherit" }),
     );
     const wrong = [
       ...left.map((name) => `${name} is not called here`),
-      ...(await answers(mcp, home, all)),
+      ...(await answers(mcp, called, all)),
     ];
     await mcp.program.stdin.end();
     await mcp.program.exited;
-    console.log(`${called.size} tools called, ${Object.keys(NOT_CALLED).length} not`);
+    console.log(`${new Set(called.map(([name]) => name)).size} of ${all.size} tools called`);
+    if (!hasBrowser) console.log("name a browser with CHROME for those of pages");
     for (const why of wrong) console.log(`  ${why}`);
     return wrong.length > 0 ? 1 : 0;
   } finally {
     runs.kill();
     await runs.exited;
+    await site.stop(true);
     rmSync(home, { recursive: true, force: true });
   }
 }
