@@ -56,13 +56,20 @@ test "an answer waits for its line in the log, and what views show does not" {
     assert nonces(to) == [1, 4, 6, 2, 3, 5] && o.is_empty() && o.total() == 0
 }
 
-test "one that is sent away is not told what the log does not have" {
-    let o = Out.new()
-    o.waits_for_line(7)
-    o.say(server.Pong { nonce: 1 })
-    o.drops_held(6)
-    o.say(server.Pong { nonce: 2 })
-    let to = std.bytes.Bytes.new()
-    o.take(mut to, 6)
-    assert nonces(to) == [2] && o.total() == 0
+/// Also when just one thing waits, or nothing.
+test "a client that is cut hears only why" {
+    let view: Option<wire.StreamId> = .Some(wire.StreamId { n: 1 })
+    for waits in 0..3u64 {
+        let o = Out.new()
+        for n in 1..=waits { o.say(server.Pong { nonce: n }, view, n == 2) }
+        o.say_behind(server.Pong { nonce: 7 })
+        // Nor does it wait for the log, in which that may never be.
+        o.waits_for_line(7)
+        o.says_last(server.Pong { nonce: 8 })
+        o.say(server.Pong { nonce: 9 }, view)
+        o.say_behind(server.Pong { nonce: 10 })
+        let to = std.bytes.Bytes.new()
+        o.take(mut to, 6)
+        assert nonces(to) == [8] && o.is_empty() && !o.is_held(6) && o.total() == 0 && !o.has_picture()
+    }
 }
