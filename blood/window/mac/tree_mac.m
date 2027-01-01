@@ -67,7 +67,11 @@ int32_t phux_window_is_active(int32_t pid) {
 
 /* Brings it to the front by way of what it says to those who cannot see. */
 int32_t phux_window_leads(int32_t pid) {
-    @autoreleasepool { return mac.AXUIElementSetAttributeValue((__bridge AXUIElementRef)program(pid), (__bridge CFStringRef)T("AXFrontmost"), (__bridge CFTypeRef)@YES) == kAXErrorSuccess; }
+    @autoreleasepool {
+        /* Not as a literal: Apple's compiler makes that a constant of CoreFoundation, which phux does not link. */
+        NSNumber *yes = [NSNumber numberWithBool:1];
+        return mac.AXUIElementSetAttributeValue((__bridge AXUIElementRef)program(pid), (__bridge CFStringRef)T("AXFrontmost"), (__bridge CFTypeRef)yes) == kAXErrorSuccess;
+    }
 }
 
 /* Lays it over all other windows of its program. */
