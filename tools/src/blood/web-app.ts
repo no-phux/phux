@@ -46,7 +46,12 @@ export async function webBuild(out: string): Promise<number> {
     ],
     "web",
   );
-  if (code !== 0) return code;
+  return code === 0 ? webPage(to) : code;
+}
+
+/** Puts all that belongs to the module in TO beside it, and packs the page. */
+export async function webPage(to: string): Promise<number> {
+  const wasm = join(to, "phux.wasm");
   const made = await Bun.build({
     entrypoints: [join(PAGE, "main.ts")],
     minify: true,
@@ -70,7 +75,7 @@ export async function webBuild(out: string): Promise<number> {
   const size = brotliCompressSync(module).length;
   if (size > MOST)
     throw new Failure(`the module takes ${size} bytes after brotli, and may take ${MOST}`);
-  status("ok", `${out}: the module takes ${size} bytes after brotli`);
+  status("ok", `${to}: the module takes ${size} bytes after brotli`);
   return 0;
 }
 
