@@ -1,8 +1,7 @@
 # What holds the switch
 
-`blood/server` and `blood/cli` have the place of phux in Rust on `next`, and are to take it in `stable`, on a word of the owner.
-`tools/src/policy/which-phux.test.ts` holds which channel gives out which. Whoever mends one of these takes its line out in the
-same commit. `stable` changes when the list is empty.
+`blood/server` and `blood/cli` have the place of phux in Rust on every channel once this is on main. That waits for a word of
+the owner, and for this list to be empty. Whoever mends one of these takes its line out in the same commit.
 
 ## Mended on a branch, not here yet
 
@@ -56,9 +55,6 @@ same commit. `stable` changes when the list is empty.
   back without that.
 - Before the tests of Rust go: the real program stopped at any write, and nothing lost.
 - No test needs a server in Rust that is compiled for it, nor does the rig of the phone app.
-- What the docs and `phux update` say to who installed with `cargo install`.
-- The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
-- The check of a release's list of parts (SBOM) asks for the edge too.
 
 ## Decided by the owner, not by a commit
 
