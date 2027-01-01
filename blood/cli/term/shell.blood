@@ -62,15 +62,19 @@ pub enum Ran {
     Over { code: i32, output: str, is_cut: bool },
     /// The shell ended with the command, such as by `exit`.
     ShellGone { code: Option<i32>, output: str },
+    /// Another one is there, as after a restart of the server, which knows nothing of the command.
+    Replaced,
     Late,
 }
 
 /// Reads the screen until the line is there that `phux run` prints after a command.
 pub fn watched(mut l: phux.link.Link, of: phux.link.Found, id: str, until: Option<u64>) -> Ran needs { phux.Io } fails { phux.Refusal } {
     let last: Vec<str> = []
+    let run = run_in(mut l, of)?
     loop {
         if phux.poll.past(until) { return .Late }
         let over = ended(mut l, of)?
+        if is_after(mut l, of, run)? { return .Replaced }
         match try phux.poll.within(mut l, of, phux.screen.Ask {}, until) {
             .Ok(.None) => return .Late,
             .Ok(.Some(s)) => {
@@ -81,6 +85,7 @@ pub fn watched(mut l: phux.link.Link, of: phux.link.Found, id: str, until: Optio
                 }
             },
             .Err(no) => {
+                if (try is_after(mut l, of, run)) == Result.Ok(true) { return .Replaced }
                 if over is .None && no.code != "no_such_target" { fail no }
                 return gone(mut l, of, last, id)?
             },
@@ -88,6 +93,16 @@ pub fn watched(mut l: phux.link.Link, of: phux.link.Found, id: str, until: Optio
         if over is .Some(_) { return gone(mut l, of, last, id)? }
         if !phux.poll.pause(phux.poll.EVERY, until) { return .Late }
     }
+}
+
+priv fn run_in(mut l: phux.link.Link, of: phux.link.Found) -> Option<wire.RunId> needs { phux.Io } fails { phux.Refusal } {
+    .Some((phux.link.view_of(l.current()?, of.block.block) ?? { return .None }).block.run?.id)
+}
+
+/// Whether it was started again since `run`.
+priv fn is_after(mut l: phux.link.Link, of: phux.link.Found, run: Option<wire.RunId>) -> bool needs { phux.Io } fails { phux.Refusal } {
+    let now = run_in(mut l, of)?
+    run is .Some(_) && now is .Some(_) && now != run
 }
 
 priv const TOLD_WITHIN: u64 = 2000000000
