@@ -11,6 +11,7 @@ pub enum Sessions {
     Restore(phux.restore.Restore),
     Relaunch(phux.relaunch.Relaunch),
     Organize(phux.organize.Organize),
+    @Family(with: true) Worktree(phux.worktree.Worktree),
     @Family(with: true) Archive(phux.archive.cmd.Archive),
 }
 
@@ -24,6 +25,7 @@ pub fn Sessions.run(c: Sessions, mut out: Out) -> u8 needs { Io } fails { Refusa
         .Restore(one) => phux.restore.run(one, mut out)?,
         .Relaunch(one) => phux.relaunch.run(one, mut out)?,
         .Organize(one) => phux.organize.run(one, mut out)?,
+        .Worktree(one) => phux.worktree.run(one, mut out)?,
         .Archive(one) => phux.archive.cmd.run(one, mut out)?,
     }
 }

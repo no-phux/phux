@@ -7,7 +7,7 @@ namespace phux.archive.cmd
 /// `import` recreates an archive's missing sessions, persistent and with their panes as dormant records, without
 /// starting any process.
 @derive(phux.Family)
-@phux.Family(name: "archive", heading: "Sessions", order: 22, tool: "writes",
+@phux.Family(name: "archive", heading: "Sessions", order: 23, tool: "writes",
     says: "Export the running server's sessions as an archive document, or import an archive file: its missing sessions are recreated empty and persistent, and nothing is started.",
     schema: r#"{"properties":{"socket":{"description":null}}}"#,
     examples: "phux archive export -o sessions.json\nphux archive import --plan sessions.json\nphux archive import sessions.json")
