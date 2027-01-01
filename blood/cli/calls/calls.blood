@@ -12,7 +12,7 @@ pub fn Wrong.text(w: Wrong) -> str { "${w.message} (code=${w.code})" }
 /// One connection, which is made when something is asked first, and again after it broke.
 pub struct Calls {
     pub socket: str,
-    /// The linked computer whose server it is. Empty for the one at `socket`, which leads there.
+    /// The computer whose server it is. Empty for the one at `socket`.
     pub computer: str = "",
     /// None or one.
     pub links: Vec<phux.link.Link> = [],
@@ -78,16 +78,22 @@ pub fn Calls.connect(mut c: Calls) needs { Io } fails { Wrong } {
     c.links.push(linked(c.socket, c.computer)?)
 }
 
+/// The way to another computer may take a person's time, so that has the limit of every command.
 pub fn linked(socket: str, computer: str = "") -> phux.link.Link needs { Io } fails { Wrong } {
-    try { phux.link.quick(socket, WELCOME, NAME, computer)? } catch { no => fail wrong(no) }
+    try { phux.link.quick(socket, if computer.is_empty() { WELCOME } else { phux.link.patience()? }, NAME, computer)? } catch { no => fail wrong(no) }
+}
+
+priv fn Calls.hangs_up(mut c: Calls) needs { Io } {
+    for i in 0..c.links.len() { c.links[i].close() }
+    c.links = []
 }
 
 /// The answer. After one that says that the connection is no good there is none any more.
-pub fn Calls.settle<T>(mut c: Calls, move answer: Result<T, phux.Refusal>) -> T fails { Wrong } {
+pub fn Calls.settle<T>(mut c: Calls, move answer: Result<T, phux.Refusal>) -> T needs { Io } fails { Wrong } {
     match move answer {
         .Ok(t) => t,
         .Err(no) => {
-            if no.code == "server_disconnected" || no.code == "timeout" || no.code == "transport" { c.links = [] }
+            if no.code == "server_disconnected" || no.code == "timeout" || no.code == "transport" { c.hangs_up() }
             fail wrong(no)
         },
     }

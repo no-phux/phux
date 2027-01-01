@@ -188,6 +188,22 @@ fn what_the_1x_of_blood_had_comes_along() -> Tested {
     comes_along(BLOOD)
 }
 
+/// A session that is asked for at the start is for a person who has none.
+#[test]
+fn a_first_start_with_a_session_begins_with_those_of_1x() -> Tested {
+    let here = left_by(STABLE)?;
+    let mut server = here.command(&["server", "--session", "work"]).spawn()?;
+    until("the server", || {
+        (here.phux(&["ls"]).ok()?.code == Some(0)).then_some(())
+    });
+    let there = names(&here);
+    here.does(&["server", "stop", "--yes"])?;
+    server.wait()?;
+    assert!(there.contains(&"arbeit".to_owned()), "{there:?}");
+    assert!(!there.contains(&"work".to_owned()), "{there:?}");
+    Ok(())
+}
+
 #[test]
 fn only_the_usual_server_takes_it_over() -> Tested {
     let here = left_by(STABLE)?;

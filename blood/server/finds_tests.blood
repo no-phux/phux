@@ -9,7 +9,7 @@ priv fn shell(n: u64, folder: str) -> Shell {
 
 priv fn on_branch(name: str) -> Result<machine.Said, machine.Unsaid> { .Ok(machine.Said { format: "branch", bytes: std.bytes.of_str(name).clone() }) }
 
-priv fn with_shells(does: (mut Shells) -> ()) needs { Shelled, std.sys.Env, std.sys.Poll } fails { std.sys.IoError } {
+pub fn with_shells(does: (mut Shells) -> ()) needs { Shelled, std.sys.Env, std.sys.Poll } fails { std.sys.IoError } {
     let poll = std.sys.Poll.open()?
     let (env, notes): (std.sys.EnvMap, Vec<str>) = (std.sys.Env.snapshot(), [])
     let s = Shells.new(0, terminal.Settings { env: env.clone(), shell: "/bin/sh" }, EARLY, book_from(env, mut notes))

@@ -105,11 +105,15 @@ priv fn Talk.check(mut t: Talk) fails { config.Trouble } {
     t.provider = identity(t.provider, false, "plugin talk provider")?
     let wrong = "plugin talk ${t.provider}"
     if t.provider == "opencode" { fail trouble("${wrong}: phux reads these conversations itself") }
-    if !t.only_reads { fail trouble("${wrong}: only_reads has to be true: the agent's terminal has the same session open") }
+    for one in t.can { if !TALK_CAN.any({ it => it == one }) { fail trouble("${wrong}: ${config.quoted(one)} is nothing that it can do; phux knows ${std.text.join(TALK_CAN.to_vec(), ", ")}") } }
+    if t.only_reads && !t.can.is_empty() { fail trouble("${wrong}: one that only reads can do nothing else: leave out can, or only_reads") }
+    if !t.only_reads && t.can.is_empty() { fail trouble("${wrong}: only_reads has to be true, or can has to say what else it does: the agent's terminal has the same session open") }
     if t.env.len() > MOST_ENV { fail trouble("${wrong}: env has more than ${MOST_ENV} names") }
     for name in t.env { if !is_variable(name) { fail trouble("${wrong}: ${config.quoted(name)} is no variable that it can get") } }
     t.command = words(t.command)?
 }
+
+priv const TALK_CAN: [str; 3] = ["tell", "stop", "answer"]
 
 priv fn is_variable(name: str) -> bool { is_shell_name(name) && !name.starts_with("PHUX_") }
 

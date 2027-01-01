@@ -37,7 +37,7 @@ pub enum Then {
 pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub runs: Option<wire.Digest> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
 
 /// `becomes` is what the records get once the store has it. Until then everybody sees and is judged by what was kept last.
-priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
+priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Few, then: Then, by: Option<Doer>, at: wire.Stamp, homes: Vec<store.Lines> = [] }
 
 /// What waits until the records can be changed again.
 pub enum Later {
@@ -52,6 +52,8 @@ pub enum Later {
     NotTakenBack { block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration },
     /// To run it again, as it ran when an earlier server ended.
     Again(wire.BlockKey),
+    /// What it is that waits there is said again. It is not begun.
+    NamesAgain(wire.BlockKey),
     /// The edge said who is paired, or could not.
     Decides(WhoIsPaired, Decides),
     /// The same for a run that its program, which was started for it, may have taken back.
@@ -68,6 +70,8 @@ pub struct Kept {
     /// The last commit in the store's journal.
     priv journal: u64,
     priv pending: Option<Pending> = .None,
+    /// How many changes came into the model.
+    pub landed: u64 = 0,
     priv after: std.BTreeMap<u64, After>,
     priv later: std.VecDeque<Later>,
     /// Requests of before that nobody knows the answer of.
@@ -156,6 +160,7 @@ pub fn Host.go_on(mut h: Host) {
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
             .Decides(said, what) => h.knowing(said, what),
             .Again(block) => h.review_for_itself(block),
+            .NamesAgain(block) => h.review_for_itself(block, false),
             .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
         }
     }
@@ -198,7 +203,8 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
     let given = h.given(caller, rights, ask, beside.filled)
     given.runs = beside.runs
     let (done, becomes) = h.m.would_be(operation, ask, move given, caller)?
-    let pending = Pending { number: 0, done, ask: ask.clone(), becomes, then: then.clone(), at: h.at }
+    let by: Option<Doer> = if then is .Client { client, .. } { h.doer(client) } else { .None }
+    let pending = Pending { number: 0, done, ask: ask.clone(), becomes, then: then.clone(), by, at: h.at }
     if pending.done.deltas.is_empty() { h.landed(pending); return }
     let t = store.Transition { journal_seq: h.kept.journal + 1, now: h.at, deltas: pending.done.deltas.clone(), receipt: pending.done.receipt.clone() }
     for delta in t.deltas {
@@ -257,6 +263,7 @@ pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
 pub fn Host.landed(mut h: Host, p: Pending) {
     h.m.take_in(p.becomes)
     h.m.follow_receipts(p.done)
+    if p.by is .Some(by) { if p.ask is .Op(op) { h.logs_change(by, op, p.done) } }
     if p.then is .Client { client, request_id } { h.say_applied(client, request_id, p.done) }
     h.says_it_has_it(p.then)
     // Nobody else ends it now.
@@ -264,6 +271,7 @@ pub fn Host.landed(mut h: Host, p: Pending) {
         if h.m.stops.get_cloned((block, run)) is .Some(stop) { h.carry_out(state.effect_of(h.m.host, stop), true) }
     }
     if p.done.replayed || p.done.deltas.is_empty() { return }
+    h.kept.landed += 1
     if p.done.receipt is .Some(row) { h.kept.young.note(row, h.at) }
     for one in p.homes { h.homes.insert((one.block, one.run), one.clone()) }
     h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })

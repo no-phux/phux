@@ -7,9 +7,10 @@ namespace phux.there
 @derive(Eq, Show)
 pub struct Place { pub user: str, pub host: str, pub port: Option<u16> }
 
-/// Greets the server of `computer`. `starts` says whether one is started there when none runs.
-pub fn greeted(computer: str, starts: bool, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
-    try { tried(computer, starts, wait)? } catch { why => fail judged(computer, why) }
+/// Greets the server of `computer`, where others see that `name` is connected. `starts` says whether one is started there
+/// when none runs.
+pub fn greeted(computer: str, starts: bool, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+    try { tried(computer, starts, wait, name)? } catch { why => fail judged(computer, why) }
 }
 
 /// The same for who wants to be there: a server is started if none runs, which the second value says.
@@ -24,13 +25,13 @@ pub fn entered(computer: str, wait: u64) -> (phux.line.Line, bool) needs { phux.
 priv const STARTS_WITHIN: u64 = 20 * phux.SECOND
 
 /// The edge has its own limits for the way, and a person may still have to sign in.
-priv fn tried(computer: str, starts: bool, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
-    by_way(computer, opened(computer, starts)?, wait)?
+priv fn tried(computer: str, starts: bool, wait: u64, name: str) -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
+    by_way(computer, opened(computer, starts)?, wait, name)?
 }
 
 /// Greets the server of `computer` at the end of a way that is being opened.
-pub fn by_way(computer: str, way: i32, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
-    let l = phux.line.way(way, wait)?
+pub fn by_way(computer: str, way: i32, wait: u64, name: str = "phux") -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
+    let l = phux.line.way(way, wait, name)?
     // 1.x may hang up before its refusal is out.
     if (try l.enter()) is .Err(why) { fail if why.is_lost() && is_old(computer) { .Old } else { why } }
     l

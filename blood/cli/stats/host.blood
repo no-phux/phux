@@ -123,7 +123,7 @@ pub fn run(c: Worker, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         if (try phux.published.save(path, std.json.encode(h))) is .Err(e) { out.say(.Warn, "host stats: could not save ${path}: ${phux.line.in_words(e)}") }
         let l = phux.link.here(mut out, false)?
         phux.published.keep(mut l, KEY, document(host, s, h))?
-        l.hang_up()
+        l.close()
         std.sys.Clock.sleep(std.time.nanos(EVERY))
     }
 }
@@ -132,7 +132,7 @@ pub fn run(c: Worker, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
 priv fn agents_here(mut out: phux.Out) -> Option<u32> needs { phux.Io } {
     let l = phux.link.here(mut out, false) ?? { return .None }
     let all = phux.agents.all(mut l) ?? { return .None }
-    l.hang_up()
+    l.close()
     .Some([1u32 for a in all if a.is_agent].len().to_u32())
 }
 

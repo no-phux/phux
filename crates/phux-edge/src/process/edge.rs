@@ -227,7 +227,7 @@ pub async fn serve(
             _ = &mut tell => {}
             _ = tokio::time::timeout(LAST_WITHIN, empties) => {}
         }
-        edge.0.links.part();
+        edge.0.links.part().await;
     }
     ended
 }

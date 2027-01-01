@@ -57,7 +57,7 @@ pub fn Shells.look(mut s: Shells) needs { Shelled } {
 
 /// When the next look is due.
 pub fn Shells.looks_next(s: Shells) -> Option<u64> {
-    let next: Option<u64> = .None
+    let next = s.lines_until()
     for one in s.all {
         if one.is_over { continue }
         let at = std.num.min(one.looks_at, one.leaves.until() ?? one.looks_at)

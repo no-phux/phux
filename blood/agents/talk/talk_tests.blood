@@ -1,0 +1,89 @@
+namespace agents
+
+priv fn new_talk() -> Talk { Talk.new(SessionAbout { provider: "acme", native_id: .Some("ses_1") }, "/w", "2", 0) }
+priv fn Talk.says(mut t: Talk, line: str, now: u64) fails { TalkOver } { t.hears(std.bytes.of_str(line), now)?; t.step(now)? }
+priv fn user_says(text: str) -> str { "{\"method\":\"session/update\",\"params\":{\"sessionId\":\"ses_1\",\"update\":{\"sessionUpdate\":\"user_message_chunk\",\"messageId\":\"1\",\"content\":{\"type\":\"text\",\"text\":\"$text\"}}}}" }
+priv const IS_THERE: str = "{\"id\":0,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":true}}}"
+priv const IS_LOADED: str = "{\"id\":1,\"result\":{}}"
+
+/// One that has said all there was.
+priv fn loaded() -> Talk fails { TalkOver } {
+    let t = new_talk()
+    t.says(IS_THERE, 0)?
+    t.says(user_says("a"), 0)?
+    t.says(IS_LOADED, 0)?
+    t
+}
+
+priv fn Talk.take(mut t: Talk) -> Vec<TalkNews> { t.taken(); std.mem.take(mut t.news) }
+
+test "all there was comes at once, and what changes soon after is joined" {
+    let t = new_talk()
+    t.says(IS_THERE, 0)?
+    assert t.lines.len() == 2 && t.lines[1].contains("session/load") && t.news.is_empty()
+    t.says(user_says("a"), 0)?
+    assert t.news.is_empty()
+    t.says(IS_LOADED, 0)?
+    let first = t.take()
+    let .Cut(cut) = first[0] else { assert false; return }
+    assert first.len() == 1 && cut.entries[0].text == "a" && cut.state.phase == .Live && t.until() is .None
+    t.says(user_says("b"), 1)?
+    t.says(user_says("c"), 2)?
+    assert t.news.is_empty() && t.until() == Option.Some(JOINED_NS)
+    t.step(JOINED_NS)?
+    let next = t.take()
+    let .Changes(all) = next[0] else { assert false; return }
+    assert next.len() == 1 && all.len() == 1 && all[0] == .Add(AddText { id: "u1", text: "bc" })
+}
+
+test "a viewer that takes nothing holds up the news and not the program" {
+    let t = loaded()?
+    for n in 1..30 { t.says(user_says("b"), n * SEC)? }
+    assert t.news.len() == MOST_NEWS
+    let _ = t.take()
+    t.step(31 * SEC)?
+    assert t.news.len() == 1
+}
+
+test "one that does not answer is over, and who looks hears it" {
+    let t = new_talk()
+    assert t.until() == Option.Some(ANSWERS_NS)
+    let .Err(over) = (try t.step(ANSWERS_NS)) else { assert false; return }
+    assert over.why == TALK_TOO_SLOW
+    t.ends(over)
+    let .Cut(cut) = t.news[0] else { assert false; return }
+    assert t.news.len() == 1 && cut.state.phase == .Refused && cut.state.why == Option.Some(TALK_TOO_SLOW)
+    // This one says something again and again, and is never done.
+    let slow = new_talk()
+    slow.says(IS_THERE, 0)?
+    for n in 1..60 { slow.says(user_says("a"), n * SEC)? }
+    assert (try slow.says(user_says("a"), 60 * SEC)) is .Err(_)
+}
+
+test "what became another one is loaded again, at most once in a second" {
+    let t = loaded()?
+    let _ = t.take()
+    t.says("{\"method\":\"_phux/session/changed\"}", SEC / 2)?
+    assert t.lines.len() == 2 && t.until() == Option.Some(SEC)
+    t.step(SEC)?
+    assert t.lines.len() == 3
+    t.says(user_says("z"), SEC)?
+    assert t.news.is_empty()
+    t.says(IS_LOADED, SEC)?
+    let .Cut(cut) = t.news[0] else { assert false; return }
+    assert t.news.len() == 1 && cut.entries[0].text == "z"
+}
+
+test "a wish goes to the program with its number, and so does the answer" {
+    let t = loaded()?
+    let _ = t.take()
+    t.wants(.Tell { number: 7, operation: "op", text: "go on" })
+    let line = t.lines[t.lines.len() - 1].clone()
+    assert line.contains("\"id\":7") && line.contains("go on") && line.contains("\"operation\":\"op\"")
+    t.says("{\"id\":7,\"result\":{\"entry\":\"u9\"}}", 1)?
+    t.says("{\"id\":8,\"error\":{\"code\":1,\"message\":\"no\"}}", 1)?
+    let all = t.take()
+    let .Done(7, .Ok(v)) = all[0] else { assert false; return }
+    let .Done(8, .Err(why)) = all[1] else { assert false; return }
+    assert all.len() == 2 && v.encode() == "{\"entry\":\"u9\"}" && why == "no"
+}

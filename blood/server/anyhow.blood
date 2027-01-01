@@ -30,7 +30,7 @@ pub fn steps_anyhow(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> Begu
         runs.push(move one)
     }
     let address = Address.anyhow(named_in(asked)) ?? { fail refused("no file can be opened") }
-    let edge = match try edge_beside(own_program(), address.path, asked, phux_beside(installed(started_as()))) { .Ok(words) => words, .Err(no) => { notes.push(no.why.clone()); [] } }
+    let edge = match try edge_words(own_edge(address.path), address.path, asked, phux_beside(installed(started_as()))) { .Ok(words) => keeps_edge(address.path, words), .Err(no) => { notes.push(no.why.clone()); [] } }
     match move (try makes_beside(address.path, runs, asked)) {
         .Ok((kept, host, path)) => {
             notes.push("the store of before can't be used now. This server goes on with $path, and the next start opens the one of before again")

@@ -54,6 +54,8 @@ priv fn answered() -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Libr
 }
 
 priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, plugin.Carried, lua.Library, phux.forward.Resets } {
+    // A phux that was just built would write into the files of the one that somebody works with.
+    if place.guard.forbidden(place.state_dir()) is .Some(why) { return out.refuse(refused("usage_error", why, "", 2)) }
     let root = commands()
     let typed = w.all.clone()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }

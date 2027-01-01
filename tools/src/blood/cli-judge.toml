@@ -9,15 +9,24 @@ rust = [
   "chat join",
   "claim",
   "creator",
-  "host",
+  "host add",
+  "host join",
+  "host minimal",
+  "host renew",
+  "host ticket",
+  "host upgrade",
   "host-pipe",
   "keeper",
-  "machine",
+  "machine add",
+  "machine join",
+  "machine minimal",
+  "machine renew",
+  "machine ticket",
+  "machine upgrade",
   "mail",
   "migrate",
   "mission",
   "omarchy",
-  "pair",
   "policy",
   "preview-upgrade",
   "relay",
@@ -41,7 +50,6 @@ rust = [
 # That CI has the Rust command line. Before `phux` is the one in Blood, it has
 # to run them with this one: till then nobody has seen them pass with it.
 [fails]
-"lifecycle_e2e::added_computer_e2e::a_copy_that_is_stopped_takes_its_way_along" = "the way in Rust: it looks for the socket of the bridge, and Blood has none"
 "lifecycle_e2e::host_add_e2e::a_new_session_starts_the_stopped_server_and_a_scripts_does_not" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::host_add_e2e::a_stopped_server_comes_back_with_its_websocket" = "edge: sign-in, start and ways by address"
 "lifecycle_e2e::host_add_e2e::host_add_registers_a_direct_route_and_attach_restarts_a_stopped_server" = "edge: sign-in, start and ways by address"
@@ -66,7 +74,6 @@ rust = [
 "mcp::discovery::schema_matches_the_catalog_golden" = "plugins: mail, claims and missions"
 "mcp::parity::every_tool_names_its_verb_or_is_automation_only" = "plugins: mail, claims and missions"
 "server::box_there::attach_goes_over_ssh_when_told_so" = "edge: sign-in, start and ways by address"
-"server::browser_cert::browsers_get_their_own_and_devices_the_one_that_they_know" = "edge: `phux-edge share-link`"
 "server::by_address::tabs_that_were_made_there_stay" = "edge: sign-in, start and ways by address"
 "server::by_address::what_is_left_after_a_block_ended_has_all_the_room" = "edge: sign-in, start and ways by address"
 "server::came::a_store_that_can_not_be_read_keeps_nobody_from_starting" = "old store: what a 1.x server had"
@@ -105,8 +112,6 @@ rust = [
 "server::page::show::an_svg_is_a_picture_and_no_program" = "here: needs a browser that may make its sandbox"
 "server::page::show::html_is_a_page_without_network" = "here: needs a browser that may make its sandbox"
 "server::page::the_command_line_has_pages_by_the_same_words" = "here: needs a browser that may make its sandbox"
-"server::revoked::a_link_that_is_open_ends" = "edge: `phux-edge share-link`"
-"server::share::a_link_ends_with_its_share" = "edge: `phux-edge share-link`"
 "server::soak::nothing_rises" = "here: needs a variable that names what to run"
 "server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front" = "here: needs a variable that names what to run"
 "server::window::a_program_with_windows_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"

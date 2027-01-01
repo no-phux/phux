@@ -8,6 +8,7 @@
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
+use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 
@@ -15,6 +16,9 @@ use super::computers::Computers;
 use super::way::{Reached, Ways};
 use crate::uplink::{UplinkSource, Uplinks};
 use phux_protocol::v2::host::Computer;
+
+/// How long the other ends may take to hear that the links end.
+const PARTS_WITHIN: Duration = Duration::from_secs(1);
 
 /// See the [module](self).
 #[derive(Debug)]
@@ -76,9 +80,19 @@ impl Links {
 
     /// End them all, so that whoever is at the other end opens the link again
     /// at once. Without a word it would first wait for the silence to be long.
-    pub fn part(&self) {
+    /// The word goes out while this waits, and may be lost on the way.
+    pub async fn part(&self) {
         self.computers.part();
-        self.ways.inbound().accept_only(&[]);
-        self.uplinks.borrow_mut().apply(Vec::new());
+        let inbound = self.ways.inbound();
+        let endpoints = inbound.endpoints();
+        inbound.accept_only(&[]);
+        let supervisors = self.uplinks.borrow_mut().part();
+        let heard = async {
+            supervisors.wait().await;
+            for endpoint in endpoints {
+                endpoint.wait_idle().await;
+            }
+        };
+        drop(tokio::time::timeout(PARTS_WITHIN, heard).await);
     }
 }

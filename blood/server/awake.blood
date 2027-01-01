@@ -39,6 +39,12 @@ pub fn Host.how_awake(mut h: Host, i: u64, ask: Use) { h.say_json(i, ask, h.awak
 
 priv fn Host.awake_mode(h: Host) -> config.KeepAwake { h.awake.asked ?? h.rules.now.defaults.keep_awake }
 
+/// What a client said, for the next server.
+pub fn Awake.for_next(a: Awake) -> str { if a.asked is .Some(mode) { "\"${name_of(mode)}\"" } else { "null" } }
+
+/// A client said so to the server before.
+pub fn Host.awake_as(mut h: Host, name: str) { h.awake.asked = mode_of(name); h.decides_awake() }
+
 /// Decides now, and after a while again as long as it is wanted at all.
 pub fn Host.decides_awake(mut h: Host) {
     let mode = h.awake_mode()

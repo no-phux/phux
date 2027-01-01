@@ -74,6 +74,24 @@ priv fn Runs.start_heard(mut r: Runs, e: terminal.Errand, is_whole: bool) -> (u6
     (r.add(move p, Pipe.of(.Some(move out)), Pipe.of(.Some(move err)), is_whole), pid)
 }
 
+/// One that is spoken with. Whoever starts it reads and writes itself: its input and where to read what it writes come
+/// back. What it writes to its error output is thrown away.
+pub fn Runs.start_spoken(mut r: Runs, e: terminal.Errand) -> (u64, std.os.Fd, std.os.Fd) needs { Started } fails { terminal.NotStarted } {
+    let (out, to_out) = terminal.pipe() catch { no => fail no_pipe(no) }
+    let (its, input) = terminal.pipe_to() catch { no => { std.os.close_quiet(move out); std.os.close_quiet(move to_out); fail no_pipe(no) } }
+    let started = try terminal.Program.start(e, .Some(to_out.borrow()), .None, .Some(its.borrow()))
+    std.os.close_quiet(move to_out)
+    std.os.close_quiet(move its)
+    let p = match move started { .Ok(p) => p, .Err(no) => { std.os.close_quiet(move out); std.os.close_quiet(move input); fail no } }
+    let n = r.add(move p, Pipe.of(.None), Pipe.of(.None), true)
+    r.watch(out.borrow(), n, 1, .Readable)
+    (n, input, out)
+}
+
+/// Wakes for this descriptor of that program, or no longer.
+pub fn Runs.watch(mut r: Runs, fd: std.os.BorrowedFd, n: u64, what: u64, for_what: std.sys.InterestFlag) needs { std.sys.Poll } { std.sys.Poll.register_fd(mut r.poll, fd, token(n, what), std.sys.Interest.of(for_what)) ?? {} }
+pub fn Runs.forget(mut r: Runs, fd: std.os.BorrowedFd) needs { std.sys.Poll } { std.sys.Poll.deregister_fd(mut r.poll, fd) ?? {} }
+
 priv fn Runs.add(mut r: Runs, move p: terminal.Program, move out: Pipe, move err: Pipe, is_whole: bool) -> u64 needs { Started } {
     let (n, read) = (r.next, std.sys.Interest.of(.Readable))
     r.next += 1

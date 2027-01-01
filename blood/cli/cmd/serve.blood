@@ -83,9 +83,32 @@ pub fn ending(socket: str) -> str needs { phux.Io } {
     "stop the server and end ${all} ${programs} in ${names.len()} ${sessions} (${std.text.join(names.slice(0, std.num.min(NAMED, names.len())), ", ")}${more})"
 }
 
-/// Until the package `store` is here, only what it would refuse is known.
-priv fn restore(_: Restore, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+/// The server's program knows its store: it says what it would do, and after the person's yes it does that.
+priv fn restore(r: Restore, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let socket = phux.place.chosen(out)
-    if place.is_line_one(socket) { fail phux.refused("cli_error", "server restore: the server at ${socket} is not a 2.0 one, and keeps no backups", "", 1) }
-    fail phux.not_here("`phux server restore`")
+    if place.is_line_one(socket) { fail not_restored("the server at ${socket} is not a 2.0 one, and keeps no backups") }
+    let own = phux.place.program() ?? { fail phux.refused("cli_error", "phux does not know where its own program is", "", 1) }
+    let .Some(daemon) = phux.place.daemon(own) else { fail phux.not_here("`phux server restore` without `phuxd` beside it") }
+    let words: Vec<str> = [daemon, "restore", "--socket", socket]
+    if r.from is .Some(copy) { words.append_cloned(["--from", copy.clone()]) }
+    for (flag, said) in [("--empty", r.empty), ("--from-1x", r.from_1x)] { if said { words.push(flag.clone()) } }
+    let asks = words.clone()
+    asks.push("--asks")
+    out.confirm(r.yes, std.text.join(restoring(asks)?, " "))?
+    out.collect()
+    let done = try restoring(words)
+    if done is .Ok(lines) { for line in lines { out.line(line) } }
+    out.told("server restore", match done { .Ok(_) => .Ok(0), .Err(no) => .Err(no.clone()) })?
+}
+
+priv fn not_restored(why: str) -> phux.Refusal { phux.refused("cli_error", "server restore: ${why}", "", 1) }
+
+/// What that program says. Its first line is why, if it did not do it, and the others are hints.
+priv fn restoring(words: Vec<str>) -> Vec<str> needs { std.sys.Process } fails { phux.Refusal } {
+    let said = phux.files.said(words) catch { why => fail not_restored("could not run ${words[0]}: ${why}") }
+    let lines: Vec<str> = [line.clone() for line in std.text.from_utf8_lossy(said.stdout).split("\n") if !line.is_empty()]
+    if said.status is .Code { code: 0 } { return lines }
+    let no = not_restored(if lines.is_empty() { "${words[0]} ended without a word" } else { lines[0].clone() })
+    no.remedy = std.text.join(lines.slice(std.num.min(1, lines.len()), lines.len()), "\n")
+    fail no
 }

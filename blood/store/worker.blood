@@ -75,15 +75,17 @@ pub struct Worker {
     priv store: std.sync.Channel<Store>,
     priv path: str,
     priv waker: std.sys.Waker,
+    /// So much longer each job takes, for tests of what goes on meanwhile.
+    priv waits_ns: u64,
 }
 
 /// `waker` is woken for each answer.
-pub fn Worker.new(move store: Store, waker: std.sys.Waker) -> Worker needs { Sqlite, std.os.Libc } {
+pub fn Worker.new(move store: Store, waker: std.sys.Waker, waits_ns: u64 = 0) -> Worker needs { Sqlite, std.os.Libc } {
     let path = store.path()
     let hand: std.sync.Channel<Store> = std.sync.Channel.new(1)
     // There is room for one.
     match hand.send(move store) { .Ok(_) => {}, .Err(back) => close_back(move back) }
-    Worker { jobs: std.sync.Channel.unbounded(), copies: std.sync.Channel.unbounded(), done: std.sync.Channel.unbounded(), ends: std.sync.Channel.unbounded(), store: hand, path, waker: waker.share() }
+    Worker { jobs: std.sync.Channel.unbounded(), copies: std.sync.Channel.unbounded(), done: std.sync.Channel.unbounded(), ends: std.sync.Channel.unbounded(), store: hand, path, waker: waker.share(), waits_ns }
 }
 
 priv fn close_back(move back: std.sync.SendError<Store>) needs { Sqlite, std.os.Libc } {
@@ -105,6 +107,7 @@ pub fn Worker.keep(w: Worker) needs { Io } {
     let store = w.store.recv() ?? { return }
     loop {
         let given = w.jobs.recv() ?? { break }
+        if w.waits_ns > 0 { std.sys.Clock.sleep(std.time.nanos(w.waits_ns)) }
         let answer = store.carry_out(given) catch { why => .Failed(why.at(w.path)) }
         w.say(given.number, answer)
     }
@@ -138,7 +141,7 @@ pub fn Worker.finish(w: Worker) {
 }
 
 pub fn Worker.release(move w: Worker) needs { Sqlite, std.os.Libc } {
-    let Worker { jobs, copies, done, ends, store, waker, path: _ } = move w
+    let Worker { jobs, copies, done, ends, store, waker, path: _, waits_ns: _ } = move w
     jobs.release()
     copies.release()
     done.release()

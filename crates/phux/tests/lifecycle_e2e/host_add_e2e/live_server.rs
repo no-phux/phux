@@ -32,6 +32,10 @@ impl Machines {
         for sub in ["far/config/phux", "far/run", "bin", "near/config/phux"] {
             std::fs::create_dir_all(root.join(sub)).expect("scratch dirs");
         }
+        if !extra.is_empty() {
+            // A server that is given an address has to be told who may come in.
+            super::paired::write_paired_policy(&root.join("far/config/phux/config.toml"));
+        }
         for tool in ["launchctl", "systemctl", "loginctl"] {
             // Nothing is running or lingering; every write is accepted.
             common::write_executable(
