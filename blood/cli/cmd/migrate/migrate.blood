@@ -52,7 +52,7 @@ pub struct Migration {
 @derive(std.Json, std.JsonSchema)
 pub struct SourceRow { pub name: str, pub files: Vec<str>, pub found: Counted }
 
-@derive(std.Json, std.JsonSchema)
+@derive(Copy, std.Json, std.JsonSchema)
 pub struct Counted { pub bindings: u64, pub unbindings: u64, pub settings: u64 }
 
 @derive(std.Json, std.JsonSchema)

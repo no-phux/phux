@@ -13,8 +13,8 @@ pub struct Piece { path: str, offset: u64, max: u32 }
 pub enum Chore {
     /// For the call with this number.
     Read(u32, Piece),
-    /// Whether this program can be run, and go on with what is in that file, if one is named.
-    Try { program: str, left: str, at: str, socket: str },
+    /// Whether this program can be run, and take this place.
+    Try(Next),
     /// Reads the settings of this file again.
     Reread(str),
     /// How the agents of the reviews with these numbers go on.
@@ -97,7 +97,7 @@ pub fn Files.did(f: Files, of: std.sync.Atomic<u64>) {
 pub fn Files.give(f: Files, move chore: Chore) needs { std.sys.Clock } {
     let _ = f.busy.fetch_add(1, .AcqRel)
     if chore.is_of_rules() { let _ = f.rules_since.compare_exchange(0, std.sys.Clock.now(), .AcqRel, .Acquire) }
-    let sent = match chore { .Read(_, _) | .Old(_) => f.reads.send(move chore), .Try { .. } => f.tries.send(move chore), .Reread(_) | .Talks(_) => f.rules.send(move chore) }
+    let sent = match chore { .Read(_, _) | .Old(_) => f.reads.send(move chore), .Try(_) => f.tries.send(move chore), .Reread(_) | .Talks(_) => f.rules.send(move chore) }
     if sent.is_err() { f.did(f.busy) }
 }
 
@@ -127,7 +127,7 @@ priv fn Files.does(f: Files, from: std.sync.Channel<Chore>) needs { Chores, std.
         if is_of_rules { f.rules_move() }
         match chore {
             .Read(number, piece) => { let _ = f.read.send(.Piece(number, if rests { .Err(failed_as(.Failed, NOT_NOW)) } else { f.at(piece.path, READ_NS, { => try piece_of(piece) }) })) },
-            .Try { program, left, at, socket } => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { match try tried(program, left, at, socket) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) } })) },
+            .Try(next) => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { match try tried(next) { .Ok(_) => .Ok(()), .Err(no) => .Err(no.why) } })) },
             .Old(at) => { let _ = f.read.send(.Old(try read_arrived(at))) },
             .Talks(all) => f.reads_talks(all),
             .Reread(path) => { let _ = f.read.send(.Settings(f.at(path, READ_NS, { => try read_rules(path) }))) },
