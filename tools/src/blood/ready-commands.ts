@@ -33,7 +33,7 @@ export const ready: Record<string, Command> = {
     summary: "Build phux in Blood for a developer, and take what it carries ready-made.",
     usage:
       "phux FILE [--release] [--without-page] | test [PACKAGE...] | edge | page | tests | page-name",
-    help: "phux builds blood/cli to FILE and puts phux-edge and the page of `phux web` into it. test runs Blood's own tests of the packages that differ from main, or of those named. edge and page print where theirs is: in ~/.cache/phux/ready, under a name made of its sources as they are now, committed or not. What is not there comes from a run on a branch of this repository, and is built when there is none or GitHub can't be asked. tests prints the archive of phux's tests of the committed Rust, or nothing while that is being changed. The last four of each stay. Never for CI or for what is published. page-name writes in CI what a run has to call the page that it built.",
+    help: "phux builds blood/cli to FILE and puts phux-edge and the page of `phux web` into it. test runs Blood's own tests of the packages that differ from main, or of those named. edge and page print where theirs is: in ~/.cache/phux/ready, under a name made of its sources as they are now, committed or not. What is not there comes from a run on a commit of main or before this one, and is built when there is none or GitHub can't be asked. tests prints the archive of phux's tests of the committed Rust, or nothing while that is being changed. The last four of each stay. Never for CI or for what is published. page-name writes in CI what a run has to call the page that it built.",
     async run(args) {
       const { values, positionals } = parseArgs({
         args,

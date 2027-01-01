@@ -100,16 +100,19 @@ function doubt(run: Table, landed: (sha: string) => string | undefined): string 
   return tree === undefined ? "its commit did not land" : refusal(run, sha, tree);
 }
 
-/** The tree of SHA if BRANCH, as it was fetched last, has that commit. */
-function onBranch(branch: string, sha: string): string | undefined {
+/** The tree of SHA if REF, as it is here, has that commit. */
+function treeIn(ref: string, sha: string): string | undefined {
   if (!/^[0-9a-f]{40}$/.test(sha)) return undefined;
   try {
-    git(["merge-base", "--is-ancestor", sha, `refs/remotes/origin/${branch}`], ROOT);
+    git(["merge-base", "--is-ancestor", sha, ref], ROOT);
     return git(["rev-parse", `${sha}^{tree}`], ROOT).trim();
   } catch {
     return undefined;
   }
 }
+
+const onBranch = (branch: string, sha: string): string | undefined =>
+  treeIn(`refs/remotes/origin/${branch}`, sha);
 
 export const onMain = (sha: string): string | undefined => onBranch("main", sha);
 
@@ -144,6 +147,12 @@ function fetchBranch(branch: string): void {
   download(["git", "fetch", "-q", "--no-tags", "--depth=513", "origin", ref], { cwd: ROOT });
 }
 
+/** What is checked out in CI is one commit. */
+function fetchHistory(): void {
+  const head = git(["rev-parse", "HEAD"], ROOT).trim();
+  download(["git", "fetch", "-q", "--no-tags", "--depth=513", "origin", head], { cwd: ROOT });
+}
+
 export const fetchMain = (): void => fetchBranch("main");
 
 /** One that is gone has no commits that count. */
@@ -169,6 +178,17 @@ export function compilerFrom(own: string, isTrial: boolean): (run: Table) => boo
     if (here === undefined || head !== here) return false;
     return isTrial || String(run["id"]) === own;
   };
+}
+
+/** A commit that whoever builds HEAD has the code of anyway. */
+const isKnown = (sha: string): boolean => (onMain(sha) ?? treeIn("HEAD", sha)) !== undefined;
+
+/**
+ * Whether RUN is this repository's, of a commit on main or in the history of HEAD. Whoever can push a branch can leave
+ * any program there under any name, and it may not get to people who never took that branch.
+ */
+export function isOfHistory(run: Table, known = isKnown): boolean {
+  return compilerFrom("", true)(run) && known(str(run["head_sha"]) ?? "");
 }
 
 /** The jobs that built with the compilers of a push, and ran all of our Blood's own tests. */
@@ -227,7 +247,7 @@ export function takeCompiler(name: string, file: string, isTrial: boolean): numb
 /**
  * Take the archive of all tests, compiled for CPU from the same Rust, to FILE. Output `run` is empty when they are to
  * be compiled, as also when TARGETS or the end-to-end tests are not among them, and `name` is what to call a note
- * about them, for the next run. A TRIAL, which nothing is published from, takes those of any run of this repository.
+ * about them, for the next run. A TRIAL, which nothing is published from, takes those of any run of a commit before it or on main.
  */
 export function takeTests(
   cpu: string,
@@ -240,7 +260,8 @@ export function takeTests(
   let run = "";
   try {
     fetchMain();
-    const trusted = isTrial ? compilerFrom("", true) : undefined;
+    if (isTrial) fetchHistory();
+    const trusted = isTrial ? isOfHistory : undefined;
     const found = find(name, api, onMain, trusted, `phux-tests-${cpu}`);
     if (found !== undefined) {
       fetched(found.zip, found.digest, "phux-tests.tar.zst", file);

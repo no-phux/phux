@@ -51,8 +51,8 @@ just run-blood attach                         # the same, without the page of `p
 just test-blood                               # the tests of what differs from main; or name packages: server cli
 ```
 
-None of them compiles phux's Rust. `phux-edge` and the page come from `~/.cache/phux/ready`, from CI's runs, or are built
-once for each state of their sources. The judges below take phux's own tests in the same way.
+None of them compiles phux's Rust. `phux-edge` and the page come from `~/.cache/phux/ready`, from a run on a commit of `main` or
+before yours, or are built once for each state of their sources. The judges below take phux's own tests in the same way.
 
 ```sh
 bun tools/main.ts install-blood ~/blood-toolchains   # the pinned compiler

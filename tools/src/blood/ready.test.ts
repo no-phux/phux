@@ -2,10 +2,12 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../lib/git.ts";
+import type { Api } from "../lib/github.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
 import {
   edge,
   forJudges,
+  left,
   packages,
   packagesOf,
   testedOf,
@@ -55,6 +57,32 @@ test("the page is made of the client and of what builds it, and of nothing else"
       one,
       true,
     ]);
+});
+
+test("an edge that a foreign branch left is not taken", () => {
+  const asked: string[] = [];
+  const sha = git([
+    "-c",
+    "user.name=a",
+    "-c",
+    "user.email=a@b",
+    "commit-tree",
+    "HEAD^{tree}",
+    "-m",
+    "another branch",
+  ]).trim();
+  const run = { id: 7, head_sha: sha, head_repository: { id: 1 }, repository: { id: 1 } };
+  const artifact = { id: 8, name: "phux-edge-x", expired: false, workflow_run: { id: 7 } };
+  const github: Api = {
+    json: (path) => {
+      asked.push(path);
+      return path.includes("/runs/") ? run : { artifacts: [artifact] };
+    },
+    bytes: () => new Uint8Array(),
+  };
+  expect(left("phux-edge-x", "phux-edge", "/nowhere/phux-edge", github)).toBe(false);
+  // It asked who had left it, and for nothing after that.
+  expect(asked.at(-1)).toEndWith("/runs/7");
 });
 
 test("a file's package is the nearest", () => {

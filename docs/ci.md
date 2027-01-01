@@ -157,9 +157,10 @@ nextest archive and run in the `test-archive` Nix shell. It includes Bun
 for the native chat test.
 
 A change under `blood/` alone compiles no Rust: its jobs take the archive and
-`phux-edge` that an earlier run made of the same sources. Only a run that
-publishes nothing takes them from a branch; what is published takes them from
-`main` or builds them. A change to the engine still links the Rust tests anew.
+`phux-edge` that an earlier run made of the same sources. A run that publishes
+nothing takes them from runs on `main`'s commits and on those before its own;
+what is published takes them from `main` or builds them. A change to the
+engine still links the Rust tests anew.
 
 Rust lint runs in two halves. Rune runs lint and two shards of its tests in
 parallel, on x86_64. Use `just rune-check` for the local checks.

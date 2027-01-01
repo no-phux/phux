@@ -8,6 +8,7 @@ import { table } from "../lib/value.ts";
 import {
   APART_OF_TESTS,
   compilerFrom,
+  isOfHistory,
   find,
   keyOf,
   TRIED_COMPILER,
@@ -153,7 +154,41 @@ test("a note does not stand for an archive that came after it", () => {
   expect(() => from(31)).toThrow("not exactly one tests");
 });
 
-test("only a trial takes a compiler or tests that a branch made", () => {
+test("a program of a branch gets only to who has that branch", () => {
+  const of = (sha: string, from = 1): object => ({
+    id: 8,
+    head_sha: sha,
+    head_repository: { id: from },
+    repository: { id: 1 },
+  });
+  const known = (sha: string): boolean => sha === "a";
+  expect([of("a"), of("b"), of("a", 2), {}].map((run) => isOfHistory(table(run), known))).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+  // As it asks git, of this checkout.
+  const head = git(["rev-parse", "HEAD"]).trim();
+  const other = git([
+    "-c",
+    "user.name=a",
+    "-c",
+    "user.email=a@b",
+    "commit-tree",
+    "HEAD^{tree}",
+    "-m",
+    "another branch",
+  ]).trim();
+  expect([head, other, "", "HEAD"].map((sha) => isOfHistory(table(of(sha))))).toEqual([
+    true,
+    false,
+    false,
+    false,
+  ]);
+});
+
+test("only a trial takes a compiler that a branch made", () => {
   const of = (id: number, from = 1): object => ({
     id,
     head_repository: { id: from },
