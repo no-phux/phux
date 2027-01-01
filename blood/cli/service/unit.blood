@@ -69,7 +69,8 @@ pub fn launchd_policy() -> Vec<str> {
     ]
 }
 
-pub fn systemd_policy() -> Vec<str> { ["Restart=on-failure", "RestartSec=${THROTTLE}s"] }
+/// The last one keeps the service when one of its other programs is ended for lack of memory.
+pub fn systemd_policy() -> Vec<str> { ["Restart=on-failure", "RestartSec=${THROTTLE}s", "OOMPolicy=continue"] }
 
 /// systemd reads these in `[Unit]` alone. Its own limit never trips with such long pauses.
 pub fn systemd_limit() -> Vec<str> { ["StartLimitIntervalSec=${THROTTLE * (BURST + 1)}s", "StartLimitBurst=${BURST}"] }

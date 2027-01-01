@@ -104,7 +104,7 @@ priv fn systemd(body: str) -> Reconciled {
                 parts[n].head = .Some(kept.len() + 1)
             }
         } else if now is .Some(n) {
-            let owner: Option<u64> = match t.split("=")[0].trim() { "StartLimitIntervalSec" | "StartLimitBurst" => .Some(0), "Restart" | "RestartSec" => .Some(1), _ => .None }
+            let owner: Option<u64> = match t.split("=")[0].trim() { "StartLimitIntervalSec" | "StartLimitBurst" => .Some(0), "Restart" | "RestartSec" | "OOMPolicy" => .Some(1), _ => .None }
             if t.contains("=") && owner is .Some(o) {
                 // Older installs wrote the limit where systemd does not read it. It goes, and comes back in its place.
                 if o == n && parts[n].first is .None { parts[n].first = .Some(kept.len()) }
