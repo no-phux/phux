@@ -2,6 +2,7 @@
 // phux, and the count of them, which may only rise.
 import { existsSync, writeFileSync } from "node:fs";
 import { Failure } from "../lib/command.ts";
+import { capture } from "../lib/process.ts";
 import { judgeAnswers } from "./answers.ts";
 import {
   edge,
@@ -46,6 +47,18 @@ export interface How {
   readonly count?: string | undefined;
 }
 
+/** They are about a development build: that it leaves the files of a release alone, and may be told which computer it is on. */
+const DEVELOPERS = [
+  "fleet::production_state_guard::an_inherited_production_token_store_is_refused",
+  "server::shared_home::each_computer_keeps_its_own",
+];
+
+/** Whether packaging wrote into `phux` that it is a release, which it then is wherever it lies. */
+function isRelease(phux: string): boolean {
+  const env = { ...process.env, PHUX_PROBE_BUILD_KIND: "1" };
+  return capture([phux, "--version"], { env }).trim() === "release";
+}
+
 /**
  * Run the tests that `filter` selects with `phux` as all of phux: command line and server, and no Rust one where a
  * test or the server could reach it. The red ones run once more with Rust's help, which says what they asked it for.
@@ -57,6 +70,9 @@ export async function judgeSwitch(phux: string, filter: string, { shard, count }
   const may = excused(known, hasBrowser(process.env), lacking(process.env));
   const own = { PHUX_TEST_CLI: phux, PHUX_TEST_SERVER: phux, PHUX_TEST_EDGE: beside };
   const left = new Set<string>();
+  const release = isRelease(phux);
+  if (release) console.log(["left out, as this is a release:", ...DEVELOPERS].join("\n  "));
+  const chosen = release ? `(${filter}) & not (${filterset(DEVELOPERS)})` : filter;
   const run = (choose: readonly string[], add: Record<string, string>, stayed?: Set<string>) =>
     noted((asked) =>
       runTests(
@@ -69,7 +85,7 @@ export async function judgeSwitch(phux: string, filter: string, { shard, count }
   forget();
   try {
     const alone = { PHUX_TEST_NO_RUST: "1", PATH: withoutPhux(process.env["PATH"] ?? "") };
-    const [all, has] = await run([...partition(shard), "-E", `${OURS} & (${filter})`], alone, left);
+    const [all, has] = await run([...partition(shard), "-E", `${OURS} & (${chosen})`], alone, left);
     const green = [...all].flatMap(([test, ok]) => (ok ? [test] : []));
     const red = [...all].flatMap(([test, ok]) => (ok ? [] : [test])).toSorted();
     const stayed = green.filter((test) => left.has(test)).toSorted();

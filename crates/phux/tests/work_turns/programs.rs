@@ -10,7 +10,7 @@ const RELEASED: &str = "PHUX_TEST_TURNS_WITH";
 pub(super) fn both() -> [PathBuf; 2] {
     let judged = PathBuf::from(runner::phux_bin());
     let released = std::env::var_os(RELEASED).map(PathBuf::from);
-    let rust = released.unwrap_or_else(|| runner::serving(&judged));
+    let rust = released.unwrap_or_else(|| runner::rust_one(&judged));
     [rust, judged]
 }
 
