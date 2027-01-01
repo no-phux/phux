@@ -31,6 +31,27 @@ test "a program asks from a block only as the process that runs there, and not a
     }
 }
 
+test "a program asks from its block before the store has that it was started" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        h.m.next_alias = wire.Alias { n: 2 }
+        let row = h.m.blocks.get_cloned(at.block) ?? { assert false; return }
+        let run = row.run ?? { assert false; return }
+        let starting = wire.Block { run: .Some(wire.Run { state: .Starting, proc: .None, ..run.clone() }), detached: .Some(wire.Detached { why: .Known(.Hidden), since: wire.Stamp { n: 1 } }), ..row }
+        h.m.blocks.insert(at.block, starting)
+        assert h.led_by([proc(70, 5)]) is .None
+        let said: wire.FromCreator = .Started(creator.Started { generation: run.generation, block: at.block, run: run.id, proc: .Some(proc(70, 5)) })
+        // While another change is on its way, and while this one is.
+        h.change(state.Caller.server(), .Op(.BlockRename(wire.OpBlockRename { block: at.block, name: .Some("other") })), Beside {}) catch { why => assert why.text() == "" }
+        h.heard(1, said)
+        assert h.led_by([proc(70, 5)]) == Option.Some(at)
+        h.stored(h.kept.numbered(), .Done)
+        assert h.is_busy() && h.led_by([proc(70, 5)]) == Option.Some(at) && h.led_by([proc(70, 6)]) is .None
+        h.stored(h.kept.numbered(), .Done)
+        assert !h.is_busy() && h.led_by([proc(70, 5)]) == Option.Some(at)
+    }
+}
+
 /// One of each, about a block and its session, from `caller` for somebody else.
 pub fn every_message(it: wire.BlockRef, session: wire.SessionKey, caller: Option<u32>) -> Vec<wire.FromClient> fails { wire.Fault } {
     let (request_id, operation) = (1u32, wire.OperationId { hi: 3, lo: 4 })
@@ -133,6 +154,9 @@ test "a client that only looks is refused what the server in Rust refuses it" {
     }
 }
 
+/// The programs that the host had started.
+priv fn Host.started(h: Host) -> Vec<str> { [match one { .Start(name) => name.text(), _ => "" } for one in h.starts.tells if one is .Start(_)] }
+
 test "no program is started for who may not have what it makes" {
     provide { std.sys.Host } {
         let (h, at) = host_with_block()?
@@ -150,9 +174,9 @@ test "no program is started for who may not have what it makes" {
         // Nor for a request that is wrong anyway.
         let owner = greets(mut h, "")
         std.test.assert_eq("without its options", reason_for(mut h, owner, .Apply(client.Apply { options: .None, ..opens.clone() })), "wrong_options")
-        assert h.starts.asked.is_empty() && h.clients[looks].calls == 0 && h.clients[owner].calls == 0
+        assert h.started().is_empty() && h.clients[looks].calls == 0 && h.clients[owner].calls == 0
         std.test.assert_eq("the owner waits", reason_for(mut h, owner, .Apply(opens)), "")
-        assert h.starts.asked == ["document"] && h.clients[owner].calls == 1 && !h.is_busy()
+        assert h.started() == ["sh.phux.document"] && h.clients[owner].calls == 1 && !h.is_busy()
         // The same for one that ran before.
         let row = h.m.blocks.get_cloned(at.block) ?? { fail wire.Fault.Short("the block") }
         let ended = wire.Run { state: .Ended, ..row.run ?? { fail wire.Fault.Short("its run") } }
@@ -160,8 +184,8 @@ test "no program is started for who may not have what it makes" {
         h.m.blocks.insert(at.block, wire.Block { made_by, run: .Some(ended), ..row.clone() })
         let again = client.Apply { request_id: 2, operation: wire.OperationId { hi: 3, lo: 9 }, op: .RunAgain(wire.OpRunAgain { block: at.block, expected: row.revision }) }
         std.test.assert_eq("who only looks runs it again", reason_for(mut h, looks, .Apply(again.clone())), "not_allowed")
-        assert h.starts.asked == ["document"]
+        assert h.started() == ["sh.phux.document"]
         std.test.assert_eq("the owner runs it again", reason_for(mut h, owner, .Apply(again)), "")
-        assert h.starts.asked == ["document", "window"]
+        assert h.started() == ["sh.phux.document", "sh.phux.window"]
     }
 }

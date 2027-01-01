@@ -1,5 +1,32 @@
-/// Programs that the server starts itself, and what they had when an earlier server ended.
+/// Which programs of plugins run, as the settings change.
 namespace phuxd
+
+priv fn told_now(mut h: Host) -> Vec<str> { heads(std.mem.take(mut h.starts.tells)) }
+
+test "a plugin that is put back before its program has ended has it again" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let name = wire.CreatorName.new("t.web")?
+        let row = h.m.blocks.get_cloned(at.block) ?? { assert false; return }
+        h.m.blocks.insert(at.block, wire.Block { made_by: wire.FlavorRef { creator: name.clone(), ..row.made_by }, ..row })
+        let offer = Offer { name: name.clone(), argv: ["web"] }
+        h.took_offers([offer.clone()])
+        assert told_now(mut h) == ["start t.web"]
+        h.took_offers([])
+        assert told_now(mut h) == ["end t.web"]
+        h.took_offers([offer.clone()])
+        assert told_now(mut h).is_empty()
+        h.program_ended(name, .None)
+        assert told_now(mut h) == ["start t.web"]
+        // One that ends by itself again and again is not started again and again.
+        h.program_ended(name, .None)
+        assert told_now(mut h).is_empty()
+        // And what is gone for good stays gone.
+        h.took_offers([])
+        h.program_ended(name, .None)
+        assert told_now(mut h).is_empty()
+    }
+}
 
 /// A host after a restart, whose block was a document. Nobody has it.
 priv fn with_document() -> (Host, wire.BlockKey) needs { std.sys.Random } fails { std.os.Errno, wire.Fault, Misread } {
@@ -35,7 +62,7 @@ test "what a program was started for and does not have runs again" {
         for (is_started, takes_it) in [(true, false), (true, true), (false, false)] {
             let (h, block) = with_document()?
             if is_started { h.programs_come_back() }
-            assert h.starts.asked.len() == (if is_started { 1 } else { 0 })
+            assert told_now(mut h).len() == (if is_started { 1 } else { 0 })
             assert h.runs_again(block, takes_it)? == (is_started && !takes_it)
         }
     }

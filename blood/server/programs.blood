@@ -232,8 +232,7 @@ pub fn Host.list_done(mut h: Host, i: u64) {
     h.runs_it_again(h.makers[i].name.clone())
     h.says_who_is_away(h.m.blocks_where({ b => b.made_by.creator == h.makers[i].name }))
     h.tells_released()
-    h.program_ended(h.makers[i].name.clone())
-    h.goes_on_with()
+    h.goes_on_with(h.makers[i].name.clone())
 }
 
 pub fn Host.not_taken_back(mut h: Host, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) {

@@ -1,12 +1,12 @@
 /// `phuxd`: phux's server, in the place of `phux server`.
 namespace phuxd
 
-priv extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
+priv shareable extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 
 priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, std.sys.ProcSys, Bsd } { start() }
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, std.sys.ProcSys, Bsd } { start() }
 }
 
 priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } {
@@ -33,8 +33,14 @@ priv fn start() -> u8 needs { Io, std.sys.Random, phuxd.Session, phuxd.Limits } 
     }
     if asked.daemonize { let _ = phuxd.Session.setsid() }
     raises_open_limit()
-    if (try run(asked)) is .Err(no) { say_line("error", "server failed: ${no.why}"); return 1 }
+    if (try run(asked)) is .Err(no) { says_why(no.why); return 1 }
     0
+}
+
+priv fn says_why(why: str) needs { std.sys.Stdio } {
+    if !why.starts_with(BROKEN) { return say_line("error", "server failed: $why") }
+    say_line("error", "server: $why")
+    std.sys.Stdio.eprintln("  hint: run `phux config check`")
 }
 
 /// Another server asks so whether this program can take its place, and gives it what it would leave.
@@ -48,7 +54,7 @@ priv fn says_version() -> u8 needs { Io } {
 }
 
 priv fn run(asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
-    let named = if asked.socket.is_empty() { usual_socket() } else { asked.socket.clone() }
+    let named = if asked.socket.is_empty() { place.socket() } else { asked.socket.clone() }
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { fail Refused { why: "can not listen for signals" } }
     say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
     let end = try at(named, signals, asked)
@@ -58,6 +64,7 @@ priv fn run(asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
 }
 
 priv fn at(named: str, signals: std.sys.SignalWatcher, asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
+    if place.guard.in_use_at(place.state_dir()) is .Some(root) { fail Refused { why: "$root is the phux that you use, and this server is in no release: name another with PHUX_PROFILE=dev" } }
     let address = Address.claim(named)?
     let end = try in_place(address, signals, asked)
     address.leave()
@@ -67,23 +74,34 @@ priv fn at(named: str, signals: std.sys.SignalWatcher, asked: Asked) needs { Io,
 priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
     let before: Option<Before> = if asked.resume is .Some(fd) { .Some(inherited(fd)?) } else { .None }
     let lock: Option<i32> = if before is .Some(b) { either(b.lock, said_lock()) } else { .None }
+    let notes: Vec<str> = []
+    let rules = Rules.first(config.config_path(), if before is .Some(b) { .Some(b.memory.clone()) } else { .None })?
+    if rules.unread is .Some(why) { notes.push(if rules.is_unknown { "the settings are left out: $why" } else { "the settings stay as they were before the upgrade: $why" }) }
     let edge = edge_beside(own_program(), address.path, asked)?
     let (kept, host) = open(address.path, lock)?
     let ready = try { host.register_own(mut kept, declaration() catch { _ => fail Refused { why: "what it can make has a name that none can have" } })?; if before is .Some(b) { std.os.from_raw(b.listener) } else { address.listen()? } }
     let door = match move ready { .Ok(door) => door, .Err(no) => { kept.close(); fail no } }
-    let shell = std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh"
+    let reaches: Vec<(str, str)> = []
+    let doors = address.opens_aloud(move door, mut reaches, mut notes)
     host.socket = address.path.clone()
     host.program = installed(started_as())
     host.phux = phux_beside(host.program)
-    let settings = terminal.Settings { env: own_env(), is_login: std.sys.Env.var("PHUX_SERVICE_MANAGED").is_some(), shell: shell.clone(), version: VERSION, socket: address.path.clone() }
+    let settings = terminal.Settings { env: own_env(), is_login: std.sys.Env.var("PHUX_SERVICE_MANAGED").is_some(), shell: "", version: VERSION, socket: address.path.clone(), reaches }
+    rules.panes(mut settings)
+    rules.panes_at_start(mut settings, host.phux, mut notes)
+    host.shell = settings.shell.clone()
+    host.rules = rules
+    host.starts.is_known = false
+    host.notes.append_move(move notes)
     let runs: Vec<GoesOn> = []
     if move before is .Some(b) {
         drops_program_copy()
         let Before { runs: left, memory, .. } = move b
         runs = move left
+        host.knows_programs(memory)
         host.was = memory
-    } else if asked.first is .Some(first) { host.begins_with(first, shell) }
-    serve(mut host, move kept, move settings, move door, signals, asked.alone_ns, move runs, edge) ?? { fail Refused { why: "the system can not wait for connections" } }
+    } else if asked.first is .Some(first) { host.begins_with(first, host.shell) }
+    serve(mut host, move kept, move settings, move doors, signals, asked.alone_ns, move runs, edge) ?? { fail Refused { why: "the system can not wait for connections" } }
 }
 
 /// The edge that came with this program, and what it is asked for. Without one this server is for this computer alone.

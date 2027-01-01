@@ -43,7 +43,7 @@ priv fn set_mode(dir: str, mode: u32) needs { std.sys.Fs } fails { std.sys.IoErr
 
 test "a server makes no socket in a folder of /tmp that others made, however it was named" {
     provide { std.sys.Host, std.os.Libc } {
-        let dir = "/tmp/phux-${user()}-t${std.sys.Process.pid()}"
+        let dir = "/tmp/phux-${place.user()}-t${std.sys.Process.pid()}"
         let (own, path) = (short_dir()?, "${dir}/phux2.sock")
         defer { own.close_quiet() }
         // It is made here, and then it is there already.

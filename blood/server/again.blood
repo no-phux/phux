@@ -162,37 +162,3 @@ pub fn Client.may_start(c: Client, row: wire.Block) fails { edge.No } {
     let how = if is_outside { doubt ?? "press Enter in it, and not from inside of another block" } else { "press Enter in it, and not from inside of another block" }
     fail edge.No.new(.PreconditionFailed, "needs_owner", "@${row.alias.n} would run a command again, and only a person may say so: $how")
 }
-
-// ---- Names of sessions ----
-
-/// A session that was asked for without a name is called like the folder that it begins in.
-pub fn Host.choose(h: Host, mut asked: edge.Asked) {
-    let .SessionEnsure(op) = asked.op else { return }
-    if !op.name.is_empty() { return }
-    let folder = h.home.clone()
-    if asked.options.len() == 1 { if folder_in(asked.options[0]) is .Some(dir) { folder = dir } }
-    asked.op = .SessionEnsure(wire.OpSessionEnsure { name: name_for(folder), ..op.clone() })
-}
-
-priv const USUAL_NAME: str = "default"
-priv const LONGEST_NAME: u64 = 256
-
-/// A name that can be asked for by itself: nothing in it means something else.
-pub fn name_for(folder: str) -> str {
-    let last = folder.clone()
-    while last.ends_with("/") { last = last[..last.len() - 1].clone() }
-    let name = last[(last.rfind("/") ?? { return USUAL_NAME }) + 1..].clone()
-    if name.trim().is_empty() { return USUAL_NAME }
-    let out = ""
-    for at in 0..name.len() {
-        if !name.is_char_boundary(at) { continue }
-        let end = at + 1
-        while !name.is_char_boundary(end) { end += 1 }
-        if end > LONGEST_NAME { break }
-        let one = name[at..end].clone()
-        out = "$out${if one == ":" || one < " " || one == "\x7f" { "_" } else { one }}"
-    }
-    for start in ["@", "#", "%", "^"] { if out.starts_with(start) { out = "_${out[1..]}" } }
-    if out == "." || out == "=" { return "_" }
-    out
-}

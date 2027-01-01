@@ -7,7 +7,7 @@ namespace phuxd
 /// Why a socket is not used whose folder in `/tmp` others control: it is a link, somebody else's, or open to them. Any
 /// other path is the choice of whoever named it.
 pub fn shared_folder(socket: str) -> Option<str> needs { std.sys.Env, std.os.Libc } {
-    let dir = fallback_of(socket, "phux-${user()}") ?? { return .None }
+    let dir = fallback_of(socket, "phux-${place.user()}") ?? { return .None }
     // Without a number of our own no folder is ours.
     wrong_with(dir, std.os.current_euid() ?? std.u32.MAX)
 }

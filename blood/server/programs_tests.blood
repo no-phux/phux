@@ -2,7 +2,7 @@
 namespace phuxd
 
 priv const OURS: [u8; 32] = [6; 32]
-priv const THEIRS: [u8; 32] = [5; 32]
+priv const LINE_OF_TWO: [u8; 32] = [5; 32]
 
 /// A host whose block the program 1 has, and the program 2, which began its run.
 priv struct Two { h: Host, at: wire.BlockRef, run: wire.RunId }
@@ -16,14 +16,14 @@ priv fn wanted_by_two() -> Two needs { std.sys.Random } fails { std.os.Errno, wi
     h.m.blocks.insert(at.block, wire.Block {
         made_by: wire.FlavorRef { creator: name.clone(), ..row.made_by.clone() }, detached: .Some(wire.Detached { since: wire.Stamp { n: 1 }, why: .Known(.NotPlaced) }), ..row
     })
-    for (id, line) in [(1u64, THEIRS), (2, OURS)] {
+    for (id, line) in [(1u64, LINE_OF_TWO), (2, OURS)] {
         h.is_up(Maker { id: id + 10, name: name.clone(), declaration: declaration()?, generation: .Some(wire.CreatorGeneration { n: id }), line, has_door: true, p: Program { is_listed: true } })
     }
-    h.homes.insert((at.block, run), store.Lines { block: at.block, run, began: OURS, last: THEIRS })
+    h.homes.insert((at.block, run), store.Lines { block: at.block, run, began: OURS, last: LINE_OF_TWO })
     Two { h, at, run }
 }
 
-priv fn Two.index(t: Two, maker: u64) -> u64 { (t.h.makers.find_index { m => m.line == (if maker == 1 { THEIRS } else { OURS }) }) ?? 99 }
+priv fn Two.index(t: Two, maker: u64) -> u64 { (t.h.makers.find_index { m => m.line == (if maker == 1 { LINE_OF_TWO } else { OURS }) }) ?? 99 }
 
 priv fn Two.resumes(mut t: Two) { t.h.hear_program(t.index(2), .RunResumed(creator.RunResumed { generation: wire.CreatorGeneration { n: 2 }, block: t.at.block, run: t.run, proc: .None }), 0) }
 

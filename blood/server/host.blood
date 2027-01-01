@@ -4,7 +4,7 @@
 namespace phuxd
 
 /// The phux that this is part of. A command compares it with its own.
-pub const VERSION: str = "0.194.0" // x-release-please-version
+pub const VERSION: str = "2.0.0" // x-release-please-version
 
 priv const MIN_CHUNK: u32 = 1024
 priv const MAX_CHUNK: u32 = 262144
@@ -110,13 +110,25 @@ pub struct Host {
     pub reads: Vec<(u32, Piece)> = [],
     /// For the log, which the loop writes.
     pub notes: Vec<str> = [],
+    pub ears: Ears,
+    /// The programs that make blocks and stay when this process is another one, with their numbers.
+    pub goes_along: Vec<(wire.CreatorName, i32)> = [],
+    pub rules: Rules = Rules {},
+    /// The shell of the person.
+    pub shell: str = "/bin/sh",
+    /// The settings are to be read again, and the calls that wait for that.
+    pub rereads: bool = false,
+    pub reloads: Vec<u32> = [],
+    /// The calls that the reading under way is for.
+    pub read_for: Option<Vec<u32>> = .None,
     /// When somebody said that it is ended now and started again right after.
     pub returns: Option<u64> = .None,
 }
 
 pub fn Host.new(move m: state.Model, server: wire.InstanceId, name: str, home: str, seed: [u8; 32], journal: u64) -> Host {
+    let ears = Ears.new(m)
     Host {
-        m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
+        ears, m, live: edge.Live.new(), server, name: name.clone(), home: home.clone(), at: wire.Stamp { n: 0 }, now: 0, seed,
         kept: Kept.new(journal), views: Views.new(), sizes: Sizes.new(), leases: Leases.new(), sent: Sent.new(), calls: Calls.new(), homes: std.BTreeMap.new(), proofs: std.BTreeMap.new(), declared: std.BTreeMap.new(), places: Places.new(),
     }
 }
@@ -175,7 +187,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
 }
 
 /// Whether both are one process.
-priv fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
+pub fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
     one.pid == other.pid && one.pgid == other.pgid && one.start_raw == other.start_raw && one.boot_id == other.boot_id
 }
 
@@ -184,6 +196,7 @@ pub fn Host.led_by(h: Host, leaders: Vec<wire.ProcIdentity>) -> Option<wire.Bloc
     for leader in leaders {
         let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { is_same(p, leader) } else { false }) } else { false } }
         if !all.is_empty() { return .Some(wire.BlockRef { host: h.m.host, block: all[0] }) }
+        if h.just_started(leader) is .Some(block) { return .Some(wire.BlockRef { host: h.m.host, block }) }
     }
     .None
 }
@@ -251,6 +264,7 @@ pub fn Client.listens(c: Client) -> bool { c.wants.host || c.wants.every_session
 
 pub fn Host.announce(mut h: Host, news: edge.News) {
     if news.is_none() { return }
+    if h.ears.is_wanted { h.ears.hear_all(news.events(h.m, h.live, edge.Viewer.owner(), .None)) }
     for i in 0..h.clients.len() {
         if h.clients[i].listens() { h.clients[i].tell(news.events(h.m, h.live, h.clients[i].viewer, .None)) }
     }

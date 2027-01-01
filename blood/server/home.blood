@@ -2,54 +2,13 @@
 namespace phuxd
 
 priv const STORE: str = "v2.sqlite3"
-/// Each profile of a development build has this one, which is never that of an installed phux.
-priv const DEV: str = "dev"
-
 priv fn home_of() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("HOME") ?? "/" }
-
-/// `phux`, or `phux-dev` for the profile `dev`.
-priv fn phux_name() -> str needs { std.sys.Env } {
-    let profile = std.sys.Env.var_non_empty("PHUX_PROFILE") ?? DEV
-    if profile == "default" { "phux" } else { "phux-$profile" }
-}
-
-priv fn states() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "${home_of()}/.local/state" }
-
-/// A socket as the name of a folder: two never have the same.
-pub fn escape(socket: str) -> str {
-    let out = ""
-    for b in std.bytes.of_str(socket) {
-        let is_plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
-        let one: [u8; 1] = [b]
-        out = if is_plain { "$out${std.text.from_utf8_lossy(one)}" } else { "$out%${std.enc.hex_str(one).upper()}" }
-    }
-    out
-}
-
-/// With every link on the way followed.
-priv fn real(path: str) -> str needs { std.sys.Fs } {
-    let cut = path.rfind("/") ?? 0
-    if cut == 0 { return path.clone() }
-    let dir = std.sys.Fs.resolve(path[..cut].clone()) ?? { return path.clone() }
-    "$dir/${path[cut + 1..]}"
-}
-
-/// Where the server at this socket keeps its store.
-pub fn folder_for(socket: str) -> str needs { std.sys.Env, std.sys.Fs } {
-    let run = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/run/user/${std.os.current_euid() ?? 0}"
-    let (two, at) = ("${states()}/${phux_name()}.two", real(socket))
-    if at == real("$run/${phux_name()}/$SOCKET") { "$two/main" } else { "$two/sockets/${escape(at)}" }
-}
 
 /// Makes the folder, if nobody else can write in it, and nothing else is there.
 priv fn prepare(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { Refused } {
     for i in 1..dir.len() + 1 { if i == dir.len() || dir.byte(i) == '/' { std.sys.Fs.create_dir_mode(dir[..i].clone(), 0o700) ?? {} } }
     let at = std.sys.Fs.resolve(dir) ?? { fail refused("$dir can not be made") }
-    // One of 1.x keeps its state there, and nothing of 2.0 may be in between.
-    for name in ["phux", phux_name(), "phux-$DEV"] {
-        let old = std.sys.Fs.resolve("${states()}/$name") ?? { continue }
-        if at == old || at.starts_with("$old/") { fail refused("refusing to put a 2.0 store at $at: phux 1.x keeps its state in $old") }
-    }
+    if place.guard.in_use_at(at) is .Some(root) { fail refused("refusing to put a 2.0 store at $at: a phux that is in use has $root") }
     let is = std.os.lstat(at) ?? { fail refused("$dir can not be read") }
     if std.os.current_euid() != Option.Some(std.sys.stat_uid(is)) || std.sys.stat_meta(is).mode & 0o022 != 0 { fail refused("others can write in $at") }
     let file = "$at/$STORE"
@@ -62,12 +21,6 @@ priv fn prepare(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.os.Libc } 
 
 priv fn random() -> u64 needs { std.sys.Random } fails { std.os.Errno } { std.bytes.load_u64_be(std.sys.Random.bytes(8)?, 0) }
 
-priv fn machine() -> str needs { std.sys.Env } {
-    let node = std.sys.Env.hostname() ?? ""
-    let short = node[..node.find(".") ?? node.len()]
-    if short.is_empty() { "local" } else { short.clone() }
-}
-
 pub fn wall() -> wire.Stamp needs { std.sys.Clock } { wire.Stamp { n: (std.sys.Clock.wall().ns / 1_000_000).to_u64() } }
 
 /// A host that nobody knows yet, as the store has it.
@@ -76,16 +29,16 @@ pub fn new_rows(at: wire.Stamp) -> store.Rows needs { std.sys.Random } fails { s
 }
 
 /// The store of this socket's server and the host in it.
-pub fn open(socket: str, held: Option<i32>) -> (store.Store, Host) needs { store.Io, std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Random, std.sys.Clock } fails { Refused } {
+pub fn open(socket: str, held: Option<i32>) -> (store.Store, Host) needs { store.Io, std.sys.Fs, std.os.Libc, std.sys.Env, std.sys.Process, std.sys.Random, std.sys.Clock } fails { Refused } {
     let at = wall()
-    let path = prepare(folder_for(socket))?
+    let path = prepare(place.store(socket))?
     let (kept, read) = open_or_make(path, held, at)?
     let host = try {
         let server = wire.InstanceId { hi: random()?, lo: random()? }
         let seed: [u8; 32] = [0; 32]
         let bytes = std.sys.Random.bytes(32)?
         for i in 0..32 { seed[i] = bytes[i] }
-        Host.new(state.Model.of(read.rows.clone()), server, machine(), home_of(), seed, read.journal_seq)
+        Host.new(state.Model.of(read.rows.clone()), server, place.host(), home_of(), seed, read.journal_seq)
     }
     match move host {
         .Ok(h) => {

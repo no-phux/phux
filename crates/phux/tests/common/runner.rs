@@ -111,7 +111,12 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
     if let Some(server) = &others.server {
         // Where a development build looks (`src/commands/server/stand_in.rs`).
         // The one that cargo built never has it, so no other run finds it there.
-        std::os::unix::fs::symlink(server, own.join("phux-test-server"))?;
+        // It is no link to another folder: the server knows by its own that it is
+        // a development build, and keeps its files where this `phux` looks.
+        let beside = own.join("phux-test-server");
+        if std::fs::hard_link(server, &beside).is_err() {
+            std::fs::copy(server, &beside)?;
+        }
     }
     if let Some(cli) = &others.cli {
         let (rust, blood) = (dir.join("rust/phux"), dir.join("cli/phux"));

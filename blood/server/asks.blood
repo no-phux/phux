@@ -186,9 +186,10 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
         if h.kept.young.waits_until(caller, ask.op, h.at) is .Some(until) { fail busy(until, h.at) }
         // Who asks to run it again has not read what that is: its creator says it first.
         if ask.op is .RunAgain(op) { if asked.options.is_empty() { return h.run_again(i, ask, op)? } }
-        h.choose(mut asked)
-        edge.check(asked, h.m, caller, viewer)?
     }
+    // The same each time, as one that was asked before has to be the same still.
+    h.choose(mut asked, ask.operation)
+    if is_new { edge.check(asked, h.m, caller, viewer)? }
     let now: Then = .Client { client, request_id: ask.request_id }
     h.change_as(ask.operation, caller, viewer.rights, .Op(asked.op.clone()), Beside { options: asked.options.clone() }, now) catch { why => {
         // All else about it is right, so the programs that it needs are started for it.
@@ -209,6 +210,7 @@ pub fn Host.receipt_read(mut h: Host, i: u64, ask: client.ReceiptRead) fails { e
 
 pub fn Host.view_of_host(h: Host, i: u64) -> wire.HostView {
     let all = h.live.host_view(h.m, h.server, h.name, h.clients[i].viewer)
+    all.opens = h.always_for(i)
     for n in 0..all.sessions.len() { all.sessions[n].shown_at = h.places.shown.get_cloned(all.sessions[n].session.key) }
     all
 }
@@ -216,7 +218,7 @@ pub fn Host.view_of_host(h: Host, i: u64) -> wire.HostView {
 pub fn Host.session_read(mut h: Host, i: u64, ask: client.SessionRead) fails { edge.No } {
     if ask.host is .Some(host) { if host != h.m.host { fail not_found("that host") } }
     let (key, viewer) = (ask.session, h.clients[i].viewer.clone())
-    if ask.name is .Some(name) { if key.hi == 0 && key.lo == 0 { key = h.live.meant(h.m, name, viewer, h.places.shown) ?? { fail not_found("that session") } } }
+    if ask.name is .Some(name) { if key.hi == 0 && key.lo == 0 { key = h.live.meant(h.m, if name.is_empty() { h.always_for(i) ?? "" } else { name.clone() }, viewer, h.places.shown) ?? { fail not_found("that session") } } }
     let .Some(all) = h.live.session_view(h.m, h.server, key, viewer) else { fail not_found("that session") }
     all.last_shown = h.last_shown(key, all)
     let written = wire.Written.new(all) catch { why => fail edge.No.new(.InternalError, "internal", why.text()) }

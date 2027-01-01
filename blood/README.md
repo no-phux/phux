@@ -14,6 +14,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`server/`](./server/README.md) | phux's server, `phuxd` | In the works: sessions, terminals, creators and upgrades, on the Unix socket alone. `just server-judge` tries it |
 | [`config/`](./config) | phux's settings: every key with its default, check, help and reference; the files, and how one is written | For the server and commands in Blood; its tests compare it with what `phux config` said. `client/` still has its own |
 | [`plugin/`](./plugin) | Plugins: the reader and checker of `phux-plugin.toml`, the store with its lock file, getting one from git, and what is known of each | For the server and `phux plugin`. Its Carried service has files in the program, from `carried.c` |
+| [`lua/`](./lua) | What people and plugins write in Lua: the `rex` table, what a script may reach, its limits, and the programs it starts. Lua 5.1 itself is fetched (`.config/lua.json`) | For `phux lua`; no server runs Lua |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 | [`cli/`](./cli) | The command line: `phux ls`, `phux run` and the rest | The first commands; the Rust one ships |
@@ -46,11 +47,12 @@ export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 (cd blood/terminal && $BLOOD test .)          # a server's terminals, with real shells
 (cd blood/client && $BLOOD test .)            # the terminal client
 (cd blood/model && $BLOOD test .)             # the models of the server
-(cd blood/cli && $BLOOD test .)               # the command line
+(cd blood/client && $BLOOD test .)            # the terminal client
 (cd blood/server && $BLOOD test .)            # the server
 (cd blood/wire && $BLOOD test .)              # protocol 2
 bun tools/main.ts blood-wire                  # its messages and records anew, after a change to the schema
-bun tools/main.ts blood-store test .          # the store; it fetches SQLite first
+bun tools/main.ts blood-store test .          # the store; it fetches SQLite and Lua first
+(cd blood/lua && $BLOOD test .)               # Lua, after that
 bun tools/main.ts blood-store prove           # and against the Rust one
 bun tools/main.ts desk test .                 # the desktop app
 bun tools/main.ts desk run blood/desktop/scripts/*.desk   # and by hand, as it were
@@ -66,10 +68,8 @@ just blood-tui-check                          # the terminal client, by every pr
 
 ## Ours, though Blood has a package for it
 
-- `config/` and `client/input/layers.blood` read settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
+- `client/input/layers.blood` reads settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
   forgets the line of a value.
-- `cli/verb/` parses on its own and takes only single values from `cli`: people know the errors of the Rust parser by
-  their words, and a command in `cli` keeps its options to itself, so no completion or tool can be made from it.
 
 ## Measure it
 

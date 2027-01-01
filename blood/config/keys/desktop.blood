@@ -6,7 +6,7 @@ namespace config
 /// A key set here wins over the app's saved choice and cannot be changed
 /// from Settings; an unset key stays the app's to remember.
 @derive(Setting)
-pub struct RuneCfg {
+pub struct RuneConfig {
     /// Theme id, as the theme picker lists them; `""` follows the system.
     pub theme: Option<str> = .None,
     /// Terminal text size in points each window starts at.
@@ -168,7 +168,7 @@ pub struct RuneCfg {
     pub key_defaults: Option<bool> = .None,
     /// `[rune.activity.<status>]`: what `blocked`, `failed`, `done` and
     /// `bell` do: `notify`, `badge`, `bounce` and `sound`.
-    pub activity: ActivityCfg = ActivityCfg {},
+    pub activity: ActivityConfig = ActivityConfig {},
     /// Milliseconds after the first key of a `[rune.keys]` sequence before
     /// a panel lists the keys that can follow; 400 when unset.
     pub which_key_delay_ms: Option<u64> = .None,
@@ -294,7 +294,7 @@ pub enum QuickTerminalEdge {
 /// the app's default, or `[notifications]`' `blocked`, `done` and `sound`
 /// where the terminal UI's table sets them.
 @derive(Setting)
-pub struct ActivityCfg {
+pub struct ActivityConfig {
     /// An agent is blocked or asking you something. Notifies, counts on
     /// the Dock and bounces its icon until you look when unset.
     pub blocked: Option<ActivityChannels> = .None,

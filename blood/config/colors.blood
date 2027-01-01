@@ -79,9 +79,12 @@ pub fn Colors.sorted(c: Colors) -> Vec<(str, str)> {
     out
 }
 
-/// `marker` is for a file that does not say whether it is light: there was a `light.mode` beside it. Fails with the
-/// name of a color that is missing.
-pub fn colors_of(table: toml.Value, marker: bool) -> Result<Colors, str> {
+/// A color that a theme has to have, and does not.
+@derive(Eq, Show)
+pub struct NoColor { pub name: str }
+
+/// `marker` is for a file that does not say whether it is light: there was a `light.mode` beside it.
+pub fn colors_of(table: toml.Value, marker: bool) -> Colors fails { NoColor } {
     let all: Map<str, Rgb> = Map.new()
     if table is .Table { entries } { for e in entries { if e.value is .Str(said) && rgb_of(said) is .Some(c) { all.insert(e.key.clone(), c) } } }
     for (name, from) in INSTEAD {
@@ -94,10 +97,10 @@ pub fn colors_of(table: toml.Value, marker: bool) -> Result<Colors, str> {
         let part = (std.num.parse_u64(words[1][1..]) ?? 0).to_f64() / 100.0
         all.insert(name.clone(), base.mix(if words[1].starts_with("-") { BLACK } else { WHITE }, part))
     }
-    for name in ANSI16 { if !all.contains(name) { return .Err(name.clone()) } }
+    for name in ANSI16 { if !all.contains(name) { fail NoColor { name: name.clone() } } }
     let ground = all.get("background") ?? BLACK
     let said: Option<str> = table.get_str("mode")
     if said is .None { said = table.get_str("theme_type") }
     let is_light = if said is .Some(mode) { std.text.ascii_lower_str(mode.trim()) == "light" } else { marker || ground.r.to_u64() + ground.g.to_u64() + ground.b.to_u64() > 382 }
-    .Ok(Colors { is_light, all })
+    Colors { is_light, all }
 }

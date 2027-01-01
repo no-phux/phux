@@ -94,7 +94,7 @@ priv fn Manifest.keep_drawn(mut m: Manifest, mut row: Row) needs { std.sys.Fs } 
     let widgets: Vec<Widget> = []
     for w in m.widgets {
         let wrong: Option<str> = if is_in(w.kind, config.WIDGETS) {
-            config.widget_fault(config.Widget { kind: w.kind.clone(), options: .Some([toml.Entry { key: key.clone(), value: value.clone() } for (key, value) in w.opts.all]) })
+            config.widget_fault(config.Widget { kind: w.kind.clone(), options: .Some([toml.Entry { key: key.clone(), value: value.clone() } for (key, value) in w.options.all]) })
         } else { .Some("unknown widget kind: ${w.kind}") }
         let .Some(why) = wrong else { widgets.push(w.clone()); continue }
         row.invalid.push("widget ${w.id}")

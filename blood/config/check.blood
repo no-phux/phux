@@ -108,8 +108,8 @@ priv fn whole_at(said: std.json.Value, key: str) -> Option<i64> {
     try std.num.parse_i64(value.text)
 }
 
-priv fn Report.look_at_limits(mut r: Report, d: DefaultsCfg) {
-    let .Table(table) = Setting.shape<DefaultsCfg>() else { return }
+priv fn Report.look_at_limits(mut r: Report, d: DefaultsConfig) {
+    let .Table(table) = Setting.shape<DefaultsConfig>() else { return }
     let said = Setting.write(d)
     for key in table.keys {
         let n = whole_at(said, key.name) ?? { continue }
@@ -139,7 +139,7 @@ priv fn Report.look_at_switches(mut r: Report, c: Config) {
     }
 }
 
-priv fn Report.look_at_keys(mut r: Report, k: KeybindingsCfg) {
+priv fn Report.look_at_keys(mut r: Report, k: KeybindingsConfig) {
     if key_fault(k.prefix) is .Some(why) { r.add("keybindings.prefix", .BadChord, why) }
     r.look_at_bindings("keybindings.global", k.global)
     r.look_at_bindings("keybindings.prefix-table", k.prefix_table)
@@ -222,7 +222,7 @@ priv fn Report.look_at_widgets(mut r: Report, slot: str, widgets: Vec<Widget>) {
     }
 }
 
-priv fn Report.look_at_theme(mut r: Report, theme: ThemeCfg, themes: Vec<PluginTheme>) needs { std.sys.Fs, std.sys.Env } {
+priv fn Report.look_at_theme(mut r: Report, theme: ThemeConfig, themes: Vec<PluginTheme>) needs { std.sys.Fs, std.sys.Env } {
     let names: Vec<str> = [slot.name.clone() for slot in SLOTS]
     for (key, color) in theme.rest.all {
         if key == "name" || key == "file" { continue }
