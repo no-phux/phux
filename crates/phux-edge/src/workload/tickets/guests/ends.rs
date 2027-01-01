@@ -5,9 +5,15 @@ use std::path::Path;
 use jiff::Timestamp;
 use phux_core::block::{BlockKey, HostKey};
 
+use crate::atomic::write_atomic;
+
 use super::{
     Guest, GuestState, WorkloadError, WorkloadRegistry, change, guests, guests_path, load, tabs,
 };
+
+/// Which host the server in a directory was when it last ended its guests. A
+/// store that began anew, or was replaced, has another.
+const FILE: &str = "guests-of";
 
 /// Take back what the guest `id` has: the link, or what they enrolled with it.
 /// `false` when that was done before. After an error it is to be done again.
@@ -76,4 +82,30 @@ pub fn end_guests(
         }
     }
     ended
+}
+
+/// The same for all who were invited to what the server in `dir` was before it
+/// became `host`. Nothing of that is left.
+///
+/// # Errors
+///
+/// A store failure. It is done again the next time.
+pub fn end_former_guests(
+    registry: &Path,
+    tokens: &Path,
+    dir: &Path,
+    host: HostKey,
+) -> Result<usize, WorkloadError> {
+    let file = dir.join(FILE);
+    let former = std::fs::read_to_string(&file).ok();
+    let former = former.and_then(|host| host.trim().parse::<HostKey>().ok());
+    if former == Some(host) {
+        return Ok(0);
+    }
+    // Written down last, so that what fails is done at the next start.
+    let ended = former.map_or(Ok(0), |former| {
+        end_guests(registry, tokens, former, |_| true)
+    })?;
+    write_atomic(&file, host.to_string().as_bytes())?;
+    Ok(ended)
 }
