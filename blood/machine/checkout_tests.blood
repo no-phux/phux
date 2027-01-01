@@ -1,7 +1,7 @@
 /// Checkouts, with the real Git.
 namespace machine
 
-priv bundle Real = { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc }
+priv bundle Real = { std.sys.Env, std.sys.Fs, std.sys.Process, std.os.Libc, Helpers }
 
 /// A new checkout in a folder that is only for this test.
 priv fn repo(dir: std.r#test.TempDir) -> Checkout needs { Real } fails { Trouble, std.sys.IoError } {
@@ -30,7 +30,7 @@ priv fn code_of<T>(r: Result<T, Trouble>) -> str { if r is .Err(why) { why.code.
 priv fn lines_at(s: Status, area: str, path: str) -> (str, Option<u32>, Option<u32>, bool) { let one = s.entries.find({ e => e.area == area && e.path == path }) ?? { return ("", .None, .None, false) }; (one.code.clone(), one.added, one.deleted, one.binary) }
 
 test "a checkout is found from a folder in it, and nowhere else" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let c = repo(dir)?
@@ -41,7 +41,7 @@ test "a checkout is found from a folder in it, and nowhere else" {
 }
 
 test "the lines of each change are counted, also of new files" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let c = repo(dir)?
@@ -66,7 +66,7 @@ test "the lines of each change are counted, also of new files" {
 }
 
 test "a patch has one file in one area, and a renamed one only what changed in it" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let c = repo(dir)?
@@ -90,7 +90,7 @@ test "a patch has one file in one area, and a renamed one only what changed in i
 }
 
 test "the patch of a new file is the one that Git makes" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let c = repo(dir)?
@@ -110,7 +110,7 @@ test "the patch of a new file is the one that Git makes" {
 }
 
 test "git gets no variable that says where else to look, and no program of the checkout" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let c = repo(dir)?
@@ -125,7 +125,7 @@ test "git gets no variable that says where else to look, and no program of the c
 test "no path leads out of a checkout or into what is Git's" {
     for path in ["", "/etc/passwd", "../x", "a/../../x", "./a", ".git/config", "a/.GIT /x", "GIT~1", ".g\u{200d}it/x", "a\0b"] { assert code_of(try within(path)) == "invalid_path" }
     for (path, plain) in [("src//main.rs", "src/main.rs"), ("src/./a/", "src/a"), (".gitignore", ".gitignore"), ("a", "a")] { assert within(path)? == plain }
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let away = std.r#test.TempDir.new()?
@@ -141,7 +141,7 @@ test "no path leads out of a checkout or into what is Git's" {
 }
 
 test "the commits come page by page, and one is shown in full" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let c = repo(dir)?
@@ -161,7 +161,7 @@ test "the commits come page by page, and one is shown in full" {
 }
 
 test "the branches of this computer come first, with how far they are" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let c = repo(dir)?
@@ -180,7 +180,7 @@ test "the branches of this computer come first, with how far they are" {
 }
 
 test "a folder is listed with what Git leaves out marked, and a file is read" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let c = repo(dir)?
@@ -197,7 +197,7 @@ test "a folder is listed with what Git leaves out marked, and a file is read" {
 }
 
 test "a stamp changes with each write, and only then" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let c = repo(dir)?
@@ -226,7 +226,7 @@ test "each question has what it needs" {
 }
 
 test "what is asked is answered by its kind" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let c = repo(dir)?

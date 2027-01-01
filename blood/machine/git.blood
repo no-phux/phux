@@ -2,7 +2,7 @@
 /// it takes too long or says too much.
 namespace machine
 
-pub bundle Runs = { std.sys.Fs, std.sys.Process }
+pub bundle Runs = { std.sys.Fs, std.sys.Process, Helpers }
 
 /// What the server was started with. No thread beside its loop may read the variables itself.
 @derive(Eq, Show)
@@ -29,9 +29,6 @@ priv const GIT_NS: u64 = 10_000_000_000
 pub const MOST_TEXT: u64 = 1024 * 1024
 pub const MOST_LISTED: u64 = 8 * 1024 * 1024
 
-/// What a program said. `is_cut` if that was more than there is room for.
-pub struct Ran { pub ok: bool, pub code: Option<u8>, pub out: Vec<u8>, pub err: str, pub is_cut: bool }
-
 /// Runs the program at `path` in `dir`. It reads `says`, and gets no variable of Git's that whoever started the server had.
 pub fn Around.run(a: Around, name: str, path: str, dir: str, args: [str], sets: [(str, str)], within_ns: u64, most: u64, says: str = "") -> Ran needs { Runs } fails { Trouble } {
     let c = std.sys.command(path)
@@ -41,24 +38,7 @@ pub fn Around.run(a: Around, name: str, path: str, dir: str, args: [str], sets: 
     let env = [one.clone() for one in a.env if !one.starts_with("GIT_") && !sets.any({ set => one.starts_with("${set.0}=") })]
     for (key, value) in sets { env.push("$key=$value") }
     c.env = .Some(env)
-    if !says.is_empty() { return fed(c, says) catch { e => fail trouble("${name}_failed", "Could not run $name: ${e.kind}") } }
-    let ran = std.sys.run_bytes(c, most) catch { e => fail trouble("${name}_failed", "Could not run $name: ${e.kind}") }
-    if ran.spawn is .Some(e) { fail trouble("${name}_failed", "Could not run $name: ${e.kind}") }
-    if ran.timed_out { fail trouble("timeout", "git did not finish in time") }
-    let code: Option<u8> = if ran.status is .Code { code } { .Some(code) } else { .None }
-    Ran { ok: code == Option.Some(0), code, out: ran.stdout, err: std.text.from_utf8_lossy(ran.stderr), is_cut: ran.truncated }
-}
-
-/// Runs it while it reads `says`. What it says back has no limit here: the one that is asked so, `check-ignore`, repeats
-/// some of the names that it reads, and nothing else.
-priv fn fed(c: std.sys.Command, says: str) -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
-    let child = std.sys.spawn_io(c, std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, detached: false, reset_sigpipe: true })?
-    // One that reads no more has said why.
-    let _ = try child.write_all(std.bytes.of_str(says))
-    child.close_stdin()
-    let ran = std.sys.IoChild.close(move child)?
-    let code: Option<u8> = if ran.status is .Code { code } { .Some(code) } else { .None }
-    Ran { ok: code == Option.Some(0), code, out: std.bytes.of_str(ran.stdout).clone(), err: ran.stderr, is_cut: false }
+    run_helper(c, most, says) catch { e => fail if e.kind is .TimedOut { trouble("timeout", "$name did not finish in time") } else { trouble("${name}_failed", "Could not run $name: ${e.kind}") } }
 }
 
 priv fn no_git() -> Trouble { trouble("git_unavailable", "git is not installed on this host") }

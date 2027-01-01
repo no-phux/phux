@@ -159,10 +159,21 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
             up.step = .Parts { until: now + PARTS_NS }
         },
         .Parts { until } => if (now >= until || l.is_left()) && !host.has_work() { l.outside.ends_now("restarting", now); up.step = .Edge },
-        .Edge => if l.outside.is_gone() && !host.has_work() { up.step = .Helpers { until: now + HELPERS_NS } },
+        .Edge => if l.outside.is_gone() && !host.has_work() { files.rest(true); up.step = .Helpers { until: now + HELPERS_NS } },
         .Helpers { until } => {
             end_helpers()
-            if (files.is_calm() || now >= until) && !host.has_work() { return l.becomes(mut host, move up, now) }
+            if files.is_calm() && !host.has_work() {
+                l.becomes(mut host, move up, now)
+                // It is still there, so it goes on.
+                return files.rest(false)
+            }
+            // The system waits for each thread before another program takes the place of this one, and nothing ends one
+            // that hangs in a folder that is gone. So there would be no server until that folder is back.
+            if now >= until {
+                files.rest(false)
+                host.notes.push("the upgrade was given up: a file or folder on this computer does not answer. Unmount it, or wait for it, and upgrade again")
+                return l.goes_on(mut host, move up, .None, now)
+            }
         },
         .Looks | .Tries => {},
     }

@@ -41,13 +41,15 @@ priv fn ends_soon(pid: i32) -> bool needs { std.sys.Fs, std.sys.Clock, Bsd } {
 }
 
 test "the end is not held up by what hangs, ends what runs, and does nothing of what waits" {
-    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, Bsd, terminal.Sys } {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys } {
         let dir = short_dir()?
         defer { dir.close_quiet() }
         let around = slow_git(dir.path())?
         // Nobody opens the other end, as when a folder is on a computer that is gone.
         let pipe = "${dir.path()}/pipe"
         let _ = std.sys.Process.run(std.sys.Command { args: [pipe.clone()], ..std.sys.command("mkfifo") })?
+        // The program of a plugin, which the server started as well.
+        let other = std.sys.spawn_io(std.sys.Command { args: ["60"], ..std.sys.command("sleep") }, std.sys.SpawnOptions.piped())?
         let files = Files.new()
         let (hangs, calm, gone) = (false, true, false)
         scope {
@@ -65,10 +67,48 @@ test "the end is not held up by what hangs, ends what runs, and does nothing of 
             one.join()
             stuck.join()
         }
-        assert hangs && calm && gone && files.is_calm()
+        let stays = (try std.sys.IoChild.try_wait(mut other)) is .Ok(.None)
+        std.sys.IoChild.abort(move other)
+        assert hangs && calm && gone && stays && files.is_calm() && machine.Helpers.all().is_empty()
         // One that came too late is not waited for either.
         files.look(.Host(2), .Folder("/"))
         assert files.is_calm()
         files.release()
+    }
+}
+
+/// What comes back next.
+priv fn Files.hears(f: Files) -> Option<Fetched> needs { std.sys.Clock } {
+    let until = std.sys.Clock.now() + 10_000_000_000
+    loop {
+        if f.take() is .Some(one) { return .Some(one) }
+        if std.sys.Clock.now() > until { return .None }
+        std.time.sleep(std.time.millis(5))
+    }
+}
+
+test "before another program takes its place nothing of what waits begins, and after that failed it does" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, std.tasks.PoolTasks, machine.Libproc, machine.OneList, Bsd, terminal.Sys } {
+        let dir = short_dir()?
+        defer { dir.close_quiet() }
+        let around = slow_git(dir.path())?
+        let files = Files.new()
+        let (none, again) = (false, false)
+        scope {
+            files.rest(true)
+            files.look(.Host(1), .Checkout(dir.path(), machine.Wanted { op: "status" }))
+            let one = fork { files.looks(around) }
+            none = files.hears() is .Some(.Found(_, .Err(_))) && files.calms(5_000_000_000) && !(std.sys.Fs.exists("${dir.path()}/runs") ?? true)
+            // Nor what a look had yet to start.
+            none = none && (try around.git(dir.path(), ["status"])).is_err() && machine.Helpers.all().is_empty()
+            files.rest(false)
+            files.look(.Host(1), .Checkout(dir.path(), machine.Wanted { op: "status" }))
+            again = said_pid("${dir.path()}/runs") > 1
+            files.finish()
+            again = files.calms(5_000_000_000) && again
+            one.join()
+        }
+        files.release()
+        assert none && again
     }
 }

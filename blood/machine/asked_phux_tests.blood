@@ -7,7 +7,7 @@ test "the list is taken out of what the doctor says" {
 }
 
 test "the doctor is asked about this server, and may find that something is wrong" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, OneList } {
         let dir = std.r#test.TempDir.new()?
         defer { dir.close_quiet() }
         let program = "${dir.path()}/phux"

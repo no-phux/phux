@@ -54,7 +54,7 @@ priv const PUT: u8 = 7
 pub fn Look.is_in_turn(l: Look) -> bool { l.rules().kind == PUT }
 
 /// What looking takes.
-pub bundle Sight = { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, Libproc }
+pub bundle Sight = { std.os.Libc, std.sys.Clock, std.sys.Fs, std.sys.Process, Helpers, Libproc }
 
 /// Finds it out. What could not be said at all is an error, and everything else an answer.
 pub fn Look.find(l: Look, around: Around, known: Known) -> Result<Said, str> needs { Sight } {
