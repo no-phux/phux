@@ -1,5 +1,5 @@
-// Adds to the list of phux's crates, which cargo-cyclonedx writes, what phux has from elsewhere: its packages in Blood,
-// those of Blood itself, and fonts.
+// What is in phux. It is a program in Blood, so the list begins with its packages and those of Blood itself. It takes in
+// the one that cargo-cyclonedx writes of phux-edge, which phux carries, and has what is in C and the fonts.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { Glob } from "bun";
@@ -7,9 +7,10 @@ import { Failure, required, UsageError, type Command } from "../lib/command.ts";
 import { status } from "../lib/output.ts";
 import { ROOT } from "../lib/repo.ts";
 import { list, str, table, type Table } from "../lib/value.ts";
+import { LUA, pinOf, SQLITE } from "../blood/sources.ts";
 
-/** Our packages that phux links or carries: the engine, the terminal client and the page of `phux web`. */
-const OURS = ["engine", "bphux", "web"];
+/** The package of phux itself, and that of the page of `phux web`, which it carries. */
+const [PHUX, PAGE] = ["phux", "web"];
 
 /** The font files in phux, and whose they are. */
 export const FONTS = [
@@ -27,7 +28,7 @@ export const FONTS = [
   },
   {
     name: "Spleen",
-    file: "crates/phux-record/assets/spleen-8x16.hex",
+    file: "blood/cli/draw/face.blood",
     licence: "BSD-2-Clause",
     from: "https://github.com/fcambus/spleen",
   },
@@ -95,7 +96,19 @@ const upstream = (name: string, commit: string, path = "") => ({
   purl: `pkg:github/anomalyco/blood@${commit}${path && `#${path}`}`,
 });
 
-/** BOM with what VERSION of phux has besides its crates. */
+/** What is compiled into it from C. */
+function inC(): ReturnType<typeof component>[] {
+  // 3540100 is 3.54.1.
+  const [, major, minor, patch] = /-(\d)(\d\d)(\d\d)\d\d\.zip$/.exec(pinOf(SQLITE).url) ?? [];
+  const sqlite = [major, minor, patch].map(Number).join(".");
+  const lua = LUA.part?.replace("lua-", "") ?? "";
+  return [
+    component("c+sqlite", "SQLite", sqlite, "blessing", "https://sqlite.org/src"),
+    component("c+lua", "Lua", lua, "MIT", "https://www.lua.org"),
+  ];
+}
+
+/** What is in VERSION of phux, of which BOM has the crates of its edge. */
 export function completed(bom: Table, version: string, root = ROOT): Table {
   const pin = table(JSON.parse(readFileSync(join(root, ".config/blood-toolchain.json"), "utf8")));
   const all = packages(root);
@@ -122,7 +135,8 @@ export function completed(bom: Table, version: string, root = ROOT): Table {
     needs.set(ref, [runtime, ...theirs, ...own.deps.filter((dep) => all.has(dep)).map(ours)]);
     return ref;
   };
-  const top = OURS.map(ours);
+  const phux = ours(PHUX);
+  const top = [ours(PAGE), ...inC().map(add)];
   for (const font of FONTS) {
     if (!existsSync(join(root, font.file))) throw new Failure(`${font.file} is not there`);
     top.push(
@@ -132,25 +146,27 @@ export function completed(bom: Table, version: string, root = ROOT): Table {
       }),
     );
   }
-  const phux = str(table(table(bom["metadata"])["component"])["bom-ref"]);
-  if (phux === undefined) throw new Failure("the list of crates does not say what it is of");
-  const known = list(bom["dependencies"]).map(table);
+  const edge = table(table(bom["metadata"])["component"]);
+  const its = str(edge["bom-ref"]);
+  if (its === undefined) throw new Failure("the list of crates does not say what it is of");
+  needs.set(phux, [...(needs.get(phux) ?? []), its, ...top]);
+  const itself = { ...parts.get(phux), type: "application" };
+  parts.delete(phux);
   return {
     ...bom,
-    components: [...list(bom["components"]), ...parts.values()],
+    metadata: { ...table(bom["metadata"]), component: itself },
+    components: [{ ...edge, name: "phux-edge" }, ...list(bom["components"]), ...parts.values()],
     dependencies: [
-      ...known.map((one) =>
-        one["ref"] === phux ? { ...one, dependsOn: [...list(one["dependsOn"]), ...top] } : one,
-      ),
       ...[...needs].map(([ref, dependsOn]) => ({ ref, dependsOn })),
+      ...list(bom["dependencies"]),
     ],
   };
 }
 
 export const sbom: Command = {
-  summary: "Add to cargo-cyclonedx's list of crates what phux has besides them",
+  summary: "Write what is in phux, with cargo-cyclonedx's list of the crates of phux-edge",
   usage: "CRATES VERSION OUT",
-  help: "That is the packages in Blood, and the fonts. VERSION is phux's, with or without a v.",
+  help: "That is the packages in Blood, the edge, SQLite, Lua and the fonts. VERSION is phux's, with or without a v.",
   run([crates, version, out, ...extra]) {
     if (extra.length > 0) throw new UsageError("expected the list, a version and a file to write");
     const bom = table(JSON.parse(readFileSync(required(crates, "CRATES"), "utf8")));
