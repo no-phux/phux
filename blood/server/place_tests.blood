@@ -1,6 +1,6 @@
 namespace phuxd
 
-priv fn why_not(path: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } {
+pub fn why_not(path: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.os.Libc } {
     match try Address.claim(path) {
         .Ok(a) => { a.leave(); "" },
         .Err(no) => no.why,
