@@ -34,10 +34,10 @@ priv fn typed() -> phux.old.Words needs { Io } {
 }
 
 pub fn main() -> u8 needs { Io } {
-    provide { phux.old.Stdin, plugin.Carried } { answered() }
+    provide { phux.old.Stdin, plugin.Carried, lua.Library } { answered() }
 }
 
-priv fn answered() -> u8 needs { Io, phux.old.Stdin, plugin.Carried } {
+priv fn answered() -> u8 needs { Io, phux.old.Stdin, plugin.Carried, lua.Library } {
     // A reader that goes away, such as `head`, ends the output and is no failure.
     std.sys.Process.ignore_sigpipe()
     let words = typed()
@@ -46,7 +46,7 @@ priv fn answered() -> u8 needs { Io, phux.old.Stdin, plugin.Carried } {
     out.end(code)
 }
 
-priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Io, phux.old.Stdin, plugin.Carried } {
+priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Io, phux.old.Stdin, plugin.Carried, lua.Library } {
     let root = commands()
     let typed = w.all.clone()
     if typed.len() > 0 && typed[0] == "__complete_word__" { return offered(root, typed, mut out) }
@@ -67,7 +67,7 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Io, phux.old.Stdi
     match try run(root, line, words, w, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
 }
 
-priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Io, phux.old.Stdin, plugin.Carried } fails { Refusal } {
+priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Io, phux.old.Stdin, plugin.Carried, lua.Library } fails { Refusal } {
     let given = line.given[0].clone()
     let asked = match try Root.take(mut given) {
         .Ok(a) => a,

@@ -246,3 +246,10 @@ pub struct LuaConfig {
     /// load `init.lua` beside `config.toml` when it exists.
     pub init: Option<str> = .None,
 }
+
+/// The Lua file of the settings in `dir`, if they name one or it lies beside them.
+pub fn LuaConfig.init_path(c: LuaConfig, dir: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if c.init is .Some(said) && !said.is_empty() { return .Some(std.path.join(dir, expand_home(said))) }
+    let beside = std.path.join(dir, "init.lua")
+    if is_file(beside) { .Some(beside) } else { .None }
+}

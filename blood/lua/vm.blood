@@ -11,6 +11,17 @@ pub shareable extern service Library {
     fn go(vm: Handle, text: [u8]) = "phux_lua_go";
     fn close(vm: Handle) = "phux_lua_close";
     fn cpu() -> f64 = "phux_lua_cpu";
+    fn file(which: u32, mut to: [u8]) -> u64 = "phux_lua_file";
+}
+
+/// What `phux lua types` prints: an editor knows `rex` by it.
+pub fn types() -> str needs { Library } { carried(0) }
+
+priv fn carried(which: u32) -> str needs { Library } {
+    let none: [u8; 0] = []
+    let all = Vec.zeroed_u8(Library.file(which, mut none))
+    let _ = Library.file(which, mut all)
+    std.text.from_utf8_lossy(all)
 }
 
 @derive(Copy, Eq)
