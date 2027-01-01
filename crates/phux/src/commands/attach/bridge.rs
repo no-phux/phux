@@ -120,7 +120,9 @@ impl Bridge {
     /// dial again.
     fn judge(&mut self, relayed: Relayed) -> Option<Ending> {
         self.answered |= relayed.answered;
-        let error = AttachError::from(relayed.failure?);
+        let failure = relayed.failure?;
+        let last = self.dial.is_final(&failure);
+        let error = AttachError::from(failure);
         if !relayed.answered {
             tried(&self.place.socket, &error);
         }
@@ -128,7 +130,7 @@ impl Bridge {
             return Some(Ending::NeverAttached(error));
         }
         tracing::info!(%error, "lost the server connection");
-        Lost::of(&self.dial, error).map(Ending::Over)
+        last.map(|last| Ending::Over(Lost::of(last, error)))
     }
 
     /// Let what the client sent before it ended arrive.

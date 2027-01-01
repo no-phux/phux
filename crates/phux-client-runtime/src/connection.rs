@@ -329,6 +329,7 @@ enum ConnectionEnd {
 
 mod establish;
 pub(crate) mod io;
+mod last;
 #[cfg(unix)]
 pub(crate) mod linked;
 #[cfg(unix)]
@@ -351,6 +352,8 @@ pub struct AttemptTrace {
 mod wsl;
 
 pub(crate) use establish::{DialFailure, establish, establish_or_beside, sign_in};
+#[cfg(unix)]
+pub use last::{Final, none_runs};
 pub use ssh::{
     AGENT_REFUSED as SSH_AGENT_REFUSED, ASKPASS_ENV, NO_SERVER, OLD_SERVER, agent as ssh_agent,
     batch_control_options as ssh_batch_control_options, control_options as ssh_control_options,
