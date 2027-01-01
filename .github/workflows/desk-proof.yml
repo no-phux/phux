@@ -233,8 +233,7 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
-          mkdir "$RUNNER_TEMP/people"
-          HOME="$RUNNER_TEMP/people" sh scripts/install.sh --channel "$CHANNEL" --no-service --no-repo --no-modify-path --install-dir "$RUNNER_TEMP/people/bin"
+          bash packaging/published-phux.sh "$CHANNEL" "$RUNNER_TEMP/people"
           export PHUX="$RUNNER_TEMP/people/bin/phux" DESK="$RUNNER_TEMP/app/phux-blood/phux-blood"
           "$PHUX" --version
           if ! "$PHUX" preview-upgrade --help >/dev/null 2>&1; then echo "::notice::people have phux 1.x on $CHANNEL, which has no app"; exit 0; fi
