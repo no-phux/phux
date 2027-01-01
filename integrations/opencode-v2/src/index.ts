@@ -29,7 +29,7 @@ export interface PhuxOpenCodeV2Options {
 
 /** This process's environment, naming a pane only when it runs in it. */
 function ownEnvironment(options: PhuxOpenCodeV2Options): NodeJS.ProcessEnv {
-  setIntegrationUpdate("opencode plugin update @phux/opencode");
+  setIntegrationUpdate("opencode plugin add @phux/opencode");
   return confirmOwnPane(process.env, {
     ...(options.executable === undefined ? {} : { executable: options.executable }),
     onProblem: (problem) => console.error(`phux OpenCode: ${problem}`),
@@ -218,8 +218,8 @@ export default { ...plugin, server };
 
 /**
  * The shared catalog minus what OpenCode already does better or what invites
- * misuse: phux_new made a named session per task, and phux_ls and
- * phux_runtime_info duplicate phux_agent_list, phux_documents and phux_status.
+ * misuse: phux_new made a named session per task, and phux_runtime_info
+ * duplicates phux_status.
  */
 const SHARED_TOOLS = [
   "phux_agent_list",
@@ -234,7 +234,7 @@ const SHARED_TOOLS = [
   "phux_agent_wait",
   "phux_resource_wait",
   "phux_status",
-  "phux_documents",
+  "phux_ls",
   "phux_tree_snapshot",
   "phux_tree_wait",
   "phux_surface_snapshot",

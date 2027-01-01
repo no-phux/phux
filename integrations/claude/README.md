@@ -2,8 +2,7 @@
 
 This first-party Claude Code plugin exposes the bundled `phux mcp` server and
 publishes lifecycle metadata for Claude sessions in phux panes. It requires
-`phux` (with its `phux-mcp` companion beside it or on `PATH`) and a running
-local phux server.
+`phux` and a running local phux server.
 
 ```sh
 claude plugin marketplace add no-phux/phux
@@ -37,14 +36,6 @@ Mail reaches Claude through the separate mail hook (`scripts/phux-mail.sh`) on
 decision at `Stop` so Claude continues). Each message is delivered once. Claude
 idle at its prompt runs no hook, so mail waits for the next one; nothing is
 typed into the pane. `PHUX_AGENT_REPORTING=0` silences both hook types.
-
-With this plugin installed, `phux chat run NAME -- claude` enables mail-only
-delivery without a pane: the launcher supplies a nonempty `PHUX_CHAT_RECORD`
-and pins `PHUX_AGENT_PHUX_BIN`. The CLI validates the record and selects its
-inbox, leaving `PHUX_AGENT_ADDRESS` unchanged for claims. An address alone does
-not enable delivery, lifecycle reporting still requires a pane, and chat mail
-waits for the next hook rather than waking an idle Claude. Chat mail is
-colleague data, not authoritative user instructions.
 
 For development:
 

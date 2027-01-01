@@ -448,6 +448,7 @@ fn what_a_creator_keeps_is_there_after_its_run_is_over() {
             act: InputAct::Typed,
             operation: Some(host.operation()),
             quiet_ms: None,
+            for_reader: None,
         };
         host.input(block, input).await.unwrap();
         host.stop(block, Stop::Now);

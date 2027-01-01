@@ -12,31 +12,30 @@ pub(crate) fn catalog() -> Value {
     let mut entries: Vec<Value> = registry().map(|spec| (spec.schema)()).collect();
     entries.push(crate::contracts::operation_status_schema());
     let mut tools = Value::Array(entries);
-    // Hints derived from the kind catalog, never hand-set (ADR-0125).
+    // Of what the row says the tool does.
     crate::annotations::annotate(&mut tools);
     crate::contracts::enhance(&mut tools);
     tools
 }
 
-/// The catalog this process serves. A `PHUX_SHARE_KEY` process serves the
-/// share tools and the adapter ledger, never the owner tool list.
+/// The catalog this process serves: with a share key, only what is for shares.
 pub(crate) fn served_catalog() -> Value {
-    crate::share_tools::served_tools(catalog())
+    crate::verb::without_outputs(crate::share_tools::served(catalog()))
 }
 
 /// The core pane tools, first in the catalog.
 const CORE_SPECS: &[ToolSpec] = &[
-    ToolSpec::in_process("phux_ls", ls_schema, |args| Box::pin(phux_ls(args))),
-    ToolSpec::in_process("phux_snapshot", snapshot_schema, |args| Box::pin(phux_snapshot(args))),
-    ToolSpec::in_process("phux_send_keys", send_keys_schema, |args| Box::pin(phux_send_keys(args))),
-    ToolSpec::in_process("phux_upload", upload_schema, |args| Box::pin(phux_upload(args))),
-    ToolSpec::in_process("phux_paste", paste_schema, |args| Box::pin(phux_paste(args))),
-    ToolSpec::in_process("phux_run", run_schema, |args| Box::pin(phux_run(args))),
-    ToolSpec::in_process("phux_wait", wait_schema, |args| Box::pin(phux_wait(args))),
-    ToolSpec::in_process("phux_new", new_schema, |args| Box::pin(phux_new(args))),
-    ToolSpec::in_process("phux_kill", kill_schema, |args| Box::pin(phux_kill(args))),
-    ToolSpec::in_process("phux_detach", detach_schema, |args| Box::pin(phux_detach(args))),
-    ToolSpec::in_process("phux_watch", watch_schema, |args| Box::pin(phux_watch(args))),
+    ToolSpec::verb("phux_ls", ls_schema),
+    ToolSpec::verb("phux_snapshot", snapshot_schema),
+    ToolSpec::verb("phux_send_keys", send_keys_schema),
+    ToolSpec::verb("phux_upload", upload_schema),
+    ToolSpec::verb("phux_paste", paste_schema),
+    ToolSpec::cli("phux_run", run_schema, |args, phux| Box::pin(phux_run(args, phux))),
+    ToolSpec::verb("phux_wait", wait_schema),
+    ToolSpec::cli("phux_new", new_schema, |args, phux| Box::pin(phux_new(args, phux))),
+    ToolSpec::verb("phux_kill", kill_schema),
+    ToolSpec::verb("phux_detach", detach_schema),
+    ToolSpec::verb("phux_watch", watch_schema),
 ];
 
 fn ls_schema() -> Value {
@@ -179,6 +178,6 @@ fn detach_schema() -> Value {
 fn watch_schema() -> Value {
     crate::cli_tools::typed_schema::<document::WatchRequest>(
         "phux_watch",
-        "Collect server-pushed events (command_started/finished, title_changed, asked, bell, pane_spawned/closed, dirty, idle, cwd_changed, terminal_control, the session and resource changes session_created/renamed/deleted, resource_created/removed/renamed, membership_changed and the rest named in docs/reference/kinds.md, and the journal notices journal_gap/source_gap) plus agent_state, controller_changed, and ports_changed changes. On a server with an event journal each event item also carries `seq`, `ts_ms`, and the `actor` that caused it. Omit target for every local pane in the fleet; the client enumerates and follows resource lifecycle events while installing three metadata subscriptions per pane (agent, controller, ports). Bounded one-shot: returns after max_events or timeout_secs. An agent_state item reports one change to a pane's phux.agent/v1 record — name, kind, session, the new state, effective attention, and `from` when this call already saw a prior record; a present-and-null `state` is the tombstone (the record went away). A controller_changed item names the connection that last typed into the pane (null once it closed); a ports_changed item carries the pane's whole list of listening TCP ports (`port`, `address`, `family`, `pid`), or null when the server can no longer tell. Observing an agent reach a state here is not a completion gate — see phux_agent_wait.",
+        "Collect server-pushed events (command_started/finished, title_changed, asked, bell, pane_spawned/closed, dirty, idle, cwd_changed, terminal_control, the session and resource changes session_created/renamed/deleted, resource_created/removed/renamed, membership_changed and the rest, and the journal notices journal_gap/source_gap) plus agent_state, controller_changed, and ports_changed changes. On a server with an event journal each event item also carries `seq`, `ts_ms`, and the `actor` that caused it. Omit target for every local pane in the fleet; the client enumerates and follows resource lifecycle events while installing three metadata subscriptions per pane (agent, controller, ports). Bounded one-shot: returns after max_events or timeout_secs. An agent_state item reports one change to a pane's phux.agent/v1 record — name, kind, session, the new state, effective attention, and `from` when this call already saw a prior record; a present-and-null `state` is the tombstone (the record went away). A controller_changed item names the connection that last typed into the pane (null once it closed); a ports_changed item carries the pane's whole list of listening TCP ports (`port`, `address`, `family`, `pid`), or null when the server can no longer tell. Observing an agent reach a state here is not a completion gate — see phux_agent_wait.",
     )
 }

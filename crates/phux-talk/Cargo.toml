@@ -1,0 +1,39 @@
+[package]
+name = "phux-talk"
+description = "Conversations with agents through their own APIs, in the words of no agent."
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+# Where an agent's own server says that it listens.
+phux-agent-rules.workspace = true
+phux-core.workspace = true
+phux-protocol.workspace = true
+phux-resource.workspace = true
+base64.workspace = true
+bytes.workspace = true
+# HTTP/1.1 to a server on this machine, without TLS.
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-util = { version = "0.1", default-features = false, features = ["tokio"] }
+# Whose a file is, and the end of a program with all that it started.
+nix = { version = "0.31", default-features = false, features = ["fs", "process", "signal", "user"] }
+serde.workspace = true
+# What phux does not know is skipped without a look into it.
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tracing-subscriber.workspace = true

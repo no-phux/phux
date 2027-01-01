@@ -95,11 +95,10 @@ async fn malformed_arguments_are_rejected_before_execution() {
     }
 }
 
-/// The in-process tools refuse a malformed call before dialing: with the
-/// socket at a dead path, the error names the argument, not `no_server`.
+/// A malformed call never reaches the verb: the error names the argument.
 #[tokio::test]
-async fn in_process_tools_reject_malformed_arguments_before_dialing() {
-    for (name, mut args, expected) in [
+async fn the_plain_verbs_reject_malformed_arguments_by_name() {
+    for (name, args, expected) in [
         // Closed vocabularies.
         (
             "phux_agent_set",
@@ -128,61 +127,9 @@ async fn in_process_tools_reject_malformed_arguments_before_dialing() {
             "extra",
         ),
     ] {
-        args["socket"] = json!("/nonexistent/phux-mcp-agent-tools.sock");
         let err = crate::tools::call_registered(name, &args)
             .await
             .expect_err(&format!("{name} accepted {args}"));
-        assert!(
-            err.0.contains(expected) && !err.0.contains("no_server"),
-            "{name} {args}: {}",
-            err.0,
-        );
+        assert!(err.0.contains(expected), "{name} {args}: {}", err.0);
     }
-}
-
-/// The CLI documents the end-to-end test cannot provoke (a live ask, a
-/// detected start) match their published schemas in every shape.
-#[test]
-fn answer_and_start_documents_match_their_published_schemas() {
-    use crate::contract_tests::validate_output;
-    use phux_client::agent::document::{AgentAnswerDocument, AgentStartDocument, AnsweredAsk, V1};
-    validate_output(
-        "phux_agent_answer",
-        &json!(AgentAnswerDocument {
-            schema_version: V1,
-            terminal: "@1".to_owned(),
-            ask: AnsweredAsk {
-                id: "deploy".to_owned(),
-                question: "Ship?".to_owned(),
-                suggestions: vec!["yes".to_owned()],
-            },
-            answer: "yes".to_owned(),
-            source: "choice",
-            operation_id: "op".to_owned(),
-            delivered: true,
-        }),
-    );
-    let submitted = AgentStartDocument {
-        schema_version: V1,
-        terminal: "@1".to_owned(),
-        name: "bot".to_owned(),
-        kind: "codex".to_owned(),
-        integration: "codex".to_owned(),
-        started: true,
-        ready: false,
-        state: None,
-        shell_check: None,
-        readiness: None,
-    };
-    validate_output("phux_agent_start", &json!(submitted));
-    validate_output(
-        "phux_agent_start",
-        &json!(AgentStartDocument {
-            ready: true,
-            state: Some("idle"),
-            shell_check: Some("at-prompt"),
-            readiness: Some(json!({ "identity": "kernel-foreground-pgid" })),
-            ..submitted
-        }),
-    );
 }

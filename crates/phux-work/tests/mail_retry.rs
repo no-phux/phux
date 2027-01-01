@@ -14,7 +14,9 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 fn owned_keeper(endpoint: &Endpoint) -> thread::JoinHandle<KeeperExit> {
     let serving = endpoint.clone();
-    let keeper = thread::spawn(move || run_keeper(&serving, Duration::from_secs(2)).unwrap());
+    let keeper = thread::spawn(move || {
+        run_keeper(&serving, Duration::from_secs(2), &|| Ok(Vec::new())).unwrap()
+    });
     let deadline = Instant::now() + PATIENCE;
     while UnixStream::connect(&endpoint.socket).is_err() {
         assert!(Instant::now() < deadline, "owned keeper did not start");

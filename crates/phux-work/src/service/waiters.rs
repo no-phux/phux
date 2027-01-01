@@ -118,6 +118,10 @@ impl Waiters {
         self.0.is_empty()
     }
 
+    pub(super) fn into_streams(self) -> impl Iterator<Item = UnixStream> {
+        self.0.into_iter().map(|waiter| waiter.stream)
+    }
+
     pub(super) fn streams(&self) -> impl Iterator<Item = &UnixStream> {
         self.0.iter().map(|waiter| &waiter.stream)
     }

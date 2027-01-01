@@ -42,37 +42,15 @@ pub enum Error {
     /// The keeper's store failed; the text is the keeper's own error.
     #[error("{0}")]
     Store(String),
-    /// No objective has this alias.
-    #[error("no task {alias}")]
-    NotFound {
-        /// The alias that was asked for.
-        alias: String,
-    },
-    /// The caller named a revision the objective no longer has.
-    #[error("{alias} is at rev {actual}; rerun with --expected-revision {actual}")]
-    RevisionConflict {
-        /// Display alias, such as `phux/3`.
-        alias: String,
-        /// The revision the caller expected.
-        expected: u64,
-        /// The revision stored now.
-        actual: u64,
-    },
     /// This operation id was already admitted for a different body.
     #[error("operation {operation_id} was already used for a different write")]
     OperationConflict {
         /// Hex operation id.
         operation_id: String,
     },
-    /// The alias is not `repo/n`.
-    #[error("alias must look like `phux/3`: {0}")]
-    InvalidAlias(String),
     /// The operation id is not 32 hex digits, or it is all zeros.
     #[error("operation id must be 32 hex digits and not all zeros: {0}")]
     InvalidOperationId(String),
-    /// The repo id is empty or contains a character an alias cannot carry.
-    #[error("repo id must be 1-256 bytes of letters, digits, `.`, `_`, `-`, `/`, or `:`: {0}")]
-    InvalidRepo(String),
     /// A text field is empty, too long, or contains a NUL.
     #[error("{field} {reason}")]
     InvalidText {
@@ -81,37 +59,6 @@ pub enum Error {
         /// What is wrong with the value.
         reason: String,
     },
-    /// `edit` named neither a title nor a description.
-    #[error("edit needs a title or a description")]
-    EmptyEdit,
-    /// The task is archived, so it cannot be started.
-    #[error("{alias} is archived; restore it to start it")]
-    NotStartable {
-        /// Display alias.
-        alias: String,
-    },
-    /// The task already has a live run.
-    #[error("{alias} is already running")]
-    AlreadyStarted {
-        /// Display alias.
-        alias: String,
-    },
-    /// Another live task already binds this worktree or branch.
-    #[error("worktree {path} is bound by live task {alias}")]
-    WorktreeBound {
-        /// The path or branch that is taken.
-        path: String,
-        /// The task that holds it.
-        alias: String,
-    },
-    /// A running start found the agent cap full.
-    #[error("no agent slot free ({running} of {limit} running)")]
-    AtCapacity {
-        /// Agents with a running, unfinished run.
-        running: u64,
-        /// The cap the start named.
-        limit: u64,
-    },
     /// No message with this id was sent to this reader.
     #[error("no message {id} for {reader}")]
     NoMail {
@@ -119,6 +66,19 @@ pub enum Error {
         id: String,
         /// The reader that asked.
         reader: String,
+    },
+    /// The recipient is on a machine that does not read its mail here.
+    #[error(
+        "mail to {address} reaches nobody: {}; nothing was sent",
+        if address.starts_with("hub/") {
+            "no machine has joined this one as its hub"
+        } else {
+            "that machine has not joined this hub"
+        }
+    )]
+    NotJoined {
+        /// The recipient, as written.
+        address: String,
     },
     /// This holder has no live lease at the supplied fence.
     #[error("no live claim at fence {fence} for this holder")]
@@ -146,19 +106,11 @@ impl Error {
             Self::UnsupportedSchema { .. }
                 | Self::Busy
                 | Self::OtherBuild { .. }
-                | Self::NotFound { .. }
-                | Self::RevisionConflict { .. }
-                | Self::InvalidAlias(_)
                 | Self::InvalidOperationId(_)
-                | Self::InvalidRepo(_)
                 | Self::InvalidText { .. }
-                | Self::EmptyEdit
-                | Self::NotStartable { .. }
-                | Self::AlreadyStarted { .. }
-                | Self::WorktreeBound { .. }
-                | Self::AtCapacity { .. }
                 | Self::NoMail { .. }
                 | Self::NoClaim { .. }
+                | Self::NotJoined { .. }
         )
     }
 

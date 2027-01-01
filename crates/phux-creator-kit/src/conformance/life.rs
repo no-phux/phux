@@ -276,6 +276,7 @@ const fn plain(format: Tag, body: Body) -> Input {
         act: InputAct::Typed,
         operation: None,
         quiet_ms: None,
+        for_reader: None,
     }
 }
 

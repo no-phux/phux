@@ -4,31 +4,27 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid
 
 import { PhuxCli } from "../../runtime/src/adapter.js";
 import { ActivePane } from "./active-pane.js";
-import { OpenCodeLifecycle } from "./lifecycle.js";
-import { hasChatMailbox, openCodeMail } from "./mail.js";
+import { firstScreen } from "./first-screen.js";
+import { openCodeMail } from "./mail.js";
 import { confirmOwnPane } from "../../runtime/src/own-pane.js";
 import { reportOnce, setIntegrationUpdate } from "../../runtime/src/version-gate.js";
 import { parentPane } from "./parent.js";
 
-/** Pane and chat identity belong to the TUI process, never to the shared service. */
+/** The pane's identity belongs to the TUI process, never to the shared service. */
 export default Plugin.define({
   id: "phux.tui",
   setup(ctx) {
     if (process.env.PHUX_AGENT_REPORTING === "0") return;
-    setIntegrationUpdate("opencode plugin update @phux/opencode");
+    setIntegrationUpdate("opencode plugin add @phux/opencode");
     const env = confirmOwnPane(process.env, {
       onProblem: (problem) => console.error(`phux OpenCode: ${problem}`),
     });
     if (env.PHUX_AGENT_REPORTING === "0") return;
     const report = reportOnce((error) => console.error("phux OpenCode:", error));
     const parent = parentPane(env.PHUX_TERMINAL_ID);
-    if (parent === null && !hasChatMailbox(env)) return;
+    if (parent === null) return;
 
-    const active = parent === null ? undefined : new ActivePane(new OpenCodeLifecycle({
-      cli: new PhuxCli({ env }),
-      target: () => parent,
-      onError: report,
-    }));
+    const active = new ActivePane({ cli: new PhuxCli({ env }), target: parent, onError: report });
     let visibleSession: string | undefined;
     // Mail goes to the session this TUI shows, never into its terminal.
     const mail = openCodeMail({
@@ -40,12 +36,13 @@ export default Plugin.define({
     const removeSlot = ctx.ui.slot({
       append: "app",
       render: () => {
+        createEffect(firstScreen(ctx, active));
         createEffect(() => {
           const route = ctx.ui.router.current();
           const sessionID = route.type === "session" ? route.sessionID : undefined;
           visibleSession = sessionID;
-          active?.show(sessionID, sessionID !== undefined && ctx.data.session.status(sessionID) === "running"
-            ? "working" : "idle");
+          // It is started again when a turn begins or ends, as it stops after repeated failures.
+          if (sessionID !== undefined) ctx.data.session.status(sessionID);
           if (sessionID === undefined) mail.stop();
           else mail.start();
         });
@@ -55,31 +52,20 @@ export default Plugin.define({
     // Show this session's phux-spawned terminals in the left sidebar so they
     // stay grouped with the session that owns them instead of becoming an
     // undifferentiated wall in the pane inventory.
-    const removeSidebar = parent === null ? undefined : ctx.ui.slot({
+    const removeSidebar = ctx.ui.slot({
       append: "sidebar.content",
       render: (input) => <PhuxSidebar sessionID={input.sessionID} />,
     });
-    const stopStatus = active === undefined ? undefined : ctx.data.on("session.status", (event) => {
-      const { sessionID, status } = event.data;
-      if (status.type === "busy") active?.status(sessionID, "working");
-      if (status.type === "idle") active?.status(sessionID, "idle");
-    });
-    const stopIdle = ctx.data.on("session.idle", (event) => {
-      active?.status(event.data.sessionID, "idle");
-      // Re-arms a mail loop that stopped on repeated failures.
-      if (visibleSession !== undefined) mail.start();
-    });
-    const stopPermission = parent === null ? undefined
-      : ctx.data.on("permission.asked", (event) => active?.ask(event.data.sessionID));
+    const stopPermission = ctx.data.on("permission.asked", (event) => active.ask(event.data.sessionID));
 
     return async () => {
       mail.stop();
-      stopStatus?.();
-      stopIdle();
-      stopPermission?.();
+      stopPermission();
       removeSlot();
-      removeSidebar?.();
-      await active?.dispose();
+      removeSidebar();
+      // Only at the end of the TUI itself is its screen gone by now.
+      if (ctx.renderer.isDestroyed) await active.dispose();
+      else active.unload();
     };
   },
 });

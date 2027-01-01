@@ -36,8 +36,6 @@ describe("OMP mail", () => {
   for (const env of [
     { PHUX_TERMINAL_ID: "17" },
     { PHUX_AGENT_ADDRESS: "ordinary-address" },
-    { PHUX_CHAT_RECORD: "/private/chat record" },
-    { PHUX_CHAT_RECORD: "/private/chat record", PHUX_AGENT_ADDRESS: "claim-holder" },
   ]) {
     test(`taken mail is a follow-up that starts a turn for ${JSON.stringify(env)}`, async () => {
       const omp = fakeOmp();

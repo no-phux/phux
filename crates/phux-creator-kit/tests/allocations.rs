@@ -158,6 +158,7 @@ fn a_plain_key_is_read_said_and_written_without_an_allocation() {
         act: InputAct::Typed,
         operation: None,
         quiet_ms: None,
+        for_reader: None,
     };
     let letter = frame(PhysicalKey::A, Some("é"));
     let allocated = fewest_allocations(|| {

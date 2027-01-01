@@ -305,6 +305,6 @@ export class OpenCodeLifecycle {
  * Identity only. A declared `state` would outrank the server's
  * `rules/opencode.toml` derivation for the record's lifetime (L3 §3.7).
  */
-function lifecycleRecord(owner: string): AgentRecord {
+export function lifecycleRecord(owner: string): AgentRecord {
   return { name: "opencode", kind: "opencode", session: owner };
 }

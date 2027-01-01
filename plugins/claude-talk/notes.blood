@@ -1,0 +1,180 @@
+/// What a line of Claude Code's file says. The file has no promise about what is in it: what is not known here is
+/// passed over, and when the words themselves are not where they were, that fails.
+namespace claude_talk
+
+/// Why the conversation can't be read, for a person.
+pub struct Unfit { why: str }
+
+/// phux cuts at 64 KiB and at 4 KiB, and marks what it cut.
+priv const MOST_TEXT: u64 = 70000
+priv const MOST_OUTPUT: u64 = 8000
+priv const MOST_TITLE: u64 = 2000
+
+@derive(Copy, Eq)
+pub enum Who { Person, Agent, Thought }
+
+pub enum Update {
+    Said { who: Who, id: str, text: str },
+    Calls { tool: str, name: str, asks: str },
+    Gave { tool: str, failed: bool, text: str },
+}
+
+pub fn changed_format() -> Unfit { Unfit { why: "this version of Claude Code writes its sessions in another way" } }
+
+/// A text under `key`, when there is one.
+pub fn text_at(n: std.json.DocNode, key: str) -> Option<str> {
+    let at = n.get(key) ?? { return .None }
+    at.as_str()
+}
+
+priv fn needed(n: std.json.DocNode, key: str) -> str fails { Unfit } { text_at(n, key) ?? { fail changed_format() } }
+
+pub fn is_set(n: std.json.DocNode, key: str) -> bool {
+    let at = n.get(key) ?? { return false }
+    at.as_bool() == .Some(true)
+}
+
+priv fn is_from_person(n: std.json.DocNode) -> bool {
+    if is_set(n, "isMeta") || is_set(n, "isCompactSummary") { return false }
+    let origin = n.get("origin") ?? { return true }
+    !origin.is_object() || text_at(origin, "kind") == .Some("human")
+}
+
+/// The parts of a message, or its one text.
+pub enum Parts { None, Text(str), Blocks }
+
+/// What `n` has for its content. Only a message has some.
+pub fn parts_of(n: std.json.DocNode, kind: str) -> Parts fails { Unfit } {
+    if kind != "user" && kind != "assistant" { return .None }
+    let message = n.get("message") ?? { fail changed_format() }
+    let content = message.get("content") ?? { fail changed_format() }
+    if content.as_str() is .Some(text) { return .Text(text) }
+    if !content.is_array() { fail changed_format() }
+    .Blocks
+}
+
+/// What a line says. `kind` is its type and `id` its own name.
+pub fn updates(n: std.json.DocNode, kind: str, id: str) -> Vec<Update> fails { Unfit } {
+    let out: Vec<Update> = []
+    if kind == "attachment" { queued(n, id, mut out); return out }
+    let by_person = is_from_person(n)
+    match parts_of(n, kind)? {
+        .None => {},
+        .Text(text) => if kind == "assistant" { say(.Agent, "$id.0", text, mut out) } else if by_person { say(.Person, "$id.0", typed(text), mut out) },
+        .Blocks => {
+            let message = n.get("message") ?? { return out }
+            let content = message.get("content") ?? { return out }
+            let each = content.elems()
+            let i: u64 = 0
+            while each.next(content) is .Some(block) {
+                if block.is_object() {
+                    if kind == "assistant" { by_agent(block, "$id.$i", mut out)? } else { by_user(block, "$id.$i", by_person, mut out)? }
+                }
+                i += 1
+            }
+        },
+    }
+    out
+}
+
+/// What a person typed while Claude worked.
+priv fn queued(n: std.json.DocNode, id: str, mut out: Vec<Update>) {
+    let told = n.get("attachment") ?? { return }
+    if text_at(told, "type") != .Some("queued_command") || text_at(told, "commandMode") != .Some("prompt") || !is_from_person(told) { return }
+    let prompt = told.get("prompt") ?? { return }
+    if prompt.as_str() is .Some(text) { say(.Person, "$id.0", typed(text), mut out); return }
+    let each = prompt.elems()
+    let i: u64 = 0
+    while each.next(prompt) is .Some(block) { person(block, "$id.$i", mut out); i += 1 }
+}
+
+priv fn by_agent(block: std.json.DocNode, id: str, mut out: Vec<Update>) fails { Unfit } {
+    let kind = text_at(block, "type") ?? ""
+    match kind {
+        "text" => say(.Agent, id, needed(block, "text")?, mut out),
+        "thinking" => say(.Thought, id, needed(block, "thinking")?, mut out),
+        "tool_use" => out.push(.Calls { tool: needed(block, "id")?, name: needed(block, "name")?, asks: asked(block) }),
+        _ => {},
+    }
+}
+
+priv fn by_user(block: std.json.DocNode, id: str, by_person: bool, mut out: Vec<Update>) fails { Unfit } {
+    if text_at(block, "type") == .Some("tool_result") {
+        out.push(.Gave { tool: needed(block, "tool_use_id")?, failed: is_set(block, "is_error"), text: gave(block) })
+    } else if by_person { person(block, id, mut out) }
+}
+
+priv fn person(block: std.json.DocNode, id: str, mut out: Vec<Update>) {
+    let text = if text_at(block, "type") == .Some("image") { "[image]" } else { typed(text_at(block, "text") ?? "") }
+    say(.Person, id, text, mut out)
+}
+
+priv fn say(who: Who, id: str, text: str, mut out: Vec<Update>) {
+    if !text.trim_view().is_empty() { out.push(.Said { who, id: id.clone(), text: head(text, MOST_TEXT) }) }
+}
+
+/// What says best what a tool was asked: the first of these that is there.
+priv fn asked(block: std.json.DocNode) -> str {
+    let input = block.get("input") ?? { return "" }
+    for key in ["command", "file_path", "notebook_path", "pattern", "url", "query", "description", "prompt"] {
+        if text_at(input, key) is .Some(text) { return head(text, MOST_TITLE) }
+    }
+    ""
+}
+
+/// The end of what a tool gave.
+priv fn gave(block: std.json.DocNode) -> str {
+    let content = block.get("content") ?? { return "" }
+    if content.as_str() is .Some(text) { return tail(text, MOST_OUTPUT) }
+    let texts: Vec<str> = []
+    let each = content.elems()
+    while each.next(content) is .Some(part) {
+        let text = if text_at(part, "type") == .Some("image") { "[image]" } else { text_at(part, "text") ?? "" }
+        if !text.is_empty() { texts.push(text) }
+    }
+    tail(std.text.join(texts, "\n"), MOST_OUTPUT)
+}
+
+priv fn head(text: str, most: u64) -> str { if text.len() <= most { text.clone() } else { text[0..text.floor_char_boundary(most)].clone() } }
+
+priv fn tail(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    text[text.floor_char_boundary(text.len() - most)..].clone()
+}
+
+/// What stands between two marks, from the first one on.
+priv fn between(text: str, from: str, to: str) -> Option<str> {
+    let start = (text.find(from) ?? { return .None }) + from.len()
+    let end = text.find_from(to, start) ?? { return .None }
+    .Some(text[start..end].clone())
+}
+
+/// What a person typed, without what Claude Code put around it.
+pub fn typed(whole: str) -> str {
+    let text = without_reminders(whole)
+    if between(text, "<command-name>", "</command-name>") is .Some(name) {
+        let args = between(text, "<command-args>", "</command-args>") ?? ""
+        return "$name $args".trim()
+    }
+    if text.starts_with("<bash-input>") && between(text, "<bash-input>", "</bash-input>") is .Some(ran) { return "!$ran" }
+    if text.starts_with("<bash-stdout>") {
+        for mark in ["<bash-stdout>", "</bash-stdout>", "<bash-stderr>", "</bash-stderr>"] { text = text.replace(mark, "") }
+        return text.trim()
+    }
+    if text.starts_with("<local-command-") { "" } else { text }
+}
+
+priv fn without_reminders(whole: str) -> str {
+    let open = "<system-reminder>"
+    let close = "</system-reminder>"
+    let out = ""
+    let at: u64 = 0
+    while true {
+        let start = whole.find_from(open, at) ?? { break }
+        let end = whole.find_from(close, start) ?? { break }
+        out.push(whole[at..start])
+        at = end + close.len()
+    }
+    out.push(whole[at..])
+    out.trim()
+}

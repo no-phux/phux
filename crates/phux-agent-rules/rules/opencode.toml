@@ -34,10 +34,10 @@ binaries = ["opencode", "opencode2", "@opencode-ai"]
 [identity]
 family = "open_code"
 
-# Where OpenCode's background service registers itself, for
-# `AGENT_SESSION_ENDPOINT` (`docs/protocol-files.md#agent-provider-endpoints`).
+# Where OpenCode's background service registers itself. `phux-talk` reads it to
+# talk with a session.
 #
-# VERIFIED against OpenCode 2.4.4 (`opencode service start` with an isolated
+# VERIFIED against OpenCode 2.4.4 and 2.6.7 (`opencode service start` with an isolated
 # HOME and XDG dirs): the service writes
 # `${XDG_STATE_HOME:-$HOME/.local/state}/opencode/service.json` as
 # `{"id","version","url","pid","password"}`, with `url`

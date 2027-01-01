@@ -1,5 +1,5 @@
 use super::{Event, OwnedGroup, OwnedProcess};
-use crate::session::SessionOutcome;
+use crate::supervision::Ending;
 use crate::supervision::{Signals, supervise};
 use std::path::Path;
 use std::process::Stdio;
@@ -166,7 +166,6 @@ async fn injected_exchange_error_uses_same_disarm_before_reap_path() {
     let result = supervise(
         command,
         Some(Duration::from_secs(2)),
-        false,
         Signals {
             cancel: cancel_rx,
             retire,
@@ -179,7 +178,7 @@ async fn injected_exchange_error_uses_same_disarm_before_reap_path() {
         },
     )
     .await;
-    assert_eq!(result.outcome, SessionOutcome::Failed);
+    assert_eq!(result.outcome, Ending::Failed);
     assert!(
         result
             .result

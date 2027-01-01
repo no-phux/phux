@@ -71,7 +71,7 @@ test("an agent that leaves a conversation without a word has the one it went to"
       opens(provider, "one", "@7"),
       ["agent session close @7", ...opens(provider, "two", "@8")],
       [],
-      [`ask @42 ${Name} needs attention`],
+      [`ask --for-program @42 ${Name} needs attention`],
       [],
       ["agent emit @8 --type stop"],
       ["agent session close @8", ...opens(provider, "one", "@9"), "agent emit @9 --type prompt"],
@@ -197,5 +197,20 @@ test("Grok's hooks for a conversation and its first prompt run at once and open 
     assert.deepEqual(lines, [...opens("grok", "one", "@7"), 'agent emit @7 --type prompt --data {"chars":0}']);
   } finally {
     await rm(temp, { recursive: true, force: true });
+  }
+});
+
+test("a dialog is heard of if phux cannot type its answer", async () => {
+  for (const [provider, name] of [["claude", "Claude"], ["grok", "Grok"], ["codex", "Codex"]]) {
+    const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));
+    const env = { FAKE_FEATURES: "[]", FAKE_FIELDS: "" };
+    const [old, refused, hung] = await driven(env, [
+      ["blocked", "{}", { FAKE_DIALOG: "2" }],
+      ["blocked", "{}", { FAKE_DIALOG: "1" }],
+      ["blocked", "{}", { FAKE_DIALOG: "4" }],
+    ], hookScript);
+    assert.equal(old.at(-1), `ask @42 ${name} needs attention`, "a phux before that");
+    assert.equal(refused.at(-1), `notify --pane @42 ${name} needs attention`);
+    assert.equal(hung.at(-1), `ask --for-program @42 ${name} needs attention`, "it is not kept waiting twice");
   }
 });

@@ -21,6 +21,18 @@ run_phux() {
   "$phux" "$@" >/dev/null 2>&1 || true
 }
 
+# The agent shows a dialog and reads the keys that answer it. A phux before
+# --for-program ends with 2 and types an answer anyway. One that does not see
+# the agent in the pane refuses: a person hears of it all the same.
+ask_for_dialog() {
+  "$phux" ask --for-program "$target" "$1" >/dev/null 2>&1 && return
+  case $? in
+    2) run_phux ask "$target" "$1" ;;
+    4) ;; # It hangs, and would do so again.
+    *) run_phux notify --pane "$target" "$1" ;;
+  esac
+}
+
 # Does the server serve AgentSession resources? `phux status --json` lists
 # `resource_kinds` under `features` when it does. Probed once per hook. The
 # same answer has a `pane_problem` when this process does not run in the pane
@@ -220,7 +232,8 @@ case "$1" in
     forget_killed
     name_pane
     if [ "$streams" = yes ] && [ "$hook_session" != - ] && [ "$hook_source" != compact ]; then
-      stream=$("$phux" agent session open "$target" --provider claude --native-id="$hook_session" 2>/dev/null) || stream=
+      # Which process has this session: another Claude can run in the pane too.
+      stream=$(PHUX_AGENT_PID=$PPID "$phux" agent session open "$target" --provider claude --native-id="$hook_session" 2>/dev/null) || stream=
       stream=${stream:-$target}
       [ -z "$own" ] || { mkdir -p "${own%/*}" && printf '%s\n' "$stream" > "$own"; } 2>/dev/null
       emit session_start
@@ -258,7 +271,7 @@ case "$1" in
       emit ask
     fi
     emit_raw
-    run_phux ask "$target" "Claude needs attention"
+    ask_for_dialog "Claude needs attention"
     ;;
   done)
     # Another one that was here for a while took the name along. On a 1.x server

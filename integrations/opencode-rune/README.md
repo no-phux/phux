@@ -44,7 +44,7 @@ again after every update. Running the script again replaces the copy;
 `install.sh --remove` removes the plugin.
 
 `phux` must be on the `PATH` of your login shell, or set its path in Settings ›
-Plugins. With no phux server running the panel says so and does not start one;
+Plugins. Answering needs a phux whose `phux agent answer --help` lists `--revision`. With no phux server running the panel says so and does not start one;
 **New session** runs `phux new`, which starts a server when none runs.
 
 To try it without installing, or while changing it:
@@ -66,8 +66,7 @@ each run as a process with no shell:
 | The fleet | `phux agent list --json` |
 | Questions | `phux agent questions TARGET` for up to 32 targets per read, rotating through waiting panes and their conversations |
 | Held actions | `phux approvals --json` |
-| Answer a pane's question | `phux agent answer --id=ID --choice=N --json TARGET` |
-| Answer a structured question | `phux agent respond-question --request-json=…` with the question's exact reference |
+| Answer a pane's question | `phux agent answer --id=ID --revision=N --choice=N --json TARGET` |
 | Decide a held action | `phux approve --yes --json ID`, `phux deny --json ID` |
 | New session, jump | `phux new --json --session=NAME --cwd=DIR`, `phux attach NAME` |
 
@@ -79,12 +78,10 @@ unqueried targets and failed reads. Counts reflect the last known questions.
 current questions across linked hosts.
 
 Answers go through phux's stale-question gate: the command names the question's
-id, and phux types nothing unless the pane still asks it. The panel says "The
-agent moved on" for `ask_stale` and `no_active_ask`. After
-`answer_delivery_unknown` or a timeout it locks that question until phux stops
-listing it, so an answer is never sent twice. A structured question is answered
-only when it offers plain options; forms and questions without suggestions say
-to answer in the pane.
+id and the revision that the panel shows, and phux sends nothing if the question
+changed since. The panel says "The agent moved on" for `no_active_ask`. After `outcome_unknown`,
+`server_disconnected` or a timeout it locks that question until phux stops listing it, so an answer is never sent
+twice. Questions without suggestions say to answer in the pane.
 
 ## Security
 
@@ -120,8 +117,8 @@ to answer in the pane.
 - `phux attach NAME` dials a host registered under that name with
   `phux host add` before a local session of the same name, as in a shell. Set
   the socket in Settings › Plugins to force the local server.
-- Structured (ACP) questions and held actions are tested against recorded
-  documents, not a live agent.
+- Held actions are tested against recorded
+  documents, not a live server.
 - macOS and Linux only, as phux is.
 
 ## Develop

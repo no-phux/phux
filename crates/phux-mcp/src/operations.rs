@@ -33,13 +33,6 @@ impl Operations {
         if name == "phux_operation_status" {
             return self.status(&args);
         }
-        if !crate::share_tools::admits(&name) {
-            return Err(crate::share_tools::owner_socket_refused(&name));
-        }
-        // This key names a server receipt to read, not a mutation in this adapter ledger.
-        if name == "phux_terminal_operation" {
-            return execute(name, args).await;
-        }
         let mut args = crate::contracts::normalize_target(args)?;
         crate::annotations::require_confirmation(&name, &args)?;
         let background = take_background(&mut args)?;
@@ -113,7 +106,7 @@ impl Operations {
     fn status(&self, args: &Value) -> Outcome {
         tools::strict_object(args, &["idempotency_key"], &["idempotency_key"])?;
         let raw = tools::required_str(args, "idempotency_key")?;
-        crate::pane_tools::idempotency_key(raw)?;
+        check_key(raw)?;
         let key = raw.to_ascii_lowercase();
         let operations = self
             .0
@@ -154,7 +147,7 @@ fn retry_key(name: &str, args: &Value, background: bool) -> Result<Option<String
         }
         return Ok(None);
     };
-    crate::pane_tools::idempotency_key(raw)?;
+    check_key(raw)?;
     if !supports_mutation(name) {
         return Err(failure(
             "invalid_argument",
@@ -162,6 +155,21 @@ fn retry_key(name: &str, args: &Value, background: bool) -> Result<Option<String
         ));
     }
     Ok(Some(raw.to_ascii_lowercase()))
+}
+
+/// Refuse a key that no server takes either.
+fn check_key(raw: &str) -> Result<(), ToolError> {
+    phux_client::spawn::parse_idempotency_key(raw)
+        .map(|_| ())
+        .map_err(|err| {
+            tools::contract_error(
+                "invalid_idempotency_key",
+                err.to_string(),
+                "generate one with `openssl rand -hex 16` and reuse it on every retry of the same \
+                 request",
+                2,
+            )
+        })
 }
 
 async fn wait_result(result: &mut watch::Receiver<Option<Outcome>>) -> Outcome {
@@ -210,23 +218,14 @@ pub(crate) fn supports_mutation(name: &str) -> bool {
 pub(crate) fn server_keyed(name: &str) -> bool {
     matches!(
         name,
-        "phux_new"
-            | "phux_spawn"
-            | "phux_terminal_create"
-            | "phux_kill"
-            | "phux_signal"
-            | "phux_share_write"
+        "phux_new" | "phux_spawn" | "phux_kill" | "phux_signal"
     )
 }
 
 pub(crate) fn dispatcher() -> Dispatcher {
     let operations = Arc::new(Operations::default());
     let execute: Dispatcher = Arc::new(|name, args| -> DispatchFuture {
-        Box::pin(async move {
-            tools::dispatch(&name, &args)
-                .await
-                .map(crate::contracts::result_document)
-        })
+        Box::pin(async move { crate::far::dispatch(&name, args).await })
     });
     Arc::new(move |name, args| {
         let operations = Arc::clone(&operations);

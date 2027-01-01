@@ -1,10 +1,5 @@
 import { MailInbox, settleMail, waitForMail, type MailDelivery } from "../../runtime/src/mail.js";
 
-/** The CLI validates this explicit record and selects its inbox. */
-export function hasChatMailbox(env: NodeJS.ProcessEnv): boolean {
-  return Boolean(env.PHUX_CHAT_RECORD);
-}
-
 /** The one OpenCode session API mail needs: durable synthetic input. */
 export interface SyntheticInput {
   synthetic(input: {
@@ -20,7 +15,7 @@ export interface SyntheticInput {
 
 export interface OpenCodeMailOptions {
   readonly sessions: SyntheticInput;
-  /** The session this TUI shows, which receives its pane or explicit chat mail. */
+  /** The session this TUI shows, which receives its pane's mail. */
   readonly visibleSession: () => string | undefined;
   readonly env: NodeJS.ProcessEnv;
   /** Takes the next mail; tests replace the `phux mail wait` subprocess. */
