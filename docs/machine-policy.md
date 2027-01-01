@@ -31,7 +31,7 @@ allow-pairing = false     # `phux pair` mints nothing
 allow-relay = false       # no relay tunnel
 allow-forwarding = false  # no `phux forward`
 allow-share = false       # disable file sharing; keep revocation available
-allow-update-check = false # the terminal UI never looks for a newer phux
+allow-update-check = false # phux never looks for a newer one by itself
 managed-by = "Example IT" # named in every refusal
 min-version = "1.0.0"     # an older phux locks everything
 ```
@@ -43,6 +43,9 @@ closed and logs it; with remote access locked it runs as
 `phux service install --quic` refuse, naming who manages the machine. The
 server reads the policy when it starts, so `phux upgrade` applies a change
 without closing panes.
+
+The server does not start, and says why, when the policy turns `unix`
+off or can't be trusted.
 
 On macOS an MDM tool (Jamf, Kandji, Intune and the like) can set the same
 keys with a configuration profile for the `sh.phux.policy` domain instead of
@@ -60,14 +63,16 @@ means the same as in the file.
 
 Each source is limited to 65,536 bytes. Use a top-level dictionary in an XML
 or binary plist. A TOML table maps to a dictionary, and a list to an array.
-Keep the hyphens in key names. Omitted switches below default to `true`.
+Keep the hyphens in key names. Omitted switches below default to `true`,
+except `allow-browser-guests-type`.
 
 | Key | Type | Effect |
 | --- | --- | --- |
 | `allow-remote` | Boolean | Controls remote access, including pairing and relay. |
 | `allow-pairing`, `allow-relay`, `allow-forwarding` | Boolean | Lock individual features with `false`. |
 | `allow-share` | Boolean | Controls sharing independently of `allow-remote`. Inspect with `--transport share`. |
-| `allow-update-check` | Boolean | `false` suppresses the terminal UI's background release check and notice. `allow-remote` has no effect on this check. |
+| `allow-update-check` | Boolean | `false` suppresses the background release check and notice of the terminal UI and the desktop app. `allow-remote` has no effect on this check. |
+| `allow-browser-guests-type` | Boolean | `true` lets [guests in a browser](./security.md#guests-in-a-browser) type and not only look. Default `false`: a machine with a policy has to say it, in the file and in the profile if both are there. |
 | `managed-by` | String | Optional administrator label. The file wins if both supply one. |
 | `min-version` | Version string | One to three dot-separated unsigned decimal integers; omitted components are zero. Both sources' minimums must be met, even if the summary displays only the first. |
 | `websocket-origins` | String array | Optional. Intersect the lists; `[]` blocks all browser origins. |
@@ -210,7 +215,7 @@ admits:
 
 ```toml
 websocket-origins = []                     # no web page may connect
-# websocket-origins = ["https://phux.sh"]  # only this one
+# websocket-origins = ["https://link.phux.computer"]  # only this one
 ```
 
 When set, loopback pages and `PHUX_WS_ALLOWED_ORIGINS` no longer count, and

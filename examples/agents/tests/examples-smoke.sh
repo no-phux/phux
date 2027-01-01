@@ -10,4 +10,4 @@ if [[ ! -x "$PHUX" ]]; then
 fi
 echo "examples smoke: 06-client.sh"
 bash "$ROOT/examples/agents/06-client.sh"
-echo "examples smoke: watch cursor and question handling verified"
+echo "examples smoke: a question was found and answered"

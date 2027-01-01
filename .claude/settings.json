@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "PATH=\"$PATH:$HOME/.local/share/mise/shims\"; cd \"$CLAUDE_PROJECT_DIR\" && ! command -v bun >/dev/null || bun tools/main.ts blood-lint --written",
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}

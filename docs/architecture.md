@@ -13,7 +13,7 @@ The server runs programs. Clients render their output and send input.
 
 Each user runs one `phux-server` per profile (runtime and state paths carry
 the profile name). The server hosts resources: identity, kind, lifecycle, and
-ordered output stream. Everything else is a client: TUI, Rune desktop/mobile
+ordered output stream. Everything else is a client: TUI, desktop, Rune mobile
 app (`clients/rune`), browser, `phux` subcommands, MCP adapter, and remote
 attach.
 
@@ -78,45 +78,45 @@ Only `phux-protocol` is published; Cargo manifests define the edges.
 | `phux-config-core` | config location, `extends` layering, profile and socket paths |
 | `phux-config` | `config.toml` schema, loader, defaults, validators |
 | `phux-design` | [design tokens](./design-language.md) and theme solver |
-| `phux-perf` | lock-free histograms behind `phux perf` |
+| `phux-perf` | lock-free histograms of the server and its terminals |
 | `phux-git` | the user's `git`/`gh` behind checkout methods |
 | `phux-beneath` | Unix `openat(O_NOFOLLOW)` walk and atomic rename |
 | `phux-agent-rules` | agent detection manifests |
-| `phux-crash` | fatal-signal terminal restore |
 | `phux-dial` | QUIC/WebSocket dialing, TLS pinning, [quictun](https://github.com/no-phux/quictun) binding |
-| `phux-work` | SQLite work store with single-writer keeper, and missions |
-| `phux-coordinator` | durable coordinator event authority: witness fence, command admission, event log, projection, retention |
+| `phux-work` | SQLite store of mail and claims, with a single-writer keeper |
 | `phux-record` | asciicast codec, VT replay, GIF/APNG export |
 | `phux-plugin` | plugin action runtime contracts |
 | `phux-lua` | [Lua](./lua.md): Rex configuration, plugins, and scripts |
 | `phux-usage` | plan-usage collector (`phux.usage/v1`) |
-| `phux-producer` | tree, surface, page, and document [producers](./resource-kinds.md#producers): AT-SPI, macOS Accessibility, `grim`/Wayland, DevTools |
+| `phux-chat` | [chats](./chat.md) as blocks: a creator that is linked in |
+| `phux-share` | shared folders as blocks: the files, the trash, the search and what changed |
+| `phux-document` | texts and pictures as blocks, which clients draw themselves |
+| `phux-page` | web pages as blocks: the program of the [plugin `browser`](../plugins/browser/README.md) |
+| `phux-screen` | the screen of a Mac as a film, by ScreenCaptureKit, and its pictures as JPEG and PNG; empty on other systems |
+| `phux-tile` | what a program has that makes tiles of pictures: its connection as a creator, coming back after an upgrade, its folder, the newest picture |
+| `phux-window` | programs with windows as blocks: on Linux each on a screen of its own that nobody sits at, and what is on the screen of whoever sits there |
 | `phux-frozen` | frozen persisted-format fixtures; test support |
-| `phux-client-core` | sans-IO session kernel, layout, predictive echo; compiles to wasm |
-| `phux-client-runtime` | native client: dialing, reconnect, engine thread, grid publication |
+| `phux-client-core` | what a client keeps of a session, and the picture of a terminal; no I/O |
+| `phux-client-runtime` | reaching a server: dialing, sign-in, pairing, sessions, port forwards |
 | `phux-client` | headless client behind CLI and MCP |
-| `phux-client-ffi` | the one binding crate (UniFFI Swift and Kotlin), [ends with 2.0](./embedding.md#the-swift-and-kotlin-library-is-ending) |
 | `phux-resource` | kind-neutral substrate: stream, lifecycle, facets, companions |
+| `phux-talk` | conversations with agents through their own APIs, on a thread beside the server's |
 | `phux-agent-session` | `AgentSession` record stream and `phux.agent/v1` state |
 | `phux-terminal` | Terminal kind: PTY, libghostty actor, replay, input encoding, agent detection |
 | `phux-terminal-api` | engine-independent Terminal contracts and ports |
 | `phux-server` | the daemon; links no VT library and no PTY |
-| `phux-agent-host` | guardian process for native agent sessions over ACP |
-| `phux-tui` | terminal UI, native VT driver, and the only ratatui chrome |
-| `phux-mcp` | MCP over stdio |
-| `phux-server-testkit` | server wire-test fixtures; dev-only |
+| `phux-mcp` | `phux mcp`: MCP over stdio |
+| `phux-old-server` | starts a released 1.x server for the 1.x client's tests; dev-only |
 | `phux-creator-kit` | checks any creator of blocks against the contract in `phux-resource`; dev-only |
-| `phux-wire-fixtures` | client-side frame builders; wasm-safe, dev-only |
-| `phux` | the `phux` binary: argument parsing and dispatch; `agent tree|surface|page|doc|app` run `phux-producer` |
+| `phux-wire-fixtures` | client-side frame builders; dev-only |
+| `phux` | the `phux` binary: argument parsing and dispatch |
 
 `phux-core` and `phux-protocol` do not depend on each other. The server
-bridges their ids in [`id_bridge.rs`](../crates/phux-server/src/id_bridge.rs):
-core generational keys are not wire ids, and wire ids are never recycled
-within an incarnation. Alias wire types with a `Wire` prefix when both are in
-scope (`ResourceId as WireResourceId`).
+turns the types of one into those of the other in
+[`edge`](../crates/phux-server/src/edge/given.rs). A block keeps its key and
+its number for good, and neither is given to another one.
 
-Outside the root workspace: `clients/rune` (own workspace/lock),
-`clients/phux-web` (browser client, libghostty compiled to wasm), and
+Outside the root workspace: `clients/rune` (own workspace/lock) and
 `plugins/nvim`. `integrations/` holds agent-host packages that run the `phux`
 CLI and never speak the wire.
 
@@ -127,11 +127,7 @@ These hold because a gate fails when they break.
 - `bun tools/main.ts build-features-check` reads Cargo's production graph:
   `phux-server`, `phux-terminal-api`, and `phux-config` reach no
   `phux-terminal`, libghostty, or PTY crate; `phux-server` reaches no
-  `phux-client-core`; `phux-mcp` reaches no ratatui.
-- Resource-kind correspondence and parent-first upgrade ordering are checked in
-  [`upgrade/kinds/tests.rs`](../crates/phux-server/src/runtime/upgrade/kinds/tests.rs);
-  host-operation and consumer tests cover authority, publication, and
-  lifecycle. Source-directory placement is not an engine-ownership proof.
+  `phux-client-core`.
 - [`substrate_boundary.rs`](../crates/phux-resource/tests/substrate_boundary.rs):
   `phux-resource` names no kind's concepts.
 - [`substrate-harness-names.test.ts`](../tools/src/policy/substrate-harness-names.test.ts)
@@ -139,35 +135,19 @@ These hold because a gate fails when they break.
   `phux-resource`, `phux-client-runtime`, `phux-terminal-api`, and `phux-vt`
   names no agent harness (`claude`, `codex`, `opencode`, …). Harnesses are data
   there; their code lives in the serving app or integration.
-- Rune's [shape ratchets](../clients/rune/DEVELOP.md#shape): `Desk` and
-  `Connection` gain no field, features import no sibling, and shared code
-  names phone modules no more often than today.
-- `phux-client-core` builds for wasm in the browser lane (`just/web.just`).
 - `design-gen --check` and generated reference pages fail on hand edits or
   stale exports.
 
 ## Clients
 
-`phux-client-core` takes frames and returns effects without I/O.
-`phux-client-runtime` adds dialing, reconnect, an engine thread for replicas,
-and a publication table; Rune and the FFI use it, while the TUI and browser
-run the kernel in their own loops. The [consumer contract](./embedding.md)
-owns epochs, delivery, and draw-list rules.
+`phux-client-core` keeps what a client knows of a session and of each terminal,
+without I/O. `phux-client-runtime` reaches a server: it dials, signs in, pairs
+and forwards ports. `phux-client` puts the two together for the commands, MCP
+and [your own program](./embedding.md).
 
-The native driver owns shared-control locking, resumable engine round trips,
-clocks/backoff, and attempt tracing. It releases the control lock during an
-engine batch, then folds outcomes only into the connection epoch that issued
-them; a retired completion cannot reset a replacement publication.
-`ControlPlane::new(now, options)` and `observe_time(now)` take explicit
-monotonic observations (input, upload, and organization expiry never sample a
-platform clock). Connected and embedded `Client` frame pumps share the native
-handoff; direct control-plane drivers supply fresh observations themselves.
-Native construction/lifetime and callback retirement stay separate from the
-synchronous handle.
-
-The TUI paints pane interiors from libghostty through a cell-diffed buffer
-and chrome with ratatui in disjoint regions. Rune paints the runtime draw
-list with the [Rune](https://github.com/anomalyco/rune) framework.
+The terminal UI (`blood/client`) paints pane interiors from libghostty and its
+chrome into one buffer of cells, and writes what changed. The desktop app
+(`blood/desktop`) and the phone apps draw the same tiles in windows.
 
 ### Layout stability
 
@@ -183,9 +163,9 @@ The server derives agent state on a tick from the foreground process and
 manifest rules, with hysteresis; a host lifecycle stream outranks detection.
 The record is published as `phux.agent/v1` metadata. Authority is checked on
 every dispatch, not only admission: the kind catalog classifies each frame and
-the grant must cover it ([remote](./remote.md), [agents](./agents.md)). Work
-and missions use a separate keeper store
-([organization](./organization.md#work-and-missions),
+the grant must cover it ([remote](./remote.md), [agents](./agents.md)). Mail
+and claims have a store of their own
+([organization](./organization.md#mail-and-claims),
 [substrate](./substrate.md)).
 
 ### Plan usage snapshots
@@ -205,32 +185,28 @@ a run within ten seconds of the last, and writes a missing snapshot, changed
 host/plan, or one at least five minutes old (read-time changes alone do not
 count). `--refresh` bypasses the ten-second check and forces a write;
 `phux.usage.refresh/v1` asks the next collection to check sources early once.
+Both are [values](./lua-api.md#server-and-client-methods) named after the
+plugin: `com.phux.usage/v1` and `com.phux.usage.refresh/v1`.
 Vendor rate limits still apply.
 
 ## Where to look
 
 | To change | Start at |
 | --- | --- |
-| server behavior | `phux-server/src/runtime/mod.rs`, `runtime/connections/`, `state/mod.rs`, `runtime/apps/` |
-| organization | `phux-core/src/apply.rs`, `phux-server/src/state/org.rs`, `org_store/` |
-| input handling | `phux-server/src/runtime/apps/terminal/input_lane/` |
-| TUI rendering | `phux-tui/src/attach/render.rs`, `attach/paint.rs`, `render/chrome`, `render/overlay` |
-| the wire | `phux-protocol/src/wire/frame/catalog.rs`, `wire/frame/{tags,command_tags}.rs`, `wire/field/`, `caps/server_features.rs`, `kinds.rs`; then [regenerate](./protocol.md) |
+| server behavior | `phux-server/src/server/mod.rs`, which says how its parts join |
+| blocks | `phux-core/src/block/`, `phux-server/src/creators/`, `phux-server/src/edge/` |
+| input handling | `phux-server/src/server/typing.rs`, `server/terminal/` |
+| terminal UI | `blood/client`: `net/`, `state/`, `input/`, `screen/` |
+| the wire | `phux-protocol/src/v2/`; then [regenerate](./protocol.md) |
 | CLI/config docs | `phux/src/commands/cli.rs`, `commands/<verb>.rs`, `phux-config/src/schema.rs`; then `just docs-gen` |
 | agent detection | `phux-agent-rules/rules/*.toml`, `phux-terminal/src/agent_detect/` |
-| authorization | `phux-server/src/policy.rs`, `workload.rs`, `phux-protocol/src/kinds.rs` |
+| authorization | `phux-server/src/server/rights.rs`, `edge/`, `policy.rs`, `workload.rs` |
 | remote access | `phux/src/commands/enroll.rs`, `remote_target.rs`, `phux-client-runtime/src/dial.rs`, `phux-server/src/transport/` |
 
-Each resource kind implements `ResourceApp` in
-`phux-server/src/runtime/apps/`. Host operation owners in
-`runtime/commands/`, `runtime/spawn/`, `runtime/upgrade/kinds/`, and
-`state/org/operation.rs` resolve current authority and exact affected
-resources, retain registration ownership, and coordinate persistence,
-effects, and publication. Apps receive stream/capture capabilities and engine
-facts, not a generic context with unrelated state-table access. `app_for` is
-exhaustive over kinds; upgrade ordering is checked against the catalog.
-Kind-owned companions preserve direct engine access; the executable injects
-`TerminalEngineFactory`.
+Each kind of block comes from a creator, a program that connects as a client
+does. The terminal is one that the server runs itself, in
+`phux-server/src/server/terminal/`. The server knows of a kind only what its
+creator declares. The executable injects `TerminalEngineFactory`.
 
 ## Decisions
 

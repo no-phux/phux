@@ -90,13 +90,12 @@ Client dial decisions and checks before audit startup are outside this log.
 The server rotates signed, hash-chained records under `audit/` in its
 [state directory](./reference/files.md#state). Archive `audit-key.pub`
 independently. Run `phux audit verify` and ship `phux audit tail --json`
-records to restricted storage, resuming with `--since-seq` and monitoring
-`audit.write_failures` in `phux perf`. Check for gaps: logging can fail.
+records to restricted storage, resuming with `--since-seq`. Check for gaps, and
+`phux logs --server` for `audit record not written`: logging can fail.
 Collect provider and EDR events separately.
 
-Revoke a device with `phux pair revoke ID`, a workload with
-`phux workload revoke sha256:ID`, or a file grant with
-`phux share revoke sha256:ID`. Inspect existing sessions and tunnels,
+Revoke a device with `phux pair revoke ID` or a workload with
+`phux workload revoke sha256:ID`. Inspect existing sessions and tunnels,
 isolate the host if needed, and confirm a fresh attempt fails. Revocation
 cannot recall data already copied or undo a command.
 
@@ -116,8 +115,8 @@ shasum -a 256 -c "$asset.sha256"
 ```
 
 Require the expected filename and a successful match before extracting.
-The same release publishes CycloneDX inventories `phux-$tag.cdx.json`
-and `phux-mcp-$tag.cdx.json`. Inspect each with
+The same release publishes the CycloneDX inventory `phux-$tag.cdx.json`.
+Inspect it with
 `jq -r '.components[] | [.name,.version,.purl] | @tsv' FILE`.
 The inventory describes dependencies; checksum verification authenticates
 the artifact. Neither establishes independent review of the build

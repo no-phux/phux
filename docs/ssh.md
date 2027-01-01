@@ -57,7 +57,7 @@ phux host add mini --code LINK --hardware-key
 phux host renew mini --hardware-key            # migrate file key
 ```
 
-The key never leaves the chip; the file only references this Mac's enclave, so a copy signs nothing elsewhere. It doesn't stop same-user programs here from asking the enclave to sign without a prompt. Renewal keeps the old key until the server accepts the new certificate. `phux host ls` shows `hardware` or `file`; machines without an enclave refuse the flag unchanged.
+The key never leaves the chip; the file only references this Mac's enclave, so a copy signs nothing elsewhere. It doesn't stop same-user programs here from asking the enclave to sign without a prompt. Renewal keeps the old key until the new one has its place there. `phux host ls` shows `hardware` or `file`; machines without an enclave refuse the flag unchanged.
 
 ## Environment variables from your login
 
@@ -86,7 +86,7 @@ The server opens that listener only in `paired` mode and admits only an enrolled
 phux forward -L 3000:localhost:3000 --remote mini
 ```
 
-Like `ssh -L` over phux: listens on `127.0.0.1:3000` here and carries connections to `localhost:3000` on `mini` until Ctrl-C; `-L 3000` is equivalent. Repeat `-L` for more ports; if one can't listen, none does. On a drop, open connections close but listeners stay and resume after reconnect; a cut-off transfer ends early, not with an error. No `-D`/UDP; forwards don't reach a [linked machine](./remote-reference.md#linking-machines).
+Like `ssh -L` over phux: listens on `127.0.0.1:3000` here and carries connections to `localhost:3000` on `mini` until Ctrl-C; `-L 3000` is equivalent. Repeat `-L` for more ports; if one can't listen, none does. On a drop, open connections close but listeners stay and resume after reconnect; a cut-off transfer ends early, not with an error. No `-D`/UDP; on phux 1.x forwards don't reach a [linked machine](./remote-reference.md#linking-machines).
 
 ```sh
 phux forward @3 --remote mini        # pane @3's ports
@@ -155,6 +155,9 @@ forward-agent = true
 Like `ssh -A` while attached: during `phux attach mini` or while the app shows `mini`, `ssh`/`git` in panes use this machine's agent keys (`SSH_AUTH_SOCK`; app: `[rune] ssh-agent` first) from whichever machine attached last. On detach the previous machine answers; reconnect offers again. If `mini` doesn't forward agents or none exists here, attach says so once and continues. `forward-agent-keys` limits listed/signed keys.
 
 Each signature first asks (pane, host, key); anything but a deliberate yes refuses: TUI Left then Enter or Sign; app ⌘Return (Ctrl+Shift+Return on Linux) or its button. A question ignores both for half a second; typing never answers. Unanswered, it refuses after 60 s. No "always allow"; listing keys isn't asked about.
+
+In the Blood app, choose Computers, the computer, then **Lend Your SSH Keys**. It is kept under `[lend-keys]` in `desktop.toml` beside `config.toml` and goes before `forward-agent` there.
+Each signature shows a card that says which pane asks; only a click on **Sign Once** signs, never a key.
 
 On the server, set `agent = true` under `[forward]` and run `phux upgrade`. New panes get `SSH_AUTH_SOCK` pointing at the server's owner-only broker socket, **replacing** any inherited agent even when no client serves. Existing panes keep their old value; the path survives restarts. Both ends allow only listing and signing; the client refuses signatures for keys its agent lacks.
 

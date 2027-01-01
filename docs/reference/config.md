@@ -27,8 +27,8 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[[connector]]` | Outbound relay links this server supervises: relay endpoint, token-file path, and certificate pin. |
 | `[[uplink]]` | Hubs this server dials out to as a satellite, written by `phux host join`: satellite name, hub endpoint, the hub's CA pin, the enrolled identity's paths, and `link` (`full`, `mail-only`, or `share-only`). |
 | `[share]` | Share folders this hub serves. `enabled` is on unless set false, which refuses the share channel. Each `[[share.entries]]` folder needs `name` and `path`. `joined` is `rw` (the default), `ro`, or `none`: the access a full join receives. `exclude` drops named machines from that implicit grant. An empty list exposes nothing. |
-| `[[mirrors]]` | Displays and windows the server keeps mirrored, each in its own `mirror-*` session, restarted with backoff and live-reloaded (Linux; macOS skips them). |
-| `[[producers]]` | Commands kept running as document producers, each in its own `producer-*` session, like `[[mirrors]]`. |
+| `[[mirrors]]` | Displays and windows a 1.x server keeps mirrored. In 2.0 it is `phux spawn --window screen`. |
+| `[[producers]]` | Commands kept running as document producers, each in its own `producer-*` session, restarted with backoff and live-reloaded. |
 | `[[remote]]` | Remote phux servers this machine attaches to, written by `phux host add` and resolved by `phux attach <name>`; `color` overrides a host's automatic colour. |
 | `[host]` | This machine as clients draw it: `color` overrides its automatic colour (`phux host color --local`). |
 | `[[projects]]` | Named projects `phux project open <name>` resolves: a checkout path and an optional out-of-repo recipe. |
@@ -39,11 +39,13 @@ The configuration surface of `~/.config/phux/config.toml`. The loader layers you
 | `[developer]` | Developer mode: `mode = true` turns on observability for working on phux, such as the desktop app's performance overlay. Labs never depend on it. |
 | `[labs]` | Feature flags by lab id (`phux config labs list`), read by the server and every client; an absent id is the lab's default, and a retired id still loads. |
 | `[policy]` | The authorization posture read at server start: `local` (owner socket only) or `paired` (workload mTLS, scope ceilings enforced at dispatch). |
+| `[plugin-settings]` | What a plugin wants to know from you, in a table named by its id: `[plugin-settings."com.phux.browser"]`. Only the plugin reads it, so its page says what may stand there. |
+| `[browser]` | A certificate that browsers trust, beside the one that paired devices know: `certificate = "tailscale"`, or the paths of two PEM files as `certificate` and `key`. |
 | `[audit]` | How the server writes its signed audit log: `reads` is `summary` (default, folds local owner reads into one `command.summary` record per minute) or `full` (one record per read). |
 | `[voice]` | The server-side transcriber behind `TRANSCRIBE`: an argv that turns an uploaded clip into text for a paste. |
 | `[iroh]` | Direct device-to-device connections: `enabled` lets paired devices dial this server by its iroh endpoint id (`phux pair --iroh`); `relays` names your own iroh relays in place of n0's. |
-| `[organize]` | Who judges where panes belong for `phux organize`: repository matching, or `TypeSafe`'s Jev with `jev = true`. |
-| `[update]` | The terminal UI's background release check: `check = false` stops it looking for a newer phux when a client attaches. |
+| `[organize]` | Who judges where panes belong, on a 1.x server: repository matching, or `TypeSafe`'s Jev with `jev = true`. |
+| `[update]` | The terminal UI's background release check: `check = false` stops it looking for a newer phux while a client is attached, and the Blood desktop app from looking once a day. |
 | `[restore]` | Whether a starting server relaunches the panes the last server stop ended, as `phux restore` does by hand, and the `[[restore.program]]` commands a relaunch may resume a program with. |
 | `[forward]` | What `phux forward` may reach from this server: whether it serves TCP forwarding at all, the targets a client may reach besides the server's own loopback, and whether it brokers ssh-agent requests from its panes. |
 | `[lua]` | The Rex-compatible Lua file whose actions and keys the terminal client loads, and which `phux lua` checks and runs; see docs/lua.md. |
@@ -67,6 +69,7 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `defaults.approval-max-pending` | `64` |
 | `defaults.approval-max-pending-total` | `1024` |
 | `defaults.approval-ttl-secs` | `120` |
+| `defaults.browser` | unset — the Chrome or Chromium that is found. An argv: `chrome`, `chromium` or a path, then its arguments |
 | `defaults.browser-shim` | unset — on when the server has no screen (not macOS, and neither `DISPLAY` nor `WAYLAND_DISPLAY` set) and was given no `BROWSER`, off otherwise. `true` / `false` force it |
 | `defaults.clipboard-read` | `"deny"` |
 | `defaults.clipboard-write` | `"allow"` |
@@ -96,14 +99,14 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `keybindings.prefix` | `"C-a"` |
 | `keybindings.which-key` | `true` |
 | `keybindings.which-key-delay-ms` | `400` |
-| `labs.block-model` | unset — off. `true` repeats every change to sessions, tabs and panes in the form phux 2.0 will use and logs any difference, after `phux config reload` |
+| `labs.block-model` | does nothing since phux 2.0 |
 | `labs.bypane-companion` | unset — off. `true` shows a shortcut between bypane and its launch pane in the app's phone layout |
 | `labs.flood-screens` | unset — off. `true` has the app follow a flooding pane as screens, then restore its history once output stops |
 | `labs.opencode-auto-view` | unset — off. `true` switches a shown terminal to a new OpenCode conversation automatically and requires `labs.opencode-timeline` |
 | `labs.opencode-timeline` | unset — on. `false` hides OpenCode conversations in the app on desktop and phone |
 | `labs.plugin-ui` | unset — off. `true` runs plugins' `[ui]` scripts in a desktop app build with the `plugin-ui` feature |
 | `labs.predictive-echo` | unset — the app only: on for another machine's terminals on the desktop, off on the phone. `true` / `false` force it |
-| `labs.resync-logs` | unset — off. `true` logs routine terminal backpressure recovery after `phux config reload`; failed recoveries still warn |
+| `labs.resync-logs` | does nothing since phux 2.0 |
 | `limits.metadata-value-bytes` | `262144` |
 | `notifications.blocked` | `true` |
 | `notifications.done` | `true` |
@@ -141,6 +144,39 @@ Every scalar knob with its shipped default, serialized from the schema itself, p
 | `voice.timeout-secs` | unset — 30. Seconds before the transcriber is killed and the request refused |
 | `voice.transcriber` | unset — `TRANSCRIBE` is refused with a remedy. An argv; `{path}` is replaced by the uploaded clip's path and stdout is the transcript |
 
+## What a 2.0 server does nothing with
+
+A phux 2.0 server and its terminal UI load these and do nothing with them. `phux config check`, `phux config set` and the server's log name those that you set.
+
+| Key | Instead |
+|---|---|
+| `defaults.cwd-inheritance` | a new pane begins in the folder of the one in front; `phux spawn --cwd` and `phux new --cwd` name another |
+| `defaults.fixed-cwd` | `phux spawn --cwd` and `phux new --cwd` name a folder |
+| `defaults.window-size` | whoever types in a pane sizes it; `defaults.lock-size` and `phux attach --lock-size` keep yours |
+| `defaults.retain-on-exit` | `phux spawn --retain` keeps a pane after its program ended |
+| `defaults.retain-on-exit-secs` | `phux spawn --retain` keeps a pane after its program ended |
+| `defaults.retain-on-exit-max-secs` | `phux spawn --retain` keeps a pane after its program ended |
+| `defaults.retain-on-exit-max` | `phux spawn --retain` keeps a pane after its program ended |
+| `defaults.event-journal-entries` | the server has its own limit |
+| `defaults.event-journal-bytes` | the server has its own limit |
+| `limits.metadata-value-bytes` | the server has its own limit |
+| `sidebar.hosts` | the sidebar asks no command for other computers |
+| `sidebar.hosts-provider` | the sidebar asks no command for other computers |
+| `sidebar.hosts-refresh-secs` | the sidebar asks no command for other computers |
+| `sidebar.view` | the sidebar has one view |
+| `sidebar.views` | the sidebar has one view |
+| `sessions` | the terminal UI draws no colour for it |
+| `host.color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
+| `remote[].color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
+| `satellites[].color` | the terminal UI draws no colour for it; `phux host ls --json` still names it |
+| `organize` | `phux organize` sorts by repository alone, and asks nobody |
+| `share` | `phux share create` shares a folder, and `phux config check` prints that line for each one here |
+| `voice` | nothing there turns speech into text |
+| `mirrors` | `phux spawn --window screen` shows a screen there; keep it until your 1.x sessions have come over |
+| `producers` | none is started, and `phux spawn -- COMMAND` runs one but does not start it again; keep it until your 1.x sessions have come over |
+| `labs.block-model` | 2.0 is what it tried out |
+| `labs.resync-logs` | the 2.0 server logs no such thing |
+
 ## The annotated default config
 
 The base layer embedded in the binary (the files under `crates/phux-config/src/default/`, joined in order), verbatim. `phux config init` writes a fully-commented projection of it, and `phux config show --default` prints it.
@@ -163,7 +199,9 @@ The base layer embedded in the binary (the files under `crates/phux-config/src/d
 #   S-a     Shift+a; a bare capital "A" means the same
 #   Tab     a named key: Tab, BackTab, Enter, Esc, Space, Backspace,
 #           Delete, Insert, Up, Down, Left, Right, Home, End, PageUp,
-#           PageDown, F1 to F24 (case-sensitive)
+#           PageDown, F1 to F24, in any case
+#   ctrl-a  the same as C-a; alt-, shift- and cmd- work too, and join up:
+#           ctrl-shift-left
 #   |       punctuation is the key you press, so "|" is Shift+\ on a
 #           US layout; on other layouts write S- explicitly
 #
@@ -221,6 +259,10 @@ shell-integration = false
 # on when the server has no screen (not macOS, and no DISPLAY or
 # WAYLAND_DISPLAY) and no BROWSER; true or false forces it. Read when the server starts.
 # browser-shim = true
+
+# The older place for what shows web pages in panes here. It counts while
+# `command` under `[plugin-settings."com.phux.browser"]` says nothing.
+# browser = ["chromium"]
 
 # Keep a pane inspectable after its program exits: its exit status, last
 # screen, and scrollback stay until they expire or are closed. Off by
@@ -444,7 +486,7 @@ copy-mode-stay = false
 # Settings page.
 "S" = "settings"
 
-# Move every pane into the session for its repository (`phux organize`).
+# Move every tab, whole, into the session for its repository (`phux organize`).
 # Nothing is closed, and organize-undo reverses it.
 "O" = "organize"
 
@@ -596,8 +638,17 @@ exclusive = true
 [builtin-plugins]
 agent-stats = false
 agent-tools = false
+browser = true
 continuum = false
+host-stats = false
 usage = false
+
+# What a plugin wants to know from you, in a table named by the plugin's id.
+# phux passes over it: the plugin's own words say what may stand there.
+#
+# [plugin-settings."com.phux.browser"]
+# command = ["chromium"]   # what shows web pages in tiles; unset, what is found
+[plugin-settings]
 
 # Federation satellites are remote phux servers a hub can route to. The registry
 # lands before routing so operators can declare stable names and endpoints.
@@ -647,14 +698,9 @@ usage = false
 # client-key = "/home/me/.local/state/phux/uplinks/uplink.sandbox.0123456789abcdef.key"
 # link = "full"    # or "mail-only" or "share-only". Only full dials the hub.
 
-# Standing mirrors: displays and windows this server keeps mirrored, so
-# every client finds the host's screens without anyone running `phux agent
-# surface mirror` by hand. Each entry runs that mirror in its own session
-# (`mirror-display`, `mirror-display-hdmi-a-1`), restarted with backoff
-# when it exits and recreated after a restart; `phux config reload` adds
-# and removes them. On macOS the server cannot hold Screen Recording
-# access, so the desktop app runs the mirrors into those sessions while it is open.
-# An older server refuses a config with this table, so upgrade it first.
+# Screens and windows that a 1.x server keeps mirrored. In phux 2.0
+# `phux spawn --window screen` shows a screen as a tile, and nothing reads
+# this table. Keep it until your 1.x sessions have come over.
 #
 # [[mirrors]]
 # target = "display"          # or "display:OUTPUT", "App", "App:title"
@@ -664,8 +710,8 @@ usage = false
 # interval-ms = 1000
 
 # Standing producers: any command this server keeps running as a document
-# producer (`docs/resource-kinds.md#standing-producers`), in its own session
-# `producer-<name>`, restarted and reloaded like the mirrors above. A first
+# producer, in its own session
+# `producer-<name>`, restarted with backoff when it exits; `phux config reload` adds and removes them. A first
 # word `phux` is this server's own binary.
 #
 # [[producers]]
@@ -1010,6 +1056,18 @@ right = [
 #
 # [policy]
 # mode = "paired"
+
+# A certificate that browsers trust, beside the one that paired devices know
+# (`docs/remote-reference.md#a-certificate-that-browsers-trust`). Read at server
+# start; the certificate itself is read again when it is renewed.
+#
+# "tailscale" has Tailscale get one for this machine's name in the tailnet,
+# which puts that name into public logs for good. Or name two PEM files.
+#
+# [browser]
+# certificate = "tailscale"
+# certificate = "/home/ana/certs/box.pem"
+# key = "/home/ana/certs/box.key"
 
 # Signed audit log (`docs/security.md#audit-log`). Read at server start.
 #

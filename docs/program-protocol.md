@@ -40,6 +40,8 @@ A **pane** is one phux terminal and its PTY. A **program** writes to it. A
 
 phux sets `PHUX_TERMINAL_ID` (`7` for `@7`) and `PHUX_SOCKET` in every local
 pane. A program finding both MAY run `phux` with target `@$PHUX_TERMINAL_ID`.
+`PHUX_TERMINAL_SERVER` is the socket of the server that gave this number, also
+where somebody sets `PHUX_SOCKET` to another one.
 Panes also get `TERM_PROGRAM=phux`, `TERM_PROGRAM_VERSION`,
 `COLORTERM=truecolor`, and `TERM` from `defaults.term` (`xterm-phux` once
 `phux terminfo setup` installed it, else `xterm-256color`). Outer terminal
@@ -321,6 +323,11 @@ exits, the pane's shell starts in its place, in the same directory. An
 untrusted record or missing directory starts a shell instead. `tried` is saved
 before start, so a crash during resume does not retry. Precedence: agent
 integration resume, trusted OSC 7577 record, legacy `resume=`, shell.
+
+The server also reads which conversation an agent's own report names, as Codex
+sends it, and starts that agent through its integration. None of the reported
+command runs then, so it needs no `[[restore.trust]]` entry; `program-resume`
+has to be on.
 
 `phux ls -l` and `phux restore --dry-run` show the command with controls and
 bidirectional overrides escaped. Use `phux doctor --reboot` for a redacted

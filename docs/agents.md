@@ -31,9 +31,9 @@ Names you give tabs or panes take priority. The pane ID stays the same.
 
 ```text
 $ phux ls
-SESSION  STATUS
-web      needs you (1 agent waiting)
-api      1 running
+SESSION  TABS  BLOCKS  NEEDS YOU
+web      1     1       1
+api      1     1
 ```
 
 Inside phux, `C-a q` jumps to the agent that needs you, and `C-a Q` takes you
@@ -75,10 +75,10 @@ leave the one you're using alone, but that's good manners, not a locked door.
 The details live in [Agent commands and states](./agent-reference.md):
 
 - <a id="agent-states"></a>[What `working`, `blocked`, `idle`, `done` and `unknown` mean](./agent-reference.md#agent-states)
+- [Ask you from a script or an agent, and wait for your answer](./building.md#read-and-answer-asks)
 - <a id="driving-an-agent-in-a-pane"></a>[Prompt, answer and wait for an agent from a script](./agent-reference.md#driving-an-agent-in-a-pane)
 - <a id="mail-and-path-claims"></a>[Mail and path claims](./agent-reference.md#mail-and-path-claims)
 - <a id="mail-across-a-hub"></a>[Mail between machines](./agent-reference.md#mail-across-a-hub)
-- <a id="hand-off-through-a-share"></a>[Hand off files through a share](./agent-reference.md#hand-off-through-a-share)
 - <a id="launch-from-any-terminal"></a>[Make plain `claude` or `codex` start inside phux](./agent-reference.md#launch-from-any-terminal)
 - <a id="skill-setup"></a>[Teach your agents phux with a skill](./agent-reference.md#skill-setup)
 - <a id="agents-without-an-integration"></a>[Report state from any program](./agent-reference.md#agents-without-an-integration)

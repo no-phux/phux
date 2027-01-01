@@ -5,10 +5,11 @@ order: 5
 
 # Host operations
 
-Check the host's feature bits before requesting files, Git data, push notifications or agent endpoints.
+Check the host's feature bits before requesting files, Git data, push notifications or, of a
+1.x server, agent endpoints.
 
-The [kinds reference](./reference/kinds.md) lists [protocol](./protocol.md)
-tags, verbs and feature bits. A hub returns `UNSUPPORTED_SATELLITE_ROUTE`
+The [schema](./spec/wire-schema.json) lists [protocol](./protocol.md)
+tags. A hub returns `UNSUPPORTED_SATELLITE_ROUTE`
 if the selected satellite lacks the required bit.
 
 ## File transfer
@@ -19,7 +20,7 @@ upload. Only whole-file digest verification, sync, and rename publish it; a
 mismatch discards the partial. Partial uploads expire; completed files are
 never TTL-deleted.
 
-`GET_FILE` reads any regular file the server's user can read, by absolute
+A file read takes any regular file the server's user can read, by absolute
 path, from the server or a named satellite `host`, in chunks of at most 8 MiB.
 It is `INPUT` on the server. Each chunk is stateless and returns current size;
 the last also returns a whole-file SHA-256. Resume from your own offset; never
@@ -45,7 +46,16 @@ An optional trailing byte names the answer contract (none is 1). Under
 returns the commit, changed files, and patch (send only with the bit); a stage
 that landed but whose status re-read failed answers `applied` (read status
 again); a host without `git` refuses `git_unavailable`. Contract-1 clients
-never see those two. [`phux git`](./reference/cli.md#phux-git) and MCP
+never see those two.
+
+Under `features_ext2.CHECKOUT_WAIT`, `{"op":"wait","seen":""}` tells of what
+is written. The answer `{"kind":"stamp","stamp":"…"}` comes at once when the
+stamp is not `seen`, else when the checkout, its branch or a changed file is
+another, and after about 20 s in any case; send its stamp as the next `seen`.
+With `path`, absolute or from the Terminal's folder, it is about that one file.
+A connection has at most 16 waits, `SHARE` feeds among them.
+
+[`phux git`](./reference/cli.md#phux-git) and MCP
 `phux_git` wrap it; [`checkout.rs`](../crates/phux-protocol/src/checkout.rs)
 owns the shapes.
 
@@ -98,45 +108,60 @@ grant as bearer:
 `waiting` = agents `blocked` + held approvals; `working` = `working` records.
 Nothing else leaves the host; both 0 ends the card.
 
-## Shares
-
-`SHARE` (tag `0x59`, `features_ext2.SHARE`) reads, writes, edits, moves,
-lists, removes, restores, greps, and follows changes in a `[share]` folder.
-Advertised by default; `[share] enabled = false` clears it and the command is
-`UNAVAILABLE`. Owner socket only, on the server's existing endpoint. A hub
-with no `[[share.entries]]` lists nothing and creates no store. See
-[shares](./share.md).
-
-The body is JSON (≤1 MiB) in
-[`ShareRequest`](../crates/phux-protocol/src/share/request.rs); the answer is
-JSON in `CommandValue::Json`. Writes carry ≤64 KiB `data`. Errors:
-`stale_revision` (with `current_rev`, `current_sha`), `not_found`,
-`invalid_path`, `too_large` (with `detail` naming the limit), `forbidden`,
-`conflict`, `invalid_pattern`, `cursor_expired`. Unknown request fields are
-refused.
-
-For multipart writes send a fresh random UUID as 32 lowercase hex digits in
-`upload_id` on every chunk. `end: false` stages bytes; nonzero `offset` must
-match that upload's staged length for the same caller/share/path. The server
-refuses unidentified multipart chunks; one-shot writes (`offset: 0`, `end:
-true`) may omit `upload_id`. This is independent of optional `idempotency_key`,
-which replays a published answer within the same caller/share/path.
+The server takes the same object from the `host.away` method, as `to` beside
+the `device`: 1 to 64 letters, digits, `-` and `_`. Without `to` it posts no
+more. Only the owner's own devices may ask, and what one left goes with its
+pairing.
 
 ## Host checklist
 
 `HOST_CHECKLIST` answers the `checklist` document of the host's `phux doctor
 --json`, or `UNAVAILABLE` with the reason. It needs `INVENTORY` on the server.
 
+## A pane's agent as a conversation
+
+A 2.0 server talks with an agent that has an API of its own, OpenCode for now, or has [a
+plugin](./plugin-talks.md) read what was said, and shows that as an output of the agent's session block (creator `phux.agent`, flavor `session`,
+bound to the terminal's block).
+
+- **Is it there?** `detail.talk` in the block's status: absent, there is only the terminal;
+  `{}`, open it; `{"why":"..."}`, it can't be, and that is why. With `can`, only the methods
+  in it work: `{"can":[]}` is a conversation that is only read.
+- **Did it begin?** An agent at its first screen has no conversation, and OpenCode names the
+  next one: `detail.fresh` is that, in place of `detail.native_id`. It is `live` with no entries, and
+  the first `tell` begins it. The block stays the same. What the agent refuses leaves nothing there.
+- **Read:** `VIEW_OPEN` of the output `conversation` in the format `talk/1`. The cut is
+  `{"entries","older","state"}`, each piece of output `{"changes":[...]}`. A cut can come
+  again at any time and replaces all. Never sort entries, and never read an id.
+- **Write:** `BLOCK_CALL` of `tell` (`agent.tell/1`, `{"pane","text"}`) or `stop`
+  (`agent.stop/1`, `{"pane"}`). `pane` is the key of the terminal's block. The same
+  `tell` with the same operation is said once, so send it again when the line broke.
+- **Questions** are the asks of the session block, answered with `ASK_ANSWER`.
+
+| `phase` | Means |
+| --- | --- |
+| `joining` | The server is asking the agent. Keep what you showed. |
+| `live` | Up to date. Only now can something be said. |
+| `away` | The agent is not reached, `why` says it. It is tried again. |
+| `refused` | The conversation is gone. |
+
+[`talk.rs`](../crates/phux-protocol/src/v2/talk.rs) has the shapes and limits, and
+[`talk.json`](../crates/phux-protocol/tests/v2/talk.json) has examples with what comes of
+them. [Security](./agent-security.md#conversations-of-an-agent) has who may do it.
+
 ## Agent provider endpoints
+
+Only a 1.x server answers this. One of 2.0 has
+[the conversation itself](#a-panes-agent-as-a-conversation) and gives out no password.
 
 `AGENT_SESSION_ENDPOINT` (feature `AGENT_SESSION_ENDPOINT`) names an agent
 session and answers where its provider's own server listens on the server's
 host, with credentials. The client talks directly; remote clients reach the
-port through a TCP forward (`LocalForwards::ensure` in `phux-client-runtime`).
+port through a TCP forward.
 
 - It needs `INPUT` on the session's parent Terminal and `INPUT` on the server
   (typing grant + forward grant); a grant naming only the session, its Group,
-  or host is not enough ([security](./security.md#agent-provider-endpoints)).
+  or host is not enough ([security](./agent-security.md#agent-provider-endpoints)).
 - Answer JSON (≤16 KiB): `{"kind":"endpoint","provider","url","port","auth"}`
   or `{"kind":"refused","code","message"}`. `auth` is `{"scheme":"none"}` or
   `{"scheme":"basic","username","password"}`. Skip unknown fields; fold
