@@ -130,12 +130,15 @@ pub struct Port { pub port: u16, pub address: str, pub family: str, pub pid: i32
 @derive(std.Json)
 pub struct Ports { pub ports: Vec<Port>, pub more: bool = false }
 
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum Outcome { Exited, Gone, TimedOut }
+
 @derive(std.Json, std.JsonSchema)
 pub struct Waited {
     pub schema_version: u32 = 1,
     pub resource: str,
-    /// `exited`, `gone` or `timed_out`.
-    pub outcome: str,
+    pub outcome: Outcome,
     pub exit: Option<Exit> = .None,
     pub waited_ms: u64,
     pub block: Option<phux.link.BlockRow> = .None,
@@ -306,16 +309,16 @@ priv fn wait(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         .Ok(found) => found,
         .Err(no) => {
             if no.code != "no_such_target" { fail no }
-            return finish(Waited { resource: c.target.clone(), outcome: "gone", waited_ms: since(started) }, mut out)
+            return finish(Waited { resource: c.target.clone(), outcome: .Gone, waited_ms: since(started) }, mut out)
         },
     }
     let end = ended(mut l, found, until)?
     let row: Option<phux.link.BlockRow> = match try row_of(mut l, found) { .Ok((_, row)) => .Some(row), .Err(_) => .None }
-    let (outcome, exit): (str, Option<Exit>) = match end {
-        .Exited => ("exited", if row is .Some(b) { exit_of(b) } else { .None }),
-        .Left(exit) => ("exited", .Some(exit)),
-        .Gone => ("gone", .None),
-        .TimedOut => ("timed_out", .None),
+    let (outcome, exit): (Outcome, Option<Exit>) = match end {
+        .Exited => (.Exited, if row is .Some(b) { exit_of(b) } else { .None }),
+        .Left(exit) => (.Exited, .Some(exit)),
+        .Gone => (.Gone, .None),
+        .TimedOut => (.TimedOut, .None),
     }
     finish(Waited { resource: found.at.text(), outcome, exit, waited_ms: since(started), block: row }, mut out)
 }
@@ -349,12 +352,12 @@ priv fn left(s: wire.SessionView, block: wire.BlockKey) -> End {
 }
 
 priv fn finish(w: Waited, mut out: phux.Out) -> u8 needs { phux.Io } {
-    let code: u8 = match w.outcome { "exited" => 0, "gone" => 1, _ => 124 }
+    let code: u8 = match w.outcome { .Exited => 0, .Gone => 1, .TimedOut => 124 }
     if out.json { out.answer(w); return code }
     match w.outcome {
-        "exited" => out.line("${w.resource} exited: ${if w.exit is .Some(e) { e.text() } else { "status unknown" }}"),
-        "gone" => out.say(.Error, "${w.resource} is gone"),
-        _ => out.say(.Error, "resource wait timed out after ${w.waited_ms}ms"),
+        .Exited => out.line("${w.resource} exited: ${if w.exit is .Some(e) { e.text() } else { "status unknown" }}"),
+        .Gone => out.say(.Error, "${w.resource} is gone"),
+        .TimedOut => out.say(.Error, "resource wait timed out after ${w.waited_ms}ms"),
     }
     code
 }

@@ -139,7 +139,7 @@ priv fn take(c: Take, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     for path in c.paths { paths.push(absolute(path, c.me.for_tool)?) }
     let request = mail.Request.TakeClaim { holder: holder.clone(), paths, exclusive: !c.shared, ttl_secs: lasts(c.ttl), note: (c.note ?? "").clone() }
     let .Outcome(outcome) = phux.letters.asked(request)? else { fail phux.letters.unfit("a claim") }
-    let is_granted = outcome.outcome == "granted"
+    let is_granted = outcome.outcome == .Granted
     if out.json { out.line(std.json.encode(Taken { holder, claim: outcome.clone(), identity_note: c.me.note(me) })); return if is_granted { 0 } else { 1 } }
     if is_granted { shown(mut out, outcome.claims); return 0 }
     out.say(.Error, "a live acquisition overlaps; nothing was claimed")

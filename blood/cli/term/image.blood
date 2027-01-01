@@ -5,7 +5,7 @@ namespace phux.image
 @derive(Copy, Eq, Show)
 pub struct Image { png: bool = false, width: u32 = 0, height: u32 = 0 }
 
-pub fn Image.format(i: Image) -> Option<str> { if i.width == 0 { .None } else { .Some(if i.png { "png" } else { "jpeg" }) } }
+pub fn Image.format(i: Image) -> Option<phux.document.PictureKind> { if i.width == 0 { .None } else { .Some(if i.png { .Png } else { .Jpeg }) } }
 pub fn Image.width(i: Image) -> Option<u32> { if i.width == 0 { .None } else { .Some(i.width) } }
 pub fn Image.height(i: Image) -> Option<u32> { if i.width == 0 { .None } else { .Some(i.height) } }
 

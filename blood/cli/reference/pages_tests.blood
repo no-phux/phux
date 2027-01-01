@@ -92,3 +92,10 @@ test "the page of files names the files that are used" {
         expect_none(wrong)
     }
 }
+
+test "the page names every tool that has to be confirmed" {
+    for t in phux.tool.all(phux.commands()) {
+        let has_to = t.takes().any({ x => x.said.tool == "confirm" })
+        std.test.assert_eq(t.name, CONFIRMED.contains("`${t.name}`"), has_to)
+    }
+}

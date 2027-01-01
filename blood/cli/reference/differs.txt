@@ -25,9 +25,7 @@
 + | `phux.terminal` | `command` | `OBSERVE` | `GET_SCREEN`, `text`, `ports` |
 # parity.md
 - Every tool the MCP adapter (`phux mcp`) serves, the `phux` verb it mirrors, and how it runs. `in-process` tools spawn no subprocess and return the document the CLI verb prints, built by the same `phux-client` function. A `CLI` tool runs the canonical `phux` binary with argv, never a shell, for the reason listed. On a phux 2.0 server every tool that asks the server runs its verb that way. The parity gate holds this table to the live tool catalog and the CLI grammar, so it cannot drift from the adapter.
-- The adapter requires `confirm: true` where the CLI asks for `--yes`: `phux_kill`, `phux_app_close`, `phux_rm`, `phux_detach`, `phux_signal` (interrupt, terminate or kill) and `phux_approve` (approval only).
 + Every tool that `phux mcp` serves, and the `phux` verb it mirrors. A tool runs the same `phux` with argv, never a shell, bounded in time and output, and returns the document that the verb prints with `--json`.
-+ The adapter requires `confirm: true` where the CLI asks for `--yes`: `phux_kill`, `phux_detach`, `phux_signal` (interrupt, terminate or kill), `phux_rm`, `phux_app_close`, `phux_approve`, for `phux_approve` only to approve.
 # cli.md
 - `phux mission`
 - `phux mission add`
@@ -48,6 +46,8 @@
 - `phux omarchy setup`
 - `phux omarchy status`
 + `phux theme off`
+  # Command line
++ A plugin may bring a word of its own, with its own help: `phux omarchy` is that of the plugin `omarchy`, which comes with phux.
   `phux`
 -   mission       See who does what for one goal, and what is done
 -   omarchy       Fit phux into an Omarchy desktop

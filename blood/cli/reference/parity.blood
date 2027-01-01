@@ -54,14 +54,15 @@ pub fn parity() -> Page {
     body.push("\n## CLI verbs without a tool\n\nAgent-facing verbs that have no MCP tool yet:\n\n")
     for (words, why) in NO_TOOL { body.push("- `phux ${words}`: ${why}.\n") }
     body.push("\n## Annotation sources\n\nThe hints describe the most a tool can do. Read-only tools change nothing. Destructive tools can end a process, disconnect clients, release a held action, change files, send input or execute a program.\n\n")
-    body.push("The adapter requires `confirm: true` where the CLI asks for `--yes`: ")
-    body.push(std.text.join([if t.name == "phux_signal" { "`phux_signal` (interrupt, terminate or kill)" } else { code(t.name) } for t in tools if t.takes().any({ x => x.said.tool == "confirm" })], ", "))
-    body.push(", for `phux_approve` only to approve.\n")
+    body.push("${CONFIRMED}\n")
     Page {
         file: "parity.md", title: "CLI and MCP parity", summary: "Every MCP tool, the CLI verb it mirrors, and its annotations.",
         lede: "Each MCP tool, the `phux` command it mirrors, and its read-only and destructive hints.", body,
     }
 }
+
+/// A test holds it to the tools.
+priv const CONFIRMED: str = "The adapter requires `confirm: true` where the CLI asks for `--yes`: `phux_kill`, `phux_app_close`, `phux_rm`, `phux_detach`, `phux_signal` (interrupt, terminate or kill) and `phux_approve` (approval only)."
 
 priv const PARITY_BEFORE: str = r#"Every tool that `phux mcp` serves, and the `phux` verb it mirrors. A tool runs the same `phux` with argv, never a shell, bounded in time and output, and returns the document that the verb prints with `--json`.
 

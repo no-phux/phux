@@ -31,13 +31,17 @@ pub struct Screen {
 @derive(std.Json, std.JsonSchema, Copy, Eq)
 pub struct Cursor { pub x: u16, pub y: u16, pub visible: bool }
 
-@derive(std.Json, std.JsonSchema)
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum Mark { Output, Input, Prompt }
+
+@derive(std.Json, std.JsonSchema, Copy)
 pub struct Cell {
     pub col: u16,
     pub row: u16,
-    /// What the shell marked it as: `output`, `input` or `prompt`.
+    /// What the shell marked it as.
     @std.Json(omit_empty: true)
-    pub semantic: Option<str>,
+    pub semantic: Option<Mark>,
     pub style: phux.frame.Style,
 }
 
@@ -117,7 +121,7 @@ pub fn Screen.to_cursor(mut s: Screen) {
     let .Some(cursor) = s.cursor else { return }
     while s.lines.len() > cursor.y.to_u64() + 1 && s.lines[s.lines.len() - 1].trim().is_empty() { let _ = s.lines.pop() ?? "" }
     let rows = s.lines.len()
-    if s.cells is .Some(cells) { s.cells = .Some([c.clone() for c in cells if c.row.to_u64() < rows]) }
+    if s.cells is .Some(cells) { s.cells = .Some([c for c in cells if c.row.to_u64() < rows]) }
     if s.soft_wrap is .Some(w) { s.soft_wrap = .Some(Wrap { lines: [i for i in w.lines if i.to_u64() + 1 < rows], scrollback: w.scrollback.clone() }) }
 }
 
