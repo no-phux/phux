@@ -23,7 +23,7 @@ jobs:
       - run: |
           # First: it fetches SQLite, which the server is built with.
           bun tools/main.ts blood-store test .
-          for part in engine terminal client model wire config server dev; do
+          for part in engine terminal client model wire config plugin cli server dev; do
             (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test)
           done
           cd blood/dev && "$BLOOD" build --dev pdev.main -o "$RUNNER_TEMP/pdev"

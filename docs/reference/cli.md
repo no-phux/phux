@@ -2292,7 +2292,7 @@ Preserves comments, user overrides, and other extends entries.
 Usage: phux config distro use [--json] <NAME_OR_PATH>
 
 Arguments:
-  <NAME_OR_PATH>
+  <NAME_OR_PATH>  A bundled name, or a path to a layer file or its directory.
 
 Flags:
       --json           Print JSON instead of text (`phux help json`).

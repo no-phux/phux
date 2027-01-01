@@ -1,0 +1,31 @@
+/// A question that a block waits with, as JSON.
+namespace phux.link
+
+/// `body` is there when it is longer than its one line, `notes` when a suggestion says more than its label, and
+/// `answerable` when nobody can answer it here.
+@derive(std.Json, std.JsonSchema)
+pub struct Question {
+    pub id: str,
+    pub revision: u64,
+    pub question: str,
+    pub suggestions: Vec<str>,
+    @std.Json(omit_empty: true)
+    pub body: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub notes: Option<Vec<Option<str>>> = .None,
+    @std.Json(omit_empty: true)
+    pub answerable: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub link: Option<str> = .None,
+}
+
+pub fn Question.of(a: wire.Ask) -> Question {
+    let options: Vec<wire.AskOption> = if a.form is .Known(.Choice(c)) { c.options.clone() } else { [] }
+    let has_notes = options.any({ o => o.note is .Some(_) })
+    Question {
+        id: a.id.text(), revision: a.revision, question: a.title.clone(), suggestions: [o.label.clone() for o in options], body: a.body.clone(),
+        notes: if has_notes { .Some([o.note.clone() for o in options]) } else { .None },
+        answerable: if a.answerable { .None } else { .Some(false) },
+        link: if a.open_in is .Some(w) { .Some(w.text()) } else { .None },
+    }
+}

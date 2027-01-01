@@ -24,7 +24,7 @@ pub fn phux_bin() -> &'static str {
         .into_iter()
         .find_map(|key| std::env::var(key).ok())
         .expect("run under `cargo test` or `cargo nextest`, which export the phux binary path");
-        with_server(phux.as_ref()).map_or(phux, |judged| {
+        judged(phux.as_ref()).map_or(phux, |judged| {
             judged
                 .into_os_string()
                 .into_string()
@@ -33,42 +33,132 @@ pub fn phux_bin() -> &'static str {
     })
 }
 
-/// `$PHUX_TEST_SERVER` names a program to run wherever `phux server` would.
-/// Then this is the same `phux` in a folder with that program beside it, which
-/// is where a development build looks (`src/commands/server/stand_in.rs`).
-/// The one that cargo built never has it, so no other run finds it there.
-pub fn with_server(phux: &Path) -> Option<PathBuf> {
+/// The program that a server started by the `phux` under test runs as, which an
+/// upgrade replaces. A command line in Blood starts another one than itself.
+pub fn serving(phux: &Path) -> PathBuf {
+    let phux = judged(phux).unwrap_or_else(|| phux.to_path_buf());
+    let other = phux.with_file_name("rust").join("phux");
+    if other.exists() { other } else { phux }
+}
+
+/// What a run judges in place of a part of `phux`.
+struct Others {
+    /// `$PHUX_TEST_SERVER` names a program to run wherever `phux server` would.
+    server: Option<PathBuf>,
+    /// `$PHUX_TEST_CLI` names another command line.
+    cli: Option<PathBuf>,
+}
+
+/// The `phux` to run in place of `phux` when another program is judged
+/// (`just server-judge`, `just cli-judge`).
+pub fn judged(phux: &Path) -> Option<PathBuf> {
     static JUDGED: OnceLock<Option<PathBuf>> = OnceLock::new();
     let judged = JUDGED.get_or_init(|| {
-        let server = std::env::var_os("PHUX_TEST_SERVER")?;
-        let server = std::fs::canonicalize(server).expect("PHUX_TEST_SERVER names a program");
-        Some(side_by_side(phux, &server).expect("put phux beside the server to judge"))
+        let named = |key: &str| {
+            let program = std::env::var_os(key)?;
+            Some(std::fs::canonicalize(program).expect("the variable names a program"))
+        };
+        let others = Others {
+            server: named("PHUX_TEST_SERVER"),
+            cli: named("PHUX_TEST_CLI"),
+        };
+        if others.server.is_none() && others.cli.is_none() {
+            return None;
+        }
+        Some(side_by_side(phux, &others).expect("put phux beside what is judged"))
     });
     judged.clone()
 }
 
-fn side_by_side(phux: &Path, server: &Path) -> std::io::Result<PathBuf> {
+/// A folder with what is judged, for all the processes of a run.
+fn side_by_side(phux: &Path, others: &Others) -> std::io::Result<PathBuf> {
     let parent = phux.with_file_name("judged");
     std::fs::create_dir_all(&parent)?;
-    // One folder for each pair, for all the processes of a run.
-    let mut pair = std::hash::DefaultHasher::new();
-    for file in [phux, server] {
+    let mut set = std::hash::DefaultHasher::new();
+    for file in [Some(phux), others.server.as_deref(), others.cli.as_deref()]
+        .into_iter()
+        .flatten()
+    {
         let is = file.metadata()?;
-        (file, is.len(), is.modified()?).hash(&mut pair);
+        (file, is.len(), is.modified()?).hash(&mut set);
     }
-    let dir = parent.join(format!("{:x}", pair.finish()));
+    // A command line in Blood is a development build when it lies below `target`.
+    let pair = parent.join(format!("{:x}", set.finish()));
+    let dir = pair.join("target");
     if !dir.exists() {
         let new = tempfile::tempdir_in(&parent)?;
-        std::fs::hard_link(phux, new.path().join("phux"))?;
-        std::os::unix::fs::symlink(server, new.path().join("phux-test-server"))?;
+        fill(&new.path().join("target"), &dir, phux, others)?;
         // Another process may have been first.
-        if let Err(why) = std::fs::rename(new.path(), &dir)
+        if let Err(why) = std::fs::rename(new.path(), &pair)
             && !dir.exists()
         {
             return Err(why);
         }
     }
     Ok(dir.join("phux"))
+}
+
+/// Writes that folder at `new`. It will be at `dir`.
+fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result<()> {
+    std::fs::create_dir(new)?;
+    let own = if others.cli.is_some() {
+        new.join("rust")
+    } else {
+        new.to_path_buf()
+    };
+    std::fs::create_dir_all(&own)?;
+    std::fs::hard_link(phux, own.join("phux"))?;
+    if let Some(server) = &others.server {
+        // Where a development build looks (`src/commands/server/stand_in.rs`).
+        // The one that cargo built never has it, so no other run finds it there.
+        std::os::unix::fs::symlink(server, own.join("phux-test-server"))?;
+    }
+    if let Some(cli) = &others.cli {
+        let (rust, blood) = (dir.join("rust/phux"), dir.join("cli/phux"));
+        std::fs::create_dir(new.join("cli"))?;
+        std::fs::copy(cli, new.join("cli/phux"))?;
+        // It starts what it finds beside itself as the server.
+        script(
+            &new.join("cli/phuxd"),
+            &format!("exec '{}' \"$@\"\n", rust.display()),
+        )?;
+        script(&new.join("phux"), &chooser(&blood, &rust))?;
+    }
+    Ok(())
+}
+
+/// `phux` of the two: the other command line, and the Rust one only for what
+/// `$PHUX_TEST_CLI_LACKS` names, with a comma after each: a command, two words
+/// of one, or `--remote`. Without a word, `phux` is `attach`.
+fn chooser(blood: &Path, rust: &Path) -> String {
+    let lacks = std::env::var("PHUX_TEST_CLI_LACKS").unwrap_or_default();
+    format!(
+        r#"word= both= dials= skip=
+for a in "$@"; do
+  if [ "$skip" ]; then skip=; continue; fi
+  case "$a" in
+    --) break ;;
+    --remote|--remote=*) dials=--remote ;;
+    --socket|--color|--rec) skip=1 ;;
+    -h|--help|-V|--version|--skill*|--capabilities) word=${{word:--}} ;;
+    -*) ;;
+    *) if [ -z "$word" ]; then word=$a; elif [ -z "$both" ]; then both="$word $a"; fi ;;
+  esac
+done
+for one in "${{word:-attach}}" "$both" "$dials"; do
+  case ",{lacks}," in *",${{one:--}},"*) exec '{rust}' "$@" ;; esac
+done
+exec '{blood}' "$@"
+"#,
+        rust = rust.display(),
+        blood = blood.display(),
+    )
+}
+
+fn script(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::write(path, format!("#!/bin/sh\n{text}"))?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
 }
 
 /// `phux mcp`, the tool server, of the `phux` under test.

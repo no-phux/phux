@@ -1,0 +1,77 @@
+/// Rows with columns that line up.
+namespace phux
+
+@derive(Eq, Show)
+pub enum Row { Cells(Vec<str>), Line(str) }
+
+/// A column that is empty in every row is not shown, and neither is its heading.
+pub struct Table {
+    pub heads: Vec<str> = [],
+    pub rows: Vec<Row> = [],
+}
+
+pub fn Table.of(heads: [str]) -> Table { Table { heads: [h.clone() for h in heads] } }
+
+pub fn Table.row(mut t: Table, move cells: Vec<str>) { t.rows.push(.Cells(cells)) }
+pub fn Table.line(mut t: Table, text: str) { t.rows.push(.Line(text.trim_end())) }
+
+/// How wide `text` is on a screen. Colours take no room.
+pub fn width(text: str) -> u64 {
+    if !text.contains("\x1b") { return text.str_width() }
+    let bare = ""
+    let i: u64 = 0
+    while i < text.len() {
+        if text.byte(i) == 0x1b && text.matches_at(i + 1, "[") {
+            i = text.skip_bytes(i + 2, { b => b < 0x40 }) + 1
+            continue
+        }
+        let next = text.next_grapheme(i)
+        bare.push(text[i..next])
+        i = next
+    }
+    bare.str_width()
+}
+
+pub fn Table.lines(t: Table) -> Vec<str> {
+    let wide: Vec<Option<u64>> = [Option<u64>.None for _ in t.heads]
+    for r in t.rows {
+        let .Cells(cells) = r else { continue }
+        while wide.len() < cells.len() { wide.push(.None) }
+        for i in 0..cells.len() {
+            if cells[i].is_empty() { continue }
+            let so_far = wide[i] ?? if i < t.heads.len() { width(t.heads[i]) } else { 0 }
+            wide[i] = .Some(std.num.max(so_far, width(cells[i])))
+        }
+    }
+    let out: Vec<str> = []
+    if !t.heads.is_empty() && wide.any({ w => w is .Some(_) }) { out.push(set(t.heads, wide)) }
+    for r in t.rows { out.push(match r { .Cells(cells) => set(cells, wide), .Line(text) => text.clone() }) }
+    out
+}
+
+priv fn set(cells: Vec<str>, wide: Vec<Option<u64>>) -> str {
+    let out = ""
+    for i in 0..cells.len() {
+        let .Some(w) = wide[i] else { continue }
+        if !out.is_empty() { out.push("  ") }
+        out.push(cells[i])
+        out.push(" ".repeat(w - std.num.min(w, width(cells[i]))))
+    }
+    out.trim_end()
+}
+
+/// `label:  value`, the values below each other. More lines of a value stand below its first.
+pub fn key_values(fields: Vec<(str, str)>) -> Vec<str> {
+    let most: u64 = 0
+    for f in fields { most = std.num.max(most, width(f.0) + 1) }
+    let out: Vec<str> = []
+    for f in fields {
+        let lead = "${f.0}:"
+        lead.push(" ".repeat(most - width(lead)))
+        for line in f.1.split("\n") {
+            out.push("${lead}  ${line}".trim_end())
+            lead = " ".repeat(most)
+        }
+    }
+    out
+}

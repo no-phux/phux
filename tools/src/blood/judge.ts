@@ -3,7 +3,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
 import { repoPath, ROOT } from "../lib/repo.ts";
-import { strings, table } from "../lib/value.ts";
+import { str, strings, table } from "../lib/value.ts";
 import { filterset, runTests } from "./suites.ts";
 
 const LIST = "tools/src/blood/server-judge.toml";
@@ -72,6 +72,63 @@ export async function judge(server: string, what: string): Promise<number> {
     // With a filter of one's own, a listed test that was not selected is no failure.
     const ran = (test: string): boolean => what === "listed" || what === "all()" || all.has(test);
     const { lines, code } = verdict(listed, all, idle, ran);
+    console.log(lines.join("\n"));
+    return code;
+  } finally {
+    forget();
+  }
+}
+
+const CLI_LIST = "tools/src/blood/cli-judge.toml";
+
+export interface CliList {
+  /** What goes to the Rust command line. */
+  readonly rust: readonly string[];
+  /** Each test that does not pass yet, as `binary::module::test`, and why. */
+  readonly fails: ReadonlyMap<string, string>;
+}
+
+export function readCliList(): CliList {
+  const document = table(Bun.TOML.parse(readFileSync(repoPath(CLI_LIST), "utf8")));
+  const causes = Object.entries(table(document["fails"]));
+  return {
+    rust: strings(document["rust"]),
+    fails: new Map(causes.map(([test, cause]) => [test, str(cause) ?? ""])),
+  };
+}
+
+/** What to say, and the exit status: every test has to pass but those that the list names. */
+export function cliVerdict(
+  fails: ReadonlyMap<string, string>,
+  all: ReadonlyMap<string, boolean>,
+): { readonly lines: readonly string[]; readonly code: number } {
+  const failed = [...all].flatMap(([test, ok]) => (ok ? [] : [test])).toSorted();
+  const broken = failed.filter((test) => !fails.has(test));
+  const fixed = [...fails.keys()].filter((test) => all.get(test) === true);
+  const lines = [`${all.size - failed.length} of ${all.size} passed`];
+  const unseen = failed.filter((test) => fails.get(test)?.startsWith("here:") === true);
+  if (unseen.length > 0)
+    lines.push(
+      `${unseen.length} that did not pass lack something on this computer: see them pass in CI`,
+    );
+  if (fixed.length > 0)
+    lines.push(`\npass now: take them out of ${CLI_LIST}`, ...fixed.map((t) => `  ${t}`));
+  if (broken.length > 0) lines.push("\ndid not pass:", ...broken.map((t) => `  ${t}`));
+  return { lines, code: broken.length > 0 ? 1 : 0 };
+}
+
+/** Run the tests that `filter` selects with `cli` wherever they run `phux`, and the Rust server. */
+export async function judgeCli(cli: string, filter: string): Promise<number> {
+  if (!existsSync(cli)) throw new Failure(`there is no ${cli}`);
+  const { rust, fails } = readCliList();
+  forget();
+  try {
+    const all = await runTests(
+      ["--tests"],
+      ["--profile", "judge", "-E", `kind(test) & (${filter})`],
+      { PHUX_TEST_CLI: cli, PHUX_TEST_CLI_LACKS: rust.join(",") },
+    );
+    const { lines, code } = cliVerdict(fails, all);
     console.log(lines.join("\n"));
     return code;
   } finally {

@@ -1,0 +1,141 @@
+/// The checks of what coding agents know of phux.
+namespace phux.doctor
+
+priv fn home() -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty("HOME") }
+
+priv fn shim_path(home: str) -> str needs { std.sys.Env } { "${phux.shims.folder(home)}/claude" }
+
+priv fn shim() -> Check needs { std.sys.Env, std.sys.Fs } {
+    let .Some(home) = home() else {
+        return warn("agent-shim", "cannot tell where the claude-in-phux shim would live because HOME is unset", "set HOME and re-run `phux doctor`")
+    }
+    let path = shim_path(home)
+    let text: Option<str> = try std.sys.Fs.read_text(path)
+    shim_check(if text is .Some(t) { .Some(phux.shims.schema_of(t)) } else { .None }, phux.shims.CLAUDE_SCHEMA, path)
+}
+
+/// A warning at most: scripts go by the exit code, and most have nothing to do with Claude.
+pub fn shim_check(installed: Option<u32>, current: u32, path: str) -> Check {
+    let .Some(found) = installed else { return pass("agent-shim", "no claude-in-phux shim installed") }
+    if found == current { return pass("agent-shim", "claude-in-phux shim at ${path} is current (schema ${current})") }
+    if found < current {
+        return warn("agent-shim", "claude-in-phux shim at ${path} is schema ${found}, but this phux writes schema ${current}",
+            "re-run `phux agent install-claude` — ${stale_shim(found)}")
+    }
+    warn("agent-shim", "claude-in-phux shim at ${path} is schema ${found}, newer than the schema ${current} this phux writes",
+        "this binary is older than the installed shim: upgrade it with `phux update`, or re-run `phux agent install-claude` to pin the shim to this binary")
+}
+
+/// What somebody lives with who has the old one.
+priv fn stale_shim(found: u32) -> str {
+    match found {
+        0 | 1 => "schema 1 declares an agent state on every Claude hook, which stands the server-side detector down for the whole session, so a dead Claude keeps a live badge",
+        2 => "schema 2 rewrites the agent record on every Claude hook, which resets the detected state at the end of every turn and makes `phux agent wait` report the agent as departed",
+        3 => "schema 3 leaves lifecycle timing to screen detection and cannot publish the Claude Stop hook's exact `done` edge",
+        4 => "schema 4 never reads the hook payload, so it cannot open or feed the pane's agent session stream and `PreToolUse`/`PostToolUse` are not wired",
+        5 => "schema 5 feeds lifecycle records only, so the pane's agent session stream carries no transcript of prompts, tool results, or replies",
+        _ => "the installed shim predates this binary's wrapper behavior",
+    }
+}
+
+/// What `phux skill setup` writes. crates/phux/src/skill/setup.rs has the same.
+priv const STUB: [str; 17] = [
+    "---",
+    "name: phux",
+    "description: Drive phux, the terminal multiplexer built for agents. Use for any task about terminals, sessions, panes, sending keys to or reading a terminal screen, running a command in another pane, or starting, watching and supervising coding agents.",
+    "metadata:",
+    "  phux-stub: \"1\"",
+    "---",
+    "",
+    "<!-- Installed by `phux skill setup`. Remove it with `phux skill remove`. -->",
+    "",
+    "# phux",
+    "",
+    "Run `phux skill` and follow the guide it prints. The guide is built into the",
+    "installed phux binary, so it always matches that version. `phux skill quick`",
+    "prints only the core loop and safety rules; `phux skill agent` adds agent",
+    "supervision and `phux skill terminal` adds screen and input mechanics.",
+    "",
+    "If `phux skill` fails, start with `phux --help` and `phux doctor`.",
+]
+
+@derive(Copy, Eq, Show)
+pub enum Skill { Ours, Stale, Present, Missing }
+
+/// A skill called `phux` that somebody else wrote counts as none of ours.
+pub fn skill_in(skills: str) -> Skill needs { std.sys.Fs } {
+    let text: Option<str> = try std.sys.Fs.read_text("${skills}/phux/SKILL.md")
+    if text is .Some(t) {
+        if t == "${std.text.join([l.clone() for l in STUB], "\n")}\n" { return .Ours }
+        return if t.split("\n").any({ line => line.trim_start().starts_with("phux-stub:") }) { .Stale } else { .Missing }
+    }
+    let other = try std.sys.Fs.lstat("${skills}/phux")
+    if other is .Ok(_) { return .Missing }
+    // `npx skills add no-phux/skills` has the whole guide under this name.
+    if there("${skills}/using-phux/SKILL.md") { .Present } else { .Missing }
+}
+
+priv fn skill() -> Check needs { std.sys.Env, std.sys.Fs } {
+    let .Some(home) = home() else { return warn("skill", "HOME is unset, so there is no skill directory to use", "set HOME and re-run `phux doctor`") }
+    skill_check(skill_in("${home}/.claude/skills"), skill_in("${home}/.agents/skills"))
+}
+
+/// `shared` is where Codex, OpenCode and pi all look.
+pub fn skill_check(claude: Skill, shared: Skill) -> Check {
+    let (good, stale): (Vec<str>, Vec<str>) = ([], [])
+    for (one, names) in [(claude, "claude"), (shared, "codex, opencode, pi")] {
+        match one { .Stale => stale.push(names.clone()), .Ours | .Present => good.push(names.clone()), .Missing => {} }
+    }
+    if !stale.is_empty() { return warn("skill", "phux skill stub is stale for ${std.text.join(stale, ", ")}", "run `phux skill setup` to update it") }
+    if !good.is_empty() { return pass("skill", "phux skill installed for ${std.text.join(good, ", ")}") }
+    let none = pass("skill", "no phux skill installed for any agent")
+    none.hint = .Some("run `phux skill setup` to teach your agents about phux")
+    none
+}
+
+/// An agent that is on this computer.
+pub struct Agent {
+    pub name: str,
+    /// Whether it tells phux its state. Nothing when phux reads that from its screen.
+    pub tells: Option<bool>,
+    pub install: str,
+}
+
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { match try place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
+
+priv fn is_program(name: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    for dir in (std.sys.Env.var("PATH") ?? "").split(":") {
+        let found = try place.at_end("${dir}/${name}")
+        if found is .Ok(s) && s.kind is .File && s.mode & 0o111 != 0 { return true }
+    }
+    false
+}
+
+/// Their settings may have comments, so a plugin that is commented out counts too.
+priv fn mentions(files: Vec<str>, package: str) -> bool needs { std.sys.Fs } {
+    for f in files { if (std.sys.Fs.read_text(f) ?? "").contains(package) { return true } }
+    false
+}
+
+/// The plugin, or the shim, tells phux what Claude Code does.
+priv fn claude_tells(home: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+    if there(shim_path(home)) { return true }
+    let on = at(json_in("${home}/.claude/settings.json"), ["enabledPlugins", "phux@phux"])
+    on is .Some(.Bool { value: true })
+}
+
+pub fn agents(home: str) -> Vec<Agent> needs { std.sys.Env, std.sys.Fs } {
+    let out: Vec<Agent> = []
+    if is_folder("${home}/.claude") || is_program("claude") {
+        out.push(Agent { name: "Claude Code", tells: .Some(claude_tells(home)), install: "claude plugin marketplace add no-phux/phux && claude plugin install phux@phux" })
+    }
+    if is_folder(std.sys.Env.var_non_empty("CODEX_HOME") ?? "${home}/.codex") || is_program("codex") { out.push(Agent { name: "Codex", tells: .None, install: "" }) }
+    let opencode = "${home}/.config/opencode"
+    if is_folder(opencode) || is_program("opencode") {
+        out.push(Agent { name: "OpenCode", tells: .Some(mentions(["${opencode}/opencode.json", "${opencode}/opencode.jsonc"], "@phux/opencode")), install: "opencode plugin add @phux/opencode" })
+    }
+    if is_folder("${home}/.pi") || is_program("pi") {
+        out.push(Agent { name: "pi", tells: .Some(mentions(["${home}/.pi/agent/settings.json"], "@phux/pi")), install: "pi install npm:@phux/pi" })
+    }
+    out
+}

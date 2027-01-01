@@ -9,9 +9,9 @@ use serde_json::json;
 
 use super::{Computer, Tested};
 use crate::mcp::Mcp;
-#[cfg(target_os = "linux")]
-use crate::server::built;
 use crate::server::{SOON, until};
+#[cfg(target_os = "linux")]
+use crate::server::{built, serving};
 
 /// Its programs go on, the person hears of them, and only the person ends
 /// them.
@@ -273,7 +273,7 @@ fn a_build_that_does_not_serve_that_name_takes_no_place_there() -> Tested {
     let here = Computer::new()?;
     let (own, installed) = (here.own(), here.home.path().join("phux"));
     let own = own.to_str().ok_or("no text")?;
-    std::fs::copy(built("phux"), &installed)?;
+    std::fs::copy(serving(), &installed)?;
     let mut starts = here.runs_1x(&installed, &["--socket", own, "server", "--ensure"]);
     assert!(starts.status()?.success());
     here.does(&["--socket", own, "new", "--json", "-s", "work", "--", "cat"])?;
@@ -281,7 +281,7 @@ fn a_build_that_does_not_serve_that_name_takes_no_place_there() -> Tested {
     let older = format!(
         "#!/bin/sh\nphux='{}'\n[ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ] || exec \"$phux\" \"$@\"\n\
          says=$(\"$phux\" \"$@\") || exit 1\necho \"$says\" | grep -v any-socket-name\n",
-        built("phux").display()
+        serving().display()
     );
     let new = installed.with_extension("new");
     std::fs::write(&new, older)?;

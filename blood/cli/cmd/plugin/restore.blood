@@ -1,0 +1,92 @@
+/// `phux plugin restore` and `remove`. Restoring gives what `plugins.lock` says and never something newer.
+namespace phux.plugins
+
+priv fn restore(c: Restore, w: plugin.Writer, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let plugins = store_dir(w)?
+    let lock = plugin.read_lock(plugins)?
+    let done: Vec<RenewedOne> = []
+    for old in asked(lock, c.name)? {
+        let p = old.clone()
+        let previous = old_manifest(p, plugins)?
+        let dir = there_again(mut p, plugins, previous, c.yes, mut out)?
+        let m = plugin.fetched_manifest(dir, p.reference, phux.VERSION)?
+        if m.id != p.id { fail plugin.trouble("locked content provides wrong plugin id for ${p.id}") }
+        plugin.move_state(dir, p.id, place.state_dir())?
+        let after = lock.clone()
+        after.put(p)
+        let _ = point(w, plugin.Switch { id: p.id.clone(), manifest: m.path.clone(), enabled: .None, previous: .Some(previous), adds: true }, lock, after)?
+        lock = after
+        done.push(RenewedOne { id: p.id.clone(), version: m.version.clone(), rev: p.rev.clone(), dir })
+    }
+    renewed("restored", done, mut out)
+}
+
+/// The folder with exactly what was installed: as it still is, or fetched and built anew.
+priv fn there_again(mut p: plugin.Locked, plugins: str, previous: str, yes: bool, mut out: phux.Out) -> str needs { phux.Io } fails { config.Trouble } {
+    let .Some(dir) = p.folder(plugins)? else { return adopted(mut p, plugins, previous)? }
+    let digest = p.content_digest ?? ""
+    if std.sys.Fs.exists(dir) ?? false { plugin.settle(plugins, dir, digest)?; return dir }
+    let source = p.source_digest ?? { fail plugin.trouble("exact source unavailable for ${p.id}; lock has no source digest") }
+    let s = p.source_again()?
+    if s.kind is .Git {
+        let commit = (p.rev ?? "").clone()
+        if !plugin.is_whole_commit(commit) { fail plugin.trouble("exact git commit unavailable in lock") }
+        s.rev = .Some(commit)
+    }
+    let f = plugin.fetched(s, plugins, p.reference, .None, phux.VERSION)?
+    errdefer plugin.clear(f.staged.dir)
+    if f.source_digest != source { fail plugin.trouble("exact source unavailable for ${p.id}: source digest mismatch; refusing latest content") }
+    if f.manifest.id != p.id { fail plugin.trouble("restored source id mismatch") }
+    built(mut f, s, p.build_steps, yes, mut out)?
+    plugin.verify(f.staged.root, digest)?
+    plugin.publish(plugins, p.id, f.staged)?.0
+}
+
+/// One from before digests: what is installed counts, and not what its source has now.
+priv fn adopted(mut p: plugin.Locked, plugins: str, previous: str) -> str needs { phux.Io } fails { config.Trouble } {
+    if !config.is_file(previous) { fail plugin.trouble("exact content unavailable for v1 plugin ${p.id}: no retained install at ${previous}; update explicitly to advance source") }
+    let root = std.path.parent(previous) ?? plugins
+    let f = plugin.fetched(plugin.Source { kind: .Dir, from: root.clone() }, plugins, p.reference, .None, phux.VERSION)?
+    errdefer plugin.clear(f.staged.dir)
+    if f.manifest.id != p.id { fail plugin.trouble("legacy install id does not match ${p.id}") }
+    plugin.move_state(root, p.id, place.state_dir())?
+    let (to, digest) = plugin.publish(plugins, p.id, f.staged)?
+    p.legacy_snapshot = false
+    p.content_digest = .Some(digest)
+    p.directory = .Some(to[plugins.len() + 1..].clone())
+    to
+}
+
+priv fn remove(id: str, w: plugin.Writer, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let plugins = store_dir(w)?
+    let before = plugin.read_lock(plugins)?
+    let locked = before.find(id)
+    let dir: Option<str> = if locked is .Some(p) { p.folder(plugins) ?? .None } else { .None }
+    let d = config.Document.open(config.config_path(), .ProductionState, false)?
+    let entry = match try entry_to_drop(d.text, d.path, id, locked is .Some(_), dir) { .Ok(e) => e, .Err(e) => { d.close(); fail e } }
+    let text = d.text.clone()
+    if entry is .Some(e) { text = match try plugin.without_entry(text, e) { .Ok(t) => t, .Err(no) => { d.close(); fail no } } }
+    let after = before.clone()
+    after.drop(id)
+    w.publish(move d, text, before, after)?
+    if entry is .Some(_) { ring(mut out, true) }
+    if out.json { out.answer(Removed { removed: RemovedOne { id: id.clone(), unlinked: entry is .Some(_), uninstalled: locked is .Some(_), directory: dir } }); return }
+    out.line("removed ${id}")
+    if dir is .Some(at) { out.line("its files stay in ${at}") }
+}
+
+/// An installed plugin is found by its folder, without reading it: one that this phux refuses can go too.
+priv fn entry_to_drop(text: str, path: str, id: str, is_locked: bool, dir: Option<str>) -> Option<plugin.Entry> needs { phux.Io } fails { config.Trouble } {
+    if dir is .Some(at) {
+        let manifest = std.path.join(at, plugin.FILE)
+        if plugin.entry_of(text, path, manifest) is .Some(e) { return .Some(e) }
+        for p in config.load_text(text, path, config.Limits {})?.config.plugins {
+            if place.same(plugin.manifest_path(p, path), manifest) { fail plugin.trouble("plugin ${phux.quoted(id)} comes from a config layer (`extends`), not ${path}; drop it there first") }
+        }
+        return .None
+    }
+    match try { known()?.entry(id)? } {
+        .Ok((_, e)) => .Some(e),
+        .Err(e) => if is_locked { .None } else { fail plugin.trouble("${e.text()}, and plugins.lock records no install of it") },
+    }
+}

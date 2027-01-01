@@ -10,5 +10,6 @@ Package {
         }
     ]
     caps: [.Fs, .Env, .Process]
+    ffi: Ffi {}
     test_caps: [.Fs, .Env, .Clock, .Process]
 }

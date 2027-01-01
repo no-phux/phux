@@ -13,8 +13,10 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`voice/`](./voice) | `phux-voice`, which turns speech into text with the engine of Hex (`.config/hex.json`) | Beside the desktop app; it speaks lines of JSON |
 | [`server/`](./server/README.md) | phux's server, `phuxd` | In the works: sessions, terminals, creators and upgrades, on the Unix socket alone. `just server-judge` tries it |
 | [`config/`](./config) | phux's settings: every key with its default, check, help and reference; the files, and how one is written | For the server and commands in Blood; its tests compare it with what `phux config` said. `client/` still has its own |
+| [`plugin/`](./plugin) | Plugins: the reader and checker of `phux-plugin.toml`, the store with its lock file, getting one from git, and what is known of each | For the server and `phux plugin`. Its Carried service has files in the program, from `carried.c` |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
+| [`cli/`](./cli) | The command line: `phux ls`, `phux run` and the rest | The first commands; the Rust one ships |
 | [`wire/`](./wire) | Protocol 2: every message and record, typed, to read and to write | For the server in Blood; `client/` still has its own |
 | [`store/`](./store) | The organization store, in the same file as the Rust server's | For the server in Blood; `blood-store prove` holds it against the Rust one |
 
@@ -44,6 +46,7 @@ export BLOOD=~/blood-toolchains/blood-COMMIT/blood
 (cd blood/terminal && $BLOOD test .)          # a server's terminals, with real shells
 (cd blood/client && $BLOOD test .)            # the terminal client
 (cd blood/model && $BLOOD test .)             # the models of the server
+(cd blood/cli && $BLOOD test .)               # the command line
 (cd blood/server && $BLOOD test .)            # the server
 (cd blood/wire && $BLOOD test .)              # protocol 2
 bun tools/main.ts blood-wire                  # its messages and records anew, after a change to the schema
@@ -57,6 +60,7 @@ bun tools/main.ts web-app build DIRECTORY     # PHUX_WEB_PAGE=DIRECTORY has `phu
 bun tools/main.ts blood-lint                  # all of it
 just blood just test                          # phux's own tests on the Blood engine
 just server-judge                             # the server, by phux's own tests
+just cli-judge                                # the command line, by the same tests
 just blood-tui-check                          # the terminal client, by every probe and phux's own tests
 ```
 
@@ -64,6 +68,8 @@ just blood-tui-check                          # the terminal client, by every pr
 
 - `config/` and `client/input/layers.blood` read settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
   forgets the line of a value.
+- `cli/verb/` parses on its own and takes only single values from `cli`: people know the errors of the Rust parser by
+  their words, and a command in `cli` keeps its options to itself, so no completion or tool can be made from it.
 
 ## Measure it
 

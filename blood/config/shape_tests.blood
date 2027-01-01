@@ -2,11 +2,11 @@ namespace config
 
 /// Where it stands.
 @derive(Copy, Setting)
-enum Side { Left, FarRight }
+priv enum Side { Left, FarRight }
 
 /// A bar.
 @derive(Setting)
-struct Bar {
+priv struct Bar {
     /// How wide.
     /// In columns.
     @config.Setting(summary: "Width", applies: "NextAttach", low: 2)

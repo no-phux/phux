@@ -13,9 +13,12 @@ const PLACE = "blood/config/place/place.blood";
 /** The server in Blood still says it itself. */
 const SERVER = "blood/server/place.blood";
 /** What a person reads: it has to name the default, and nothing else. */
-const TEXT = ["commands/man.rs", "environment.rs", "refdocs/files.rs"].map(
-  (path) => `crates/phux/src/${path}`,
-);
+const TEXT = [
+  ...["commands/man.rs", "environment.rs", "refdocs/files.rs"].map(
+    (path) => `crates/phux/src/${path}`,
+  ),
+  "blood/cli/pages.blood",
+];
 
 const TESTS = /testkit|_tests(\.rs$|\/)/;
 
@@ -59,5 +62,6 @@ test("the help names the socket that is used", () => {
   const source = read(HOME);
   const [, constant] = /DEFAULT_SOCKET: &str = (\w+);/.exec(source) ?? [];
   const [, name = ""] = new RegExp(`${constant}: &str = "([^"]+)"`).exec(source) ?? [];
-  for (const path of TEXT) expect(new Set(RUST.get(path))).toEqual(new Set([name]));
+  for (const path of TEXT)
+    expect(new Set(RUST.get(path) ?? BLOOD.get(path))).toEqual(new Set([name]));
 });

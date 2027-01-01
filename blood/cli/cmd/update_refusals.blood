@@ -1,0 +1,67 @@
+/// Why an update did not happen. Each code has its one way out.
+namespace phux.update
+
+pub fn refusal(code: str, message: str) -> phux.Refusal {
+    let usage = code == "update_invalid_tag" || code == "update_unsupported_platform"
+    phux.Refusal { code: code.clone(), message: message.clone(), remedy: way_out(code), exit: if usage { 2 } else { 1 } }
+}
+
+priv fn way_out(code: str) -> str {
+    match code {
+        "update_invalid_tag" => "pass a tag from https://github.com/no-phux/phux/releases, like `--version v1.2.3`",
+        "update_unsupported_platform" => "build from source: see https://docs.phux.sh/installation#build-from-source",
+        "update_fetch_failed" => "check network access to github.com, then retry; `phux update --check` re-reads the release manifest, and `--version vX.Y.Z` installs a pinned release without it",
+        "update_checksum_invalid" | "update_checksum_mismatch" => "nothing was installed. Re-run to download again; if it mismatches a second time, do not install this artifact by hand — report it at https://github.com/no-phux/phux/issues",
+        "update_signature_invalid" => "nothing was installed. Re-run in a minute in case a release is still uploading; if it fails again, do not install this artifact by hand — report it at https://github.com/no-phux/phux/issues",
+        "update_downgrade_refused" => "nothing was installed. To go back on purpose, pin the release: `phux update --version <tag>`",
+        "update_archive_rejected" => "nothing was installed. Re-run to download again; a repeat failure means the published artifact is malformed",
+        "update_install_failed" => "the previous binaries are saved; `phux update --rollback` restores them",
+        "update_no_backup" => "a backup exists only after a successful `phux update`; reinstall with the curl installer in docs/install.md",
+        _ => "",
+    }
+}
+
+/// What is published could not be read.
+pub fn fetch(message: str) -> phux.Refusal { refusal("update_fetch_failed", message) }
+/// Nothing vouches for what was downloaded.
+pub fn unsigned(message: str) -> phux.Refusal { refusal("update_signature_invalid", message) }
+pub fn checksum(message: str) -> phux.Refusal { refusal("update_checksum_invalid", message) }
+pub fn older(message: str) -> phux.Refusal { refusal("update_downgrade_refused", message) }
+/// The archive holds something else than it should.
+pub fn archive(message: str) -> phux.Refusal { refusal("update_archive_rejected", message) }
+pub fn install(message: str) -> phux.Refusal { refusal("update_install_failed", message) }
+pub fn no_backup(message: str) -> phux.Refusal { refusal("update_no_backup", message) }
+
+/// The channel serves files that do not belong together yet.
+pub fn publishing(channel: Channel) -> phux.Refusal {
+    let r = fetch("the ${channel.name()} channel is being published just now; nothing was changed")
+    r.remedy = "run `phux update` again in a minute"
+    r
+}
+
+/// This macOS is older than any phux.
+pub fn old_system(message: str) -> phux.Refusal {
+    let r = refusal("update_unsupported_platform", message)
+    r.remedy = "update macOS first; the phux that is here stays"
+    r
+}
+
+/// The same with what is installed, which was asked too and needs no network.
+pub fn with_ours(r: phux.Refusal, here: str) -> phux.Refusal {
+    let out = r.clone()
+    if r.code == "update_fetch_failed" || r.code == "update_signature_invalid" { out.message = "${r.message}; ${here}" }
+    out
+}
+
+/// As the system words it, and Rust after it.
+pub fn said(e: std.sys.IoError) -> str {
+    let mac = is_mac()
+    match e.kind {
+        .NotPermitted => "Operation not permitted (os error 1)",
+        .Exists => "File exists (os error 17)",
+        .NotDir => "Not a directory (os error 20)",
+        .IsDir => "Is a directory (os error 21)",
+        .NotEmpty => "Directory not empty (os error ${if mac { "66" } else { "39" }})",
+        _ => phux.line.in_words(e),
+    }
+}

@@ -461,7 +461,8 @@ fn blocked_config_read_is_bounded_by_the_overall_deadline() -> std::io::Result<(
 
 #[test]
 fn blocked_log_open_is_bounded_by_the_overall_deadline() {
-    let fixture = Fixture::new();
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut fixture = Fixture::new();
     let log = fixture.dir.path().join("log-fifo");
     assert!(
         Command::new("mkfifo")
@@ -474,7 +475,7 @@ fn blocked_log_open_is_bounded_by_the_overall_deadline() {
     let output = bounded_output(
         fixture
             .command()
-            .env("PHUX_LOG", log)
+            .env("PHUX_LOG", &log)
             .env(phux::ENSURE_TIMEOUT_ENV, ENSURE_TIMEOUT_SECS)
             .args(["server", "--ensure"]),
     );
@@ -482,6 +483,22 @@ fn blocked_log_open_is_bounded_by_the_overall_deadline() {
     assert!(started.elapsed() < Duration::from_secs(6));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(ENSURE_TIMEOUT_RENDERED), "{stderr}");
+    // A server that was started may wait for that log as well. Somebody who
+    // reads it lets the server go on, and then it can be stopped.
+    let reads = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(&log)
+        .expect("read the log");
+    let until = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < until && UnixStream::connect(&fixture.socket).is_err() {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if UnixStream::connect(&fixture.socket).is_ok() {
+        fixture.server.capture_pid();
+        fixture.assert_cleaned_up();
+    }
+    drop(reads);
 }
 
 #[test]

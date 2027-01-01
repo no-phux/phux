@@ -44,7 +44,8 @@ SOFTWARE.
 
 ## Spleen bitmap font (BSD-2-Clause)
 
-`crates/phux-record/assets/spleen-8x16.hex`, Spleen 2.1.0, compiled into phux.
+`crates/phux-record/assets/spleen-8x16.hex`, Spleen 2.1.0, compiled into phux
+(`blood/cli/draw/face_*.blood` has the same letters).
 Converted from `spleen-8x16.bdf` (SHA-256
 `b2b05484ba4380c9c6854cc57637235a9fb039c65b5ba38a65289540f8fab7dc`).
 Each HEX line stores the four-digit Unicode encoding followed by `:` and
