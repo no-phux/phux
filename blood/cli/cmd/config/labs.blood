@@ -37,7 +37,7 @@ pub struct LabsList {
 @phux.Verb(name: "set")
 pub struct LabsSet {
     /// The lab's id, as `phux config labs list` prints it.
-    @phux.Verb(value: "ID", complete: "labs")
+    @phux.Verb(value: "ID")
     pub id: str,
     /// on, off, or default.
     @phux.Verb(value: "STATE")

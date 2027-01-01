@@ -22,7 +22,7 @@ pub struct Settings {
 @phux.Verb(name: "set", examples: "phux config set sidebar.width 32\nphux config set defaults.shell /bin/zsh\nphux config set voice.transcriber 'whisper --stdin'")
 pub struct Set {
     /// The setting, as `phux config settings` prints it.
-    @phux.Verb(value: "KEY", complete: "settings")
+    @phux.Verb(value: "KEY")
     pub key: str,
     /// The new value, after `--` when it starts with a dash. A command is one argument, quoted as a shell would read
     /// it.
@@ -40,7 +40,7 @@ pub struct Set {
 @phux.Verb(name: "unset", examples: "phux config unset sidebar.width")
 pub struct Unset {
     /// The setting, as `phux config settings` prints it.
-    @phux.Verb(value: "KEY", complete: "settings")
+    @phux.Verb(value: "KEY")
     pub key: str,
     @phux.Verb(with: true)
     pub json: phux.Json<Written>,
@@ -108,7 +108,7 @@ priv fn named(key: str) -> config.SettingRow fails { phux.Refusal } {
 priv fn write(row: config.SettingRow, edit: config.Edit, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let path = config.config_path()
     guarded(path)?
-    let done = try { config.write_edit(path, row.key, edit)? } catch {
+    let done = try { config.write_edit(path, row.key, edit, themes())? } catch {
         // A file that is fine as it stands was refused for the new value.
         e => fail if (try read(path)) is .Ok(_) { phux.misused(e.text(), SEE) } else { invalid(e.text(), UNCHANGED) },
     }

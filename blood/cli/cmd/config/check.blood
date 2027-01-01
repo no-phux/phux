@@ -72,9 +72,7 @@ priv fn unchecked(message: str, as_json: bool) -> phux.Refusal {
 /// Those of the plugins that are on.
 pub fn themes() -> Vec<config.PluginTheme> needs { phux.Io } {
     let c = in_use() ?? { return [] }
-    let out: Vec<config.PluginTheme> = []
-    for m in plugin.running(c, config.config_path(), phux.VERSION) { for t in m.themes { out.push(config.PluginTheme { name: t.name.clone(), dir: std.path.join(m.root, t.path) }) } }
-    out
+    [config.PluginTheme { name: t.name.clone(), dir: t.dir.clone() } for t in phux.theme.of_plugins(c)]
 }
 
 /// Print the effective config (shipped defaults + your overrides) as TOML
