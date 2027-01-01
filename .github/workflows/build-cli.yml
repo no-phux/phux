@@ -268,7 +268,6 @@ jobs:
       - &upgrades
         name: Upgrade the servers that people have
         if: >-
-          env.TARGET != 'aarch64-unknown-linux-gnu' &&
           (!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''
         env:
           CHANNEL: ${{ inputs.channel }}
