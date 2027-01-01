@@ -59,17 +59,18 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     let before: Option<Before> = if asked.resume is .Some(fd) { .Some(inherited(fd)?) } else { .None }
     let lock: Option<i32> = if before is .Some(b) { either(b.lock, said_lock()) } else { .None }
     let seed = std.enc.hex_str(std.sys.Random.bytes(32) ?? { fail Refused { why: "the system has no chance to give" } })
+    let (said, trouble) = settings_of(before is .Some(_))?
     let (kept, host) = open(address.path, lock)?
     let ready = try { host.register_own(mut kept, declaration() catch { _ => fail Refused { why: "what it can make has a name that none can have" } })?; if before is .Some(b) { std.os.from_raw(b.listener) } else { address.listen()? } }
     let door = match move ready { .Ok(door) => door, .Err(no) => { kept.close(); fail no } }
-    let said = settings_now(mut host.notes)
-    let d = said.defaults
+    if trouble is .Some(why) { host.notes.push("the settings are left out: $why") }
+    let d = said.config.defaults
     host.approvals.patience = Patience { waits_ms: d.approval_ttl_secs.to_u64() * 1000, of_one: d.approval_max_pending.to_u64(), of_all: d.approval_max_pending_total.to_u64() }
-    let shell = said.defaults.shell ?? (std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh")
+    let shell = d.shell ?? (std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh")
     host.socket = address.path.clone()
     host.program = installed(started_as())
     host.phux = phux_beside(host.program)
-    let settings = terminal.Settings { env: own_env(), shell, version: VERSION, socket: address.path.clone(), again: again_from(said.restore, seed) }
+    let settings = terminal.Settings { env: own_env(), shell, notes: said.config.notifications.from_programs == .Notes, version: VERSION, socket: address.path.clone(), again: again_from(said.config.restore, seed) }
     let runs: Vec<GoesOn> = []
     if move before is .Some(b) {
         let Before { runs: left, memory, .. } = move b
@@ -77,6 +78,19 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
         host.was = memory
     }
     serve(mut host, move kept, move settings, move door, signals, asked.alone_ns, move runs) ?? { fail Refused { why: "the system can not wait for connections" } }
+}
+
+/// With ones that can't be read nothing starts, as what they forbid would be allowed. What runs already goes on.
+priv fn settings_of(goes_on: bool) -> (config.Loaded, Option<str>) needs { std.sys.Fs, std.sys.Env } fails { Refused } {
+    let path = config.config_path()
+    match try config.load_file(path, config.Limits {}) {
+        .Ok(all) => (all, .None),
+        .Err(no) => {
+            let why = "${no.path}: ${no.message}"
+            if !goes_on { fail Refused { why } }
+            (config.load_text("", path, config.Limits {}) ?? { fail Refused { why } }, .Some(why))
+        },
+    }
 }
 
 /// Without what only an upgrade says.

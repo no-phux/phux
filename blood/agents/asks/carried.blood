@@ -59,3 +59,37 @@ pub fn question_from(said: std.json.Value, now: wire.Stamp) -> Question {
     q.end_if_over(now)
     q
 }
+
+// ---- Answers ----
+
+priv fn verdict_text(said: Said) -> str {
+    match said.verdict { .Taken => "\"taken\"", .TooLate => "\"too_late\"", .Refused => "{\"refused\":{\"why\":${std.json.encode(said.why ?? "")}}}", _ => "\"unknown\"" }
+}
+
+priv fn verdict_from(said: std.json.Value) -> Said {
+    match said.encode() { "\"taken\"" => return Said { verdict: .Taken }, "\"too_late\"" => return Said { verdict: .TooLate }, _ => {} }
+    let .Some(no) = said.get_view("refused").cloned() else { return Said.unknown() }
+    let why: Option<str> = if no.get_view("why").cloned() is .Some(text) { if (try std.json.decode<str>(text.encode())) is .Ok(one) { .Some(one) } else { .None } } else { .None }
+    Said { verdict: .Refused, why }
+}
+
+/// What became of each. Nobody can tell that of one which its creator did not judge yet.
+pub fn Answers.texts(a: Answers) -> Vec<str> {
+    [for_next(g) for g in a.all]
+}
+
+priv fn for_next(g: Given) -> str {
+    "[${wire.as_json(g.operation)},[${wire.as_json(g.of.block)},${wire.as_json(g.of.ask)},${g.of.revision}],${verdict_text(g.said ?? Said.unknown())}]"
+}
+
+pub fn Answers.know(mut a: Answers, one: std.json.Value) {
+    let .List { items } = one else { return }
+    if items.len() != 3 || a.all.len() >= MOST_ANSWERS { return }
+    let .List { items: of } = items[1] else { return }
+    if of.len() != 3 { return }
+    a.all.push(Given {
+        operation: wire.part_from<wire.OperationId>(items[0].encode()) ?? { return },
+        of: Of { block: wire.part_from<wire.BlockKey>(of[0].encode()) ?? { return }, ask: wire.part_from<wire.AskId>(of[1].encode()) ?? { return }, revision: std.num.parse_u64(of[2].encode()) ?? { return } },
+        run: .None, waiting: [], said: .Some(verdict_from(items[2])),
+    })
+}

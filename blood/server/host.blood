@@ -125,6 +125,9 @@ pub fn Host.fresh_operation(mut h: Host) -> wire.OperationId {
     wire.OperationId { hi: std.bytes.load_u64_be(bytes, 0), lo: std.bytes.load_u64_be(bytes, 8) }
 }
 
+/// A client whose person can open a link where they are.
+priv const OPEN_LINK: str = "open_link"
+
 /// Lets the sender of this `HELLO` in and answers it. Its version fits.
 pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     h.last += 1
@@ -136,7 +139,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     let rights = state.Rights { only_looks, ..state.Rights.owner() }
     let chunk = std.num.clamp(hello.max_chunk_bytes ?? MAX_CHUNK, MIN_CHUNK, MAX_CHUNK)
     let client = Client {
-        id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: hello.features.clone() ?? [], has_left: peer.has_left,
+        id, name: hello.client_name.clone(), platform: hello.platform.clone(), features: if (hello.features ?? []).contains(OPEN_LINK) { [OPEN_LINK] } else { [] }, has_left: peer.has_left,
         viewer: edge.Viewer { rights, is_person: true }, chunk: chunk.to_u64(), out: Out.new(), caller: caller.clone(),
     }
     let may: Vec<str> = ["inventory", "observe"]
@@ -146,6 +149,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
         server: h.server, host: h.m.host, client: id, max_chunk_bytes: chunk,
         // The peer's user id is the proof, and it is the owner.
         you: .Some(caller.attribution()), program: "phux ${VERSION}", may: .Some(move may), held: .Some([]),
+        features: .Some(["for_reader", "for_run", OPEN_LINK]),
     })
     let line = client.line()
     h.clients.push(client)

@@ -1,17 +1,12 @@
 /// Terminals that go on in the next server process.
 namespace phuxd
 
-priv const COMMANDS: str = "detail"
+/// The title and the folder, as in a status.
 priv const PLACE: str = "status"
-priv const QUESTION: str = "question"
-/// What the next run will know, and the secret of its programs.
-priv const LAST: str = "last"
+/// What its programs prove with that they are in it.
 priv const SECRET: str = "secret"
-
-@derive(std.Json)
-priv struct WasAt { directory: Option<str> = .None, title: Option<str> = .None }
-@derive(Copy, std.Json)
-priv struct WasRun { @std.Json(omit_empty) commands: Option<agents.Commands> = .None }
+/// What the next run will know is beside them, each part under its name.
+priv const LAST: [str; 4] = ["directory", "conversation", "program", "token"]
 
 /// Nobody types in them any more.
 pub fn Shells.leaves(mut s: Shells, now: u64) {
@@ -40,27 +35,35 @@ pub fn Shells.carry(mut s: Shells, now: u64) -> (Vec<GoesOn>, Vec<(wire.BlockKey
 }
 
 priv fn Shells.notes_down(mut s: Shells, one: Shell) {
-    let notes = [(COMMANDS, std.json.encode(WasRun { commands: one.seat.commands() })), (PLACE, std.json.encode(WasAt { directory: one.folder.clone(), title: one.title.clone() })), (QUESTION, one.seat.question.written()), (LAST, std.json.encode(one.leaves.now)), (SECRET, std.json.encode(one.leaves.secret))]
-    for (name, text) in notes {
-        s.ts.set_note(one.n, name, std.json.Value.parse(text) ?? { continue })
-    }
+    for (name, text) in one.seat.written() { s.note_down(one.n, name, text) }
+    s.note_down(one.n, PLACE, wire.as_json(wire.Status { title: one.title.clone(), directory: one.folder.clone(), activity: .Known(one.seat.does) }))
+    if one.leaves.secret != "" { s.note_down(one.n, SECRET, std.json.encode(one.leaves.secret)) }
+    let last = std.json.Value.parse(std.json.encode(one.leaves.now)) ?? { return }
+    for name in LAST { s.ts.set_note(one.n, name, last.get_view(name).cloned() ?? std.json.Value.Null) }
+}
+
+priv fn Shells.note_down(mut s: Shells, n: u64, name: str, text: str) { s.ts.set_note(n, name, std.json.Value.parse(text) ?? { return }) }
+
+/// What the next run will know.
+priv fn Shells.last_of(s: Shells, n: u64) -> Saved {
+    let parts: Vec<str> = []
+    for name in LAST { if s.ts.note(n, name) is .Some(part) { parts.push("\"$name\":${part.encode()}") } }
+    std.json.decode<Saved>("{${std.text.join(parts, ",")}}") ?? { Saved {} }
 }
 
 /// One that another process had is this one's now.
 pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) needs { Shelled } {
     let .Some(about) = s.ts.about(n) else { return }
-    let commands: Option<agents.Commands> = .None
-    if s.ts.note(n, COMMANDS) is .Some(was) { commands = (std.json.decode<WasRun>(was.encode()) ?? WasRun {}).commands }
-    let question = agents.question_from(s.ts.note(n, QUESTION) ?? std.json.Value.Null, s.clock.at)
-    let seat = agents.Seat.goes_on(move question, commands, about.title, s.pace, s.clock)
-    let last = if s.ts.note(n, LAST) is .Some(had) { std.json.decode<Saved>(had.encode()) ?? Saved {} } else { Saved {} }
+    let seat = agents.Seat.goes_on({ name => s.ts.note(n, name) }, about.title, s.pace, s.clock)
     let secret = if s.ts.note(n, SECRET) is .Some(had) { std.json.decode<str>(had.encode()) ?? "" } else { "" }
-    let leaves = Leaves.goes_on(last, secret, s.clock.at.n / 1000)
+    let leaves = Leaves.goes_on(s.last_of(n), secret, s.clock.at.n / 1000)
     let one = Shell { n, block, run, generation, size: about.size, folder: .None, leaves, is_over: s.ts.note(n, PLACE) is .None, seat }
-    if s.ts.note(n, PLACE) is .Some(text) { let was = std.json.decode<WasAt>(text.encode()) ?? WasAt {}; one.folder = was.directory; one.title = was.title }
+    if s.ts.note(n, PLACE) is .Some(text) { if (try wire.part_from<wire.Status>(text.encode())) is .Ok(was) { one.folder = was.directory.clone(); one.title = was.title.clone() } }
     // Everybody hears of it anew, as the question of a run is in no record.
     if one.seat.question.open is .Some(ask) { one.seat.tells.push(.Ask(ask.clone())) }
     s.all.push(one)
-    if !s.all[s.all.len() - 1].is_over { s.tells(s.all.len() - 1) }
-    if !s.all[s.all.len() - 1].is_over { s.status(s.all.len() - 1) }
+    let i = s.all.len() - 1
+    if s.all[i].is_over { return }
+    s.hear_words(i)
+    s.status(i)
 }

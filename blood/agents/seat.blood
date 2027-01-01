@@ -8,7 +8,7 @@ pub struct Now { pub at: wire.Stamp, pub ns: u64 }
 
 /// Whether a program typed there since it was seen what the agent does, and a hook spoke after that.
 @derive(Copy, Eq)
-priv enum Prompted { No, Yes, Answered }
+pub enum Prompted { No, Yes, Answered }
 
 /// Who says its own name, and which process that is.
 priv struct Speaker { name: str, pgid: i32, started: Option<u64> }
@@ -18,7 +18,7 @@ pub struct Commands { pub over: u64 = 0, pub exit_code: Option<i32> = .None }
 
 /// The `detail` of its status. What is not known is left out.
 @derive(Eq, std.Json)
-priv struct Detail {
+pub struct Detail {
     @std.Json(omit_empty) agent: Option<str> = .None,
     @std.Json(omit_empty) agent_kind: Option<str> = .None,
     @std.Json(omit_empty) occupant: Option<Occupant> = .None,
@@ -31,18 +31,18 @@ pub enum Tell { Ask(wire.Ask), Over(wire.AskId), Status, Note(str) }
 pub struct Seat {
     pub question: Question,
     finder: Finder,
-    priv d: Detail = Detail {},
+    d: Detail = Detail {},
     /// What it was found to do, and what it says itself, which counts more.
-    priv does: wire.Activity = .Unknown,
+    does: wire.Activity = .Unknown,
     priv says: Option<wire.Activity> = .None,
     priv words: Vec<Word> = [],
     priv speaker: Option<Speaker> = .None,
-    priv prompted: Prompted = .No,
+    prompted: Prompted = .No,
     priv has_session: bool = false,
-    priv title: str = "",
+    title: str = "",
     pub is_frozen: bool = false,
     pub is_over: bool = false,
-    priv done: Vec<Done> = [],
+    done: Vec<Done> = [],
     /// What to pass on. Whoever has the terminal takes it out.
     pub tells: Vec<Tell> = [],
 }
@@ -55,13 +55,6 @@ pub fn Seat.turn(mut s: Seat, t: Turn) {
     s.over(t.over)
     if t.ask is .Some(ask) { s.tells.push(.Ask(ask.clone())) }
 }
-
-/// The one that another process had. What its title asks was told there already.
-pub fn Seat.goes_on(move question: Question, commands: Option<Commands>, title: str, pace: Pace, now: Now) -> Seat {
-    Seat { question, d: Detail { commands }, title: title.clone(), ..Seat.new(pace, now) }
-}
-
-pub fn Seat.commands(s: Seat) -> Option<Commands> { s.d.commands }
 
 /// Whether it waits for a person.
 pub fn Seat.waits(s: Seat) -> bool { (s.says ?? s.does) == .NeedsYou }

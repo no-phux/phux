@@ -88,11 +88,19 @@ pub struct Finder {
     priv has_session: bool = false,
     priv had_session: bool = false,
     priv stream: Option<Does> = .None,
+    /// Another process knew somebody there, and nobody was found yet.
+    priv expects: bool = false,
 }
 
 pub fn Finder.new(pace: Pace, now: u64) -> Finder { Finder { pace, began: now, reads_at: now } }
 
 pub fn Finder.kind(f: Finder) -> Option<str> { .Some(f.who?.kind.clone()) }
+
+/// Another process knew a program there, whose hook had said this. It counts as soon as that is found again.
+pub fn Finder.goes_on(mut f: Finder, does: Option<Does>, now: u64) {
+    f.expects = true
+    if does is .Some(said) { let _ = f.hook(said, now) }
+}
 
 /// How long until it looks again.
 pub fn Finder.every(f: Finder) -> u64 { if f.who is .None { UNKNOWN_NS } else if f.idle is .Some(_) { SETTLES_NS } else { KNOWN_NS } }
@@ -193,6 +201,7 @@ priv fn Finder.meets(mut f: Finder, book: Book, read: Option<Group>, now: u64) -
     let was = f.who.clone()
     if was is .Some(had) { if had.is_same(kind, g) { f.who = .Some(Who { at: had.at, started: either_of(g.started, had.started), ..who }); return .None } }
     f.who = .Some(who)
+    f.expects = false
     f.told = .None
     f.idle = .None
     f.now = .None
@@ -205,10 +214,11 @@ priv fn either_of(one: Option<u64>, other: Option<u64>) -> Option<u64> { if one 
 
 /// Nobody who is known is there.
 priv fn Finder.misses(mut f: Finder) -> News {
-    if f.who is .None { f.gone = 0; return .Nothing }
+    if f.who is .None && !f.expects { f.gone = 0; return .Nothing }
     f.gone += 1
     if f.gone < MOST_GONE { return .Nothing }
     f.who = .None
+    f.expects = false
     f.idle = .None
     f.now = .None
     f.early = .None

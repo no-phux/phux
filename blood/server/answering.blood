@@ -64,7 +64,7 @@ pub fn Host.answer_taken(mut h: Host, m: creator.AnswerTaken) {
     let of = h.answers.revision_of(m.operation)
     if m.verdict == .Taken && h.runs_now(m.block, m.run) { if h.live.blocks.get_cloned(m.block) is .Some(now) {
         // The same name may be asked again meanwhile.
-        if now.asks.any({ one => one.id == m.ask && Option.Some(one.revision) == of }) { let news = h.live.ask_over(h.m, m.block, m.ask); h.announce(news) }
+        if now.asks.any({ one => one.id == m.ask && Option.Some(one.revision) == of }) { let news = h.live.ask_over(h.m, m.block, m.ask, h.at); h.announce(news) }
     } }
     let said = agents.Said { verdict: m.verdict, why: m.why.clone() }
     for to in h.answers.judge(m.operation, said) { h.say_judged(to, m.operation, said) }

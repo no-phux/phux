@@ -17,7 +17,7 @@ priv const LONGEST_LINK: u64 = 8192
 @derive(std.Json)
 priv struct Asked { id: str, question: str, suggestions: Vec<str> = [], for_program: bool = false, link: Option<str> = .None }
 @derive(Eq, std.Json)
-priv struct AskRef { id: str, @std.Json(omit_empty) revision: Option<u64> = .None }
+pub struct AskRef { id: str, @std.Json(omit_empty) revision: Option<u64> = .None }
 @derive(std.Json)
 priv struct AskState { state: str, @std.Json(omit_empty) answer: Option<str> = .None }
 @derive(std.Json)
@@ -29,7 +29,7 @@ priv struct Reported { activity: str = "", session: Option<bool> = .None }
 pub struct Conversation { pub provider: str, pub native_id: str, @std.Json(omit_empty) pub closed: Option<bool> = .None }
 
 /// What became of one call, and the question that it asked.
-priv struct Done { operation: wire.OperationId, result: Result<Option<AskRef>, str> }
+pub struct Done { operation: wire.OperationId, result: Result<Option<AskRef>, str> }
 
 /// A call of a method, as somebody made it.
 pub struct Call {

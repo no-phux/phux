@@ -18,7 +18,7 @@ pub fn Said.unknown() -> Said { Said { verdict: .Unknown } }
 @derive(Copy, Eq, Show)
 pub struct Waiter { pub client: u32, pub request: u32 }
 
-priv struct Given {
+pub struct Given {
     operation: wire.OperationId,
     of: Of,
     /// The same question of a later run is another one.
@@ -29,7 +29,7 @@ priv struct Given {
     said: Option<Said> = .None,
 }
 
-pub struct Answers { priv all: Vec<Given> = [] }
+pub struct Answers { all: Vec<Given> = [] }
 
 pub fn Answers.new() -> Answers { Answers {} }
 

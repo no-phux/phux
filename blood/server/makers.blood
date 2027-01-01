@@ -167,8 +167,8 @@ pub fn Host.hear_one(mut h: Host, i: u64, what: wire.FromCreator) {
             h.report(i, .RunSaved { block: s.block, run: s.run, digest: .Some(digest) }, Beside { saved: .Some((s.block, s.state.clone())) })
         },
         .StatusChanged(s) => if h.holds(i, s.block, s.run) { let news = h.live.status(h.m, s.block, s.status, h.at); h.announce(news) },
-        .Asked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask(h.m, s.block, s.ask); h.announce(news) },
-        .Unasked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask_over(h.m, s.block, s.ask); h.announce(news) },
+        .Asked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask(h.m, s.block, s.ask, h.at); h.announce(news) },
+        .Unasked(s) => if h.holds(i, s.block, s.run) { let news = h.live.ask_over(h.m, s.block, s.ask, h.at); h.announce(news) },
         .Reported(s) => if h.holds(i, s.block, s.run) { h.reported(s) },
         .StreamOutput(s) => if h.holds(i, s.block, s.run) { h.put_out(s); h.is_new(s.block) },
         .SnapshotOutput(s) => if h.holds(i, s.block, s.run) { h.newest_is(s); h.is_new(s.block) },
