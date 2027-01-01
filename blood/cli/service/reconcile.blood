@@ -16,7 +16,7 @@ priv fn settled(body: str, lines: Vec<str>) -> Reconciled {
 }
 
 /// The unit with the restart policy of today.
-pub fn reconciled(m: Manager, body: str) -> Reconciled { match m { .Launchd => launchd(body), .Systemd => systemd(body) } }
+pub fn reconciled(m: place.unit.Manager, body: str) -> Reconciled { match m { .Launchd => launchd(body), .Systemd => systemd(body) } }
 
 priv fn opens(line: str) -> bool { line == "<dict>" || line == "<array>" }
 priv fn closes(line: str) -> bool { line == "</dict>" || line == "</array>" }
@@ -124,7 +124,7 @@ priv fn systemd(body: str) -> Reconciled {
 priv const SHELL: str = "/bin/sh"
 
 /// The unit with `binary` for its program. One that saves sessions runs the shell, and its script names phux.
-pub fn with_binary(m: Manager, body: str, binary: str) -> Reconciled {
+pub fn with_binary(m: place.unit.Manager, body: str, binary: str) -> Reconciled {
     let lines: Vec<str> = body.split("\n")
     if m is .Systemd {
         let seen = false

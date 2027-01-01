@@ -149,12 +149,12 @@ priv fn start(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } 
 }
 
 priv fn status(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let .Some(m) = manager() else {
+    let .Some(m) = place.unit.manager() else {
         if out.json { out.answer(State { supported: false }); return 0 }
         out.info("${NONE_HERE}, so there is no phux unit\nto report on. `phux doctor` still checks the server itself.")
         return 1
     }
-    let path = match unit_path(m) { .Ok(path) => path, .Err(why) => fail failed(why) }
+    let path = match place.unit.path(m) { .Ok(path) => path, .Err(why) => fail failed(why) }
     if !(std.sys.Fs.exists(path) ?? false) {
         if out.json { out.answer(State { unit: .Some(path) }); return 0 }
         return absent(path, mut out)

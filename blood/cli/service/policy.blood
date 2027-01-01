@@ -40,7 +40,7 @@ priv fn tightened(dir: str) -> Result<(), str> needs { phux.Io } {
 
 /// The unit and the settings as an install found them. One that fails puts them back.
 pub struct Before {
-    priv m: Manager,
+    priv m: place.unit.Manager,
     priv unit_path: str,
     pub unit: Option<str>,
     priv armed: bool,
@@ -48,7 +48,7 @@ pub struct Before {
     priv settings: Option<(Option<str>, str)> = .None,
 }
 
-pub fn before(m: Manager, unit_path: str) -> Before needs { phux.Io } { Before { m, unit_path: unit_path.clone(), unit: unit_text(m), armed: is_marked() } }
+pub fn before(m: place.unit.Manager, unit_path: str) -> Before needs { phux.Io } { Before { m, unit_path: unit_path.clone(), unit: place.unit.text(m), armed: place.unit.is_marked() } }
 
 pub fn Before.settle(mut b: Before, p: Plan, mut out: phux.Out) -> Result<(), str> needs { phux.Io } {
     if p.reads() is .Err(why) { return .Err(why) }
@@ -74,7 +74,7 @@ priv fn Before.put_back(b: Before, p: Plan) -> Result<(), str> needs { phux.Io }
         if phux.files.write(b.unit_path, text) is .Err(e) { return .Err("${b.unit_path}: ${e}") }
     } else {
         if std.sys.Fs.exists(b.unit_path) ?? false {
-            if b.m is .Systemd { let _ = tool(["systemctl", "--user", "disable", systemd_unit()]) }
+            if b.m is .Systemd { let _ = tool(["systemctl", "--user", "disable", place.unit.systemd_unit()]) }
             if (try std.sys.Fs.remove(b.unit_path)) is .Err(e) { return .Err("${b.unit_path}: ${phux.line.in_words(e)}") }
         }
         std.sys.Fs.remove(p.wrapper) ?? {}

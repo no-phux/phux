@@ -1,0 +1,25 @@
+/// What may begin while another server takes over, or when this one ends.
+namespace phuxd
+
+test "a program that is needed once the next server was told who goes along begins only if this one stays" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd, plugin.Carried } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let at = dir.path().clone()
+        let around = Around { server: wire.InstanceId { hi: 1, lo: 1 }, socket: "$at/sock", store: at.clone(), profile: at.clone(), config: "$at/config.toml", phux: "/bin/true", env: std.sys.EnvMap.empty() }
+        let k = Keeper.new(Runs.new(move std.sys.Poll.open()?), around)
+        let name = wire.CreatorName.new("sh.phux.document") ?? { (move k).close(); assert false; return }
+        k.told(.Pause)
+        k.step()
+        let rests = k.take_says().any({ one => one is .Rests(_) })
+        k.told(.Start(name.clone()))
+        let waits = k.creators.is_empty()
+        k.told(.Resume)
+        let begins = k.creators.len() == 1
+        k.told(.Stop)
+        k.told(.Start(wire.CreatorName.new("sh.phux.window") ?? name.clone()))
+        let ends = k.creators.len() == 1
+        (move k).close()
+        assert rests && waits && begins && ends
+    }
+}
