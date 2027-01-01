@@ -61,6 +61,7 @@ priv fn Host.has_run(h: Host, block: wire.BlockKey, id: wire.RunId) -> bool {
 /// Whether this program could go on with all that is in there. Who asks is a server, which still runs and started this
 /// process.
 pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
+    stays_away()?
     let before = can_go_on(left)?
     // It would go on with less than what the person wants, so first they mend the file.
     let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
@@ -85,7 +86,7 @@ priv fn has_edge(asked: Asked) needs { inside.Program, std.sys.Env, std.sys.Fs, 
 
 /// The arguments of the server that started this process. None if that is no server. If the system does not say them,
 /// nobody knows which store and which ports this would have.
-priv fn asked_of_parent() -> Option<Asked> needs { std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
+pub fn asked_of_parent() -> Option<Asked> needs { std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
     let own = proc_of(std.sys.Process.pid().to_i32()) ?? { fail refused("the system does not say who asks") }
     let (_, words) = started_with(own.up) ?? { fail refused("the system does not say how the server was started") }
     if words.len() < 2 || !words.contains("server") { return .None }

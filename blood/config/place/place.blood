@@ -51,9 +51,9 @@ pub fn runtime_dir() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
 }
 
 /// The sockets of the phux that somebody works with.
-priv fn in_use() -> Vec<str> needs { std.sys.Env } {
+priv fn in_use() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     let dirs: Vec<str> = ["/tmp/phux-${user()}"]
-    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(dir) && !dir.starts_with("/tmp/") { dirs.push("${dir}/phux") }
+    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(dir) && !place.guard.is_temporary(dir) { dirs.push("${dir}/phux") }
     if std.os.current_euid() is .Some(uid) { dirs.push("/run/user/${uid}/phux") }
     let all: Vec<str> = []
     for d in dirs { all.push("${d}/${LINE_ONE}"); all.push("${d}/${LINE_TWO}") }
@@ -75,7 +75,7 @@ pub fn socket() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
 }
 
 /// Somebody works with it.
-priv fn is_in_use(socket: str) -> bool needs { std.sys.Env, std.sys.Fs } {
+pub fn is_in_use(socket: str) -> bool needs { std.sys.Env, std.sys.Fs } {
     for s in in_use() { if same(socket, s) { return true } }
     false
 }

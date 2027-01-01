@@ -19,6 +19,7 @@ use crate::server::{until, until_within};
 
 mod cut_off;
 mod forwarded;
+mod kept_away;
 mod memory;
 mod missions;
 mod pages;
@@ -42,7 +43,11 @@ impl Programs {
 
     /// Somebody who has the released one.
     pub fn computer(&self) -> Tested<Computer> {
-        let mut here = Computer::new()?;
+        self.computer_at(tempfile::tempdir()?)
+    }
+
+    fn computer_at(&self, home: tempfile::TempDir) -> Tested<Computer> {
+        let mut here = Computer::at(home, PathBuf::new())?;
         here.is_released = true;
         here.program = here.home.path().join(".local/bin/phux");
         installs(&here, &self.rust)?;
