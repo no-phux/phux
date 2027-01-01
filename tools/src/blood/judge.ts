@@ -66,7 +66,8 @@ export async function judge(server: string, what: string, late = false): Promise
   const filter = what === "listed" ? filterset(listed) : `kind(test) & (${what})`;
   forget();
   try {
-    const all = await runTests(["--tests"], ["--profile", "judge", "-E", filter], {
+    const profile = late ? "judge-late" : "judge";
+    const all = await runTests(["--tests"], ["--profile", profile, "-E", filter], {
       PHUX_TEST_SERVER: server,
       ...(late ? { PHUX_TEST_STORE_WAIT_MS: LATE_MS } : {}),
     });
