@@ -16,12 +16,13 @@ use tokio::io::AsyncReadExt as _;
 
 use site::{Far, SOON, Site, enroll, local};
 
-use super::{Listen, SEATS, asked};
+use super::{Listen, asked};
 use crate::audit::{
     AuditRecord, Kind, LOG_FILE, Transport, capture_for_test, release_test_capture,
 };
 use crate::auth::TOKEN_LEN;
 use crate::policy::Revocation;
+use crate::policy::seats::SEATS;
 use crate::runtime::Watcher;
 use crate::server::client::Out;
 use crate::server::host::Server;

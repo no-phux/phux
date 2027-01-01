@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 
 use phux_config::socket::LINE_ONE_SOCKET;
+use phux_edge::place::escape_socket;
 
 pub(crate) mod v1;
 pub mod v2;
@@ -20,23 +21,6 @@ pub(crate) fn store_in(state: &Path, socket: &Path) -> PathBuf {
     }
     org.join("sockets")
         .join(format!("{}.v1.sqlite3", escape_socket(socket)))
-}
-
-/// A socket path as one file name: ASCII letters, digits, `-`, and `_`
-/// stand for themselves; every other byte is `%XX`, so distinct paths
-/// never share a name.
-pub(crate) fn escape_socket(socket: &Path) -> String {
-    use std::fmt::Write as _;
-    use std::os::unix::ffi::OsStrExt as _;
-    let mut name = String::new();
-    for &byte in socket.as_os_str().as_bytes() {
-        if byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_' {
-            name.push(char::from(byte));
-        } else {
-            let _ = write!(name, "%{byte:02X}");
-        }
-    }
-    name
 }
 
 #[cfg(test)]
