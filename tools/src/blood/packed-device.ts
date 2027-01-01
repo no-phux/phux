@@ -6,7 +6,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failure } from "../lib/command.ts";
-import { table } from "../lib/value.ts";
+import { list, table } from "../lib/value.ts";
+import { carries } from "./carried.ts";
 import { Attach, Home, run, serves, until } from "./packed.ts";
 
 /** What the device asks for on the way `way`, none of which it may do. */
@@ -20,6 +21,9 @@ const POLICY = '[policy]\nmode = "paired"\n';
 const WAYS = ["near", "web"];
 /** How often a device loses its access on each way: what it types may be faster than the server only now and then. */
 const ROUNDS = 3;
+
+/** A server in Rust looks every quarter of a second whose access was taken away. One in Blood knows it at once. */
+const LOOKS_WITHIN = 1000;
 
 /** A port on which nobody listens. */
 async function port(): Promise<number> {
@@ -75,22 +79,35 @@ async function enrolled(home: Home, name: string, scope: string): Promise<Device
 }
 
 /**
- * Takes the access of a device away while it is connected through `way`. What it types once the command has returned
- * must not arrive, also where its connection is still open for a moment.
+ * Takes the access of a device away while it is connected through `way`. What it types from `within` ms after the
+ * command on must not arrive, and the server then closes its connection.
  */
-async function revoked(home: Home, way: string, device: Device, round: string): Promise<void> {
+async function revoked(
+  home: Home,
+  way: string,
+  device: Device,
+  round: string,
+  within: number,
+): Promise<void> {
   const phux = (...args: string[]) => run([home.phux, ...args], home.env);
   const arrives = (text: string) =>
     until(
       async () => (await phux("snapshot", "@1")).includes(text),
       () => `${text} in the pane`,
     );
+  /** How many look at a session, as the server sees it. */
+  const looking = async () =>
+    list(table(JSON.parse(await phux("status", "--json")))["sessions"])
+      .map((session) => Number(table(session)["attached_clients"]))
+      .reduce((all, some) => all + some, 0);
   const one = new Attach(home, ["attach", way], {}, home.phux);
   try {
     await one.shown();
     one.type(`before-${round}\r`);
     await arrives(`before-${round}`);
+    if ((await looking()) !== 1) throw new Failure(`the device is not seen to look (${way})`);
     await phux("workload", "revoke", device.id);
+    await Bun.sleep(within);
     one.type(`late-${round}\r`);
     // The same, sent a little later.
     await Bun.sleep(50);
@@ -99,6 +116,7 @@ async function revoked(home: Home, way: string, device: Device, round: string): 
     // All that came before this is in the pane by now.
     await phux("send-keys", "@1", `after-${round}`, "Enter");
     await arrives(`after-${round}`);
+    if ((await looking()) !== 0) throw new Failure(`its connection is still open (${way})`);
     const pane = await phux("snapshot", "@1");
     if (pane.includes("late-")) {
       throw new Failure(`typed after its access was taken away, and it arrived (${way}):\n${pane}`);
@@ -160,6 +178,7 @@ async function looks(home: Home, program: string, say: (line: string) => void): 
       home.configure(`${POLICY}${remotes.join("\n")}\n`);
     };
     dialsAs(looker);
+    const within = carries("edge", program) === undefined ? LOOKS_WITHIN : 0;
     for (const way of WAYS) {
       if (!(await phux("ls", "--remote", way)).includes("ours")) {
         throw new Failure(`the device does not see the session through ${way}`);
@@ -179,7 +198,7 @@ async function looks(home: Home, program: string, say: (line: string) => void): 
         const name = `${way}-${String(round)}`;
         const device = await enrolled(home, name, "*@global");
         dialsAs(device);
-        await revoked(home, way, device, name);
+        await revoked(home, way, device, name, within);
       }
     }
     say(
