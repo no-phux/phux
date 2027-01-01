@@ -10,6 +10,7 @@ const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}️/u;
 const DATA: [RegExp, string][] = [
   [/\.(rs|ts|swift)$/, "source: wide-glyph and grapheme test strings"],
   [/^crates\/[^/]+\/src\/fixtures\//, "captured agent screens"],
+  [/^blood\/shipped\/agents\//, "the same glyphs"],
   [/^crates\/phux-agent-rules\/rules\/[^/]+\.toml$/, "glyphs the agents themselves print"],
   [/^crates\/phux-config\/src\/default\/[^/]+\.toml$/, "pane-icon defaults"],
   [/^blood\/config\/(shipped|told)\//, "pane-icon defaults, and configs with an icon"],

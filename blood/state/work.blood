@@ -14,6 +14,9 @@ pub struct Few {
     next_alias: wire.Alias,
 }
 
+/// The blocks that are there, of these.
+pub fn Few.blocks_now(f: Few) -> Vec<wire.Block> { [row.clone() for key in f.blocks.keys_cloned() if f.blocks.get_cloned(key) is .Some(.Some(row))] }
+
 priv struct Work {
     m: Model,
     /// Every row that it wrote, as it was before the request.

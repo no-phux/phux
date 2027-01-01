@@ -42,6 +42,9 @@ pub linear struct Conn {
     pub asked: Option<str> = .None,
     /// Set if it is a program that makes blocks.
     pub door: Option<Door> = .None,
+    /// Nothing that it says is heard yet: the block that it may run in is not in the records, or what it asked waits
+    /// for who is paired.
+    priv has_to_wait: bool = false,
     /// Heard, and waiting until a change is on the disk.
     priv held: Option<wire.FromClient> = .None,
     pub rx: std.bytes.Bytes,
@@ -78,7 +81,7 @@ pub fn Conn.waits(c: Conn) -> u64 { c.tx.len() - c.sent }
 pub fn Conn.has_ended(c: Conn) -> bool { c.ended }
 
 pub fn Conn.wants(c: Conn) -> Wants {
-    if c.has_unheard() || c.words is .Browser && c.ended && c.waits() == 0 { return .Rests }
+    if c.has_to_wait || c.has_unheard() || c.words is .Browser && c.ended && c.waits() == 0 { return .Rests }
     if c.door is .Some(_) && c.waits() > BEHIND && !c.ended { return .Both }
     if c.ended || c.waits() > BEHIND { .Write } else if c.waits() == 0 { .Read } else { .Both }
 }
@@ -119,7 +122,7 @@ priv fn Conn.longest(c: Conn) -> u64 { if c.stage is .In { wire.MAX_FRAME_LEN } 
 
 /// Whether it can be heard now, without anything else from the other side.
 pub fn Conn.has_more(c: Conn) -> bool {
-    if !(c.words is .Phux) || c.held is .Some(_) || c.goes_to is .Some(_) || c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
+    if !(c.words is .Phux) || c.has_to_wait || c.held is .Some(_) || c.goes_to is .Some(_) || c.stage is .Leaves { .. } || c.waits() > BEHIND { return false }
     (wire.frame_len(c.rx.view_of(), c.longest()) ?? { return true }) is .Some(_)
 }
 
@@ -127,12 +130,18 @@ pub fn Conn.has_more(c: Conn) -> bool {
 /// the loop without end.
 priv fn Conn.is_full(c: Conn) -> bool {
     if c.stage is .Leaves { .. } { return false }
+    if c.has_to_wait { return true }
     if c.words is .Browser { return c.says_too_much() }
     if c.door is .Some(_) { c.has_unheard() || c.rx.len() > LONGEST_LINE } else { c.has_more() }
 }
 
+/// Whether nobody knows yet who it is.
+pub fn Conn.is_new(c: Conn) -> bool { c.stage is .Greets { .. } }
+
 /// Hears a few of the messages that are there.
 pub fn Conn.hear(mut c: Conn, mut host: Host, now_ns: u64) {
+    c.has_to_wait = if c.client is .Some(id) { host.holds_up(id) } else { c.is_new() && !c.rx.is_empty() && host.is_about_to_know(c.peer.leaders) }
+    if c.has_to_wait { return }
     if c.is_program() { return c.hear_lines(mut host, now_ns) }
     c.hear_held(mut host)
     let heard: u64 = 0

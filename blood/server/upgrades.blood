@@ -140,13 +140,13 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
     let up = std.mem.take(mut l.upgrade) ?? { return }
     if l.ends is .Some(_) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "the server is ending")), now) }
     match up.step {
-        .Calms => if !host.has_work() {
+        .Calms => if host.is_done() {
             l.shells.leaves(now)
             // With nothing typed that waits, nothing else would wake the loop.
             if l.shells.can_all_go() { return l.carries(mut host, move up, files, now) }
             up.step = .Leaves { until: now + CARRIES_NS }
         },
-        .Leaves { until } => if !host.has_work() && (now >= until || l.shells.can_all_go()) { return l.carries(mut host, move up, files, now) },
+        .Leaves { until } => if host.is_done() && (now >= until || l.shells.can_all_go()) { return l.carries(mut host, move up, files, now) },
         .Answers { until } => if now >= until || host.owes_nothing() {
             host.returns = .Some(now)
             host.parts()
@@ -155,8 +155,8 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
             host.starts.tells.push(.Pause)
             up.step = .Parts { until: now + PARTS_NS }
         },
-        .Parts { until } => if (now >= until || l.is_left()) && !host.has_work() { l.outside.ends_now("restarting", now); up.step = .Edge },
-        .Edge => if l.outside.is_gone() && l.rests && !host.has_work() { return l.becomes(mut host, move up, now) },
+        .Parts { until } => if (now >= until || l.is_left()) && host.is_done() { l.outside.ends_now("restarting", now); up.step = .Edge },
+        .Edge => if l.outside.is_gone() && l.rests && host.is_done() { return l.becomes(mut host, move up, now) },
         .Looks | .Tries => {},
     }
     l.holds(move up)
@@ -196,6 +196,7 @@ priv fn Loop.shuts_door(mut l: Loop) needs { Io } {
 /// Writes down what runs, unless something would end that nobody agreed to.
 priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files, now: u64) needs { Io } {
     let (runs, stays) = l.shells.carry(now)
+    runs.append_move(l.sessions.carry())
     let ends: Vec<WouldEnd> = []
     for one in stays {
         let row = host.m.blocks.get_cloned(one.0) ?? { continue }
@@ -297,17 +298,22 @@ pub fn inherited(fd: i32) -> Before needs { std.os.Libc, std.sys.Fs } fails { Re
 }
 
 /// The runs that go on have a creator again. Gives those that do.
-pub fn Shells.take_up(mut s: Shells, move runs: Vec<GoesOn>, mut host: Host) -> Vec<(wire.BlockKey, wire.RunId)> needs { Shelled } {
+pub fn Loop.take_up(mut l: Loop, move runs: Vec<GoesOn>, mut host: Host) -> Vec<(wire.BlockKey, wire.RunId)> needs { Shelled } {
     let there: Vec<(wire.BlockKey, wire.RunId)> = []
-    let generation = host.makers[0].generation ?? { return there }
     for one in move runs {
-        let GoesOn { block, run, carried, fd, engine, .. } = move one
+        let GoesOn { creator, block, run, carried, fd, engine } = move one
+        let Option.Some(maker) = (host.makers.find { m => !m.has_door && m.name.text() == creator }) else { continue }
+        let generation = maker.generation ?? { continue }
+        if maker.id == LOGS {
+            match try l.sessions.goes_on(block, run, generation, carried) { .Ok(_) => there.push((block, run)), .Err(no) => host.notes.push("the session of an agent does not go on: ${no.why}") }
+            continue
+        }
         let taken = match fd {
-            .Some(raw) => try s.ts.take_up(carried, std.os.from_raw(raw), move engine),
-            .None => try s.ts.take_left(carried),
+            .Some(raw) => try l.shells.ts.take_up(carried, std.os.from_raw(raw), move engine),
+            .None => try l.shells.ts.take_left(carried),
         }
         match taken {
-            .Ok(n) => { s.goes_on(n, block, run, generation); there.push((block, run)) },
+            .Ok(n) => { l.shells.goes_on(n, block, run, generation); there.push((block, run)) },
             .Err(no) => host.notes.push("a terminal does not go on: ${no.why}"),
         }
     }

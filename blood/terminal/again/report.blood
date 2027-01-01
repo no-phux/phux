@@ -1,0 +1,149 @@
+/// A program that says how to start it again (OSC 7577, `docs/program-protocol.md`).
+///
+/// Who wrote it is proven with the terminal's token, and that and the time come before anything else in it is read.
+/// What fails there changes nothing. What is wrong after that takes back what this process said before.
+namespace terminal
+
+/// The longest one, with room for its frame within 2048 bytes.
+priv const MOST: u64 = 2040
+/// By how many seconds its clock may be off.
+priv const WINDOW: u64 = 60
+
+/// What a program wants to be started with.
+@derive(Eq, Show)
+pub struct Wanted { pub pid: u32, pub time: u64, pub argv: Vec<str>, pub cwd: Option<str> }
+
+@derive(Eq, Show)
+pub enum Reported {
+    Ignored,
+    /// What this process said before does not count any more.
+    Clears { pid: Option<u32> },
+    Wants(Wanted),
+}
+
+/// When each process said something last, which nothing older takes back. What is too old for the window needs no place.
+pub struct Heard { last: Vec<(u32, u64)> = [] }
+
+/// Whether `time` counts for `pid`.
+priv fn Heard.is_new(h: Heard, pid: Option<u32>, time: u64) -> bool { !h.last.any { one => Option.Some(one.0) == pid && time < one.1 } }
+
+pub fn Heard.note(mut h: Heard, pid: u32, time: u64, now: u64) {
+    h.last.retain { one => one.0 != pid && one.1 + WINDOW >= now }
+    h.last.push((pid, time))
+}
+
+/// What `body` says to a terminal with this token, at `now` in seconds.
+pub fn report_of(body: [u8], token: str, now: u64, heard: Heard) -> Reported {
+    let .Some(head) = proven(body, token) else { return .Ignored }
+    let .Some(time) = plain_number(value_of(head, "time") ?? "") else { return .Ignored }
+    if std.num.max(time, now) - std.num.min(time, now) > WINDOW { return .Ignored }
+    let pid: Option<u32> = if count_of(head, "pid") == 1 { pid_of(value_of(head, "pid") ?? "") } else { .None }
+    if !heard.is_new(pid, time) { return .Ignored }
+    match try pairs_of(head) {
+        .Ok(p) => if p.argv is .Some(argv) { .Wants(Wanted { pid: p.pid, time, argv: argv.clone(), cwd: p.cwd.clone() }) } else { .Clears { pid: .Some(p.pid) } },
+        .Err(no) => .Clears { pid: no.pid },
+    }
+}
+
+/// What comes before its `:mac=`, if that is the one of the token.
+priv fn proven(body: [u8], token: str) -> Option<str> {
+    if token == "" || body.len() > MOST || body.len() < 69 { return .None }
+    let at = body.len() - 69
+    if !std.bytes.starts_with(body[at..], b":mac=") { return .None }
+    let head = std.text.from_utf8(body[..at].to_vec()) ?? { return .None }
+    let digest = std.enc.hex_str(std.crypto.sha256(std.bytes.of_str("$head:$token")))
+    if std.crypto.ct_eq(std.bytes.of_str(digest), body[at + 5..]) { .Some(head) } else { .None }
+}
+
+priv fn count_of(head: str, key: str) -> u64 { head.split(":").count { one => one.starts_with("$key=") } }
+
+/// The last of that name.
+priv fn value_of(head: str, key: str) -> Option<str> {
+    let found: Option<str> = .None
+    for one in head.split(":") { if one.starts_with("$key=") { found = .Some(one[key.len() + 1..].clone()) } }
+    found
+}
+
+/// Without a sign or a zero in front.
+priv fn plain_number(text: str) -> Option<u64> {
+    if text == "" || text.starts_with("0") || !std.bytes.of_str(text).view_of().all({ b => b >= '0' && b <= '9' }) { return .None }
+    .Some(std.num.parse_u64(text) ?? { return .None })
+}
+
+priv fn pid_of(text: str) -> Option<u32> {
+    let n = plain_number(text)?
+    if n > 0xffff_ffff { .None } else { .Some(n.to_u32()) }
+}
+
+priv struct Pairs { pid: u32, argv: Option<Vec<str>> = .None, cwd: Option<str> = .None }
+/// Wrong from here on, and whose it was if that was said before.
+@derive(Copy)
+priv struct Wrong { pid: Option<u32> }
+
+priv fn pairs_of(head: str) -> Pairs fails { Wrong } {
+    let pid: Option<u32> = .None
+    let (argv, cwd, needs, clears): (Option<Vec<str>>, Option<str>, Vec<str>, bool) = (.None, .None, [], false)
+    let seen: Vec<str> = []
+    for one in head.split(":") {
+        let at = one.find("=") ?? { fail Wrong { pid } }
+        let (key, value) = (one[..at].clone(), one[at + 1..].clone())
+        if !is_key(key) || !is_value(value) || seen.contains(key) { fail Wrong { pid } }
+        seen.push(key.clone())
+        match key {
+            "pid" => { pid = .Some(pid_of(value) ?? { fail Wrong { pid: .None } }) },
+            "argv" => { argv = .Some(argv_from(value) ?? { fail Wrong { pid } }) },
+            "cwd" => { cwd = .Some(cwd_from(value) ?? { fail Wrong { pid } }) },
+            "clear" => { if value != "1" { fail Wrong { pid } }; clears = true },
+            "need" => { needs = value.split(",").filter { one => one != "" } },
+            // Only the last may be this.
+            "mac" => fail Wrong { pid },
+            _ => {},
+        }
+    }
+    let own = pid ?? { fail Wrong { pid: .None } }
+    if (argv is .Some(_)) == clears || needs.any({ one => !is_known(one) }) { fail Wrong { pid } }
+    if clears { cwd = .None }
+    Pairs { pid: own, argv, cwd }
+}
+
+priv fn is_known(key: str) -> bool { match key { "pid" | "time" | "argv" | "cwd" | "clear" | "need" | "mac" => true, _ => false } }
+priv fn is_key(key: str) -> bool { key != "" && std.bytes.of_str(key).view_of().all({ b => b >= 'a' && b <= 'z' }) }
+
+priv fn is_value(value: str) -> bool {
+    std.bytes.of_str(value).view_of().all { b => (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || is_one_of(b, b"_.,+/=-") }
+}
+
+pub fn is_one_of(b: u8, all: [u8]) -> bool { all.any { one => one == b } }
+
+priv fn argv_from(value: str) -> Option<Vec<str>> {
+    if value == "" { return .None }
+    let argv: Vec<str> = []
+    for one in value.split(",") { argv.push(text_from(one)?) }
+    if is_program(argv[0]) { .Some(argv) } else { .None }
+}
+
+priv fn cwd_from(value: str) -> Option<str> {
+    let path = text_from(value)?
+    if path.starts_with("/") && path.len() > 1 { .Some(path) } else { .None }
+}
+
+/// Base64, with or without what fills it up, of text without controls.
+priv fn text_from(value: str) -> Option<str> {
+    let filled = value.contains("=")
+    if filled && value.len() % 4 != 0 { return .None }
+    let bytes = std.enc.base64_decode_vec(std.bytes.of_str(value), if filled { .Standard } else { .StandardNoPad }) ?? { return .None }
+    let text = std.text.from_utf8(bytes) ?? { return .None }
+    if has_control(text) { .None } else { .Some(text) }
+}
+
+/// A bare name or a whole path: what stands in the folder by chance is not meant.
+pub fn is_program(name: str) -> bool {
+    if name == "" || has_control(name) { return false }
+    if name.starts_with("/") { return name.len() > 1 }
+    !name.starts_with("-") && !name.contains("/")
+}
+
+pub fn has_control(text: str) -> bool {
+    for c in std.text.chars(text) { if c < 0x20 || (c >= 0x7f && c < 0xa0) { return true } }
+    false
+}

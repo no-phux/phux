@@ -10,6 +10,13 @@ pub enum Due {
     Lease { block: wire.BlockKey, number: u64 },
     /// Nobody said what became of an input.
     Sent(wire.OperationId),
+    /// Nobody said what became of an answer.
+    Answer(wire.OperationId),
+    /// The owner did not decide, and nothing changed for who listens to what waits for them.
+    Approval(wire.OperationId),
+    Listens(u32),
+    /// Nobody said who is paired.
+    Who(u32),
     /// A creator did not answer.
     Call(u32),
     /// Receipts that are past their time go. The store drops its own.
@@ -62,6 +69,10 @@ pub fn Host.step(mut h: Host) {
             .Early { at, asked } => h.waited(at, asked),
             .Lease { block, number } => h.lease_is_over(block, number),
             .Sent(operation) => h.input_became(operation, .None, .Unknown, .None),
+            .Answer(operation) => h.answer_is_late(operation),
+            .Approval(id) => h.approval_expired(id),
+            .Listens(number) => h.answer_listeners(.Some(number)),
+            .Who(number) => h.everybody_is(number, .None),
             .Call(number) => h.call_is_lost(number),
             .Prune => h.prunes(),
             .Copy => h.copies(),

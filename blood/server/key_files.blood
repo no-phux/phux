@@ -1,0 +1,18 @@
+/// Whether somebody may be paired while no edge runs that could say who. The files stay when a server has no listener,
+/// and the next one that has some lets those in who are in them.
+namespace phuxd
+
+/// The files that can name a key, beside each other: who is paired, what waits for a device, and who was invited.
+pub fn files_of_keys(said: Option<str>, state_dir: str) -> Vec<str> {
+    let paired = said.clone() ?? "$state_dir/workload-keys"
+    let dir = if (try paired.rfind("/")) is .Ok(at) { paired[..at + 1].clone() } else { "" }
+    [paired, "${dir}enrollment-tickets", "${dir}guests"]
+}
+
+/// Only where none of them is there is it sure that nobody has a key. What can't be looked at may be there.
+pub fn is_there_a_key(files: Vec<str>) -> bool needs { std.os.Libc } {
+    for path in files {
+        match try std.os.lstat_bytes(std.bytes.of_str(path)) { .Err(e) if e.code == std.os.ENOENT => {}, _ => return true }
+    }
+    false
+}

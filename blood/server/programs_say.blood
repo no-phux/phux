@@ -143,12 +143,12 @@ priv fn Host.hears_of_run(mut h: Host, i: u64, what: wire.FromCreator, at: (wire
         },
         .Withdraw(m) => { h.withdraws(i, m)?; return true },
         .Rebind(m) => { h.rebinds(i, m)?; return true },
-        .AnswerTaken(_) => fail not("it was not sent that answer"),
+        .AnswerTaken(m) => if !h.answers.is_for(m.operation, block, run, m.ask) { fail not("it was not sent that answer") },
         .Keep(m) => if m.state.bytes.len() > store.MAX_SAVED_BYTES { fail not("it may keep ${store.MAX_SAVED_BYTES} bytes") },
         .StatusChanged(m) => checks_status(m.status)?,
         .Asked(m) => {
             if !(flavor.facts.converses || flavor.facts.controllable || flavor.facts.needs_binding) { fail not("its flavor neither converses, nor can be typed into, nor needs a block to be bound to") }
-            checks_ask(m.ask)?
+            agents.check(m.ask) catch { no => fail not(no.why) }
         },
         .Reported(m) => {
             if !(flavor.events.any({ e => e.name == m.name })) { fail not("event ${m.name} is not declared") }
@@ -275,38 +275,6 @@ pub fn checks_status(s: wire.Status) fails { Not } {
     if !is_line(s.note) { fail not("note is not one line of at most $LONGEST_TEXT bytes") }
     if s.directory is .Some(path) { if path.len() > LONGEST_PATH { fail not("the directory is too long") } }
     if s.detail is .Some(raw) { if raw.text().len() > LONGEST_PATH { fail not("its detail is over $LONGEST_PATH bytes") } }
-}
-
-priv fn checks_ask(ask: wire.Ask) fails { Not } {
-    let size = std.bytes.Bytes.new()
-    wire.put_part(ask, mut size)
-    if size.len() > LONGEST_ASK { fail not("over $LONGEST_ASK bytes") }
-    if ask.title.trim().is_empty() { fail not("asks nothing") }
-    if ask.form is .Known(form) {
-        if form is .OpenLink && ask.open_in is .None { fail not("names no page to open") }
-        checks_form(form, false)?
-    }
-}
-
-priv fn checks_form(form: wire.AskForm, inside: bool) fails { Not } {
-    match form {
-        .Choice(c) => {
-            if has_twice([o.id.clone() for o in c.options]) { fail not("offers a choice twice") }
-            if c.options.is_empty() && !c.custom { fail not("offers no choice") }
-        },
-        .OpenLink => if inside { fail not("opens a page among several questions") },
-        .Several(s) => {
-            if inside { fail not("nests several questions") }
-            if s.items.is_empty() || has_twice([item.id.clone() for item in s.items]) { fail not("asks an item twice, or none") }
-            for item in s.items { if item.form is .Known(f) { checks_form(f, true)? } }
-        },
-        _ => {},
-    }
-}
-
-priv fn has_twice(names: Vec<str>) -> bool {
-    for i in 0..names.len() { for j in 0..i { if names[i] == names[j] { return true } } }
-    false
 }
 
 /// An output is sent as it is declared.

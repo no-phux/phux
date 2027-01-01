@@ -61,6 +61,7 @@ const ALONE = ["blood/dev", "blood/model", "plugins/claude-talk"].map((from): Pl
 /** These are built where they are, in one workspace, and lie in it as they do in the repository. */
 const SERVER = join(ROOT, "blood");
 const MEMBERS = [
+  "agents",
   "cli",
   "config",
   "edge",
@@ -68,6 +69,7 @@ const MEMBERS = [
   "lua",
   "plugin",
   "server",
+  "shipped",
   "state",
   "terminal",
   "wire",
@@ -94,7 +96,7 @@ const holds = ({ from, under = from, only }: Place, file: string) =>
 /** Whether a path from the root of the repository is Blood code that is linted. */
 export function isOurs(file: string): boolean {
   if (
-    !/^(?:blood\/(?:cli|client|config|desktop|dev|edge|engine|lua|model|phone|plugin|server|state|store|terminal|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
+    !/^(?:blood\/(?:agents|cli|client|config|desktop|dev|edge|engine|lua|model|phone|plugin|server|shipped|state|store|terminal|voice|web|wire|words)|plugins\/claude-talk)\/.*\.blood$/.test(
       file,
     )
   )

@@ -64,7 +64,10 @@ pub fn Work.run_again(mut w: Work, op: wire.OpRunAgain) fails { Refusal } {
     let run = w.new_run(w.next_run(block), generation, .Starting)
     w.effects.push(.Start { block: w.m.reference(block), run: run.id, generation })
     w.begin(key, run)?
-    let .Some(digest) = op.options_digest else { return }
+    let .Some(digest) = op.options_digest else {
+        if w.given.runs is .Some(said) { w.beside.push(.PutOptions(key, said)) }
+        return
+    }
     // Other options are as good as another block there.
     w.may(.Create, .Session(block.session))?
     if block.home is .On(host) { w.may(.Create, .OtherHost(host))? }

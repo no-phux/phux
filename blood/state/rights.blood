@@ -115,6 +115,42 @@ pub fn Rights.gains(r: Rights, was: wire.Block, now: wire.Block) -> Option<wire.
     .None
 }
 
+/// The same once the owner said yes to one request.
+pub fn Rights.approved(r: Rights) -> Rights {
+    let free = r.clone()
+    if free.clauses is .Some(all) { free.clauses = .Some(unheld(all)) }
+    free.within = [unheld(all) for all in free.within]
+    free
+}
+
+priv fn unheld(all: Vec<Clause>) -> Vec<Clause> { [Clause { held: [], ..one.clone() } for one in all] }
+
+/// Whether anything that it may do takes the owner's yes.
+pub fn Rights.holds(r: Rights) -> bool {
+    let has_held = r.within.any { all => all.any({ one => !one.held.is_empty() }) }
+    if r.clauses is .Some(all) { has_held = has_held || all.any({ one => !one.held.is_empty() }) }
+    has_held
+}
+
+/// Whether its yes counts for what others ask. Who only looks, or asks within somebody else's rights, says yes to
+/// nothing.
+pub fn Rights.approves(r: Rights) -> bool { r.is_owners && !r.only_looks && r.within.is_empty() }
+
+/// Whether somebody got this to start that very block: `create` on it, and not on where it is.
+pub fn Rights.is_key_to(r: Rights, block: wire.BlockKey) -> bool {
+    if r.clauses is .Some(all) { all.any { one => one.on == .Block(block) && one.verbs.contains(.Create) } } else { false }
+}
+
+/// Who was given one block may type into it, and not answer what is asked there: that is for who has more.
+pub fn Rights.to_answer(r: Rights) -> Rights {
+    let less = r.clone()
+    if less.clauses is .Some(all) { less.clauses = .Some(beyond_blocks(all)) }
+    less.within = [beyond_blocks(all) for all in less.within]
+    less
+}
+
+priv fn beyond_blocks(all: Vec<Clause>) -> Vec<Clause> { all.filter { one => if one.on is .Block(_) { false } else { true } } }
+
 /// Holds it to what a server that passes it on says of it. Then it is not the owner who asks.
 pub fn Rights.hold_to(mut r: Rights, words: Vec<str>) { r.within.push(clauses_within(words)); r.is_owners = false; r.is_person = false }
 

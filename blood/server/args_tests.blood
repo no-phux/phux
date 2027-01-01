@@ -13,8 +13,8 @@ test "what a test and an automatic start give" {
 
 test "the edge is told where the server is and where to listen, and no more" {
     let asked = Asked.of(["server", "--quic=127.0.0.1:0", "--hub", "--connect", "r", "--exit-after-idle=600"])?
-    assert asked.edge_args("/b/phux-edge", "/a") == ["/b/phux-edge", "--socket", "/a", "--quic", "127.0.0.1:0", "--connect", "r"]
-    assert Asked.of(["--resume", "7"])?.edge_args("e", "/a") == ["e", "--socket", "/a", "--resume"]
+    assert asked.edge_args("/b/phux-edge", "/a", "/b/phux") == ["/b/phux-edge", "--socket", "/a", "--phux", "/b/phux", "--quic", "127.0.0.1:0", "--connect", "r"]
+    assert Asked.of(["--resume", "7"])?.edge_args("e", "/a", "p") == ["e", "--socket", "/a", "--phux", "p", "--resume"]
 }
 
 test "what it can not do is not passed over" {

@@ -1,11 +1,12 @@
 /// Terminals that go on in the next server process.
 namespace phuxd
 
-priv const COMMANDS: str = "detail"
+/// The title and the folder, as in a status.
 priv const PLACE: str = "status"
-
-@derive(std.Json)
-priv struct WasAt { directory: Option<str> = .None }
+/// What its programs prove with that they are in it.
+priv const SECRET: str = "secret"
+/// What the next run will know is beside them, each part under its name.
+priv const LAST: [str; 4] = ["directory", "conversation", "program", "token"]
 
 /// Nobody types in them any more.
 pub fn Shells.leaves(mut s: Shells, now: u64) {
@@ -34,18 +35,36 @@ pub fn Shells.carry(mut s: Shells, now: u64) -> (Vec<GoesOn>, Vec<(wire.BlockKey
 }
 
 priv fn Shells.notes_down(mut s: Shells, one: Shell) {
-    let detail = Detail { commands: if one.over > 0 { .Some(one.commands()) } else { .None } }
-    for (name, text) in [(COMMANDS, std.json.encode(detail)), (PLACE, std.json.encode(WasAt { directory: one.folder.clone() }))] {
-        s.ts.set_note(one.n, name, std.json.Value.parse(text) ?? { continue })
-    }
+    for (name, text) in one.seat.written() { s.note_down(one.n, name, text) }
+    s.note_down(one.n, PLACE, wire.as_json(wire.Status { title: one.title.clone(), directory: one.folder.clone(), activity: .Known(one.seat.does) }))
+    if one.leaves.secret != "" { s.note_down(one.n, SECRET, std.json.encode(one.leaves.secret)) }
+    let last = std.json.Value.parse(std.json.encode(one.leaves.now)) ?? { return }
+    for name in LAST { s.ts.set_note(one.n, name, last.get_view(name).cloned() ?? std.json.Value.Null) }
+}
+
+priv fn Shells.note_down(mut s: Shells, n: u64, name: str, text: str) { s.ts.set_note(n, name, std.json.Value.parse(text) ?? { return }) }
+
+/// What the next run will know.
+priv fn Shells.last_of(s: Shells, n: u64) -> Saved {
+    let parts: Vec<str> = []
+    for name in LAST { if s.ts.note(n, name) is .Some(part) { parts.push("\"$name\":${part.encode()}") } }
+    std.json.decode<Saved>("{${std.text.join(parts, ",")}}") ?? { Saved {} }
 }
 
 /// One that another process had is this one's now.
-pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) {
+pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration) needs { Shelled } {
     let .Some(about) = s.ts.about(n) else { return }
-    let one = Shell { n, block, run, generation, size: about.size, folder: .None, is_over: s.ts.note(n, PLACE) is .None }
-    if s.ts.note(n, PLACE) is .Some(was) { one.folder = (std.json.decode<WasAt>(was.encode()) ?? WasAt {}).directory }
-    if s.ts.note(n, COMMANDS) is .Some(was) { if (std.json.decode<Detail>(was.encode()) ?? Detail {}).commands is .Some(c) { one.over = c.over; one.last = c.last.exit_code } }
+    let seat = agents.Seat.goes_on({ name => s.ts.note(n, name) }, about.title, s.pace, s.clock)
+    let secret = if s.ts.note(n, SECRET) is .Some(had) { std.json.decode<str>(had.encode()) ?? "" } else { "" }
+    let leaves = Leaves.goes_on(s.last_of(n), secret, s.clock.at.n / 1000)
+    let one = Shell { n, block, run, generation, size: about.size, folder: .None, leaves, is_over: s.ts.note(n, PLACE) is .None, seat }
+    if s.ts.note(n, PLACE) is .Some(text) { if (try wire.part_from<wire.Status>(text.encode())) is .Ok(was) { one.folder = was.directory.clone(); one.title = was.title.clone() } }
     s.all.push(one)
-    if !s.all[s.all.len() - 1].is_over { s.status(s.all.len() - 1) }
+    let i = s.all.len() - 1
+    if s.all[i].is_over { return }
+    // Everybody hears of its question anew, as that is in no record: after what it does, or it would look answered.
+    s.status(i)
+    if s.all[i].seat.question.open is .Some(ask) { s.all[i].seat.tells.push(.Ask(ask.clone())) }
+    s.hear_words(i)
+    s.status(i)
 }

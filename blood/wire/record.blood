@@ -49,6 +49,13 @@ priv fn put_record<R: Record, T: Part>(x: T, mut out: std.bytes.Bytes) fails { F
 /// A record that is not in a message by itself: a `Tell`, which is what a call of `TELL` holds, and its `TellResult`.
 pub fn from_json<T: Record + Part>(bytes: [u8]) -> T fails { Fault } { take_record<T, T>(bytes)? }
 
+/// Anything of the protocol as it is written, for a person to read.
+pub fn as_json<T: Part>(one: T) -> str {
+    let out = std.bytes.Bytes.new()
+    T.write(one, mut out)
+    std.text.from_utf8_lossy(out.view_of())
+}
+
 pub fn to_json<T: Record + Part>(record: T) -> Vec<u8> fails { Fault } {
     let out = std.bytes.Bytes.new()
     put_record<T, T>(record, mut out)?
