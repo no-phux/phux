@@ -148,7 +148,7 @@ priv fn remote(all: Vec<std.json.Value>) -> str {
 priv fn slot(v: std.json.Value) -> str {
     let s = std.json.decode<Listener>(std.json.encode(v)) ?? { return "unknown ?" }
     let at = "${s.transport} ${s.addr ?? "?"}"
-    let stands_in = if s.instead_of is .Some(port) { "for ${port} while phux 1.x has that port" } else { "" }
+    let stands_in = if s.instead_of is .Some(port) { "for ${port} while that port is kept for phux 1.x" } else { "" }
     if s.bound { return if stands_in.is_empty() { at } else { "${at} ${stands_in}" } }
     "${at} ${if stands_in.is_empty() { "" } else { "${stands_in} " }}${closed(s)}"
 }
