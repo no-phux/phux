@@ -1,0 +1,106 @@
+/// The colors of a theme. What its `colors.toml` leaves out comes from the ones that it has, as Omarchy does it, so a
+/// theme looks the same here as on the desktop that it was made for.
+namespace config
+
+@derive(Copy, Eq, Show)
+pub struct Rgb { pub r: u8, pub g: u8, pub b: u8 }
+
+pub struct Colors { pub is_light: bool, pub all: Map<str, Rgb> }
+
+/// The first 16 colors of a terminal.
+pub const ANSI16: [str; 16] = [
+    "background", "red", "green", "yellow", "blue", "magenta", "cyan", "foreground",
+    "muted", "bright_red", "bright_green", "bright_yellow", "bright_blue", "bright_magenta", "bright_cyan", "bright_foreground",
+]
+
+priv const BLACK: Rgb = Rgb { r: 0, g: 0, b: 0 }
+priv const WHITE: Rgb = Rgb { r: 255, g: 255, b: 255 }
+
+/// Who has no color takes that of the first one here that has one. The order counts.
+priv const INSTEAD: [(str, str); 56] = [
+    ("background", "bg"), ("dark_background", "dark_bg"), ("darker_background", "darker_bg"), ("lighter_background", "lighter_bg"),
+    ("foreground", "fg"), ("dark_foreground", "dark_fg"), ("light_foreground", "light_fg"), ("bright_foreground", "bright_fg"),
+    ("background", "color0"), ("foreground", "color7"), ("color0", "background"), ("color7", "foreground"),
+    ("red", "color1"), ("green", "color2"), ("yellow", "color3"), ("blue", "color4"), ("magenta", "color5"), ("cyan", "color6"),
+    ("bright_red", "color9"), ("bright_green", "color10"), ("bright_yellow", "color11"), ("bright_blue", "color12"),
+    ("bright_magenta", "color13"), ("bright_cyan", "color14"),
+    ("magenta", "purple"), ("bright_magenta", "bright_purple"),
+    ("light_foreground", "color7"), ("light_foreground", "foreground"), ("bright_foreground", "color15"), ("bright_foreground", "foreground"),
+    ("cursor", "bright_foreground"), ("lighter_background", "color0"), ("lighter_background", "background"),
+    ("dark_foreground", "color8"), ("dark_foreground", "foreground"), ("muted", "color8"), ("muted", "dark_foreground"),
+    ("selection", "selection_background"), ("selection", "color8"), ("selection", "color0"), ("selection", "background"),
+    ("selection_background", "selection"), ("selection_foreground", "bright_foreground"), ("orange", "yellow"),
+    ("brown", "orange -50"), ("dark_background", "background -25"), ("darker_background", "background -50"),
+    ("bright_red", "red +20"), ("bright_yellow", "yellow +20"), ("bright_green", "green +20"), ("bright_cyan", "cyan +20"),
+    ("bright_blue", "blue +20"), ("bright_magenta", "magenta +20"),
+    ("purple", "magenta"), ("bright_purple", "bright_magenta"), ("accent", "blue"),
+]
+
+/// `#rrggbb`, or with two more digits that are not used.
+pub fn rgb_of(said: str) -> Option<Rgb> {
+    let text = said.trim().clone()
+    if !is_hex(text, 7) && !is_hex(text, 9) { return .None }
+    .Some(Rgb { r: two(text, 1), g: two(text, 3), b: two(text, 5) })
+}
+
+priv fn two(text: str, at: u64) -> u8 { ((std.enc.hex_nibble(text.byte(at)) ?? 0) * 16 + (std.enc.hex_nibble(text.byte(at + 1)) ?? 0)) }
+
+pub fn Rgb.hex(c: Rgb) -> str { "#${std.enc.hex_str([c.r, c.g, c.b])}" }
+
+/// `part` of the way to `other`.
+pub fn Rgb.mix(c: Rgb, other: Rgb, part: f64) -> Rgb { Rgb { r: between(c.r, other.r, part), g: between(c.g, other.g, part), b: between(c.b, other.b, part) } }
+
+priv fn between(a: u8, b: u8, part: f64) -> u8 { std.f64.clamp(std.f64.fma(b.to_f64(), part, a.to_f64() * (1.0 - part)) + 0.5, 0.0, 255.0).to_u8() }
+
+/// How bright WCAG 2.1 says it is.
+priv fn Rgb.light(c: Rgb) -> f64 { std.f64.fma(0.0722, straight(c.b), std.f64.fma(0.2126, straight(c.r), 0.7152 * straight(c.g))) }
+
+priv fn straight(part: u8) -> f64 {
+    let v = part.to_f64() / 255.0
+    if v <= 0.03928 { v / 12.92 } else { std.f64.pow((v + 0.055) / 1.055, 2.4) }
+}
+
+/// The contrast of WCAG 2.1, from 1 to 21.
+pub fn Rgb.contrast(c: Rgb, other: Rgb) -> f64 {
+    let (a, b) = (c.light(), other.light())
+    (std.f64.max(a, b) + 0.05) / (std.f64.min(a, b) + 0.05)
+}
+
+pub fn Colors.get(c: Colors, name: str) -> Rgb { c.all.get(name) ?? BLACK }
+
+pub fn Colors.ansi16(c: Colors) -> Vec<str> { [c.get(name).hex() for name in ANSI16] }
+
+pub fn Colors.mode(c: Colors) -> str { if c.is_light { "light" } else { "dark" } }
+
+/// Every color with its name, in the order of the names.
+pub fn Colors.sorted(c: Colors) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [(name.clone(), color.hex()) for (name, color) in c.all.entries()]
+    out.sort_by_key { row => row.0.clone() }
+    out
+}
+
+/// A color that a theme has to have, and does not.
+@derive(Eq, Show)
+pub struct NoColor { pub name: str }
+
+/// `marker` is for a file that does not say whether it is light: there was a `light.mode` beside it.
+pub fn colors_of(table: toml.Value, marker: bool) -> Colors fails { NoColor } {
+    let all: Map<str, Rgb> = Map.new()
+    if table is .Table { entries } { for e in entries { if e.value is .Str(said) && rgb_of(said) is .Some(c) { all.insert(e.key.clone(), c) } } }
+    for (name, from) in INSTEAD {
+        // The cursor is never the file's own.
+        if name == "cursor" { let _ = all.remove("cursor") }
+        if all.contains(name) { continue }
+        let words = from.split(" ")
+        let base = all.get(words[0]) ?? { continue }
+        if words.len() == 1 { all.insert(name.clone(), base); continue }
+        let part = (std.num.parse_u64(words[1][1..]) ?? 0).to_f64() / 100.0
+        all.insert(name.clone(), base.mix(if words[1].starts_with("-") { BLACK } else { WHITE }, part))
+    }
+    for name in ANSI16 { if !all.contains(name) { fail NoColor { name: name.clone() } } }
+    let ground = all.get("background") ?? BLACK
+    let said: Option<str> = table.get_str("mode")
+    if said is .None { said = table.get_str("theme_type") }
+    let is_light = if said is .Some(mode) { std.text.ascii_lower_str(mode.trim()) == "light" } else { marker || ground.r.to_u64() + ground.g.to_u64() + ground.b.to_u64() > 382 }
+    Colors { is_light, all }
+}

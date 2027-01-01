@@ -1,0 +1,108 @@
+### remote[].direct bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", direct = 5 }]
+### remote[].direct bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", direct = true }]
+### remote[].direct bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", direct = ["a"] }]
+### remote[].endpoint good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é" }]
+### remote[].endpoint bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = 5 }]
+### remote[].endpoint bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = true }]
+### remote[].endpoint bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = ["a"] }]
+### remote[].forward-agent good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", forward-agent = false }]
+### remote[].forward-agent bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", forward-agent = "yes" }]
+### remote[].forward-agent bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", forward-agent = 1 }]
+### remote[].forward-agent-keys good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", forward-agent-keys = ["word é", "word é"] }]
+### remote[].forward-agent-keys bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", forward-agent-keys = "x" }]
+### remote[].forward-agent-keys bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", forward-agent-keys = [1979-05-27, 5.5] }]
+### remote[].forward-agent-keys bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", forward-agent-keys = { a = 1 } }]
+### remote[].name good
+## config.toml
+remote = [{ endpoint = "word é", name = "word é" }]
+### remote[].name bad 1
+## config.toml
+remote = [{ endpoint = "word é", name = 5 }]
+### remote[].name bad 2
+## config.toml
+remote = [{ endpoint = "word é", name = true }]
+### remote[].name bad 3
+## config.toml
+remote = [{ endpoint = "word é", name = ["a"] }]
+### remote[].paused good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", paused = false }]
+### remote[].paused bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", paused = "yes" }]
+### remote[].paused bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", paused = 1 }]
+### remote[].remote-phux good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", remote-phux = "word é" }]
+### remote[].remote-phux bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", remote-phux = 5 }]
+### remote[].remote-phux bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", remote-phux = true }]
+### remote[].remote-phux bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", remote-phux = ["a"] }]
+### remote[].session good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", session = "word é" }]
+### remote[].session bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", session = 5 }]
+### remote[].session bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", session = true }]
+### remote[].session bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", session = ["a"] }]
+### remote[].ssh good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", ssh = "word é" }]
+### remote[].ssh bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", ssh = 5 }]
+### remote[].ssh bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", ssh = true }]
+### remote[].ssh bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", ssh = ["a"] }]
+### remote[].theme good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", theme = "word é" }]
+### remote[].theme bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", theme = 5 }]
+### remote[].theme bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", theme = true }]

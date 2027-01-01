@@ -1,0 +1,32 @@
+namespace config
+
+/// Where it stands.
+@derive(Copy, Setting)
+priv enum Side { Left, FarRight }
+
+/// A bar.
+@derive(Setting)
+priv struct Bar {
+    /// How wide.
+    /// In columns.
+    @config.Setting(summary: "Width", applies: "NextAttach", low: 2)
+    wide_as: u16 = 20,
+    side: Side = .FarRight,
+    title: Option<str> = .None,
+    names: Vec<str> = ["a"],
+    key: str,
+    @config.Setting(rest: true)
+    more: Named<bool> = Named { all: [] },
+}
+
+test "a type is a setting" {
+    let value = toml.parse("wide-as = 30\nside = \"left\"\nkey = \"k\"\nother = true\n")?
+    let bar = Setting.read<Bar>(value)
+    assert bar.wide_as == 30
+    assert bar.side is .Left
+    assert bar.more.get("other") == .Some(true)
+    assert Setting.write(Setting.start<Bar>()).encode() == r#"{"wide-as":20,"side":"far-right","title":null,"names":["a"],"key":""}"#
+    let .Table { table } = Setting.shape<Bar>() else { return }
+    assert table.doc == "A bar."
+    assert table.keys[0].doc == "How wide.\nIn columns."
+}

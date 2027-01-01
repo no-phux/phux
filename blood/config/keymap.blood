@@ -1,0 +1,71 @@
+/// The keys that work: what a reader of the settings left out, and where a key was set.
+namespace config
+
+pub struct Skipped { pub binding: str, pub why: str }
+
+pub fn Skipped.text(s: Skipped) -> str { "keybinding \"${s.binding}\": ${s.why}" }
+
+/// Takes out every key that can not work, and tells which and why. A prefix that is none becomes the one of phux.
+pub fn KeybindingsConfig.settle(mut k: KeybindingsConfig) -> Vec<Skipped> {
+    let out: Vec<Skipped> = []
+    if unreadable(k.prefix) is .Some(why) {
+        out.push(Skipped { binding: k.prefix.clone(), why })
+        k.prefix = (KeybindingsConfig {}).prefix
+    }
+    let troubles = key_troubles(k)
+    k.global.all = working(k.global, "keybindings.global", "", troubles, mut out)
+    k.prefix_table.all = working(k.prefix_table, "keybindings.prefix-table", "", troubles, mut out)
+    let modes: Vec<(str, Named<Action>)> = []
+    for (name, table) in k.modes.all {
+        let path = child_path("keybindings.modes", name)
+        if troubles.find({ t => t.path == path }) is .Some(t) { out.push(Skipped { binding: "mode:${name}", why: t.message.clone() }); continue }
+        modes.push((name.clone(), Named { all: working(table, path, "mode:${name} ", troubles, mut out) }))
+    }
+    k.modes.all = modes
+    out
+}
+
+priv fn working(table: Named<Action>, path: str, lead: str, troubles: Vec<KeyTrouble>, mut skipped: Vec<Skipped>) -> Vec<(str, Action)> {
+    let out: Vec<(str, Action)> = []
+    for (binding, action) in table.all {
+        let at = child_path(path, binding)
+        let why = unreadable(binding)
+        if why is .None { for t in troubles { if t.path == at { why = .Some(t.message.clone()) } } }
+        if why is .Some(w) { skipped.push(Skipped { binding: "${lead}${binding}", why: w.clone() }) } else { out.push((binding.clone(), action.clone())) }
+    }
+    out
+}
+
+pub fn unreadable(binding: str) -> Option<str> { try { let _ = parse_chords(binding)?; .None } catch { BadKey { why } => .Some(why) } }
+
+/// The line, counted from 1, on which `text` sets the key at `path`, however it writes the tables around it.
+pub fn set_on(text: str, path: Vec<str>) -> Option<u64> {
+    let doc = toml.parse_cst_bytes_with(text, .V1_1) catch { toml.Error { .. } => return .None }
+    for section in doc.sections {
+        let above: Vec<str> = [a.key.clone() for a in section.addr]
+        if above == path { return .Some(lines_to(text, section.header_line_span.start)) }
+        for item in section.items {
+            let .Entry { entry } = item else { continue }
+            if set_at(above, entry.keys, entry.value, path) is .Some(at) { return .Some(lines_to(text, at)) }
+        }
+    }
+    .None
+}
+
+priv fn lines_to(text: str, at: u64) -> u64 {
+    let n: u64 = 1
+    for i in 0..at { if text.byte(i) == '\n' { n += 1 } }
+    n
+}
+
+/// Where a key that is `path` stands, if `keys = value` below `above` sets it.
+priv fn set_at(above: Vec<str>, keys: Vec<toml.KeySegment>, value: toml.CstValue, path: Vec<str>) -> Option<u64> {
+    let names = above.clone()
+    for k in keys { names.push(k.name.clone()) }
+    if names == path { return .Some(keys[keys.len() - 1].span.start) }
+    if names.len() >= path.len() { return .None }
+    for i in 0..names.len() { if names[i] != path[i] { return .None } }
+    let .InlineTable { table } = value else { return .None }
+    for e in table.entries { if set_at(names, e.keys, e.value, path) is .Some(at) { return .Some(at) } }
+    .None
+}
