@@ -119,12 +119,18 @@ mod tests {
     #[test]
     fn a_server_that_kept_the_name_of_the_old_program_runs_the_new_one() -> Tested {
         use std::os::unix::process::CommandExt as _;
+        use std::process::Stdio;
         let old = Path::new("/home/me/bin").join(BACKUP_DIR).join("phux");
         assert!(is_put_aside(&old, None));
-        let mut server = std::process::Command::new("/bin/sleep")
+        let mut server = std::process::Command::new("/bin/sh")
             .arg0(&old)
-            .arg("60")
+            .args(["-c", "echo; read -r line; echo"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .spawn()?;
+        // Its name is there a moment after its start, and by then it says something.
+        let answer = server.stdout.as_mut().ok_or("no stdout")?;
+        answer.read_exact(&mut [0])?;
         let pid = i32::try_from(server.id())?;
         let (called, runs) = (process_argv(pid), program_of(pid));
         server.kill()?;
