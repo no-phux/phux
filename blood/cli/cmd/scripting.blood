@@ -4,6 +4,7 @@ namespace phux
 @derive(Family)
 pub enum Scripting {
     Mcp(phux.mcp.Mcp),
+    @Family(with: true) Tools(phux.tools.Tools),
     Completion(phux.completion.Completion),
     GenReference(phux.gen_reference.GenReference),
 }
@@ -11,6 +12,7 @@ pub enum Scripting {
 pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io } fails { Refusal } {
     match c {
         .Mcp(one) => phux.mcp.run(one, mut out),
+        .Tools(one) => phux.tools.run(one, mut out)?,
         .Completion(one) => phux.completion.run(one, mut out)?,
         .GenReference(one) => phux.gen_reference.run(one, mut out)?,
     }
