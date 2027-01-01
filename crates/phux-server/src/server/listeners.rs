@@ -22,7 +22,6 @@ use tokio_util::sync::CancellationToken;
 use super::Listen;
 use super::client::Client;
 use super::host::{Host, Server};
-use super::old::Old;
 use super::rights::{self, Rights};
 use super::socket::{Entry, accept_outside};
 use crate::audit::{self, AuditActor, Kind, Outcome, Transport, audit_actor};
@@ -30,7 +29,7 @@ use crate::auth::{BearerAdmission, ConnectionIdentity, Link, LinkTo};
 use crate::edge::No;
 use crate::policy::seats::{Seat, Seats};
 use crate::policy::{ConnectionGrant, PolicyEngine, ScopedPolicy, let_in};
-use crate::runtime::{Home, IsBehind, Listening, ServerEnv, ServerError};
+use crate::runtime::{Home, IsBehind, Listening, ServerEnv, ServerError, one_is_beside};
 use crate::transport::Incoming;
 use crate::transport::quic::QuicListener;
 use crate::workload::{RegistryObservation, ReloadingWorkloadRegistry};
@@ -173,7 +172,7 @@ impl Home for Outside {
 
     fn comes_first(&self) -> IsBehind {
         let at = self.entry.host.with(|server, _| server.at.clone());
-        Box::new(move || Old::is_beside(&at))
+        Box::new(move || one_is_beside(&at))
     }
 
     fn stops(&self) -> &CancellationToken {

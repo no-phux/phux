@@ -24,8 +24,8 @@ pub use config_sections::ConfigSections;
 pub(crate) const STALE_PROBE_TIMEOUT: Duration = Duration::from_millis(50);
 
 pub(crate) use listeners::Home;
-pub(crate) use listeners::IsBehind;
 pub use listeners::{DEFAULT_QUIC_PORT, DEFAULT_WS_PORT};
+pub(crate) use listeners::{IsBehind, one_is_beside};
 pub(crate) use listeners::{listening::Listening, one_attach};
 pub(crate) use revocation::Watcher;
 
