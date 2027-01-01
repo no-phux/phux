@@ -129,17 +129,30 @@ fn is_running(pid: &str) -> bool {
         && !phux_resource::proc_query::has_ended(pid)
 }
 
+/// The agent in the block, when the test below has it run. Not a program of
+/// the system: macOS lets nobody read the environment of its own, like `cat`.
+#[test]
+fn the_agent() {
+    if std::env::var_os("ACME_HOME").is_none() {
+        return;
+    }
+    fs::write("pid", format!("{}\n", std::process::id())).unwrap();
+    // Until its terminal is gone.
+    drop(std::io::copy(&mut std::io::stdin(), &mut std::io::sink()));
+}
+
 #[test]
 fn a_plugin_reads_what_was_said_while_someone_looks_and_it_is_on() {
     let home = tempfile::tempdir().unwrap();
     has_plugin(home.path());
     let server = Server::at(home);
     let home = server.home.path();
-    let agent = "echo $$ > pid; exec cat";
+    let own = std::env::current_exe().unwrap();
+    let agent = [own.to_str().unwrap(), "--exact", "talks::the_agent"];
     let pane = with(
         &server,
         "work",
-        &["env", "ACME_HOME=/there", "sh", "-c", agent],
+        &[&["env", "ACME_HOME=/there"], &agent[..]].concat(),
     );
     let pid = until("the agent", || {
         let pid = fs::read_to_string(home.join("pid")).ok()?;
