@@ -16,7 +16,7 @@ priv fn script(quiet: bool, mut out: phux.Out) needs { phux.Io } {
 }
 
 pub fn reconcile(print: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let .Some(m) = manager() else {
+    let .Some(m) = place.unit.manager() else {
         out.info("${NONE_HERE}, so `phux service install`\nnever wrote a unit here. There is nothing to reconcile.")
         return 1
     }
@@ -37,7 +37,7 @@ pub fn reconcile(print: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails {
             if print { out.write(new); return 0 }
             if phux.files.write(path, new) is .Err(e) { fail failed("could not write ${path}: ${e}") }
             out.line("Rewrote the restart policy in ${path}.\n  policy  restart on failure only, one start per ${THROTTLE}s\n  panes   untouched — nothing was stopped\n")
-            reach(m, path, phux.probe.look(socket_of(m, body)) is .Live, mut out)
+            reach(m, path, phux.probe.look(place.unit.socket_of(m, body)) is .Live, mut out)
             0
         },
     }
@@ -50,7 +50,7 @@ pub fn absent(path: str, mut out: phux.Out) -> u8 needs { phux.Io } {
 }
 
 /// Says when it counts, and what it would cost to have that now.
-priv fn reach(m: Manager, path: str, live: bool, mut out: phux.Out) needs { phux.Io } {
+priv fn reach(m: place.unit.Manager, path: str, live: bool, mut out: phux.Out) needs { phux.Io } {
     let read = reload(m)
     if read is .Err(why) { out.warn("service: ${why}") }
     if m is .Systemd {
@@ -58,7 +58,7 @@ priv fn reach(m: Manager, path: str, live: bool, mut out: phux.Out) needs { phux
         return
     }
     let cost = if live { "To make it active right now, at the cost of every running pane and its\nin-flight shells and agents (`phux ls` shows what would be lost):" } else { "Nothing is listening on this unit's socket, so there are no panes to lose.\nTo make it active right now:" }
-    out.line("The corrected policy is NOT active yet. launchd has no way to re-read a plist\nfor a job that is already loaded — `bootout` is the only path, and it stops the\njob. So the loaded job keeps the old policy for now.\n\nIt fixes itself at your next login or reboot, when launchd bootstraps the job\nfrom the file above. No action needed.\n\n${cost}\n\n    launchctl bootout ${launchd_target()}\n    launchctl bootstrap gui/${uid()} ${path}")
+    out.line("The corrected policy is NOT active yet. launchd has no way to re-read a plist\nfor a job that is already loaded — `bootout` is the only path, and it stops the\njob. So the loaded job keeps the old policy for now.\n\nIt fixes itself at your next login or reboot, when launchd bootstraps the job\nfrom the file above. No action needed.\n\n${cost}\n\n    launchctl bootout ${place.unit.launchd_target()}\n    launchctl bootstrap gui/${place.unit.uid()} ${path}")
 }
 
 priv const NOT_READ: str = "The file is correct, but systemd is still holding the definition it loaded\nearlier. Run `systemctl --user daemon-reload` to pick this up; it stops\nnothing."
@@ -66,7 +66,7 @@ priv const NOT_READ: str = "The file is correct, but systemd is still holding th
 /// After an update put another program in this one's place: the unit gets the policy and the program of today. It says
 /// only that something changed, and never fails: the update is done.
 pub fn after_update(tells: bool, mut out: phux.Out) needs { phux.Io } {
-    let .Some(m) = manager() else { return }
+    let .Some(m) = place.unit.manager() else { return }
     let .Ok(path) = writable_unit(m) else { return }
     let .Some(was) = phux.files.read(path) else { return }
     script(!tells, mut out)
