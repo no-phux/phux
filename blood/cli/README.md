@@ -35,4 +35,4 @@ The struct is the only declaration. Its comment is the help, each field is an op
 
 - QUIC, TLS and iroh: `phux.there.dial` is the one place that connects to another computer, for `--remote`.
 - The configuration. `link/names.blood` and the name of a session in `phux new` wait for it.
-- The server, which is the same program in Rust. `PHUX_SERVER_PROGRAM` names the program that is started as `server`.
+- The server. A command that needs one starts `phuxd` from the folder that `phux` itself is in.

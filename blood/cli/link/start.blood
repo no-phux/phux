@@ -160,8 +160,9 @@ priv fn answers(socket: str) -> bool needs { phux.Io } {
     match try std.sys.Unix.connect(socket) { .Ok(fd) => { std.os.close(move fd) ?? {}; true }, .Err(_) => false }
 }
 
-/// What is run with the word `server`. While the server is a program of its own, `PHUX_SERVER_PROGRAM` names it.
-priv fn program() -> str needs { std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
-    if std.sys.Env.var_non_empty("PHUX_SERVER_PROGRAM") is .Some(path) { return path }
-    std.sys.Process.self_path()?
+/// What is run with the word `server`: the server in Blood if it lies beside this program, else this program.
+priv fn program() -> str needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let own = std.sys.Process.self_path()?
+    let beside = "${phux.place.folder(own)}/phuxd"
+    if std.sys.Fs.exists(beside) ?? false { beside } else { own }
 }

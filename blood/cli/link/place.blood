@@ -3,7 +3,7 @@
 namespace phux.place
 
 priv const LINE_TWO: str = "phux2.sock"
-priv const LINE_ONE: str = "phux.sock"
+pub const LINE_ONE: str = "phux.sock"
 
 /// `PHUX_PROFILE`, or `dev` for a program that cargo has just built, so that it never meets the phux in use.
 pub fn profile() -> str needs { std.sys.Env, std.sys.Process } {

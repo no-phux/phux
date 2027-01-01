@@ -6,7 +6,7 @@ pub const ANOTHER_PATH: str = "phux leaves it as it is: name another path with `
 /// Connects to the server at `socket`, and through it to `computer` if that is not empty.
 pub fn greeted(socket: str, computer: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
     if phux.place.is_line_one(socket) {
-        fail phux.refused("no_server", "no server running at ${socket}", "a socket called `phux.sock` is one of phux 1.x; leave it out, or name another", 1)
+        fail phux.refused("no_server", "no server running at ${socket}", "a socket called `${phux.place.LINE_ONE}` is one of phux 1.x; leave it out, or name another", 1)
     }
     try { tried(socket, computer, wait)? } catch { why => fail judged(socket, computer, wait, why) }
 }
