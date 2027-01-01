@@ -50,3 +50,20 @@ test "a client is forwarded where the policy allows it, and a rule for places th
         assert asked == "policy show --explain --json --transport forward --host=-x --peer=127.0.0.1:1\n"
     }
 }
+
+test "a server does not start if its edge says that it would not" {
+    provide { std.sys.Host, std.os.Libc } {
+        let root = std.r#test.TempDir.with_prefix("phux-check")?
+        defer { root.close_quiet() }
+        let at = "${root.path()}/phux-edge"
+        let all: Vec<str> = []
+        for script in ["[ \"$*\" = '--check --socket s' ] || { echo no >&2; exit 1; }", "echo 'phux-edge: no mode' >&2; exit 1", "exit 2"] {
+            std.sys.Fs.write(at, std.bytes.of_str("#!/bin/sh\n$script\n"))?
+            set_mode(at, 0o755)?
+            let said: str = match try is_allowed([at.clone(), "--socket", "s"]) { .Ok(_) => "starts", .Err(no) => no.why.clone() }
+            all.push(said)
+        }
+        assert all == ["starts", "no mode", "starts"]
+        assert (try is_allowed([])).is_ok()
+    }
+}

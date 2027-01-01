@@ -141,6 +141,7 @@ priv fn begins(asked: Asked, files: Files) -> Begun needs { Io, std.sys.Random }
 priv fn begins_cold(address: Address, asked: Asked, files: Files) -> (Vec<str>, store.Store, Host, std.os.Fd) needs { Io, std.sys.Random } fails { Refused } {
     let rules = Rules.first(config.config_path(), .None)?
     let edge = edge_words(own_edge(address.path), address.path, asked, phux_beside(installed(started_as())))?
+    is_allowed(edge)?
     is_for_us_alone(place.state_dir())
     let (kept, host) = open(address.path, brings(store_at(address.path)?, files))?
     host.rules = rules
@@ -203,6 +204,19 @@ priv fn edge_words(at: str, socket: str, asked: Asked, phux: str) -> Vec<str> ne
         asked.listens({ name => place.unit.value(m, body, name) })
     } }
     asked.edge_args(at, socket, phux)
+}
+
+/// So long the edge has to say that it would start.
+priv const CHECKS_NS: u64 = 10_000_000_000
+
+/// Whoever wants to be reached from elsewhere, but not in this way, is told at once, and not by a server without an
+/// edge. One that can't be asked lets nobody in later either.
+pub fn is_allowed(edge: [str]) needs { std.sys.Process } fails { Refused } {
+    if edge.is_empty() { return }
+    let args: Vec<str> = ["--check"]
+    args.append_cloned(edge[1..].to_vec())
+    let said = std.sys.Process.run_status(std.sys.Command { args, timeout_ns: CHECKS_NS, ..std.sys.command(edge[0]) }) ?? { return }
+    if said.status == .Code(1) { fail Refused { why: std.text.trim(said.stderr).strip_prefix("phux-edge: ") ?? std.text.trim(said.stderr) } }
 }
 
 /// A server in Rust starts the next one from a copy of the program, which is of no use once that runs.
