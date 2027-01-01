@@ -151,7 +151,9 @@ jobs:
       - name: Sign the checksums
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
-        run: bash packaging/sign-release.sh dist/*.sha256
+        run: |
+          bash packaging/tried-first.sh "next.$SHA" dist
+          bash packaging/sign-release.sh dist/phux-*.sha256
       # The manifest is signed with the same key. The server bundle is uploaded
       # beside the CLI archives, as on a stable release.
       - name: Publish phux
