@@ -1,0 +1,268 @@
+/// Starting, stopping, and what creators say of their runs.
+namespace state
+
+pub fn Work.new_run(w: Work, id: wire.RunId, generation: wire.CreatorGeneration, state: wire.RunState) -> wire.Run {
+    wire.Run { id, server: w.given.server, generation, state, started: w.given.now }
+}
+
+/// The run of this block, if it is this one and not over.
+pub fn Work.current(w: Work, key: wire.BlockKey, id: wire.RunId) -> wire.Run fails { Refusal } {
+    let .Some(run) = w.block(key)?.run else { fail .Stale }
+    if run.id != id || !may_run(run.state) { fail .Stale }
+    run.clone()
+}
+
+pub fn Work.put_run(mut w: Work, key: wire.BlockKey, move run: wire.Run) fails { Refusal } { w.put_block(wire.Block { run: .Some(move run), ..w.block(key)? }) }
+
+/// Another run takes the place of the last one, which is kept among the past ones.
+pub fn Work.begin(mut w: Work, key: wire.BlockKey, move run: wire.Run) fails { Refusal } {
+    if w.block(key)?.run is .Some(old) { w.past.push((key, old.clone())) }
+    w.put_run(key, run)?
+}
+
+pub fn Work.next_run(w: Work, block: wire.Block) -> wire.RunId {
+    let last: Option<wire.RunId> = .None
+    if block.run is .Some(run) { last = .Some(run.id) }
+    if w.external_of(block) is .Some(id) { last = later(last, id.last_run) }
+    for stop in w.m.stops_of(block.key) { last = later(last, .Some(stop.run.id)) }
+    next_after(last)
+}
+
+pub fn Work.stop(mut w: Work, block: wire.Block, force: bool) {
+    let .Some(run) = block.run else { return }
+    if block.home is .Unmatched(_) || !may_run(run.state) { return }
+    w.effects.push(.Stop { block: w.m.reference(block), creator: block.made_by.creator.clone(), run: run.id, generation: run.generation, proc: run.proc.clone(), force })
+}
+
+pub fn Work.stop_run(mut w: Work, op: wire.OpStopRun) fails { Refusal } {
+    w.may(.Terminate, .Block(op.block))?
+    let run = w.current(op.block, op.run)?
+    let force = op.force || killed_at_once(run)
+    w.stop(w.block(op.block)?, force)
+    if force { run.stop = .Some(.Known(.Force)) } else if run.stop is .None { run.stop = .Some(.Known(.Asking)) }
+    if run.state == .Starting || run.state == .Running { run.state = .Stopping }
+    w.put_run(op.block, run)?
+}
+
+pub fn Work.run_again(mut w: Work, op: wire.OpRunAgain) fails { Refusal } {
+    let key = op.block
+    let block = w.block(key)?
+    w.understood(.Block(key))?
+    w.may(.Create, .Block(key))?
+    if block.revision != op.expected { fail .Conflict(block.revision) }
+    if block.run is .Some(run) {
+        if run.state == .Lost { fail .Uncertain(key) }
+        if may_run(run.state) { fail .StillRunning(key) }
+        if !block.facts.can_run_again { fail .OnlyOnce(key) }
+    } else if block.borrowed { fail .Uncertain(key) }
+    w.not_closing(.Block(key))?
+    let generation = match block.home {
+        .Here => w.generation(block.made_by.creator)?,
+        .On(_) => wire.CreatorGeneration { n: 0 },
+        .Unmatched(_) => fail .Invalid("its host is not known"),
+    }
+    let run = w.new_run(w.next_run(block), generation, .Starting)
+    w.effects.push(.Start { block: w.m.reference(block), run: run.id, generation })
+    w.begin(key, run)?
+    let .Some(digest) = op.options_digest else {
+        if w.given.runs is .Some(said) { w.beside.push(.PutOptions(key, said)) }
+        return
+    }
+    // Other options are as good as another block there.
+    w.may(.Create, .Session(block.session))?
+    if block.home is .On(host) { w.may(.Create, .OtherHost(host))? }
+    w.beside.push(.PutOptions(key, digest))
+}
+
+/// The registration that the caller speaks as, unless it is the server.
+pub fn Work.speaks_as(w: Work) -> Option<wire.CreatorGeneration> {
+    if w.caller.is_server() { return .None }
+    if w.caller.creator is .Some(creator) { .Some(creator.generation) } else { .None }
+}
+
+/// Only who has the run reports on it.
+pub fn Work.reports_on(w: Work, key: wire.BlockKey, id: wire.RunId) -> wire.Run fails { Refusal } {
+    w.speaks_for(w.block(key)?)?
+    let run = w.current(key, id)?
+    if w.speaks_as() is .Some(own) { if own != run.generation { fail .NotTheOwner } }
+    run
+}
+
+/// Another live registration of the same creator may have the run.
+pub fn Work.not_held(w: Work, block: wire.BlockKey, creator: wire.CreatorName, run: wire.Run, claimed: wire.CreatorGeneration) fails { Refusal } {
+    let is_held = may_run(run.state) && run.state != .Lost
+    if is_held && run.generation != claimed && w.is_live(creator, run.generation) { fail .HeldElsewhere { block, generation: run.generation } }
+}
+
+pub fn Work.not_held_by_other(w: Work, block: wire.BlockKey, creator: wire.CreatorName, run: wire.Run) fails { Refusal } {
+    let .Some(own) = w.speaks_as() else { return }
+    w.not_held(block, creator, run, own)?
+    if may_run(run.state) && own.n < run.generation.n { fail .NotTheOwner }
+}
+
+pub fn Work.holds(w: Work, block: wire.Block, generation: wire.CreatorGeneration) fails { Refusal } {
+    w.speaks_for(block)?
+    if block.run is .Some(run) {
+        if block.home is .Here { w.not_held(block.key, block.made_by.creator, run, generation)? }
+        if generation.n < run.generation.n { fail .NotTheOwner }
+    }
+    if w.speaks_as() is .Some(own) { if own != generation { fail .NotTheOwner } }
+}
+
+pub fn Work.run_started(mut w: Work, key: wire.BlockKey, id: wire.RunId, generation: wire.CreatorGeneration, proc: Option<wire.ProcIdentity>) fails { Refusal } {
+    if w.stop_again(key, id, generation, proc)? { return }
+    let block = w.block(key)?
+    w.holds(block, generation)?
+    if block.home is .Unmatched(_) { fail .Invalid("its host is not known") }
+    let is_it = if block.run is .Some(run) { run.id == id && may_run(run.state) && run.state != .Lost } else { false }
+    if is_it {
+        if block.run is .Some(run) { if run.state != .Starting && run.generation != generation { fail .Stale } }
+    } else {
+        if !w.may_begin(block, id) { fail .Stale }
+        w.begin(key, w.new_run(id, generation, .Starting))?
+    }
+    let .Some(run) = w.block(key)?.run else { fail .Stale }
+    if run.state == .Starting { run.state = .Running }
+    run.generation = generation
+    run.server = w.given.server
+    if run.proc is .None { run.proc = proc.clone() }
+    w.put_run(key, run)?
+}
+
+/// Whether a creator may say of a run that nobody asked for that it began.
+pub fn Work.may_begin(w: Work, block: wire.Block, id: wire.RunId) -> bool {
+    let is_over = if block.run is .Some(run) { !may_run(run.state) } else { true }
+    if block.home is .Here { return is_over && w.caller.made(block) && id == w.next_run(block) }
+    let .Some(run) = block.run else { return true }
+    id.n > run.id.n && (is_over || run.state == .Starting)
+}
+
+pub fn Work.run_resumed(mut w: Work, key: wire.BlockKey, id: wire.RunId, generation: wire.CreatorGeneration, proc: Option<wire.ProcIdentity>) fails { Refusal } {
+    if w.stop_again(key, id, generation, proc)? { return }
+    w.holds(w.block(key)?, generation)?
+    let _ = w.current(key, id)?
+    w.take_back(key, generation, proc)?
+}
+
+/// A creator has the block's run again, or says that there is one.
+pub fn Work.take_back(mut w: Work, key: wire.BlockKey, generation: wire.CreatorGeneration, proc: Option<wire.ProcIdentity>) fails { Refusal } {
+    let block = w.block(key)?
+    w.holds(block, generation)?
+    let is_live = if block.run is .Some(run) { may_run(run.state) } else { false }
+    if !is_live { return w.begin(key, w.new_run(w.next_run(block), generation, .Running))? }
+    let .Some(run) = block.run else { return }
+    let run = run.clone()
+    run.generation = generation
+    run.server = w.given.server
+    if run.state != .Stopping { run.state = if run.stop is .Some(_) { .Stopping } else { .Running } }
+    if proc is .Some(_) { run.proc = proc.clone() }
+    let (stops, force) = (run.state == .Stopping, killed_at_once(run))
+    w.put_run(key, run)?
+    if stops { w.stop(w.block(key)?, force) }
+}
+
+/// The run's creator does not know what became of it.
+pub fn Work.run_lost(mut w: Work, key: wire.BlockKey, id: wire.RunId) fails { Refusal } {
+    if w.stop_reported(key, id, true)? { return }
+    let run = w.reports_on(key, id)?
+    run.state = .Lost
+    let found = run.proc is .Some(_) && run.stop is .Some(_)
+    let force = killed_at_once(run)
+    w.put_run(key, run)?
+    let block = w.block(key)?
+    if found && block.facts.ends_with == .Server { w.stop(block, force) }
+}
+
+pub fn Work.run_saved(mut w: Work, key: wire.BlockKey, id: wire.RunId, digest: Option<wire.Digest>) fails { Refusal } {
+    let _ = w.reports_on(key, id)?
+    w.beside.push(if digest is .Some(d) { .PutSaved(key, d) } else { .DropSaved(key) })
+}
+
+priv fn ends_in(outcome: wire.Outcome) -> wire.RunState { if outcome is .NotStarted(_) { .Failed } else { .Ended } }
+
+pub fn Work.run_ended(mut w: Work, key: wire.BlockKey, id: wire.RunId, outcome: wire.Outcome, why: Option<str>) fails { Refusal } {
+    let how: wire.Open<wire.Outcome> = .Known(outcome.clone())
+    if w.stop_reported(key, id, false)? { return w.say_ended(key, id, how) }
+    let run = w.reports_on(key, id)?
+    run.state = ends_in(outcome)
+    run.ended = .Some(w.given.now)
+    run.outcome = .Some(how.clone())
+    run.why = why.clone()
+    w.put_run(key, run)?
+    let block = w.block(key)?
+    let stays = match outcome {
+        .NotStarted(_) => true,
+        // Nobody saw how: it stays where somebody would miss it.
+        .Unobserved => block.facts.placeable || block.facts.can_run_again,
+        _ => false,
+    }
+    if stays || block.on_end == .Keep {
+        if outcome is .Exited(_) { w.beside.push(.DropSaved(key)) }
+        return
+    }
+    w.say_ended(key, id, how)
+    w.drop_with_bound(key, .Ended)?
+}
+
+pub fn Work.say_ended(mut w: Work, block: wire.BlockKey, run: wire.RunId, how: wire.Open<wire.Outcome>) {
+    let state: wire.RunState = if how is .Known(outcome) { ends_in(outcome) } else { .Ended }
+    w.ended.push(.RunChanged { block, run, state, outcome: .Some(how.clone()) })
+}
+
+/// A block goes with everything that is bound to it.
+pub fn Work.drop_with_bound(mut w: Work, key: wire.BlockKey, why: Gone) fails { Refusal } {
+    let all = w.m.with_bound(key)
+    w.take_out(all)?
+    for bound in all {
+        if bound == key { w.drop_block(key, why)?; continue }
+        let block = w.block(bound)?
+        if only_unshown(block, .Block(key)) { w.drop_block(bound, .Unshown)?; continue }
+        w.end_block(block, block.bound_to, false, w.operation)
+        w.drop_block(bound, .Ended)?
+    }
+}
+
+/// A creator takes something back: it ended, or is not to be seen here any more.
+pub fn Work.withdraw(mut w: Work, key: wire.BlockKey, why: wire.Withdrawn) fails { Refusal } {
+    let block = w.m.blocks.get_cloned(key)
+    if block is .Some(b) {
+        w.speaks_for(b)?
+        if b.run is .Some(run) { w.not_held_by_other(key, b.made_by.creator, run)? }
+    } else {
+        let claims = w.m.claims_on(key)
+        if !(claims.any { claim => w.is_theirs(claim.creator) }) { fail .NotFound(.Block(key)) }
+    }
+    let stops = w.m.stops_of(key)
+    stops.retain { stop => w.is_theirs(stop.creator) }
+    for stop in stops { w.not_held_by_other(key, stop.creator, stop.run)? }
+    for stop in stops {
+        w.drop_stop((key, stop.run.id))
+        if why is .Ended(e) { w.say_ended(key, stop.run.id, e.outcome) }
+    }
+    if block is .Some(b) {
+        if why is .Ended(e) {
+            if b.run is .Some(run) {
+                let run = run.clone()
+                if may_run(run.state) {
+                    run.state = if e.outcome is .Known(outcome) { ends_in(outcome) } else { .Ended }
+                    run.ended = .Some(w.given.now)
+                    run.outcome = .Some(e.outcome.clone())
+                    w.say_ended(key, run.id, e.outcome)
+                }
+                w.past.push((key, run))
+            }
+        }
+        w.drop_with_bound(key, if why is .Ended(_) { .Ended } else { .Withdrawn })?
+    }
+    if why is .NotShared {
+        w.forget_name(key)
+        for claim in w.m.claims_on(key) {
+            if w.is_theirs(claim.creator) { if w.m.externals.get_cloned(claim) is .Some(id) { w.put_external(store.External { unshared: true, ..id.clone() }) } }
+        }
+    }
+}
+
+pub fn Work.is_theirs(w: Work, creator: wire.CreatorName) -> bool {
+    if w.caller.is_server() { return true }
+    if w.caller.creator is .Some(own) { own.name == creator } else { false }
+}

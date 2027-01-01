@@ -1,0 +1,58 @@
+/// The pictures that the server in Rust draws, which its tests wrote down (`recorded.rs` in `phux-terminal`).
+namespace terminal
+
+/// The bytes of a line in which `\E` is an escape, `\\` a backslash, and the rest of `\xx` a number.
+priv fn unescaped(line: str) -> std.bytes.Bytes {
+    let (from, out, at): (Vec<u8>, std.bytes.Bytes, u64) = (std.bytes.of_str(line), std.bytes.Bytes.new(), 0)
+    while at < from.len() {
+        if from[at] != '\\' { out.push_byte(from[at]); at += 1; continue }
+        match from[at + 1] {
+            'E' => { out.push_byte(0x1B); at += 2 },
+            '\\' => { out.push_byte('\\'); at += 2 },
+            _ => { out.push_byte((digit(from[at + 1]) << 4) | digit(from[at + 2])); at += 3 },
+        }
+    }
+    out
+}
+priv fn digit(b: u8) -> u8 { if b >= 'a' { b - 'a' + 10 } else { b - '0' } }
+
+/// The same the other way.
+pub fn escaped(bytes: [u8]) -> str {
+    let out = ""
+    for b in bytes {
+        match b {
+            0x1B => out.push("\\E"),
+            '\\' => out.push("\\\\"),
+            _ if b >= 0x20 && b < 0x7F => out.push(std.text.from_utf8_lossy([b])),
+            _ => out.push("\\${std.enc.hex_str([b])}"),
+        }
+    }
+    out
+}
+
+pub fn small_screen(cols: u16, rows: u16) -> Screen { Screen.new(Size { cols, rows }, Kept { lines: 100 }) }
+
+test "a picture is what the server in Rust draws" {
+    provide { std.sys.Host } {
+        let count: u64 = 0
+        // The tests run from any package, and wire has a `made` of its own.
+        let made = "../terminal/made"
+        for file in std.sys.Fs.list(made)? {
+            let lines = std.sys.Fs.read_text("$made/${file.name}")?.split("\n")
+            let at: u64 = 0
+            while at + 2 < lines.len() {
+                // Rust's are of an engine that joins no characters by itself, as no server has it.
+                let s = Screen.of(engine.new_term(12, 5), Size { cols: 12, rows: 5 }, Kept { lines: 100 })
+                s.write(unescaped(lines[at + 1]).view_of())
+                // There 0 is all.
+                let history = std.num.parse_u64(lines[at])?
+                let drawn = s.drawn(if history == 0 { 1000 } else { history }, true, PICTURE_BYTES).map { move p => p.bytes } ?? { std.bytes.Bytes.new() }
+                let drawn = escaped(drawn.view_of())
+                std.test.assert_eq("${file.name}:${at + 1}\nwrote ${lines[at + 1]}\ndrawn ${drawn}\nthere ${lines[at + 2]}", drawn, lines[at + 2])
+                at += 3
+                count += 1
+            }
+        }
+        assert(count > 80)
+    }
+}

@@ -1,0 +1,141 @@
+/// Closing: for a while it can be undone, then it lands whole.
+namespace state
+
+/// A close only takes a block off the screen here when the block runs elsewhere, unless the close names the block itself.
+priv fn only_unshown(block: wire.Block, target: wire.CloseTarget) -> bool {
+    (block.borrowed || block.home is .Unmatched(_)) && target != .Block(block.key)
+}
+
+pub fn Work.close(mut w: Work, op: wire.OpClose) fails { Refusal } {
+    let blocks = w.taken_by(op.target)?
+    w.may_close(op.target, blocks)?
+    if op.only_if_empty {
+        for key in blocks {
+            let block = w.block(key)?
+            if !only_unshown(block, op.target) && may_be_running(block) { fail .StillRunning(key) }
+        }
+    }
+    // A session that ends when it is empty does so at once, so this is not held for that.
+    if op.undo_for_ms == 0 || w.empties_ephemeral(blocks) {
+        w.landed.push(w.operation)
+        return w.land(op.target, op.force, w.operation)?
+    }
+    if first_of(w.m.closes_of(op.target)) is .Some(same) {
+        if w.m.closes.get_cloned(same) is .Some(close) {
+            w.reply.closing = .Some(wire.Closing { close: close.close, until: close.until })
+            if op.force && !close.force { w.put_close(wire.PendingClose { force: true, ..close.clone() }) }
+        }
+        return
+    }
+    let until = wire.Stamp { n: w.given.now.n.saturating_add(op.undo_for_ms.to_u64()) }
+    w.reply.closing = .Some(wire.Closing { close: w.operation, until })
+    w.put_close(wire.PendingClose { close: w.operation, by: w.caller.attribution(), target: op.target, asked: w.given.now, until, force: op.force })
+}
+
+/// Whether nothing that keeps it is left in a session that ends when it is empty.
+priv fn Work.empties_ephemeral(w: Work, blocks: Vec<wire.BlockKey>) -> bool {
+    blocks.any { gone =>
+        let .Some(block) = w.m.blocks.get_view(gone) else { return false }
+        let ends = if w.m.sessions.get_view(block.session) is .Some(row) { row.lifetime == .Ephemeral } else { false }
+        ends && w.m.blocks_where({ b => b.session == block.session && b.bound_to is .None && !blocks.contains(b.key) }).is_empty()
+    }
+}
+
+pub fn Work.taken_by(w: Work, target: wire.CloseTarget) -> Vec<wire.BlockKey> fails { Refusal } {
+    match target {
+        .Block(key) => { let _ = w.block(key)? },
+        .Tab(key) => { let _ = w.tab(key)? },
+        .Session(key) => { if key == w.m.intake { fail .Intake }; let _ = w.session(key)? },
+    }
+    w.m.closed_by(target)
+}
+
+pub fn Work.may_close(w: Work, target: wire.CloseTarget, blocks: Vec<wire.BlockKey>) fails { Refusal } {
+    match target { .Block(_) => {}, .Tab(key) => w.may(.Terminate, .Tab(key))?, .Session(key) => w.may(.Terminate, .Session(key))? }
+    for key in blocks {
+        let block = w.block(key)?
+        let to: Option<wire.BlockKey> = .None
+        if block.bound_to is .Some(parent) { if target != .Block(key) && blocks.contains(parent) { to = .Some(parent) } }
+        w.may(if only_unshown(block, target) { .Organize } else { .Terminate }, .Block(key), to)?
+    }
+}
+
+/// Everything that it takes goes now.
+pub fn Work.land(mut w: Work, target: wire.CloseTarget, force: bool, asked: wire.OperationId) fails { Refusal } {
+    for close in w.m.closes_of(target) { let _ = w.drop_close(close); w.landed.push(close) }
+    let blocks = w.taken_by(target)?
+    if target is .Session(key) { for tab in w.m.tabs_of(key) { w.drop_tab_row(tab) } }
+    w.take_out(blocks)?
+    for key in blocks {
+        let block = w.block(key)?
+        if only_unshown(block, target) { w.drop_block(key, .Unshown)?; continue }
+        w.end_block(block, if target == .Block(key) { .None } else { block.bound_to }, force, asked)
+        // What its creator announces again then stays closed. What only went along may come back.
+        if target == .Block(key) || block.bound_to is .None {
+            if w.external_of(block) is .Some(id) { w.put_external(store.External { closed: .Some(w.given.now), ..id.clone() }) }
+        }
+        w.drop_block(key, .Closed)?
+    }
+    if target is .Session(key) { w.drop_session(key) }
+}
+
+/// Asks whoever has it to end it. Its host is told for as long as it has not said that it did.
+pub fn Work.end_block(mut w: Work, block: wire.Block, bound_to: Option<wire.BlockKey>, force: bool, close: wire.OperationId) {
+    if block.home is .On(host) {
+        w.put_owed(wire.Owed { host, block: block.key, close, since: w.given.now, force })
+        w.effects.push(.Tell { host, block: block.key, close, force })
+        return
+    }
+    let .Some(run) = block.run else { return }
+    if !may_run(run.state) { return }
+    let stop = wire.PendingStop {
+        block: block.key, creator: block.made_by.creator.clone(), run: run.clone(), ends_with: block.facts.ends_with,
+        bound_to, close, since: w.given.now, force: force || killed_at_once(run),
+    }
+    w.effects.push(w.stop_effect(stop))
+    w.put_stop(stop)
+}
+
+pub fn Work.stop_effect(w: Work, stop: wire.PendingStop) -> Effect { effect_of(w.m.host, stop) }
+
+/// What has to be done about a stop that is pending.
+pub fn effect_of(host: wire.HostKey, stop: wire.PendingStop) -> Effect {
+    .Stop {
+        block: wire.BlockRef { host, block: stop.block }, creator: stop.creator.clone(), run: stop.run.id,
+        generation: stop.run.generation, proc: stop.run.proc.clone(), force: stop.force,
+    }
+}
+
+priv fn killed_at_once(run: wire.Run) -> bool { run.stop is .Some(.Known(.Force)) }
+
+pub fn Work.undo_close(mut w: Work, close: Option<wire.OperationId>) fails { Refusal } {
+    if close is .Some(id) {
+        let close = w.m.closes.get_cloned(id) ?? { fail .NotFound(.Close(id)) }
+        w.may_close(close.target, w.taken_by(close.target)?)?
+        let _ = w.drop_close(id)
+        return
+    }
+    let newest: Option<(u64, wire.OperationId)> = .None
+    for id in w.m.closes.keys_cloned() {
+        let .Some(close) = w.m.closes.get_cloned(id) else { continue }
+        let blocks = w.taken_by(close.target) catch { Refusal.Intake | Refusal.NotFound(_) => continue, why => fail why }
+        w.may_close(close.target, blocks) catch { Refusal.Unauthorized { .. } | Refusal.NeedsApproval | Refusal.NotFound(_) => continue, why => fail why }
+        if newest is .Some(n) { if (close.asked.n, id) < n { continue } }
+        newest = .Some((close.asked.n, id))
+    }
+    let .Some(found) = newest else { fail .NothingToUndo }
+    let _ = w.drop_close(found.1)
+}
+
+pub fn Work.close_expired(mut w: Work, id: wire.OperationId) fails { Refusal } {
+    let close = w.drop_close(id) ?? { fail .NotFound(.Close(id)) }
+    if w.given.now.n < close.until.n { fail .TooEarly(close.until) }
+    w.landed.push(id)
+    w.land(close.target, close.force, id)?
+}
+
+pub fn Work.owed_settled(mut w: Work, host: wire.HostKey, block: wire.BlockKey, close: wire.OperationId) fails { Refusal } {
+    let is_it = if w.m.owed.get_view((host, block)) is .Some(owed) { owed.close == close } else { false }
+    if !is_it { fail .NotFound(.Owed { host, block }) }
+    w.drop_owed((host, block))
+}

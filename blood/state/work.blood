@@ -1,0 +1,295 @@
+/// A request while it is carried out. It changes the records in place and remembers each row as it was, so that everything
+/// can be put back: if it fails, and until the store has it.
+namespace state
+
+/// Some of the rows, and none for those that are not there.
+pub struct Few {
+    sessions: std.BTreeMap<wire.SessionKey, Option<wire.Session>>,
+    tabs: std.BTreeMap<wire.TabKey, Option<wire.Tab>>,
+    blocks: std.BTreeMap<wire.BlockKey, Option<wire.Block>>,
+    closes: std.BTreeMap<wire.OperationId, Option<wire.PendingClose>>,
+    owed: std.BTreeMap<(wire.HostKey, wire.BlockKey), Option<wire.Owed>>,
+    stops: std.BTreeMap<(wire.BlockKey, wire.RunId), Option<wire.PendingStop>>,
+    externals: std.BTreeMap<ExternalName, Option<store.External>>,
+    next_alias: wire.Alias,
+}
+
+/// The blocks that are there, of these.
+pub fn Few.blocks_now(f: Few) -> Vec<wire.Block> { [row.clone() for key in f.blocks.keys_cloned() if f.blocks.get_cloned(key) is .Some(.Some(row))] }
+
+priv struct Work {
+    m: Model,
+    /// Every row that it wrote, as it was before the request.
+    was: Few,
+    operation: wire.OperationId,
+    given: Given,
+    caller: Caller,
+    /// Keys given out so far.
+    keys: u64 = 0,
+    /// New blocks described so far.
+    filled: u64 = 0,
+    effects: Vec<Effect> = [],
+    reply: store.Reply = store.Reply {},
+    /// Why each block went that did.
+    gone: std.BTreeMap<wire.BlockKey, Gone>,
+    /// Runs that ended and whose block is gone.
+    ended: Vec<Happened> = [],
+    /// Runs that another run replaced.
+    past: Vec<(wire.BlockKey, wire.Run)> = [],
+    /// Writes to what a store keeps beside a block.
+    beside: Vec<store.Delta> = [],
+    landed: Vec<wire.OperationId> = [],
+}
+
+pub fn Work.new(move m: Model, operation: wire.OperationId, move given: Given, move caller: Caller) -> Work {
+    let was = no_rows(m.next_alias)
+    Work { m: move m, was, operation, given: move given, caller: move caller, gone: std.BTreeMap.new() }
+}
+
+pub fn no_rows(next_alias: wire.Alias) -> Few {
+    Few {
+        sessions: std.BTreeMap.new(), tabs: std.BTreeMap.new(), blocks: std.BTreeMap.new(), closes: std.BTreeMap.new(),
+        owed: std.BTreeMap.new(), stops: std.BTreeMap.new(), externals: std.BTreeMap.new(), next_alias,
+    }
+}
+
+// Each write notes first what was there.
+
+priv fn note<K: std.Ord + std.Clone, V: std.Clone>(mut was: std.BTreeMap<K, Option<V>>, all: std.BTreeMap<K, V>, key: K) {
+    if !was.contains(key) { was.insert(key.clone(), all.get_cloned(key)) }
+}
+
+pub fn Work.put_session(mut w: Work, move row: wire.Session) { note(mut w.was.sessions, w.m.sessions, row.key); w.m.sessions.insert(row.key, row) }
+pub fn Work.put_tab(mut w: Work, move row: wire.Tab) { note(mut w.was.tabs, w.m.tabs, row.key); w.m.tabs.insert(row.key, row) }
+pub fn Work.put_block(mut w: Work, move row: wire.Block) { note(mut w.was.blocks, w.m.blocks, row.key); w.m.blocks.insert(row.key, row) }
+pub fn Work.put_close(mut w: Work, move row: wire.PendingClose) { note(mut w.was.closes, w.m.closes, row.close); w.m.closes.insert(row.close, row) }
+pub fn Work.put_owed(mut w: Work, move row: wire.Owed) {
+    let key = (row.host, row.block)
+    note(mut w.was.owed, w.m.owed, key)
+    w.m.owed.insert(key, row)
+}
+pub fn Work.put_stop(mut w: Work, move row: wire.PendingStop) {
+    let key = (row.block, row.run.id)
+    note(mut w.was.stops, w.m.stops, key)
+    w.m.stops.insert(key, row)
+}
+pub fn Work.put_external(mut w: Work, move row: store.External) {
+    let key = ExternalName { creator: row.creator.clone(), id: row.id.clone() }
+    note(mut w.was.externals, w.m.externals, key)
+    w.m.externals.insert(key, row)
+}
+
+pub fn Work.drop_session(mut w: Work, key: wire.SessionKey) { note(mut w.was.sessions, w.m.sessions, key); let _ = w.m.sessions.remove(key) }
+pub fn Work.drop_tab_row(mut w: Work, key: wire.TabKey) { note(mut w.was.tabs, w.m.tabs, key); let _ = w.m.tabs.remove(key) }
+pub fn Work.drop_close(mut w: Work, key: wire.OperationId) -> Option<wire.PendingClose> { note(mut w.was.closes, w.m.closes, key); w.m.closes.remove(key) }
+pub fn Work.drop_owed(mut w: Work, key: (wire.HostKey, wire.BlockKey)) { note(mut w.was.owed, w.m.owed, key); let _ = w.m.owed.remove(key) }
+pub fn Work.drop_stop(mut w: Work, key: (wire.BlockKey, wire.RunId)) { note(mut w.was.stops, w.m.stops, key); let _ = w.m.stops.remove(key) }
+pub fn Work.drop_external(mut w: Work, key: ExternalName) { note(mut w.was.externals, w.m.externals, key); let _ = w.m.externals.remove(key) }
+
+pub fn Work.session(w: Work, key: wire.SessionKey) -> wire.Session fails { Refusal } { w.m.sessions.get_cloned(key) ?? { fail .NotFound(.Session(key)) } }
+pub fn Work.tab(w: Work, key: wire.TabKey) -> wire.Tab fails { Refusal } { w.m.tabs.get_cloned(key) ?? { fail .NotFound(.Tab(key)) } }
+pub fn Work.block(w: Work, key: wire.BlockKey) -> wire.Block fails { Refusal } { w.m.blocks.get_cloned(key) ?? { fail .NotFound(.Block(key)) } }
+
+/// The records as they were before it, and what it made of them.
+pub fn Work.made(move w: Work) -> (Model, Few) {
+    let Work { m, was, .. } = move w
+    let made = Few {
+        sessions: same_rows(was.sessions, m.sessions), tabs: same_rows(was.tabs, m.tabs), blocks: same_rows(was.blocks, m.blocks), closes: same_rows(was.closes, m.closes),
+        owed: same_rows(was.owed, m.owed), stops: same_rows(was.stops, m.stops), externals: same_rows(was.externals, m.externals), next_alias: m.next_alias,
+    }
+    m.take_in(was)
+    (m, made)
+}
+
+/// The records have these rows from now on.
+pub fn Model.take_in(mut m: Model, few: Few) {
+    restore(mut m.sessions, few.sessions)
+    restore(mut m.tabs, few.tabs)
+    restore(mut m.blocks, few.blocks)
+    restore(mut m.closes, few.closes)
+    restore(mut m.owed, few.owed)
+    restore(mut m.stops, few.stops)
+    restore(mut m.externals, few.externals)
+    m.next_alias = few.next_alias
+}
+
+priv fn same_rows<K: std.Ord + std.Clone, V: std.Clone>(few: std.BTreeMap<K, Option<V>>, all: std.BTreeMap<K, V>) -> std.BTreeMap<K, Option<V>> {
+    let out = std.BTreeMap.new<K, Option<V>>()
+    for key in few.keys_cloned() { out.insert(key.clone(), all.get_cloned(key)) }
+    out
+}
+
+priv fn restore<K: std.Ord + std.Clone, V: std.Clone>(mut all: std.BTreeMap<K, V>, was: std.BTreeMap<K, Option<V>>) {
+    for key in was.keys_cloned() {
+        let old = was.get_cloned(key) ?? { continue }
+        if old is .Some(row) { all.insert(key.clone(), row.clone()) } else { let _ = all.remove(key) }
+    }
+}
+
+/// Each row that is another one now, as it was and as it is.
+priv fn changes<K: std.Ord + std.Clone, V: std.Clone + std.Eq>(was: std.BTreeMap<K, Option<V>>, all: std.BTreeMap<K, V>) -> Vec<(Option<V>, Option<V>)> {
+    let out: Vec<(Option<V>, Option<V>)> = []
+    for key in was.keys_cloned() {
+        let old = was.get_cloned(key) ?? .None
+        let new = all.get_cloned(key)
+        if old != new { out.push((old, new)) }
+    }
+    out
+}
+
+/// A row as it was before the request.
+pub fn Work.old_block(w: Work, key: wire.BlockKey) -> Option<wire.Block> { w.was.blocks.get_cloned(key) ?? w.m.blocks.get_cloned(key) }
+pub fn Work.old_tab(w: Work, key: wire.TabKey) -> Option<wire.Tab> { w.was.tabs.get_cloned(key) ?? w.m.tabs.get_cloned(key) }
+pub fn Work.old_session(w: Work, key: wire.SessionKey) -> Option<wire.Session> { w.was.sessions.get_cloned(key) ?? w.m.sessions.get_cloned(key) }
+
+// What the caller may do is asked of the records as they were.
+
+pub fn Work.place_of(w: Work, record: Record) -> On {
+    match record {
+        .Session(key) => .Session(key),
+        .Tab(key) => if w.old_tab(key) is .Some(tab) { .Session(tab.session) } else { .Host },
+        .Block(key) => if w.old_block(key) is .Some(block) { On.block(block) } else { .Host },
+        .Close(id) => match w.was.closes.get_cloned(id) ?? w.m.closes.get_cloned(id) {
+            .None => .Host,
+            .Some(close) => match close.target { .Session(k) => w.place_of(.Session(k)), .Tab(k) => w.place_of(.Tab(k)), .Block(k) => w.place_of(.Block(k)) },
+        },
+        _ => .Host,
+    }
+}
+
+/// `bound_to` is there for a block that is only meant because of the one that it is bound to.
+pub fn Work.may(w: Work, verb: Verb, on: Record, bound_to: Option<wire.BlockKey> = .None) fails { Refusal } {
+    match w.given.rights.may(verb.wire(), w.place_of(on)) {
+        .Yes => {},
+        .Held => fail .NeedsApproval,
+        .No => fail .Unauthorized { verb, on: on.clone(), bound_to },
+    }
+}
+
+/// Whether the caller has what opening this block takes. What this build does not know is nobody's but the owner's.
+pub fn Work.may_open(w: Work, need: wire.Need, block: wire.Block) fails { Refusal } {
+    if w.given.rights.is_owners && !w.given.rights.only_looks { return }
+    let class: Option<wire.ControlClass> = .None
+    if need.class is .Some(named) { let .Known(known) = named else { fail .MayNotOpen }; class = .Some(known) }
+    for verb in need.verbs {
+        let .Known(known) = verb else { fail .MayNotOpen }
+        match w.given.rights.may(known, On.block(block, true), class) { .Yes => {}, .Held => fail .NeedsApproval, .No => fail .MayNotOpen }
+    }
+}
+
+pub fn Work.may_edit(w: Work, record: Record) fails { Refusal } {
+    w.understood(record)?
+    w.may(.Organize, record)?
+}
+
+/// A newer build may have marked a record as needing what this one does not know.
+pub fn Work.understood(w: Work, record: Record) fails { Refusal } {
+    let needs: Vec<str> = match record {
+        .Session(key) => if w.m.sessions.get_view(key) is .Some(row) { row.needs.clone() } else { [] },
+        .Tab(key) => if w.m.tabs.get_view(key) is .Some(row) { row.needs.clone() } else { [] },
+        .Block(key) => if w.m.blocks.get_view(key) is .Some(row) { row.needs.clone() } else { [] },
+        _ => [],
+    }
+    if !needs.is_empty() { fail .TooNew { record: record.clone(), need: needs[0].clone() } }
+}
+
+/// A key that no record has.
+pub fn Work.fresh(mut w: Work) -> (u64, u64) fails { Refusal } {
+    let from = std.bytes.Bytes.new()
+    from.push_bytes(w.given.seed)
+    from.push_u64_be(w.keys)
+    w.keys += 1
+    let made = std.crypto.sha256(from.view_of())
+    let (hi, lo) = (std.bytes.load_u64_be(made, 0), std.bytes.load_u64_be(made, 8))
+    let taken = w.m.sessions.contains(wire.SessionKey { hi, lo }) || w.m.tabs.contains(wire.TabKey { hi, lo }) || w.m.blocks.contains(wire.BlockKey { hi, lo })
+    if taken { fail .Invalid("a fresh key was used before") }
+    (hi, lo)
+}
+
+pub fn Work.not_closing(w: Work, target: wire.CloseTarget) fails { Refusal } {
+    if w.m.closes.is_empty() { return }
+    let is_closing = match target {
+        .Block(key) => w.m.closed_with(key) is .Some(_),
+        .Session(_) => !w.m.closes_of(target).is_empty(),
+        .Tab(key) => {
+            let session: Option<wire.SessionKey> = if w.m.tabs.get_view(key) is .Some(tab) { .Some(tab.session) } else { .None }
+            let with_session = if session is .Some(s) { !w.m.closes_of(.Session(s)).is_empty() } else { false }
+            with_session || !w.m.closes_of(target).is_empty()
+        },
+    }
+    if is_closing { fail .Closing }
+}
+
+pub fn Work.tab_with(w: Work, key: wire.BlockKey) -> wire.TabKey fails { Refusal } {
+    let _ = w.block(key)?
+    w.m.tab_of(key) ?? { fail .NoPlace(key) }
+}
+
+pub fn Work.set_layout(mut w: Work, tab: wire.TabKey, move layout: wire.LayoutNodeStack) fails { Refusal } {
+    w.put_tab(wire.Tab { layout: move layout, ..w.tab(tab)? })
+}
+
+/// Takes blocks out of every tab, and each tab that is empty then out of its session.
+pub fn Work.take_out(mut w: Work, blocks: Vec<wire.BlockKey>) fails { Refusal } {
+    let goes = std.BTreeSet.new<wire.BlockKey>()
+    for key in blocks { goes.insert(key) }
+    let tabs = std.BTreeSet.new<wire.TabKey>()
+    for key in blocks { for tab in w.m.tabs_with(key) { tabs.insert(tab) } }
+    for key in tabs.to_vec_cloned() {
+        let tab = w.tab(key)?
+        if without_all(tab.layout, goes) is .Some(layout) { w.set_layout(key, layout)?; continue }
+        let session = w.session(tab.session)?
+        session.tabs.retain { one => one != key }
+        w.put_session(session)
+        w.drop_tab_row(key)
+    }
+}
+
+pub fn Work.order_tab(mut w: Work, session: wire.SessionKey, tab: wire.TabKey, index: Option<u16>) fails { Refusal } {
+    let row = w.session(session)?
+    let last = row.tabs.len()
+    let at = if index is .Some(i) { std.num.min(i.to_u64(), last) } else { last }
+    let tabs: Vec<wire.TabKey> = []
+    for i in 0..last { if i == at { tabs.push(tab) }; tabs.push(row.tabs[i]) }
+    if at == last { tabs.push(tab) }
+    row.tabs = tabs
+    w.put_session(row)
+}
+
+pub fn Work.make_tab(mut w: Work, session: wire.SessionKey, index: Option<u16>, name: Option<str>, locked: bool, move layout: wire.LayoutNodeStack) fails { Refusal } {
+    let (hi, lo) = w.fresh()?
+    let key = wire.TabKey { hi, lo }
+    w.put_tab(wire.Tab { key, session, name: name.clone(), locked, layout: move layout, revision: wire.Revision { n: 1 } })
+    w.order_tab(session, key, index)?
+    w.reply.tabs.push(key)
+}
+
+/// A block goes. Its creator's id for it stays, and says how far it had come.
+pub fn Work.drop_block(mut w: Work, key: wire.BlockKey, why: Gone) fails { Refusal } {
+    w.take_out([key])?
+    let block = w.block(key)?
+    note(mut w.was.blocks, w.m.blocks, key)
+    let _ = w.m.blocks.remove(key)
+    if w.external_of(block) is .Some(id) {
+        if block.run is .Some(run) { id.last_run = later(.Some(run.id), id.last_run) }
+        id.last_revision = .Some(block.revision)
+        id.left = .Some(w.given.now)
+        id.reach = if block.chosen.reach { .Some(block.reach) } else { .None }
+        w.put_external(id)
+    }
+    w.gone.insert(key, why)
+}
+
+pub fn Work.external_of(w: Work, block: wire.Block) -> Option<store.External> {
+    if block.home != .Here { return .None }
+    let .Some(id) = block.external else { return .None }
+    w.m.externals.get_cloned(ExternalName { creator: block.made_by.creator.clone(), id: id.clone() })
+}
+
+priv fn later(a: Option<wire.RunId>, b: Option<wire.RunId>) -> Option<wire.RunId> {
+    match (a, b) { (.Some(x), .Some(y)) => if x.n >= y.n { a } else { b }, (.Some(_), .None) => a, _ => b }
+}
+
+pub fn Work.detach(mut w: Work, key: wire.BlockKey, why: wire.Why) fails { Refusal } {
+    w.put_block(wire.Block { detached: .Some(wire.Detached { why: .Known(why.clone()), since: w.given.now }), ..w.block(key)? })
+}

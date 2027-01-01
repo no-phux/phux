@@ -1,0 +1,84 @@
+/// A program that runs beside the server, without a terminal. It leads a process group of its own, so that what it
+/// starts ends with it.
+namespace terminal
+
+/// What to run, and how.
+pub struct Errand {
+    pub argv: Vec<str>,
+    pub env: std.sys.EnvMap,
+    /// Empty for the one that the server is in.
+    pub folder: str = "",
+    /// It ends with the thread that starts it, where the system can do that.
+    pub is_bound: bool = false,
+    /// Nobody else can read the files that it makes.
+    pub is_private: bool = false,
+}
+
+pub linear struct Program {
+    pub pid: i32,
+    /// As in `Child`. None for one that has to be looked at.
+    pub ends: Option<std.os.Fd>,
+    priv said: Option<std.os.Fd>,
+    priv go: Option<std.os.Fd>,
+}
+
+/// Has it ready. It begins with `goes`, so whoever must know its number first can write that down.
+pub fn Program.start(e: Errand, out: Option<std.os.BorrowedFd> = .None, err: Option<std.os.BorrowedFd> = .None, input: Option<std.os.BorrowedFd> = .None) -> Program needs { Tty } fails { NotStarted } {
+    if e.argv.is_empty() || e.argv[0] == "" { fail NotStarted { stage: "exec", errno: std.os.EINVAL } }
+    let folder: Vec<str> = if e.folder.is_empty() { [] } else { [e.folder.clone()] }
+    let (pid, go, said): (i32, i32, i32) = (-1, -1, -1)
+    let (source, to, wrong) = (raw_or_none(input), raw_or_none(out), raw_or_none(err))
+    let started = try Sys.beside(listed(e.argv)?.view_of(), env_listed(e.env).view_of(), listed(folder)?.view_of(), source, to, wrong, if e.is_bound { 1 } else { 0 }, if e.is_private { 1 } else { 0 }, mut pid, mut go, mut said)
+    if started is .Err(no) { fail NotStarted { stage: "spawn", errno: no.code } }
+    Program { pid, ends: watched(pid), said: .Some(std.os.from_raw(said)), go: .Some(std.os.from_raw(go)) }
+}
+
+priv fn raw_or_none(fd: Option<std.os.BorrowedFd>) -> i32 { if fd is .Some(f) { f.raw_fd() } else { -1 } }
+
+pub fn Program.goes(mut p: Program) needs { Tty } {
+    if p.go is .Some(fd) { let _ = std.os.Libc.write(fd.borrow().raw_fd(), b"g") ?? 0 }
+    shut(std.mem.take(mut p.go))
+}
+
+/// To it and all that it started.
+pub fn Program.signal(p: Program, signal: i32) needs { Tty } { signal_group(p.pid, signal) ?? {} }
+
+/// How it ended, if it has. Until this says so its number is nobody else's. `Err` when it never began.
+pub fn Program.ended(p: Program) -> Option<Result<Outcome, NotStarted>> needs { Tty } {
+    let how = ended(p.pid, false)?
+    if p.said is .Some(fd) { if told_by(fd) is .Some(.Err(no)) { return .Some(.Err(no)) } }
+    .Some(.Ok(how))
+}
+
+pub fn Program.close(move p: Program) needs { Tty } {
+    let Program { ends, said, go, .. } = move p
+    shut(move ends)
+    shut(move said)
+    shut(move go)
+}
+
+/// A pipe: where to read, which does not wait, and where to write.
+pub fn pipe() -> (std.os.Fd, std.os.Fd) needs { Tty } fails { std.os.Errno } {
+    let (source, to): (i32, i32) = (-1, -1)
+    let _ = Sys.pipe(mut source, mut to)?
+    (std.os.from_raw(source), std.os.from_raw(to))
+}
+
+/// The other way round, for what a program reads: its end waits, and the one to write to does not.
+pub fn pipe_to() -> (std.os.Fd, std.os.Fd) needs { Tty } fails { std.os.Errno } {
+    let (its, ours) = pipe()?
+    set_waits(its, true)
+    set_waits(ours, false)
+    (its, ours)
+}
+
+/// Goes on with one that this process started before it became another program.
+pub fn Program.of(pid: i32) -> Option<Program> needs { Tty } {
+    if pid <= 1 || !exists(pid) { return .None }
+    .Some(Program { pid, ends: watched(pid), said: .None, go: .None })
+}
+
+/// Whether something of its group is still there. When it has ended itself and nothing is, its number can be anybody's.
+pub fn Program.has_group(p: Program) -> bool needs { Tty } {
+    match try signal_group(p.pid, 0) { .Ok(_) => true, .Err(e) => e.code == std.os.EPERM }
+}

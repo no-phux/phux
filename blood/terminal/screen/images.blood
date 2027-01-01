@@ -1,0 +1,111 @@
+/// The images on a terminal as Kitty's graphics commands, so that whoever looks has them too, also those that are
+/// shown nowhere yet.
+namespace terminal
+
+/// Kitty takes no more in one command.
+priv const CHUNK: u64 = 3072
+
+/// One direction of a placement: where it is in cells, how large in cells and pixels, and the part of the image
+/// that it shows.
+@derive(Copy)
+priv struct Axis {
+    at: i64, span: u32, pixels: u32, cell: u32, offset: u32,
+    /// What the program asked for, where 0 is as large as the image.
+    cells: u32, from: u32, len: u32,
+    /// The same without zeros.
+    shows_from: u32, shows: u32,
+}
+
+/// The direction without what is above or left of the screen. A whole one keeps its zeros, so that it grows with
+/// its cells.
+priv fn Axis.cut(a: Axis) -> Option<Axis> {
+    let start = std.num.max(a.at, 0)
+    let end = a.at + a.span.to_i64()
+    if start >= end || a.pixels == 0 || a.shows == 0 { return .None }
+    if start == a.at { return .Some(a) }
+    if a.cell == 0 { return .None }
+    let offset = std.num.min(a.offset, a.cell - 1).to_u64()
+    let skipped = (start - a.at).to_u64() * a.cell.to_u64()
+    let first = skipped - std.num.min(skipped, offset)
+    let room = skipped + (end - start).to_u64() * a.cell.to_u64()
+    let last = std.num.min(room - std.num.min(room, offset), a.pixels.to_u64())
+    if first >= last { return .None }
+    let (shows, pixels) = (a.shows.to_u64(), a.pixels.to_u64())
+    let from = first * shows / pixels
+    let to = (last * shows + pixels - 1) / pixels
+    .Some(Axis {
+        at: start,
+        offset: (offset - std.num.min(offset, skipped)).to_u32(),
+        cells: if a.cells == 0 { 0 } else { (end - start).to_u32() },
+        from: a.shows_from + from.to_u32(), len: (to - from).to_u32(), ..a
+    })
+}
+
+pub fn Screen.put_images(s: Screen, mut out: std.bytes.Bytes, most: u64) fails { Large } {
+    // Clearing the screen leaves images where they are.
+    out.push_str("\x1b_Ga=d,d=R,x=1,y=4294967295,q=2;\x1b\\")
+    let st = s.term.vt.sink.kitty
+    let order: Vec<(u32, u64)> = []
+    for i in 0..st.images.len() { order.push((st.images[i].id, i)) }
+    order.sort_by_key { one => one.0 }
+    let sent: Vec<u32> = []
+    for (id, i) in order {
+        if put_image(mut out, st.images[i]) { sent.push(id) }
+        if out.len() > most { fail Large.Large }
+    }
+    let placed = engine.screen_placements(s.term)
+    placed.sort_by_key { p => (p.image_id, !p.external, p.placement_id) }
+    for p in placed {
+        if !sent.contains(p.image_id) { continue }
+        let .Some(i) = st.get_image(p.image_id) else { continue }
+        s.put_placement(mut out, p, st.images[i].width, st.images[i].height)
+    }
+}
+
+/// Whether it has pixels. They may still be on their way.
+priv fn put_image(mut out: std.bytes.Bytes, i: vt.KittyImage) -> bool {
+    let (format, data): (u32, [u8]) = match i.root {
+        .Rgb(bytes) => (24, bytes.view_of()),
+        .Rgba(bytes) => (32, bytes.view_of()),
+        _ => return false,
+    }
+    if data.is_empty() { return false }
+    let small = std.compress.deflate.deflate_zlib_level(data, 1)
+    let is_small = small.len() < data.len()
+    let sends = if is_small { small.view_of() } else { data }
+    // One without an id of its own can not be replaced.
+    out.push_str("\x1b_Ga=d,d=I,i=${i.id},q=2;\x1b\\")
+    let at: u64 = 0
+    while at < sends.len() {
+        let end = std.num.min(at + CHUNK, sends.len())
+        let more: u32 = if end < sends.len() { 1 } else { 0 }
+        if at == 0 { out.push_str("\x1b_Ga=t,f=${format},s=${i.width},v=${i.height},i=${i.id},${if is_small { "o=z," } else { "" }}q=2,m=${more};") } else { out.push_str("\x1b_Gm=${more};") }
+        out.push_str(std.enc.base64_str(sends[at..end], .Standard))
+        out.push_str("\x1b\\")
+        at = end
+    }
+    true
+}
+
+priv fn Screen.put_placement(s: Screen, mut out: std.bytes.Bytes, p: engine.Placed, w: u32, h: u32) {
+    let virtual_one = p.kind == engine.VIRTUAL
+    let source = engine.source_box(p, w, h)
+    let cell = engine.cell_pixels(s.term)
+    let (wide, high) = engine.pixel_size(p, w, h, cell)
+    let (cols, rows) = engine.grid_size(p, w, h, cell)
+    let x = Axis { at: 0, span: cols, pixels: wide, cell: cell.w, offset: p.x_off, cells: p.cols, from: p.src_x, len: p.src_w, shows_from: source.x, shows: source.w }
+    let y = Axis { at: 0, span: rows, pixels: high, cell: cell.h, offset: p.y_off, cells: p.rows, from: p.src_y, len: p.src_h, shows_from: source.y, shows: source.h }
+    if !virtual_one {
+        let .Some((col, row)) = engine.visible_cell(s.term, p, w, h) else { return }
+        x.at = col
+        y.at = row
+        let (.Some(left), .Some(below)) = (x.cut(), y.cut()) else { return }
+        x = left
+        y = below
+        out.push_str("\x1b[${y.at + 1};${x.at + 1}H")
+    }
+    let shape: u32 = if virtual_one { 1 } else { 0 }
+    let id = if p.external { p.placement_id } else { 0 }
+    out.push_str("\x1b_Ga=p,i=${p.image_id},p=${id},U=${shape},c=${x.cells},r=${y.cells},x=${x.from},y=${y.from},")
+    out.push_str("w=${x.len},h=${y.len},X=${x.offset},Y=${y.offset},z=${p.z},C=1,q=2;\x1b\\")
+}

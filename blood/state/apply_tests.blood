@@ -1,0 +1,114 @@
+namespace state
+
+test "a session opens with a shell in a tab, and the next block goes beside it" {
+    let b = bench()
+    let done = b.does(create("work")?)?
+    let session = done.reply.session ?? { assert false; return }
+    assert done.reply.made && done.reply.blocks.len() == 1 && done.reply.blocks[0].alias.n == 1
+    assert done.effects.len() == 1
+    let first = done.reply.blocks[0].block
+    let more = b.does(open(by_side(first))?)?
+    let tab = b.m.tabs_of(session)[0]
+    let row = b.m.tabs.get_cloned(tab) ?? { assert false; return }
+    assert blocks_of(row.layout) == [first, more.reply.blocks[0].block]
+    assert row.revision.n == 2 && b.m.rows().check().is_empty()
+}
+
+test "the same request twice gives the first answer, and another one with its id none" {
+    let b = bench()
+    let first = b.asks(1, create("work")?, owner())?
+    let again = b.asks(1, create("work")?, owner())?
+    assert again.replayed && again.reply == first.reply && again.deltas.is_empty() && b.m.sessions.len() == 2
+    assert (try b.asks(1, create("other")?, owner())) is .Err(.Reused)
+}
+
+test "what is refused leaves nothing behind" {
+    let b = bench()
+    let _ = b.does(create("work")?)?
+    let before = b.m.twin()
+    assert b.refuses(create("work")?) != "done"
+    assert b.refuses(create("@7")?) != "done"
+    assert b.refuses(close(.Session(b.m.intake), 0)) != "done"
+    assert b.refuses(open(by_side(wire.BlockKey { hi: 3, lo: 3 }))?) != "done"
+    assert same(before, b.m)
+}
+
+test "a close waits and can be undone, and lands whole when its time is over" {
+    let b = bench()
+    let made = b.does(create("work")?)?
+    let session = made.reply.session ?? { assert false; return }
+    let asked = b.does(close(.Session(session), 500))?
+    assert asked.reply.closing is .Some(closing) && closing.until.n == 1_500
+    let _ = b.does(.Op(.UndoClose(wire.OpUndoClose {})))?
+    assert b.m.closes.is_empty()
+    let asked = b.does(close(.Session(session), 500))?
+    b.n += 1
+    assert (try b.asks(b.n, .CloseExpired(asked.operation), Caller.server())) is .Err(.TooEarly(_))
+    b.now = 1_500
+    b.n += 1
+    let landed = b.asks(b.n, .CloseExpired(asked.operation), Caller.server())?
+    assert !b.m.sessions.contains(session) && b.m.blocks.is_empty() && b.m.tabs.is_empty() && b.m.stops.len() == 1
+    assert landed.effects.len() == 1 && landed.receipt is .None
+}
+
+test "closing what keeps a session that ends when it is empty ends it at once" {
+    for by_tab in [false, true] {
+        let b = bench()
+        let made = b.does(create("work")?)?
+        let session = made.reply.session ?? { assert false; return }
+        let first = made.reply.blocks[0].block
+        let second = b.does(open(by_side(first))?)?.reply.blocks[0].block
+        let _ = b.does(.Op(.SessionSetLifetime(wire.OpSessionSetLifetime { session, lifetime: .Ephemeral })))?
+        let waits = b.does(close(.Block(first), 500))?
+        assert waits.reply.closing is .Some(_)
+        b.now = 1_500
+        b.n += 1
+        let _ = b.asks(b.n, .CloseExpired(waits.operation), Caller.server())?
+        let .Some(tab) = b.m.tab_of(second) else { assert false; return }
+        let last = b.does(close(if by_tab { .Tab(tab) } else { .Block(second) }, 500))?
+        assert last.reply.closing is .None && !b.m.sessions.contains(session)
+    }
+}
+
+test "a run starts, ends, and takes its block along; one that should stay stays" {
+    let b = bench()
+    let made = b.does(create("work")?)?
+    let block = made.reply.blocks[0].block
+    b.n += 1
+    let _ = b.asks(b.n, .RunStarted { block, run: wire.RunId { n: 1 }, generation: wire.CreatorGeneration { n: 1 }, proc: .None }, creator()?)?
+    assert b.m.blocks.get_cloned(block) is .Some(row) && row.run is .Some(run) && run.state == .Running
+    let second = b.does(open(by_side(block))?)?.reply.blocks[0].block
+    b.n += 1
+    let _ = b.asks(b.n, .RunEnded { block, run: wire.RunId { n: 1 }, outcome: .Exited(wire.OutcomeExited { code: 0 }), why: .None }, creator()?)?
+    assert !b.m.blocks.contains(block) && b.m.tab_of(second) is .Some(_)
+    b.n += 1
+    let _ = b.asks(b.n, .RunEnded { block: second, run: wire.RunId { n: 1 }, outcome: .NotStarted(wire.OutcomeNotStarted { stage: "exec" }), why: .Some("no such program") }, creator()?)?
+    assert b.m.blocks.get_cloned(second) is .Some(row) && row.run is .Some(run) && run.state == .Failed
+}
+
+test "undo puts a layout back, but not over what somebody did since" {
+    let b = bench()
+    let made = b.does(create("work")?)?
+    let first = made.reply.blocks[0].block
+    let second = b.does(open(by_side(first))?)?.reply.blocks[0].block
+    let tab = b.m.tab_of(first) ?? { assert false; return }
+    let before = b.m.tabs.get_cloned(tab)
+    let swapped = b.does(.Op(.Swap(wire.OpSwap { a: first, b: second })))?
+    let _ = b.does(.Op(.Undo(wire.OpUndo { original: swapped.operation })))?
+    assert before is .Some(was) && b.m.tabs.get_cloned(tab) is .Some(row) && row.layout == was.layout
+    let renamed = b.does(.Op(.TabRename(wire.OpTabRename { tab, name: .Some("one") })))?
+    let _ = b.does(.Op(.TabRename(wire.OpTabRename { tab, name: .Some("two") })))?
+    assert b.refuses(.Op(.Undo(wire.OpUndo { original: renamed.operation }))) != "done"
+}
+
+test "a locked tab keeps what it has" {
+    let b = bench()
+    let made = b.does(create("work")?)?
+    let block = made.reply.blocks[0].block
+    let tab = b.m.tab_of(block) ?? { assert false; return }
+    let _ = b.does(.Op(.TabLock(wire.OpTabLock { tab, locked: true })))?
+    assert b.refuses(close(.Block(block), 0)) != "done"
+    let session = made.reply.session ?? { assert false; return }
+    let _ = b.does(close(.Session(session), 0))?
+    assert b.m.blocks.is_empty()
+}

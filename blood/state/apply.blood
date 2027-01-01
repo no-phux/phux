@@ -1,0 +1,104 @@
+/// The one function that changes the records. A request is done whole or not at all.
+namespace state
+
+/// Carries out a request on these records, or fails and leaves them as they were. A request with an id that has a receipt
+/// gets its first answer again.
+pub fn Model.apply(mut m: Model, operation: wire.OperationId, ask: Ask, move given: Given, caller: Caller) -> Done fails { Refusal } {
+    let (done, made) = m.would_be(operation, ask, move given, caller)?
+    m.take_in(made)
+    m.follow_receipts(done)
+    done
+}
+
+/// The same, and the records stay as they are. What comes with the answer makes of them what the request asks for. A
+/// server may have thousands of records, so none is copied that stays as it is.
+pub fn Model.would_be(mut m: Model, operation: wire.OperationId, ask: Ask, move given: Given, caller: Caller) -> (Done, Few) fails { Refusal } {
+    if caller.creator is .Some(own) {
+        let is_live = if given.creators.get_view(own.name) is .Some(live) { live.contains(own.generation) } else { false }
+        if !is_live { fail .NotTheOwner }
+    }
+    if m.receipts.get_view(operation) is .Some(receipt) { return (first_answer(receipt, ask, caller)?, no_rows(m.next_alias)) }
+    if given.filled.len() != ask.new_blocks().len() { fail .Invalid("the server described another request") }
+    if ask.only_from_server() && !caller.is_server() { fail .NotTheOwner }
+    let w = Work.new(move m, operation, move given, caller.clone())
+    let result = try w.finish(ask)
+    let (as_it_was, made) = Work.made(move w)
+    m = as_it_was
+    (result?, made)
+}
+
+/// Receipts are in the records as well, those that the request changed and its own.
+pub fn Model.follow_receipts(mut m: Model, done: Done) {
+    for delta in done.deltas { if delta is .PutReceipt(row) { m.receipts.insert(row.operation, row.clone()) } }
+    if done.receipt is .Some(row) { m.receipts.insert(row.operation, row.clone()) }
+}
+
+priv fn first_answer(receipt: store.Receipt, ask: Ask, caller: Caller) -> Done fails { Refusal } {
+    let same = if ask is .Op(op) { receipt.op == op } else { false }
+    if !same || !is_theirs(receipt, caller) { fail .Reused }
+    Done { operation: receipt.operation, reply: receipt.reply.clone(), replayed: true, before: nothing() }
+}
+
+priv fn is_theirs(receipt: store.Receipt, caller: Caller) -> bool {
+    receipt.actor.principal == caller.actor.principal && receipt.actor.on_behalf_of == caller.actor.on_behalf_of
+}
+
+/// No records at all.
+priv fn nothing() -> Model { empty(wire.HostKey { hi: 0, lo: 0 }, wire.SessionKey { hi: 0, lo: 0 }, wire.Alias { n: 1 }) }
+
+/// What became of a request, for who asks only that.
+pub fn Model.answered(m: Model, operation: wire.OperationId, caller: Caller) -> Option<Done> {
+    let .Some(receipt) = m.receipts.get_view(operation) else { return .None }
+    if !is_theirs(receipt, caller) { return .None }
+    .Some(Done { operation, reply: receipt.reply.clone(), replayed: true, before: nothing() })
+}
+
+pub fn Work.carry_out(mut w: Work, ask: Ask) fails { Refusal } {
+    match ask {
+        .Op(op) => w.carry_out_op(op)?,
+        .CloseExpired(close) => w.close_expired(close)?,
+        .OwedSettled { host, block, close } => w.owed_settled(host, block, close)?,
+        .SetFacts { block, facts } => w.set_facts(block, facts)?,
+        .StartAgain { block, run, generation } => w.start_again(block, run, generation)?,
+        .HandOver { block, run, generation } => w.hand_over(block, run, generation)?,
+        .ForgetIds(at_most) => w.forget_ids(at_most),
+        .RunStarted { block, run, generation, proc } => w.run_started(block, run, generation, proc)?,
+        .RunResumed { block, run, generation, proc } => w.run_resumed(block, run, generation, proc)?,
+        .RunEnded { block, run, outcome, why } => w.run_ended(block, run, outcome, why)?,
+        .RunLost { block, run } => w.run_lost(block, run)?,
+        .RunSaved { block, run, digest } => w.run_saved(block, run, digest)?,
+        .Withdraw { block, why } => w.withdraw(block, why)?,
+    }
+}
+
+pub fn Work.carry_out_op(mut w: Work, op: wire.Op) fails { Refusal } {
+    match op {
+        .SessionCreate(o) => w.make_session(o.name, o.lifetime, o.attrs, o.tabs)?,
+        .SessionEnsure(o) => w.ensure_session(o)?,
+        .SessionRename(o) => w.rename_session(o)?,
+        .SessionSetLifetime(o) => w.set_lifetime(o)?,
+        .SessionSetProject(o) => w.set_project(o)?,
+        .SessionMove(o) => w.move_session(o)?,
+        .SessionAccept(o) => w.accept_session(o)?,
+        .TabOpen(o) => w.tab_open(o)?,
+        .TabRename(o) => w.rename_tab(o)?,
+        .TabLock(o) => w.lock_tab(o)?,
+        .TabMove(o) => w.move_tab(o)?,
+        .Open(o) => w.open(o.block, o.at, o.on)?,
+        .Place(o) => w.place(o.block, o.at)?,
+        .Swap(o) => w.swap(o.a, o.b)?,
+        .SetDivider(o) => w.divide(o)?,
+        .SetFront(o) => w.bring_forward(o)?,
+        .BlockRename(o) => w.rename_block(o)?,
+        .BlockTag(o) => w.tag_block(o)?,
+        .BlockNotices(o) => w.set_notices(o)?,
+        .SetReach(o) => w.set_reach(o)?,
+        .SetActsFor(o) => w.set_acts_for(o)?,
+        .Rebind(o) => w.rebind(o)?,
+        .Close(o) => w.close(o)?,
+        .UndoClose(o) => w.undo_close(o.close)?,
+        .StopRun(o) => w.stop_run(o)?,
+        .RunAgain(o) => w.run_again(o)?,
+        .Undo(o) => w.undo(o.original)?,
+    }
+}

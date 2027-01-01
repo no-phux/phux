@@ -21,6 +21,7 @@ mod blanks;
 mod kitty;
 mod modes;
 mod pool;
+mod recorded;
 mod rendered;
 mod screen_state;
 mod scrollback;
