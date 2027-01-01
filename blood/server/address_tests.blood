@@ -58,16 +58,6 @@ test "a folder that others can write to is refused" {
     }
 }
 
-test "without a folder for the login, as on a Mac, the socket is in the temporary one" {
-    provide { std.sys.Host, std.os.Libc } {
-        let who = std.sys.Env.var("UID") ?? std.sys.Env.var("USER") ?? "default"
-        assert usual_folder(.None, .None) == "/tmp/phux-$who"
-        assert usual_folder(.None, .Some("/run/user/7")) == "/run/user/7/phux"
-        assert usual_folder(.Some("/mine"), .Some("/run/user/7")) == "/mine/phux"
-        if std.os.target() is .MacOs { assert login_folder() is .None }
-    }
-}
-
 test "the longest folder that a socket fits in works, and a longer one is refused with the reason" {
     provide { std.sys.Host, std.os.Libc } {
         let dir = short_dir()?

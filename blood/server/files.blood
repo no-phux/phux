@@ -15,11 +15,13 @@ pub enum Chore {
     /// One of phux's own programs, by what it does, for the server at this socket.
     /// Whether this program can be run, and go on with what is in that file, if one is named.
     Try { program: str, left: str },
+    /// Reads the settings again.
+    Reread(Rules),
     Start { phux: str, does: str, socket: str },
 }
 
 /// What became of one.
-pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>) }
+pub enum Fetched { Piece(u32, Result<wire.Opaque, edge.No>), Tried(Result<(), str>), Settings(Result<Reread, Refused>) }
 
 pub struct Files {
     priv asked: std.sync.Channel<Chore>,
@@ -41,6 +43,7 @@ pub fn Files.keep(f: Files) needs { std.sys.Fs, std.os.Libc, std.sys.Process } {
         match f.asked.recv() ?? { return } {
             .Read(number, piece) => { let _ = f.read.send(.Piece(number, try piece_of(piece))) },
             .Try { program, left } => { let _ = f.read.send(.Tried(tried(program, left))) },
+            .Reread(rules) => { let _ = f.read.send(.Settings(try rules.again())) },
             .Start { phux, does, socket } => start_program(phux, does, socket),
         }
         f.waker.wake()

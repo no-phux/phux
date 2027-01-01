@@ -56,11 +56,16 @@ priv fn kept() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
     all
 }
 
+/// What of the phux in use `path` is, or is in.
+pub fn in_use_at(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    for root in kept() { if is_inside(path, root) { return .Some(root.clone()) } }
+    .None
+}
+
 /// Why this program does not write at `path`, or read a secret there.
 pub fn forbidden(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
     if !place.is_dev() { return .None }
-    for root in kept() {
-        if !is_inside(path, root) { continue }
+    if in_use_at(path) is .Some(root) {
         let hints: Vec<str> = [
             "refusing to touch production phux state ${path} (inside ${root}) from a development build",
             "hint: dev builds keep their own state under the `dev` profile",

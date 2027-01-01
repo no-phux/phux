@@ -3,8 +3,7 @@
 `phuxd` takes the arguments of `phux server` and listens where the one in `crates/phux-server` would. It keeps
 sessions, tabs and blocks in the [store](../store), runs terminals, lets other programs make blocks, and can be
 replaced by another build of itself while everything in it goes on. What it does not have yet: listeners beyond the
-Unix socket (`--quic` and its like are refused), devices and guests, questions that a block asks, hooks and plugins, and
-the config file.
+Unix socket (`--quic` and its like are refused), devices and guests, questions that a block asks, and plugins.
 
 One thread owns all state and waits for everything in one poll. `Host` is that state: every step of it takes what
 happened and never waits, and it touches no socket, disk or program. Work that blocks has a thread of its own and wakes
@@ -12,7 +11,8 @@ the loop.
 
 | Files | What they have |
 | --- | --- |
-| `main`, `args`, `place`, `home` | the start: arguments, the socket and its lock, the folder of the store |
+| `main`, `args`, `address`, `home` | the start: arguments, the socket and its lock, the folder of the store |
+| `settings`, `panes` | what the settings say, when they are read again, and what programs in terminals meet |
 | `loop`, `conn`, `out` | the loop, one connection, and what waits to be written to it |
 | `host`, `asks`, `calls`, `asked`, `data` | who is connected, what they ask, and the methods of blocks and of the host |
 | `kept`, `again`, `timers` | changes on their way to the disk, runs that start again, what is due later |

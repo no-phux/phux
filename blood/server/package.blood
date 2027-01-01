@@ -6,6 +6,8 @@ Package {
     deps: [
         Dep { name: "wire", caps: [] }
         Dep { name: "words", caps: [] }
+        Dep { name: "config", caps: [.Fs, .Env, .Process] }
+        Dep { name: "plugin", caps: [.Fs, .Env, .Process], allow_ffi: true }
         Dep { name: "state", caps: [], allow_ffi: true }
         Dep { name: "edge", caps: [], allow_ffi: true }
         Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }

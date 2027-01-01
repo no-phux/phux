@@ -1,9 +1,5 @@
-/// Where the server is found: a socket of its own in a folder that nobody else can change.
+/// The socket of a server, in a folder that nobody else can change. Where it is, blood/config/place says.
 namespace phuxd
-
-pub const SOCKET: str = "phux2.sock"
-/// Of phux 1.x, which may run beside this.
-priv const OLD_SOCKET: str = "phux.sock"
 
 /// How long a server that ends may still hold the lock.
 priv const LOCK_NS: u64 = 3000000000
@@ -13,8 +9,6 @@ priv const PROBES: u64 = 4
 priv const PROBE_AGAIN_NS: u64 = 100000000
 priv const BACKLOG: i32 = 1024
 
-priv const KIND: u16 = 0o170000
-
 /// The socket of this server, and the lock that says so while it runs.
 pub linear struct Address {
     pub path: str,
@@ -22,49 +16,6 @@ pub linear struct Address {
 }
 
 priv fn refused(why: str) -> Refused { Refused { why: why.clone() } }
-
-/// What is at `path` when it is neither a socket nor a link to one. It is somebody's, and stays.
-pub fn not_a_socket(path: str) -> Option<str> needs { std.sys.Fs } {
-    let there = std.sys.Fs.lstat(path) ?? { return .None }
-    let link = there.kind is .Symlink
-    let mode = there.mode
-    if link {
-        let to = std.sys.Fs.resolve(path) ?? { return .Some("a link that leads nowhere") }
-        let target = std.sys.Fs.lstat(to) ?? { return .Some("a link that leads nowhere") }
-        mode = target.mode
-    }
-    match mode & KIND {
-        0o140000 => .None,
-        _ if link => .Some("a link to something else"),
-        0o040000 => .Some("a folder"),
-        0o100000 => .Some("an ordinary file"),
-        0o010000 => .Some("a named pipe"),
-        _ => .Some("a device"),
-    }
-}
-
-/// Where to listen when no argument names it: `PHUX_SOCKET`, else the folder of the profile. This is a
-/// development build, and its profile is `dev`.
-pub fn usual_socket() -> str needs { std.sys.Env, std.os.Libc } {
-    if std.sys.Env.var_non_empty("PHUX_SOCKET") is .Some(named) { return named }
-    let profile = std.sys.Env.var_non_empty("PHUX_PROFILE") ?? "dev"
-    "${usual_folder(std.sys.Env.var_non_empty("XDG_RUNTIME_DIR"), login_folder())}${if profile == "default" { "" } else { "-${profile}" }}/${SOCKET}"
-}
-
-/// The folder of the default profile. The command line looks in the same one.
-priv fn usual_folder(named: Option<str>, login: Option<str>) -> str needs { std.sys.Env } {
-    if named is .Some(run) { return "${run}/phux" }
-    if login is .Some(run) { return "${run}/phux" }
-    "/tmp/phux-${std.sys.Env.var("UID") ?? std.sys.Env.var("USER") ?? "default"}"
-}
-
-/// What the login made for this user. There is none on a Mac.
-priv fn login_folder() -> Option<str> needs { std.os.Libc } {
-    let me = std.os.current_euid()?
-    let dir = "/run/user/${me}"
-    let is = std.os.lstat(dir) ?? { return .None }
-    if std.sys.stat_meta(is).kind is .Dir && std.sys.stat_uid(is) == me { .Some(dir) } else { .None }
-}
 
 /// Whether `dir` is where the installed phux of this person has its server.
 priv fn is_installed(dir: str) -> bool needs { std.sys.Env } {
@@ -104,13 +55,13 @@ pub fn Address.claim(named: str) -> Address needs { std.sys.Fs, std.sys.Env, std
     let path = if named.starts_with("/") { named.clone() } else { std.path.join(std.sys.Fs.resolve(".") ?? "", named) }
     let cut = path.rfind("/") ?? 0
     let dir = if cut == 0 { "/" } else { path[..cut].clone() }
-    if path[cut + 1..] == OLD_SOCKET { fail refused("a socket called `${OLD_SOCKET}` is one of phux 1.x, and so ${path} is") }
+    if place.leaf(path) == place.LINE_ONE { fail refused("a socket called `${place.LINE_ONE}` is one of phux 1.x, and so ${path} is") }
     if is_installed(std.sys.Fs.resolve(dir) ?? dir.clone()) { fail refused("refusing to use the production phux socket ${path} from a development build") }
     let over = bytes_over(dir, path)
     if over > 0 { fail refused("${path} is ${over} bytes too long for a socket on this system: name a shorter path with `--socket` or PHUX_SOCKET") }
     // Before anything is made beside it.
-    if not_a_socket(path) is .Some(what) {
-        fail refused("${path} is ${what}, not a socket; phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET")
+    if place.not_a_socket(path) is .Some(what) {
+        fail refused("${what}; phux leaves it as it is: name another path with `--socket` or PHUX_SOCKET")
     }
     let _ = private_folder(dir)?
     Address { lock: lock(path)?, path }
@@ -165,7 +116,7 @@ priv fn clear(path: str) needs { std.sys.Fs, std.sys.Clock, std.os.Libc } fails 
 }
 
 priv fn unlink(path: str) needs { std.sys.Fs } fails { Refused } {
-    if not_a_socket(path) is .Some(what) { fail refused("${path} is ${what}, not a socket; phux leaves it as it is") }
+    if place.not_a_socket(path) is .Some(what) { fail refused("${what}; phux leaves it as it is") }
     if (try std.sys.Fs.lstat(path)).is_err() { return }
     if (try std.sys.Fs.remove(path)).is_err() { fail refused("the old socket at ${path} can not be removed") }
 }

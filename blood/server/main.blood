@@ -39,7 +39,7 @@ priv fn says_version() -> u8 needs { Io } {
 }
 
 priv fn run(asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
-    let named = if asked.socket.is_empty() { usual_socket() } else { asked.socket.clone() }
+    let named = if asked.socket.is_empty() { place.socket() } else { asked.socket.clone() }
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { fail Refused { why: "can not listen for signals" } }
     say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
     let end = try at(named, signals, asked)
@@ -49,6 +49,7 @@ priv fn run(asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
 }
 
 priv fn at(named: str, signals: std.sys.SignalWatcher, asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
+    if place.guard.in_use_at(place.state_dir()) is .Some(root) { fail Refused { why: "$root is the phux that you use, and this server is in no release: name another with PHUX_PROFILE=dev" } }
     let address = Address.claim(named)?
     let end = try in_place(address, signals, asked)
     address.leave()
@@ -58,14 +59,20 @@ priv fn at(named: str, signals: std.sys.SignalWatcher, asked: Asked) needs { Io,
 priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked) needs { Io, std.sys.Random } fails { Refused } {
     let before: Option<Before> = if asked.resume is .Some(fd) { .Some(inherited(fd)?) } else { .None }
     let lock: Option<i32> = if before is .Some(b) { either(b.lock, said_lock()) } else { .None }
+    let notes: Vec<str> = []
+    let rules = Rules.first(before is .Some(_), mut notes)?
     let (kept, host) = open(address.path, lock)?
     let ready = try { host.register_own(mut kept, declaration() catch { _ => fail Refused { why: "what it can make has a name that none can have" } })?; if before is .Some(b) { std.os.from_raw(b.listener) } else { address.listen()? } }
     let door = match move ready { .Ok(door) => door, .Err(no) => { kept.close(); fail no } }
-    let shell = std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh"
     host.socket = address.path.clone()
     host.program = installed(started_as())
     host.phux = phux_beside(host.program)
-    let settings = terminal.Settings { env: own_env(), shell, version: VERSION, socket: address.path.clone() }
+    let settings = terminal.Settings { env: own_env(), shell: "", version: VERSION, socket: address.path.clone() }
+    rules.panes(mut settings)
+    rules.panes_at_start(mut settings, host.phux, mut notes)
+    host.shell = settings.shell.clone()
+    host.rules = rules
+    host.notes.append_move(move notes)
     let runs: Vec<GoesOn> = []
     if move before is .Some(b) {
         let Before { runs: left, memory, .. } = move b

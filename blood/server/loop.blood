@@ -117,6 +117,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
+        if std.mem.take(mut host.rereads) { files.give(.Reread(host.rules.clone())) }
         for does in std.mem.take(mut host.starts.asked) { files.give(.Start { phux: host.phux.clone(), does: does.clone(), socket: l.socket.clone() }) }
         l.upgrades(mut host, files, now)
         l.settle(mut host, now)?
@@ -129,7 +130,11 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.now = now
         host.at = wall()
         while files.take() is .Some(one) {
-            match one { .Piece(number, said) => host.answered(number, said), .Tried(said) => l.was_tried(mut host, said, now) }
+            match one {
+                .Piece(number, said) => host.answered(number, said),
+                .Tried(said) => l.was_tried(mut host, said, now),
+                .Settings(read) => { host.took_rules(read); l.shells.follows(host.rules); host.shell = l.shells.shell() },
+            }
         }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } }
         for e in ready { l.take(e, mut host, signals, now)? }
@@ -170,7 +175,7 @@ priv fn Loop.end_at(l: Loop, alone_ns: Option<u64>) -> Option<u64> {
 
 priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: std.sys.SignalWatcher, now: u64) needs { Io } fails { std.sys.IoError } {
     match Whose.of(e.token) {
-        .Signal => if told_to_end(signals)? && l.ends is .None { l.part_all(mut host, now)? },
+        .Signal => if told_to_end(signals, mut host)? && l.ends is .None { l.part_all(mut host, now)? },
         .Door => if l.ends is .None { l.let_in(now)? },
         .Conn(id) => if (l.conns.find_index { c => c.id == id }) is .Some(i) {
             if e.readable || e.hangup || e.error { l.conns[i].read(now) }
@@ -181,10 +186,10 @@ priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: st
     }
 }
 
-/// A hangup asks for the config to be read again, and there is none yet.
-priv fn told_to_end(signals: std.sys.SignalWatcher) -> bool needs { Io } fails { std.sys.IoError } {
+/// A hangup asks for the settings to be read again.
+priv fn told_to_end(signals: std.sys.SignalWatcher, mut host: Host) -> bool needs { Io } fails { std.sys.IoError } {
     let end = false
-    while std.sys.Signals.try_recv(signals)? is .Some(s) { end = end || !(s is .Hup) }
+    while std.sys.Signals.try_recv(signals)? is .Some(s) { if s is .Hup { host.rereads = true } else { end = true } }
     end
 }
 

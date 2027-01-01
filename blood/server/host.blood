@@ -98,6 +98,12 @@ pub struct Host {
     pub reads: Vec<(u32, Piece)> = [],
     /// For the log, which the loop writes.
     pub notes: Vec<str> = [],
+    pub rules: Rules = Rules {},
+    /// The shell of the person.
+    pub shell: str = "/bin/sh",
+    /// The settings are to be read again, and the calls that wait for that.
+    pub rereads: bool = false,
+    pub reloads: Vec<u32> = [],
     /// When somebody said that it is ended now and started again right after.
     pub returns: Option<u64> = .None,
 }

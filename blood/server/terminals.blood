@@ -91,6 +91,14 @@ pub fn Shells.close(move s: Shells, mut poll: std.sys.Poller) needs { Shelled } 
     (move ts).close(mut poll)
 }
 
+/// What is started from now on meets these.
+pub fn Shells.follows(mut s: Shells, rules: Rules) needs { std.sys.Fs, std.sys.Env } {
+    rules.panes(mut s.settings)
+    s.ts.kept = s.settings.kept
+}
+
+pub fn Shells.shell(s: Shells) -> str { s.settings.shell.clone() }
+
 pub fn Shells.take_says(mut s: Shells) -> Vec<wire.FromCreator> { std.mem.take(mut s.says) }
 
 pub fn Shells.at(s: Shells, block: wire.BlockKey, run: wire.RunId) -> Option<u64> { s.all.find_index { one => one.block == block && one.run == run } }
