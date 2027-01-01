@@ -1,10 +1,11 @@
 # shellcheck shell=bash
 # For a proof that what runs in a server goes on. Sourced after served.sh; whoever does that sets bin, the folder of phux,
-# and a HOME of its own.
+# and a HOME of its own. Another computer, `box`, is linked: a folder beside that HOME, reached by what stands in for ssh.
 mac=0 pid=
 [ "$(uname -s)" != Darwin ] || mac=1
 phux() { "${bin:?}/phux" "$@"; }
 ends_all() {
+  [ ! -x "$HOME.box/phux" ] || on_box server stop --yes >/dev/null 2>&1 || true
   phux server stop --yes >/dev/null 2>&1 || true
   [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
 }
@@ -27,6 +28,8 @@ goes_on() { # WHEN WORD
   [ "$(server)" = "$pid" ] || fail "$1, it is another server"
   phux send-keys proof "$2" Enter
   until_ok echoed "$2" || fail "$1, what ran in the server does not answer: $(phux snapshot proof)"
+  on_box_goes_on "$1" "$2"
+  waits "$1"
 }
 ends_well() { # ARGUMENT...
   local said status=0
@@ -43,15 +46,50 @@ says() { # WORD: in the chat
   phux chat send plan -m "said $1" >/dev/null || fail "nothing can be said in the chat: $1"
   until_ok in_chat "$1" || fail "the chat lacks what was said: $(phux chat read plan)"
 }
-begins() { # A server with a session in which something runs, and a chat.
+on_box() { env -i HOME="$HOME.box" XDG_RUNTIME_DIR="$HOME.box/run" PATH="$HOME.box:$PATH" SHELL=/bin/sh PHUX_NO_SERVICE=1 PHUX_NO_AUTO_LISTEN=1 phux "$@"; }
+links() { # It keeps the phux of the beginning.
+  mkdir -p "$HOME.box/.config/phux"
+  mkdir -m 700 "$HOME.box/run"
+  cp "$bin/phux" "$HOME.box/phux"
+  cp "$HOME/.config/phux/config.toml" "$HOME.box/.config/phux/"
+  printf '\n[[satellites]]\nname = "box"\nendpoint = "ssh://box"\n' >>"$HOME/.config/phux/config.toml"
+  {
+    cat <<'SSH'
+#!/bin/sh
+while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+[ $# -gt 2 ] || exit 0
+shift 2
+SSH
+    printf 'exec env -i HOME="%s" XDG_RUNTIME_DIR="%s" PATH="%s" SHELL=/bin/sh PHUX_NO_SERVICE=1 PHUX_NO_AUTO_LISTEN=1 /bin/sh -c "$*"\n' \
+      "$HOME.box" "$HOME.box/run" "$HOME.box:$PATH"
+  } >"$HOME.box/ssh"
+  chmod 700 "$HOME.box/ssh"
+  export PHUX_SSH="$HOME.box/ssh"
+  there="box/@$(on_box new --json -s there -- /bin/cat | jq -er .terminal_id)"
+}
+box_echoed() { [ "$(phux snapshot "$there" | grep -cx "$1")" -eq 2 ]; }
+on_box_goes_on() { # WHEN WORD
+  until_ok phux send-keys "$there" "$2" Enter || fail "$1, the linked computer is out of reach"
+  until_ok box_echoed "$2" || fail "$1, what runs on the linked computer does not answer: $(phux snapshot "$there" 2>&1)"
+}
+waits() { # WHEN: the question is open
+  phux agent questions proof | jq -e '.questions[0] | .id == "deploy" and .question == "Go on?"' >/dev/null ||
+    fail "$1, the question is gone: $(phux agent questions proof)"
+}
+begins() { # A server with a session in which something runs, a chat, a question and a linked computer.
+  links
   phux new --json -s proof -- /bin/cat >/dev/null
   phux chat new plan >/dev/null
+  phux ask --json --id deploy --suggest yes proof "Go on?" >/dev/null
   says first
   pid="$(server)"
 }
 starts_twice() { # RELEASE WORD...: no server runs, and that phux starts one with all that was there, and again on what it wrote
   local release="$1" day before name word
   shift
+  # A question ends with the program that asked it.
+  phux agent answer --id deploy --text yes proof >/dev/null || fail "the question can't be answered"
+  [ "$(phux ask --result deploy proof)" = yes ] || fail "who asked does not get the answer"
   for day in one two; do
     before="$pid"
     phux server stop --yes
@@ -62,6 +100,7 @@ starts_twice() { # RELEASE WORD...: no server runs, and that phux starts one wit
     for name in proof plan; do phux ls | grep -q "^$name " || fail "on day $day $name is gone: $(phux ls)"; done
     for word in "$@"; do until_ok in_chat "$word" || fail "on day $day the chat lacks \"$word\": $(phux chat read plan)"; done
     says "on day $day"
+    on_box_goes_on "on day $day" "day-$day"
   done
   in_chat "on day one" || fail "what was said on day one is gone: $(phux chat read plan)"
 }
