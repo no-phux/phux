@@ -16,6 +16,7 @@ use crate::server::until;
 /// What is tried again, if `is_on`.
 fn sets(here: &Computer, is_on: bool) -> Tested {
     let ed = here.home.path().join("ed");
+    let ed = ed.to_str().ok_or("no text")?;
     let text = format!(
         "[defaults]\nshell = \"/bin/sh\"\n[restore]\nprogram-resume = {is_on}\n\
          [[restore.trust]]\ncommand = \"{}\"\n",
