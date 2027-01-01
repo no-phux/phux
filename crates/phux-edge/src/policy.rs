@@ -29,6 +29,22 @@ pub use grant::{Authority, ConnectionGrant};
 pub use posture::PostureError;
 pub use posture::{PolicyPosture, PostureInputs, ResumeFallback};
 
+pub mod seats;
+
+/// What `identity` may do now, or `None` when it is not let in.
+pub async fn let_in(
+    policy: &dyn PolicyEngine,
+    identity: &crate::auth::ConnectionIdentity,
+) -> Option<ConnectionGrant> {
+    let bearer = identity.bearer.as_ref();
+    let standing = bearer.map(crate::auth::BearerAdmission::standing);
+    if standing.is_some_and(|now| !matches!(now, Some(crate::auth::Standing::Active { .. }))) {
+        return None;
+    }
+    let grant = policy.authorize_hello(&identity.peer, identity.credential.as_ref());
+    grant.await.ok()
+}
+
 /// The tracing target every authorization decision logs under.
 pub(crate) const POLICY_TARGET: &str = "phux_server::policy";
 

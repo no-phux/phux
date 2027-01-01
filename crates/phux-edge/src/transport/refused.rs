@@ -14,7 +14,7 @@ fn log_accept_error(transport: &'static str, err: &std::io::Error) {
 
 /// Write down that a connection was not taken. Whether that was its peer's
 /// fault, and not this computer's.
-pub(crate) fn note_accept_error<L: Incoming>(listener: &L, err: &std::io::Error) -> bool {
+pub fn note_accept_error<L: Incoming>(listener: &L, err: &std::io::Error) -> bool {
     match listener.accept_error_disposition(err) {
         AcceptErrorDisposition::Default => {
             log_accept_error(listener.kind(), err);
