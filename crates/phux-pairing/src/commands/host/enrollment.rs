@@ -49,7 +49,7 @@ impl PreviousEnrollment {
     }
 }
 
-pub(super) fn previous_enrollment(name: &str, role: HostRole) -> PreviousEnrollment {
+pub(crate) fn previous_enrollment(name: &str, role: HostRole) -> PreviousEnrollment {
     if role != HostRole::Remote {
         return PreviousEnrollment::default();
     }
@@ -147,18 +147,18 @@ pub(super) fn register_enrollment(
 }
 
 /// Where an enrolled entry points and what it authenticates with.
-pub(super) struct Route<'a> {
+pub(crate) struct Route<'a> {
     /// The endpoint to register.
-    pub(super) endpoint: &'a str,
+    pub(crate) endpoint: &'a str,
     /// The pairing document (`None` for `--ssh-only`).
-    pub(super) pairing: Option<&'a enroll::PairReport>,
+    pub(crate) pairing: Option<&'a enroll::PairReport>,
     /// A direct route kept beside an `ssh://` endpoint.
-    pub(super) direct: Option<&'a str>,
+    pub(crate) direct: Option<&'a str>,
     /// The workload client identity to record (remotes only).
-    pub(super) identity: Option<&'a ClientIdentityFiles>,
+    pub(crate) identity: Option<&'a ClientIdentityFiles>,
     /// The `phux` enrollment ran there, recorded for later ssh commands
     /// (remotes only; plain `phux` is not recorded).
-    pub(super) remote_phux: Option<&'a str>,
+    pub(crate) remote_phux: Option<&'a str>,
 }
 
 impl<'a> Route<'a> {
@@ -195,6 +195,12 @@ pub(super) fn finish_enroll(
     )
 }
 
+/// An entry that is not written yet, whose token is.
+pub(crate) enum Ready {
+    Remote(remote::NewRemote),
+    Satellite(satellite_registry::NewSatellite),
+}
+
 /// [`finish_enroll`] with the state directory injectable, so tests can use a
 /// tempdir (`env::set_var` is unsafe and this crate forbids `unsafe`).
 pub(super) fn finish_enroll_in(
@@ -205,6 +211,39 @@ pub(super) fn finish_enroll_in(
     session: Option<&str>,
     ssh: Option<&str>,
 ) -> Result<HostRow, CliError> {
+    match ready_in(state_dir, role, name, route, session, ssh)? {
+        Ready::Remote(new) => {
+            remote::add_or_update(&new).map_err(registry_failure)?;
+            pin(&new, route.pairing);
+            Ok(HostRow::from_new_remote(new))
+        }
+        Ready::Satellite(new) => {
+            let entry = satellite_registry::add_or_update(&new).map_err(registry_failure)?;
+            Ok(HostRow::from_satellite(entry))
+        }
+    }
+}
+
+/// Pinned over ssh, a channel the operator already trusts: trust on first pair,
+/// not first connect.
+pub(crate) fn pin(new: &remote::NewRemote, pairing: Option<&enroll::PairReport>) {
+    remote::pin_authority(
+        &new.name,
+        new.cert_fingerprint.as_deref(),
+        None,
+        pairing.and_then(|report| report.ca_fingerprint.as_deref()),
+    );
+}
+
+/// The entry, validated before its token hits the disk.
+pub(crate) fn ready_in(
+    state_dir: &Path,
+    role: HostRole,
+    name: &str,
+    route: &Route<'_>,
+    session: Option<&str>,
+    ssh: Option<&str>,
+) -> Result<Ready, CliError> {
     let (endpoint, pairing) = (route.endpoint, route.pairing);
     let direct = route.direct.filter(|_| role == HostRole::Remote);
     let dialable = keeps_credentials(role, endpoint, direct);
@@ -239,16 +278,7 @@ pub(super) fn finish_enroll_in(
             .and_then(|new| new.with_client_identity(identity))
             .map_err(reject_entry)?;
             write_pairing_token(token_file.as_deref(), pairing)?;
-            remote::add_or_update(&new).map_err(registry_failure)?;
-            // Pinned over ssh, a channel the operator already trusts
-            //: trust on first pair, not first connect.
-            remote::pin_authority(
-                name,
-                cert_fingerprint,
-                None,
-                pairing.and_then(|report| report.ca_fingerprint.as_deref()),
-            );
-            Ok(HostRow::from_new_remote(new))
+            Ok(Ready::Remote(new))
         }
         HostRole::Satellite => {
             let new = satellite_registry::NewSatellite::new(
@@ -260,8 +290,7 @@ pub(super) fn finish_enroll_in(
             )
             .map_err(reject_entry)?;
             write_pairing_token(token_file.as_deref(), pairing)?;
-            let entry = satellite_registry::add_or_update(&new).map_err(registry_failure)?;
-            Ok(HostRow::from_satellite(entry))
+            Ok(Ready::Satellite(new))
         }
     }
 }
@@ -380,15 +409,15 @@ fn next_commands(row: &HostRow, may_ask: bool) -> Vec<(String, &'static str)> {
 
 /// What `host add` or `host renew` did about the workload client
 /// certificate: the `enrollment` object of their `--json` documents.
-pub(super) struct EnrollmentReport {
-    pub(super) status: CertificateStatus,
-    pub(super) settlement: Settlement,
+pub(crate) struct EnrollmentReport {
+    pub(crate) status: CertificateStatus,
+    pub(crate) settlement: Settlement,
     /// Every warning narrated along the way, in order.
-    pub(super) warnings: Vec<String>,
+    pub(crate) warnings: Vec<String>,
 }
 
 impl EnrollmentReport {
-    pub(super) const fn new(status: CertificateStatus) -> Self {
+    pub(crate) const fn new(status: CertificateStatus) -> Self {
         Self {
             status,
             settlement: Settlement {
@@ -402,7 +431,7 @@ impl EnrollmentReport {
     /// The document. `credential_id` and `expires_at` describe the
     /// certificate the entry names now (`client_cert`), public material read
     /// from it; `null` when it names none.
-    pub(super) fn to_json(&self, client_cert: Option<&Path>) -> serde_json::Value {
+    pub(crate) fn to_json(&self, client_cert: Option<&Path>) -> serde_json::Value {
         serde_json::json!({
             "status": self.status.as_str(),
             "error": self.status.error(),
