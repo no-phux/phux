@@ -14,11 +14,13 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <unistd.h>
 #ifdef __linux__
 #include <sched.h>
+#include <sys/prctl.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
 #else
@@ -72,7 +74,7 @@ static char **strings(const uint8_t *list, uint64_t len) {
 }
 
 // From here to the exec only what a signal handler may do.
-struct plan { char **argv, **env, **folders; const char *path; char *file; int strict, slave, said; };
+struct plan { char **argv, **env, **folders; const char *path; char *file; int strict, slave, said, out, err, go; };
 
 static _Noreturn void failed(int said, int32_t stage) {
     int32_t what[2] = {stage, errno};
@@ -161,40 +163,102 @@ static _Noreturn void child(struct plan *p) {
     failed(3, 2);
 }
 
-// Starts a program. `argv`, `env` and `folders` are strings with a 0 after each. It runs in the first folder that it
-// can enter, and with `strict` in the first or not at all. `said` ends when the program is there; before that it
-// has where it failed (1 the folder, 2 the program, 3 the terminal) and errno.
+// The strings of a plan: `argv`, `env` and `folders` have a 0 after each.
+struct texts { const uint8_t *argv; uint64_t argv_len; const uint8_t *env; uint64_t env_len; const uint8_t *folders; uint64_t folders_len; };
+
+// The child, or -1.
+static pid_t begin(struct plan *p, struct texts t, void (*child)(struct plan *)) {
+    p->argv = strings(t.argv, t.argv_len), p->env = strings(t.env, t.env_len), p->folders = strings(t.folders, t.folders_len);
+    p->path = "/usr/bin:/bin", p->file = NULL;
+    for (char **e = p->env; e != NULL && *e != NULL; e++) if (strncmp(*e, "PATH=", 5) == 0) p->path = *e + 5;
+    if (p->argv != NULL && p->argv[0] != NULL) p->file = malloc(strlen(p->path) + strlen(p->argv[0]) + 2);
+    pid_t pid = -1;
+    errno = ENOMEM;
+    if (p->file != NULL && p->env != NULL && p->folders != NULL) {
+        sigset_t all, had;
+        sigfillset(&all);
+        // No handler of the server may run in the child.
+        pthread_sigmask(SIG_SETMASK, &all, &had);
+        pid = fork();
+        if (pid == 0) child(p);
+        int why = errno;
+        pthread_sigmask(SIG_SETMASK, &had, NULL);
+        errno = why;
+    }
+    int why = errno;
+    free(p->argv), free(p->env), free(p->folders), free(p->file);
+    errno = why;
+    return pid;
+}
+
+// Starts a program. It runs in the first folder that it can enter, and with `strict` in the first or not at all.
+// `said` ends when the program is there; before that it has where it failed (1 the folder, 2 the program, 3 the
+// terminal) and errno.
 int phux_start(const uint8_t *argv, uint64_t argv_len, const uint8_t *env, uint64_t env_len, const uint8_t *folders,
                uint64_t folders_len, int32_t strict, uint32_t cols, uint32_t rows, uint32_t width, uint32_t height,
                int32_t *fd, int32_t *pid, int32_t *said) {
     int master, slave, pipes[2];
     if (open_terminal(&master, &slave, cols, rows, width, height) < 0) return -1;
     if (open_pipe(pipes) < 0) { close_both(master, slave); return -1; }
-    struct plan p = {strings(argv, argv_len), strings(env, env_len), strings(folders, folders_len), "/usr/bin:/bin", NULL,
-                     strict, slave, pipes[1]};
-    for (char **e = p.env; e != NULL && *e != NULL; e++) if (strncmp(*e, "PATH=", 5) == 0) p.path = *e + 5;
-    if (p.argv != NULL && p.argv[0] != NULL) p.file = malloc(strlen(p.path) + strlen(p.argv[0]) + 2);
-    *pid = -1;
-    errno = ENOMEM;
-    if (p.file != NULL && p.env != NULL && p.folders != NULL) {
-        sigset_t all, had;
-        sigfillset(&all);
-        // No handler of the server may run in the child.
-        pthread_sigmask(SIG_SETMASK, &all, &had);
-        *pid = fork();
-        if (*pid == 0) child(&p);
-        int why = errno;
-        pthread_sigmask(SIG_SETMASK, &had, NULL);
-        errno = why;
-    }
-    int why = errno;
-    free(p.argv), free(p.env), free(p.folders), free(p.file);
-    errno = why;
+    struct plan p = {.strict = strict, .slave = slave, .said = pipes[1]};
+    *pid = begin(&p, (struct texts){argv, argv_len, env, env_len, folders, folders_len}, child);
     close_both(slave, pipes[1]);
     *fd = master, *said = pipes[0];
     if (*pid > 0) return 0;
     close_both(master, pipes[0]);
     return -1;
+}
+
+static _Noreturn void beside(struct plan *p) {
+    setpgid(0, 0);
+    int none = open("/dev/null", O_RDWR);
+    int from[5] = {none, p->out < 0 ? none : p->out, p->err < 0 ? none : p->err, p->said, p->go};
+    for (int i = 0; i < 5; i++) if ((from[i] = fcntl(from[i], F_DUPFD, 5)) < 0) failed(p->said, 3);
+    for (int i = 0; i < 5; i++) if (dup2(from[i], i) < 0) failed(from[3], 3);
+    if (keep_to_us(3) < 0 || keep_to_us(4) < 0 || fcntl(4, F_SETFL, 0) < 0) failed(3, 3);
+    drop_descriptors(5);
+    as_at_first();
+    if (p->strict) {
+#ifdef __linux__
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
+#endif
+        umask(077);
+    }
+    char byte;
+    ssize_t n;
+    do n = read(4, &byte, 1); while (n < 0 && errno == EINTR);
+    if (n != 1) _exit(127);
+    if (p->folders[0] != NULL && chdir(p->folders[0]) < 0) failed(3, 1);
+    become(p);
+    failed(3, 2);
+}
+
+// Starts a program without a terminal, the leader of a group of its own. It writes to `out` and `err`, or nowhere
+// where they are -1. It begins once there is a byte in `go`, and never when that is closed without one. A `bound` one
+// is asked to end when the thread that started it is gone (Linux), and nobody else can read the files that it makes.
+// `said` is as above.
+int phux_beside(const uint8_t *argv, uint64_t argv_len, const uint8_t *env, uint64_t env_len, const uint8_t *folder,
+                uint64_t folder_len, int32_t out, int32_t err, int32_t bound, int32_t *pid, int32_t *go, int32_t *said) {
+    int goes[2], says[2];
+    if (open_pipe(goes) < 0) return -1;
+    if (open_pipe(says) < 0) { close_both(goes[0], goes[1]); return -1; }
+    struct plan p = {.strict = bound, .said = says[1], .out = out, .err = err, .go = goes[0]};
+    *pid = begin(&p, (struct texts){argv, argv_len, env, env_len, folder, folder_len}, beside);
+    if (*pid > 0) setpgid(*pid, *pid);
+    close_both(goes[0], says[1]);
+    *go = goes[1], *said = says[0];
+    if (*pid > 0) return 0;
+    close_both(goes[1], says[0]);
+    return -1;
+}
+
+// A pipe whose reading end does not wait, and whose writing end does, as programs expect it.
+int phux_pipe(int32_t *from, int32_t *to) {
+    int ends[2];
+    if (open_pipe(ends) < 0) return -1;
+    if (fcntl(ends[1], F_SETFL, 0) < 0) { close_both(ends[0], ends[1]); return -1; }
+    *from = ends[0], *to = ends[1];
+    return 0;
 }
 
 // A descriptor that can be read once this process has ended, whoever started it.
