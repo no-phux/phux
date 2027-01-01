@@ -70,3 +70,23 @@ pub fn select_connectors(
         None => configured,
     }
 }
+
+/// Where the work store of this computer is, which keeps mail and claims.
+#[must_use]
+pub fn work_endpoint() -> phux_work::Endpoint {
+    phux_work::Endpoint::new(
+        &phux_config::instance::state_dir(),
+        &phux_config::instance::runtime_dir(),
+    )
+}
+
+/// The client of that store. When nobody keeps it, this starts `phux` at
+/// `program` to do so.
+#[must_use]
+pub fn work_store(program: std::path::PathBuf) -> phux_work::Client {
+    let endpoint = work_endpoint();
+    let log = endpoint.store.parent().map(|dir| dir.join("keeper.log"));
+    let args = vec!["keeper".into()];
+    let launcher = phux_work::Launcher { program, args, log };
+    phux_work::Client::new(endpoint, Some(launcher))
+}

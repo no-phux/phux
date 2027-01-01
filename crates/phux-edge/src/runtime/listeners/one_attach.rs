@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::BytesMut;
+use phux_protocol::v2::host::one_attach::Opened;
 use thiserror::Error;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -36,6 +37,11 @@ const MAX_LINGER: Duration = Duration::from_secs(3600);
 /// Why there is no door.
 #[derive(Debug, Error)]
 pub enum NoDoor {
+    /// Only this computer's own programs come in.
+    #[error(
+        "nobody else is let in there: `[policy] mode = \"paired\"` in its config lets paired devices in"
+    )]
+    Local,
     /// The range is none.
     #[error("port range {min}-{max} must be within 1-65535 with the lower bound first")]
     WrongPorts {
@@ -81,6 +87,19 @@ pub struct Door {
     pub credential_id: String,
     /// How long it waits for somebody.
     pub linger_secs: u64,
+}
+
+impl From<Door> for Opened {
+    fn from(door: Door) -> Self {
+        Self {
+            transport: "quic".to_owned(),
+            port: door.port,
+            cert_fingerprint: door.cert_fingerprint,
+            token: door.token,
+            credential_id: door.credential_id,
+            linger_secs: door.linger_secs,
+        }
+    }
 }
 
 impl std::fmt::Debug for Door {
