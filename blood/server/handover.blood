@@ -143,11 +143,11 @@ priv fn typed_of(one: std.json.Value) -> Option<TypedInput> {
     .Some(TypedInput { block, act, format: word(input, "format")?, bytes })
 }
 
-/// All that the next server has to know besides the records.
-pub fn Host.memory(h: Host, typed: [TypedInput]) -> str {
+/// All that the next server has to know besides the records. `back` is the program that it can go back to, as JSON.
+pub fn Host.memory(h: Host, typed: [TypedInput], back: str = "null") -> str {
     let sizes: Vec<str> = []
     h.sizes.each_kept({ block, drawn => sizes.push("[${text_of(block)},${text_of(drawn.size)},${std.json.encode(drawn.scale)}]") })
-    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"settings\":${h.rules.left()},\"allowed\":${std.json.encode(h.allowed)}}"
+    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"settings\":${h.rules.left()},\"allowed\":${std.json.encode(h.allowed)},\"back\":$back}"
 }
 
 /// The programs that the process before this one started. Nobody starts another one beside them.

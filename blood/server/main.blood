@@ -151,6 +151,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
     }
     host.socket = address.path.clone()
     host.program = installed(started_as())
+    host.began_as = seen(own_program())
     host.phux = phux_beside(host.program)
     let settings = terminal.Settings { env: own_env(), is_login: std.sys.Env.var("PHUX_SERVICE_MANAGED").is_some(), shell: "", version: VERSION, socket: address.path.clone(), reaches }
     rules.panes(mut settings)

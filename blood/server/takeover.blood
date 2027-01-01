@@ -21,7 +21,7 @@ priv enum News {
     /// These stay open for whoever goes on.
     Open(Vec<i32>),
     /// This program can have it all again.
-    Back(str),
+    Back(Back),
     Edge(i32),
     /// Something more is done.
     Went,
@@ -34,7 +34,7 @@ priv enum News {
 }
 
 /// Where the process goes if it can't go on here.
-priv struct Way { own: str, args: Vec<str>, env: std.sys.EnvMap, open: Vec<i32> = [], back: Option<str> = .None, edge: Option<i32> = .None, reads: bool = false, tried: str = "" }
+priv struct Way { own: str, args: Vec<str>, env: std.sys.EnvMap, open: Vec<i32> = [], back: Option<Back> = .None, edge: Option<i32> = .None, reads: bool = false, tried: str = "" }
 
 pub fn own_name() -> wire.CreatorName fails { Refused } { wire.CreatorName.new(terminal.NAME) ?? { fail refused("what makes terminals here has a name that none can have") } }
 
@@ -134,6 +134,7 @@ pub fn goes_on(fd: i32, asked: Asked) -> Begun needs { Io, std.sys.Random } fail
     // Only now: the other thread would have left with them.
     std.os.close_quiet(std.os.from_raw(fd))
     if lock is .Some(n) { std.os.close_quiet(std.os.from_raw(n)) }
+    if begun.before is .Some(b) { if back_open(b.memory) is .Some(n) { if is_open(n) { std.os.close_quiet(std.os.from_raw(n)) } } }
     begun
 }
 
@@ -149,9 +150,10 @@ pub fn lock_left(before: Before, fd: i32) -> Option<i32> needs { std.os.Libc, st
 }
 
 /// All that it left open.
-pub fn open_left(before: Before, fd: i32, lock: Option<i32>) -> Vec<i32> {
+pub fn open_left(before: Before, fd: i32, lock: Option<i32>) -> Vec<i32> needs { std.os.Libc } {
     let open: Vec<i32> = [fd, before.listener]
     if lock is .Some(n) { open.push(n) }
+    if back_open(before.memory) is .Some(n) { if is_open(n) { open.push(n) } }
     for one in before.runs { if one.fd is .Some(n) { open.push(n) } }
     open
 }
@@ -166,7 +168,8 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
     // Nothing that is started meanwhile has them.
     for n in open { std.sys.close_on_exec(n) catch { _ => fail refused("$n is no open file") } }
     let _ = told.send(.Waits(TRIES_NS))
-    let _ = told.send(if program_before(named, fd) is .Some(program) { .Back(program) } else { .Went })
+    let back = if is_from_phuxd(before.memory) { back_left(before.memory) } else { program_before(named, fd) }
+    let _ = told.send(if back is .Some(one) { .Back(one) } else { .Went })
     let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
     stops_at("read", named)?
     for one in before.runs { one.builds()?; let _ = told.send(.Went) }
@@ -242,9 +245,9 @@ priv fn says_something(fd: std.os.Fd, within: u64) -> bool needs { std.sys.Poll 
     (std.sys.Poll.wait(mut poll, mut ready, .Some(within)) ?? 0) > 0
 }
 
-/// The program of before, if it is still there and can go on with what it left. With much history that takes it a while.
+/// The program in Rust of before, if it is still there and can go on with what it left. With much history that takes it a while.
 /// One that does not answer in time is no way back, and no reason to give up what goes well here.
-priv fn program_before(named: str, fd: i32) -> Option<str> needs { Io } {
+priv fn program_before(named: str, fd: i32) -> Option<Back> needs { Io } {
     let installed = std.sys.Env.var_non_empty("PHUX_UPGRADE_SOURCE_EXE") ?? installed(started_as())
     let program = "${installed[..installed.rfind("/") ?? 0]}/$UPDATED_FROM"
     if !(std.sys.Fs.exists(program) ?? false) { return .None }
@@ -256,7 +259,7 @@ priv fn program_before(named: str, fd: i32) -> Option<str> needs { Io } {
     let can: Result<(), str> = if wrote is .Ok(_) { tried(program, path) } else { .Err("what it is asked can't be written") }
     let _ = std.sys.Fs.remove(path) ?? {}
     if can is .Err(why) { say_line("warning", "server: there is no way back from here: $why"); return .None }
-    .Some(program)
+    .Some(Back { program: program.clone(), name: program })
 }
 
 // ---- The way back ----
@@ -297,9 +300,10 @@ priv fn Way.leaves(from: Way, why: str) needs { Ways } {
     w.open.retain { n => is_open(n) }
     say_line("error", "server: this program can't take over: $why")
     if w.edge is .Some(pid) { ends_edge(pid) }
-    if w.back is .Some(program) {
-        say_line("info", "server: $program goes on with everything")
-        let words: Vec<str> = [program.clone()]
+    if w.back is .Some(back) {
+        let Back { program, name, .. } = back
+        say_line("info", "server: ${if back.fd is .Some(_) { "the phux of before" } else { program }} goes on with everything")
+        let words: Vec<str> = [name.clone()]
         words.append_move(w.args.clone())
         say_line("error", "server: it can't be started: ${exec_with(w.open, program, words, w.env)}")
     }
@@ -325,6 +329,11 @@ priv fn ends_edge(pid: i32) needs { Ways } {
 /// A test writes the name of a step into a file beside the socket, and what happens there: it fails, hangs, or the process
 /// is gone. Only in a development build, whatever the environment says, and there not for the phux that somebody works with.
 pub fn stops_at(step: str, named: str) needs { Io } fails { Refused } {
+    // The one that it goes back to comes by here too.
+    if stops("$step fails once", named) {
+        std.sys.Fs.remove("$named.stops") catch { e => fail refused("a test's file stays: $e") }
+        fail refused("a test stops it at `$step` once")
+    }
     if stops("$step fails", named) { fail refused("a test stops it at `$step`") }
     if stops("$step hangs", named) { while true { std.sys.Clock.sleep(std.time.nanos(1_000_000_000)) } }
     if stops("$step dies", named) { terminal.kill_helper(std.sys.Process.pid().to_i32()) }

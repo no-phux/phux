@@ -58,6 +58,8 @@ pub linear struct Upgrade {
     priv seen: Option<std.sys.Stat> = .None,
     priv file: Option<std.os.Fd> = .None,
     priv written: u64 = 0,
+    /// This program itself, which the next one becomes again if it can't go on.
+    priv own: Option<Own> = .None,
 }
 
 @derive(std.Json)
@@ -65,7 +67,7 @@ priv struct UpgradeArgs { may_end: Vec<str> = [] }
 @derive(std.Json)
 priv struct WouldEnd { block: str, name: str, why: str }
 @derive(std.Json)
-priv struct UpgradeAnswer { began: bool, ends: Vec<WouldEnd> = [] }
+priv struct UpgradeAnswer { began: bool, ends: Vec<WouldEnd> = [], no_way_back: Option<str> = .None }
 
 /// `host.upgrade`.
 pub fn Host.upgrade(mut h: Host, i: u64, ask: Use) fails { edge.No } {
@@ -105,8 +107,9 @@ priv fn Host.hears_withheld(mut h: Host) {
 priv fn Host.upgrade_answered(mut h: Host, call: u32, answer: UpgradeAnswer) { h.answered(call, .Ok(json_of(std.json.encode(answer)))) }
 
 pub fn Upgrade.close(move up: Upgrade) needs { std.os.Libc } {
-    let Upgrade { file, .. } = move up
+    let Upgrade { file, own, .. } = move up
     if move file is .Some(fd) { std.os.close_quiet(move fd) }
+    if move own is .Some(o) { (move o).close() }
 }
 
 // ---- The steps ----
@@ -194,7 +197,10 @@ pub fn Loop.upgrades_at(l: Loop, now: u64) -> Option<u64> {
 /// The program was tried, or can't be.
 pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u64) needs { Io } {
     let up = std.mem.take(mut l.upgrade) ?? { return }
-    if said is .Err(why) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, why)), now) }
+    if said is .Err(why) {
+        let told = if up.step is .Looks { why } else { "$why. $STAYS" }
+        return l.goes_on(mut host, move up, .Some(failed_as(.Refused, told)), now)
+    }
     if up.step is .Looks {
         host.upgrading.withholds = true
         l.shuts_door()
@@ -202,7 +208,11 @@ pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u
         up.step = .Calms
     } else {
         let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {}
-        host.upgrade_answered(up.call, UpgradeAnswer { began: true })
+        let own = Own.now(host.began_as)
+        let no_way_back: Option<str> = if own is .None { .Some(NO_WAY_BACK.clone()) } else { .None }
+        if move std.mem.replace(mut up.own, move own) is .Some(old) { (move old).close() }
+        if no_way_back is .Some(why) { host.notes.push(why.clone()) }
+        host.upgrade_answered(up.call, UpgradeAnswer { began: true, no_way_back })
         up.step = .Answers { until: now + ANSWERS_NS }
     }
     l.holds(move up)
@@ -241,7 +251,8 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
 
 /// This server stays. Who asked hears why, if they did not yet.
 priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<edge.No>, now: u64) needs { Io } {
-    let Upgrade { call, file, step, .. } = move up
+    let Upgrade { call, file, step, own, .. } = move up
+    if move own is .Some(o) { (move o).close() }
     if move file is .Some(fd) { std.os.close_quiet(move fd); let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {} }
     l.shells.stays()
     if step is .Parts { .. } || step is .Edge || step is .Helpers { .. } { l.rests = false; host.starts.tells.push(.Resume) }
@@ -256,7 +267,7 @@ priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<e
 priv fn Loop.becomes(mut l: Loop, mut host: Host, move up: Upgrade, now: u64) needs { Io } {
     for i in 0..l.conns.len() { if l.conns[i].keeps { l.conns[i].last_words(mut host) } }
     let typed = [t.clone() for one in std.mem.take(mut host.upgrading.withheld) if one.typed is .Some(t)]
-    let why = l.exec(up, host.memory(typed))
+    let why = l.exec(up, host.memory(typed, if up.own is .Some(o) { o.json(up.program) } else { "null" }))
     host.notes.push("the upgrade failed at its end, and this server goes on: $why")
     host.types_again(typed)
     l.goes_on(mut host, move up, .None, now)
@@ -267,7 +278,8 @@ priv fn Loop.exec(l: Loop, up: Upgrade, memory: str) -> str needs { Io } {
     if seen(up.program) != up.seen { return "another program was installed meanwhile" }
     let _ = std.sys.Fs.write_at(file, up.written, std.bytes.of_str(memory)) catch { why => return "$why" }
     let fd = file.borrow().raw_fd()
-    let passed = [fd, l.doors.phux.borrow().raw_fd(), l.lock]
+    let passed: Vec<i32> = [fd, l.doors.phux.borrow().raw_fd(), l.lock]
+    if up.own is .Some(o) { if o.fd is .Some(open) { passed.push(open.borrow().raw_fd()) } }
     let args: Vec<str> = [up.program.clone()]
     args.append_move(again_args(std.os.args(), l.socket, fd))
     let failed = exec_with(passed, up.program, args, std.sys.Env.snapshot())

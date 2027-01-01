@@ -67,6 +67,8 @@ pub struct Host {
     /// The store that it has instead of its own, which it could not use (`steps_anyhow`).
     pub beside: Option<str> = .None,
     /// Where this program is installed.
+    /// The file of the program that runs here, as it was when this began.
+    pub began_as: Option<std.sys.Stat> = .None,
     pub program: str = "",
     /// The program that phux is for everything else.
     pub phux: str = "phux",

@@ -33,7 +33,8 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
 | 1.x → `phuxd`, without Rust 2.0 | the same as the first line | the same | the same | **nothing comes**: `phuxd` begins empty | nothing |
 | Rust 2.0 → `phuxd`, running | terminals with programs, screen and history, sizes, leases, what was typed; the store: sessions, tabs, splits, names, tags, grants, receipts. With port/agents and port/plugins also sessions of agents, answers, programs beside the server. Pairings and links are files that the edge reads | what a client was just copying or forwarding | `phux upgrade`, and its windows come back by themselves | **works once the four answers are there** (a counting program and its history went along), but see below | `server::takes_over` |
 | Rust 2.0 → `phuxd`, cold (reboot, service, crash) | the store; shells and what may begin again | programs | as after any restart | **works**: tried on a copy first, and a copy of before stays | `made_tests` and `trial_tests` of `blood/store`; five times there and back by hand |
-| `phuxd` → Rust 2.0, running | | | `missing field host`: refused, nothing changes | **refused** | nothing |
+| `phuxd` → `phuxd`, running | as Rust 2.0 → `phuxd` | the same | the same. If the new one can't go on, the one that ran before does | **works** | `one_goes_back_to_the_one_that_ran_before` |
+| `phuxd` → Rust 2.0, running | | | refused, nothing changes, and how to have that program all the same | **refused**, on purpose | the same |
 | `phuxd` → Rust 2.0, cold | the store | programs | as after any restart | works: five times there and back, each block still there | by hand |
 
 ## Where a person could lose something before this
@@ -166,15 +167,21 @@ A copy `backups/v2.sqlite3/before-phuxd-TIME.sqlite3` is made **whenever another
 last**, here and in f. `phuxd` notes in the store which generation it registered as last; a later one is somebody else's.
 The first of these copies stays for good, and of the others the last three. Half a copy has another name and is removed, and so has
 each copy until the store in it was opened and found whole: a damaged one is never offered as the newest backup.
-Tried by hand: five times there and back, and a damaged store, which neither program changes. Still to do: killed at each
-step of a cold start.
+Killed at each step of such a start, the store is there for both programs, with every block
+(`a_start_cut_off_anywhere_leaves_a_store_for_both`). By hand: five times there and back, and a damaged store, which
+neither program changes.
 
 ### 3. `phuxd` → Rust 2.0
 
-- **Running**: `phuxd` writes each run as Rust needs it (host, flavor, options) and its screen in the format of Rust's
-  engine or as a picture, leaves the lock open in `PHUX_UPGRADE_STORE_LOCK`, and removes what an earlier upgrade left
-  there: an old number would be another file by then. Rust reads the file before anything happens. What it can't take is
-  named, and nothing ends without a yes. There is no way back after `exec`: Rust has none.
+- **Running**: no. `phuxd` asks the installed program first, as Rust does, and Rust can't read what it leaves. So nothing
+  happens, and the person reads that `phux server stop` and then `phux` begins with that program: sessions, tabs and
+  names stay, and the programs end.
+- **From `phuxd` to a newer one**, the program to go back to is the `phuxd` that ran before, never Rust: only that one
+  knows all that it left. It takes itself along. On Linux its own file stays open until the next one has taken over, so
+  there is a way back also when nobody kept a copy. macOS can't start an open file: there the file has to be at its
+  place still, as a release before is in `Versions`. If it is not, the log and the answer of `host.upgrade`
+  (`no_way_back`) say so before anything happens. One that came back does not go back to itself: if it can't go on
+  either, it goes on beside the store.
 - **Cold**: Rust opens the store that `phuxd` wrote. Tested by writing with one and reading with the other, every kind of
   record. If a later `phuxd` ever writes what Rust can't read, it raises `min_reader`, and Rust refuses and changes nothing.
 - If both fail: `phux server restore --from …before-phuxd-…` brings back the state of before. It says that what was

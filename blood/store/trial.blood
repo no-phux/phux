@@ -95,7 +95,8 @@ pub fn Store.is_ours_now(mut s: Store, creator: wire.CreatorName, now: wire.Stam
     s.begin(now)?
     let done = try {
         let generation = if s.db.creator(creator.text())? is .Some(known) { known.generation.n } else { 0 }
-        let _ = s.db.data_put(.Host, OURS, .Some(std.bytes.of_str("$generation")), .None)?
+        // Who keeps values counts their changes, and this is none of them.
+        s.db.data_write(.Host, OURS, std.bytes.of_str("$generation"), 0)?
     }
     s.end(done.is_ok())?
     done?
