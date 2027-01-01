@@ -34,6 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: ./.github/actions/setup-bun
       - name: Install the repository tools
         run: bash packaging/install-release-tools.sh apt-utils createrepo-c
       - name: Build and sign the repositories
@@ -41,25 +42,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PHUX_PACKAGES_GPG_KEY: ${{ secrets.PHUX_PACKAGES_GPG_KEY }}
         run: bash packaging/build-package-repo.sh "$RUNNER_TEMP/site"
-      # Data before the signed indexes that name it, then drop what no
-      # index names. Never "latest": the CLI release is.
+      # Never "latest": the CLI release is.
       - name: Publish the repodata release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/site/repodata"
           if ! gh release view repodata >/dev/null 2>&1; then
             gh release create repodata --prerelease --latest=false --target "$GITHUB_SHA" \
               --title "Package repositories" \
               --notes "apt and dnf metadata for phux. See docs/install.md#linux-package-repositories."
           fi
-          gh release upload repodata ./*.xml.gz Packages Packages.gz phux.asc phux.repo --clobber
-          gh release upload repodata repomd.xml repomd.xml.asc Release Release.gpg InRelease --clobber
-          gh release view repodata --json assets --jq '.assets[].name' | while read -r asset; do
-            [[ -f $asset ]] || gh release delete-asset repodata "$asset" --yes
-          done
+          bash packaging/publish-package-repo.sh "$RUNNER_TEMP/site"
+      # As a person does, from the public place. GitHub may hand out the lists before for a minute.
+      - name: Install the newest release with apt and dnf
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AGAIN_PAUSES: 20 40 80
+        run: |
+          set -euo pipefail
+          version="$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq '.tagName | ltrimstr("v")')"
+          installs() {
+            .github/again.sh docker run --rm -v "$PWD/scripts:/s:ro" -e PHUX_NO_SERVICE=1 "$1" sh -euc \
+              "$2 && sh /s/install.sh && phux --version | tee /dev/stderr | grep -qF 'phux $version'"
+          }
+          installs ubuntu:22.04 "apt-get update -qq && apt-get install -y -qq ca-certificates curl >/dev/null"
+          installs fedora:43 true
 
   # A job's name cannot read a secret, and nobody should take the next job for a published package.
   aur-key:

@@ -21,6 +21,8 @@ use crate::server::{Server, until};
 /// How often a person who types strikes a key.
 const EVERY: Duration = Duration::from_millis(100);
 
+mod hangs_up;
+
 type Tested = Result<(), Box<dyn std::error::Error>>;
 
 fn upgrade(server: &Server) {

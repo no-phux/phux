@@ -2,7 +2,8 @@
 # Rehearse the Linux package repositories end to end, in containers, with a
 # throwaway key: package two real releases, serve the older one, install it
 # with scripts/install.sh on fresh Ubuntu and Fedora, publish the newer one,
-# and check `apt-get upgrade` and `dnf upgrade` pick it up. Then build and
+# and check `apt-get upgrade` and `dnf upgrade` pick it up. After each single
+# file of that publish apt must still install, and dnf while its index and signature match. Then build and
 # install the AUR phux-bin PKGBUILD for the newer one on Arch.
 #
 #   bash packaging/test-linux-packages.sh [<old tag> <new tag>]
@@ -18,12 +19,14 @@ net="phux-pkg-$$"
 cleanup() {
   docker rm -f "$net-pkgs" "$net-ubuntu" "$net-fedora" >/dev/null 2>&1 || true
   docker network rm "$net" >/dev/null 2>&1 || true
+  # The containers write as root.
+  docker run --rm -v "$TMP:/w" ubuntu:24.04 sh -c 'rm -rf /w/*' >/dev/null 2>&1 || true
   rm -rf "$TMP"
 }
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-mkdir -p "$TMP/dist"
+mkdir -p "$TMP/dist" "$TMP/public/repodata"
 for tag in "$old" "$new"; do
   gh release download "$tag" --repo no-phux/phux --dir "$TMP/dist" --clobber \
     --pattern "phux-$tag-*-unknown-linux-gnu.tar.gz*"
@@ -34,15 +37,15 @@ export DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}"
 export HOME="$TMP/home"
 docker network create "$net" >/dev/null
 docker run -d --name "$net-pkgs" --network "$net" --network-alias pkgs -v "$TMP:/w" \
-  python:3.13-alpine python -m http.server -d /w/site 8000 >/dev/null
+  python:3.13-alpine python -m http.server -d /w/public 8000 >/dev/null
 
 # The builder makes a throwaway key shaped like the real one (a certify-only
 # primary and a signing subkey, CI holding only the subkey), the packages,
 # and the site, through the same scripts release.yml runs.
 builder() {
-  docker run --rm -v "$TMP:/w" -v "$ROOT:/src:ro" -e "STEP=$1" -e "OLD=$old" -e "NEW=$new" ubuntu:24.04 bash -euc '
+  docker run --rm --network "$net" -v "$TMP:/w" -v "$ROOT:/src:ro" -e "STEP=$1" -e "OLD=$old" -e "NEW=$new" ubuntu:24.04 bash -euc '
     export DEBIAN_FRONTEND=noninteractive
-    apt-get update -qq && apt-get install -y -qq apt-utils createrepo-c gnupg rpm curl ca-certificates >/dev/null
+    apt-get update -qq && apt-get install -y -qq apt-utils createrepo-c gnupg rpm curl ca-certificates xz-utils >/dev/null
     export GNUPGHOME=/w/gnupg
     if [ ! -d "$GNUPGHOME" ]; then
       mkdir -m 700 "$GNUPGHOME"
@@ -63,10 +66,22 @@ builder() {
     done
     rpm --import /w/test.asc && rpm -K /w/pkgs/*/*.rpm | grep -v "digests signatures OK" && exit 1
     bash /src/packaging/build-package-repo.sh /w/site /w/pkgs
-    ls /w/site/repodata
+    chmod -R a+rwX /w/site /w/public
   '
+  cp -R "$TMP"/site/v* "$TMP/public/"
+}
+# Each file of the new metadata, as the publish puts it out: away for a moment, then there.
+publish() {
+  local file
+  while read -r file; do
+    rm -f "$TMP/public/repodata/$file"
+    "$@" "without $file"
+    cp "$TMP/site/repodata/$file" "$TMP/public/repodata/$file"
+    "$@" "$file"
+  done < <(bash "$ROOT/packaging/publish-package-repo.sh" --order "$TMP/site")
 }
 builder old
+publish true
 # install.sh with the throwaway key in place of packaging/phux.asc.
 awk -v keyfile="$TMP/test.asc" '
   /^  cat <<.KEY.$/ { print; while ((getline line < keyfile) > 0) print line; skip = 1; next }
@@ -86,6 +101,22 @@ for host in ubuntu fedora; do
 done
 
 builder new
+apt_sees() {
+  on ubuntu 'rm -rf /var/lib/apt/lists/*pkgs* && apt-get update -qq -o Dir::Etc::sourcelist=sources.list.d/phux.list \
+    -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0 && ls /var/lib/apt/lists/*pkgs*Packages*'
+}
+dnf_sees() { on fedora 'dnf clean all -q && dnf --repo=phux repoquery phux | grep -q ^phux'; }
+installs() {
+  apt_sees >/dev/null 2>&1 || fail "apt, at: $*"
+  case "$*" in
+    # The check itself: nobody sees a repository without an index.
+    "without repomd.xml") ! dnf_sees >/dev/null 2>&1 || fail "dnf sees what is not there" ;;
+    repomd.xml | "without repomd.xml.asc") ;;
+    *) dnf_sees >/dev/null 2>&1 || fail "dnf, at: $*" ;;
+  esac
+  echo "ok  $*"
+}
+publish installs
 on ubuntu 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y -qq' >/dev/null || fail "apt upgrade"
 # The hour metadata_expire allows, passed.
 on fedora 'dnf clean expire-cache -q && dnf upgrade -y -q' >/dev/null || fail "dnf upgrade"

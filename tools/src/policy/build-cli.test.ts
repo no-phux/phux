@@ -10,13 +10,13 @@ const needsOf = (lane: Table): string[] =>
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
 
 test("a numbered release takes no edge, page or compiled test of another run", () => {
-  const release = Object.values(jobs(workflow("release.yml"))).filter(
-    (each) => str(each["uses"]) === "./.github/workflows/build-cli.yml",
-  );
-  expect(release.map((each) => table(each["with"])["channel"])).toEqual(
-    release.map(() => "stable"),
-  );
-  expect(release.length).toBeGreaterThan(0);
+  for (const file of ["release.yml", "release-build.yml"]) {
+    const calls = Object.values(jobs(workflow(file))).filter(
+      (each) => str(each["uses"]) === "./.github/workflows/build-cli.yml",
+    );
+    const channels = calls.map((each) => table(each["with"])["channel"]);
+    expect([file, ...channels]).toEqual([file, "stable"]);
+  }
   const build = jobs(workflow("build-cli.yml"));
   expect(table(job(workflow("build-cli.yml"), "edge")["with"])["channel"]).toBe(
     "${{ inputs.channel }}",

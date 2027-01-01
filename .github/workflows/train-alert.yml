@@ -6,7 +6,7 @@ name: train-alert
 
 on:
   workflow_run:
-    workflows: [next, release, phux-auto-release]
+    workflows: [next, release, release-build, phux-auto-release]
     types: [completed]
 
 permissions:
