@@ -37,6 +37,16 @@ pub fn by_way(computer: str, way: i32, wait: u64, name: str = "phux") -> phux.li
     l
 }
 
+/// The server of `next`, a computer that `computer` has linked.
+pub fn beyond(computer: str, next: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
+    try {
+        let l = phux.line.way(opened(computer, false)?, wait)?
+        l.on_to(next)?
+        l.enter()?
+        l
+    } catch { why => fail if why is .Away(_) { judged(computer, why) } else { phux.link.refusal(why) } }
+}
+
 /// Starts the way to `computer`. It ends when this end of it is closed, so also with this program.
 pub fn opened(computer: str, starts: bool) -> i32 needs { phux.Io } fails { phux.line.Trouble } {
     (if starts { Route { name: computer.clone(), words: ["--start", computer.clone()] } } else { to_name(computer) }).opened()?

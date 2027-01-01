@@ -130,6 +130,8 @@ pub struct Host {
     pub came_along: Vec<(wire.BlockKey, wire.RunId)> = [],
     /// What came from a server of phux 1.x when this store was made.
     pub came: Option<Came> = .None,
+    /// The computers that are linked here, by name.
+    pub linked: Linked = Linked {},
     pub upgrading: Upgrading = Upgrading {},
     /// Somebody asked for one and was not answered yet.
     pub is_upgraded: bool = false,

@@ -19,6 +19,7 @@ pub enum Agents {
     Wait(Wait),
     Fork(Fork),
     Start(Start),
+    Usage(phux.usage.Usage),
 }
 
 pub fn run(c: Agents, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
@@ -39,6 +40,7 @@ pub fn run(c: Agents, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         .Prompt(one) => prompt(one, mut out)?,
         .Wait(one) => wait(one, mut out)?,
         .Fork(one) => fork(one, mut out)?,
+        .Usage(one) => phux.usage.run(one, mut out)?,
         .Start(one) => start(one, mut out)?,
     }
 }

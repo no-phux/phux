@@ -16,7 +16,7 @@ the loop.
 | `guests` | who comes from another computer |
 | `settings`, `panes` | what the settings say, when they are read again, and what programs in terminals meet |
 | `looks`, `checkouts`, `files`, `files_apart` | what the computer is asked ([`blood/machine`](../machine) finds it out), on threads beside the loop |
-| `finds`, `buttons`, `clipboards`, `awake` | search in folders, mouse buttons of who leaves, copy and paste of linked computers, and no sleep |
+| `finds`, `buttons`, `clipboards`, `awake`, `linked` | search in folders, mouse buttons of who leaves, copy and paste of linked computers, no sleep, and what linked computers are called |
 | `away` | what a phone hears while it is away |
 | `shares` | folders that several work in ([`blood/share`](../share) does what is asked), on threads too |
 | `reach`, `ports`, `forwards` | ports for a client elsewhere: where it may get to, who listens, and the bytes of each connection |
@@ -43,6 +43,10 @@ anybody told. If the store can't take it, it never was.
 What is known of agents in general is in [`blood/agents`](../agents), and which agents there are is data in
 [`blood/shipped`](../shipped).
 
+A program that the system ends together with the server ended with it, and begins again with the next one. Nobody can tell
+apart who sent the signal, so one that somebody ends with `kill`, from outside of phux and less than a second before the
+server ends, is there again too.
+
 A new kind of block is a creator. No file but its own asks what kind a block is.
 
 `just server-judge` runs phux's own end-to-end tests with the Rust command line and this server. Those in
@@ -54,6 +58,9 @@ Those in `server-judge-browser.toml` count only where `CHROME` names a browser, 
 A run of a judge needs `PHUX_TEST_BLOOD_TUI` (the terminal client, `target/blood/bphux` from `just blood-tui-build`; without
 it 26 tests that attach fail) and `CHROME` (a Chromium), and has to have `PHUX_PROFILE`, `PHUX_SOCKET` and
 `PHUX_TERMINAL_ID` unset.
+
+A judge ends with the commands that the server started and only the Rust phux has: a `phux` without them can't ship, however
+many tests pass. `sh blood/server/alone.sh PHUX` tries the one file where no other phux is, and opens each kind of tile.
 
 ## phux-edge and the policy
 
