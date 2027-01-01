@@ -217,7 +217,6 @@ pub fn Book.name_of(b: Book, kind: str) -> str { if b.at(kind) is .Some(i) { b.a
 
 pub fn Book.reads(b: Book, kind: str, shows: Shows) -> Option<Found> { .Some(b.all[b.at(kind)?].reads(shows)) }
 
-/// Whether a program in a new block does not get this variable: it is about the one that the server was started in.
-pub fn Book.is_scrubbed(b: Book, key: str) -> bool {
-    b.all.any { k => k.scrubs.any { one => if one.ends_with("*") { key.starts_with(one[..one.len() - 1]) } else { key == one } } }
-}
+/// The variables that a program in a new block does not get, with a `*` for any rest: they are about the one that the
+/// server was started in.
+pub fn Book.scrubs(b: Book) -> Vec<str> { let all: Vec<str> = []; for k in b.all { all.append_cloned(k.scrubs) }; all }

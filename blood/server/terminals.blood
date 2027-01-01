@@ -98,6 +98,7 @@ pub linear struct Shells {
 
 pub fn Shells.new(base: u64, move settings: terminal.Settings, clock: agents.Now, move book: agents.Book) -> Shells {
     let pace = pace_from(settings.env)
+    settings.drops.append_move(book.scrubs())
     Shells { ts: terminal.Terminals.new(base, settings.kept), all: [], tickets: [], numbered: 0, settings, says: [], clock, book, pace }
 }
 

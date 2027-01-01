@@ -55,9 +55,9 @@ test "a manifest is known by what it is called, and a later one of its kind take
     assert book.is_empty()
     book.add(sample())
     assert book.kind_of("SAMPLE-CLI") == Option.Some("sample") && book.name_of("sample") == "Sample"
-    assert book.is_scrubbed("SAMPLE_X") && book.is_scrubbed("SAMPLED") && !book.is_scrubbed("SAMPLED_X") && !book.is_scrubbed("PATH")
+    assert book.scrubs() == ["SAMPLE_*", "SAMPLED"].to_vec()
     book.add(Manifest.read("kind = \"sample\"\nbinaries = [\"other\"]") ?? { assert false; return })
-    assert book.kind_of("sample") is .None && book.kind_of("other") == Option.Some("sample") && !book.is_scrubbed("SAMPLED")
+    assert book.kind_of("sample") is .None && book.kind_of("other") == Option.Some("sample") && book.scrubs().is_empty()
 }
 
 test "a test can be that another one does not hold" {
