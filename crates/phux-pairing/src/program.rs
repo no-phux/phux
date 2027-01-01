@@ -8,6 +8,7 @@ mod by_address;
 mod enroll;
 mod join;
 mod mail;
+mod may_forward;
 mod pair;
 mod probe;
 mod renew;
@@ -70,6 +71,7 @@ fn form(words: Words) -> Option<(Form, Words)> {
         ("revoke-satellite", _) => revoke_satellite::run,
         ("share-link", _) => share_link::run,
         ("workload", _) => workload::run,
+        ("may-forward", _) => may_forward::run,
         _ => return None,
     };
     Some((form, words))

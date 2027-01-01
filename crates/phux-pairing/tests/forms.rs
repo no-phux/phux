@@ -321,6 +321,32 @@ fn there_is_no_link_to_a_server_that_nobody_reaches() -> Tested {
     Ok(())
 }
 
+/// Where no administrator said anything, and without asking anybody of the network.
+#[test]
+fn a_host_of_this_computer_is_where_it_is() -> Tested {
+    let home = Home::new()?;
+    for (words, at) in [
+        (&["may-forward"][..], json!([])),
+        (&["may-forward", "--agent"], json!([])),
+        (&["may-forward", "--from", "::1"], json!([])),
+        (
+            &["may-forward", "--", "localhost", "80"],
+            json!(["127.0.0.1:80", "[::1]:80"]),
+        ),
+        (&["may-forward", "--", "::1", "80"], json!(["[::1]:80"])),
+    ] {
+        let said = answer(&home.edge(words).output()?)?;
+        assert_eq!(said, json!({"at": at}), "{words:?}");
+    }
+    // Too long for a name, so that nobody is asked for it.
+    let long = format!("--agent{}", "x".repeat(300));
+    let none = home.edge(&["may-forward", "--", &long, "80"]).output()?;
+    assert_eq!(none.status.code(), Some(1));
+    let why = answer(&none)?["error"]["message"].to_string();
+    assert!(why.contains("nobody knows the name --agent"), "{why}");
+    Ok(())
+}
+
 /// Nothing is done by half when a word is not known.
 #[test]
 fn words_that_are_not_known_end_it() -> Tested {
@@ -361,6 +387,10 @@ fn words_that_are_not_known_end_it() -> Tested {
         ],
         &["settle", "--ssh", "box", "--fresh", "/a.pem", "--", "box"],
         &["pair", "more"],
+        &["may-forward", "--new"],
+        &["may-forward", "--from", "box"],
+        &["may-forward", "--", "box"],
+        &["may-forward", "--", "box", "70000"],
         // Without a socket there is nobody to answer.
         &["pair"],
         &["revoke-satellite", "a", "b"],
