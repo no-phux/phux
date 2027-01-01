@@ -224,7 +224,7 @@ pub(super) fn first_answering_route(
 /// Pairing records a human principal explicitly, independently of the
 /// spelled-out ceiling as the permission vocabulary grows. An older host
 /// that cannot enroll it reports its refusal; we never retry with less scope.
-pub(crate) const HOST_ADD_WORKLOAD_SCOPE: &str = phux_server::workload::PAIRED_DEVICE_SCOPE;
+pub(crate) const HOST_ADD_WORKLOAD_SCOPE: &str = phux_edge::workload::PAIRED_DEVICE_SCOPE;
 
 /// The workload identity to register: the previous one when its bearer
 /// still worked (nothing was re-minted) and it is not due for renewal,

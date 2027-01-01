@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn run_join_refuses_share_only_before_a_full_code_is_redeemed() {
-        let code = phux_server::uplink::JoinCode {
+        let code = phux_edge::uplink::JoinCode {
             hub: "127.0.0.1:1".to_owned(),
             server_name: None,
             ca: format!("sha256:{}", "ab".repeat(32)),
@@ -105,7 +105,7 @@ mod tests {
         // Nobody is at that address: a join that was tried ends with 1.
         let exit = super::super::run_join(&code.to_link(), false, true, true);
         assert_eq!(exit, std::process::ExitCode::from(2));
-        let of_a_share = phux_server::uplink::JoinCode {
+        let of_a_share = phux_edge::uplink::JoinCode {
             link: UplinkLink::ShareOnly,
             ..code
         };

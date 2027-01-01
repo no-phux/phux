@@ -35,7 +35,7 @@ pub(crate) struct RelayRoute {
 }
 
 /// A single-use link's window, the enrollment ticket's (#2398).
-pub(super) const LINK_SECONDS: i64 = phux_server::workload::tickets::DEFAULT_TICKET_SECONDS;
+pub(super) const LINK_SECONDS: i64 = phux_edge::workload::tickets::DEFAULT_TICKET_SECONDS;
 
 /// `--reusable` and `--no-enroll`: what a mint leaves out of its link.
 #[derive(Debug, Clone, Copy, Default)]

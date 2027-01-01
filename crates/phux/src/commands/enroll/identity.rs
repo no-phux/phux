@@ -49,8 +49,8 @@ pub(crate) struct WorkloadEnrollment<'a> {
 impl WorkloadEnrollment<'_> {
     /// The key to enroll and its CSR: generated here, or made in the
     /// machine's hardware. Nothing is written until the reply is accepted.
-    pub(super) fn client_request(&self) -> Result<phux_server::workload::ClientRequest, String> {
-        use phux_server::workload::ClientRequest;
+    pub(super) fn client_request(&self) -> Result<phux_edge::workload::ClientRequest, String> {
+        use phux_edge::workload::ClientRequest;
         if !self.hardware_key {
             return ClientRequest::generate()
                 .map_err(|err| format!("could not generate a client key: {err}"));
@@ -86,7 +86,7 @@ impl ClientIdentityFiles {
     /// An identity already on disk, as a registry entry names it.
     pub(crate) fn existing(certificate: &Path, private_key: &Path) -> Self {
         Self {
-            credential_id: phux_server::workload::stored_credential_id(certificate),
+            credential_id: phux_edge::workload::stored_credential_id(certificate),
             certificate: certificate.to_path_buf(),
             private_key: private_key.to_path_buf(),
             fresh: false,
@@ -119,7 +119,7 @@ impl ClientIdentityFiles {
     /// will record them.
     pub(crate) fn discard_if_fresh(&self) {
         if self.fresh {
-            phux_server::workload::remove_identity_files(&self.private_key, &self.certificate);
+            phux_edge::workload::remove_identity_files(&self.private_key, &self.certificate);
         }
     }
 
@@ -169,7 +169,7 @@ pub(super) const SECONDS_PER_DAY: i64 = 24 * 60 * 60;
 /// expiry is its `notAfter`), so it is the answer itself. `None` when the
 /// file does not read as a certificate.
 pub(crate) fn admission_ends(cert: &Path) -> Option<i64> {
-    phux_server::workload::stored_certificate_expiry(cert).map(|not_after| {
+    phux_edge::workload::stored_certificate_expiry(cert).map(|not_after| {
         if not_after % SECONDS_PER_DAY == 0 {
             not_after.saturating_sub(SECONDS_PER_DAY)
         } else {
@@ -183,11 +183,9 @@ pub(crate) fn admission_ends(cert: &Path) -> Option<i64> {
 /// its issuer renews it on its own schedule (an organization's short-lived
 /// certificate), so only its expiry is worth a warning.
 fn short_lived(cert: &Path) -> bool {
-    phux_server::workload::stored_certificate_validity(cert).is_some_and(
-        |(not_before, not_after)| {
-            not_after % SECONDS_PER_DAY != 0 && not_after - not_before < RENEW_WITHIN_SECONDS
-        },
-    )
+    phux_edge::workload::stored_certificate_validity(cert).is_some_and(|(not_before, not_after)| {
+        not_after % SECONDS_PER_DAY != 0 && not_after - not_before < RENEW_WITHIN_SECONDS
+    })
 }
 
 /// Why the client certificate at `cert` should be renewed at `now`
@@ -203,7 +201,7 @@ pub(crate) fn renewal_due(cert: &Path, now: i64) -> Option<String> {
     }
     let date = calendar_date(ends);
     // Rounded, it says the day alone: until that is over it may still be good.
-    let is_over = phux_server::workload::stored_certificate_expiry(cert) <= Some(now);
+    let is_over = phux_edge::workload::stored_certificate_expiry(cert) <= Some(now);
     Some(if is_over {
         format!("expired on {date}")
     } else if remaining <= 0 {
@@ -281,14 +279,14 @@ impl HeldIdentity {
     /// neither reads: a key alone cannot name it without reading private
     /// bytes.
     pub(crate) fn credential_id(&self, dir: &Path, name: &str) -> Option<String> {
-        self.read_certificate(dir, name, phux_server::workload::stored_credential_id)
+        self.read_certificate(dir, name, phux_edge::workload::stored_credential_id)
     }
 
     /// The `sha256:` fingerprint of the CA that issued the held
     /// certificate, from the chain stored with it (found as for
     /// [`Self::credential_id`]). `None` for a leaf-only or unreadable file.
     pub(crate) fn authority(&self, dir: &Path, name: &str) -> Option<String> {
-        self.read_certificate(dir, name, phux_server::workload::stored_chain_authority)
+        self.read_certificate(dir, name, phux_edge::workload::stored_chain_authority)
     }
 
     /// `read` over the certificate the entry names, else the enrolled
@@ -315,7 +313,7 @@ impl HeldIdentity {
     ) {
         for path in self.enrolled_files(workload.dir, workload.name) {
             if path != fresh.certificate && path != fresh.private_key {
-                phux_server::workload::remove_owned_file(&path);
+                phux_edge::workload::remove_owned_file(&path);
             }
         }
     }

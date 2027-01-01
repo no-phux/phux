@@ -191,7 +191,7 @@ pub(super) fn advertised_names(
         names.push(host);
     }
     for addr in overlay {
-        let name = phux_server::transport::tls::san_name(*addr);
+        let name = phux_edge::transport::tls::san_name(*addr);
         if !names.contains(&name) {
             names.push(name);
         }
