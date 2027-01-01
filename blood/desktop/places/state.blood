@@ -1,0 +1,344 @@
+/// The other computers, and new versions of phux. One panel with rows; every row is also a command.
+namespace desk.places
+
+pub struct State {
+    /// The address of a computer to add.
+    pub typed: str = "",
+    /// The row that Return takes.
+    pub at: u64 = 0,
+    /// What is being done, until it is over.
+    pub doing: str = "",
+    /// What went wrong, or what came of it.
+    pub said: str = "",
+    pub failed: bool = false,
+    pub signing: Option<Signing> = .None,
+    pub update: Update = .Unknown,
+    pub findings: Vec<Finding> = [],
+    pub notified: str = "",
+    /// The computer of a link that waits for a yes.
+    pub offer: Option<Offer> = .None,
+    pub phones: Phones = Phones {},
+}
+
+/// What is known of a newer phux.
+@derive(Eq, Show)
+pub enum Update { Unknown, Current { now: str }, Newer { now: str, next: str }, Installed }
+
+priv const CHANNELS: [(str, str, str); 4] = [
+    ("blood", "Blood", "The newest, before a release"),
+    ("stable", "Stable", "Numbered releases"),
+    ("next", "Next", "Preview of the next release"),
+    ("lts", "LTS", "Long-term support"),
+]
+
+pub enum Msg {
+    Typed { text: str },
+    Step { by: i64 },
+    /// Takes that row, or the one that is picked.
+    Take { row: Option<u64> },
+    /// Typed into the field of the sign-in.
+    Secret { text: str },
+    Rub,
+    Paste,
+    Answer { yes: bool },
+    /// Return, which only sends what was typed.
+    Entered,
+    /// Opens a link that ssh showed.
+    Follow { url: str },
+    Again,
+    Cancel,
+    /// Whether a pane of another computer may sign with a key of this one.
+    Sign { yes: bool },
+    /// Goes to the pane that asks.
+    Signer,
+}
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "computers", title: "Computers", group: .App },
+        desk.base.Command { name: "computer", title: "Computer", group: .App, given: "name" },
+        desk.base.Command { name: "add-computer", title: "Add a Computer", group: .App, given: "address" },
+        desk.base.Command { name: "open-link", title: "Add the Computer of a Link", group: .App, given: "link" },
+        desk.base.Command { name: "accept-link", title: "Add It", group: .App, given: "name" },
+        desk.base.Command { name: "reconnect", title: "Reconnect to All Computers", group: .App },
+        desk.base.Command { name: "reconnect-one", title: "Try Again", group: .App, given: "name" },
+        desk.base.Command { name: "sign-in", title: "Sign In", group: .App, given: "name" },
+        desk.base.Command { name: "pause-computer", title: "Pause", group: .App, given: "name" },
+        desk.base.Command { name: "resume-computer", title: "Resume", group: .App, given: "name" },
+        desk.base.Command { name: "remove-computer", title: "Remove", group: .App, given: "name" },
+        desk.base.Command { name: "open-old", title: "Open the phux from Before 2.0", group: .App, also: "old previous 1.x lost sessions", needs: .Old },
+        desk.base.Command { name: "restore-sessions", title: "Restore Sessions", group: .Session, also: "reopen restart lost reboot" },
+        desk.base.Command { name: "allow-signature", title: "Sign with Your SSH Key", group: .App, needs: .Sign },
+        desk.base.Command { name: "refuse-signature", title: "Do Not Sign with Your SSH Key", group: .App, needs: .Sign },
+        desk.base.Command { name: "show-signer", title: "Show Who Wants to Sign", group: .App, needs: .Sign },
+        desk.base.Command { name: "phones", title: "Phones", group: .App, also: "pair device mobile iphone android" },
+        desk.base.Command { name: "pair-phone", title: "Pair a Phone", group: .App, also: "qr code scan mobile iphone android" },
+        desk.base.Command { name: "paired-device", title: "Paired Device", group: .App, given: "id" },
+        desk.base.Command { name: "unpair-device", title: "Take a Pairing Back", group: .App, given: "id" },
+        desk.base.Command { name: "copy-phone-link", title: "Copy the Link for the Phone", group: .App, given: "code" },
+        desk.base.Command { name: "get-tailscale", title: "Get Tailscale", group: .App, given: "code" },
+        desk.base.Command { name: "check-computer", title: "Check This Computer", group: .App, also: "doctor health problem broken diagnostics" },
+        desk.base.Command { name: "copy-diagnostics", title: "Copy a Report of This Computer", group: .App, also: "diagnostics bug debug logs" },
+        desk.base.Command { name: "whats-new", title: "What Is New", group: .App, also: "changelog release notes changes" },
+        desk.base.Command { name: "links-here", title: "Open phux Links with Phux Blood", group: .App, also: "phux:// url scheme default handler" },
+        desk.base.Command { name: "links-to-phux", title: "Open phux Links with Phux", group: .App, also: "phux:// url scheme default handler" },
+        desk.base.Command { name: "check-update", title: "Check for Updates", group: .App, also: "update phux blood upgrade latest version check for a new version" },
+        desk.base.Command { name: "install-update", title: "Install the New Version", group: .App, also: "install update now" },
+        desk.base.Command { name: "channels", title: "Choose Update Channel", group: .App, also: "blood stable next lts release" },
+        desk.base.Command { name: "update-channel", title: "Switch Update Channel", group: .App, given: "channel" },
+    ]
+}
+
+/// Carries out one of this area's commands.
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    let name = desk.base.argument(act, "name")
+    match act.name {
+        "computers" => { s.open("computers", mut out); out.asks.push(.Computers) },
+        "computer" => s.open("computer ${name}", mut out),
+        "add-computer" => s.add(desk.base.argument(act, "address").trim(), mut out),
+        "open-link" => s.offer_link(desk.base.argument(act, "link"), mut out),
+        "accept-link" => s.accept(name, mut out),
+        "reconnect" => { out.asks.push(.Computers); for c in f.computers { if !c.up && c.stands != .Paused { out.asks.push(.Connect { computer: c.name.clone(), starts: false }) } } },
+        "reconnect-one" => out.asks.push(.Connect { computer: name, starts: true }),
+        "sign-in" => s.sign_in(name, mut out),
+        "pause-computer" => s.start("Pausing ${name}", "changed", ["phux", "host", "disable", "--", name], mut out),
+        "resume-computer" => s.start("Resuming ${name}", "changed", ["phux", "host", "enable", "--", name], mut out),
+        "remove-computer" => s.start("Removing ${name}", "changed", ["phux", "host", "rm", "--role", "remote", "--", name], mut out),
+        "open-old" => open_old(f, mut out),
+        // Its own phux knows what ran, and starts only what is not there.
+        "restore-sessions" => out.asks.push(.Exec { area: "places", what: "restored", args: ["phux", "restore"], cwd: "" }),
+        "allow-signature" => sign(f, true, mut out),
+        "refuse-signature" => sign(f, false, mut out),
+        "show-signer" => show_signer(f, mut out),
+        "phones" => s.phones_open(mut out),
+        "pair-phone" => s.pair_phone(desk.base.argument(act, "way"), mut out),
+        "paired-device" => s.open("phone ${desk.base.argument(act, "id")}", mut out),
+        "unpair-device" => s.take_back(desk.base.argument(act, "id"), mut out),
+        "copy-phone-link" => s.copy_phone_link(mut out),
+        "get-tailscale" => out.asks.push(.Link { url: TAILSCALE.clone() }),
+        "check-computer" => { s.open("check", mut out); s.start("Checking", "checked", ["phux", "doctor", "--json"], mut out) },
+        // It is shown before it is copied, so nobody sends what they have not seen.
+        "copy-diagnostics" => if s.findings.is_empty() { s.open("check", mut out); s.start("Checking", "checked", ["phux", "doctor", "--json"], mut out) } else { out.asks.push(.Copy { text: report(s, f) }); s.said = "Copied"; s.failed = false },
+        "whats-new" => out.asks.push(.Link { url: NEWS.clone() }),
+        "links-here" => out.asks.push(.Exec { area: "places", what: "links Phux Blood", args: [desk.base.OWN, "--open-links"], cwd: "" }),
+        "links-to-phux" => out.asks.push(.Exec { area: "places", what: "links Phux", args: [desk.base.OWN, "--open-links", "sh.phux.rune"], cwd: "" }),
+        "check-update" | "install-update" => s.manual_update(act.name, mut out),
+        "channels" => s.choose_channel(desk.base.argument(act, "channel"), mut out),
+        "update-channel" => s.follow(desk.base.argument(act, "channel"), mut out),
+        _ => {},
+    }
+}
+
+/// The session that shows the phux from before 2.0.
+priv const OLD: str = "phux-1"
+
+/// An attach starts a server where none is, and this one may have ended since, also when the pane is started again.
+priv const ATTACH: str = "phux --socket \"$$1\" ls > /dev/null && exec phux --socket \"$$1\" attach; echo 'The phux from before 2.0 cannot be opened. Return closes this.'; read -r _"
+
+/// That phux draws itself in a pane, with all that it has.
+priv fn open_old(f: desk.base.Facts, mut out: desk.base.Out) {
+    for c in f.computers {
+        let .Some(old) = c.old else { continue }
+        // The word that it runs has done its work.
+        out.asks.push(.Unsay { text: old.says.clone() })
+        if c.sessions.any({ s => s.name == OLD && !s.tabs.is_empty() }) { out.asks.push(.Visit { computer: "", session: OLD.clone(), put: .Here }) }
+        else { out.asks.push(.Make { computer: "", session: OLD.clone(), cwd: "", argv: ["/bin/sh", "-c", ATTACH.clone(), "sh", old.socket.clone()], put: .Here }) }
+    }
+}
+
+priv fn State.manual_update(mut s: State, name: str, mut out: desk.base.Out) {
+    s.open("update", mut out)
+    if !s.doing.is_empty() { return }
+    s.update = .Unknown
+    if name == "check-update" {
+        s.start("Checking for updates", "check", ["phux", "update", "--check", "--json"], mut out)
+    } else {
+        s.start("Installing updates. Your sessions will keep running", "install", ["phux", "update", "--json"], mut out)
+    }
+}
+
+pub fn State.open(mut s: State, what: str, mut out: desk.base.Out) {
+    s.at = 0
+    s.typed = ""
+    if s.doing.is_empty() { s.said = ""; s.failed = false }
+    let over = desk.base.Over { area: "places", what: what.clone() }
+    if what == "computers" { over.keys = desk.base.TYPED.clone() }
+    out.asks.push(.Open { over })
+}
+
+/// Runs phux, and tells it `tell`. One thing at a time: what is said here is about the last one.
+pub fn State.start(mut s: State, doing: str, what: str, args: [str], mut out: desk.base.Out, move tell: Option<str> = .None) {
+    if !s.doing.is_empty() { return }
+    s.doing = doing.clone()
+    s.said = ""
+    s.failed = false
+    out.asks.push(.Exec { area: "places", what: what.clone(), args: args.to_vec(), cwd: "", tell })
+}
+
+pub fn State.add(mut s: State, address: str, mut out: desk.base.Out) {
+    if address.is_empty() || address.starts_with("-") || address.contains(" ") { s.say("An address looks like me@host"); return }
+    s.start("Setting up ${address}. This may take a minute", "added", ["phux", "host", "add", "--install", "--", address.clone()], mut out)
+}
+
+pub fn State.say(mut s: State, text: str) { s.said = text.clone(); s.failed = true }
+
+priv fn sign(f: desk.base.Facts, yes: bool, mut out: desk.base.Out) { if f.sign is .Some(q) { out.input(q.line, .SignPress { yes }) } }
+
+priv fn show_signer(f: desk.base.Facts, mut out: desk.base.Out) {
+    let .Some(q) = f.sign else { return }
+    if q.pane is .Some(p) { out.asks.push(.Show { place: desk.base.Place { line: p.line, pane: .Some(p.pane.clone()) }, put: .Here }) }
+}
+
+priv fn State.choose_channel(mut s: State, channel: str, mut out: desk.base.Out) {
+    if channel_name(channel).is_empty() { s.open("channels", mut out) }
+    else { s.open("switch ${channel}", mut out) }
+}
+
+priv fn State.follow(mut s: State, channel: str, mut out: desk.base.Out) {
+    let name = channel_name(channel)
+    if name.is_empty() || !s.doing.is_empty() { return }
+    s.open("update", mut out)
+    s.update = .Unknown
+    s.start("Switching to ${name}", "install", ["phux", "update", "--channel", channel.clone(), "--json"], mut out)
+}
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    if msg is .Signer { show_signer(f, mut out); return }
+    if msg is .Sign { yes } { sign(f, yes, mut out); return }
+    let what = if f.over.is_empty() { return } else { f.over[f.over.len() - 1].what.clone() }
+    let all = rows(s, f, what)
+    match move msg {
+        .Typed { text } => { s.typed = text; s.at = 0; s.said = "" },
+        .Step { by } => if !all.is_empty() { s.at = ((s.at.to_i64() + by + all.len().to_i64()) % all.len().to_i64()).to_u64() },
+        .Sign { .. } | .Signer => {},
+        .Take { row } => {
+            let i = std.num.min(row ?? s.at, all.len())
+            if i >= all.len() { return }
+            s.at = 0
+            if all[i].leaves { out.asks.push(.Close) }
+            if all[i].run is .Some(act) { out.asks.push(.Run { act: act.clone(), on: .None }) }
+        },
+        .Secret { text } => s.hear_sign_in("secret", text),
+        .Rub => s.rub(),
+        .Paste => out.asks.push(.Paste { area: "places", what: "secret" }),
+        .Answer { yes } => s.answer(f, yes, mut out),
+        .Entered => if s.signing is .Some(x) && x.asks is .Some(q) && q.kind is .Secret { s.answer(f, true, mut out) },
+        .Follow { url } => out.asks.push(.Link { url }),
+        .Again => if s.signing is .Some(x) { s.sign_in(x.computer.clone(), mut out) },
+        .Cancel => out.asks.push(.Close),
+    }
+}
+
+/// What became of a program or a file that this area asked for.
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    match move news {
+        .Ran { what, status, out: said, err } => s.ran(f, what, status == .Some(0), said, err, mut out),
+        .Loaded { what, text, .. } => { s.hear_sign_in(what, text ?? ""); if what == "asked" || what == "unasked" { s.keys_go(f, mut out) } },
+        .Shut { what } => s.shut(what, mut out),
+        .Due { what } if what.starts_with("phone-late ") => s.code_late(what[11..].clone()),
+        .Due { what: "phones-again" } => s.watch_phones(mut out),
+        .Due { .. } | .Copied { .. } | .Saved { .. } | .Under { .. } | .Folder { .. } | .Checkout { .. } | .Published { .. } | .Said { .. } | .AtLogin { .. } => {},
+    }
+}
+
+priv fn State.shut(mut s: State, what: str, mut out: desk.base.Out) {
+    match what {
+        "pair" => s.offer = .None,
+        "phone-code" => s.phones.code = .None,
+        _ => if s.signing is .Some(x) && what == "sign-in ${x.computer}" { s.signing = .None; out.asks.push(.EndSignIn) },
+    }
+}
+
+/// Only commands begun by start own the panel's progress message.
+priv fn State.ran(mut s: State, f: desk.base.Facts, what: str, ok: bool, said: str, err: str, mut out: desk.base.Out) {
+    match what {
+        "signed" => s.signed(ok, err, mut out),
+        "phones" => s.heard_devices(f, said, mut out),
+        "restored" => say_at_focus(f, restore_message(ok, said, err), mut out),
+        _ if what.starts_with("links ") => say_at_focus(f, if ok { "phux links open ${what[6..]} from now on" } else { why_failed(err) }, mut out),
+        _ => s.finished(f, what, ok, said, err, mut out),
+    }
+}
+
+priv fn say_at_focus(f: desk.base.Facts, move text: str, mut out: desk.base.Out) {
+    if f.focus is .Some(on) { out.asks.push(.Say { line: on.line, text }) }
+}
+
+priv fn restore_message(ok: bool, said: str, err: str) -> str {
+    let text = if ok { said.trim().clone() } else { "nothing was restored: ${why_failed(err)}" }
+    "On this computer: ${if text.is_empty() { "there is nothing to restore" } else { text }}"
+}
+
+priv fn State.finished(mut s: State, f: desk.base.Facts, what: str, ok: bool, said: str, err: str, mut out: desk.base.Out) {
+    s.doing = ""
+    if what == "checked" {
+        s.findings = findings_of(said)
+        s.notified = phones_of(said)
+        // Doctor exits with 1 when it finds a problem.
+        if !s.findings.is_empty() { return }
+    }
+    if !ok { s.say(why_failed(err)) }
+    match what {
+        "added" | "changed" => {
+            if ok && what == "added" { s.typed = "" }
+            out.asks.push(.Computers)
+        },
+        "phone-code" => s.coded(f, ok, said, err, mut out),
+        _ => if ok { s.succeeded(f, what, said, mut out) },
+    }
+}
+
+priv fn State.succeeded(mut s: State, f: desk.base.Facts, what: str, said: str, mut out: desk.base.Out) {
+    match what {
+        "check" => s.checked_version(said),
+        "install" => installed(mut s, said),
+        "phone-gone" => list_devices(mut out),
+        "paired" => s.paired(f, mut out),
+        _ => {},
+    }
+}
+
+/// The first thing phux says went wrong, without its own name before it.
+priv fn why_failed(err: str) -> str {
+    for line in std.text.split(err, "\n") {
+        if (try line.find("error: ")) is .Ok(at) { return line[at + 7..].trim() }
+    }
+    let first = err.trim()
+    if first.is_empty() { "phux could not do it" } else { first[..first.find("\n") ?? first.len].clone() }
+}
+
+priv fn text_at(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+priv fn channel_name(key: str) -> str {
+    for c in CHANNELS { if c.0 == key { return c.1.clone() } }
+    ""
+}
+
+pub fn channel_of(said: str) -> str {
+    channel_name(text_at(std.json.decode<std.json.Value>(said) ?? std.json.Value.Null, "channel"))
+}
+
+priv fn State.checked_version(mut s: State, said: str) {
+    s.update = checked(said)
+    if s.update is .Unknown { s.say("Could not read the update information. Try again."); return }
+    if s.update is .Current { .. } {
+        let v = std.json.decode<std.json.Value>(said) ?? { return }
+        if v.get_view("desktop") is .Some(app) { desktop_result(mut s, app, text_at(v, "current_label")) }
+    }
+}
+
+pub fn checked(said: str) -> Update {
+    let v = std.json.decode<std.json.Value>(said) ?? { return .Unknown }
+    let now = text_at(v, "current_label")
+    if now.is_empty() { return .Unknown }
+    let available = v.get_view("update_available") ?? { return .Unknown }
+    let newer = available.as_bool() ?? { return .Unknown }
+    if newer {
+        let next = text_at(v, "target_label")
+        if next.is_empty() { return .Unknown }
+        return .Newer { now, next }
+    }
+    // The app comes some minutes after phux itself.
+    if v.get_view("desktop") is .Some(x) && text_at(x, "result") == "available" { return .Newer { now, next: "Phux Blood ${text_at(x, "detail")}" } }
+    .Current { now }
+}

@@ -1,0 +1,76 @@
+/// A pane with an agent in it, from its terminal to the conversation and back.
+namespace desk.app
+
+priv const AGENT: bphux.server.Key = bphux.server.Key { hi: 1, lo: 9 }
+priv const TALK: u64 = 700
+
+priv fn agent_block(offer: str) -> str {
+    ",{\"block\":{\"key\":\"${AGENT.text()}\",\"alias\":0,\"session\":\"${HOST.text()}\",\"home\":\"here\",\"facts\":{},\"made_by\":{\"creator\":\"phux.agent\",\"flavor\":\"session\"},\"bound_to\":\"${BLOCKS[0].text()}\",\"created\":5,\"run\":{\"id\":1,\"state\":\"running\"}},\"status\":{\"activity\":\"working\",\"detail\":{\"provider\":\"opencode\"${offer}}}}"
+}
+
+/// An agent began in the first pane.
+pub fn Fake.has_agent(mut s: Fake, offer: str) fails { std.Malformed } { s.agent_is(5, offer)? }
+
+/// The session is told for the time `view`.
+priv fn Fake.agent_is(mut s: Fake, view: u64, offer: str) fails { std.Malformed } {
+    let json = session_with(agent_block(offer)).replace("\"view\":4", "\"view\":${view}")
+    s.app.lines[0].core.apply(bphux.server.SESSION_VIEW, frame([(1, num(3, 4)), (4, std.bytes.of_str(json))]))?
+    let _ = s.turn(1)?
+}
+
+/// Gives the conversation its first picture: one prompt, and an agent that works on it.
+pub fn Fake.open_talk(mut s: Fake, asked: [u8]) fails { std.Malformed } {
+    let said = "{\"id\":\"u1\",\"role\":\"user\",\"text\":\"go on\",\"final\":true},{\"id\":\"a1\",\"role\":\"assistant\",\"text\":\"On it\",\"final\":false}"
+    let json = "{\"older\":false,\"state\":{\"phase\":\"live\",\"busy\":true,\"agent\":\"build\",\"model\":\"m1\"},\"entries\":[${said}]}"
+    s.app.lines[0].core.apply(bphux.server.VIEW_OPENED, frame([(1, (bphux.field(asked, 1) ?? b"").to_vec()), (2, num(TALK, 8)), (5, std.bytes.of_str("talk/1"))]))?
+    s.app.lines[0].core.apply(bphux.server.CUT_BEGIN, frame([(2, num(TALK, 8)), (4, num(0, 4)), (5, num(0, 8)), (7, std.bytes.of_str("talk/1"))]))?
+    s.app.lines[0].core.apply(bphux.server.CUT_CHUNK, frame([(2, num(TALK, 8)), (4, num(0, 4)), (5, num(0, 4)), (6, std.bytes.of_str(json))]))?
+    s.app.lines[0].core.apply(bphux.server.CUT_READY, frame([(2, num(TALK, 8)), (4, num(0, 4))]))?
+}
+
+pub fn Fake.flips(mut s: Fake) fails { std.Malformed } {
+    s.app.command("show-conversation")
+    s.did = true
+    for _ in 0..3u64 { let _ = s.turn(2)? }
+}
+
+priv fn first_tile(s: Fake) -> desk.base.Tile { s.app.windows[0].facts.frames[0].tiles[0].clone() }
+
+test "a pane flips between the terminal and the conversation in it, and keeps its place, the keys and a draft" {
+    let s = met()?
+    assert !first_tile(s).has_talk
+    s.has_agent(",\"talk\":{}")?
+    let was = first_tile(s)
+    assert was.has_talk && was.kind is .Terminal && s.app.windows[0].facts.focus == .Some(was.pane.clone())
+    s.flips()?
+    let f: view desk.base.Facts = s.app.windows[0].facts
+    assert first_tile(s).kind is .Talk && first_tile(s).at == was.at && f.focus == .Some(was.pane.clone())
+    let x = f.share(was.pane) ?? { assert false; return }
+    let who = x.talk ?? { assert false; return }
+    assert who.who == "build · m1" && who.busy && !who.stopping && x.says.is_empty()
+    let page = s.app.windows[0].areas.pages.page_of(was.pane) ?? { assert false; return }
+    assert page.reader.paper.doc.text.contains("On it") && desk.base.why_not_on(f, f.focus, .Busy).is_empty()
+    s.app.lines[0].core.act(.EditLine { pane: was.pane.pane.clone(), edit: .Insert { text: "a draft" } })
+    s.flips()?
+    assert first_tile(s).kind is .Terminal && first_tile(s).at == was.at && s.app.windows[0].facts.share(was.pane) is .None
+    s.flips()?
+    let again = s.app.windows[0].facts.share(was.pane) ?? { assert false; return }
+    assert again.line is .Some(l) && l.text == "a draft"
+    assert s.app.windows[0].areas.pages.page_of(was.pane) is .Some(p) && p.known
+}
+
+test "an agent that has only its terminal has no button, and its command says why" {
+    let s = met()?
+    s.has_agent(",\"talk\":{\"why\":\"This version of OpenCode is too old.\"}")?
+    let t = first_tile(s)
+    std.test.assert_eq("why", t.no_talk, "This version of OpenCode is too old.")
+    assert !t.has_talk
+    s.flips()?
+    assert first_tile(s).kind is .Terminal
+    assert s.app.lines[0].note().contains("too old")
+    // Nothing else that happens takes it back, but that it is not so any more.
+    s.agent_is(6, ",\"talk\":{\"why\":\"This version of OpenCode is too old.\"}")?
+    assert s.app.lines[0].note().contains("too old")
+    s.agent_is(7, ",\"talk\":{}")?
+    assert first_tile(s).has_talk && s.app.lines[0].note().is_empty()
+}

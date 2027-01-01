@@ -1,0 +1,368 @@
+/// How the window is shared out. The only file that knows where an area is drawn.
+namespace desk.app
+
+/// The room beside the text of a pane, whatever is next to it.
+priv const EDGE: f32 = desk.base.AROUND
+/// The strip above the panes of a frame.
+priv const HEAD: f32 = 30.0
+/// The same of one that is below another: about a row of text, as a split of the server's has.
+priv const LOW_HEAD: f32 = 20.0
+/// The button that brings the list back, while it is hidden: as wide as so many letters are high.
+priv const SHOW: f32 = 4.0
+/// How wide the strip is that a line is pulled by. It lies in the room of both sides.
+priv const GRIP: f32 = 8.0
+
+/// What the window's own buttons take in the top left corner: how wide, and how high the title bar is. Zero
+/// where there are none.
+@derive(Copy)
+pub struct Corner { pub w: f32 = 0.0, pub h: f32 = 0.0, pub lower: f32 = LOW_HEAD }
+
+/// The list on the left, then the frames beside each other.
+priv struct Plan { list: Option<ui.Rect> = .None, corner: ui.Size = ui.Size { w: 0.0, h: 0.0 }, dock: Option<ui.Rect> = .None, show: Option<ui.Rect> = .None, frames: Vec<(ui.Rect, ui.Rect)> = [], dividers: Vec<desk.base.Divider> = [] }
+
+/// The least that the changes or a page, and the panes beside them have.
+priv const LEAST_DOCK: f32 = 300.0
+
+/// Where the changes go. `rest` is what the list leaves. In a narrow window they take the panes' place.
+@derive(Copy, Eq)
+pub enum Dock { None, Beside { wide: f32 }, Over }
+
+/// Drawn over the panes only while the panel has the keyboard, so that nobody types into what is not seen.
+pub fn Window.docked(w: Window) -> Dock {
+    if !w.areas.changes.open { return .None }
+    let rest = room_of(w.facts.window, w.list_wide())
+    if rest < 2.0 * LEAST_DOCK { return if w.facts.over.any({ o => desk.base.is_beside(o.area) }) { .Over } else { .None } }
+    let wide = if w.dock_w > 0.0 { w.dock_w } else { rest * 0.45 }
+    .Beside { wide: std.num.max(std.num.min(wide, rest - LEAST_DOCK), LEAST_DOCK).floor() }
+}
+
+pub fn Window.list_wide(w: Window) -> Option<f32> {
+    if w.facts.compact() { return .None }
+    let visible = if w.facts.hand is .Some(_) { !w.hide_sidebar } else { w.list }
+    if visible { .Some(w.list_w) } else { .None }
+}
+
+/// What the list and the panes have of the window.
+pub fn Window.room(w: Window) -> ui.WindowInfo {
+    let out = w.facts.window
+    if w.docked() is .Beside { wide } { out.w -= wide }
+    out
+}
+
+/// Puts the changes at the right of all that is in `room`.
+priv fn Window.add_dock(w: Window, mut to: Plan) {
+    let info = w.facts.window
+    match w.docked() {
+        .None => {},
+        .Beside { wide } => {
+            let x = info.w - wide
+            // What the list is dragged by is a part of the whole window.
+            for d in mut to.dividers { if d.of is .List { d.area.w = info.w } }
+            to.dividers.push(desk.base.Divider { of: .Dock, upright: true, at: ui.Rect.new(x - GRIP / 2.0, 0.0, GRIP, info.h), area: ui.Rect.new(0.0, 0.0, info.w, info.h) })
+            to.dock = .Some(ui.Rect.new(x, 0.0, wide, info.h))
+        },
+        .Over => {
+            let x = if to.list is .Some(r) { r.x + r.w } else { 0.0 }
+            let y = if to.list is .None { std.num.max(HEAD, w.corner.h) } else { 0.0 }
+            to.dock = .Some(ui.Rect.new(x, y, info.w - x, info.h - y))
+        },
+    }
+}
+
+/// What the columns share.
+priv fn room_of(w: ui.WindowInfo, list: Option<f32>) -> f32 {
+    let left = if list is .Some(wide) { std.num.min(wide, w.w / 2.0).floor() } else { 0.0 }
+    std.num.max(w.w - left, 0.0)
+}
+
+/// What a column has beside its panes: its edges, and a cell and the room of a line between two panes.
+priv fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes, 1) - 1).to_f32() * (cell + ROOM) }
+
+/// The whole window: the list, `held` beside it, and the changes. `size` is that of the text.
+priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
+    if w.covers_panes() && w.facts.hand is .Some(h) { return sessions_plan(w, h) }
+    let room = w.room()
+    room.h = std.num.max(room.h - w.low(), 0.0)
+    let corner = w.corner
+    if w.facts.hand is .Some(h) {
+        room.w = std.num.max(0.0, room.w - h.safe.left - h.safe.right)
+        room.h = std.num.max(0.0, room.h - h.safe.top - h.safe.bottom - w.facts.keys_high())
+        corner = Corner { h: desk.base.TOUCH, lower: desk.base.TOUCH }
+    }
+    let opener = if w.facts.hand is .Some(_) { desk.base.TOUCH + 2.0 * EDGE } else { size * SHOW }
+    let out = plan(room, corner, w.list_wide(), opener, held, w.facts.detached, w.facts.glass)
+    w.add_dock(mut out)
+    if w.facts.hand is .Some(h) { inset_workspace(mut out, h, room.h) }
+    out
+}
+
+priv fn shifted(r: ui.Rect, h: desk.base.Hand) -> ui.Rect {
+    ui.Rect.new(r.x + h.safe.left, r.y + h.safe.top, r.w, r.h)
+}
+
+/// Translate one shared plan, including every pointer target, into the safe area.
+priv fn inset_workspace(mut p: Plan, h: desk.base.Hand, high: f32) {
+    for pair in mut p.frames { pair.0 = shifted(pair.0, h); pair.1 = shifted(pair.1, h) }
+    for d in mut p.dividers {
+        if d.of is .Dock { d.at.h = high; d.area.h = high; d.at.x -= h.safe.right + h.safe.left }
+        d.at = shifted(d.at, h)
+        d.area = shifted(d.area, h)
+    }
+    if p.list is .Some(r) { p.list = .Some(shifted(r, h)) }
+    if p.show is .Some(r) { p.show = .Some(shifted(r, h)) }
+    if p.dock is .Some(r) { p.dock = .Some(ui.Rect.new(r.x + h.safe.left, r.y + h.safe.top, std.num.max(0.0, r.w - h.safe.left - h.safe.right), std.num.max(0.0, high - r.y))) }
+}
+
+/// The frames in columns beside each other, and those of a column below each other.
+priv fn plan(w: ui.WindowInfo, corner: Corner, list: Option<f32>, width: f32, held: [Held], detached: bool = false, glass: bool = false) -> Plan {
+    let out = Plan {}
+    let strip = if glass { 2.0 * button_center(true).to_f32() } else { corner.h }
+    let toggle = if glass { std.num.max(corner.w, EDGE + SURFACE_PAD - 6.0) } else { corner.w }
+    let start = if glass { toggle + 6.0 } else { corner.w }
+    let left = if list is .Some(wide) { place_list(mut out, w, wide, start, strip, corner.w > 0.0) } else { 0.0 }
+    columns(mut out, held, left, room_of(w, list), w.h, corner, glass)
+    if list is .None {
+        let taken = if detached { corner.w } else { toggle + width }
+        if !detached { out.show = .Some(ui.Rect.new(toggle, 0.0, width, std.num.max(HEAD, strip))) }
+        clear_titles(mut out, taken)
+    }
+    out
+}
+
+priv fn clear_titles(mut out: Plan, taken: f32) {
+    for f in mut out.frames {
+        if f.0.y > 0.0 || f.0.x >= taken { continue }
+        let from = std.num.min(taken, f.0.right())
+        f.0 = ui.Rect.new(from, 0.0, f.0.right() - from, f.0.h)
+    }
+}
+
+priv fn place_list(mut out: Plan, w: ui.WindowInfo, wide: f32, start: f32, strip: f32, buttons: bool) -> f32 {
+    let left = std.num.min(wide, w.w / 2.0).floor()
+    let beside = left >= start + desk.list.toolbar_width()
+    if beside { out.corner = ui.Size { w: start, h: strip } }
+    let y = if beside || !buttons { 0.0 } else { strip }
+    out.list = .Some(ui.Rect.new(0.0, y, left, std.num.max(w.h - y, 0.0)))
+    out.dividers.push(desk.base.Divider { of: .List, upright: true, at: ui.Rect.new(left - GRIP / 2.0, 0.0, GRIP, w.h), area: ui.Rect.new(0.0, 0.0, w.w, w.h) })
+    left
+}
+
+priv fn columns(mut out: Plan, held: [Held], left: f32, room: f32, high: f32, corner: Corner, glass: bool) {
+    let heads: Vec<u64> = []
+    let all: f32 = 0.0
+    for i in 0..held.len() { if i == 0 || !held[i].under { heads.push(i); all += held[i].share } }
+    let x = left
+    for k in 0..heads.len() {
+        let share = held[heads[k]].share
+        let wide = (room * share / all).floor()
+        let end = if k + 1 < heads.len() { heads[k + 1] } else { held.len() }
+        let body = surface_column(x, wide, high, k, heads.len(), glass)
+        column(mut out, held, heads[k], end, x, wide, body, corner, glass)
+        if k + 1 < heads.len() {
+            let both = room * (share + held[end].share) / all
+            out.dividers.push(desk.base.Divider { of: .Frames { before: heads[k], after: end }, upright: true, at: ui.Rect.new(x + wide - GRIP / 2.0, HEAD, GRIP, std.num.max(high - HEAD - EDGE, 0.0)), area: ui.Rect.new(x, 0.0, both, high) })
+        }
+        x += wide
+    }
+}
+
+/// The frames `from` to `end` below each other. The line between two is on top of the lower one's strip.
+priv fn column(mut out: Plan, held: [Held], from: u64, end: u64, x: f32, wide: f32, body: ui.Rect, corner: Corner, glass: bool) {
+    let high = body.h
+    let all: f32 = 0.0
+    for i in from..end { all += held[i].tall }
+    let y: f32 = 0.0
+    for i in from..end {
+        let tall = (high * held[i].tall / all).floor()
+        let head = if i == from { std.num.max(HEAD, corner.h) } else { corner.lower }
+        // The next Glass title already leaves EDGE above its surface.
+        let bottom = if glass && i + 1 < end { 0.0 } else { EDGE }
+        out.frames.push((ui.Rect.new(x, y, wide, head), ui.Rect.new(body.x, y + head, body.w, std.num.max(tall - head - bottom, 0.0))))
+        if i > from {
+            let before = high * held[i - 1].tall / all
+            out.dividers.push(desk.base.Divider { of: .Frames { before: i - 1, after: i }, upright: false, at: ui.Rect.new(x + EDGE, y, std.num.max(wide - 2.0 * EDGE, 0.0), GRIP), area: ui.Rect.new(x, y - before, wide, before + tall) })
+        }
+        y += tall
+    }
+}
+
+/// The strip at the top that moves the window. What lies on it takes its own presses.
+priv fn bar(w: Window, mut v: ui.View<Msg>) {
+    if w.corner.h == 0.0 { return }
+    v.stack("bar", ui.Box.fixed(w.facts.window.w, std.num.max(HEAD, w.corner.h))) { _ => }
+    v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Bar { clicks }) } else { .Pass } }
+}
+
+/// The one node that has the keyboard while nothing is open over the panes.
+pub fn keyboard() -> ui.Id { ui.Id.root().child("w").child("window") }
+
+/// The node that has it while something is. In a hand the card of what waits lies lower (`low_card`).
+pub fn over_keys(o: desk.base.Over, f: desk.base.Facts) -> ui.Id {
+    let id = ui.Id.root().child("w").child("window")
+    if o.area == "waiting" && f.hand is .Some(_) {
+        id = id.child("over").child("low").child("card").child("area")
+        for name in o.keys.split("/") { id = id.child(name) }
+        return id
+    }
+    if o.area == "waiting" { id = id.child("card") }
+    if o.in_settings { id = id.child("over").child("host").child("sheet").child("content").child("area") }
+    else { id = if desk.base.is_beside(o.area) { id.child("dock").child(o.area) } else { id.child("over").child("area") } }
+    for name in o.keys.split("/") { id = id.child(name) }
+    id
+}
+
+/// What the list of all windows calls it: the pane with the keyboard, and where that is. That list
+/// would turn text around at a mark for that.
+pub fn Window.title(w: Window) -> str { bphux.state.one_line(w.named()) }
+
+priv fn Window.named(w: Window) -> str {
+    let f: view desk.base.Facts = w.facts
+    if f.at >= f.frames.len() || f.frames[f.at].session.is_empty() { return "Phux Blood" }
+    let place = f.frames[f.at].place()
+    let .Some(on) = f.focus else { return place }
+    if f.tile(on) is .Some(t) && !t.name.is_empty() { "${t.name} — ${place}" } else { place }
+}
+
+pub fn draw(w: Window, panes: desk.pane.Panes, mut v: ui.View<Event>) {
+    let id = w.id
+    // From any program. This window has the key, or another one has.
+    v.key(.Hotkey { id: QUICK_ID }, ui.Mods {}, .In { win: id, msg: .Run { name: "quick-terminal" } })
+    v.scope("w", |move m: Msg| -> Event { .In { win: id, msg: move m } }, |mut v: ui.View<Msg>| whole(w, panes, mut v))
+}
+
+/// Brings the list back. It says how many wait, as the list would.
+priv fn back(f: desk.base.Facts, at: ui.Rect, mut v: ui.View<Msg>) {
+    let n = f.waiting_n()
+    v.row("back", ui.Box { w: .Hug, h: .Fixed { pt: at.h + at.y }, gap: 2.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: at.x + 6.0, top: at.y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        desk.base.list_button(f, if n == 0 { "Show the List" } else { "Show the List, ${n} waiting" }, mut v, .Run { name: "toggle-list" })
+        if n > 0 { v.text("waits", "${n}", v.style(ui.Style { font: ui.Font.sized(f.look.size, ui.FACE_REGULAR), color: .Some(f.look.warn), text_trim: .Cap })) }
+    }
+}
+
+/// The changes, at the other edge. They move as the list does.
+priv fn dock(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let there = f.dock is .Some(_)
+    let out = gone_by(f, "docked", there, mut v)
+    if out >= 1.0 { return }
+    let at = f.dock ?? w.last_dock ?? { return }
+    let place = ui.Insets { left: at.x + at.w * out, top: at.y, right: 0.0, bottom: 0.0 }
+    v.stack("dock", ui.Box.fill().with_style(v.style(ui.Style { pad: place }))) { mut v =>
+        v.scope("changes", |move m: desk.changes.Msg| -> Msg { .Changes(move m) }, |mut v: ui.View<desk.changes.Msg>| desk.changes.draw(w.areas.changes, f, at, mut v))
+    }
+    untouched(there, mut v)
+}
+
+/// All that is in it. Only the panes and the list have another place in a hand.
+priv fn within(w: Window, panes: desk.pane.Panes, f: desk.base.Facts, was: desk.base.Facts, mut v: ui.View<Msg>) {
+    // Keep the covered workspace out of the screen reader's traversal.
+    if f.hand is .Some(_) && w.top() is .Some(o) && (o.area == "settings" || o.in_settings) { return }
+    if !w.covers_panes() { desktop(w, panes, was, mut v) }
+    side(w, mut v)
+    dock(w, f, mut v)
+    // Above all panes, since these are about them.
+    v.scope("marks", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.marks(w.areas.splits, was, mut v))
+    w.draw_return(mut v)
+    peek(w, panes, mut v)
+    drag_preview(w, panes, mut v)
+    slide_preview(w, panes, mut v)
+    v.scope("wants", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| desk.pane.questions(f, mut v))
+    toasts(w, mut v)
+    v.scope("plugin", |move m: desk.plugins.Msg| -> Msg { .Plugins(move m) }, |mut v: ui.View<desk.plugins.Msg>| desk.plugins.draw(f, mut v))
+    v.scope("asks", |move m: desk.places.Msg| -> Msg { .Places(move m) }, |mut v: ui.View<desk.places.Msg>| desk.places.draw(f, mut v))
+}
+
+/// What the person says, above all else: they may be answering a card.
+priv fn speech(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let .Some(s) = w.voice else { return }
+    v.scope("voice", |move m: desk.voice.Msg| -> Msg { .Voice(move m) }, |mut v: ui.View<desk.voice.Msg>| desk.voice.draw(s, w.facts, panes, mut v))
+}
+
+priv fn desktop(w: Window, panes: desk.pane.Panes, was: desk.base.Facts, mut v: ui.View<Msg>) {
+    if was.glass { surfaces(was, w.frosted, mut v) }
+    bar(w, mut v)
+    // The header of a lower pane lies on the divider above it, and is pressed first.
+    v.scope("splits", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.draw(w.areas.splits, was, mut v))
+    v.scope("panes", |move m: desk.pane.Msg| -> Msg { .Pane(move m) }, |mut v: ui.View<desk.pane.Msg>| {
+        desk.pane.draw(w.areas.pane, was, panes, w.areas.pages, mut v)
+        if was.hand is .Some(_) { desk.pane.hand_over(w.areas.pane, was, mut v) }
+    })
+    if w.facts.show is .Some(at) { back(w.facts, at, mut v) }
+    if was.hand is .Some(_) {
+        v.scope("grips", |move m: desk.splits.Msg| -> Msg { .Splits(move m) }, |mut v: ui.View<desk.splits.Msg>| desk.splits.grips(was, mut v))
+    }
+}
+
+priv fn whole(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    let f: view desk.base.Facts = w.facts
+    let was: view desk.base.Facts = w.drawn()
+    let ground = if was.glass && w.frosted { ui.Color.clear() } else { f.look.ground }
+    let entrance = if f.detached {
+        ui.Style { fade_enter: true, enter_dy: 4.0, transition: f.smoothing.curve(desk.base.REFLOW) }
+    } else { ui.Style {} }
+    v.stack("window", ui.Box.fill().with_style(v.style(ui.Style { bg: .Some(ground), ..entrance }))) { mut v =>
+        if w.tui is .Some(t) && t.ready {
+            if t.fading_until > 0 { within(w, panes, f, was, mut v) }
+            draw_tui(f, t, panes.icons, mut v)
+        } else { within(w, panes, f, was, mut v) }
+        window_overlay(w, f, panes, mut v)
+        speech(w, panes, mut v)
+        // It has no title bar, and what is behind it may look the same.
+        if w.is_quick() { v.rect("edge", ui.Box.fill().with_style(v.style(ui.Style { border_w: 1.0, border: .Some(f.look.line) }))) }
+    }
+    window_keys(w, f, mut v)
+}
+
+priv fn window_input(w: Window, f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
+    if voice_input(w, f, e) is .Some(m) { return .Send(.Voice(m)) }
+    // On the list nobody sees where it would be typed.
+    if w.covers_panes() { return .Pass }
+    if desk.pages.key(w.areas.pages, f, e) is .Some(m) && f.focus is .Some(on) {
+        return .Send(.Pane(.Page { on: on.clone(), does: move m }))
+    }
+    match desk.pane.key(f, e) { .Send(m) => .Send(.Pane(move m)), .Take => .Take, .Pass => .Pass }
+}
+
+priv fn window_keys(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    if w.tui is .Some(_) && f.over.is_empty() {
+        tui_keys(f, mut v)
+        return
+    }
+    v.on_input { move e => window_input(w, f, e) }
+    // The changes stay beside the panes, so every command goes on working there.
+    if !f.over.is_empty() && !f.beside_has_keys() {
+        overlay_keys(w, f, mut v)
+        return
+    }
+    for k in f.keys { v.key(k.0.key, k.0.mods, w.meant_by(k.0, k.1)) }
+    for c in f.firsts() { v.key(c.key, c.mods, .Settings(.First { chord: c })) }
+}
+
+/// While something is recorded, Escape is for that before it is for a pane or a card.
+priv fn voice_input(w: Window, f: desk.base.Facts, e: ui.InputEvent) -> Option<desk.voice.Msg> {
+    let .Some(s) = w.voice else { return .None }
+    if s.records() is .Some(_) && e.kind is .Key { key: .Escape, .. } { return .Some(.Aside) }
+    if s.is_down() && lets_go(f, e) { .Some(.Up) } else { .None }
+}
+
+/// The key that began a recording came up. A Mac says nothing of a key that comes up under Command, only of Command.
+priv fn lets_go(f: desk.base.Facts, e: ui.InputEvent) -> bool {
+    match e.kind {
+        .KeyUp { key } => f.keys.any({ k => k.1 == "speak" && desk.base.Chord.of(key, k.0.mods) == k.0 }),
+        .Mods => !e.mods.cmd && !e.mods.ctrl,
+        _ => false,
+    }
+}
+
+priv fn overlay_keys(w: Window, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    v.key(.Escape, ui.Mods {}, .Away)
+    // Keep the keyboard out of the panes behind this.
+    for shift in [false, true] { v.key(.Tab, ui.Mods { shift }, .Stay) }
+    v.on_input { move e => if voice_input(w, f, e) is .Some(m) { .Send(.Voice(m)) } else { .Pass } }
+    let .Some(o) = w.top() else { return }
+    if !o.is_panel() { return }
+    for k in f.keys {
+        if k.1 == "find" || k.1 == "settings" || k.1 == "waiting" || o.area == "waiting" && (k.1 == "speak" || desk.base.leaves_card(k.1)) {
+            v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() })
+        }
+    }
+}

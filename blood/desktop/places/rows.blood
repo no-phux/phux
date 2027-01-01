@@ -1,0 +1,136 @@
+/// What the panel says and offers.
+namespace desk.places
+
+pub struct Row {
+    pub title: str,
+    pub detail: str = "",
+    pub run: Option<bphux.input.Named> = .None,
+    /// The panel goes when it is taken.
+    pub leaves: bool = false,
+    pub warns: bool = false,
+    pub connecting: bool = false,
+}
+
+priv fn with(name: str, key: str, value: str) -> Option<bphux.input.Named> {
+    let act = desk.base.named(name)
+    act.args.push(toml.Entry { key: key.clone(), value: .Str(value.clone()) })
+    .Some(act)
+}
+
+pub fn title(what: str) -> str {
+    if what == "computers" { return "Computers" }
+    if what == "pair" { return "Add a Computer?" }
+    if what == "update" { return "Software Update" }
+    if what == "channels" { return "Update Channel" }
+    if what.starts_with("switch ") { return "Switch to ${channel_name(what[7..])}?" }
+    if what == "check" { return "This Computer" }
+    if what == "phones" { return "Phones" }
+    if what == "phone-code" { return "Pair a Phone" }
+    if what.starts_with("phone ") { return called(what[6..]) }
+    what[what.find(" ") ?? 0..].trim()
+}
+
+/// How a computer stands, in a word or two.
+pub fn state_of(c: desk.base.Computer) -> str {
+    let n = c.sessions.count({ s => !s.intake })
+    if c.up { return if n == 0 { "connected" } else { "${n} ${if n == 1 { "session" } else { "sessions" }}" } }
+    if c.connecting() { return c.progress_word() }
+    match c.stands {
+        .Trying | .Here => "connecting",
+        .Lost => "not reached",
+        .Login => "wants you to sign in",
+        .Refused => "does not let this computer in",
+        .Old => c.why.clone() ?? "too old",
+        .Empty => "nothing is open there",
+        .Paused => "paused",
+    }
+}
+
+pub fn rows(s: State, f: desk.base.Facts, what: str) -> Vec<Row> {
+    if what == "computers" { return all_computers(s, f) }
+    if what == "update" { return update_rows(s, f.update_channel) }
+    if what == "channels" { return channel_rows(f.update_channel) }
+    if what.starts_with("switch ") {
+        return [Row { title: "Cancel", leaves: true }, Row { title: "Switch and Install", run: with("update-channel", "channel", what[7..].clone()), leaves: true }]
+    }
+    if what == "pair" { return pair_rows(s) }
+    if what == "check" { return check_rows(s) }
+    if what.starts_with("phone") { return phone_rows(s, what) }
+    for c in f.computers { if "computer ${c.name}" == what { return one_computer(c) } }
+    []
+}
+
+priv fn all_computers(s: State, f: desk.base.Facts) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let typed = s.typed.trim()
+    if !typed.is_empty() { out.push(Row { title: "Add ${typed}", detail: "over ssh", run: with("add-computer", "address", typed) }) }
+    for c in f.computers {
+        // This one has nothing to choose, but is told of.
+        if c.name.is_empty() {
+            out.push(Row { title: "This computer", detail: state_of(c), connecting: c.connecting(), warns: !c.up && c.stands is .Lost | .Refused | .Old, run: if c.up { .None } else { with("reconnect-one", "name", "") } })
+            if c.old is .Some(old) { out.push(Row { title: "The phux from before 2.0", detail: "still runs with ${old.holds}", run: .Some(desk.base.named("open-old")), leaves: true }) }
+            continue
+        }
+        out.push(Row { title: c.name.clone(), detail: state_of(c), connecting: c.connecting(), run: with("computer", "name", c.name), warns: !c.up && c.stands is .Lost | .Login | .Refused | .Old })
+    }
+    out
+}
+
+priv fn one_computer(c: desk.base.Computer) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let paused = c.stands == .Paused
+    if !c.up && c.stands is .Login { out.push(Row { title: "Sign In", run: with("sign-in", "name", c.name) }) }
+    if !c.up && !paused { out.push(Row { title: "Try Again", run: with("reconnect-one", "name", c.name) }) }
+    if paused { out.push(Row { title: "Resume", run: with("resume-computer", "name", c.name) }) }
+    else { out.push(Row { title: "Pause", detail: "stay away until you resume it", run: with("pause-computer", "name", c.name) }) }
+    out.push(if c.lent { Row { title: "Stop Lending Your SSH Keys", detail: "its panes can ask to sign", run: with("lend-keys", "name", c.name) } }
+        else { Row { title: "Lend Your SSH Keys", detail: "you are asked each time", run: with("lend-keys", "name", c.name) } })
+    out.push(Row { title: "Remove", detail: "its sessions go on there", run: with("remove-computer", "name", c.name), leaves: true })
+    out
+}
+
+priv fn channel_rows(current: str) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for c in CHANNELS {
+        if current == c.1 {
+            out.push(Row { title: c.1.clone(), detail: "Current · Check for updates", run: .Some(desk.base.named("check-update")), leaves: true })
+        } else {
+            out.push(Row { title: c.1.clone(), detail: c.2.clone(), run: with("channels", "channel", c.0), leaves: true })
+        }
+    }
+    out
+}
+
+priv fn update_rows(s: State, current: str) -> Vec<Row> {
+    if !s.doing.is_empty() { return [] }
+    let out = match s.update {
+        .Newer { next, .. } => [Row { title: "Install ${next}", detail: "Sessions keep running", run: .Some(desk.base.named("install-update")) }],
+        .Installed => [Row { title: "Restart to Finish Updating", detail: "Reopens your windows", run: .Some(desk.base.named("restart-app")) }, Row { title: "What Is New", run: .Some(desk.base.named("whats-new")) }],
+        .Current { .. } | .Unknown => [Row { title: "Check Again", run: .Some(desk.base.named("check-update")) }],
+    }
+    out.push(Row { title: "Update Channel", detail: if current.is_empty() { "Choose" } else { current.clone() }, run: .Some(desk.base.named("channels")), leaves: true })
+    out
+}
+
+/// What stands under the title.
+pub fn words(s: State, f: desk.base.Facts, what: str) -> str {
+    if what == "computers" { return "Type an address, such as me@host, to add one" }
+    if what == "pair" { return pair_words(s, f) }
+    if what == "check" { return check_words(s) }
+    if what.starts_with("phone") { return phone_words(s, what) }
+    if what == "channels" { return "A channel brings the updates of phux and of this app." }
+    if what.starts_with("switch ") { return "This installs phux and this app from the channel, and changes future updates." }
+    if what == "update" { return update_status(s, f.update_channel) }
+    for c in f.computers { if "computer ${c.name}" == what { if c.why is .Some(why) { if !c.up { return "${state_of(c)}: ${why}" } }; return state_of(c) } }
+    "It is no longer in the list"
+}
+
+priv fn update_status(s: State, current: str) -> str {
+    if !s.doing.is_empty() || s.failed { return "" }
+    match s.update {
+        .Unknown => "",
+        .Current { now } => "Phux is up to date. Current version: ${now}",
+        .Newer { now, .. } => "An update is available. Current version: ${now}",
+        .Installed => "Update installed. Restart Phux Blood to use the new version.",
+    }
+}

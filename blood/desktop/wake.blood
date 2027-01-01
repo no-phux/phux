@@ -1,0 +1,86 @@
+/// When the app has to look again, although nothing happens.
+namespace desk
+
+priv fn sooner(wake: Option<u64>, t: u64) -> Option<u64> { .Some(std.num.min(wake ?? t, t)) }
+
+priv fn consider(mut wake: Option<u64>, due: Option<u64>) {
+    if due is .Some(t) { wake = sooner(wake, t) }
+}
+
+/// When the next turn is due although nothing happens, but for the connections, which see to that themselves.
+pub fn wake_of(e: desk.edge.Edge, a: desk.app.App, now: u64) -> Option<u64> {
+    let wake = e.wake(now)
+    consider(mut wake, app_wake(a, now))
+    wake
+}
+
+/// The same for the app alone, whatever its edge is.
+pub fn app_wake(a: desk.app.App, now: u64) -> Option<u64> {
+    let wake: Option<u64> = .None
+    if !a.effects.is_empty() || a.behind || a.lines.any({ l => l.core.touched }) || a.opened is .Some(_) { wake = .Some(now) }
+    consider(mut wake, a.between_wake())
+    consider(mut wake, a.closing_wake())
+    consider(mut wake, a.sizes_wake())
+    consider(mut wake, a.minute)
+    consider(mut wake, a.shares_wake())
+    for l in a.lines { consider(mut wake, l.server.preview_wake()) }
+    consider(mut wake, a.early_wake())
+    consider(mut wake, a.late_wake())
+    consider(mut wake, a.quick_wake())
+    consider(mut wake, a.panes.wake())
+    consider(mut wake, a.updates.wake())
+    consider(mut wake, a.lua.wake())
+    consider(mut wake, a.widgets.wake())
+    consider(mut wake, a.voice.wake())
+    tui_deadlines(mut wake, a, now)
+    wake
+}
+
+priv fn tui_deadlines(mut wake: Option<u64>, a: desk.app.App, now: u64) {
+    for w in a.windows {
+        if w.tui is .Some(t) {
+            if t.fading_until > 0 { wake = sooner(wake, t.fading_until) }
+            if !t.actions.is_empty() { wake = .Some(now) }
+            consider(mut wake, t.view.next_tick_deadline_ns(now))
+        }
+    }
+}
+
+/// The files that end the wait when something comes.
+pub struct Files {
+    priv last: Vec<(i32, u64)> = [],
+    /// One was left out, so the next turn must not wait.
+    pub changed: bool = false,
+}
+
+/// Which of these to watch in this turn. `ui.app` takes a number for the file that it was in the turn before. When a
+/// connection ends and another gets its number, it has to be left out for one turn: else the app looks at the
+/// closed one for ever, without a rest, and hears nothing from the new one.
+pub fn Files.watch(mut f: Files, open: [i32]) -> Vec<i32> needs { std.os.Libc } {
+    let now: Vec<(i32, u64)> = []
+    for fd in open {
+        let file = std.os.from_raw(fd)
+        now.push((fd, if (try file.fstat()) is .Ok(st) { std.sys.stat_ino(st) } else { 0 }))
+        let _ = std.os.into_raw(move file)
+    }
+    f.turn(now)
+}
+
+/// The numbers to watch, of these with the file that each stands for.
+pub fn Files.turn(mut f: Files, now: [(i32, u64)]) -> Vec<i32> {
+    let same = [x for x in now if !f.last.any({ y => y.0 == x.0 && y.1 != x.1 })]
+    f.changed = same.len() < now.len()
+    f.last = move same
+    [x.0 for x in f.last]
+}
+
+pub fn open_files(a: desk.app.App, system: i32, calls: Option<i32>) -> Vec<i32> {
+    let out: Vec<i32> = []
+    for l in a.lines {
+        if l.server.watch() is .Some(fd) { out.push(fd) }
+        out.append_move(l.server.watch_far())
+    }
+    if system >= 0 { out.push(system) }
+    if calls is .Some(fd) { out.push(fd) }
+    out
+}

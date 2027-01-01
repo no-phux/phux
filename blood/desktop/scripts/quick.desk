@@ -1,0 +1,27 @@
+# The quick terminal has a session of its own. It goes when another window has the keyboard, and has what it had
+# when it comes back. Without a screen the keyboard is moved by hand.
+focus
+size 1000 700
+wait $
+type echo m$((1+1))
+key enter
+wait m2
+run quick-terminal
+blur
+wait quick
+focus
+wait $
+type echo q$((1+1))
+key enter
+wait q2
+shot quick.png
+blur
+wait m2
+gone quick
+# With its last pane it goes too.
+run quick-terminal
+wait q2
+focus
+type exit
+key enter
+wait m2

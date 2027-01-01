@@ -1,0 +1,157 @@
+/// What is asked before it is done: a paste that would run something, and a link that a program wrote.
+namespace desk.pane
+
+pub struct Paste { pub on: desk.base.PaneRef, pub text: str }
+
+/// `shown` is all of it, as it will be opened.
+pub struct Link { pub on: desk.base.PaneRef, pub shown: str, pub host: str = "", pub opens: bool, pub file: bool = false, pub line: Option<u64> = .None }
+
+/// More lines than this are only counted.
+priv const LINES: u64 = 500
+
+priv fn paste(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
+    // What is no terminal runs none of it.
+    if f.share(on) is .Some(_) { out.asks.push(.Give { on: on.clone(), text: text.clone() }); return }
+    if f.tile(on) is .Some(t) { paste_into(mut s, on, text, t.whole, mut out) }
+}
+
+/// `whole`: its program takes a paste as a whole, and runs none of it by itself.
+pub fn paste_into(mut s: State, on: desk.base.PaneRef, text: str, whole: bool, mut out: desk.base.Out) {
+    // The last line waits for Return, as if it was typed.
+    let given = if whole { text.clone() } else { without_breaks(text) }
+    if given.is_empty() { return }
+    if !runs(given, whole) { give(on, given, mut out); return }
+    s.paste = .Some(Paste { on: on.clone(), text: given })
+    out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "paste", on: .Some(on.clone()) } })
+}
+
+priv fn without_breaks(text: str) -> str {
+    let n = text.len()
+    while n > 0 && (text.byte(n - 1) == '\n' || text.byte(n - 1) == '\r') { n -= 1 }
+    text[..n].clone()
+}
+
+/// Whether some of it could be run without a further key.
+priv fn runs(text: str, whole: bool) -> bool {
+    match vt.check_paste(text) {
+        .Safe => false,
+        .Unsafe { has_newline, has_control, has_bracket_end } => has_bracket_end || !whole && (has_newline || has_control),
+    }
+}
+
+priv fn give(on: desk.base.PaneRef, text: str, mut out: desk.base.Out) {
+    out.asks.push(.Touch { on: on.clone(), touch: .Bottom })
+    out.asks.push(.Give { on: on.clone(), text: text.clone() })
+}
+
+priv fn follow(mut s: State, f: desk.base.Facts, on: desk.base.PaneRef, target: ui.terminal.LinkTarget, clear: bool, mut out: desk.base.Out) {
+    // What a plugin takes is for that plugin, once it is plain what it is.
+    if (clear || target is .File { .. }) && f.under is .Some(u) && u.on == on && !u.with.is_empty() { out.asks.push(.OpenWith { plugin: u.with[0].plugin.clone(), id: u.with[0].id.clone() }); return }
+    if clear && target is .Url(url) {
+        // One that would open as something else than was shown is asked about.
+        if bphux.state.web_link(url) is .Some(l) { if l.0 == url || l.0 == "${url}/" { out.asks.push(.Reach { on: on.clone(), url: l.0.clone() }); return } }
+    }
+    let here = f.frames.any({ x => x.line == on.line && x.computer.is_empty() }) && on.pane.host.is_empty()
+    s.link = .Some(match target {
+        .Url(url) => if bphux.state.web_link(url) is .Some(l) { Link { on: on.clone(), shown: l.0.clone(), host: l.1.clone(), opens: true } } else { Link { on: on.clone(), shown: url.clone(), opens: false } },
+        .File { path, line, .. } => Link { on: on.clone(), shown: full(path, if f.tile(on) is .Some(t) { t.cwd.clone() } else { "" }), opens: here && !path.starts_with("~"), file: true, line },
+    })
+    out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "link", on: .Some(on.clone()) } })
+}
+
+pub fn full(path: str, cwd: str) -> str { if path.starts_with("/") || path.starts_with("~") || cwd.is_empty() { path.clone() } else { "${cwd}/${path}" } }
+
+/// The person said yes to what is open.
+priv fn agreed(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let n = f.over.len()
+    if n == 0 { return }
+    if f.over[n - 1].what == "paste" { if std.mem.take(mut s.paste) is .Some(p) { give(p.on, p.text, mut out) } }
+    else if f.over[n - 1].what == "folder" { if std.mem.take(mut s.folder) is .Some(x) { out.asks.push(.Make { computer: "", session: x.1.clone(), cwd: x.0.clone(), argv: [], put: .Here }) } }
+    else if s.link is .Some(l) { if views(f, l) { read(s, mut out) } else if edits(f, l) { edit(s, mut out) } else { open(s, mut out) } }
+}
+
+priv fn open(s: State, mut out: desk.base.Out) { if s.link is .Some(l) && l.opens { out.asks.push(if l.file { .Link { url: l.shown.clone() } } else { .Reach { on: l.on.clone(), url: l.shown.clone() } }) } }
+
+/// Whether there is an editor to open it in.
+priv fn edits(f: desk.base.Facts, l: Link) -> bool { l.file && desk.base.find_command(f.commands, "edit-file") is .Some(_) }
+
+/// Whether it can be read here. A server takes only whole paths.
+priv fn views(f: desk.base.Facts, l: Link) -> bool { l.file && l.shown.starts_with("/") && desk.base.find_command(f.commands, "view-file") is .Some(_) }
+
+/// Shows the file beside the panes, from whichever computer has it.
+priv fn read(s: State, mut out: desk.base.Out) { if s.link is .Some(l) { run_file("view-file", l, mut out) } }
+
+/// Opens the file in the person's editor, beside the pane.
+priv fn edit(s: State, mut out: desk.base.Out) {
+    if s.link is .Some(l) { run_file("edit-file", l, mut out) }
+}
+
+priv fn run_file(name: str, l: Link, mut out: desk.base.Out) {
+    let args: Vec<toml.Entry> = [toml.Entry { key: "file", value: .Str(l.shown.clone()) }]
+    if l.line is .Some(n) { args.push(toml.Entry { key: "line", value: .Int(n.to_i64()) }) }
+    out.asks.push(.Run { act: bphux.input.Named { name: name.clone(), args }, on: .Some(l.on.clone()) })
+}
+
+/// What this area has open over the window.
+pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
+    if o.what == "paste" { if s.paste is .Some(p) { paste_card(f, p, mut v) } }
+    if o.what == "folder" { if s.folder is .Some(x) { folder_card(f, x.0, mut v) } }
+    if o.what == "find" { if s.find is .Some(x) { find_bar(f, x, mut v) } }
+    if o.what == "link" { if s.link is .Some(l) { link_card(f, l, mut v) } }
+}
+
+priv fn paste_card(f: desk.base.Facts, p: Paste, mut v: ui.View<Msg>) {
+    let lines = [desk.base.visible(l) for l in p.text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+    let n = lines.len()
+    let name = if f.tile(p.on) is .Some(t) { t.name.clone() } else { "the pane" }
+    let title = if n == 1 { "Paste this into ${name}?" } else { "Paste ${n} lines into ${name}?" }
+    let why = if n == 1 { "It has characters in it that act like keys." } else { "The program there runs each line as it comes." }
+    card(f, title, why, lines, mut v) { mut v =>
+        desk.base.button(f, "no", "Cancel", .Calm, mut v, .No)
+        desk.base.button(f, "yes", "Paste", .Main, mut v, .Yes)
+    }
+}
+
+/// It can come while the person types, so Return says no.
+priv fn folder_card(f: desk.base.Facts, path: str, mut v: ui.View<Msg>) {
+    card(f, "Open a shell in this folder?", "A link asks for it. Look where it is before you agree.", [desk.base.visible(path)], mut v) { mut v =>
+        desk.base.button(f, "no", "Cancel", .Main, mut v, .No)
+        desk.base.button(f, "yes", "Open", .Calm, mut v, .Yes)
+    }
+}
+
+priv fn link_card(f: desk.base.Facts, l: Link, mut v: ui.View<Msg>) {
+    let title = if !l.host.is_empty() { "Open this link to ${l.host}?" } else if l.file { "Open this file?" } else { "This cannot be opened here" }
+    let why = if !l.host.is_empty() { "A program wrote it. Look where it goes before you open it." } else if l.opens { "It opens in the program that this computer has for it." } else if views(f, l) { "It is on the computer of that pane." } else { "You can copy it." }
+    let (views, edits) = (views(f, l), edits(f, l))
+    let shown = desk.base.visible(l.shown)
+    if l.line is .Some(n) { shown.push(", line ${n}") }
+    card(f, title, why, [shown], mut v) { mut v =>
+        desk.base.button(f, "no", "Cancel", .Calm, mut v, .No)
+        desk.base.button(f, "copy", "Copy", if !l.opens && !edits && !views { .Main } else { .Calm }, mut v, .CopyIt)
+        if l.opens { desk.base.button(f, "yes", "Open", if !edits && !views { .Main } else { .Calm }, mut v, .OpenIt) }
+        if edits { desk.base.button(f, "edit", "Edit", if !views { .Main } else { .Calm }, mut v, .Edit) }
+        if views { desk.base.button(f, "read", "Read", .Main, mut v, .ReadIt) }
+    }
+}
+
+/// A question in the middle of the window, with the text it is about. Return says yes, but not to a link.
+priv fn card(f: desk.base.Facts, title: str, why: str, lines: [str], mut v: ui.View<Msg>, buttons: |mut ui.View<Msg>| -> ()) {
+    desk.base.dialog(f, title, .Middle, 580.0, desk.base.ASKS, 12.0, mut v, |mut v: ui.View<Msg>| {
+        desk.base.dialog_title(f, title, mut v)
+        v.text_box("why", why, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.BODY), f.look.quiet)))
+        let paper = v.style(ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, pad: ui.Insets.xy(desk.base.PAD, 8.0) })
+        v.col("paper", ui.Box { w: .Fill, h: .Hug, style: paper }) { mut v =>
+            v.scroll("text", ui.Box { w: .Fill, h: .Hug, max_h: f.window.h * 0.5 }) { mut v =>
+                let style = v.style(ui.Style { font: ui.Font.sized(f.text_size(desk.base.SMALL), ui.FACE_MONO), color: .Some(f.look.text) })
+                for i in 0..std.num.min(lines.len(), LINES) { v.text_box("line${i}", if lines[i].is_empty() { " " } else { lines[i].clone() }, .Fill, .Hug, style) }
+                if lines.len() > LINES { v.text("more", "and ${lines.len() - LINES} more lines", v.style(desk.base.lines(f.text_size(desk.base.SMALL), f.look.quiet))) }
+            }
+        }
+        v.row("buttons", ui.Box { w: .Fill, h: .Hug, gap: 8.0, justify: .End }) { mut v => buttons(mut v) }
+    }) { mut v =>
+        // One that is held down was meant for something else.
+        let folder = f.over.len() > 0 && f.over[f.over.len() - 1].what == "folder"
+        v.on_input { move e => match e.kind { .Key { key: .Enter, repeat: false } => .Send(if folder { .No } else { .Yes }), _ => .Pass } }
+    }
+}

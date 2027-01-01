@@ -1,0 +1,249 @@
+namespace desk.paper
+
+priv fn facts() -> desk.base.Facts {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.cell = ui.Size { w: 10.0, h: 20.0 }
+    f
+}
+
+/// 40 columns and 5 rows.
+priv const ROOM: ui.Size = ui.Size { w: 416.0, h: 100.0 }
+
+priv fn reader(text: str, markdown: bool) -> Reader {
+    let r = Reader {}
+    r.set(facts(), ROOM, text, if markdown { .Some(.Creator { you: "" }) } else { .None })
+    r
+}
+
+/// Does it, and gives back what went to the clipboard.
+priv fn does(mut r: Reader, move m: Reading) -> str {
+    let out = desk.base.Out {}
+    let _ = update(mut r, facts(), ROOM, move m, mut out)
+    for x in out.asks { if x is .Copy { text } { return text.clone() } }
+    ""
+}
+
+/// The middle of the cell, a little to its left.
+priv fn press(col: u64, row: u64, clicks: u32) -> Reading { .Press { x: 8.0 + col.to_f32() * 10.0 + 1.0, y: row.to_f32() * 20.0 + 5.0, clicks } }
+
+priv fn drag(col: u64, row: u64) -> Reading { .Drag { x: 8.0 + col.to_f32() * 10.0 + 1.0, y: row.to_f32() * 20.0 + 5.0 } }
+
+test "what is marked is copied with the breaks of the document and not those of the window" {
+    let r = reader("# Plan\n\nSome **bold words** and enough of them that the line is broken here.\n\n- first\n- second\n", true)
+    assert r.paper.rows.len() > 6
+    let _ = does(mut r, .Press { x: 67.0, y: 45.0, clicks: 1 })
+    let _ = does(mut r, .Scroll { rows: 3 })
+    let _ = does(mut r, drag(20, 20))
+    let _ = does(mut r, .Lift)
+    // A mouse that only moves marks nothing.
+    let _ = does(mut r, drag(0, 0))
+    let text = does(mut r, .Copy)
+    assert text.starts_with("bold words and enough of them that the line is broken here.\n\n") && text.contains("\n• first\n") && text.ends_with("second")
+    // The same is marked in a narrower room.
+    r.fit(facts(), ui.Size { w: 216.0, h: 100.0 })
+    std.test.assert_eq("narrow", does(mut r, .Copy), text)
+}
+
+test "two clicks mark a word and three the line, and nothing marked is all of it" {
+    let r = reader("one tw\u{00f6} three\nfour", false)
+    std.test.assert_eq("all", does(mut r, .Copy), "one tw\u{00f6} three\nfour")
+    let _ = does(mut r, press(5, 0, 2))
+    std.test.assert_eq("word", does(mut r, .Copy), "tw\u{00f6}")
+    let _ = does(mut r, press(5, 0, 3))
+    std.test.assert_eq("line", does(mut r, .Copy), "one tw\u{00f6} three")
+    let _ = does(mut r, press(5, 0, 1))
+    assert r.marked is .None
+}
+
+test "a match is found over a break of the window, and shown" {
+    let r = reader("${std.text.join(["some line of text" for _ in 0..30], "\n")}\nthe needle is a long way down and Needle again\n", false)
+    let _ = does(mut r, .Find)
+    let _ = does(mut r, .Finding(.Look { text: "needle" }))
+    let s = r.sought ?? { assert false; return }
+    assert s.hits.len() == 2 && s.at == 0 && r.top > 20
+    // Around at the end, and a capital counts.
+    let _ = does(mut r, .Finding(.Step { older: false }))
+    let _ = does(mut r, .Finding(.Step { older: false }))
+    let _ = does(mut r, .Finding(.Look { text: "Needle" }))
+    let t = r.sought ?? { assert false; return }
+    assert t.hits.len() == 1 && t.at == 0
+    let _ = does(mut r, .Finding(.Look { text: "down and Needle" }))
+    assert r.sought is .Some(u) && u.hits.len() == 1
+    let _ = does(mut r, .Finding(.End))
+    assert r.sought is .None
+}
+
+test "a match does not go from one paragraph into the next, and a cell of a table has its own" {
+    let r = reader("over\n\nland\n\n| a | b |\n| --- | --- |\n| over | land |\n", true)
+    let _ = does(mut r, .Find)
+    let _ = does(mut r, .Finding(.Look { text: "overland" }))
+    assert r.sought is .Some(s) && s.hits.is_empty()
+    let _ = does(mut r, .Finding(.Look { text: "land" }))
+    assert r.sought is .Some(t) && t.hits.len() == 2
+}
+
+test "the other way of showing it stays at the same line" {
+    let r = reader("${std.text.join(["para ${i}\n" for i in 0..60], "\n")}", true)
+    let _ = does(mut r, .Scroll { rows: 40 })
+    let line = r.paper.rows[r.top].line
+    let _ = does(mut r, .Source)
+    assert r.paper.rows[r.top].line >= line && r.paper.rows[r.top].line <= line + 1
+}
+
+test "a table is copied with a tab for each column, and a list with its marks" {
+    let r = reader("| a | b | c |\n| --- | --- | --- |\n| one | | three |\n| | two | |\n\n10. ten\n- [x] done\n", true)
+    let text = r.paper.words_in(Span { from: 0, to: r.paper.doc.text.len() })
+    std.test.assert_msg(text == "a\tb\tc\none\t\tthree\n\ttwo\n\n10. ten\n\n☑ done", text)
+}
+
+test "keys go through the links, bring the chosen one into view and follow it" {
+    let r = reader("${std.text.join(["more" for _ in 0..30], "\n\n")}\n\n[a](https://a.b/c) [@7](phux://pane/@7) [Do](phux:do/take)", true)
+    let out = desk.base.Out {}
+    assert r.key(facts(), .Enter, ui.Mods {}) is .None
+    assert r.key(facts(), .Tab, ui.Mods { shift: true }) is .Some(.Choose { back: true })
+    let _ = update(mut r, facts(), ROOM, .Choose { back: true }, mut out)
+    assert r.chosen == 3 && r.top > 0
+    assert r.key(facts(), .Enter, ui.Mods {}) is .Some(.Go)
+    assert update(mut r, facts(), ROOM, .Go, mut out) == .Some("phux:do/take")
+    let _ = update(mut r, facts(), ROOM, .Choose { back: false }, mut out)
+    assert r.chosen == 1
+}
+
+test "a short conversation stands at the end of its tile, and is marked where it is seen" {
+    let r = Reader { follows: true }
+    r.set(facts(), ui.Size { w: 416.0, h: 400.0 }, "word\n", .Some(.Creator { you: "" }))
+    let by = r.above()
+    assert by > 300.0 && by + r.paper.high() <= 400.0
+    let _ = update(mut r, facts(), ui.Size { w: 416.0, h: 400.0 }, .Press { x: 30.0, y: by + 15.0, clicks: 2 }, mut desk.base.Out {})
+    assert r.marked == .Some(Span { from: 0, to: 4 })
+}
+
+test "a table may be wider than what is read, and what is read begins where it does" {
+    let table = "| a | b |\n|---|---|\n| ${std.text.join(["word" for _ in 0..12], " ")} | ${std.text.join(["word" for _ in 0..12], " ")} |\n"
+    let p = Paper.of("${std.text.join(["word" for _ in 0..90], " ")}\n\n${table}", .Creator { you: "" })
+    let _ = p.fit(facts(), 1600.0)
+    let far: f32 = 0.0
+    for r in p.rows { for x in p.parts[r.from..r.to] { if r.kind is .Cells { .. } { far = std.num.max(far, x.at + x.wide) } else { assert x.at + x.wide <= p.edge } } }
+    assert far > p.edge && p.rows[0].left == p.rows[p.rows.len() - 1].left
+}
+
+test "a table is copied as it was written, however narrow the tile is" {
+    let p = Paper.of("|  | name | what |\n|---|---|---|\n|  | one | many words that need two lines |\n| 3 |  | end |\n", .Other)
+    let _ = p.fit(facts(), 200.0)
+    let all = p.words_in(Span { from: 0, to: p.doc.text.len() })
+    assert all == "\tname\twhat\n\tone\tmany words that need two lines\n3\t\tend"
+    let at = p.doc.text.find("many") ?? 0
+    assert p.words_in(Span { from: at, to: at + 4 }) == "many"
+}
+
+priv fn at_end(r: Reader) -> bool { r.top + r.fits >= r.paper.rows.len() }
+
+test "who is at the end of a conversation stays there, and who reads above it stays too" {
+    let some = "# Plan\n\n${std.text.join(["A line that is long enough to be broken in a narrow tile, number ${i}." for i in 0..12], "\n\n")}\n"
+    let more = "${some}\n## Later\n\nOne more that is long enough to be broken in a narrow tile.\n"
+    let r = Reader { follows: true }
+    r.set(facts(), ROOM, some, .Some(.Creator { you: "" }))
+    assert at_end(r)
+    r.set(facts(), ROOM, more, .Some(.Creator { you: "" }))
+    assert at_end(r)
+    r.fit(facts(), ui.Size { w: 260.0, h: 100.0 })
+    assert at_end(r)
+    let _ = update(mut r, facts(), ui.Size { w: 260.0, h: 100.0 }, .Scroll { rows: -3 }, mut desk.base.Out {})
+    let (top, line) = (r.top, r.paper.rows[r.top].line)
+    r.set(facts(), ui.Size { w: 260.0, h: 100.0 }, "${more}\nAnd another.\n", .Some(.Creator { you: "" }))
+    assert !at_end(r) && r.top == top && r.paper.rows[r.top].line == line
+}
+
+test "a button that comes to another place can't be pressed at once, and one that stays can" {
+    let r = Reader.new()
+    r.set(facts(), ROOM, "[One](phux:do/take?task=1)\n\n[Two](phux:do/take?task=2)\n", .Some(.Creator { you: "" }))
+    assert r.paper.fresh.len() == 2
+    for x in mut r.paper.fresh { x.1 = 7 }
+    r.set(facts(), ROOM, "[Drop](phux:do/drop) [One](phux:do/take?task=1)\n\n[Two](phux:do/take?task=2)\n", .Some(.Creator { you: "" }))
+    // The one that stays is no older for it, and no younger.
+    assert r.paper.fresh == [("phux:do/drop", 0), ("phux:do/take?task=1", 0), ("phux:do/take?task=2", 7)]
+}
+
+priv fn said(id: str, by: bphux.server.Speaker, text: str) -> bphux.server.Said { bphux.server.Said { id: id.clone(), by, text: text.clone() } }
+
+/// Many entries, the last of them as it is now.
+priv fn chat(n: u64, last: str) -> bphux.server.Talk {
+    let t = bphux.server.Talk {}
+    for i in 0..n { t.said.push(said("e${i}", if i % 2 == 0 { .Person } else { .Agent }, "entry ${i} has some words that go over the end of a line here")) }
+    t.said.push(said("last", .Agent, last))
+    t
+}
+
+priv fn hears(mut r: Reader, was: bphux.server.Talk, now: bphux.server.Talk) { r.goes_on(facts(), ROOM, was, now, [], false) }
+
+priv fn in_rows(p: Paper) -> Vec<(u64, i64, u64, u64)> { [(r.line, (r.y * 8.0).to_i64(), r.from, r.to) for r in p.rows] }
+
+test "a conversation that streams is laid out as one that came at once" {
+    let steps = ["On it.", "On it.\n\n| a | b |\n|---|---|\n| one | two |", "On it.\n\n| a | b |\n|---|---|\n| one | two |\n\n```\ncode\n```\n\n- [x](https://x.example)"]
+    let r = Reader.new()
+    r.follows = true
+    let was = bphux.server.Talk {}
+    for k in 0..steps.len() {
+        let now = chat(6, steps[k])
+        hears(mut r, was, now)
+        let whole = Reader.new()
+        hears(mut whole, bphux.server.Talk {}, now)
+        assert in_rows(r.paper) == in_rows(whole.paper) && r.paper.parts.len() == whole.paper.parts.len() && r.paper.doc.text == whole.paper.doc.text
+        // Who is at the end stays there.
+        assert r.top + r.fits >= r.paper.rows.len()
+        was = move now
+    }
+}
+
+test "what streams moves nobody who reads, and what is marked stays marked" {
+    let r = Reader.new()
+    r.follows = true
+    let was = chat(20, "one")
+    hears(mut r, bphux.server.Talk {}, was)
+    let _ = does(mut r, .End { last: .Top })
+    let _ = does(mut r, .Scroll { rows: 4 })
+    let _ = does(mut r, press(12, 1, 2))
+    let word = does(mut r, .Copy)
+    assert !word.is_empty() && r.marked is .Some(_)
+    let y = r.paper.rows[r.top].y
+    let now = chat(20, "one and two, with\n\n- much\n- more")
+    hears(mut r, was, now)
+    assert r.top == 4 && r.paper.rows[4].y == y
+    std.test.assert_eq("still marked", does(mut r, .Copy), word)
+    // Its beginning goes, and the reader is at the same words.
+    let words = r.paper.doc.text[r.paper.byte_of(r.top)..].clone()
+    let less = now.clone()
+    let _ = less.said.remove(0) ?? { assert false; return }
+    hears(mut r, now, less)
+    assert r.paper.doc.text[r.paper.byte_of(r.top)..] == words
+    std.test.assert_eq("marked still", does(mut r, .Copy), word)
+}
+
+test "a mark in what streams stays, and holds the end where it is" {
+    let r = Reader.new()
+    r.follows = true
+    let was = chat(8, "alpha beta")
+    hears(mut r, bphux.server.Talk {}, was)
+    let last = r.paper.rows.len() - 1
+    let _ = does(mut r, press(2, last - r.top, 2))
+    std.test.assert_eq("word", does(mut r, .Copy), "alpha")
+    let top = r.top
+    hears(mut r, was, chat(8, "alpha beta gamma\n\nand more\n\nand more"))
+    std.test.assert_eq("word still", does(mut r, .Copy), "alpha")
+    assert r.top == top
+}
+
+test "what is found is marked like in a terminal, and the letters of the match it is at can be read" {
+    let r = reader("a needle, and a needle", false)
+    let _ = does(mut r, .Find)
+    let _ = does(mut r, .Finding(.Look { text: "needle" }))
+    let f = facts()
+    let lit = r.lit(f, r.paper.rows.len())
+    assert lit.len() == 2 && lit[0].ink == f.look.marks.now && lit[1].ink == f.look.marks.all && lit[1].over is .None
+    let row = r.paper.rows[0]
+    let cut = pieces(r.paper, f, row, r.paper.parts[row.from], lit)
+    let said = [r.paper.text_of(x.0) for x in cut]
+    assert said == ["a ", "needle", ", and a needle"]
+    assert cut[1].1 == .Some(f.look.marks.over) && cut[0].1 is .None && cut[2].1 is .None
+    assert cut[2].0.at == cut[1].0.at + cut[1].0.wide
+}

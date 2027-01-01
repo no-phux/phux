@@ -1,0 +1,83 @@
+/// The colours of a terminal that wears no theme: ours, so that a new Blood does not paint one differently.
+namespace desk.base
+
+priv const DARK: [u32; 16] = [
+    0x181a21, 0xe06c75, 0x98c379, 0xe5c07b, 0x61afef, 0xc678dd, 0x56b6c2, 0xabb2bf,
+    0x5c6575, 0xff7f89, 0xbae29a, 0xf7d690, 0x82c6ff, 0xdc94f2, 0x74d2de, 0xeef2f8,
+]
+priv const LIGHT: [u32; 16] = [
+    0x1f2328, 0xcf222e, 0x1a7f37, 0x9a6700, 0x0969da, 0x8250df, 0x0e7490, 0xafb8c1,
+    0x57606a, 0xa40e26, 0x116329, 0x7d4e00, 0x0550ae, 0x6639ba, 0x0b5e75, 0xeaeef2,
+]
+
+pub fn colours(kind: ui.terminal.ThemeKind) -> ui.terminal.Theme {
+    match kind {
+        .Dark => ui.terminal.Theme {
+            fg: srgb(0xe0e4eb), bg: srgb(0x0f1116), cursor: srgb(0xe6ecf5), cursor_text: srgb(0x0f1116)
+            selection_bg: srgb(0x344e78), selection_alpha: 0.42
+            match_bg: srgb(0x5e4a12), active_match_bg: srgb(0xf2bd45), link_color: srgb(0x63a9ff)
+            ansi: sixteen(DARK)
+        }
+        .Light => ui.terminal.Theme {
+            fg: srgb(0x1f2328), bg: srgb(0xfafbfd), cursor: srgb(0x1f2328), cursor_text: srgb(0xfafbfd)
+            selection_bg: srgb(0xa8c9f7), selection_alpha: 0.48
+            match_bg: srgb(0xffe58a), active_match_bg: srgb(0xffb224), link_color: srgb(0x1260d6)
+            ansi: sixteen(LIGHT)
+        }
+    }
+}
+
+/// A terminal of one cell in these colours. It keeps no lines: a pane lends it the screen that has them.
+pub fn blank(kind: ui.terminal.ThemeKind) -> ui.terminal.PaneState {
+    let view = ui.terminal.PaneState.with_scrollback(1, 1, kind, 0, ui.terminal.HostPlatform.current())
+    view.set_custom_theme(colours(kind), kind)
+    view
+}
+
+priv fn sixteen(bits: [u32; 16]) -> [vt.Rgb; 16] {
+    let out: [vt.Rgb; 16] = [srgb(0); 16]
+    for i in 0..16 { out[i] = srgb(bits[i]) }
+    out
+}
+
+priv fn srgb(bits: u32) -> vt.Rgb {
+    let c = rgb_of(bits)
+    vt.Rgb { r: c.r, g: c.g, b: c.b }
+}
+
+/// What marks a match, and the one that a search is at. Letters on it are as dark or as light as `over`.
+@derive(Copy)
+pub struct Marks { pub all: ui.Color, pub now: ui.Color, pub over: ui.Color }
+
+/// How much of a mark there is over the ground, as `ui.terminal` draws them.
+priv const MARKED: f32 = 0.62
+priv const MARKED_NOW: f32 = 0.96
+/// Text on a mark can be read as well as this, or nearly as well as on the ground of a theme that has less.
+priv const READS: f32 = 4.5
+priv const NEARLY: f32 = 0.88
+
+/// Our colours with the marks of a search made for a theme's. The match it is at has the theme's own yellow where that
+/// stands out, and the others are as far from the letters as they have to be.
+pub fn marked(kind: ui.terminal.ThemeKind, text: vt.Rgb, ground: vt.Rgb, yellow: vt.Rgb) -> ui.terminal.Theme {
+    let t = colours(kind)
+    if ui.terminal.srgb_contrast_ratio(yellow, ground) >= 3.0 { t.active_match_bg = yellow }
+    let least = std.num.min(READS, ui.terminal.srgb_contrast_ratio(text, ground) * NEARLY)
+    let far: u8 = if kind is .Dark { 0 } else { 255 }
+    let full = t.match_bg
+    for i in 0..20u64 {
+        if ui.terminal.srgb_contrast_ratio(text, mixed(ground, t.match_bg, MARKED)) >= least { break }
+        t.match_bg = mixed(full, vt.Rgb { r: far, g: far, b: far }, (i + 1).to_f32() * 0.05)
+    }
+    t
+}
+
+/// The same for what is no terminal.
+pub fn marks_of(t: ui.terminal.Theme) -> Marks {
+    let c = t.active_match_bg
+    let dark = vt.Rgb { r: 17, g: 19, b: 24 }
+    let light = vt.Rgb { r: 245, g: 246, b: 250 }
+    let over = if ui.terminal.srgb_contrast_ratio(dark, c) >= ui.terminal.srgb_contrast_ratio(light, c) { dark } else { light }
+    Marks { all: ui.Color.srgb(t.match_bg.r, t.match_bg.g, t.match_bg.b, MARKED), now: ui.Color.srgb(c.r, c.g, c.b, MARKED_NOW), over: ui.Color.srgb(over.r, over.g, over.b, 1.0) }
+}
+
+priv fn mixed(a: vt.Rgb, b: vt.Rgb, part: f32) -> vt.Rgb { vt.Rgb { r: step_to(a.r, b.r, part), g: step_to(a.g, b.g, part), b: step_to(a.b, b.b, part) } }

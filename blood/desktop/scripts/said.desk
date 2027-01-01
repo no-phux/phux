@@ -1,0 +1,34 @@
+# What the app says by itself lies over no pane: beside Find, or below the panes without the list.
+focus
+size 1000 640
+wait $
+run split-right
+wait $
+type clear; printf '\033]52;c;?\007'; echo first-line-$((1+1))
+key enter
+wait wants to read your clipboard
+wait first-line-2
+shot said-list.png
+run toggle-list
+wait wants to read your clipboard
+shot said-below.png
+click No
+gone wants to read your clipboard
+run toggle-list
+run split-down
+type echo third-$((1+1))
+key enter
+wait third-2
+run close-pane
+wait Closed
+shot said-undo.png
+size 520 400
+sleep 300
+shot said-small.png
+size 1000 640
+# No row of a name has room for this one while two panes are beside each other.
+sh kill $(phux status --json | sed -n 's/^ *"pid": *\([0-9]*\).*/\1/p')
+wait The phux server on this computer has stopped.
+shot said-stopped.png
+click Start
+gone The phux server on this computer has stopped.

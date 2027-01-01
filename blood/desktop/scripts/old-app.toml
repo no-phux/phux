@@ -1,0 +1,5 @@
+[rune.keys]
+"ctrl+shift+u" = "split-right"
+"ctrl+b>s" = "split-down"
+"ctrl+alt+p" = "popup"
+"ctrl+shift+g" = "none"

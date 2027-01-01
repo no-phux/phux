@@ -1,0 +1,59 @@
+# A second visit makes the last pane the default choice. Typing replaces that choice.
+focus
+size 1000 640
+wait $
+type echo home-$((2+3))
+key enter
+wait home-5
+sh phux new -s zebra --json
+wait ended 0
+wait zebra, text
+run show session=zebra
+gone home-5
+wait $
+type echo striped-$((3+4))
+key enter
+wait striped-7
+run find
+wait Recent
+shot switcher.png
+key enter
+wait home-5
+run find
+wait Recent
+type zbr
+wait zebra
+key enter
+wait striped-7
+run find
+wait Recent
+key enter
+wait home-5
+# Closing an inactive session must not switch to it, even while asking.
+right zebra, text
+wait Show Session
+shot session-menu.png
+click Close Session
+wait Close zebra?
+wait home-5
+shot confirm.png
+key enter
+gone Close zebra?
+wait zebra, text
+run find
+wait Search panes
+type close zbr
+wait Close Session: zebra
+key enter
+wait Close zebra?
+key escape
+gone Close zebra?
+wait home-5
+right zebra, text
+wait Show Session
+key down
+key enter
+wait Close zebra?
+click Close Session
+gone zebra, text
+wait home-5

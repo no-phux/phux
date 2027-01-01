@@ -1,0 +1,15 @@
+# A phone that shows a pane first gives way to a computer that opens it, takes the size while it is read there, and leaves it to the computer.
+# before phux new --json -s wide -- /bin/sh -c 'n=0; was=; say() { set -- $(stty size); now=narrow; [ $2 -gt 60 ] && now=roomy; [ "$now" = "$was" ] || { n=$((n+1)); was=$now; echo $now$n; }; }; trap say WINCH; say; while :; do sleep 0.1; done'
+# before printf 'focus\nsize 1200 800\nwait narrow4\nwait roomy5\nrun find\nsleep 1000\n' > $HOME/desktop.desk
+focus
+size 393 852
+phone 59 34
+wait Sessions
+click wide
+wait narrow2
+sleep 1000
+sh "$DESK" --session wide --script $HOME/desktop.desk
+wait roomy3
+wait narrow4
+click Show the List
+wait ended 0

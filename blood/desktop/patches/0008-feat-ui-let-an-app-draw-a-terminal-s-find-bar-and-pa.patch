@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phall <phall@noreply.github.com>
+Date: Thu, 24 Dec 2026 19:00:24 +0000
+Subject: [PATCH] feat(ui): let an app draw a terminal's find bar and paste
+ question
+
+`PaneState.own_overlays` leaves both out of `view_pane`.
+
+diff --git a/pkg/ui/terminal/render.blood b/pkg/ui/terminal/render.blood
+index 7dc0bce905a067dbeb3371e473fa40822ab3d95b..14057a19f55b3212b67170e5fa1985b501ce3cc2 100644
+--- a/pkg/ui/terminal/render.blood
++++ b/pkg/ui/terminal/render.blood
+@@ -3375,6 +3375,7 @@ pub fn view_pane<Msg>(state: PaneState, mut v: ui.View<Msg>) {
+         let (pane_width, pane_height) = rn_pane_dims(state)
+         match state.overlay {
+             .None => {}
++            _ if state.own_overlays => {}
+             .Find(find_bar) => {
+                 emit_find_pill(mut v, state, find_bar, pane_width)
+             }
+diff --git a/pkg/ui/terminal/session.blood b/pkg/ui/terminal/session.blood
+index 334f2744b2ea0cde9ff501e7cd6e7debd195f2a8..2b2f749ce7b1aaf64871b5cb4bc497406ac42ada 100644
+--- a/pkg/ui/terminal/session.blood
++++ b/pkg/ui/terminal/session.blood
+@@ -166,6 +166,9 @@ pub struct PaneState {
+     priv published_selection_text: Option<str>,
+     priv published_selection_html: Option<str>,
+     focused: bool,
++    /// The app draws the find bar and the paste question itself: `view_pane` leaves out its own, takes no
++    /// press for it, and still marks the matches.
++    own_overlays: bool = false,
+     overlay: Overlay,
+     priv overlay_press: Option<OverlayHit> = .None,
+     priv overlay_hover: Option<OverlayHit> = .None,
+@@ -3146,6 +3149,7 @@ priv fn se_clear_overlay_pointer(mut state: PaneState) {
+ }
+ 
+ priv fn se_find_hit(state: PaneState, x: f32, y: f32) -> Option<OverlayHit> {
++    if state.own_overlays { return .None }
+     let .Find(fb) = state.overlay else { return .None }
+     let (width, _) = rn_pane_dims(state)
+     let layout = find_pill_layout(width, fb.query.len())
+@@ -3160,6 +3164,7 @@ priv fn se_find_hit(state: PaneState, x: f32, y: f32) -> Option<OverlayHit> {
+ }
+ 
+ priv fn se_paste_hit(state: PaneState, x: f32, y: f32) -> Option<OverlayHit> {
++    if state.own_overlays { return .None }
+     let .SafePaste(prompt) = state.overlay else { return .None }
+     if !prompt.presented { return .None }
+     let (width, height) = rn_pane_dims(state)

@@ -1,0 +1,61 @@
+# A session's name resumes its last split. A pane chosen by name takes the next key.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+click work
+wait $
+type echo original$((6*7))
+key enter
+wait original42
+run split-right
+type echo second$((7*7))
+key enter
+wait second49
+sh phux new -s zebra --json
+wait ended 0
+click 120 80
+wait Current
+wait All Sessions
+shot title-sessions.png
+click 200 130
+gone All Sessions
+wait second49
+click 120 80
+wait All Sessions
+drag 82 380 310 380
+wait zebra
+sleep 400
+click 195 380
+wait $
+gone second49
+type echo striped$((3*7))
+key enter
+wait striped21
+click 120 80
+wait All Sessions
+key left
+sleep 400
+key enter
+wait second49
+gone striped21
+click 120 80
+wait All Sessions
+click All Sessions
+wait Dismiss sessions
+click zebra
+wait striped21
+gone second49
+click Show the List
+wait Show tabs in work
+click Show tabs in work
+wait Hide tabs in work
+click shell @2
+wait original42
+gone striped21
+type echo here$((7*8))
+key enter
+wait here56
+drag 155 80 85 80
+wait second49
+gone here56

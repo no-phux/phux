@@ -1,0 +1,62 @@
+/// One recording, from the press to the text. What was said is kept until the text of it is there: a model that is
+/// still being loaded, or a microphone that goes away, loses none of it.
+namespace voice
+
+/// Below this it is a room, not a voice, in dB below the loudest there can be.
+priv const QUIET_DB: f32 = -60.0
+priv const LOUDEST_DB: f32 = -12.0
+/// Only a device that is switched off gives less than this.
+priv const NOTHING_DB: f32 = -85.0
+/// After so long of that the person is told.
+priv const SILENT_NS: u64 = 1500000000
+/// How often the app hears how loud it is.
+priv const LEVEL_NS: u64 = 40000000
+/// What is said while the key is let go still belongs to it.
+priv const TAIL_NS: u64 = 180000000
+/// Longer than this nobody talks on purpose: ten minutes.
+pub const MOST_SAMPLES: u64 = 9600000
+
+pub struct Take {
+    pub id: u64,
+    pub names: Vec<str>,
+    pub pcm: Vec<f32> = [],
+    /// How much of it the engine was given for the words while the person speaks.
+    pub fed: u64 = 0,
+    pub streams: bool = false,
+    pub words: str = "",
+    priv from_ns: u64,
+    priv leveled_ns: u64 = 0,
+    priv loudest: f32 = -180.0,
+    priv heard: bool = false,
+    priv warned: bool = false,
+    /// When the last of it is in.
+    pub ends_ns: Option<u64> = .None,
+    /// Why it ended by itself.
+    pub cut: str = "",
+}
+
+pub fn Take.new(id: u64, names: Vec<str>, now_ns: u64) -> Take { Take { id, names: names.clone(), from_ns: now_ns } }
+
+/// Adds what was heard, and says what the app should know of it.
+pub fn Take.hear(mut t: Take, some: Vec<f32>, now_ns: u64) -> Vec<Say> {
+    let out: Vec<Say> = []
+    if !some.is_empty() && !t.heard { t.heard = true; out.push(.Hears { id: t.id }) }
+    t.pcm.append_copy(some)
+    if !some.is_empty() { t.loudest = std.num.max(t.loudest, audio.level_db(some)) }
+    if t.loudest < NOTHING_DB && !t.warned && now_ns >= t.from_ns + SILENT_NS { t.warned = true; out.push(.Silent { id: t.id }) }
+    if now_ns >= t.leveled_ns + LEVEL_NS && !some.is_empty() { t.leveled_ns = now_ns; out.push(.Loud { id: t.id, at: loudness(audio.level_db(some)) }) }
+    out
+}
+
+pub fn Take.end(mut t: Take, now_ns: u64) { if t.ends_ns is .None { t.ends_ns = .Some(now_ns + TAIL_NS) } }
+
+pub fn Take.is_over(t: Take, now_ns: u64) -> bool { if t.ends_ns is .Some(at) { now_ns >= at } else { false } }
+
+/// It holds nothing that could be a voice, so the engine is not asked: from silence it makes words of its own.
+pub fn Take.is_silent(t: Take) -> bool { t.loudest < QUIET_DB }
+
+/// From 0 to 100, as an ear would have it.
+pub fn loudness(db: f32) -> u64 {
+    let part = (db - QUIET_DB) / (LOUDEST_DB - QUIET_DB)
+    (std.num.clamp(part, 0.0, 1.0) * 100.0).round().to_u64()
+}

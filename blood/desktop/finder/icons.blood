@@ -1,0 +1,55 @@
+namespace desk.finder
+
+priv fn stroke(mut p: ui.canvas.Ctx, ink: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32) {
+    p.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(right, bottom), ink)
+}
+
+priv fn lens(mut p: ui.canvas.Ctx, ink: ui.canvas.StrokeStyle) {
+    p.arc(ui.canvas.Pt.new(6.5, 6.5), 5.0, 0.0, 6.284, ink)
+    stroke(mut p, ink, 10.0, 10.0, 14.5, 14.5)
+}
+
+priv fn frame(mut p: ui.canvas.Ctx, ink: ui.canvas.StrokeStyle) {
+    stroke(mut p, ink, 1.0, 2.5, 15.0, 2.5)
+    stroke(mut p, ink, 14.5, 2.5, 14.5, 13.5)
+    stroke(mut p, ink, 15.0, 13.5, 1.0, 13.5)
+    stroke(mut p, ink, 1.5, 13.5, 1.5, 2.5)
+}
+
+priv fn symbol(go: Go, color: ui.Color, mut p: ui.canvas.Ctx) {
+    let ink = ui.canvas.StrokeStyle { width: 1.35, ink: color }
+    match go {
+        .Options => command_icon("settings", ink, mut p),
+        .Read { .. } | .None => lens(mut p, ink),
+        .Show { .. } | .Switch { .. } => frame(mut p, ink),
+        .Visit { .. } => { frame(mut p, ink); stroke(mut p, ink, 5.5, 3.0, 5.5, 13.0) },
+        .Run { name } => command_icon(name, ink, mut p),
+        .End { .. } => command_icon("end-session", ink, mut p),
+    }
+}
+
+priv fn command_icon(name: str, ink: ui.canvas.StrokeStyle, mut p: ui.canvas.Ctx) {
+    match name {
+        "new-pane" => {
+            stroke(mut p, ink, 8.0, 2.0, 8.0, 14.0)
+            stroke(mut p, ink, 2.0, 8.0, 14.0, 8.0)
+        },
+        "split-right" => { frame(mut p, ink); stroke(mut p, ink, 8.0, 3.0, 8.0, 13.0) },
+        "new-window" | "split-down" => {
+            let y: f32 = if name == "new-window" { 5.5 } else { 8.0 }
+            frame(mut p, ink)
+            stroke(mut p, ink, 2.0, y, 14.0, y)
+        },
+        "settings" => desk.base.settings_icon(mut p, ink),
+        "keys" => {
+            frame(mut p, ink)
+            for i in 0..3 { let x = 4.5 + i.to_f32() * 3.0; stroke(mut p, ink, x, 6.0, x + 1.0, 6.0) }
+            stroke(mut p, ink, 5.0, 10.0, 11.0, 10.0)
+        },
+        _ => {
+            stroke(mut p, ink, 2.0, 3.0, 7.0, 8.0)
+            stroke(mut p, ink, 7.0, 8.0, 2.0, 13.0)
+            stroke(mut p, ink, 8.0, 12.5, 15.0, 12.5)
+        },
+    }
+}

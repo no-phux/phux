@@ -1,0 +1,57 @@
+namespace desk
+
+test "a wake ends the wait once without drawing; unseen and effects still refresh" {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<u32, u32>(.Scale1x)
+        defer r.close()
+        let heard: Vec<u32> = []
+        let draws: Vec<u64> = []
+        for turn in 0..5 {
+            let _ = r.next(mut heard, { _s, mut sh =>
+                sh.window(1, "Wake", 200.0, 100.0)
+                if turn == 1 || turn == 2 { sh.at("wake", 0, 1) }
+                if turn == 3 { sh.at("ordinary", 0, 2) }
+                if turn == 4 { sh.at("effect", 0, 3) }
+            }, { _w, _s, mut _v => draws.push(turn) }, { mut s, move msg, mut cmds =>
+                s.push(msg)
+                if msg == 2 { cmds.unseen() } else { cmds.inert() }
+                if msg == 3 { cmds.send(4) }
+            })
+        }
+        assert heard == [1, 2, 3, 4]
+        // The message that an effect sends comes before the draw.
+        assert draws == [0, 3, 4]
+    }
+}
+
+test "a wake behind a focus request leaves the frame and its key route intact" {
+    provide { ui.WindowHost } {
+        let r = ui.app.Runner.open_headless<u32, u32>(.Scale1x)
+        defer r.close()
+        let button = ui.Id.root().child("go")
+        let heard: Vec<u32> = []
+        let drew = false
+        for turn in 0..3 {
+            let _ = r.next(mut heard, { _s, mut sh =>
+                sh.window(1, "Focus", 200.0, 100.0)
+                if turn == 1 { sh.at("focus", 0, 1); sh.at("wake", 0, 2) }
+                if turn == 2 { sh.at("another", 0, 3) }
+            }, { _w, _s, mut v =>
+                if turn == 2 { drew = true }
+                v.button("go", "Go", 4)
+            }, { mut s, move msg, mut cmds =>
+                s.push(msg)
+                if msg == 1 { cmds.focus(button) } else { cmds.inert() }
+            })
+        }
+        assert heard == [1, 2, 3]
+        assert drew
+        let slot = r.take_slot(0)
+        assert slot is .Some(_)
+        if move slot is .Some(lw) {
+            defer r.restore_slot(0, move lw)
+            assert lw.session.scene.focused() == button
+            assert !lw.session.scene.needs_routes_step()
+        }
+    }
+}

@@ -1,0 +1,25 @@
+# The session title precedes the pane controls on the right.
+size 1000 640
+focus
+wait $
+type echo a$((1+1))
+key enter
+wait a2
+sh phux new -s other --json
+wait ended 0
+wait other, text
+run show-beside session=other
+wait other, text @ 6
+type echo d$((1+1))
+key enter
+wait d2
+# The other session is empty now, so its place in the window goes.
+run move-left
+gone other, text @ 6
+wait d2
+run undo
+wait other, text @ 6
+wait a2
+wait d2
+gone Could not
+shot move.png

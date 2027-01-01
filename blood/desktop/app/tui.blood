@@ -1,0 +1,81 @@
+/// A local terminal attached to the same session. The desktop keeps its layout
+/// and connections; closing the terminal only detaches this extra client.
+namespace desk.app
+
+pub struct Tui {
+    pub session: str,
+    pub view: ui.terminal.PaneState,
+    pub grid: vt.GridSize,
+    pub actions: Vec<ui.terminal.PaneAction> = [],
+    pub ready: bool = false,
+    pub fading_until: u64 = 0,
+}
+
+pub fn App.toggle_tui(mut a: App, w: u64) {
+    if a.windows[w].tui is .Some(_) { a.windows[w].tui = .None; return }
+    if a.windows.any({ x => x.tui is .Some(_) }) { a.say("Just TUI is open in another window."); return }
+    let f: view desk.base.Facts = a.windows[w].facts
+    if f.at >= f.frames.len() || f.frames[f.at].session.is_empty() || !f.frames[f.at].computer.is_empty() {
+        a.say("Open a local session first.")
+        return
+    }
+    let session = f.frames[f.at].session.clone()
+    let cell = a.panes.cell_on(f.window.scale)
+    let grid = cell.grid_for(f.window.w, f.window.h - TUI_TOP)
+    let pane = ui.terminal.PaneState.new(grid.rows, grid.cols, f.look.kind)
+    pane.set_metrics(cell, a.panes.size)
+    pane.focused = true
+    a.windows[w].tui = .Some(Tui { session, grid, view: move pane })
+}
+
+/// The native window buttons and drag region stay clear of the first row.
+pub const TUI_TOP: f32 = 36.0
+
+priv fn draw_tui(f: desk.base.Facts, t: Tui, icons: Option<desk.pane.IconFont>, mut v: ui.View<Msg>) {
+    let style = ui.Style { bg: .Some(f.look.ground), fade_enter: true, transition: f.smoothing.curve(motion.Spring { duration: 0.25, bounce: 0.0 }) }
+    v.col("tui", ui.Box.fill().with_style(v.style(style))) { mut v =>
+        v.rect("band", ui.Box { w: .Fill, h: .Fixed { pt: TUI_TOP } })
+        v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Bar { clicks }) } else { .Take } }
+        v.stack("terminal", ui.Box.fill()) { mut v => ui.terminal.view_pane(t.view, mut v); desk.pane.icons(icons, t.view, false, mut v) }
+        v.describe_label("Phux TUI")
+        v.on_input { move e => tui_pointer(t, f.mac, e) }
+    }
+}
+
+priv fn tui_mods(m: ui.Mods, mac: bool) -> vt.KeyMods {
+    let bits = desk.base.mod_bits(m, mac)
+    vt.KeyMods { shift: m.shift, alt: m.opt, ctrl: bits & bphux.input.CTRL != 0, super_key: bits & bphux.input.SUPER != 0 }
+}
+
+priv fn tui_pointer(t: Tui, mac: bool, e: ui.InputEvent) -> ui.Reply<Msg> {
+    let (col, row) = t.view.metrics.hit_cell(e.x, e.y, t.grid)
+    let mods = tui_mods(e.mods, mac)
+    let input: ui.terminal.PaneInput = match e.kind {
+        .Down { button: .Left, .. } => .PointerDown { button: .Left, col, row, x_pt: e.x, y_pt: e.y, clicks: .Single, mods },
+        .Up { button: .Left } => .PointerUp { button: .Left, col, row, x_pt: e.x, y_pt: e.y, mods },
+        .Move => .PointerMove { col, row, x_pt: e.x, y_pt: e.y, mods },
+        .Wheel { dy, .. } => .Scroll { delta_lines: if dy > 0.0 { 1 } else { -1 }, mods, col, row, x_pt: e.x, y_pt: e.y },
+        _ => return .Take,
+    }
+    .Send(.TuiInput { input })
+}
+
+priv fn tui_keys(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    v.on_input { move e => tui_key(f, e) }
+    for k in f.keys { if tui_shortcut(k.1) { v.key(k.0.key, k.0.mods, .Run { name: k.1.clone() }) } }
+}
+
+priv fn tui_key(f: desk.base.Facts, e: ui.InputEvent) -> ui.Reply<Msg> {
+    if e.kind is .Text { text } { return .Send(.TuiInput { input: .Commit { text: text.clone(), composed: false } }) }
+    let .Key { key, repeat } = e.kind else { return .Pass }
+    if f.bound(desk.base.Chord.of(key, e.mods)) is .Some(name) && tui_shortcut(name) { return desk.base.left(f, e) }
+    let k: vt.Key = match key {
+        .Char { ch } => .Char(ch), .Space => .Char(' '), .Tab => .Tab, .Enter => .Enter, .Escape => .Escape,
+        .Backspace => .Backspace, .Delete => .Delete, .Insert => .Insert, .Home => .Home, .End => .End,
+        .PageUp => .PageUp, .PageDown => .PageDown, .Left => .Left, .Right => .Right, .Up => .Up, .Down => .Down,
+        .F { n } => .F(n), .Hotkey { .. } => return .Pass,
+    }
+    .Send(.TuiInput { input: .Key(vt.KeyEvent { key: k, mods: tui_mods(e.mods, f.mac), action: if repeat { .Repeat } else { .Press } }) })
+}
+
+priv fn tui_shortcut(name: str) -> bool { name == "find" || name == "just-tui" || name == "paste" }

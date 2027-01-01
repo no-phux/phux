@@ -1,0 +1,76 @@
+namespace desk.base
+
+/// A new pane belongs to the deepest split containing its center. Grow
+/// away from that divider, including when the new child comes first.
+priv fn opening(f: Facts, t: Tile, r: ui.Rect, remaining: f32) -> ui.Rect {
+    let depth: u64 = 0
+    let out = r
+    let x = t.at.x + t.at.w / 2.0
+    let y = t.at.y + t.at.h / 2.0
+    for d in f.dividers {
+        let .Split { line, path } = d.of else { continue }
+        if line != t.pane.line || path.len() < depth || !d.area.contains(x, y) { continue }
+        depth = path.len()
+        out = grow(r, d.upright, if d.upright { x < d.at.x } else { y < d.at.y }, remaining)
+    }
+    out
+}
+
+priv fn grow(r: ui.Rect, upright: bool, first: bool, remaining: f32) -> ui.Rect {
+    let out = r
+    let part = 1.0 - std.num.clamp(remaining, -0.02, 1.0)
+    if upright {
+        out.w *= part
+        if first { out.x = r.right() - out.w }
+    } else {
+        out.h *= part
+        if first { out.y = r.bottom() - out.h }
+    }
+    out
+}
+
+/// A whole connection can also arrive beside or below an existing one.
+priv fn opening_frame(f: Facts, frame: Frame, r: ui.Rect, remaining: f32) -> ui.Rect {
+    for d in f.dividers {
+        let .Frames { before, after } = d.of else { continue }
+        if before >= f.frames.len() || after >= f.frames.len() { continue }
+        if f.frames[after].line == frame.line { return grow(r, d.upright, false, remaining) }
+        if f.frames[before].line == frame.line { return grow(r, d.upright, true, remaining) }
+    }
+    r
+}
+
+/// A connection can switch tabs. A real split leaves at least one sibling
+/// whose count is still moving from the old layout. Blood returns the same
+/// spring sample for repeated reads within this draw, in either tile order.
+priv fn split_progress<M>(frame: Frame, line: str, id: str, token: motion.Token, mut v: ui.View<M>) -> f32 {
+    let count = frame.tiles.len().to_f32()
+    let current = v.spring(id, count, token)
+    let baseline = v.spring(line, count, token)
+    if current != count || current == baseline { return 0.0 }
+    for other in frame.tiles {
+        let sibling = v.spring("$line:${other.pane.pane.host}:${other.pane.pane.id}", count, token)
+        if sibling != current { return current - sibling }
+    }
+    0.0
+}
+
+/// Keep the frame and the pane identities separate so moving a sibling
+/// or changing the order never restarts the entrance.
+pub fn pane_bounds<M>(f: Facts, frame: Frame, t: Tile, r: ui.Rect, mut v: ui.View<M>) -> ui.Rect {
+    if f.smoothing.level is .Off { return r }
+    let token = f.smoothing.token(REFLOW)
+    let line = "layout:${frame.line.n}:${frame.line.gen}"
+    let id = "$line:${t.pane.pane.host}:${t.pane.pane.id}"
+    let remaining = split_progress(frame, line, id, token, mut v)
+    // The sidebar already owns its transition. A change of window size
+    // likewise puts the grid directly under the pointer.
+    let key = "x:$id:${f.list is .Some(_)}:${f.dock is .Some(_)}:${f.window.w}:${f.window.h}"
+    let at = ui.Rect.new(v.spring(key, r.x, token), v.spring("y:$key", r.y, token),
+        std.num.max(0.0, v.spring("w:$key", r.w, token)), std.num.max(0.0, v.spring("h:$key", r.h, token)))
+    if remaining != 0.0 { return opening(f, t, at, remaining) }
+    let frames = f.frames.len().to_f32()
+    let entering = v.spring("frames:$line", frames, token) - v.spring("frames", frames, token)
+    if entering == 0.0 { return at }
+    opening_frame(f, frame, at, entering)
+}

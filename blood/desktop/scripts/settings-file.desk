@@ -1,0 +1,40 @@
+# phux takes the config.toml that the settings write, after a change of each kind. The scripts run with the phux that
+# the app goes out with, so this asks the right one.
+# before cd "$XDG_CONFIG_HOME/phux" && for c in background=0b0e14 foreground=c9d1d9 red=ff6b6b green=7ee787 yellow=f2cc60 blue=5e9cff magenta=d2a8ff cyan=56d4dd; do echo "${c%=*} = \"#${c#*=}\""; done > night.toml; printf "# keep\n[theme]\nfile = \"%s/night.toml\"\n" "$PWD" >> config.toml
+focus
+size 1000 760
+wait $
+run settings
+wait Motion smoothing
+click Decrease Motion smoothing
+wait Low
+# The theme that has the mark is the one from the file.
+click Theme
+wait keep it
+key enter
+wait Motion smoothing
+click Terminal, button
+wait Text size
+click Increase Text size
+wait 14 pt
+click Increase Space around text
+gone Space around text, button, None
+click Cursor, button
+wait Move the preview cursor
+click Cursor style
+wait Underline
+click Bar
+wait Cursor style, button, Bar
+click Rounded corners
+wait Rounded corners, button, On
+click Input, button
+wait Scrollback
+click Copy on select
+click Decrease Scrollback
+click Notifications, button
+wait When an agent finishes
+click When an agent finishes
+sh cd "$XDG_CONFIG_HOME/phux"; cat config.toml desktop.toml; echo kinds $(grep -cE "^ *(font-size|cursor-style|history-limit|copy-on-select|file) *=" config.toml)
+wait kinds 5
+sh phux config check; echo check $?
+wait check 0

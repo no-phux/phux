@@ -1,0 +1,59 @@
+# A key that stays down: what opens and closes does so once, and what goes on step by step goes on.
+focus
+size 1000 640
+wait $
+linux key ctrl-shift-b
+mac key cmd-b
+repeat 5
+linux held key ctrl-shift-b
+mac held key cmd-b
+end
+gone This computer
+type echo hidden-$((1+1))
+key enter
+wait hidden-2
+gone This computer
+linux key ctrl-shift-k
+mac key cmd-k
+repeat 5
+linux held key ctrl-shift-k
+mac held key cmd-k
+end
+wait Search panes
+type settings
+wait Search panes
+key escape
+gone Search panes
+# With the page of its own open too.
+linux key ctrl-shift-,
+mac key cmd-,
+repeat 5
+linux held key ctrl-shift-,
+mac held key cmd-,
+end
+wait Search settings
+key escape
+gone Search settings
+# The keyboard in a field of the list.
+linux key ctrl-shift-b
+mac key cmd-b
+wait Filter, button
+click Filter, button
+type echo
+linux key ctrl-shift-b
+mac key cmd-b
+repeat 4
+linux held key ctrl-shift-b
+mac held key cmd-b
+end
+gone Close filter
+linux key ctrl-shift-=
+mac key cmd-=
+repeat 3
+linux held key ctrl-shift-=
+mac held key cmd-=
+end
+run settings
+click Terminal, button
+wait Text size
+wait 17 pt

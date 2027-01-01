@@ -1,0 +1,13 @@
+/// `phux-voice`: turns speech into text beside the desktop app, on this computer alone. It is a program of its own,
+/// so that what it holds in memory and what goes wrong in it stay away from the windows.
+Package {
+    name: "voice"
+    version: "0.1.0"
+    entry: "voice.main"
+    deps: [
+        Dep { name: "audio" }
+        Dep { name: "hex_asr" }
+        Dep { name: "hex_host", allow_ffi: true }
+    ]
+    ffi: Ffi {}
+}

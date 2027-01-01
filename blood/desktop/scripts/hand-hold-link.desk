@@ -1,0 +1,30 @@
+# In a program that wants the mouse a tap is a click for it. A finger that rests on a link there can open it, after a yes.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+click work
+wait $
+type clear; printf '\033[?1000h\033[?1006hsee https://a.test/path and more%s\n' $((1+1)); cat >/dev/null
+key enter
+wait more2
+click cell 1 10
+gone Open this link
+hold 90 114 90 114
+rest 90 114
+drop 90 114
+wait Open Link
+sleep 100
+shot held.png
+click Open Link
+wait Open this link to a.test?
+shot asked.png
+click Cancel
+gone Open this link
+# Where there is no link, none is offered, and neither is the one from before.
+click 330 400
+hold 330 200 330 200
+rest 330 200
+drop 330 200
+wait Select All
+gone Open Link

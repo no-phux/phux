@@ -1,0 +1,97 @@
+/// The pane under the pointer. Its header or sidebar row keeps the drag until release.
+namespace desk.app
+
+priv const PREVIEW_W: f32 = 232.0
+priv const PREVIEW_H: f32 = 160.0
+
+/// Hold the title under the pointer until the card reaches a window edge.
+priv fn preview_at(info: ui.WindowInfo, x: f32, y: f32) -> ui.Rect {
+    let wide = std.num.min(PREVIEW_W, info.w)
+    let high = std.num.min(PREVIEW_H, info.h)
+    let left = std.num.clamp(x - wide / 2.0, 0.0, info.w - wide)
+    let top = std.num.clamp(y - desk.base.ROW / 2.0, 0.0, info.h - high)
+    ui.Rect.new(left, top, wide, high)
+}
+
+priv fn drag_preview(w: Window, panes: desk.pane.Panes, mut v: ui.View<Msg>) {
+    if w.areas.list.lifted is .Some(row) { lifted_row(w.drawn(), row, mut v); return }
+    let s: view desk.splits.State = w.areas.splits
+    let .Some(on) = s.carried else { return }
+    let f: view desk.base.Facts = w.drawn()
+    let r = preview_at(f.window, s.pointer_x, s.pointer_y)
+    if r.w <= 2.0 * (desk.base.PAD + desk.base.ROUND) || r.h < desk.base.ROW { return }
+    if picture_of(f, on, panes) is .None || r.h <= desk.base.ROW + desk.base.PAD + 2.0 * desk.base.ROUND {
+        r.h = desk.base.ROW
+        r.y = std.num.clamp(s.pointer_y - r.h / 2.0, 0.0, f.window.h - r.h)
+    }
+    let pad = ui.Insets { left: r.x, top: r.y, right: 0.0, bottom: 0.0 }
+    v.stack("drag", ui.Box.fill().with_style(v.style(ui.Style { pad, ..desk.base.comes(f, desk.base.AROUND) }))) { mut v =>
+        // Move the parent immediately. Only the card's disappearing shadow and ground ease out.
+        v.stack("pointer", ui.Box.fixed(r.w, r.h)) { mut v => preview_card(f, on, panes, r, mut v) }
+    }
+}
+
+/// Follow the pointer without easing. Leave the insertion line visible above the card.
+priv fn lifted_row(f: desk.base.Facts, row: desk.list.Lifted, mut v: ui.View<Msg>) {
+    let side = f.list ?? { return }
+    let width = std.num.min(f.window.w, if row.window { PREVIEW_W } else { side.w - 2.0 * desk.base.PAD })
+    let height = desk.list.row_h(f)
+    if width < 48.0 || f.window.h < height { return }
+    let x = if row.window { row.x - width / 2.0 } else { side.x + desk.base.PAD }
+    let left = std.num.clamp(x, 0.0, f.window.w - width)
+    let top = std.num.clamp(row.y + height / 2.0 + desk.base.AROUND, 0.0, f.window.h - height)
+    let pad = ui.Insets { left, top, right: 0.0, bottom: 0.0 }
+    let style = ui.Style { blocks_input: false, radius: f.look.finish.control, shadow_blur: 12.0, shadow_dy: 4.0, pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.raised(f) }
+    v.stack("lift", ui.Box.fill().with_style(v.style(ui.Style { pad, ..desk.base.comes(f, 0.0) }))) { mut v =>
+        v.row("row", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: height }, gap: desk.base.PAD, align: .Center, style: v.style(style) }) { mut v =>
+            if width > 150.0 { desk.list.tile(f, row.kind, row.count, row.program, mut v) }
+            desk.base.one_line("name", row.name, .Fill, desk.base.words(f.look.size, f.look.text), mut v)
+            if row.window { v.text("action", "New window", v.style(desk.base.words(f.text_size(desk.base.SMALL), f.look.accent))) }
+        }
+    }
+}
+
+priv fn preview_card(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane.Panes, r: ui.Rect, mut v: ui.View<Msg>) {
+    let (name, kind) = if f.tile(on) is .Some(t) { (t.name.clone(), t.kind) } else if f.row(on) is .Some(p) { (p.name.clone(), p.kind) } else { return }
+    let card = ui.Style { blocks_input: false, fade_exit: true, transition: f.smoothing.curve(desk.base.MOVES), pad: ui.Insets.xy(desk.base.PAD, 0.0), ..desk.base.raised(f) }
+    v.col("preview", ui.Box.fixed(r.w, r.h).with_style(v.style(card))) { mut v =>
+        v.row("title", ui.Box { w: .Fill, h: .Fixed { pt: desk.base.ROW }, gap: 6.0, align: .Center }) { mut v =>
+            let program: Option<u64> = if f.row(on) is .Some(p) { desk.list.program_of(p) } else { .None }
+            if r.w >= 100.0 { desk.list.tile(f, kind, 1, program, mut v) }
+            desk.base.one_line("name", name, .Fill, desk.base.words(f.text_size(desk.base.BODY), f.look.text), mut v)
+        }
+        if r.h == desk.base.ROW { return }
+        let wide = r.w - 2.0 * desk.base.PAD
+        let high = r.h - desk.base.ROW - desk.base.PAD
+        let paper = ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, clip_children: true }
+        v.stack("screen", ui.Box.fixed(wide, high).with_style(v.style(paper))) { mut v =>
+            let _ = miniature(f, on, panes, wide, high, mut v)
+        }
+    }
+}
+
+priv fn picture_of(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane.Panes) -> Option<view desk.pane.Glass> {
+    if f.share(on) is .Some(_) { return .None }
+    let tile = f.tile(on)
+    if tile is .Some(t) && t.secret { return .None }
+    let .Some(g) = panes.miniature(on, tile is .Some(_)) else { return .None }
+    if g.private { .None } else { .Some(g) }
+}
+
+/// Shape at the terminal's normal size, then shrink glyphs and cells together.
+priv fn miniature(f: desk.base.Facts, on: desk.base.PaneRef, panes: desk.pane.Panes, wide: f32, high: f32, mut v: ui.View<Msg>) -> bool {
+    let .Some(g) = picture_of(f, on, panes) else { return false }
+    let p: view ui.terminal.PaneState = g.view
+    let w = p.snap.size.cols.to_f32() * p.metrics.cell_w + 2.0 * p.metrics.pad_x
+    let h = p.snap.size.rows.to_f32() * p.metrics.cell_h + 2.0 * p.metrics.pad_y
+    let inset = desk.base.ROUND
+    if w <= 0.0 || h <= 0.0 || p.snap.rows.is_empty() { return false }
+    let scale = std.num.min((wide - 2.0 * inset) / w, (high - 2.0 * inset) / h)
+    let pad = ui.Insets { left: (wide - w * scale) / 2.0, top: (high - h * scale) / 2.0, right: 0.0, bottom: 0.0 }
+    v.stack("fit", ui.Box.fill().with_style(v.style(ui.Style { pad }))) { mut v =>
+        let style = v.style(ui.Style { scale, anchor_x: 0.0, anchor_y: 0.0 })
+        v.stack("grid", ui.Box.fixed(w, h).with_style(style)) { mut v => ui.terminal.view_pane(p, mut v); desk.pane.icons(panes.icons, p, false, mut v) }
+        v.decorative()
+    }
+    true
+}

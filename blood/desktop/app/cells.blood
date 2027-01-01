@@ -1,0 +1,130 @@
+/// Where the cells of a frame are in points. To the server a line between two panes is one column or one row. Here
+/// it has some room more, so that the text keeps away from it as far as from every other edge.
+namespace desk.app
+
+/// That room.
+priv const ROOM: f32 = 8.0
+
+priv fn glass_fits(whole: ui.Rect) -> bool { whole.w >= 64.0 && whole.h >= 64.0 }
+
+/// Only geometry belongs here. A preview must not copy terminal state or change a view.
+priv fn placed_tile(move pane: desk.base.PaneRef, grid: Cells, rect: bphux.state.Rect, head: ui.Rect, whole: ui.Rect, glass: bool) -> desk.base.Tile {
+    let tile = desk.base.Tile { pane: move pane, at: grid.text(rect), cols: rect.w, rows: rect.h }
+    if glass { place_surface(mut tile, grid, rect, head, whole); return tile }
+    let from = std.num.max(tile.at.x, head.x)
+    let high = grid.header
+    let until = std.num.min(tile.at.right(), head.right())
+    tile.head = if rect.y == 0 { ui.Rect.new(from, head.y, std.num.max(until - from, 0.0), head.h) } else { ui.Rect.new(tile.at.x, tile.at.y - high, tile.at.w, high) }
+    tile
+}
+
+pub struct Cells {
+    pub header: f32 = 0.0,
+    pub cols: u64,
+    pub rows: u64,
+    pub cell: ui.terminal.CellMetrics,
+    pub x: f32 = 0.0,
+    pub y: f32 = 0.0,
+    pub across: f32 = ROOM,
+    pub down: f32 = ROOM,
+    /// The columns and the rows that have a line, each once.
+    pub upright: Vec<u64> = [],
+    pub lying: Vec<u64> = [],
+}
+
+/// As many cells as fit into `body`.
+pub fn cells_in(body: ui.Rect, cell: ui.terminal.CellMetrics) -> Cells { Cells { cols: fitting(body.w, 0, cell.cell_w), rows: fitting(body.h, 0, cell.cell_h), cell } }
+
+/// Both the live frame and a background tab start with the frame left by the window plan.
+priv fn surface_header(touch: bool) -> f32 { if touch { desk.base.TOUCH } else { SURFACE_HEAD } }
+
+priv fn grid_body(whole: ui.Rect, head: ui.Rect, padding: f32, glass: bool, touch: bool) -> ui.Rect {
+    let pad = padding + if glass { SURFACE_PAD } else { 0.0 }
+    let top = if glass { std.num.max(0.0, EDGE + surface_header(touch) - head.h) + padding } else { pad }
+    ui.Rect.new(whole.x + pad, whole.y + top, whole.w - pad * 2.0, whole.h - top - pad)
+}
+
+priv fn frame_grid(body: ui.Rect, m: ui.terminal.CellMetrics, glass: bool, scale: f32, tab: Option<view bphux.state.Tab>, touch: bool = false) -> Cells {
+    let grid = cells_in(body, m)
+    grid.header = if touch { std.num.max(m.cell_h, desk.base.TOUCH) } else { m.cell_h }
+    grid.down += grid.header - m.cell_h
+    if glass {
+        grid.across = std.num.max(2.0 * SURFACE_PAD + EDGE - m.cell_w, 0.0)
+        grid.header = surface_header(touch)
+        grid.down = std.num.max(SURFACE_PAD + EDGE + grid.header - m.cell_h, 0.0)
+    }
+    if tab is .Some(t) { grid.give_room(t, body) }
+    // Share leftover width on whole pixels and keep the first rows level across frames.
+    grid.x = ((body.x + (body.w - grid.x_of(grid.cols)) / 2.0) * scale).floor() / scale
+    grid.y = (body.y * scale).round() / scale
+    grid
+}
+
+/// Gives up some of them for the lines of that tab.
+pub fn Cells.give_room(mut g: Cells, t: bphux.state.Tab, body: ui.Rect) {
+    g.find_lines(t)
+    if g.upright.is_empty() && g.lying.is_empty() { return }
+    g.cols = fitting(body.w, g.upright.len(), g.cell.cell_w, g.across)
+    g.rows = fitting(body.h, g.lying.len(), g.cell.cell_h, g.down)
+    g.find_lines(t)
+}
+
+priv fn fitting(all: f32, lines: u64, one: f32, extra: f32 = ROOM) -> u64 { std.num.max((all - lines.to_f32() * extra) / one, 1.0).to_u64() }
+
+priv fn Cells.find_lines(mut g: Cells, t: bphux.state.Tab) {
+    g.upright = []
+    g.lying = []
+    let content = bphux.state.Rect { w: g.cols, h: g.rows }
+    for x in bphux.screen.tile_tab(t, bphux.screen.Areas { content }, g.cols, g.rows).grabs {
+        if x.upright { if !g.upright.contains(x.cross) { g.upright.push(x.cross) } } else if !g.lying.contains(x.cross) { g.lying.push(x.cross) }
+    }
+}
+
+/// Where the column begins, from the first one on.
+pub fn Cells.x_of(g: Cells, col: u64) -> f32 { col.to_f32() * g.cell.cell_w + [c for c in g.upright if c < col].len().to_f32() * g.across }
+
+priv fn Cells.y_of(g: Cells, row: u64) -> f32 { row.to_f32() * g.cell.cell_h + [r for r in g.lying if r < row].len().to_f32() * g.down }
+
+/// The cells with the room of the lines among them.
+pub fn Cells.whole(g: Cells, r: bphux.state.Rect) -> ui.Rect {
+    let (x, y) = (g.x_of(r.x), g.y_of(r.y))
+    ui.Rect.new(g.x + x, g.y + y, g.x_of(r.x + r.w) - x, g.y_of(r.y + r.h) - y)
+}
+
+/// The cells alone, as the text of a pane has them.
+pub fn Cells.text(g: Cells, r: bphux.state.Rect) -> ui.Rect {
+    ui.Rect.new(g.x + g.x_of(r.x), g.y + g.y_of(r.y), r.w.to_f32() * g.cell.cell_w, r.h.to_f32() * g.cell.cell_h)
+}
+
+/// Every upright line that goes down to the last row of its panes ends below the last row of all.
+pub fn end_level(frames: [desk.base.Frame], mut dividers: Vec<desk.base.Divider>) {
+    let all: f32 = 0.0
+    for f in frames { all = std.num.max(all, last_row(f)) }
+    for d in mut dividers {
+        let goes_down = match d.of {
+            .Frames { .. } => true,
+            .Split { line, .. } => frames.any({ f => f.line == line && d.at.y + d.at.h + 1.0 > last_row(f) }),
+            .List | .Dock => false,
+        }
+        if d.upright && goes_down && all > d.at.y { d.at.h = all - d.at.y }
+    }
+}
+
+priv fn last_row(f: desk.base.Frame) -> f32 {
+    let end: f32 = 0.0
+    for t in f.tiles { end = std.num.max(end, t.at.y + t.at.h) }
+    end
+}
+
+/// What the panes in view show, for tests.
+pub fn App.screens(a: App) -> str {
+    let out = ""
+    for w in a.windows { for f in w.facts.frames {
+        for t in f.tiles {
+            let n = a.line(t.pane.line) ?? { continue }
+            let .Some(p) = a.lines[n].core.client.pane(t.pane.pane) else { continue }
+            for row in 0..t.rows { out.push("${p.replica.screen.row_text(row).trim_end()}\n") }
+        }
+    } }
+    out
+}

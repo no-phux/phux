@@ -1,0 +1,45 @@
+/// What the system tells the app: what to open, what was dropped, its look and its menu.
+namespace desk
+
+pub fn take_drops(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App, mut e: desk.edge.Edge) {
+    for d in std.mem.take(mut e.drops) {
+        let i = a.windows.find_index({ w => r.is_open(w.id) && r.window_handle(w.id) == d.window }) ?? { continue }
+        a.behind = true
+        let win = a.windows[i].id
+        a.dropped(win, d.x, d.y, d.what)
+    }
+}
+
+/// True when the system will say what it opens the app with. Without that the app works all the same.
+pub fn started() -> bool needs { native.AppHost } {
+    (try native.AppHost.start()) is .Ok(_)
+}
+
+/// Takes all that the system has for the app. The answer is what the window in front, `win`, has to be told.
+pub fn hear_system(mut a: desk.app.App, mut edge: desk.edge.Edge, win: u32) -> Vec<desk.app.Event> needs { native.AppHost, std.sys.Fs } {
+    let heard: Vec<desk.app.Event> = []
+    loop {
+        let got = native.AppHost.poll_app_event() ?? .None
+        let .Some(e) = got else { return heard }
+        a.behind = true
+        match e {
+            .Open { items } => for x in items { a.ask(desk.edge.asked(x)) },
+            .Service { name, items } => for x in items { a.ask(desk.edge.at_folder(x, name == "session-at-folder")) },
+            .Dropped { window, x, y, what } => edge.drops.push(desk.edge.Drop { window, x: x.to_f32(), y: y.to_f32(), what: what.clone() }),
+            .Look { dark } => a.system_is(if dark { .Dark } else { .Light }),
+            .Still { on } => a.motion = if on { .Instant } else { .Full },
+            .Notice { id, button, text } => heard.push(.Notice { id: id.clone(), reply: desk.edge.reply_of(button, text) }),
+            .Login { state, message } => if edge.told_login(state, message) is .Some(x) { heard.push(x) },
+            .Menu { command } => {
+                let hidden = desk.edge.needs_window(command) && a.bring_back()
+                if desk.edge.only_front(command) || hidden && command == "new-window" { continue }
+                if edge.led_to(command) is .Some(place) { a.go_to(place); continue }
+                // What it opens has the keyboard once it is drawn.
+                a.opened = .Some(win)
+                heard.push(.In { win, msg: .Run { name: command.clone() } })
+            },
+            .Chosen { request, items } => if request == desk.app.CHOSEN { heard.push(desk.edge.chosen(items)) },
+            .Failed { id, message } => if id == desk.app.CHOSEN { heard.push(desk.edge.chosen_not(message)) },
+        }
+    }
+}

@@ -1,0 +1,251 @@
+/// What the person says, as text in the pane that they were in when they began. `phux-voice` hears it (`blood/voice`),
+/// and there is one for all windows. Nothing here presses Return, and what has no place any more is kept for the person.
+namespace desk.voice
+
+/// Where the text goes. It is settled when the person begins, and never changes.
+@derive(Eq)
+pub enum Goal {
+    Pane { on: desk.base.PaneRef },
+    /// The answer to that question, on its card in that window. The person still sends it.
+    Question { id: str, win: u32 },
+}
+
+/// One recording, from the key until its text is there.
+pub struct Take {
+    pub id: u64,
+    pub goal: Goal,
+    /// How the person knows that place.
+    pub name: str,
+    pub since: u64,
+    /// The microphone gives sound.
+    pub hears: bool = false,
+    pub silent: bool = false,
+    pub words: str = "",
+    /// When the person ended it.
+    pub ended: Option<u64> = .None,
+    /// They changed their mind. The text is only kept.
+    pub aside: bool = false,
+}
+
+/// What became text and has not reached its place.
+pub struct Kept { pub text: str, pub why: str, pub goal: Goal, pub name: str }
+
+/// Text that has just reached its place.
+pub struct Landed { pub goal: Goal, pub text: str, pub at: u64 }
+
+@derive(Copy, Eq)
+pub enum Model { Unknown, Asked, Coming { at: u64 }, Here }
+
+pub struct State {
+    /// The window that shows it.
+    pub win: u32 = 0,
+    /// The oldest first. Only the last can still be recorded.
+    pub takes: Vec<Take> = [],
+    pub kept: Option<Kept> = .None,
+    pub landed: Option<Landed> = .None,
+    pub model: Model = .Unknown,
+    /// What went wrong, in words.
+    pub fault: str = "",
+    /// When that is taken away again.
+    priv fades: Option<u64> = .None,
+    /// How loud it was, from 0 to 100, the newest last, and how many there have been.
+    pub loud: Vec<u64> = [],
+    pub count: u64 = 0,
+    /// What was said since the app was opened, the newest last. It is in no file.
+    pub said: Vec<str> = [],
+    priv next: u64 = 1,
+    /// The key is down since then.
+    priv down: Option<u64> = .None,
+}
+
+pub fn State.new() -> State { State {} }
+
+/// What the edge does with `phux-voice`.
+@derive(Eq)
+pub enum Does {
+    /// Says it this line. It is started for that.
+    Tell { line: str },
+    /// Has it fetch the model.
+    Fetch,
+    End,
+}
+
+@derive(Copy)
+pub enum Msg {
+    /// The key of the command came up.
+    Up,
+    Stop,
+    /// Escape: ends it, and the text goes nowhere.
+    Aside,
+    Fetch,
+    /// Puts away what is said.
+    Away,
+    /// Puts the kept text in the pane that has the keyboard now.
+    Put,
+    Copy,
+}
+
+/// Shorter than this, the key was pressed and not held.
+priv const HELD_NS: u64 = 350000000
+/// How long what has landed is still drawn.
+pub const LANDS_NS: u64 = 700000000
+/// How long the text may take, besides the time that the person spoke.
+priv const LATE_NS: u64 = 30000000000
+/// So many bars of the wave are kept, and so many texts.
+pub const BARS: u64 = 28
+priv const TEXTS: u64 = 20
+/// How long a fault can be read.
+priv const READ_NS: u64 = 10000000000
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "speak", title: "Speak", group: .Pane, also: "voice dictate talk microphone hex", mac: "cmd-shift-m", linux: "ctrl-shift-m", menu: true },
+        desk.base.Command { name: "insert-spoken", title: "Insert What Was Said Last", group: .Pane, also: "voice dictate again paste", needs: .Pane },
+        desk.base.Command { name: "get-voice-model", title: "Get the Voice Model", group: .App, also: "speak dictate download hex" },
+    ]
+}
+
+/// The one that is being recorded.
+pub fn State.records(s: State) -> Option<u64> {
+    let n = s.takes.len()
+    if n > 0 && s.takes[n - 1].ended is .None { .Some(n - 1) } else { .None }
+}
+
+/// Something of it is to be seen.
+pub fn State.shows(s: State) -> bool {
+    s.takes.any({ t => !t.aside }) || s.kept is .Some(_) || s.landed is .Some(_) || s.model is .Asked | .Coming { .. } || !s.fault.is_empty()
+}
+
+/// Begins one for that place. `names` are words that are likely to be said there.
+pub fn State.begin(mut s: State, now: u64, win: u32, goal: Goal, name: str, names: Vec<str>) -> Does {
+    let id = s.next
+    s.next += 1
+    s.win = win
+    s.fault = ""
+    s.landed = .None
+    s.loud.clear()
+    s.down = .Some(now)
+    s.takes.push(Take { id, goal: goal.clone(), name: name.clone(), since: now })
+    .Tell { line: "{\"do\":\"start\",\"id\":${id},\"names\":[${std.text.join([std.json.encode(n) for n in names], ",")}]}\n" }
+}
+
+/// Ends the recording. Its text is still to come.
+pub fn State.end(mut s: State, now: u64, aside: bool) -> Option<Does> {
+    s.down = .None
+    let i = s.records()?
+    s.takes[i].ended = .Some(now)
+    s.takes[i].aside = aside
+    .Some(.Tell { line: "{\"do\":\"stop\",\"id\":${s.takes[i].id}}\n" })
+}
+
+/// The key came up. One that was only pressed goes on until the next press.
+pub fn State.up(mut s: State, now: u64) -> Option<Does> {
+    let since = std.mem.take(mut s.down)?
+    if now < since + HELD_NS { .None } else { s.end(now, false) }
+}
+
+/// Whether the release of the key is waited for.
+pub fn State.is_down(s: State) -> bool { s.down is .Some(_) }
+
+/// Takes in one line of the program. The answer is the recording that became text.
+pub fn State.hear(mut s: State, line: str) -> Option<(Take, str, str)> {
+    let v = std.json.decode<std.json.Value>(line) ?? { return .None }
+    let says = text_of(v, "say")
+    if says == "ready" { s.model = .Here; return .None }
+    if says == "got" { s.model = .Coming { at: number_of(v, "at") }; return .None }
+    // Asked for first, so what was begun has not recorded anything.
+    if says == "no-model" { s.model = .Asked; s.takes.clear(); s.down = .None; return .None }
+    let id = number_of(v, "id")
+    let i = s.takes.find_index({ t => t.id == id })?
+    if says == "hears" { s.takes[i].hears = true }
+    else if says == "silent" { s.takes[i].silent = true }
+    else if says == "loud" { s.louder(i, number_of(v, "at")) }
+    else if says == "words" { s.takes[i].words = bphux.state.one_line(text_of(v, "text")) }
+    else if says == "failed" { s.fault = text_of(v, "why"); s.drop(i) }
+    else if says == "done" { let t = s.takes.remove(i) ?? { return .None }; return .Some((t, bphux.state.one_line(text_of(v, "text")), text_of(v, "cut"))) }
+    .None
+}
+
+priv fn State.louder(mut s: State, i: u64, at: u64) {
+    if at > 4 { s.takes[i].silent = false }
+    if s.loud.len() == BARS { let _ = s.loud.remove(0) ?? 0 }
+    s.loud.push(std.num.min(at, 100))
+    s.count += 1
+}
+
+/// It becomes no text. What was already seen of it is kept.
+priv fn State.drop(mut s: State, i: u64) {
+    let t = s.takes.remove(i) ?? { return }
+    s.down = .None
+    if !t.words.is_empty() { s.keep(t.goal, t.name, t.words, s.fault) ; s.fault = "" }
+}
+
+/// Keeps a text whose place is gone, and says why.
+pub fn State.keep(mut s: State, goal: Goal, name: str, text: str, why: str) {
+    s.remember(text)
+    s.kept = .Some(Kept { text: text.clone(), why: why.clone(), goal: goal.clone(), name: name.clone() })
+}
+
+pub fn State.remember(mut s: State, text: str) {
+    if s.said.len() == TEXTS { let _ = s.said.remove(0) ?? "" }
+    s.said.push(text.clone())
+}
+
+/// The program ended. Whatever it still had to write is kept as far as it was seen.
+pub fn State.ended(mut s: State, why: str) {
+    if s.model is .Coming { .. } | .Asked { s.model = .Unknown; s.fault = why.clone(); return }
+    s.model = .Unknown
+    if s.takes.is_empty() { return }
+    s.fault = why.clone()
+    while !s.takes.is_empty() { s.drop(0) }
+}
+
+/// When there is something to do though nothing happens.
+pub fn State.wake(s: State) -> Option<u64> {
+    let at: Option<u64> = .None
+    if s.landed is .Some(l) { at = .Some(l.at + LANDS_NS) }
+    if s.fades is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    for t in s.takes { if t.late_at() is .Some(x) { at = .Some(std.num.min(at ?? x, x)) } }
+    at
+}
+
+/// Takes away a fault once it could be read.
+pub fn State.fade(mut s: State, now: u64) {
+    if s.fault.is_empty() { s.fades = .None; return }
+    match s.fades { .None => s.fades = .Some(now + READ_NS), .Some(t) => if now >= t { s.fault = ""; s.fades = .None } }
+}
+
+priv fn Take.late_at(t: Take) -> Option<u64> { t.ended.map({ move e => e + LATE_NS + (e - t.since) }) }
+
+/// Something took too long, and the program is to be started again.
+pub fn State.is_late(s: State, now: u64) -> bool { s.takes.any({ t => if t.late_at() is .Some(x) { now >= x } else { false } }) }
+
+priv fn text_of(v: std.json.Value, key: str) -> str { if v.get_view(key) is .Some(x) { x.as_str() ?? "" } else { "" } }
+
+priv fn number_of(v: std.json.Value, key: str) -> u64 { if v.get_view(key) is .Some(x) { std.num.max(x.as_i64() ?? 0, 0).to_u64() } else { 0 } }
+
+/// The names that are around that place, each once: the engine hears them better when it knows them. They stay here.
+pub fn names(f: desk.base.Facts) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in f.computers {
+        add(mut out, c.name)
+        for a in c.agents { add(mut out, a) }
+        for s in c.sessions {
+            add(mut out, s.name)
+            for t in s.tabs { add(mut out, t.name); for p in t.panes { add(mut out, p.name); add(mut out, p.agent.clone() ?? ""); add(mut out, last_part(p.path)) } }
+        }
+    }
+    out
+}
+
+priv const MOST_NAMES: u64 = 80
+
+/// Only what can be said: a word with letters, and neither a sentence nor a key.
+priv fn add(mut to: Vec<str>, name: str) {
+    let n = name.trim()
+    if n.len() < 3 || n.len() > 32 || to.len() >= MOST_NAMES || n.split(" ").len() > 3 { return }
+    for ch in n.chars() { if ch < 32 || ch == '/' || ch == '~' || ch == ':' || ch == '=' { return } }
+    if !to.contains(n) { to.push(n.clone()) }
+}
+
+priv fn last_part(path: str) -> str { let parts = path.split("/"); parts[parts.len() - 1].clone() }

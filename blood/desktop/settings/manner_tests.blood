@@ -1,0 +1,200 @@
+/// How a pane looks and behaves.
+namespace desk.settings
+
+test "invalid keyboard and cursor settings name the bad value and use defaults" {
+    for key in ["cursor-rounded", "cursor-laser", "key-repeat", "cursor-motion"] {
+        let read = read_of([], "# my choices\n${key} = \"invalid\"\n")
+        assert read.fault.starts_with("Line 2 of desktop.toml: ${key}")
+        assert read.repeat_letters && !read.manner.rounded && !read.manner.laser && read.manner.cursor_motion is .None
+    }
+}
+
+test "cursor effects persist independently and can follow interface motion again" {
+    let f = facts()
+    let s = loaded("", "motion-smoothing = \"off\"\n")
+    let out = desk.base.Out {}
+    for key in ["rounded", "laser"] {
+        let row = sheet(false).find_index({ name => name == key }) ?? 0
+        out.asks.clear()
+        update(mut s, f, .Pick { row }, mut out)
+        s = loaded("", saved_text(desk_of(s), out))
+    }
+    let motion_row = sheet(false).find_index({ name => name == "cursor-motion" }) ?? 0
+    for (by, label) in [(1i64, "Low"), (-1, "Off"), (0, "Match app")] {
+        out.asks.clear()
+        if by == 0 { update(mut s, f, .Pick { row: motion_row }, mut out) }
+        else { update(mut s, f, .Adjust { row: motion_row, by }, mut out) }
+        s = loaded("", saved_text(desk_of(s), out))
+        let read = read_now(s)
+        assert read.manner.laser && read.manner.rounded && read.manner.smoothing is .Off
+        assert value_of("cursor-motion", read, false) == label
+        assert read.manner.window_motion(.Full) == (if label == "Low" { ui.MotionPref.Full } else { ui.MotionPref.Instant })
+        assert !(read.manner.window_motion(.Reduced) is .Full)
+    }
+    assert !desk_of(s).contains("cursor-motion")
+}
+
+test "trail strength keeps the existing laser toggle and resets independently" {
+    let f = facts()
+    let s = loaded("", "cursor-laser = true\n")
+    let row = sheet(false).find_index({ name => name == "laser-strength" }) ?? 0
+    let out = desk.base.Out {}
+    update(mut s, f, .Adjust { row, by: 1 }, mut out)
+    s = loaded("", saved_text(desk_of(s), out))
+    assert read_now(s).manner.laser_strength == 1.25
+    out.asks.clear()
+    update(mut s, f, .Pick { row }, mut out)
+    s = loaded("", saved_text(desk_of(s), out))
+    assert read_now(s).manner.laser && read_now(s).manner.laser_strength == 1.0
+    let bad = read_of([], "cursor-laser-strength = 180\n")
+    assert bad.manner.laser_strength == 1.0 && bad.fault.contains("cursor-laser-strength")
+}
+
+test "holding letters repeats by default on Mac and the choice survives restart" {
+    let f = facts()
+    f.mac = true
+    let s = loaded("", "motion-smoothing = \"low\"\n")
+    let out = desk.base.Out {}
+    update(mut s, f, .Search { text: "key repeat" }, mut out)
+    assert rows_of(s, true) == ["repeat"] && rows_of(s, false).is_empty()
+    assert value_of("repeat", read_now(s), true) == "Repeat"
+    for expected in ["Accent menu", "Repeat"] {
+        out.asks.clear()
+        update(mut s, f, .Take, mut out)
+        assert out.asks[0] is .Save { what, .. } && what == "desk"
+        let text = saved_text(desk_of(s), out)
+        s = loaded("", text)
+        assert read_now(s).manner.smoothing is .Low
+        assert value_of("repeat", read_now(s), true) == expected
+        update(mut s, f, .Search { text: "accent menu" }, mut out)
+        assert rows_of(s, true) == ["repeat"]
+    }
+}
+
+test "pane material tiles and keys preserve theme and corners" {
+    let s = loaded("", "theme = \"nord\"\ninterface-style = \"angular\"\n")
+    let f = facts()
+    let out = desk.base.Out {}
+    assert value_of("pane-material", read_now(s), false) == "Classic"
+    update(mut s, f, .Search { text: "glass" }, mut out)
+    assert rows_of(s, false) == ["pane-material"]
+    for (msg, name) in [(Msg.Adjust { row: 0, by: 1 }, "Glass"), (.Nudge { by: -1 }, "Classic"), (.Take, "Glass")] {
+        out.asks.clear()
+        update(mut s, f, msg.clone(), mut out)
+        let text = saved_text(desk_of(s), out)
+        assert text.contains("pane-material = \"${name.lower()}\"")
+        heard(mut s, f, .Loaded { what: "desk", text: .Some(text), fault: "" }, mut out)
+        let read = read_now(s)
+        assert read.fault.is_empty() && value_of("pane-material", read, false) == name
+        assert theme_value(read) == "Nord" && read.manner.finish == finish_of("angular")
+        assert out.asks.any({ ask => ask is .Manner { manner } && manner.glass == (name == "Glass") })
+        out.asks.clear()
+        update(mut s, f, .Adjust { row: 0, by: if name == "Glass" { 1 } else { -1 } }, mut out)
+        assert out.asks.is_empty()
+    }
+}
+
+test "invalid pane materials report their line and fall back to Classic" {
+    for text in ["pane-material = true\n", "pane-material = \"angular\"\n"] {
+        let read = read_of([], "interface-style = \"angular\"\n${text}")
+        assert read.fault == "Line 2 of desktop.toml: pane-material must be classic or glass."
+        assert !read.manner.glass && read.manner.finish == finish_of("angular")
+    }
+}
+
+test "Corner style saves independently of theme and motion" {
+    let s = loaded("", "theme = \"nord\"\nmotion = \"snappy\"\n")
+    let f = facts()
+    let row = sheet(false).find_index({ name => name == "interface-style" }) ?? 0
+    assert row > 0 && value_of("interface-style", read_now(s), false) == "Rounded"
+    for (name, id) in [("Angular", "angular"), ("Rounded", "classic")] {
+        let out = desk.base.Out {}
+        if name == "Angular" { update(mut s, f, .Pick { row }, mut out) }
+        else { update(mut s, f, .Nudge { by: -1 }, mut out) }
+        let text = saved_text(desk_of(s), out)
+        assert text.contains("interface-style = \"${id}\"")
+        heard(mut s, f, .Loaded { what: "desk", text: .Some(text), fault: "" }, mut out)
+        let read = read_now(s)
+        assert read.fault.is_empty() && value_of("interface-style", read, false) == name
+        assert theme_value(read) == "Nord" && read.manner.motion is .Snappy
+        assert (read.manner.finish.control == 0.0) == (name == "Angular")
+        assert out.asks.any({ ask => ask is .Manner { manner } && manner.finish == read.manner.finish })
+    }
+}
+
+test "invalid interface styles report both choices and fall back to Classic" {
+    for text in ["interface-style = false\n", "interface-style = \"flat\"\n"] {
+        let read = read_of([], "motion = \"snappy\"\n${text}")
+        assert read.fault == "Line 2 of desktop.toml: interface-style must be classic or angular."
+        assert read.manner.finish == finish_of("classic") && read.manner.motion is .Snappy
+    }
+}
+
+test "motion style saves independently of smoothing and respects reduced motion" {
+    let s = loaded("", "# keep\nmotion-smoothing = \"off\"\ncursor-motion = \"low\"\n")
+    let f = facts()
+    let row = sheet(false).find_index({ name => name == "motion-style" }) ?? 0
+    assert row > 0 && value_of("motion-style", read_now(s), false) == "Smooth"
+    for name in ["Snappy", "Smooth"] {
+        let out = desk.base.Out {}
+        if name == "Snappy" { update(mut s, f, .Pick { row }, mut out) }
+        else { update(mut s, f, .Nudge { by: -1 }, mut out) }
+        assert out.asks[0] is .Save { what, .. } && what == "desk"
+        let text = saved_text(desk_of(s), out)
+        assert text.contains("# keep") && text.contains("motion = \"${name.lower()}\"")
+        heard(mut s, f, .Loaded { what: "desk", text: .Some(text), fault: "" }, mut out)
+        let read = read_now(s)
+        assert read.fault.is_empty() && value_of("motion-style", read, false) == name
+        assert read.manner.smoothing is .Off && read.manner.cursor_motion is .Some(.Low)
+        assert read.manner.window_motion(.Reduced) is .Reduced
+        assert read.manner.window_motion(.Instant) is .Instant
+        assert out.asks.any({ ask => ask is .Manner { manner } && manner.motion == read.manner.motion })
+    }
+}
+
+test "invalid motion styles report the allowed choices and fall back to Smooth" {
+    for text in ["motion = false\n", "motion = \"fast\"\n"] {
+        let read = read_of([], "motion-smoothing = \"high\"\n${text}")
+        assert read.fault.starts_with("Line 2 of desktop.toml")
+        assert read.manner.motion is .Smooth && read.fault.contains("motion must be smooth or snappy")
+    }
+}
+
+test "motion smoothing steps through saved levels and applies each change" {
+    let s = loaded("", "# keep\n")
+    let f = facts()
+    let row = sheet(false).find_index({ name => name == "motion" }) ?? 0
+    assert row > 0 && bounds(sheet(false), row).0 == 1
+    assert value_of("motion", read_now(s), false) == "Medium"
+    for (by, name) in [(-1i64, "Low"), (-1, "Off"), (1, "Low"), (1, "Medium"), (1, "High")] {
+        let out = desk.base.Out {}
+        update(mut s, f, .Adjust { row, by }, mut out)
+        assert out.asks[0] is .Save { what, .. } && what == "desk"
+        let text = saved_text(desk_of(s), out)
+        assert text.contains("# keep") && text.contains("motion-smoothing")
+        heard(mut s, f, .Loaded { what: "desk", text: .Some(text), fault: "" }, mut out)
+        let read = read_now(s)
+        assert read.fault.is_empty() && value_of("motion", read, false) == name
+        assert out.asks.any({ ask => ask is .Manner { manner } && manner.smoothing == read.manner.smoothing })
+    }
+    let out = desk.base.Out {}
+    update(mut s, f, .Nudge { by: 1 }, mut out)
+    assert out.asks.is_empty()
+    let bad = read_of([], "motion-smoothing = false\n")
+    assert bad.manner.smoothing is .Medium && bad.fault.contains("motion-smoothing")
+}
+
+test "how a pane looks is read as the Rust app reads it, and a wrong number is named" {
+    let r = read_of(alone("[rune]\nfont-family = [\"No Such\", \"Menlo\"]\noption-as-meta = \"left\"\nminimum-contrast = 3\nline-height = 1.5\ncursor-blink = \"off\"\n[rune.activity.bell]\nsound = \"Glass\"\n"), "")
+    assert r.fonts == ["No Such", "Menlo"] && r.fault.is_empty()
+    assert r.manner == desk.base.Manner { meta: .Left, contrast: 3.0, line: 1.5, blinks: false, bell: true, secure: true }
+    let odd = read_of(alone("[rune]\nline-height = 9\n"), "")
+    assert odd.manner.line == 0.0 && odd.fault.starts_with("Line 2: line-height")
+}
+
+test "the room around the text goes up and down in steps, and a wrong number is named" {
+    assert read_of([], "padding = 8\n").manner.pad == 8.0 && read_of([], "").manner.pad == 0.0
+    assert pad_beside(8.0, 1) == "12" && pad_beside(8.0, -1) == "4" && pad_beside(0.0, -1) == "0" && pad_beside(30.0, 1) == "20"
+    let odd = read_of([], "start = \"home\"\npadding = 90\n")
+    assert odd.manner.pad == 0.0 && odd.fault.starts_with("Line 2 of desktop.toml: padding")
+}

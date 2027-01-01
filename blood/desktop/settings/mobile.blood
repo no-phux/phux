@@ -1,0 +1,173 @@
+namespace desk.settings
+
+priv fn mobile_width(f: desk.base.Facts, hand: desk.base.Hand) -> f32 {
+    let room = f.window.w - hand.safe.left - hand.safe.right
+    std.num.clamp(room - if room < 360.0 { 24.0 } else { 32.0 }, 0.0, 640.0)
+}
+
+priv fn mobile(s: State, f: desk.base.Facts, hand: desk.base.Hand, o: desk.base.Over, mut v: ui.View<Msg>) {
+    let width = mobile_width(f, hand)
+    let paper = ui.Style { bg: .Some(f.look.ground), pad: hand.safe, blocks_input: true, clip_children: true }
+    v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(paper) }) { mut v =>
+        v.col("keys", ui.Box { w: .Fixed { pt: width }, h: .Fill }) { mut v =>
+            let rows = rows_of(s, f.mac, f.hand)
+            let group = current_group(rows, visible_rows(rows, s.at).0)
+            let selector = page(s, o.what)
+            let title = if selector is .Some((name, _)) { name.clone() } else if o.what == "section" { group_title(group) } else { "Settings" }
+            mobile_bar(f, title, has_parent(f, o), mut v)
+            if o.what == "sheet" { mobile_search(s, f, mut v) }
+            let key = scroll_key(o, s, group)
+            v.scroll(key, ui.Box.fill()) { mut v =>
+                v.col("body", ui.Box { w: .Fill, h: .Hug, gap: 14.0, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 14.0) }) }) { mut v =>
+                    if !s.fault.is_empty() { fault(s, f, ui.Insets.zero(), mut v) }
+                    if selector is .Some((_, n)) { mobile_choices(s, f, o.what, n, mut v) }
+                    else if index_open(s, f, o) { mobile_index(s, f, rows, mut v) }
+                    else { mobile_rows(s, f, rows, group, mut v) }
+                }
+            }
+        }
+        v.describe_dialog()
+        v.describe_label("Settings")
+        settings_keys(f, mut v)
+    }
+}
+
+priv fn has_parent(f: desk.base.Facts, o: desk.base.Over) -> bool {
+    o.what != "sheet" && f.over.len() > 1 && f.over[f.over.len() - 2].area == "settings"
+}
+
+priv fn scroll_key(o: desk.base.Over, s: State, group: str) -> str {
+    if o.what == "section" { return group.clone() }
+    if o.what == "sheet" && !s.query.trim().is_empty() { return "results" }
+    o.what.clone()
+}
+
+priv fn mobile_bar(f: desk.base.Facts, title: str, back: bool, mut v: ui.View<Msg>) {
+    let side = desk.base.TOUCH
+    v.row("bar", ui.Box { w: .Fill, h: .Fixed { pt: 60.0 }, align: .Center, gap: 10.0 }) { mut v =>
+        if back {
+            let style = ui.Style { pad: ui.Insets.xy(10.0, 0.0), font: ui.Font.sized(f.bar_size(desk.base.BODY), ui.FACE_MEDIUM), ..desk.base.button_look(f, .Calm) }
+            v.button_box("back", "Back", .Hug, .Fixed { pt: side }, v.style(style), .Back)
+        }
+        let size = f.bar_size(desk.base.TITLE) + if back { 1.0 } else { 7.0 }
+        desk.base.one_line("title", title, .Fill, ui.Style { font: ui.Font.sized(size, ui.FACE_SEMIBOLD), color: .Some(f.look.text) }, mut v)
+        desk.base.cross_button(f, "close", "Close Settings", side, side, mut v, .Done)
+    }
+}
+
+priv fn mobile_search(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
+    v.col("box", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+        v.col("settings", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            v.col("sidebar", ui.Box { w: .Fill, h: .Hug }) { mut v => search(s, f, mut v) }
+        }
+    }
+}
+
+priv fn mobile_card(f: desk.base.Facts, mut v: ui.View<Msg>) -> ui.Box {
+    let style = ui.Style { bg: .Some(f.look.raised), radius: f.look.finish.panel, clip_children: true }
+    ui.Box { w: .Fill, h: .Hug, style: v.style(style) }
+}
+
+priv fn mobile_index(s: State, f: desk.base.Facts, rows: [str], mut v: ui.View<Msg>) {
+    let card = mobile_card(f, mut v)
+    v.col("sections", card) { mut v =>
+        for first in sections(rows) {
+            let group = rows[first - 1].clone()
+            let title = group_title(group)
+            if first > 1 { desk.base.rule(f, "rule${first}", mut v) }
+            let style = ui.Style { pressed_bg: .Some(f.look.picked), pad: ui.Insets.xy(14.0, 10.0) }
+            v.row(group, ui.Box { w: .Fill, h: .Hug, min_h: 62.0, align: .Center, gap: 12.0, style: v.style(style) }) { mut v =>
+                v.on_click(.Section { first })
+                v.describe_label(title)
+                let here = bounds(rows, s.at).0 == first
+                v.describe(if here { ui.SELECTED } else { 0 }, "")
+                v.col("labels", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                    let face = ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MEDIUM)
+                    v.text_box("title", title, .Fill, .Hug, v.style(ui.Style { font: face, color: .Some(if here { f.look.accent } else { f.look.text }) }))
+                    let summary = "${label(rows[first])} · ${label(rows[first + 1])}"
+                    v.text_box("summary", summary, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.TINY), f.look.quiet)))
+                }
+            }
+        }
+    }
+}
+
+priv fn mobile_rows(s: State, f: desk.base.Facts, rows: [str], group: str, mut v: ui.View<Msg>) {
+    if rows.is_empty() {
+        v.text_box("empty", "No matching settings", .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.BODY), f.look.quiet)))
+        return
+    }
+    if group == "group-terminal" { typography_preview(f, mut v) }
+    if group == "group-cursor" { cursor_preview(s, f, mut v) }
+    let read = read_now(s)
+    let (first, end) = visible_rows(rows, s.at)
+    let card = mobile_card(f, mut v)
+    v.col("preferences", card) { mut v =>
+        for i in first..end {
+            if i > first { desk.base.rule(f, "rule${i}", mut v) }
+            mobile_setting(f, rows[i], setting_value(s, f, rows[i], read), i, mut v)
+        }
+    }
+}
+
+priv fn mobile_setting(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.View<Msg>) {
+    let (title, help) = words_of(name)
+    let style = ui.Style { pad: ui.Insets.all(14.0), pressed_bg: .Some(f.look.picked) }
+    v.col(name, ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(style) }) { mut v =>
+        v.on_click(.Pick { row: i })
+        v.describe_label(title)
+        v.describe(0, value)
+        v.row("label", ui.Box { w: .Fill, h: .Hug, align: .Center, gap: 10.0 }) { mut v =>
+            v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                v.text_box("name", title, .Fill, .Hug, v.style(ui.Style { font: ui.Font.sized(f.text_size(desk.base.BODY), ui.FACE_MEDIUM), color: .Some(f.look.text) }))
+                let hint = match name {
+                    "cursor-motion" => "Tap the row to match the app",
+                    "laser-strength" => "Tap the row to reset the trail",
+                    _ => help.clone(),
+                }
+                v.text_box("help", hint, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.TINY), f.look.quiet)))
+            }
+            if switched(name) { toggle(f, value == "On", mut v) }
+        }
+        if !switched(name) { mobile_value(f, name, value, i, mut v) }
+    }
+}
+
+priv fn mobile_value(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.View<Msg>) {
+    v.row("control", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+        if name == "pane-material" { material_tiles(f, value, i, mut v); return }
+        v.text_box("value", value, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.SMALL), f.look.accent)))
+        if stepper(name) {
+            desk.base.button(f, "less", "−", .Calm, mut v, .Adjust { row: i, by: -1 })
+            v.describe_label("Decrease ${label(name)}")
+            desk.base.button(f, "more", "+", .Calm, mut v, .Adjust { row: i, by: 1 })
+            v.describe_label("Increase ${label(name)}")
+        }
+    }
+}
+
+priv fn mobile_choices(s: State, f: desk.base.Facts, what: str, n: u64, mut v: ui.View<Msg>) {
+    if what == "themes" { preview(s, f, mut v) }
+    let card = mobile_card(f, mut v)
+    v.col("choices", card) { mut v =>
+        for i in 0..n {
+            if i > 0 { desk.base.rule(f, "rule${i}", mut v) }
+            let (title, value) = choice(s, f, what, i)
+            let selected = i == picked(s) && what != "old"
+            let style = ui.Style { pad: ui.Insets.xy(14.0, 12.0), ..desk.base.row_ground(f, selected) }
+            v.row("choice${i}", ui.Box { w: .Fill, h: .Hug, min_h: 56.0, gap: 6.0, align: .Center, style: v.style(style) }) { mut v =>
+                v.on_click(.Pick { row: i })
+                v.describe_label(title)
+                v.describe(if selected { ui.SELECTED } else { 0 }, value)
+                v.col("words", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                    v.text_box("title", title, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.BODY), f.look.text)))
+                    if !value.is_empty() { v.text_box("detail", value, .Fill, .Hug, v.style(desk.base.lines(f.text_size(desk.base.TINY), f.look.quiet))) }
+                }
+                if what == "themes" && i < s.themes.len() {
+                    let t = theme_at(s, i, f.system)
+                    for k in 1..6 { v.rect("chip${k}", ui.Box.fixed(10.0, 10.0).with_style(v.style(ui.Style { bg: .Some(swatch(t.ansi[k])), radius: 5.0 }))) }
+                }
+            }
+        }
+    }
+}

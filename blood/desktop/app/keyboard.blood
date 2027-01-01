@@ -1,0 +1,26 @@
+namespace desk.app
+
+/// Whether all that this does is to send a key to a program. The picture changes when the program answers.
+priv fn only_types(a: App, e: Event) -> bool {
+    let .In { win, msg: .Pane(.Key { .. }) } = e else { return false }
+    let w = a.window(win) ?? { return false }
+    let line = a.keyed(w) ?? { return false }
+    if a.waits(line) is .Some(_) || a.windows[w].top() is .Some(_) || a.windows[w].facts.selection is .Some(_) || a.windows[w].areas.pane.ctrl { return false }
+    let n = a.numbered(line) ?? { return false }
+    let on = a.lines[n].core.client.focus() ?? { return false }
+    // Typing goes back to the newest rows.
+    if a.copies(n, on) { return false }
+    // No program answers what is typed on the line of a chat, or in a document.
+    if a.lines[n].core.client.pane(on) is .Some(p) { p.scroll == 0 && (!p.is_content || p.takes) } else { false }
+}
+
+/// Gives the keyboard to what is open now, and else to the panes, which share one node.
+pub fn App.give_keys(a: App, w: u64, mut cmds: ui.Cmds<Event>) {
+    if a.windows[w].closed { return }
+    if a.windows[w].top() is .Some(o) { cmds.focus(over_keys(o, a.windows[w].facts)); return }
+    if a.windows[w].tui is .None && a.windows[w].facts.list is .Some(_) && a.windows[w].areas.list.filtering {
+        cmds.focus(list_id(keyboard(), a.windows[w].facts).child("foot").child("filter").child("field"))
+        return
+    }
+    cmds.focus(keyboard())
+}

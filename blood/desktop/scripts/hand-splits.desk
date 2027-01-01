@@ -1,0 +1,51 @@
+# A phone shows one pane of a split at a time, so its own width refuses none. The limit is that of a computer's window.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+click work
+wait $
+type echo one$((1+1))
+key enter
+wait one2
+run split-right
+gone one2
+wait $
+type echo two$((1+1))
+key enter
+wait two2
+run split-right
+gone two2
+wait $
+type echo three$((1+1))
+key enter
+wait three2
+run split-right
+gone three2
+wait $
+type echo four$((1+1))
+key enter
+wait four2
+run split-right
+gone four2
+wait $
+type echo five$((1+1))
+key enter
+wait five2
+run split-right
+gone five2
+wait $
+type echo six$((1+1))
+key enter
+wait six2
+gone There is no room
+run split-right
+wait There is no room for another pane here
+wait six2
+shot refused.png
+# The same tab with room for all of its panes.
+size 1400 900
+phone 0 0
+wait one2
+sleep 300
+shot wide.png

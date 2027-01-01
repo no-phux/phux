@@ -1,0 +1,98 @@
+/// Carries out what the person's Lua asks for.
+namespace desk.app
+
+priv const AWAY: str = "its session is not in front any more"
+
+/// What it wants of the app, in the window and on the connection where it was started.
+pub fn App.lua_does(mut a: App, computer: str, wish: bphux.lua.Wish) {
+    if wish.op == "float" && a.float_for_lua(computer, wish.id, wish.float) { return }
+    let why = a.do_for_lua(computer, wish)
+    if !why.is_empty() && wish.op == "focus-pane" { a.lua.late.push(Late { computer: computer.clone(), wish: wish.clone(), until: a.now + COMES_NS }); return }
+    a.did_lua(computer, wish.id, "", why)
+}
+
+/// Why it cannot be done, or empty.
+pub fn App.do_for_lua(mut a: App, computer: str, v: bphux.lua.Wish) -> str {
+    let .Some(w) = a.front() else { return "no window is open" }
+    let .Some(n) = a.lua_line(computer) else { return "the session is gone" }
+    let op = v.op.clone()
+    let to = v.to.clone()
+    let on = named_pane(live_panes(a.lines[n]), v.on)
+    let name = match op {
+        "split" => if to == "left" || to == "right" { "split-right" } else { "split-down" },
+        "focus" => "focus-${to}",
+        "move" => "move-${to}",
+        "close-tab" => "",
+        "tab" | "show-tab" | "resize" | "zoom" | "focus-pane" | "show-session" | "close-float" | "float" => "",
+        "new-tab" => "new-pane",
+        "rename-tab" => "rename-pane",
+        other => other.clone(),
+    }
+    if !name.is_empty() {
+        let where: Option<desk.base.PaneRef> = if on is .Some(p) { .Some(desk.base.PaneRef { line: a.lines[n].id, pane: p }) } else { .None }
+        let command = desk.base.find_command(a.windows[w].facts.commands, name) ?? { return "${op} is not something this app does" }
+        let why = desk.base.why_not_on(a.windows[w].facts, if where is .Some(_) { where.clone() } else { a.windows[w].facts.focus.clone() }, command.needs)
+        if !why.is_empty() { return why }
+        // Where the keyboard is decides what is beside it, and that must not be another session by now.
+        let by_keyboard = op == "focus" || op == "next-pane" || op == "previous-pane"
+        if (by_keyboard || where is .None) && a.showing(w) != .Some(n) { return AWAY.clone() }
+        let out = desk.base.Out {}
+        out.run_on(name, if by_keyboard { .None } else { where })
+        a.carry_out(w, mut out)
+        return ""
+    }
+    a.go_for_lua(w, n, op, v, on)
+}
+
+priv fn App.go_for_lua(mut a: App, w: u64, n: u64, op: str, v: bphux.lua.Wish, on: Option<bphux.state.PaneId>) -> str {
+    let computer = a.lines[n].computer.clone()
+    match op {
+        "resize" => {
+            let to = bphux.lua.way_of(v.to) ?? { return "no such direction" }
+            a.lines[n].core.act(.ResizePane { to, cells: v.cells.to_u64() })
+        },
+        "zoom" => if a.showing(w) != .Some(n) { return AWAY.clone() } else if v.want == .Some(a.windows[w].facts.filled) { return "" } else { a.fill(w) },
+        "tab" => {
+            let at = v.n - 1
+            if at < 0 || at.to_u64() >= a.lines[n].core.client.tabs.len() { return "there is no such tab" }
+            a.lines[n].core.act(.SelectTab { index: at.to_u64() })
+        },
+        "show-tab" => {
+            let wanted = v.tab.clone()
+            let i = a.lines[n].core.client.tabs.find_index({ t => std.enc.hex_str(t.id) == wanted }) ?? { return "that tab is not in this session" }
+            a.lines[n].core.act(.SelectTab { index: i })
+        },
+        "close-tab" => { let index = a.lines[n].core.client.active; a.lines[n].core.act(.CloseTab { index }) },
+        "close-float" => {
+            let p = named_pane(live_panes(a.lines[n]), v.pane) ?? { return "that pane is not there any more" }
+            a.lines[n].core.act(.ClosePanes { panes: [p], undo: false })
+        },
+        "focus-pane" => {
+            for c in a.windows[w].facts.computers.clone() {
+                if c.name != computer { continue }
+                for s in c.sessions {
+                    let all = [p.pane.clone() for p in s.hidden]
+                    for t in s.tabs { for p in t.panes { all.push(p.pane.clone()) } }
+                    for p in all { if p.pane.address() == v.pane { a.show(w, desk.base.Place { line: p.line, session: s.name.clone(), pane: .Some(p.pane.clone()) }, .Here); return "" } }
+                }
+            }
+            return "there is no pane ${v.pane}"
+        },
+        "show-session" => {
+            let wanted = v.session.clone()
+            for l in a.lines { if l.computer == computer { for s in l.core.client.sessions { if l.core.order_key(s.id) == v.session { wanted = s.name.clone() } } } }
+            for c in a.windows[w].facts.computers.clone() {
+                if c.name != computer { continue }
+                for s in c.sessions { if s.name == wanted { a.visit(w, computer, s.name, .None, .Here); return "" } }
+            }
+            return "there is no session ${wanted}"
+        },
+        _ => { let _ = on; return "${op} is not something this app does" },
+    }
+    ""
+}
+
+priv fn named_pane(all: [bphux.state.PaneId], word: str) -> Option<bphux.state.PaneId> {
+    let i = all.find_index({ p => p.address() == word })?
+    .Some(all[i].clone())
+}

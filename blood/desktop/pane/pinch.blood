@@ -1,0 +1,69 @@
+/// Two fingers in a terminal: its text grows and shrinks with them, about the place where they went down. When they
+/// lift, all text gets the whole size that is nearest, and what is left of the gesture goes home.
+namespace desk.pane
+
+pub struct Pinch {
+    priv on: desk.base.PaneRef,
+    /// Which one it is, so that each goes home by itself.
+    priv turn: u64,
+    /// The size of the text when they went down, and how many times as large they made it.
+    priv size: f32,
+    priv by: f32 = 1.0,
+    /// Where they went down, each a part of the terminal's width and height.
+    priv at: (f32, f32),
+    priv lifted: bool = false,
+}
+
+/// Quick enough that nobody waits for it, and without a swing, which text does not have.
+priv const HOME: motion.Spring = motion.Spring { duration: 0.22, bounce: 0.0 }
+
+/// Two fingers went down at that point of the window, on text of `size`. False when no terminal is there.
+pub fn pinch_begins(mut s: State, f: desk.base.Facts, size: f32, x: f32, y: f32) -> bool {
+    if f.hand is .None || !f.over.is_empty() { return false }
+    for frame in f.frames { for t in frame.tiles {
+        if !t.at.contains(x, y) || !(t.kind is .Terminal) { continue }
+        s.tapped = .None
+        s.pivot = .None
+        let turn = if s.pinch is .Some(p) { p.turn + 1 } else { 1 }
+        s.pinch = .Some(Pinch { on: t.pane.clone(), turn, size, at: ((x - t.at.x) / t.at.w, (y - t.at.y) / t.at.h) })
+        return true
+    } }
+    false
+}
+
+/// They are that many times as far apart as at first. The size that the text would get now.
+pub fn pinch_goes(mut s: State, by: f32) -> Option<f32> {
+    let p = s.pinch.clone()?
+    if p.lifted { return .None }
+    p.by = std.num.clamp(if std.f32.is_finite(by) { by } else { 1.0 }, desk.base.LEAST_SIZE / p.size, desk.base.MOST_SIZE / p.size)
+    let size = p.lands()
+    s.pinch = .Some(p)
+    .Some(size)
+}
+
+/// They lifted, or the system took them away and nothing changes. The size that all text gets.
+pub fn pinch_ends(mut s: State, keeps: bool) -> Option<f32> {
+    let p = s.pinch.clone()?
+    if p.lifted { return .None }
+    let size = if keeps { p.lands() } else { p.size }
+    // The text has its new size at once, so nothing jumps: only the rest is still to go.
+    p.by = p.by * p.size / size
+    p.lifted = true
+    s.pinch = .Some(p)
+    .Some(size)
+}
+
+pub fn State.pinches(s: State) -> bool { if s.pinch is .Some(p) { !p.lifted } else { false } }
+
+priv fn Pinch.lands(p: Pinch) -> f32 { (p.size * p.by).round() }
+
+/// The terminal as the fingers have it. A phone always has the box, so that nothing is made anew when they come.
+priv fn pinched(s: State, f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    if f.hand is .None { body(mut v); return }
+    let look = ui.Style {}
+    if s.pinch is .Some(p) && p.on == t.pane {
+        let gone = v.spring("pinch:${p.turn}", if p.lifted { 1.0 } else { 0.0 }, f.smoothing.token(HOME))
+        look = ui.Style { scale: 1.0 + (p.by - 1.0) * (1.0 - gone), anchor_x: p.at.0, anchor_y: p.at.1 }
+    }
+    v.stack("pinched", ui.Box.fixed(t.at.w, t.at.h).with_style(v.style(look))) { mut v => body(mut v) }
+}

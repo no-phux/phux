@@ -1,0 +1,22 @@
+# Files that are dropped on a pane of another computer are sent there, and their paths there are typed.
+# The ssh here is not one: it runs what it is given on this computer, with another server.
+# needs upload
+focus
+size 1100 700
+wait $
+sh b="$(dirname "$(command -v phux)")"; printf '#!/bin/sh\ncase "$*" in *"-O check"*) exit 1;; *" -N "*) exit 0;; esac\nfor last; do :; done\nunset PHUX_TERMINAL_ID\nmkdir -p "$HOME/box"; umask 022; export PHUX_SOCKET="$HOME/box/$SOCK"\neval "$last"\n' > "$b/ssh"; chmod 755 "$b/ssh"; phux host add vault ssh://vault; mkdir -p "$HOME/box"; phux --socket "$HOME/box/$SOCK" new -s vaulted --json -c "$HOME/box"; echo first words > "/tmp/drop far 1.txt"; echo second words > /tmp/drop-far-2.txt
+wait ended 0: Registered vault
+run reconnect
+wait vaulted, text
+click vaulted
+wait vaulted on vault
+type cat
+key space
+files 700 300 /tmp/drop far 1.txt, /tmp/drop-far-2.txt
+wait .txt
+gone Sending
+gone drop far 1.txt
+key enter
+wait first words
+wait second words
+shot drop-far.png

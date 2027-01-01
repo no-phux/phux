@@ -1,0 +1,413 @@
+/// A phone in the hand: folding, a finger's targets, and touches that select.
+namespace desk.app
+
+/// An iPhone's bars, and the size of one.
+priv const BARS: ui.Insets = ui.Insets { left: 0.0, top: 59.0, right: 0.0, bottom: 34.0 }
+
+priv fn held(wide: f32, high: f32) -> Fake fails { std.Malformed } {
+    let s = met()?
+    s.app.hand = .Some(desk.base.Hand { safe: BARS })
+    s.app.windows[0].facts.window = ui.WindowInfo { w: wide, h: high, scale: 3.0, focused: true }
+    s.did = true
+    let _ = s.turn(1)?
+    s
+}
+
+pub fn Fake.does(mut s: Fake, name: str) fails { std.Malformed } {
+    s.app.command(name)
+    s.did = true
+    let _ = s.turn(2)?
+}
+
+test "a compact phone has the list or one pane, and a split gives the pane all of it" {
+    for size in [(393.0f32, 852.0f32), (320.0f32, 568.0f32)] {
+        let s = held(size.0, size.1)?
+        let list = s.app.windows[0].facts.list ?? { assert false; return }
+        assert list == ui.Rect.new(0.0, 59.0, size.0, size.1 - 93.0) && s.app.windows[0].facts.frames.is_empty()
+        assert s.app.windows[0].facts.focus is .None
+        s.app.windows[0].to_front()
+        s.did = true
+        let _ = s.turn(2)?
+        let f: view desk.base.Facts = s.app.windows[0].facts
+        assert f.list is .None && f.frames.len() == 1 && f.frames[0].tiles.len() == 1
+        let t: view desk.base.Tile = f.frames[0].tiles[0]
+        assert t.at.x >= 0.0 && t.at.right() <= size.0 && t.at.w > size.0 - 24.0
+        let bottom = size.1 - 34.0
+        assert t.at.y >= 59.0 + desk.base.TOUCH && t.at.bottom() <= bottom
+        assert bottom - t.at.bottom() < 32.0
+    }
+}
+
+test "thumb swipes step through folded panes and leave one screen at a time" {
+    let s = held(393.0, 852.0)?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .None
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .Some(.Run { name }) && name == "next-pane"
+    assert s.app.windows[0].swipe(210.0, 300.0, 90.0) is .Some(.Run { name }) && name == "previous-pane"
+    assert s.app.windows[0].swipe(32.0, 300.0, 90.0) is .Some(.Run { name }) && name == "toggle-list"
+    s.does("toggle-list")?
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .Some(.Run { name }) && name == "toggle-list"
+    s.does("new-session")?
+    assert s.app.windows[0].swipe(32.0, 300.0, 90.0) is .Some(.Away)
+    s.does("back")?
+    assert s.app.windows[0].covers_panes() && s.app.windows[0].top() is .None
+}
+
+test "only a screen that folds its panes counts more room for a split than it has" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.app.lines[0].core.one_pane
+    s.app.windows[0].facts.window.w = 1366.0
+    s.did = true
+    let _ = s.turn(3)?
+    assert !s.app.lines[0].core.one_pane
+}
+
+test "a swipe goes to the next pane over a program that takes the mouse, and not over a selection" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    s.app.windows[0].facts.frames[0].tiles[0].mouse = true
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .Some(.Run { name }) && name == "next-pane"
+    assert s.app.windows[0].swipe(210.0, 300.0, 90.0) is .Some(.Run { name }) && name == "previous-pane"
+    s.app.windows[0].facts.frames[0].tiles[0].picked = .Some(desk.base.Picked { from: (2, 3), to: (4, 3) })
+    assert s.app.windows[0].swipe(210.0, 300.0, -90.0) is .None
+}
+
+test "folding and raising the keyboard preserve the split and focused pane" {
+    let s = held(951.0, 669.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let focus = s.app.windows[0].facts.focus.clone()
+    assert focus is .Some(_)
+    for size in [(466.0f32, 678.0f32, 34.0f32, 1u64), (951.0, 669.0, 34.0, 2), (951.0, 669.0, 360.0, 1), (951.0, 669.0, 34.0, 2)] {
+        s.app.windows[0].facts.window.w = size.0
+        s.app.windows[0].facts.window.h = size.1
+        s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: size.2, ..BARS }, keys: size.2 > 34.0 })
+        s.did = true
+        let _ = s.turn(3)?
+        let f: view desk.base.Facts = s.app.windows[0].facts
+        assert f.focus == focus
+        assert f.frames[0].tiles.len() == size.3
+        assert [d.upright for d in f.dividers if d.of is .Split { .. }].len() == size.3 - 1
+    }
+}
+
+test "a wide sidebar stays beside the panes and remembers a collapse per window" {
+    let s = held(951.0, 669.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let side = s.app.windows[0].facts.list ?? { assert false; return }
+    assert side.w >= 208.0 && side.right() <= s.app.windows[0].facts.frames[0].body.x
+    let focus = s.app.windows[0].facts.focus.clone()
+    assert focus is .Some(_)
+    s.does("toggle-list")?
+    assert s.app.windows[0].facts.list is .None
+    let saved = s.app.kept()
+    let fresh = App.new(false)
+    assert fresh.restore(saved)
+    assert fresh.windows[0].hide_sidebar
+    s.does("toggle-list")?
+    assert s.app.windows[0].facts.list == .Some(side)
+    assert s.app.windows[0].facts.focus == focus
+}
+
+test "the sidebar filter owns the keyboard while a wide pane stays visible" {
+    let s = held(951.0, 669.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let win = s.app.windows[0].id
+    assert s.app.types_at(win) is .Some(_)
+    s.app.windows[0].areas.list.filtering = true
+    assert s.app.types_at(win) is .None
+    s.does("toggle-list")?
+    assert s.app.types_at(win) is .Some(_)
+}
+
+test "the keyboard stays up for a pane that is on its way, and not over the list" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let win = s.app.windows[0].id
+    assert s.app.takes_letters(win)
+    s.does("split-right")?
+    assert s.app.lines[0].core.awaits() is .Some(_)
+    // No pane has the focus, but what is typed now is kept for the new one.
+    assert s.app.types_at(win) is .None && s.app.takes_letters(win)
+    s.does("toggle-list")?
+    assert s.app.windows[0].covers_panes() && !s.app.takes_letters(win)
+}
+
+/// What a screen reader or a hand could find in the whole window.
+pub fn Fake.has(s: Fake, label: str) -> bool { std.text.from_utf8_lossy(picture(s.app).letters.view_of()).contains(label) }
+
+test "the folded Duo gives Sessions the full screen and keeps a way back" {
+    let s = held(466.0, 678.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
+    s.does("back")?
+    assert s.app.windows[0].covers_panes() && s.has("Dismiss sessions") && !s.has("More")
+    assert s.app.windows[0].facts.list is .Some(page) && page.w == 466.0
+    s.does("dismiss-sessions")?
+    assert s.app.windows[0].facts.focus is .Some(_) && s.has("More")
+}
+
+test "back shows the list and nothing types into the pane that went" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let focus = s.app.windows[0].facts.focus.clone()
+    s.does("back")?
+    let page = s.app.windows[0].facts.list ?? { assert false; return }
+    assert page.w == 393.0 && page.x == 0.0
+    let typed = ui.InputEvent { kind: .Text { text: "x" }, x: 0.0, y: 0.0, rect: ui.Rect.new(0.0, 0.0, 0.0, 0.0), mods: ui.Mods {}, time_ns: 0 }
+    assert window_input(s.app.windows[0], s.app.windows[0].facts, typed) is .Pass
+    s.does("dismiss-sessions")?
+    assert s.app.windows[0].facts.list is .None && s.app.windows[0].facts.focus == focus
+    // On a computer the same word is no command, and changes nothing.
+    s.app.hand = .None
+    s.does("back")?
+    assert s.app.windows[0].facts.hand is .None
+}
+
+test "what is up to the keyboard stays in view above it" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.app.hand = .Some(desk.base.Hand { safe: ui.Insets { bottom: 336.0, ..BARS }, keys: true })
+    s.did = true
+    let _ = s.turn(2)?
+    let t: view desk.base.Tile = s.app.windows[0].facts.frames[0].tiles[0]
+    assert t.at.bottom() <= 852.0 - 336.0 - desk.base.KEY_ROW
+    let menu = desk.base.menu_rect(s.app.windows[0].facts, 393.0, 800.0, 280.0, 6)
+    assert menu.y + menu.h <= 852.0 - 336.0
+    assert menu.w == 280.0 && menu.right() == 393.0 - desk.base.AROUND
+    assert menu.bottom() == 852.0 - 336.0 - desk.base.AROUND
+    let more = desk.base.menu_rect(s.app.windows[0].facts, t.head.right(), t.head.bottom(), 212.0, 4)
+    assert more.y == t.head.bottom() + desk.base.TIGHT
+    assert more.right() <= t.head.right() && more.right() >= t.head.right() - desk.base.AROUND
+}
+
+test "a finger that rests selects the word, and an end that is pulled leaves the other one" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.prints(0, "\x1b[2J\x1b[Halpha beta gamma")?
+    s.did = true
+    let _ = s.turn(2)?
+    let t = s.app.windows[0].facts.frames[0].tiles[0].clone()
+    let (wide, high) = (t.at.w / t.cols.to_f32(), t.at.h / t.rows.to_f32())
+    s.app.hold(s.app.windows[0].id, t.at.x + 7.5 * wide, t.at.y + 0.5 * high)
+    s.did = true
+    let _ = s.turn(3)?
+    let p = s.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
+    assert p.from == (6, 0) && p.to == (9, 0)
+    let x = t.at.x + 14.5 * wide
+    let y = t.at.y + high + 10.0
+    for kind in [ui.DragKind.Start, .Move, .End] {
+        s.app.told(0, .Pane(.PullEnd { on: t.pane.clone(), last: true, drag: ui.DragEvent { kind, x, y, start_x: x, start_y: y, dx: 0.0, dy: 0.0, rect: t.at } }))
+    }
+    s.did = true
+    let _ = s.turn(4)?
+    let q = s.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
+    assert q.from == (6, 0) && q.to == (14, 0)
+}
+
+test "a line that comes while the person looks back shows the way down at once" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    for i in 0..100u64 { s.prints(0, "line ${i}\r\n")? }
+    s.did = true
+    let _ = s.turn(2)?
+    s.app.lines[0].core.scroll_pane(0, .Delta(50))
+    s.did = true
+    let _ = s.turn(3)?
+    assert s.app.windows[0].facts.frames[0].tiles[0].below == 0
+    s.prints(0, "more\r\n")?
+    s.did = true
+    let _ = s.turn(4)?
+    assert s.app.windows[0].facts.frames[0].tiles[0].below == 1
+}
+
+test "a phone has no computer of its own to reach or to show" {
+    for far in [false, true] {
+        let a = App.new(true)
+        a.hand = .Some(desk.base.Hand { safe: BARS, far })
+        a.effects.clear()
+        a.reach_hosts()
+        assert a.effects.any({ e => e is .Dial { computer, .. } && computer.is_empty() }) != far
+        assert a.computers().is_empty() == far
+        if far {
+            assert a.hand_command(0, "computers")
+            assert a.pair_requested
+        }
+    }
+}
+
+test "a computer that refused the phone is tried again once the person was at its pairings" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let a = App.new(true)
+        a.hand = .Some(desk.base.Hand { safe: BARS, far: true })
+        a.lines.push(desk.line.Line.open(1, "box", "", .Last))
+        a.lines[0].server.stands = .Refused
+        assert a.lines[0].server.wake(a.now) is .None
+        assert a.hand_command(0, "refresh")
+        assert a.lines[0].server.stands is .Trying && a.lines[0].server.wake(a.now) is .Some(_)
+    } }
+}
+
+test "a finger that rests on an end holds that end, and moves nothing until it moves" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.prints(0, "\x1b[2J\x1b[Halpha beta gamma\r\ndelta")?
+    s.did = true
+    let _ = s.turn(2)?
+    let t = s.app.windows[0].facts.frames[0].tiles[0].clone()
+    let (wide, high) = (t.at.w / t.cols.to_f32(), t.at.h / t.rows.to_f32())
+    let (x, y) = (t.at.x + 1.5 * wide, t.at.y + 0.5 * high)
+    s.app.hold(s.app.windows[0].id, x, y)
+    s.app.told(0, .Pane(.Mouse { on: t.pane.clone(), event: ui.InputEvent { kind: .Up { button: .Left }, x, y, rect: t.at, mods: ui.Mods {}, time_ns: 0 } }))
+    s.did = true
+    let _ = s.turn(3)?
+    for kind in [ui.DragKind.Start, .End] {
+        s.app.told(0, .Pane(.PullEnd { on: t.pane.clone(), last: false, drag: ui.DragEvent { kind, x, y, start_x: x, start_y: y, dx: 0.0, dy: 0.0, rect: t.at } }))
+        if kind is .Start { s.app.hold(s.app.windows[0].id, t.at.x + 7.5 * wide, y) }
+    }
+    s.did = true
+    let _ = s.turn(3)?
+    let p = s.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
+    assert p.from == (0, 0) && p.to == (4, 0)
+}
+
+test "the word below a resting finger stays whole, and selects more as far as the finger goes" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.prints(0, "\x1b[2J\x1b[Halpha beta gamma")?
+    s.did = true
+    let _ = s.turn(2)?
+    let t = s.app.windows[0].facts.frames[0].tiles[0].clone()
+    let (wide, high) = (t.at.w / t.cols.to_f32(), t.at.h / t.rows.to_f32())
+    let y = t.at.y + 0.5 * high
+    s.app.hold(s.app.windows[0].id, t.at.x + 7.5 * wide, y)
+    s.did = true
+    let _ = s.turn(3)?
+    // It trembles, goes on to the next word, before the first one, and back.
+    for (col, from, to) in [(7u64, 6u64, 9u64), (8, 6, 9), (12, 6, 12), (3, 3, 9), (7, 6, 9)] {
+        s.app.told(0, .Pane(.Mouse { on: t.pane.clone(), event: ui.InputEvent { kind: .Move, x: (col.to_f32() + 0.5) * wide, y: 0.5 * high, rect: t.at, mods: ui.Mods {}, time_ns: 0 } }))
+        s.did = true
+        let _ = s.turn(2)?
+        let p = s.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
+        assert p.from == (from, 0) && p.to == (to, 0)
+    }
+}
+
+/// What is asked after a tap in that column of the first row: the whole link and whether it can be opened.
+priv fn tapped_on(row: str, col: u64) -> Option<(str, bool)> fails { std.Malformed } {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.prints(0, "\x1b[2J\x1b[H${row}")?
+    s.did = true
+    let _ = s.turn(2)?
+    let t = s.app.windows[0].facts.frames[0].tiles[0].clone()
+    let (x, y) = ((col.to_f32() + 0.5) * t.at.w / t.cols.to_f32(), 0.5 * t.at.h / t.rows.to_f32())
+    s.app.effects.clear()
+    for kind in [ui.InputKind.Down { button: .Left, clicks: 1 }, .Up { button: .Left }] {
+        s.app.told(0, .Pane(.Mouse { on: t.pane.clone(), event: ui.InputEvent { kind: kind.clone(), x, y, rect: t.at, mods: ui.Mods {}, time_ns: 0 } }))
+    }
+    s.did = true
+    let _ = s.turn(3)?
+    // Nothing is opened before a yes, and nothing is selected.
+    assert !s.app.effects.any({ e => e is .Reach { .. } | .Link { .. } }) && !s.app.panes.selected(t.pane)
+    let over = s.app.windows[0].facts.over
+    if over.is_empty() { return .None }
+    assert over[0].area == "pane" && over[0].what == "link"
+    if s.app.windows[0].areas.pane.link is .Some(l) { .Some((l.shown.clone(), l.opens)) } else { .None }
+}
+
+test "a tap on a link shows all of where it goes first, whatever its text says" {
+    assert tapped_on("see https://a.test/x now", 6)? == .Some(("https://a.test/x", true))
+    assert tapped_on("see https://a.test/x now", 1)? is .None
+    assert tapped_on("see https://a.test/x now", 22)? is .None
+    assert tapped_on("\x1b]8;;https://other.test/y\x1b\\https://bank.test\x1b]8;;\x1b\\", 3)? == .Some(("https://other.test/y", true))
+    // The screen knows no such link, so nothing is offered.
+    assert tapped_on("\x1b]8;;javascript:alert(1)\x1b\\here\x1b]8;;\x1b\\", 2)? is .None
+}
+
+test "a phone is not offered what only a computer can do, and each of those is a command" {
+    let named: Vec<str> = []
+    for c in all_commands() { if !(c.group is .Plugin) && desk.finder.needs_a_computer(c) { named.push(c.name.clone()) } }
+    let all: Vec<str> = ["check-computer", "copy-diagnostics", "links-here", "links-to-phux", "check-update", "install-update", "channels", "pair-phone", "phones", "restore-sessions", "open-old", "start-server", "restart-app", "quit", "paste-screenshot", "choose-font", "old-app", "plugins", "load-plugins"]
+    named.sort()
+    all.sort()
+    assert named == all
+}
+
+/// Where a person is on a phone, with what the server would be told.
+priv fn stands(d: Desk) -> str {
+    let w: view Window = d.app.windows[0]
+    let t: view desk.base.Tile = w.facts.frames[0].tiles[0]
+    let picked = if t.picked is .Some(p) { "${p.from.0} ${p.to.0}" } else { "none" }
+    "picked ${picked} row ${d.app.lines[0].core.client.panes[0].scroll} over ${[o.what.clone() for o in w.facts.over]} cells ${t.cols}x${t.rows} told ${d.app.lines[0].core.out.len()}"
+}
+
+/// As the phone's own app does, in sixteenths of a point.
+priv fn sends(mut d: Desk, kind: u32, mods: u32, x: f32, y: f32) {
+    ui.ios.route_with(mut d.scene, mut d.app, ui.engine.HostEvent { kind, mods, a: (x * 16.0).round().to_i32(), b: (y * 16.0).round().to_i32(), t_ns: 0 },
+        |a: App, mut v: ui.View<Event>| { draw(a.windows[0], a.panes, mut v) },
+        { mut a, move event, move cmds => { a.update(move event, mut cmds); cmds } })
+}
+
+test "the same size again draws all of it anew, moves nothing, and tells the server nothing" {
+    for menu in [false, true] {
+        let s = held(393.0, 852.0)?
+        s.app.windows[0].to_front()
+        for i in 0..100u64 { s.prints(0, "alpha beta ${i}\r\n")? }
+        s.did = true
+        let _ = s.turn(2)?
+        s.app.lines[0].core.scroll_pane(0, .Delta(50))
+        s.did = true
+        let _ = s.turn(3)?
+        let at = s.app.windows[0].facts.frames[0].tiles[0].at
+        s.app.hold(s.app.windows[0].id, at.x + 20.0, at.y + 40.0)
+        if menu { s.app.windows[0].facts.over.push(desk.base.Over { area: "finder", what: "menu", on: .Some(s.app.windows[0].facts.frames[0].tiles[0].pane.clone()) }) }
+        s.did = true
+        let _ = s.turn(4)?
+        s.app.lines[0].core.out.clear()
+        let d = Desk { app: s.app, scene: ui.Scene.open<Event>(4096, 393.0, 852.0), shell: ui.Window.headless(.Dark) }
+        for _ in 0..4u64 { d.shows() }
+        let was = stands(d)
+        assert was.contains("picked 0 4") && was.ends_with("told 0") && was.contains("over [menu") == menu
+        let quads = d.shell.core.fb.quads.len()
+        // A tick leaves a view at rest as it is, which is why a picture that was lost needs the size.
+        for (kind, draws) in [(1u32, false), (2, true)] {
+            sends(mut d, kind, 1 << 24, 393.0, 852.0)
+            assert d.scene.wants_frame_now() == draws
+        }
+        d.shows()
+        let _ = d.app.settle()
+        std.test.assert_eq("where the person is", stands(d), was)
+        assert d.shell.core.fb.quads.len() == quads && !d.scene.wants_frame_now()
+        if menu { continue }
+        // A finger that pulls the end of what is selected goes on pulling, which it would not without the bit.
+        let p = d.app.windows[0].facts.frames[0].tiles[0].picked ?? { assert false; return }
+        let t = d.app.windows[0].facts.frames[0].tiles[0].clone()
+        let x = t.at.x + (p.to.0 + 1).to_f32() * t.at.w / t.cols.to_f32()
+        let y = t.at.y + (p.to.1 + 1).to_f32() * t.at.h / t.rows.to_f32() + 6.0
+        for (mods, holds) in [(1u32 << 24, true), (0, false)] {
+            for (kind, on) in [(3u32, x), (4, x), (3, x + 30.0)] { sends(mut d, kind, 0, on, y) }
+            assert d.scene.is_dragging()
+            sends(mut d, 2, mods, 393.0, 852.0)
+            assert d.scene.is_dragging() == holds
+        }
+    }
+}

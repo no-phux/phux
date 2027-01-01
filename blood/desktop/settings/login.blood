@@ -1,0 +1,44 @@
+/// Opening at login. The system keeps the choice, and the person can change it there as well, so it is asked
+/// each time the settings open and never written to a file.
+namespace desk.settings
+
+/// Where the person allows it.
+priv const LOGIN_ITEMS: str = "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"
+
+/// How soon the system is asked again while the person has yet to allow it.
+priv const LOGIN_MS: u64 = 2000
+
+priv fn ask_login(change: Option<bool>, mut out: desk.base.Out) { out.asks.push(.Login { area: "settings", what: "login", change }) }
+
+/// Return on that row.
+priv fn change_login(s: State, mut out: desk.base.Out) {
+    match s.login {
+        .Some(.On) => ask_login(.Some(false), mut out),
+        // A system that never saw the app says so, and may take it all the same.
+        .Some(.Off | .Unknown) => ask_login(.Some(true), mut out),
+        .Some(.Asks) => out.asks.push(.Link { url: LOGIN_ITEMS }),
+        .None => {},
+    }
+}
+
+priv fn got_login(mut s: State, f: desk.base.Facts, state: native.AtLogin, why: str, mut out: desk.base.Out) {
+    s.login = .Some(state)
+    if !why.is_empty() { tell(f, "Open at login could not be changed: ${why}", mut out) }
+    if state is .Asks { out.asks.push(.After { area: "settings", what: "login", ms: LOGIN_MS }) }
+}
+
+/// Asks again while the settings are open.
+priv fn look_at_login(f: desk.base.Facts, mut out: desk.base.Out) {
+    if f.over.any({ o => o.area == "settings" }) { ask_login(.None, mut out) }
+}
+
+/// What the row says.
+pub fn login_label(s: State) -> str {
+    match s.login {
+        .Some(.On) => "On",
+        .Some(.Off) => "Off",
+        .Some(.Asks) => "Allow it in System Settings",
+        .Some(.Unknown) => "Off, needs the installed app",
+        .None => "",
+    }
+}

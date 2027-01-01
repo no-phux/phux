@@ -1,0 +1,36 @@
+# What the system opens the app with: a folder, a file for the folder it is in, and links.
+focus
+wait $
+open phux://folder/nowhere
+wait There is no such folder
+run put-away
+gone There is no such folder
+open phux://session/none
+wait There is no session "none"
+run put-away
+open phux://run/ls
+wait cannot open that phux link
+run put-away
+open phux://folder/usr/share
+wait Open a shell in this folder
+click Open
+type echo in-$PWD-$((1+1)); cat
+key enter
+wait in-/usr/share-2
+open /usr/bin/env
+type echo in-$PWD-$((1+2)); cat
+key enter
+wait in-/usr/bin-3
+sh phux new -s other --json -- sh -c 'echo hello $((40+2)); exec sh'
+wait ended 0
+open phux://session/other
+wait hello 42
+# An app that a link starts goes there, though its server comes up only after it.
+sh printf 'focus\nwait hello 42\n' > "$HOME/started.desk"; mkdir -p "$HOME/later"; export PHUX_SOCKET="$HOME/later/$SOCK"; (sleep 0.5; phux new -s far --json -- sh -c 'echo hello $((40+2)); exec sh') > /dev/null 2>&1 & "$DESK" --script "$HOME/started.desk" phux://session/far && echo started-$((1+1))
+wait started-2
+type echo in-$((3+4)); cat
+key enter
+wait in-7
+open phux://tab/other/1
+open phux://tab/other/9
+wait has no tab 8

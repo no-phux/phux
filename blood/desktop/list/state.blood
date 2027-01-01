@@ -1,0 +1,419 @@
+/// Computers, session headings and one row per tab.
+namespace desk.list
+
+/// What a row has beside the height of its letters.
+priv const ROOM: f32 = 21.0
+/// The space above a session or another computer, which sets it apart from the panes before.
+priv const APART: f32 = 6.0
+/// Around the list, and between its parts.
+priv const PAD: f32 = desk.base.AROUND
+/// The terminal and its staggered back card occupy one column.
+priv const ICON: f32 = 24.0
+/// Below this width the pane name and actions take the terminal's column.
+priv const WITH_ICON: f32 = 160.0
+
+/// The strip above the rows, and the one below them. The upper one is level with the names of the panes.
+priv const STRIP: f32 = 26.0
+priv const TOP: f32 = 2.0
+
+/// Session names and program tiles share a leading edge.
+priv fn inset(depth: u64) -> f32 { if depth == 0 { PAD } else { desk.base.PAD } }
+
+/// Pane names, empty sessions and inline rename share a column.
+priv fn icon_space(depth: u64, width: f32) -> f32 {
+    if depth == 2 && width >= WITH_ICON { ICON + GAP } else { 0.0 }
+}
+
+/// How high a row is for its letters, and at the least for a finger.
+pub fn row_h(f: desk.base.Facts) -> f32 { let high = f.letters_size() + ROOM; if f.hand is .Some(_) { std.num.max(high, desk.base.TOUCH) } else { high } }
+
+priv fn strip_h(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { STRIP } }
+
+/// How high each row is with the space above it.
+priv fn entry_h(f: desk.base.Facts, r: Row) -> f32 {
+    if r.summary { std.num.max(66.0, f.letters_size() * 2.7 + 20.0) } else { row_h(f) }
+}
+
+pub fn heights(all: [Row], f: desk.base.Facts) -> Vec<f32> { [entry_h(f, r) + space_above(r) for r in all] }
+
+priv fn space_above(r: Row) -> f32 { if r.apart || r.depth == 0 && !r.computer.is_empty() { APART } else { 0.0 } }
+
+/// The room for the rows in a list that is so high.
+pub fn tree_h(f: desk.base.Facts, h: f32) -> f32 {
+    let room = list_h(f, h)
+    for s in f.sections[0..sections_in(f, h)] { room -= section_h(f, s) + PAD }
+    room
+}
+
+/// The upper strip. Beside the window's own buttons it is as high as they need it, so that all are level.
+pub fn head_h(f: desk.base.Facts) -> f32 { if f.corner.h > 0.0 { std.num.max(f.corner.h - 2.0 * TOP, STRIP) } else { strip_h(f) } }
+
+/// The same without what the plugins show.
+priv fn list_h(f: desk.base.Facts, h: f32) -> f32 {
+    let more = (if f.newer is .None { 0.0 } else { strip_h(f) + PAD }) + (if f.widgets.is_empty() { 0.0 } else { row_h(f) + PAD })
+    let cards = if f.list_gives > 0.0 { f.list_gives + PAD } else { 0.0 }
+    std.num.max(h - TOP - head_h(f) - strip_h(f) - 3.0 * PAD - more - cards, 0.0)
+}
+
+/// How many rows of its own the list keeps, whatever the plugins show.
+priv const KEPT: f32 = 8.0
+
+/// How many of the plugins' sections there is room for. Their rows are always as many, so that nothing moves.
+pub fn sections_in(f: desk.base.Facts, h: f32) -> u64 {
+    let left = list_h(f, h) - KEPT * row_h(f)
+    let n: u64 = 0
+    for s in f.sections { left -= section_h(f, s) + PAD; if left < 0.0 { break }; n += 1 }
+    n
+}
+
+priv fn section_h(f: desk.base.Facts, s: desk.base.Section) -> f32 { (s.rows + 1).to_f32() * row_h(f) }
+
+pub struct State {
+    /// Where the compact switcher can return without selecting a new pane.
+    pub resume: Option<(str, str)> = .None,
+    pub expanded: Option<(str, str)> = .None,
+    /// Capture the heading at pointer down. Rows can move while the menu is open.
+    pub menu: Option<Row> = .None,
+    pub closing: bool = false,
+    pub preview: Option<(Row, f32)> = .None,
+    pub hovering: Option<(u64, f32)> = .None,
+    pub serial: u64 = 0,
+    pub filtering: bool = false,
+    pub query: str = "",
+    /// The first row of the tree that the person scrolled to.
+    pub anchor: u64 = 0,
+    /// How much of that row a finger has pushed out at the top.
+    pub rest: f32 = 0.0,
+    /// The pane that had the keyboard when they last scrolled. A different one is brought into view.
+    pub seen: Option<desk.base.PaneRef> = .None,
+    pub fault: str = "",
+    /// The session that is dragged by its name.
+    pub pull: Option<Pull> = .None,
+    /// Returning a pane to its row after a drag must not click or reorder it.
+    pub carrying: Option<u64> = .None,
+    pub pressed: Option<u64> = .None,
+    pub lifted: Option<Lifted> = .None,
+    pub tab_y: Option<f32> = .None,
+    pub edge_pending: bool = false,
+    /// The person has scrolled. The rows are then where they are at once, and not on their way.
+    pub rolled: bool = false,
+    pub still_ns: u64 = 0,
+    /// Rows that move are seen to do so.
+    pub slides: bool = false,
+    /// The session with the keyboard, by its computer and key.
+    pub stood: Option<(str, str)> = .None,
+    /// The command for a session that no server has told of yet.
+    pub awaits: Option<Awaited> = .None,
+}
+
+/// `from` had the keyboard then. `left` is how often to look for the session again.
+pub struct Awaited { pub act: bphux.input.Named, pub from: Option<desk.base.PaneRef>, pub left: u64 }
+
+pub enum Msg {
+    SessionMenu { row: Row, x: f32, y: f32 },
+    PickSession { close: bool },
+    UseSession { close: bool },
+    Hover { id: u64, y: f32 },
+    Leave { id: u64 },
+    ToggleFilter,
+    Filter { text: str },
+    VisitMatch,
+    Go { to: desk.base.Place, put: desk.base.Put },
+    Run { name: str },
+    Close { on: desk.base.PaneRef },
+    Scroll { by: i64 },
+    /// As far as a finger moved.
+    Roll { points: f32 },
+    /// Double-click: the same naming as `rename-pane`, in this row.
+    Rename { row: u64 },
+    /// Sign in to a computer that is waiting for a person.
+    Sign { computer: str },
+    /// Tries to reach a computer at once, and not when its turn comes.
+    Again { computer: str },
+    /// The session of that key is dragged.
+    Pull { computer: str, key: str, drag: ui.DragEvent },
+    Carry { on: desk.base.PaneRef, session: str, drag: ui.DragEvent },
+    Fold { computer: str, key: str, on: bool },
+}
+
+@derive(Copy, Eq, Show)
+pub enum Help { SignIn, TryNow, PairAgain }
+
+pub fn commands() -> Vec<desk.base.Command> {
+    [
+        desk.base.Command { name: "show", title: "Show a Session", group: .Session, given: "session" },
+        desk.base.Command { name: "show-beside", title: "Show a Session Beside", group: .Session, given: "session" },
+        desk.base.Command { name: "show-below", title: "Show a Session Below", group: .Session, given: "session" },
+        desk.base.Command { name: "fold-session", title: "Fold or Unfold the Session", group: .Session, also: "collapse expand hide list", mac: "cmd-shift-l", linux: "ctrl-shift-l", needs: .Pane },
+        desk.base.Command { name: "fold-others", title: "Fold or Unfold All Other Sessions", group: .Session, also: "collapse expand hide list" },
+        desk.base.Command { name: "list-wider", title: "Wider List", group: .Window, holds: true },
+        desk.base.Command { name: "list-narrower", title: "Narrower List", group: .Window, holds: true },
+    ]
+}
+
+/// Carries out one of this area's commands.
+pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
+    let _ = on
+    if act.name == "fold-session" || act.name == "fold-others" { fold(f, act.name == "fold-others", mut out); return }
+    if act.name == "list-wider" || act.name == "list-narrower" { width(f, if act.name == "list-wider" { 24.0 } else { -24.0 }, mut out); return }
+    let looks = s.awaits is .Some(_)
+    s.awaits = .None
+    if shows(f, act, mut out) { return }
+    if desk.base.argument(act, "session").is_empty() { tell(f, "${act.name} needs the name of a session", mut out); return }
+    s.awaits = .Some(Awaited { act: act.clone(), from: f.focus.clone(), left: LOOKS })
+    if !looks { out.asks.push(.After { area: "list", what: "awaited", ms: LOOK_MS }) }
+}
+
+/// A session that was just made is asked for before its server has told of it. For so long it is waited for.
+priv const LOOKS: u64 = 40
+priv const LOOK_MS: u64 = 50
+
+/// Shows the session that the command names. False when there is none.
+priv fn shows(f: desk.base.Facts, act: bphux.input.Named, mut out: desk.base.Out) -> bool {
+    let name = desk.base.argument(act, "session")
+    for c in f.computers { for x in c.sessions {
+        if x.name == name { out.asks.push(.Show { place: desk.base.Place { line: x.line, session: name }, put: if act.name == "show-beside" { .Right } else if act.name == "show-below" { .Below } else { .Here } }); return true }
+    } }
+    false
+}
+
+/// Looks for it again, and says so when it does not come.
+priv fn look_again(mut s: State, f: desk.base.Facts, mut out: desk.base.Out) {
+    let was = std.mem.take(mut s.awaits) ?? { return }
+    // Who has gone to another pane since wants to be there.
+    if was.from is .Some(_) && was.from != f.focus || shows(f, was.act, mut out) { return }
+    if was.left > 1 {
+        was.left -= 1
+        s.awaits = .Some(was)
+        out.asks.push(.After { area: "list", what: "awaited", ms: LOOK_MS })
+        return
+    }
+    tell(f, "No session ${desk.base.argument(was.act, "session")} is known here.", mut out)
+}
+
+priv fn tell(f: desk.base.Facts, text: str, mut out: desk.base.Out) { if f.at < f.frames.len() { out.asks.push(.Say { line: f.frames[f.at].line, text: text.clone() }) } }
+
+pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.base.Out) {
+    if msg is .Hover { id, y } { hover(mut s, id, y, mut out); return }
+    if msg is .Leave { id } && s.hovering is .Some(h) && h.0 != id { return }
+    s.hovering = .None
+    s.preview = .None
+    let all = shown_rows(s, f)
+    match move msg {
+        .SessionMenu { row, x, y } => {
+            s.menu = .Some(row)
+            s.closing = false
+            out.asks.push(.Open { over: desk.base.Over { area: "list", what: "menu", at: .Some((x, y)) } })
+        },
+        .PickSession { close } => s.closing = close,
+        .UseSession { close } => use_session(mut s, f, close, mut out),
+        .Hover { .. } | .Leave { .. } => {},
+        .ToggleFilter => if s.filtering { stop_filter(mut s) } else { s.filtering = true },
+        .Filter { text } => {
+            s.query = text
+            s.anchor = 0
+            s.seen = f.focus.clone()
+        },
+        .VisitMatch => {
+            let query = s.query.trim().lower()
+            if all.find({ r => r.to is .Some(_) && includes_text(r, query) }) is .Some(r) && r.to is .Some(to) {
+                update(mut s, f, .Go { to: to.clone(), put: .Here }, mut out)
+            }
+        },
+        .Go { to, put } => {
+            stop_filter(mut s)
+            if !f.compact() { unfold_destination(f, to, mut out) }
+            out.asks.push(.Show { place: to, put })
+        },
+        .Run { name } => out.run(name),
+        .Close { on } => out.run_on("close-pane", .Some(on)),
+        .Scroll { by } => scroll(mut s, f, all, by),
+        .Roll { points } => roll(mut s, f, all, points),
+        .Rename { row } => name_pane(s, f, all, row, mut out),
+        .Sign { computer } => sign_in(computer, mut out),
+        .Again { computer } => out.asks.push(.Connect { computer, starts: true }),
+        .Pull { computer, key, drag } => pull(mut s, f, all, computer, key, drag, mut out),
+        .Carry { on, session, drag } => {
+            carry_row(mut s, f, all, on, session, drag, mut out)
+        },
+        .Fold { computer, key, on } => if f.compact() {
+            s.expanded = if on { .None } else { .Some((computer, key)) }
+            out.asks.push(.Tap)
+        } else { out.asks.push(.Fold { computer, key, on }) },
+    }
+}
+
+priv fn unfold_destination(f: desk.base.Facts, to: desk.base.Place, mut out: desk.base.Out) {
+    for c in f.computers { for x in c.sessions { if x.folded && x.line == to.line && x.name == to.session && x.key is .Some(key) { out.asks.push(.Fold { computer: c.name.clone(), key: key.clone(), on: false }) } } }
+}
+
+priv fn use_session(mut s: State, f: desk.base.Facts, close: bool, mut out: desk.base.Out) {
+    let row = std.mem.take(mut s.menu) ?? { return }
+    out.asks.push(.Close)
+    let .Some(to) = row.to else { return }
+    let c = f.computers.find_index({ c => c.up && c.name == row.computer }) ?? { return }
+    if !f.computers[c].sessions.any({ x => x.line == row.line && x.id == row.session_id && x.name == row.session && x.key == row.key }) { return }
+    if !close { update(mut s, f, .Go { to: to.clone(), put: .Here }, mut out); return }
+    out.ask_close(row.computer, row.session)
+}
+
+pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut out: desk.base.Out) {
+    match news {
+        .Due { what: "dropped" } => { if s.pull is .Some(p) && p.dropped { s.pull = .None } },
+        .Due { what: "awaited" } => look_again(mut s, f, mut out),
+        .Due { what: "edge" } => { s.edge_pending = false; at_edge(mut s, f, shown_rows(s, f), mut out) },
+        .Due { what } => if what == "preview-${s.serial}" && s.hovering is .Some(h) {
+            let all = shown_rows(s, f)
+            if all.find({ r => r.same() == h.0 }) is .Some(r) { s.preview = .Some((r.clone(), h.1)) }
+        },
+        _ => {},
+    }
+}
+
+priv fn hover(mut s: State, id: u64, y: f32, mut out: desk.base.Out) {
+    if s.pressed is .Some(_) || s.pull is .Some(_) || s.carrying is .Some(_) || s.hovering == .Some((id, y)) { return }
+    s.preview = .None
+    s.hovering = .Some((id, y))
+    s.serial += 1
+    out.asks.push(.After { area: "list", what: "preview-${s.serial}", ms: 350 })
+}
+
+priv fn scroll(mut s: State, f: desk.base.Facts, all: [Row], by: i64) {
+    let tall = heights(all, f)
+    let room = tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })
+    s.anchor = shift(start_of(s, f, tall, room), by, tall, room)
+    s.seen = f.focus.clone()
+    s.rolled = true
+    s.slides = false
+}
+
+/// The rows stay under the finger, up to the first and the last one.
+priv fn roll(mut s: State, f: desk.base.Facts, all: [Row], points: f32) {
+    let tall = heights(all, f)
+    let room = tree_h(f, if f.list is .Some(r) { r.h } else { 400.0 })
+    let whole: f32 = 0.0
+    for h in tall { whole += h }
+    let far = s.rest + points
+    for h in tall[..start_of(s, f, tall, room)] { far += h }
+    far = std.num.clamp(far, 0.0, std.num.max(whole - room, 0.0))
+    let first: u64 = 0
+    while first < tall.len() && far >= tall[first] { far -= tall[first]; first += 1 }
+    s.anchor = first
+    s.rest = far
+    s.seen = f.focus.clone()
+    s.rolled = true
+    s.slides = false
+}
+
+pub fn start_of(s: State, f: desk.base.Facts, tall: [f32], room: f32) -> u64 {
+    let follow = s.query.is_empty() && s.seen != f.focus
+    shown_from(s.anchor, tall, room, if follow { current(f) } else { 0 }, follow)
+}
+
+/// About as long as a picture that a scroll asked for can take.
+priv const STILL_NS: u64 = 50000000
+
+/// What the list shows is another thing than before, and maybe in another `order`.
+pub fn renewed(mut s: State, now_ns: u64, moved: bool) {
+    if std.mem.replace(mut s.rolled, false) { s.still_ns = now_ns + STILL_NS }
+    s.slides = now_ns >= s.still_ns
+    if moved && s.pull is .Some(p) && p.dropped { s.pull = .None }
+}
+
+pub fn order(all: [desk.base.Computer]) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in all { for s in c.sessions { out.push(s.key.clone() ?? "") } }
+    out
+}
+
+/// Folds the session with the keyboard, or all but that one. What is folded already is unfolded.
+priv fn fold(f: desk.base.Facts, others: bool, mut out: desk.base.Out) {
+    if f.at >= f.frames.len() { return }
+    let (computer, session) = (f.frames[f.at].computer.clone(), f.frames[f.at].session.clone())
+    let these: Vec<(str, str, bool)> = []
+    for r in rows(f) { if r.folded is .Some(on) && r.key is .Some(key) && (r.computer == computer && r.session == session) != others { these.push((r.computer.clone(), key.clone(), on)) } }
+    let on = these.any({ x => !x.2 })
+    for x in these { if x.2 != on { out.asks.push(.Fold { computer: x.0.clone(), key: x.1.clone(), on }) } }
+}
+
+/// The first tree row in view. `follow` brings `current` in; a scroll the person made is kept until then.
+pub fn shown_from(anchor: u64, tall: [f32], room: f32, current: u64, follow: bool) -> u64 {
+    let start = std.num.min(anchor, last_start(tall, room))
+    if !follow || tall.is_empty() { return start }
+    let cur = std.num.min(current, tall.len() - 1)
+    if cur < start { return cur }
+    let used: f32 = 0.0
+    // Not under the soft edge, when more follows.
+    for h in tall[start..cur + 1] { used += h }
+    if cur + 1 < tall.len() { used += SOFT }
+    while used > room && start < cur { used -= tall[start]; start += 1 }
+    start
+}
+
+/// The first row when the last one is at the bottom.
+priv fn last_start(tall: [f32], room: f32) -> u64 {
+    let used: f32 = 0.0
+    let i = tall.len()
+    while i > 0 && used + tall[i - 1] <= room { i -= 1; used += tall[i] }
+    if i == tall.len() && i > 0 { i - 1 } else { i }
+}
+
+pub fn shift(start: u64, by: i64, tall: [f32], room: f32) -> u64 {
+    if by < 0 { let up = (-by).to_u64(); if up > start { 0 } else { start - up } } else { std.num.min(start + by.to_u64(), last_start(tall, room)) }
+}
+
+/// How far the draw goes. A long list paints the window, not every row. The last one may be cut.
+pub fn window_end(start: u64, tall: [f32], room: f32) -> u64 {
+    let used: f32 = 0.0
+    let end = start
+    while end < tall.len() && used < room { used += tall[end]; end += 1 }
+    end
+}
+
+/// The tree row of the pane that has the keyboard, or 0.
+pub fn current(f: desk.base.Facts) -> u64 {
+    rows(f).find_index({ r => r.here }) ?? 0
+}
+
+/// Where `rename-pane`'s field sits for that row, in the window. The same naming, in the row.
+pub fn field_at(s: State, f: desk.base.Facts, at: ui.Rect, row: u64, depth: u64) -> (f32, f32) {
+    let all = shown_rows(s, f)
+    let tall = heights(all, f)
+    let start = shown_from(s.anchor, tall, tree_h(f, at.h), row, true)
+    let down = -s.rest
+    if row > start { for h in tall[start..row] { down += h } }
+    if row < all.len() { down += space_above(all[row]) }
+    let y = at.y + TOP + head_h(f) + PAD + down + (row_h(f) - 24.0) / 2.0
+    let x = at.x + PAD + inset(depth) + icon_space(depth, at.w)
+    (x, y)
+}
+
+/// Double-click starts `rename-pane`, and tells it where the row is.
+priv fn name_pane(s: State, f: desk.base.Facts, all: [Row], row: u64, mut out: desk.base.Out) {
+    if row >= all.len() || !all[row].names { return }
+    let .Some(pane) = all[row].pane else { return }
+    let on = desk.base.PaneRef { line: all[row].line, pane: pane.clone() }
+    let depth = all[row].depth
+    let act = desk.base.named("rename-pane")
+    if f.list is .Some(at) {
+        let (x, y) = field_at(s, f, at, row, depth)
+        act.args.push(toml.Entry { key: "x", value: .Int(x.round().to_i64()) })
+        act.args.push(toml.Entry { key: "y", value: .Int(y.round().to_i64()) })
+    }
+    out.asks.push(.Run { act, on: .Some(on) })
+}
+
+priv fn sign_in(computer: str, mut out: desk.base.Out) {
+    let act = desk.base.named("sign-in")
+    act.args.push(toml.Entry { key: "name", value: .Str(computer.clone()) })
+    out.asks.push(.Run { act, on: .None })
+}
+
+priv fn width(f: desk.base.Facts, by: f32, mut out: desk.base.Out) {
+    let w = if f.window.w > 1.0 { f.window.w } else { 1000.0 }
+    let now = if f.list is .Some(r) { r.w } else { 220.0 }
+    out.asks.push(.Divide { of: .List, ratio: std.num.max(now + by, 120.0) / w })
+}
+
+pub fn fault(s: State) -> str { s.fault.clone() }
+

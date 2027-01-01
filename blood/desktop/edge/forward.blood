@@ -1,0 +1,43 @@
+/// Links that need a port of another computer. It is brought here for as long as this app runs: by
+/// `phux forward`, or by ssh itself for a computer that phux reaches over ssh.
+namespace desk.edge
+
+/// The connection to that computer has left a login of ssh open, in a directory of phux's own, and the port
+/// goes through that. Once the port is here a line is printed; the port goes when the input ends.
+priv const OVER_SSH: str = "d=/tmp/phux-ssh-$(id -u); [ -O \"$$d\" ] && [ ! -L \"$$d\" ] || { echo 'ssh has no open login there' >&2; exit 1; }; way() { \"$${PHUX_SSH:-ssh}\" -o \"ControlPath=$$d/%C\" -O \"$1\" -L \"127.0.0.1:$2:localhost:$2\" -- \"$3\"; }; way forward \"$1\" \"$2\" >/dev/null || exit 1; echo here; cat >/dev/null; way cancel \"$1\" \"$2\""
+
+/// Opens a link on this computer. One to a port of another computer waits for that.
+pub fn Edge.reach(mut e: Edge, mut a: desk.app.App, to: desk.app.Reach, now_ns: u64) needs { std.sys.Process } {
+    let .Some(port) = to.port else { e.open_link(mut a, to); return }
+    let over_ssh = to.endpoint.starts_with("ssh://") && !to.endpoint.starts_with("ssh://-")
+    let argv: Vec<str> = if over_ssh { ["/bin/sh", "-c", OVER_SSH.clone(), "sh", "${port}", to.endpoint.clone()] } else { bphux.net.forward_args(e.phux, port, to.computer) }
+    let tag = e.asked.len()
+    match e.ports.bring(mut e.jobs, tag, port, to.computer, move argv, to.clone(), now_ns) {
+        .Here => e.open_link(mut a, to),
+        .Coming => { if e.jobs.busy(tag) { e.asked.push(desk.app.Asker { win: 0, area: "", what: "" }) } },
+        .No { why } => refuse(mut a, to, why),
+    }
+}
+
+/// Opens what waited for a port that is here now.
+pub fn Edge.tend_ports(mut e: Edge, mut a: desk.app.App) needs { std.sys.Process } {
+    for to in e.ports.arrived(mut e.jobs) { a.behind = true; e.open_link(mut a, to) }
+}
+
+/// Whether the program that ended was carrying a port. What waited for it is not opened.
+pub fn Edge.port_ended(mut e: Edge, mut a: desk.app.App, d: bphux.net.Done) -> bool {
+    let gone = e.ports.ended(d) ?? { return false }
+    for to in gone.waits { refuse(mut a, to, gone.why) }
+    true
+}
+
+priv fn Edge.open_link(mut e: Edge, mut a: desk.app.App, to: desk.app.Reach) needs { std.sys.Process } {
+    let opened = true
+    if e.dry { e.said.push("link: ${to.url}\n") } else { opened = bphux.net.open_link(to.url) }
+    if !opened { refuse(mut a, to, "this computer has no program for links") }
+}
+
+priv fn refuse(mut a: desk.app.App, to: desk.app.Reach, why: str) {
+    let what = if to.port is .Some(port) { "Port ${port} of ${to.computer} could not be brought here: ${why}." } else { "The link was not opened: ${why}." }
+    for l in mut a.lines { if l.id.n == to.line { l.say(what) } }
+}

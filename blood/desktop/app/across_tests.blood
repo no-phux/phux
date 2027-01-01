@@ -1,0 +1,119 @@
+/// A search in a pane whose agent has the whole screen.
+namespace desk.app
+
+/// The bar is open on the first pane, whose agent has the whole screen with `screen` on it and said a few things before.
+priv fn looking(screen: str) -> Fake fails { std.Malformed } {
+    let s = met()?
+    s.has_agent(",\"talk\":{}")?
+    s.prints(0, "\x1b[?1049h\x1b[H${screen}")?
+    s.app.command("find-in-pane")
+    s.goes()?
+    s.types("needle")?
+    s.goes()?
+    let said = "{\"put\":{\"id\":\"u2\",\"role\":\"user\",\"text\":\"a needle\",\"final\":true}},{\"put\":{\"id\":\"t1\",\"role\":\"tool\",\"text\":\"\",\"final\":true,\"tool\":{\"name\":\"Bash\",\"status\":\"ok\",\"summary\":\"ls\",\"output\":\"needle.txt\"}}},{\"put\":{\"id\":\"u3\",\"role\":\"user\",\"text\":\"the last Needle\",\"final\":true}}"
+    s.app.lines[0].core.apply(bphux.server.OUTPUT, frame([(2, num(TALK, 8)), (4, num(0, 4)), (5, num(1, 8)), (6, std.bytes.of_str("{\"changes\":[${said}]}"))]))?
+    s.goes()?
+    s
+}
+
+priv fn Fake.goes(mut s: Fake) fails { std.Malformed } { s.did = true; for i in 0..4u64 { let _ = s.turn(i)? } }
+
+priv fn Fake.finds(mut s: Fake, move does: desk.base.Finding) fails { std.Malformed } {
+    let out = desk.base.Out {}
+    s.app.windows[0].update(.Pane(.Finding(move does)), mut out)
+    s.app.carry_out(0, mut out)
+    s.goes()?
+}
+
+priv fn Fake.types(mut s: Fake, text: str) fails { std.Malformed } { s.finds(.Look { text: text.clone() })? }
+priv fn Fake.steps(mut s: Fake, older: bool) fails { std.Malformed } { s.finds(.Step { older })? }
+
+priv fn Fake.is(s: Fake, talk: bool, at: u64, of: u64, more: bool) needs { std.test.Asserts } {
+    let t = first_tile(s)
+    std.test.assert_eq("${at} of ${of}: ${t.kind is .Talk} ${t.found}", "${talk} ${Option<desk.base.Tally>.Some(desk.base.Tally { at, of, more })}", "${t.kind is .Talk} ${t.found}")
+}
+
+/// The text of the match that the conversation shows.
+priv fn Fake.shown(s: Fake) -> str {
+    let p = s.app.windows[0].areas.pages.page_of(first_tile(s).pane) ?? { return "" }
+    let x = p.reader.sought ?? { return "" }
+    if x.hits.is_empty() { return "" }
+    let row = p.reader.paper.rows[p.reader.paper.row_with(x.hits[x.at].from)]
+    std.text.join([p.reader.paper.text_of(q) for q in p.reader.paper.parts[row.from..row.to]], "")
+}
+
+test "what an agent said is found from its terminal, and gone to on request" {
+    let s = looking("nothing here")?
+    // Typing moves nobody.
+    s.is(false, 0, 3, false)
+    s.steps(true)?
+    s.is(true, 1, 3, false)
+    assert s.shown().contains("the last Needle")
+    // In what a tool wrote, which was folded.
+    s.steps(true)?
+    s.is(true, 2, 3, false)
+    assert s.shown().contains("needle.txt")
+    // It stays there when the bar closes.
+    s.finds(.End)?
+    assert first_tile(s).kind is .Talk && first_tile(s).found is .None && s.app.across.is_empty()
+    assert s.app.windows[0].areas.pages.page_of(first_tile(s).pane) is .Some(p) && p.talk.open == ["t1"]
+}
+
+test "from the oldest match on the screen a search goes on in the conversation, and round again" {
+    let s = looking("needle one\r\nneedle two")?
+    s.is(false, 1, 2, true)
+    s.steps(true)?
+    s.is(false, 2, 2, true)
+    s.steps(true)?
+    s.is(true, 1, 3, true)
+    s.steps(false)?
+    s.is(false, 2, 2, true)
+    s.steps(false)?
+    s.steps(false)?
+    s.is(true, 3, 3, true)
+    s.steps(true)?
+    s.is(false, 1, 2, true)
+}
+
+test "a search that shows the conversation and then finds nothing gives the terminal back" {
+    let s = looking("nothing here")?
+    s.steps(true)?
+    assert first_tile(s).kind is .Talk
+    s.types("needles")?
+    s.is(true, 0, 0, false)
+    s.finds(.End)?
+    assert first_tile(s).kind is .Terminal && first_tile(s).found is .None && s.app.across.is_empty()
+}
+
+test "a conversation that the person opened stays when the search in it ends" {
+    let s = looking("nothing here")?
+    s.finds(.End)?
+    s.flips()?
+    s.app.command("find-in-pane")
+    s.goes()?
+    s.types("needles")?
+    s.finds(.End)?
+    assert first_tile(s).kind is .Talk
+}
+
+/// The agent of a pane without the word on its screen says that change.
+priv fn Fake.hears(mut s: Fake, seq: u64, change: str) fails { std.Malformed } {
+    s.app.lines[0].core.apply(bphux.server.OUTPUT, frame([(2, num(TALK, 8)), (4, num(0, 4)), (5, num(seq, 8)), (6, std.bytes.of_str("{\"changes\":[${change}]}"))]))?
+    s.goes()?
+}
+
+test "nothing found in a conversation that left something out is not said to be nothing" {
+    for left_out in ["{\"older\":true}", "{\"put\":{\"id\":\"u4\",\"role\":\"user\",\"text\":\"long\",\"truncated\":true,\"final\":true}}"] {
+        let s = looking("nothing here")?
+        s.types("absent")?
+        s.is(false, 0, 0, false)
+        s.hears(2, left_out)?
+        s.is(false, 0, 0, true)
+        // The same in the conversation, and beside a match.
+        s.types("needle")?
+        s.steps(true)?
+        s.is(true, 1, 3, true)
+        s.types("absent")?
+        s.is(true, 0, 0, true)
+    }
+}

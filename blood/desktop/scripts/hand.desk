@@ -1,0 +1,98 @@
+# On a phone: the list, one pane, typing with the keys above the keyboard, scrolling, selecting, and back.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+gone Hide the List
+shot list.png
+wait work
+click work
+wait Show the List
+wait $
+# Only the opener remains in the header until the keyboard arrives.
+gone Shift and Tab
+wait Show the keyboard
+phone 59 336 1
+wait Escape
+# Under a finger the button of the arrows steers, and a tap on it opens them.
+click Arrows
+wait Left, button
+shot arrows.png
+click Hide the arrows
+gone Left, button
+wait Hide the keyboard
+type echo first$((6*7))
+key enter
+wait first42
+shot keys.png
+# The row of keys goes sideways to those that do not fit.
+swipe 200 488 0 -500
+gone Shift and Tab
+wait Escape
+click Pipe
+wait $ |
+shot keys-end.png
+swipe 200 488 0 500
+wait Shift and Tab
+# Control is for one key.
+click Control for the next key
+hold 74 488 74 488
+shot keys-ctrl.png
+# The finger that slides off it pulls the row, and the keyboard stays with the pane.
+drop 300 488
+swipe 200 488 0 -40
+type u
+gone $ |
+swipe 200 488 0 500
+type seq 101 $((300-1))
+key enter
+wait 299
+gone first42
+phone 59 34
+wait Show the keyboard
+swipe 200 400 5000
+wait first42
+sh phux send-keys work 'echo more' Enter
+wait New output below
+shot scrolled.png
+click New output below
+wait more
+gone first42
+hold 14 300 14 300
+rest 14 300
+drop 14 300
+wait End of the selection
+shot selected.png
+# Beside the menu, as high as it is, a tap is one on the pane.
+click 12 233
+gone Select All
+hold 14 300 14 300
+rest 14 300
+drop 14 300
+wait Select All
+click Copy
+wait copied: 2
+gone Close pane
+click More
+wait Pane Options
+gone Fill Window
+shot menu.png
+click Pane Options
+wait Rename Pane
+wait Close Pane
+shot options.png
+click Back
+wait Paste
+key escape
+run back
+wait Sessions
+size 320 568
+phone 20 0
+wait work
+shot small-list.png
+click work
+wait Show the List
+shot small-pane.png
+phone 20 216 1
+wait Hide the keyboard
+shot small-keys.png

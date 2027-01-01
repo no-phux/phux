@@ -1,0 +1,136 @@
+/// The sizes that everything is drawn with. Nothing has a size of letters, a corner or a motion of its own.
+namespace desk.base
+
+/// Letters: what only helps, what stands beside, what is read, and the title of a dialog.
+pub const TINY: f32 = 11.0
+pub const SMALL: f32 = 12.0
+pub const BODY: f32 = 13.0
+pub const TITLE: f32 = 15.0
+
+/// Corners: of a row, a button or a field, and of what lies over the window.
+pub const ROUND: f32 = 6.0
+pub const ROUNDER: f32 = 12.0
+
+/// How high a row, a field and a button are.
+pub const ROW: f32 = 30.0
+pub const FIELD: f32 = 30.0
+pub const BUTTON: f32 = 26.0
+
+/// Beside the text of a row, around the rows of a dialog, and around the text of one that asks something.
+pub const PAD: f32 = 10.0
+pub const AROUND: f32 = 8.0
+pub const ASKS: f32 = 20.0
+
+/// Within a group, between groups, and the single line separating surfaces.
+pub const TIGHT: f32 = 4.0
+pub const SECTION: f32 = 12.0
+pub const RULE: f32 = 1.0
+pub const HINT_H: f32 = 28.0
+pub const TITLE_H: f32 = 34.0
+pub const PANEL_FOOT: f32 = 24.0
+
+pub fn rule<Msg>(f: Facts, key: str, mut v: ui.View<Msg>) {
+    v.rect(key, ui.Box { w: .Fill, h: .Fixed { pt: RULE }, style: v.style(ui.Style { bg: .Some(f.look.line) }) })
+}
+
+@derive(Copy, Eq)
+pub enum Smoothing { Off, Low, Medium, High }
+
+/// The window preference also stops animations already in progress.
+pub fn Smoothing.preference(s: Smoothing, system: ui.MotionPref) -> ui.MotionPref {
+    if s is .Off { .Instant } else { system }
+}
+
+/// A cursor override may still need frames when interface transitions snap.
+pub fn Manner.window_motion(m: Manner, system: ui.MotionPref) -> ui.MotionPref {
+    if m.cursor_motion is .Some(level) && !(level is .Off) { return system }
+    m.smoothing.preference(system)
+}
+
+priv fn Smoothing.scaled(s: Smoothing, spring: motion.Spring) -> motion.Spring {
+    let factor: f32 = match s { .Low => 0.65, .High => 1.5, .Medium | .Off => 1.0 }
+    motion.Spring { duration: spring.duration * factor, bounce: spring.bounce }
+}
+
+/// The interface and cursor can have different smoothing. A shorter response
+/// changes the duration without resetting a spring's position or velocity.
+@derive(Copy)
+pub struct Timing {
+    pub level: Smoothing = .Medium,
+    pub style: Motion = .Smooth,
+}
+
+priv fn Timing.spring(t: Timing, spring: motion.Spring) -> motion.Spring {
+    let curve = t.level.scaled(spring)
+    if t.style is .Snappy { curve.duration *= 0.6 }
+    curve
+}
+
+pub fn Timing.curve(t: Timing, spring: motion.Spring) -> ui.Transition {
+    if t.level is .Off { .Snap } else { .Curve(t.spring(spring)) }
+}
+
+pub fn Timing.token(t: Timing, spring: motion.Spring) -> motion.Token {
+    let curve = t.spring(spring)
+    motion.Token { enter: curve, exit: curve }
+}
+
+pub fn Manner.cursor_timing(m: Manner) -> Timing {
+    if m.cursor_motion is .Some(level) { Timing { level } }
+    else { Timing { level: m.smoothing, style: m.motion } }
+}
+
+/// One axis in cells for the terminal, points for the preview. The beam fades
+/// from the cursor center, so extend short strokes past the block's edge.
+pub fn laser_tail<M>(manner: Manner, key: str, target: f32, head: f32, cell: f32, mut v: ui.View<M>) -> f32 {
+    let spring = motion.Spring { duration: 0.16 + 0.04 * manner.laser_strength, bounce: 0.0 }
+    let tail = v.spring(key, target, manner.cursor_timing().token(spring))
+    let limit = cell * 2.0
+    let extra = std.num.clamp((tail - head) * 3.0, -limit, limit)
+    tail + extra * manner.laser_strength
+}
+
+/// A wider sweep than a row, still at rest within 15 frames at 60 Hz.
+pub const SIDEBAR: motion.Spring = motion.Spring { duration: 0.125, bounce: 0.0 }
+
+/// The shared edge of two panes passes its destination by about one percent.
+pub const REFLOW: motion.Spring = motion.Spring { duration: 0.14, bounce: 0.18 }
+
+/// What comes, goes or takes another place. At the usual level it is over within 180 ms.
+/// The text of a pane never moves.
+pub const MOVES: motion.Spring = motion.Spring { duration: 0.1, bounce: 0.0 }
+/// A key can repeat before a panel finishes opening. The highlight follows the
+/// next key from its current position; labels and hit targets stay put.
+priv const FOLLOW: motion.Spring = motion.Spring { duration: 0.055, bounce: 0.0 }
+
+/// Words of one line, in the middle of their row by the height of its capitals.
+pub fn words(size: f32, ink: ui.Color) -> ui.Style { ui.Style { text_trim: .Cap, ..lines(size, ink) } }
+
+/// Words that may need several lines.
+pub fn lines(size: f32, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(ink) } }
+
+/// The ground of a row, for the one that is picked and the one under the pointer.
+pub fn row_ground(f: Facts, picked: bool) -> ui.Style {
+    ui.Style { radius: f.look.finish.control, bg: .Some(if picked { f.look.picked } else { ui.Color.clear() }), hover_bg: .Some(if picked { f.look.picked } else { f.look.under }) }
+}
+
+/// The ground of the picked row, so far down in a stack below the rows. It `slides` to another row, but goes along at
+/// once when the rows are scrolled, which gives them another `first`.
+pub fn picked_ground<Msg>(f: Facts, first: u64, slides: bool, top: f32, high: f32, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> ()) {
+    v.col_at("picked", first, ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: top + 1.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        // A little lower than its row, so that it does not run into the ground under the pointer.
+        let look = ui.Style { bg: .Some(f.look.picked), radius: f.look.finish.control, pad: ui.Insets.xy(4.0, 0.0), animate: true, transition: if slides { f.smoothing.curve(FOLLOW) } else { .Snap } }
+        v.row("ground", ui.Box { w: .Fill, h: .Fixed { pt: high - 2.0 }, align: .Center, style: v.style(look) }) { mut v => body(mut v) }
+    }
+}
+
+/// The same ground with words of that size on it.
+pub fn with_words(ground: ui.Style, size: f32, ink: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, ui.FACE_REGULAR), color: .Some(ink), text_trim: .Cap, ..ground } }
+
+/// `ui` puts the text of a field in its middle with the room for its tails, and all other text by its capitals.
+priv const LOWER: f32 = 1.0
+
+/// A field to type in. The one that has the keyboard has the coloured frame.
+pub fn field_look(f: Facts, here: bool, ink: ui.Color) -> ui.Style {
+    ui.Style { bg: .Some(f.look.ground), radius: f.look.finish.control, pad: ui.Insets { left: PAD, top: 5.0 + LOWER, right: PAD, bottom: 5.0 - LOWER }, border_w: RULE, border: .Some(if here { f.look.accent } else { f.look.line }), ..lines(f.text_size(BODY), ink) }
+}

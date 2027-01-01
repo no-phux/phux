@@ -1,0 +1,26 @@
+# OpenCode is at its first screen, and the chat says the first thing. Both have it then.
+# needs agent
+# before "$REPO/blood/desktop/scripts/talk.sh"
+focus
+size 1000 640
+wait $
+type clear; ~/opencode new
+key enter
+wait opencode stands ready
+click Show the conversation
+wait Nothing was said here yet.
+wait stand-in
+shot empty.png
+type is it on?
+key enter
+wait Heard: is it on?.
+gone Nothing was said here yet.
+shot begun.png
+click Show the terminal
+wait > is it on?
+type and from here
+key enter
+wait > and from here
+click Show the conversation
+wait Heard: and from here.
+wait Heard: is it on?.

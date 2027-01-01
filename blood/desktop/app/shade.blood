@@ -1,0 +1,27 @@
+/// Light or dark, where the person left it to the system.
+namespace desk.app
+
+/// What the system wears, and whether the app wears the same.
+@derive(Copy)
+pub struct Shade {
+    pub system: ui.terminal.ThemeKind = .Dark,
+    pub follows: bool = false,
+}
+
+/// The look for that wish, or the system's for none.
+pub fn App.restyle(mut a: App, kind: Option<ui.terminal.ThemeKind>, size: f32) {
+    a.shade.follows = kind is .None
+    a.look = a.panes.themed(kind ?? a.shade.system, size)
+}
+
+/// Colours of a theme, which stay whatever the system does, or for none those of the look itself.
+pub fn App.paint(mut a: App, ink: Option<desk.base.Ink>) {
+    let kind = if ink is .Some(c) { a.shade.follows = false; if c.dark { ui.terminal.ThemeKind.Dark } else { ui.terminal.ThemeKind.Light } } else { a.look.kind }
+    a.look = a.panes.wear(kind, a.look.size, ink)
+}
+
+/// The system is light or dark now.
+pub fn App.system_is(mut a: App, kind: ui.terminal.ThemeKind) {
+    a.shade.system = kind
+    if a.shade.follows && a.look.kind != kind { a.look = a.panes.themed(kind, a.look.size) }
+}

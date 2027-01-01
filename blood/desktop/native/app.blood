@@ -1,0 +1,355 @@
+/// What a desktop app has from the system besides its windows (`AppHost`): the menu bar, opened links, files
+/// and folders, and Services on macOS; notifications and file dialogs on macOS and Linux.
+///
+/// `AppHost.Live` fails with `Error.Unsupported` where the system has no such thing. Wire `AppHost.Memory` in
+/// tests.
+namespace native
+
+/// Why the system did not do something.
+@derive(Eq, Show)
+pub enum Error {
+    /// Not on this system.
+    Unsupported,
+    InvalidInput { message: str },
+    /// There is no window yet.
+    NoApp,
+    Failed { message: str },
+}
+
+/// Reads a result of the C side, as `app_native.h` numbers them.
+priv fn done(rc: i32) fails { Error } {
+    match rc {
+        0 => {}
+        -2 => fail .Unsupported
+        -3 => fail .InvalidInput { message: "malformed input" }
+        -5 => fail .NoApp
+        _ => fail .Failed { message: "system call failed with status $rc" }
+    }
+}
+
+/// Something the system asked of the app.
+@derive(Eq, Show)
+pub enum AppEvent {
+    /// The command of the menu item chosen, by pointer or key.
+    Menu { command: str },
+    /// Links, and absolute paths of files and folders, opened with this app.
+    Open { items: Vec<str> },
+    /// The same from the Services menu; `name` is the entry's `NSUserData` in the bundle's `Info.plist`.
+    Service { name: str, items: Vec<str> },
+    /// A `Notice` was answered: `button` is empty when the notice itself was clicked, and `reply` with the
+    /// `text` that was typed.
+    Notice { id: str, button: str, text: str },
+    /// The paths chosen for a `Choice`; none when the person closed the dialog.
+    Chosen { request: str, items: Vec<str> },
+    /// The `Notice` or `Choice` of this id could not be shown.
+    Failed { id: str, message: str },
+    /// Whether the app opens at login. `message` says why it could not be changed, or is empty.
+    Login { state: AtLogin, message: str },
+    /// Dropped by another app at this point of a window, in points. `window` is `ui`'s handle.
+    Dropped { window: u64, x: u64, y: u64, what: Dropped },
+    /// Whether the system is dark. It comes only after `watch_look`.
+    Look { dark: bool },
+    /// Whether the person asked the system for less motion. It comes with `Look`.
+    Still { on: bool },
+}
+
+/// What was dropped.
+@derive(Eq, Show)
+pub enum Dropped {
+    /// Absolute paths of files and folders, and links.
+    Items(Vec<str>),
+    Text(str),
+}
+
+/// Capability-gated host service for the app's menu bar and what the system asks of it.
+pub service AppHost {
+    /// Starts to collect what `poll_app_event` returns. Call it before the first window opens: macOS
+    /// delivers what the app was started with as soon as there is one. On Linux it connects to the session
+    /// bus.
+    fn start() fails { Error }
+    /// macOS. Replaces the menus and items set before. Needs a window.
+    fn set_menus(menus: Vec<Menu>) fails { Error }
+    /// macOS. The menu of the app's picture in the Dock, above what the system has there. None takes it away.
+    /// What is picked there, or in the menu of the icon, also brings the app to the front.
+    fn set_dock_menu(items: Vec<MenuItem>) fails { Error }
+    /// macOS. The icon on the right of the menu bar, with its menu. `.None` takes it away.
+    fn set_bar_icon(icon: Option<BarIcon>) fails { Error }
+    /// macOS. Changes whether the app opens at login, or only asks with `.None`. `AppEvent.Login` has the answer.
+    fn login_item(change: Option<bool>) fails { Error }
+    /// Shows a notification, also while the app is in front. macOS asks the person first, and has none for
+    /// a program outside of an app bundle. Do not use it together with `ui.desktop.notify`.
+    fn show_notice(n: Notice) fails { Error }
+    /// Takes a notification away; nothing happens when it is gone.
+    fn withdraw_notice(id: str) fails { Error }
+    /// Opens a file dialog, and does not wait for it.
+    fn choose(c: Choice) fails { Error }
+    /// Takes the oldest event. Take all before you wait for more. On macOS the window's `poll` returns when a
+    /// new one arrives; on Linux give `wake_fd` to `ui.app.Shell.fd`.
+    fn poll_app_event() -> Option<AppEvent> fails { Error }
+    /// Readable when there is something to poll for; `.None` where the window wakes by itself.
+    fn wake_fd() -> Option<i32>
+}
+
+/// Reads one event as the C side writes it: a kind byte, then texts that each end in NUL.
+priv fn decode_app_event(raw: [u8]) -> AppEvent fails { Error } {
+    if raw.len() < 2u64 || raw[raw.len() - 1u64] != 0u8 || !std.bytes.is_valid_utf8(raw) {
+        fail .Failed { message: "malformed app event" }
+    }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(raw[1u64..raw.len() - 1u64])
+    let texts: Vec<str> = std.text.split(body.to_str() ?? "", "\0")
+    match raw[0] {
+        'm' => AppEvent.Menu { command: texts[0].clone() }
+        'o' => AppEvent.Open { items: texts }
+        's' => AppEvent.Service { name: texts[0].clone(), items: app_after_first(texts) }
+        'c' => AppEvent.Chosen { request: texts[0].clone(), items: app_after_first(texts) }
+        'n' if texts.len() == 3u64 => AppEvent.Notice { id: texts[0].clone(), button: texts[1].clone(), text: texts[2].clone() }
+        'f' if texts.len() == 2u64 => AppEvent.Failed { id: texts[0].clone(), message: texts[1].clone() }
+        'p' | 't' if texts.len() > 3u64 => dropped_of(texts, raw[0] == 't')
+        'd' if texts[0] == "dark" || texts[0] == "light" => AppEvent.Look { dark: texts[0] == "dark" }
+        'd' if texts[0] == "still" || texts[0] == "moving" => AppEvent.Still { on: texts[0] == "still" }
+        'l' if texts.len() == 2u64 => AppEvent.Login { state: login_state(texts[0]), message: texts[1].clone() }
+        _ => fail .Failed { message: "unknown app event" }
+    }
+}
+
+/// What lies over the edge counts as on it.
+priv fn dropped_of(texts: Vec<str>, is_text: bool) -> AppEvent {
+    AppEvent.Dropped {
+        window: std.text.parse_u64(texts[0]) ?? 0, x: std.text.parse_u64(texts[1]) ?? 0, y: std.text.parse_u64(texts[2]) ?? 0
+        what: if is_text { .Text(texts[3].clone()) } else { .Items([x.clone() for x in texts[3u64..]]) }
+    }
+}
+
+priv fn app_after_first(texts: Vec<str>) -> Vec<str> {
+    [text.clone() for text in texts[1u64..]]
+}
+
+/// Choose letter repeat or the accent menu before opening the first window.
+pub fn repeat_letters(on: bool) needs { AppSys } {
+    if std.os.target() is .MacOs { AppSys.repeat_letters(if on { 1 } else { 0 }) }
+}
+
+/// Low-level C ABI (`app_native.h`) backing `AppHost.Live`.
+pub extern service AppSys {
+    @target(os = "macos")
+    priv fn repeat_letters(on: i32) = "phux_native_repeat_letters"
+    @target(os = "macos", os = "linux")
+    priv fn app_start() -> i32 = "phux_native_app_start"
+    @target(os = "macos", os = "linux")
+    priv fn app_wake_fd() -> i32 = "phux_native_app_wake_fd"
+    @target(os = "macos")
+    priv fn app_set_menus(encoded: [u8]) -> i32 = "phux_native_app_set_menus"
+    @target(os = "macos")
+    priv fn app_set_dock(encoded: [u8]) -> i32 = "phux_native_app_set_dock"
+    @target(os = "macos")
+    priv fn app_set_icon(encoded: [u8], hint: [u8]) -> i32 = "phux_native_app_set_icon"
+    @target(os = "macos")
+    priv fn login_item(change: i32) -> i32 = "phux_native_login_item"
+    @target(os = "macos", os = "linux")
+    priv fn notice_post(encoded: [u8]) -> i32 = "phux_native_notice_post"
+    @target(os = "macos", os = "linux")
+    priv fn notice_withdraw(id: [u8]) -> i32 = "phux_native_notice_withdraw"
+    @target(os = "macos", os = "linux")
+    priv fn app_choose(encoded: [u8]) -> i32 = "phux_native_choose"
+    @target(os = "macos", os = "linux")
+    priv fn app_event_len() -> u64 = "phux_native_app_event_len"
+    @target(os = "macos", os = "linux")
+    priv fn app_event_take(mut out: [u8]) -> u64 = "phux_native_app_event_take"
+    @target(os = "macos", os = "linux")
+    priv fn watch_look() -> i32 = "phux_native_watch_look"
+    @target(os = "macos")
+    priv fn is_seen(window: u64) -> i32 = "phux_native_is_seen"
+    priv fn title_room(window: u64, center: u32, mut wide: u32, mut high: u32) -> i32 = "phux_native_title_room"
+    @target(os = "macos")
+    priv fn title_press(window: u64, clicks: u32) -> i32 = "phux_native_title_press"
+    @target(os = "macos")
+    priv fn give_links(scheme: [u8], app: [u8]) -> i32 = "phux_native_give_links"
+    @target(os = "macos")
+    priv fn wake_in(ns: u32) = "phux_native_wake_in"
+    @target(os = "macos")
+    priv fn beep() = "phux_native_beep"
+    priv fn lacks() -> i32 = "phux_native_lacks"
+    @target(os = "macos", os = "linux")
+    priv fn begin_again(words: [u8], second: u32) -> i32 = "phux_native_begin_again"
+    @target(os = "macos", os = "linux")
+    priv fn program(mut out: [u8]) -> u64 = "phux_native_program"
+    @target(os = "macos", os = "linux")
+    priv fn quits() = "phux_native_quits"
+    @target(os = "macos")
+    priv fn tell(title: [u8], text: [u8]) = "phux_native_tell"
+    @target(os = "macos")
+    priv fn dock_number(n: u64) = "phux_native_dock_number"
+    @target(os = "macos")
+    priv fn keep_secret(on: u32) = "phux_native_keep_secret"
+    @target(os = "macos")
+    priv fn option_is_alt(sides: u32) = "phux_native_option_is_alt"
+    @target(os = "macos")
+    priv fn fixed_fonts(mut out: [u8]) -> u64 = "phux_native_fixed_fonts"
+    @target(os = "macos")
+    priv fn clipboard_files(mut out: [u8]) -> u64 = "phux_native_clipboard_files"
+    @target(os = "macos", os = "linux")
+    priv fn clipboard_save(window: u64, path: [u8]) -> i32 = "phux_native_clipboard_save"
+    @target(os = "macos")
+    priv fn take_drops(window: u64) = "phux_native_take_drops"
+    @target(os = "linux")
+    priv fn hold_key(key: u32, mods: u32, command: [u8]) -> i32 = "phux_native_hold_key"
+    @target(os = "linux")
+    priv fn selected_read(window: u64, mut out: [u8]) -> u64 = "phux_native_selected_read"
+    @target(os = "linux")
+    priv fn selected_write(window: u64, text: [u8]) = "phux_native_selected_write"
+    @target(os = "linux")
+    priv fn has_reader() -> i32 = "phux_native_has_reader"
+    @target(os = "linux")
+    priv fn tell_reader(window: u64, nodes: [Node], text: [u8]) = "phux_native_tell_reader"
+}
+
+/// Live platform provider for `AppHost`. Call it on the thread that owns the windows.
+pub layer AppHost.Live: AppHost needs { AppSys } {
+    fn start() fails { Error } {
+        if !(std.os.target() is .MacOs | .Linux) { fail .Unsupported }
+        done(AppSys.app_start())?
+    }
+
+    fn set_menus(menus: Vec<Menu>) fails { Error } {
+        let encoded = encode_menus(menus)?
+        if !(std.os.target() is .MacOs) { fail .Unsupported }
+        done(AppSys.app_set_menus(encoded.view_of()))?
+    }
+
+    fn set_dock_menu(items: Vec<MenuItem>) fails { Error } {
+        let encoded = encode_menus([Menu { title: "", items: items.clone() }])?
+        if !(std.os.target() is .MacOs) { fail .Unsupported }
+        let nothing: [u8; 0] = []
+        done(if items.is_empty() { AppSys.app_set_dock(nothing) } else { AppSys.app_set_dock(encoded.view_of()) })?
+    }
+
+    fn set_bar_icon(icon: Option<BarIcon>) fails { Error } {
+        let encoded = encode_icon(icon)?
+        if !(std.os.target() is .MacOs) { fail .Unsupported }
+        let hint: str = if icon is .Some(i) { i.hint.clone() } else { "" }
+        done(AppSys.app_set_icon(encoded.view_of(), hint))?
+    }
+
+    fn login_item(change: Option<bool>) fails { Error } {
+        if !(std.os.target() is .MacOs) { fail .Unsupported }
+        done(AppSys.login_item(match change { .Some(on) => if on { 1 } else { 0 }, .None => -1 }))?
+    }
+
+    fn show_notice(n: Notice) fails { Error } {
+        let encoded = encode_notice(n)?
+        if !(std.os.target() is .MacOs | .Linux) { fail .Unsupported }
+        done(AppSys.notice_post(encoded.view_of()))?
+    }
+
+    fn withdraw_notice(id: str) fails { Error } {
+        let encoded = encode_notice_id(id)?
+        if !(std.os.target() is .MacOs | .Linux) { fail .Unsupported }
+        done(AppSys.notice_withdraw(encoded.view_of()))?
+    }
+
+    fn choose(c: Choice) fails { Error } {
+        let encoded = encode_choice(c)?
+        if !(std.os.target() is .MacOs | .Linux) { fail .Unsupported }
+        done(AppSys.app_choose(encoded.view_of()))?
+    }
+
+    fn wake_fd() -> Option<i32> {
+        if !(std.os.target() is .MacOs | .Linux) { return .None }
+        let fd: i32 = AppSys.app_wake_fd()
+        if fd < 0i32 { .None } else { .Some(fd) }
+    }
+
+    fn poll_app_event() -> Option<AppEvent> fails { Error } {
+        if !(std.os.target() is .MacOs | .Linux) { fail .Unsupported }
+        let len: u64 = AppSys.app_event_len()
+        if len == 0u64 { return .None }
+        provide { std.mem.Arena } {
+            let raw: [u8] = std.slice.new<u8>(len, 0u8)
+            let got: u64 = AppSys.app_event_take(mut raw)
+            if got != len { fail .Failed { message: "app event changed while it was read" } }
+            .Some(decode_app_event(raw)?)
+        }
+    }
+}
+
+/// What was given to `AppHost.Memory`. It is paired with `AppHost.Memory`.
+pub service MemoryAppCtrl {
+    /// The menus set last.
+    fn menus() -> Vec<Menu>
+    /// The Dock's menu set last.
+    fn dock_menu() -> Vec<MenuItem>
+    /// The icon in the menu bar.
+    fn bar_icon() -> Option<BarIcon>
+}
+
+priv struct MemoryAppState {
+    priv events: Vec<AppEvent>,
+    priv menus: Vec<Menu>,
+    priv dock: Vec<MenuItem> = [],
+    priv icon: Option<BarIcon> = .None,
+    priv login: AtLogin = .Off,
+}
+
+/// Deterministic `AppHost` for tests.
+pub layer AppHost.Memory: AppHost, MemoryAppCtrl {
+    let state: std.sync.Shared<std.sync.Mutex<MemoryAppState>> =
+        std.sync.Shared.new_mutex<MemoryAppState>(MemoryAppState { events: [], menus: [] })
+
+    fn start() fails { Error } {}
+
+    fn set_menus(menus: Vec<Menu>) fails { Error } {
+        let _ = encode_menus(menus)?
+        std.sync.Shared.with_mutex<MemoryAppState, ()>(state, |mut st: MemoryAppState| { st.menus = menus.clone() })
+    }
+
+    fn set_dock_menu(items: Vec<MenuItem>) fails { Error } {
+        let _ = encode_menus([Menu { title: "", items: items.clone() }])?
+        std.sync.Shared.with_mutex<MemoryAppState, ()>(state, |mut st: MemoryAppState| { st.dock = items.clone() })
+    }
+
+    fn set_bar_icon(icon: Option<BarIcon>) fails { Error } {
+        let _ = encode_icon(icon)?
+        std.sync.Shared.with_mutex<MemoryAppState, ()>(state, |mut st: MemoryAppState| { st.icon = icon.clone() })
+    }
+
+    fn login_item(change: Option<bool>) fails { Error } {
+        std.sync.Shared.with_mutex<MemoryAppState, ()>(state, |mut st: MemoryAppState| {
+            if change is .Some(on) { st.login = if on { .On } else { .Off } }
+            st.events.push(.Login { state: st.login, message: "" })
+        })
+    }
+
+    fn poll_app_event() -> Option<AppEvent> fails { Error } {
+        std.sync.Shared.with_mutex<MemoryAppState, Option<AppEvent>>(state, |mut st: MemoryAppState| -> Option<AppEvent> {
+            let .Ok(oldest) = try st.events.remove(0u64) else { return .None }
+            .Some(oldest)
+        })
+    }
+
+    fn show_notice(n: Notice) fails { Error } {
+        let _ = encode_notice(n)?
+    }
+
+    fn withdraw_notice(id: str) fails { Error } {
+        let _ = encode_notice_id(id)?
+    }
+
+    fn choose(c: Choice) fails { Error } {
+        let _ = encode_choice(c)?
+    }
+
+    fn wake_fd() -> Option<i32> { .None }
+
+    fn dock_menu() -> Vec<MenuItem> {
+        std.sync.Shared.with_mutex<MemoryAppState, Vec<MenuItem>>(state, |mut st: MemoryAppState| -> Vec<MenuItem> { st.dock.clone() })
+    }
+
+    fn bar_icon() -> Option<BarIcon> {
+        std.sync.Shared.with_mutex<MemoryAppState, Option<BarIcon>>(state, |mut st: MemoryAppState| -> Option<BarIcon> { st.icon.clone() })
+    }
+
+    fn menus() -> Vec<Menu> {
+        std.sync.Shared.with_mutex<MemoryAppState, Vec<Menu>>(state, |mut st: MemoryAppState| -> Vec<Menu> { st.menus.clone() })
+    }
+}

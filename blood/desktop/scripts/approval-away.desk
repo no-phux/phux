@@ -1,0 +1,21 @@
+# What waits for the owner's yes on another computer is still there when that computer is away, and says why it
+# can't be answered.
+focus
+size 393 852
+phone 59 34
+wait Sessions
+sh sh "$REPO/blood/desktop/scripts/held.sh"
+wait ended 0: Registered vault
+run reconnect
+wait vaulted
+sh "$HOME/vault/on" phux spawn --session vaulted -- cat; "$HOME/closes" @2
+wait Waiting 1
+click Waiting 1
+wait Approve
+wait Method: APPLY
+wait Asked with the credential
+sh "$HOME/vault/on" phux server stop --yes
+wait vault is not connected
+gone Approve
+gone Deny
+shot away.png

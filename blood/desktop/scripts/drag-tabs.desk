@@ -1,0 +1,34 @@
+# Move a background tab, dock it at the right edge, then detach it by its header.
+focus
+size 1000 640
+wait $
+type echo first-$((1+1))
+key enter
+wait first-2
+run new-pane
+gone first-2
+type echo second-$((2+2))
+key enter
+wait second-4
+shot before.png
+hold 85 209 85 248
+move 85 249
+shot order.png
+drop 85 248
+wait shell @3, button @ 8,184
+wait second-4
+shot moved.png
+hold 85 238 600 320
+wait New window
+move 965 320
+gone New window
+shot edge.png
+drop 965 320
+wait first-2
+wait second-4
+shot joined.png
+drag 760 15 1050 300
+wait 6 of 6
+wait first-2
+wait second-4
+shot detached.png

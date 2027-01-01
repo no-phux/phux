@@ -1,0 +1,267 @@
+namespace desk.pane
+
+test "a selection outside the phone viewport leaves the navigation and keyboard clear" {
+    let t = tile_of()
+    t.top = 2
+    let f = facts(t)
+    f.hand = .Some(desk.base.Hand {})
+    for row in [1u64, 2, 25, 26] {
+        t.picked = .Some(desk.base.Picked { from: (2, row), to: (4, row) })
+        let v = ui.View.new<Msg>(64, 800.0, 600.0)
+        let before = v.decl.len()
+        picked_marks(State {}, f, t, mut v)
+        assert (v.decl.len() > before) == (row == 2 || row == 25)
+    }
+}
+
+test "Control holds for one key" {
+    let panes = Panes.new()
+    let f = desk.base.Facts.new(panes.themed(.Dark, 13.0), true)
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Extra { name: "ctrl" }, mut out)
+    // Each hit is felt.
+    assert s.ctrl && out.asks.len() == 1 && out.asks[0] is .Tap
+    update(mut s, f, .Key { key: desk.base.text_key("c") }, mut out)
+    update(mut s, f, .Key { key: desk.base.text_key("c") }, mut out)
+    assert !s.ctrl && out.asks.len() == 3
+    assert out.asks[1] is .Type { key } && key.mods & bphux.input.CTRL != 0 && key.text.is_empty()
+    assert out.asks[2] is .Type { key } && key.mods & bphux.input.CTRL == 0 && key.text == "c"
+    update(mut s, f, .Extra { name: "esc" }, mut out)
+    assert out.asks[3] is .Tap && out.asks[4] is .Type { key } && key.code == bphux.input.K_ESCAPE
+}
+
+priv fn held_facts(wide: f32, keys: bool) -> desk.base.Facts {
+    let f = facts(tile_of())
+    f.hand = .Some(desk.base.Hand { keys })
+    f.window = ui.WindowInfo { w: wide, h: 800.0, scale: 3.0, focused: true }
+    f
+}
+
+test "every key above the keyboard can be reached, and a cut one says that there are more" {
+    for wide in [320.0f32, 375.0, 393.0, 430.0, 466.0, 700.0, 1024.0] {
+        let room = keys_room(held_facts(wide, true))
+        let k = keys_in(room)
+        assert k.slot >= desk.base.TOUCH && k.slot <= WIDEST
+        let ends: Vec<f32> = [(i + 1).to_f32() * k.slot for i in 0..KEYS.len]
+        if k.most == 0.0 { assert ends[KEYS.len - 1] <= room + 0.5; continue }
+        // At its end the last one is whole. At its start half of one shows.
+        assert (ends[KEYS.len - 1] - k.most - room).abs() < 0.5
+        assert [x - k.slot / 2.0 for x in ends].any({ x => (x - room).abs() < 0.5 })
+    }
+}
+
+priv fn plain(wide: f32, keys: bool) -> desk.base.KeyRow { held_facts(wide, keys).keys_for(.Terminal) }
+
+test "the terminal reclaims the keys' space when the keyboard goes away" {
+    assert plain(393.0, true) is .All && plain(393.0, false) is .None && plain(951.0, true) is .All && plain(951.0, false) is .None
+    // Under the list there are none, and a conversation has the one that puts the keyboard away.
+    assert held_facts(393.0, true).keys_for(.List) is .None
+    assert held_facts(393.0, true).keys_for(.Talk) is .Board && held_facts(393.0, false).keys_for(.Talk) is .None
+    assert facts(tile_of()).keys_for(.Terminal) is .None
+}
+
+test "what stands at the foot of a pane is above the open arrows" {
+    let f = held_facts(393.0, false)
+    f.key_row = .All
+    let s = State {}
+    let had = foot_take(s, f)
+    s.pad = true
+    assert foot_take(s, f) >= had + 2.0 * desk.base.TOUCH
+    f.key_row = .Board
+    assert foot_take(s, f) == had
+}
+
+priv fn dragged(kind: ui.DragKind, dx: f32, dy: f32) -> ui.DragEvent {
+    ui.DragEvent { kind, x: 100.0 + dx, y: 100.0 + dy, start_x: 100.0, start_y: 100.0, dx, dy, rect: ui.Rect.new(80.0, 80.0, 44.0, 44.0) }
+}
+
+priv fn codes(out: desk.base.Out) -> Vec<u32> {
+    let all: Vec<u32> = []
+    for x in out.asks { if x is .Type { key } { all.push(key.code) } }
+    all
+}
+
+priv fn due_in(out: desk.base.Out) -> str {
+    let last = ""
+    for x in out.asks { if x is .After { what, .. } { last = what.clone() } }
+    last
+}
+
+test "a swipe cancels its hold and a late timer cannot open the next press" {
+    let t = tile_of()
+    let f = held_facts(393.0, false)
+    f.frames[0].folded = [t.pane.clone(), desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(8) }]
+    let s = State {}
+    let out = desk.base.Out {}
+    title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+    let first = due_in(out)
+    title_drag(mut s, f, t.pane, dragged(.Move, -60.0, 0.0), mut out)
+    heard(mut s, f, .Due { what: first.clone() }, mut out)
+    title_drag(mut s, f, t.pane, dragged(.End, -60.0, 0.0), mut out)
+    assert out.asks.any({ a => a is .Run { act, .. } && act.name == "next-pane" })
+    title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+    let second = due_in(out)
+    heard(mut s, f, .Due { what: first }, mut out)
+    assert !out.asks.any({ a => a is .Open { .. } })
+    heard(mut s, f, .Due { what: second }, mut out)
+    assert out.asks.any({ a => a is .Open { over } && over.splits == f.frames[0].folded })
+    out.asks.clear()
+    title_drag(mut s, f, t.pane, dragged(.End, 0.0, 0.0), mut out)
+    assert out.asks.is_empty()
+}
+
+test "a title tap opens Sessions with or without a folded split and never after a pull" {
+    let f = held_facts(393.0, false)
+    let t = tile_of()
+    let s = State {}
+    for split in [false, true] {
+        if split { f.frames[0].folded = [t.pane.clone(), desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(8) }] }
+        let out = desk.base.Out {}
+        title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+        title_drag(mut s, f, t.pane, dragged(.End, 1.0, 0.0), mut out)
+        assert out.asks.any({ a => a is .Open { over } && over.what == "sessions" && over.on == .Some(t.pane.clone()) })
+        out.asks.clear()
+        title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+        title_drag(mut s, f, t.pane, dragged(.Move, 55.0, 0.0), mut out)
+        title_drag(mut s, f, t.pane, dragged(.End, 0.0, 0.0), mut out)
+        assert !out.asks.any({ a => a is .Run { .. } | .Open { .. } })
+    }
+}
+
+test "a desktop click waits for rename and a drag clears the pending picker" {
+    let t = tile_of()
+    let f = facts(t)
+    let s = State {}
+    for action in ["click", "rename", "drag"] {
+        let out = desk.base.Out {}
+        title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+        title_drag(mut s, f, t.pane, dragged(.End, 0.0, 0.0), mut out)
+        let due = due_in(out)
+        if action == "rename" { update(mut s, f, .Rename { on: t.pane.clone() }, mut out) }
+        if action == "drag" {
+            title_drag(mut s, f, t.pane, dragged(.Start, 0.0, 0.0), mut out)
+            title_drag(mut s, f, t.pane, dragged(.End, 60.0, 0.0), mut out)
+            assert out.asks.any({ a => a is .Carry { drag, .. } && drag.dx == 60.0 })
+        }
+        heard(mut s, f, .Due { what: due }, mut out)
+        assert out.asks.any({ a => a is .Open { over } && over.what == "sessions" }) == (action == "click")
+    }
+}
+
+test "an arrow types as the finger lands, and repeats until it comes up" {
+    let f = held_facts(393.0, false)
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Hold { name: "↓", drag: dragged(.Start, 0.0, 0.0) }, mut out)
+    let due = due_in(out)
+    assert codes(out) == [bphux.input.K_DOWN]
+    heard(mut s, f, .Due { what: due.clone() }, mut out)
+    heard(mut s, f, .Due { what: due.clone() }, mut out)
+    assert codes(out).len() == 3
+    update(mut s, f, .Hold { name: "↓", drag: dragged(.End, 0.0, 0.0) }, mut out)
+    heard(mut s, f, .Due { what: due }, mut out)
+    assert codes(out).len() == 3
+    // So does one that a screen reader presses, once.
+    update(mut s, f, .Extra { name: "↓" }, mut out)
+    heard(mut s, f, .Due { what: due_in(out) }, mut out)
+    assert codes(out).len() == 4
+}
+
+test "a finger steers on the button of the arrows, and a tap there opens them" {
+    let f = held_facts(393.0, false)
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Steer { drag: dragged(.Start, 0.0, 0.0) }, mut out)
+    update(mut s, f, .Steer { drag: dragged(.Move, 5.0, -4.0) }, mut out)
+    assert codes(out).is_empty()
+    update(mut s, f, .Steer { drag: dragged(.Move, 3.0, -20.0) }, mut out)
+    update(mut s, f, .Steer { drag: dragged(.Move, 3.0, -25.0) }, mut out)
+    let up = due_in(out)
+    update(mut s, f, .Steer { drag: dragged(.Move, -30.0, -2.0) }, mut out)
+    assert codes(out) == [bphux.input.K_UP, bphux.input.K_LEFT]
+    // The way it left does not go on, and the one it took does.
+    heard(mut s, f, .Due { what: up }, mut out)
+    assert codes(out).len() == 2
+    heard(mut s, f, .Due { what: due_in(out) }, mut out)
+    assert codes(out) == [bphux.input.K_UP, bphux.input.K_LEFT, bphux.input.K_LEFT]
+    update(mut s, f, .Steer { drag: dragged(.End, -30.0, -2.0) }, mut out)
+    assert !s.pad
+    update(mut s, f, .Steer { drag: dragged(.Start, 0.0, 0.0) }, mut out)
+    update(mut s, f, .Steer { drag: dragged(.End, 2.0, 1.0) }, mut out)
+    assert s.pad
+}
+
+test "what is held ends when something else comes over the pane" {
+    let f = held_facts(393.0, false)
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Hold { name: "→", drag: dragged(.Start, 0.0, 0.0) }, mut out)
+    f.over = [desk.base.Over { area: "finder", what: "find" }]
+    heard(mut s, f, .Due { what: due_in(out) }, mut out)
+    f.over.clear()
+    heard(mut s, f, .Due { what: due_in(out) }, mut out)
+    assert codes(out).len() == 1
+}
+
+test "the keyboard goes and comes by its key, and Shift with Tab is one key" {
+    let f = held_facts(393.0, true)
+    let s = State {}
+    let out = desk.base.Out {}
+    update(mut s, f, .Extra { name: "board" }, mut out)
+    assert out.asks.len() == 2 && out.asks[1] is .Board
+    update(mut s, f, .Extra { name: "back-tab" }, mut out)
+    assert out.asks[3] is .Type { key } && key.code == bphux.input.K_TAB && key.mods & bphux.input.SHIFT != 0
+    update(mut s, f, .Extra { name: "^C" }, mut out)
+    assert out.asks[5] is .Type { key } && key.mods & bphux.input.CTRL != 0
+}
+
+priv fn offered(f: desk.base.Facts, t: desk.base.Tile) -> str { std.text.join([w.0.clone() for w in pick_words(f, t)], " ") }
+
+test "a link below a resting finger can be opened, and the menu stays in the window" {
+    let t = tile_of()
+    let f = held_facts(393.0, false)
+    std.test.assert_eq("no link", offered(f, t), "copy paste select-all")
+    f.under = .Some(desk.base.Under { on: t.pane.clone(), link: "https://a.test/x" })
+    std.test.assert_eq("a link", offered(f, t), "open-under copy paste select-all")
+    f.hand = .Some(desk.base.Hand { text: 2.0 })
+    std.test.assert_eq("large text", offered(f, t), "open-under copy paste")
+    assert sum([pick_wide(f, w.1) for w in pick_words(f, t)]) <= f.window.w
+    // What may not be opened, and what is in another pane.
+    f.under = .Some(desk.base.Under { on: t.pane.clone(), link: "javascript:alert(1)" })
+    std.test.assert_eq("no web link", offered(f, t), "copy paste select-all")
+    let other = t.pane.clone()
+    other.pane.id += 1
+    f.under = .Some(desk.base.Under { on: other, link: "https://a.test/x" })
+    std.test.assert_eq("another pane", offered(f, t), "copy paste select-all")
+}
+
+/// A letter above a pane, the buttons there, and how large the words are.
+priv fn above(text: f32) -> (f32, f32, f32) {
+    let t = tile_of()
+    t.has_talk = true
+    let f = held_facts(393.0, false)
+    f.hand = .Some(desk.base.Hand { text })
+    (letter(f), lasting_take(f, t), f.bar_size(desk.base.SMALL))
+}
+
+test "the words above a pane follow the size that the person set, and the room for its buttons goes with them" {
+    let (small_one, usual, large) = (above(0.8), above(1.0), above(2.0))
+    // As large as an iPhone has them, and never so large that the bar has no room for them.
+    assert usual.2 == 15.0 && large.2 > 23.0 && large.2 <= 24.0
+    for x in [small_one, usual, large] { assert (x.0 / desk.base.LETTER - x.2 / desk.base.SMALL).abs() < 0.01 }
+    assert large.1 > 1.4 * usual.1
+    // Smaller, but never too small to be read.
+    assert small_one.2 == 12.0 && small_one.1 < usual.1
+}
+
+test "a folded split says which of its panes is in view" {
+    let t = tile_of()
+    let x = desk.base.Frame { line: t.pane.line, session: "Studio", tiles: [t.clone()] }
+    assert among(x, t).is_empty()
+    x.folded = [t.pane.clone()]
+    assert among(x, t).is_empty()
+    x.folded = [desk.base.PaneRef { line: t.pane.line, pane: bphux.state.PaneId.local(8) }, t.pane.clone()]
+    assert among(x, t) == "2 of 2"
+}
+

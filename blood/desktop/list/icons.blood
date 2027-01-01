@@ -1,0 +1,96 @@
+namespace desk.list
+
+priv const TARGET: f32 = 28.0
+
+priv fn settings_button(f: desk.base.Facts, mut v: ui.View<Msg>) {
+    let disc = desk.base.Disc.Glass
+    let pen = ui.canvas.StrokeStyle { width: 1.45, ink: disc.ink(f) }
+    desk.base.disc_button(f, "settings", "Settings", target(f), target(f), disc, 16.0, mut v, |mut p: ui.canvas.Ctx| desk.base.settings_icon(mut p, pen), .Run { name: "settings" })
+}
+
+priv fn target(f: desk.base.Facts) -> f32 { if f.hand is .Some(_) { desk.base.TOUCH } else { TARGET } }
+
+@derive(Copy)
+priv enum Icon { Command, Lens, Plus, Stack, Globe, Filter, Close }
+
+/// The button owns the name, keyboard focus and hover. The drawing has no hit area.
+priv fn icon_button(f: desk.base.Facts, key: str, name: str, icon: Icon, active: bool, wide: f32, mut v: ui.View<Msg>, move msg: Msg) {
+    if f.hand is .Some(_) { hand_button(f, key, name, icon, if active { .Lit } else { .Glass }, wide, mut v, move msg); return }
+    v.stack(key, ui.Box.fixed(wide, target(f))) { mut v =>
+        let ground = if active { f.look.picked } else { ui.Color.clear() }
+        let style = ui.Style { radius: f.look.finish.control, bg: .Some(ground), hover_bg: .Some(f.look.under) }
+        v.button_box("press", "", .Fill, .Fill, v.style(style), move msg)
+        v.describe_label(name)
+        let side = f.zoom() * if icon is .Close { 16.0f32 } else { 18.0 }
+        let color = if active || v.is_hovered(v.scope_id().child("press")) { f.look.text } else { f.look.quiet }
+        v.row("picture", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.canvas_static("icon", ui.Size { w: side, h: side }) { mut p => symbol(icon, color, f.zoom(), mut p) }
+        }
+    }
+}
+
+/// The same on glass, for a finger.
+priv fn hand_button(f: desk.base.Facts, key: str, name: str, icon: Icon, disc: desk.base.Disc, wide: f32, mut v: ui.View<Msg>, move msg: Msg) {
+    let ink = disc.ink(f)
+    desk.base.disc_button(f, key, name, wide, target(f), disc, 18.0 * f.zoom(), mut v, |mut p: ui.canvas.Ctx| symbol(icon, ink, f.zoom(), mut p), move msg)
+}
+
+priv fn stroke(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, right: f32, bottom: f32, zoom: f32 = 1.0) {
+    p.line(ui.canvas.Pt.new(x * zoom, y * zoom), ui.canvas.Pt.new(right * zoom, bottom * zoom), pen)
+}
+
+priv fn arc(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, x: f32, y: f32, r: f32, from: f32, to: f32, zoom: f32) {
+    p.arc(ui.canvas.Pt.new(x * zoom, y * zoom), r * zoom, from, to, pen)
+}
+
+priv fn plus(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, at: f32, arm: f32, zoom: f32) {
+    stroke(mut p, pen, at - arm, at, at + arm, at, zoom)
+    stroke(mut p, pen, at, at - arm, at, at + arm, zoom)
+}
+
+priv fn symbol(icon: Icon, color: ui.Color, zoom: f32, mut p: ui.canvas.Ctx) {
+    let pen = ui.canvas.StrokeStyle { width: 1.35 * zoom, ink: color }
+    match icon {
+        .Command => loops(mut p, pen, zoom),
+        .Lens => {
+            arc(mut p, pen, 8.0, 8.0, 5.0, 0.0, 6.284, zoom)
+            stroke(mut p, pen, 11.6, 11.6, 15.5, 15.5, zoom)
+        },
+        .Close => {
+            stroke(mut p, pen, 3.5, 3.5, 12.5, 12.5, zoom)
+            stroke(mut p, pen, 3.5, 12.5, 12.5, 3.5, zoom)
+        },
+        .Filter => {
+            arc(mut p, pen, 9.0, 9.0, 7.0, 0.0, 6.284, zoom)
+            for i in 0..3u64 {
+                let y = 6.5 + i.to_f32() * 2.5
+                let x = 5.0 + i.to_f32() * 1.4
+                stroke(mut p, pen, x, y, 18.0 - x, y, zoom)
+            }
+        },
+        .Plus => plus(mut p, pen, 9.0, 6.0, zoom),
+        .Stack => desk.base.session_icon(mut p, pen, zoom),
+        .Globe => globe(mut p, pen, zoom),
+    }
+}
+
+/// Each loop joins two straight strokes at their tangents.
+priv fn loops(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, zoom: f32) {
+    for at in [7.0f32, 11.0] {
+        stroke(mut p, pen, 5.0, at, 13.0, at, zoom)
+        stroke(mut p, pen, at, 5.0, at, 13.0, zoom)
+    }
+    arc(mut p, pen, 5.0, 5.0, 2.0, 1.571, 6.284, zoom)
+    arc(mut p, pen, 13.0, 5.0, 2.0, 3.142, 7.854, zoom)
+    arc(mut p, pen, 13.0, 13.0, 2.0, 4.712, 9.425, zoom)
+    arc(mut p, pen, 5.0, 13.0, 2.0, 0.0, 4.712, zoom)
+}
+
+/// Leave the lower right open for the plus.
+priv fn globe(mut p: ui.canvas.Ctx, pen: ui.canvas.StrokeStyle, zoom: f32) {
+    arc(mut p, pen, 8.0, 8.0, 6.75, 1.32, 6.54, zoom)
+    arc(mut p, pen, 13.0, 8.0, 8.4, 2.21, 4.07, zoom)
+    arc(mut p, pen, 3.0, 8.0, 8.4, -0.93, 0.24, zoom)
+    stroke(mut p, pen, 1.25, 8.0, 14.75, 8.0, zoom)
+    plus(mut p, pen, 14.0, 3.0, zoom)
+}

@@ -1,0 +1,161 @@
+/// What a window shows of one session: its tiles and the lines between them.
+namespace desk.base
+
+/// One tab of one session, with its splits. All places are points within the window.
+pub struct Frame {
+    pub line: LineId,
+    pub computer: str = "",
+    pub session: str = "",
+    /// The strip above the panes, for the name and for messages.
+    pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
+    /// Where the panes are.
+    pub body: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
+    pub tiles: Vec<Tile> = [],
+    /// Split order when a small screen can show only the focused tile.
+    pub folded: Vec<PaneRef> = [],
+    /// What it showed last, while there is no connection. It can be read, and takes nothing.
+    pub still: Vec<Tile> = [],
+    /// Its session is on its way. What is typed waits for it.
+    pub opening: bool = false,
+    /// What is wrong with the connection. It says so until it is no longer so.
+    pub notice: Option<str> = .None,
+    /// Nothing is wrong: it only takes a moment.
+    pub calm: bool = false,
+    /// The button that helps with that. It starts the server, or tries to reach the other computer at once.
+    pub help: Option<str> = .None,
+    /// A message that stays until the person puts it away.
+    pub note: Option<str> = .None,
+    /// The command that shows more of the note.
+    pub offer: Option<str> = .None,
+    /// What is typed goes to every pane of it.
+    pub in_step: bool = false,
+}
+
+/// What a program may do only once the person says so.
+@derive(Eq)
+pub enum Wants {
+    Read,
+    Write { text: str },
+    /// To open a link here. `note` says what else that takes. A yes counts only once it is `ready`: a press
+    /// just as it came up was meant for the pane.
+    Open { url: str, host: str, note: str, ready: bool },
+}
+
+@derive(Eq)
+pub struct Tile {
+    pub pane: PaneRef,
+    pub at: ui.Rect,
+    /// The floating surface encloses both the header and the terminal grid.
+    pub surface: Option<ui.Rect> = .None,
+    /// The row above it that has its name.
+    pub head: ui.Rect = ui.Rect.new(0.0, 0.0, 0.0, 0.0),
+    pub cols: u64 = 0,
+    pub rows: u64 = 0,
+    pub name: str = "",
+    /// The task or explicit title before the list adds a folder and pane number.
+    pub task: str = "",
+    pub kind: bphux.state.Shown = .Terminal,
+    /// The columns and rows that are left out at the start, when another screen gave the pane a larger size.
+    pub left: u64 = 0,
+    pub top: u64 = 0,
+    /// What its agent does, in a word.
+    pub state: Option<str> = .None,
+    /// What runs in it. None at an idle prompt.
+    pub runs: Option<str> = .None,
+    pub folder: str = "",
+    /// The branch that this folder is on, when Git knows it.
+    pub branch: str = "",
+    /// What is selected, for the marks that a finger pulls. Only worked out in a hand.
+    pub picked: Option<Picked> = .None,
+    /// The program wants the mouse for itself.
+    pub mouse: bool = false,
+    /// Also where it moves with no button down.
+    pub moves: bool = false,
+    /// It fills the screen, and reads the wheel as arrow keys.
+    pub arrows: bool = false,
+    /// Rows that came below while the person looks further up.
+    pub below: u64 = 0,
+    /// Which match of the search is in view, in a terminal counted from the newest. None while nothing is looked for.
+    pub found: Option<Tally> = .None,
+    /// What copying with the keyboard, or a selection of everything, says there.
+    pub copying: Option<str> = .None,
+    /// It takes a paste as a whole, and runs none of it by itself.
+    pub whole: bool = false,
+    /// Its program reads a password, and no other app can read what is typed.
+    pub secret: bool = false,
+    /// It rang while nobody looked.
+    pub bell: bool = false,
+    pub notices: bphux.server.Notices = .On,
+    /// What its program wants of this computer, and waits for.
+    pub wants: Option<Wants> = .None,
+    /// How its program ended, or why it is out of reach.
+    pub over: Option<str> = .None,
+    /// Nothing went wrong.
+    pub well: bool = false,
+    /// Its program ended, and what it showed is still here.
+    pub ended: bool = false,
+    /// It is no terminal, and can start as it was.
+    pub again: bool = false,
+    /// The folder it is in.
+    pub cwd: str = "",
+    /// The conversation of an agent in it can be shown in place of its terminal.
+    pub has_talk: bool = false,
+    /// Why not, when an agent is there. Empty for no agent.
+    pub no_talk: str = "",
+    /// There is a way to look for something in it.
+    pub finds: bool = true,
+    /// It asked to be told of keys that are let go.
+    pub releases: bool = false,
+}
+
+/// The usual width of a letter in the row of the names.
+pub const LETTER: f32 = 6.6
+
+/// The free end of a name's row where that fits on one line with its button, so that it lies over no name and
+/// no line of a pane. None when it is too long.
+pub fn Frame.aside(x: Frame) -> Option<ui.Rect> {
+    let says = x.notice.clone()?
+    let need = says.len().to_f32() * LETTER + if x.help is .None { 80.0 } else { 140.0 }
+    let best: Option<ui.Rect> = .None
+    for t in if x.tiles.is_empty() { x.still.clone() } else { x.tiles.clone() } {
+        if t.over is .Some(_) || t.copying is .Some(_) || t.below > 0 || t.head.w - std.num.min(t.name.len().to_f32() * LETTER, t.head.w * 0.7) - 20.0 < need { continue }
+        let end = ui.Rect.new(t.head.x + t.head.w - need, t.head.y, need, t.head.h)
+        // The top right one, whichever pane has the keyboard, so that it does not move about.
+        if best is .Some(b) { if end.y > b.y || end.y == b.y && end.x < b.x { continue } }
+        best = .Some(end)
+    }
+    best
+}
+
+pub fn Frame.notice_ink(x: Frame, look: Look) -> ui.Color { if x.calm { look.quiet } else { look.warn } }
+
+/// What is said about it is a card: it is too long for the row of a name, and there are panes to keep free.
+pub fn Frame.has_card(x: Frame) -> bool { x.notice is .Some(_) && x.aside() is .None && !(x.tiles.is_empty() && x.still.is_empty()) }
+
+/// What a divider moves. A person sees no difference.
+@derive(Eq, Show)
+pub enum Edge {
+    /// The two sides of a split of the server's, which every client shows. `path` leads to it from the
+    /// root, true for each second side.
+    Split { line: LineId, path: Vec<bool> },
+    /// Two frames of this window, beside or below each other.
+    Frames { before: u64, after: u64 },
+    /// The list and what is beside it.
+    List,
+    /// The panes, and the changes beside them.
+    Dock,
+}
+
+pub struct Divider {
+    pub of: Edge,
+    /// It stands upright, between left and right.
+    pub upright: bool,
+    pub at: ui.Rect,
+    /// How far below its upper edge the line is of one that lies.
+    pub line: f32 = 0.0,
+    /// Both sides and the line.
+    pub area: ui.Rect,
+}
+
+/// Its session, and the computer when that is not this one.
+pub fn Frame.place(x: Frame) -> str { if x.computer.is_empty() { x.session.clone() } else { "${x.session} on ${x.computer}" } }

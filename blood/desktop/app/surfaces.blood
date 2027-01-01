@@ -1,0 +1,72 @@
+/// The canvas stays still while tiles move. The server sees only the final cell grid.
+namespace desk.app
+
+priv const SURFACE_PAD: f32 = 11.0
+priv const SURFACE_HEAD: f32 = 34.0
+
+/// Glass frames share the inner gutter. The divider stays on the column boundary.
+priv fn surface_column(x: f32, wide: f32, high: f32, k: u64, count: u64, glass: bool) -> ui.Rect {
+    let left = if glass && k > 0 { EDGE / 2.0 } else { EDGE }
+    let right = if glass && k + 1 < count { EDGE / 2.0 } else { EDGE }
+    ui.Rect.new(x + left, 0.0, std.num.max(wide - left - right, 0.0), high)
+}
+
+/// The native controls stay on the pane title centerline as the sidebar moves.
+pub fn button_center(glass: bool) -> u32 {
+    if glass { (EDGE + SURFACE_HEAD / 2.0).to_u32() } else { 0 }
+}
+
+/// A pane spanning a split in another branch also spans its gutter. Include
+/// that space in the surface, even though it holds no extra terminal cells.
+priv fn place_surface(mut t: desk.base.Tile, grid: Cells, cells: bphux.state.Rect, head: ui.Rect, whole: ui.Rect) {
+    let span = grid.whole(cells)
+    let left = if cells.x == 0 { whole.x } else { span.x - SURFACE_PAD }
+    let top = if cells.y == 0 { head.y + EDGE } else { span.y - grid.header }
+    let right = if cells.x + cells.w == grid.cols { whole.right() } else { span.right() + SURFACE_PAD }
+    let end = if cells.y + cells.h == grid.rows { whole.bottom() } else { span.bottom() + SURFACE_PAD }
+    t.surface = .Some(ui.Rect.new(left, top, right - left, end - top))
+    let start = if cells.y == 0 { std.num.max(head.x, t.at.x) } else { t.at.x }
+    t.head = ui.Rect.new(start, top, std.num.max(right - start - 6.0, 0.0), grid.header)
+}
+
+/// Apply the host material only when the preference or light appearance changes.
+pub fn Window.sync_frost(mut w: Window, mut to: ui.Window) needs { ui.WindowHost } {
+    let light = w.facts.look.kind is .Light
+    let want: Option<bool> = if w.facts.glass && w.facts.mac { .Some(light) } else { .None }
+    if w.frost_light == want { return }
+    let knobs = ui.GlassKnobs.off()
+    if want is .Some(_) {
+        knobs.frost_opacity = 1.0
+        knobs.appearance = if light { .Light } else { .Dark }
+    }
+    w.frost_light = want
+    w.frosted = to.set_glass(knobs) && want is .Some(_)
+}
+
+priv fn surfaces(f: desk.base.Facts, frosted: bool, mut v: ui.View<Msg>) {
+    let l = f.look
+    let opacity: f32 = if frosted { 0.88 } else { 1.0 }
+    let canvas = ui.Gradient { from: l.side.mix_srgb(l.accent, 0.035).with_alpha(opacity), to: l.side.with_alpha(opacity), vertical: true }
+    v.rect("canvas", ui.Box.fill().with_style(v.style(ui.Style { gradient: .Some(canvas) })))
+    for x in f.frames {
+        for t in x.still { surface(f, x, t, mut v) }
+        for t in x.tiles { surface(f, x, t, mut v) }
+    }
+}
+
+priv fn surface(f: desk.base.Facts, frame: desk.base.Frame, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let bounds = t.surface ?? { return }
+    let at = desk.base.pane_bounds(f, frame, t, bounds, mut v)
+    let l = f.look
+    let active = f.focus == .Some(t.pane.clone())
+    let radius = l.finish.panel
+    let pad = ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }
+    let layer = ui.Style { pad, ..desk.base.reveal_pane(f) }
+    v.col_at("surface:${t.pane.line.n}:${t.pane.line.gen}:${t.pane.pane.host}", t.pane.pane.id.to_u64(), ui.Box.fill().with_style(v.style(layer))) { mut v =>
+        let rim = l.ground.mix_srgb(l.text, if active { 0.14 } else { 0.08 })
+        v.stack("sheet", ui.Box.fixed(at.w, at.h)) { mut v =>
+            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(0.0, 0.0, at.w, at.h),
+                radius, fill: l.ground, border_w: desk.base.RULE, border_color: rim })
+        }
+    }
+}

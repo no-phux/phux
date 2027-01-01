@@ -1,0 +1,84 @@
+namespace desk.app
+
+priv fn sought(pane: u32) -> Sought {
+    let place = desk.base.Place { line: desk.base.LineId { n: 1, gen: 0 }, pane: .Some(bphux.state.PaneId.local(pane)) }
+    Sought { place, computer: "", name: "p${pane}" }
+}
+
+priv fn found_in(pane: u32, n: u64) -> bphux.state.Hunt {
+    let h = bphux.state.Hunt { text: "x", each: IN_ONE, most: IN_ALL }
+    for i in 0..n { h.lines.push(bphux.state.FoundLine { pane: bphux.state.PaneId.local(pane), up: i, text: "x${i}", at: 0, count: 1 }) }
+    h
+}
+
+test "hits carry the name of their pane, and the list has an end" {
+    let s = Search { text: "x", all: [sought(1), sought(2)] }
+    let line = desk.base.LineId { n: 1, gen: 0 }
+    s.take(line, found_in(2, 1))
+    // A pane that nobody asked about.
+    s.take(line, found_in(3, 5))
+    assert s.hits.len() == 1 && s.hits[0].name == "p2" && s.hits[0].text == "x0"
+    s.take(line, found_in(1, 500))
+    assert s.hits.len() == IN_ALL
+}
+
+test "a longer text keeps the hits that have it, and a search ends with the finder" {
+    let a = app_with("")
+    a.windows[0].facts.over = [desk.base.Over { area: "finder" }]
+    let s = Search { text: "te", all: [] }
+    for text in ["a Text", "ten"] { s.hits.push(desk.base.Hit { place: sought(1).place, computer: "", name: "p", text: text.clone(), from: 0 }) }
+    a.seeking = .Some(s)
+    a.search(0, "tex")
+    assert a.found() is .Some(f) && f.hits.len() == 1 && f.hits[0].from == 2
+    let _ = a.settle()
+    assert a.windows[0].facts.search is .Some(_)
+    a.windows[0].facts.over = []
+    let _ = a.settle()
+    assert a.windows[0].facts.search is .None
+}
+
+/// Return on a hit of the finder, whose place names the connection that looked for it.
+priv fn reads(mut a: App, session: str) {
+    a.windows[0].facts.over = [desk.base.Over { area: "finder", what: "all" }]
+    let place = desk.base.Place { line: a.lines[0].id, session: session.clone(), pane: .Some(bphux.state.PaneId.local(7)) }
+    a.windows[0].facts.search = .Some(desk.base.Search { text: "needle", hits: [desk.base.Hit { place, computer: "", name: "shell", text: "the needle is here", from: 4 }] })
+    a.windows[0].areas.finder = desk.finder.State { query: "needle" }
+    let all = desk.finder.rows(a.windows[0].areas.finder, a.windows[0].facts, a.windows[0].facts.over[0])
+    let row = all.find_index({ r => r.title == "the needle is here" }) ?? { assert false; return }
+    a.told(0, .Finder(.Take { row: .Some(row) }))
+}
+
+priv fn says_needle(mut a: App, n: u64) {
+    with_panes(mut a, n, [7])
+    for p in mut a.lines[n].core.client.panes {
+        p.replica.gen = bphux.Generation { stream: 1, bootstrap: 1 }
+        p.replica.phase = .Live
+        p.replica.screen.feed_str("before\r\nthe needle is here\r\nafter\r\n")
+    }
+    let _ = a.settle()
+    let _ = a.settle()
+}
+
+test "a line found in a session with no connection yet is shown and marked once it is there" {
+    let a = app_with("")
+    reads(mut a, "late")
+    // The person sees nothing of it yet, and what they type meanwhile is for no pane.
+    assert a.over_of(a.windows[0].id) is .Some(o) && o.what == "find"
+    connect(mut a)
+    // The first time that it is reached counts as a new connection.
+    a.lines[1].id.gen += 1
+    a.opened = .None
+    says_needle(mut a, 1)
+    assert sessions(a, 0) == "/late "
+    assert a.windows[0].facts.frames[0].tiles[0].found == .Some(desk.base.Tally { at: 1, of: 1 })
+    assert a.opened == .Some(a.windows[0].id)
+}
+
+test "a line found in the session in view is marked there" {
+    let a = app_with("")
+    says_needle(mut a, 0)
+    reads(mut a, "last")
+    let _ = a.settle()
+    let _ = a.settle()
+    assert a.windows[0].facts.frames[0].tiles[0].found == .Some(desk.base.Tally { at: 1, of: 1 })
+}
