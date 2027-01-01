@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 
-use phux_server::workload::tickets::MintedTicket;
+use phux_edge::workload::tickets::MintedTicket;
 
 use super::door::LINK_SECONDS;
 use super::link::legacy_connect_link;
