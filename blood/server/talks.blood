@@ -1,8 +1,9 @@
 /// The conversation with the agent of a session, through the program of a plugin that reaches it.
 ///
-/// It goes on while somebody looks at it or wants something of the agent, and a little longer. Whoever looks gets at once
-/// what is known, and hears the rest as it comes. The agent is looked for anew each time something is wanted of it: a
-/// terminal may have another program by then, and a conversation another agent. As in Rust, `server/agents/talk.rs`.
+/// It goes on while somebody looks at it, while the agent waits for a person or while something is wanted of it, and a
+/// little longer. Whoever looks gets at once what is known, and hears the rest as it comes. The agent is looked for anew
+/// each time something is wanted of it: a terminal may have another program by then, and a conversation another agent. As
+/// in Rust, `server/agents/talk.rs`.
 namespace phuxd
 
 /// So long it goes on behind the last one who looked or wanted something.
@@ -59,8 +60,17 @@ pub fn Sessions.offers(mut s: Sessions, i: u64, offer: Option<agents.TalkOffer>)
 
 pub fn Sessions.watched(mut s: Sessions, i: u64, is_watched: bool) {
     s.all[i].talking.is_watched = is_watched
+    s.is_wanted_anew(i, is_watched)
+}
+
+/// Whether there is to be a line to the agent. Its records say that it waits for a person, but not for what, so then it is
+/// asked though nobody looks.
+pub fn Sessions.is_wanted(s: Sessions, i: u64) -> bool { s.all[i].talking.is_watched || s.all[i].log.is_asking() }
+
+/// Somebody looks, or the agent waits for a person, or that is over.
+pub fn Sessions.is_wanted_anew(mut s: Sessions, i: u64, begins: bool) {
     s.all[i].talking.used = s.clock
-    if is_watched { s.all[i].talking.is_due = true } else if s.all[i].talking.line is .None { s.starts_over(i, agents.TalkCut {}) }
+    if begins { s.all[i].talking.is_due = true } else if !s.is_wanted(i) && s.all[i].talking.line is .None { s.starts_over(i, agents.TalkCut {}) }
 }
 
 /// The conversation, for one who looks from now on.
@@ -127,7 +137,7 @@ pub fn Sessions.looks_for(mut s: Sessions) -> Vec<(u64, wire.BlockKey, agents.Se
 
 pub fn Sessions.still_seeks(s: Sessions, i: u64) -> bool {
     let t = s.all[i].talking.clone()
-    t.is_watched && t.host is .Some(_) && t.line is .None && t.picture.state.phase == .Away
+    s.is_wanted(i) && t.host is .Some(_) && t.line is .None && t.picture.state.phase == .Away
 }
 
 /// Who reads the conversation of this one. None where nobody could say which of its conversations is meant.
@@ -164,7 +174,7 @@ pub fn Sessions.found_agent(mut s: Sessions, i: u64, found: TalkFound) {
         .There(place) => {
             was_other = if s.all[i].talking.line is .Some(line) { line.place != place } else { false }
             if was_other { s.ends_talk(i) }
-            if s.all[i].talking.is_watched && s.all[i].talking.line is .None { s.begins_talk(i, place) }
+            if s.is_wanted(i) && s.all[i].talking.line is .None { s.begins_talk(i, place) }
             s.offers(i, .Some(agents.TalkOffer { can: .Some([one.clone() for one in place.by.can if one == "tell" || one == "stop"]) }))
         },
         .Away => s.is_away(i, .Away, NOT_IN_FRONT),
@@ -288,7 +298,7 @@ pub fn Sessions.lets_talks_go(mut s: Sessions) {
 
 /// When its line ends if nobody wants it until then.
 pub fn Sessions.ends_at(s: Sessions, i: u64) -> Option<u64> {
-    if s.all[i].talking.line is .None || s.all[i].talking.is_watched || !s.all[i].talking.wishes.is_empty() { .None } else { .Some(s.all[i].talking.used + OUTLASTS_NS) }
+    if s.all[i].talking.line is .None || s.is_wanted(i) || !s.all[i].talking.wishes.is_empty() { .None } else { .Some(s.all[i].talking.used + OUTLASTS_NS) }
 }
 
 pub fn Sessions.until(s: Sessions) -> Option<u64> {

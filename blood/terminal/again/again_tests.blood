@@ -97,7 +97,7 @@ test "a program that is listed is tried once and leaves the shell" {
         assert next.argv == ["ed", "--new"] && next.env == [("A", "1")] && next.cwd == Option.Some("/") && next.last_cwd is .None
         let p = program(s, next)?
         assert p.argv == ["/bin/sh", "-mc", "$JOB -l", "/opt/mysh", "ed", "--new"] || p.argv[2] == JOB
-        assert folders(s, next, .Some("/usr"))[0] == "/"
+        assert folders(next, .Some("/usr"))[0] == "/"
         // Another crash does not try it again, and its shell is there.
         let .This(after) = s.next(next, .Some(ed(uid)), .None) else { assert(false); return }
         assert after.argv.is_empty() && after.env.is_empty() && s.next(after, .Some(ed(uid)), .None) is .Same
