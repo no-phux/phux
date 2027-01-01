@@ -314,7 +314,7 @@ test("a published phux never runs in a job that has Apple's keys", () => {
   const build = workflow("build-cli.yml");
   const upgrades = Object.entries(jobs(build)).flatMap(([name, lane]) =>
     steps(lane)
-      .filter((step) => run(step).includes("blood-upgrades"))
+      .filter((step) => run(step).includes("upgrade-published.sh"))
       .map((step) => [name, step["if"]]),
   );
   const condition =
