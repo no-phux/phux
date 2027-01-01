@@ -57,6 +57,7 @@ pub use add_code::read_link;
 pub use args::HostAction;
 use discover::run_discover;
 pub(crate) use enrollment::{PreviousEnrollment, enroll_remote_over_ssh};
+pub(crate) use inbound::revoke_satellite;
 use list::run_list;
 use manage::{run_attach, run_enabled, run_remove, run_rename, run_show};
 use renew::{run_renew, run_upgrade};
