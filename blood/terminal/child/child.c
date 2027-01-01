@@ -343,3 +343,83 @@ static ssize_t pass(int sock, int *fd, int out) {
 // A descriptor over a Unix socket, with one byte. EAGAIN on a socket that does not wait.
 int phux_send_fd(int sock, int fd) { return pass(sock, &fd, 1) == 1 ? 0 : -1; }
 int phux_recv_fd(int sock) { int fd = -1; return pass(sock, &fd, 0) < 0 ? -1 : fd; }
+
+// Where a helper's own ends of the two sockets go: 0 and 1. Nothing else of the server is open in it but 2.
+static _Noreturn void helper(char **argv, int words, int hands) {
+    words = fcntl(words, F_DUPFD, 3), hands = fcntl(hands, F_DUPFD, 3);
+    if (words < 0 || hands < 0 || dup2(words, 0) < 0 || dup2(hands, 1) < 0) _exit(127);
+    drop_descriptors(3);
+    as_at_first();
+    // A Ctrl-C in the terminal of the server is for the server, which then ends this one.
+    setsid();
+    execv(argv[0], argv);
+    _exit(127);
+}
+
+// Starts a program that talks with the server over two sockets. `argv` has a 0 after each string.
+int phux_start_helper(const uint8_t *argv, uint64_t len, int32_t words, int32_t hands) {
+    char **all = strings(argv, len);
+    if (all == NULL || all[0] == NULL) { free(all); errno = EINVAL; return -1; }
+    sigset_t every, had;
+    sigfillset(&every);
+    pthread_sigmask(SIG_SETMASK, &every, &had);
+    int pid = fork();
+    if (pid == 0) helper(all, words, hands);
+    int why = errno;
+    pthread_sigmask(SIG_SETMASK, &had, NULL);
+    free(all);
+    errno = why;
+    return pid;
+}
+
+// A descriptor with its number in 8 bytes, little endian. Neither waits.
+int phux_send_hand(int sock, int fd, uint64_t number) {
+    uint8_t bytes[8];
+    for (int i = 0; i < 8; i++) bytes[i] = (uint8_t)(number >> (8 * i));
+    struct iovec io = {bytes, sizeof bytes};
+    union { char buf[CMSG_SPACE(sizeof(int))]; struct cmsghdr align; } room;
+    memset(&room, 0, sizeof room);
+    struct msghdr m = {0};
+    m.msg_iov = &io, m.msg_iovlen = 1, m.msg_control = room.buf, m.msg_controllen = sizeof room.buf;
+    struct cmsghdr *c = CMSG_FIRSTHDR(&m);
+    c->cmsg_level = SOL_SOCKET, c->cmsg_type = SCM_RIGHTS, c->cmsg_len = CMSG_LEN(sizeof(int));
+    memcpy(CMSG_DATA(c), &fd, sizeof(int));
+    if (!is_quiet(sock)) return -1;
+    ssize_t n;
+    do n = sendmsg(sock, &m, QUIET | MSG_DONTWAIT); while (n < 0 && errno == EINTR);
+    if (n >= 0 && n != sizeof bytes) errno = EPROTO;
+    return n == sizeof bytes ? 0 : -1;
+}
+
+// Only one whole descriptor with a whole number counts. Of anything else nothing stays open, and it is EPROTO.
+int phux_recv_hand(int sock, uint64_t *number) {
+    uint8_t bytes[8];
+    struct iovec io = {bytes, sizeof bytes};
+    // With room for more, so that a second one is seen.
+    union { char buf[CMSG_SPACE(4 * sizeof(int))]; struct cmsghdr align; } room;
+    struct msghdr m = {0};
+    m.msg_iov = &io, m.msg_iovlen = 1, m.msg_control = room.buf, m.msg_controllen = sizeof room.buf;
+#ifdef __linux__
+    int flags = MSG_DONTWAIT | MSG_CMSG_CLOEXEC;
+#else
+    int flags = MSG_DONTWAIT;
+#endif
+    ssize_t n;
+    do n = recvmsg(sock, &m, flags); while (n < 0 && errno == EINTR);
+    if (n < 0) return -1;
+    int fd = -1, count = 0;
+    for (struct cmsghdr *c = CMSG_FIRSTHDR(&m); c != NULL; c = CMSG_NXTHDR(&m, c)) {
+        if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
+        for (size_t at = 0; CMSG_LEN(at + sizeof(int)) <= c->cmsg_len; at += sizeof(int)) {
+            if (fd >= 0) close(fd);
+            memcpy(&fd, CMSG_DATA(c) + at, sizeof(int));
+            count++;
+        }
+    }
+    *number = 0;
+    for (int i = 0; i < 8; i++) *number |= (uint64_t)bytes[i] << (8 * i);
+    if (n == sizeof bytes && count == 1 && !(m.msg_flags & (MSG_CTRUNC | MSG_TRUNC)) && keep_to_us(fd) == 0) return fd;
+    if (fd >= 0) close(fd);
+    errno = n == 0 ? EPIPE : EPROTO;
+    return -1;
+}

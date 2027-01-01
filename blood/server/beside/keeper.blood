@@ -184,7 +184,7 @@ priv fn Keeper.is_over_with(mut k: Keeper, move one: Over) needs { Keeps } {
 /// When something is due next.
 pub fn Keeper.until(k: Keeper, now: u64) -> u64 {
     let at = k.reports_at
-    if k.has_orphans { at = std.num.min(at, now + LOOKS_NS) }
+    if k.has_orphans { at = std.num.min(at, now + PEEKS_NS) }
     for s in k.slots { if s.run is .Some(_) { at = std.num.min(at, k.rotates_at) }; if s.rests_until is .Some(t) { at = std.num.min(at, t) } }
     at
 }

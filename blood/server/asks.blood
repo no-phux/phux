@@ -41,7 +41,8 @@ priv fn head_of(ask: wire.FromClient) -> Head {
         .CallerDetach(m) => Head { request: .Some(m.request_id), for_other: true },
         .AgentRegister(m) => Head { request: .Some(m.request_id), for_other: true },
         .To(m) => Head { request: .Some(m.request_id) },
-        _ => Head { request: .None },
+        // These are for nobody else, and nobody waits for an answer.
+        .Hello(_) | .Detach(_) | .Ping(_) | .ViewClose(_) | .ViewUp(_) | .ViewShown(_) | .Input(_) | .Resize(_) | .Showing(_) => Head { request: .None },
     }
 }
 
@@ -60,7 +61,7 @@ pub fn Host.ask(mut h: Host, client: u32, move ask: wire.FromClient) {
 }
 
 /// Refuses a message to who lacks what sending it takes. What takes something else for each record, method or view is
-/// judged where that is known. Anything new is not for who only looks until it is put here.
+/// judged where that is known. Anything new does not compile until it is put here and in `head_of`.
 pub fn Host.may_send(h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
     let (verb, what, block): (wire.Verb, str, Option<wire.BlockRef>) = match ask {
         .Hello(_) | .To(_) | .Ping(_) | .Detach(_) | .Apply(_) | .ReceiptRead(_) | .HostRead(_) | .SessionRead(_) | .Resolve(_) | .FlavorsRead(_)
@@ -72,7 +73,7 @@ pub fn Host.may_send(h: Host, i: u64, ask: wire.FromClient) fails { edge.No } {
         .SizeClaim(m) => (.Bind, "say how large it is", .Some(m.block)),
         .DetachClients(_) => (.Signal, "make other clients leave", .None),
         .Seen(_) => (.Bind, "say what was seen", .None),
-        _ => (.Bind, "do that", .None),
+        .Show(_) | .CallerAttach(_) | .CallerDetach(_) | .AgentRegister(_) => (.Bind, "do that", .None),
     }
     let .Some(at) = block else { if h.lacks_on(i, needs(verb), .Host, what) is .Some(no) { fail no }; return }
     let key = h.seen_block(i, at)?.key

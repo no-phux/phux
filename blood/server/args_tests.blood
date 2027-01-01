@@ -7,10 +7,11 @@ test "what a test and an automatic start give" {
     assert auto.daemonize
     assert auto.alone_ns == .Some(600 * SECOND_NS)
     assert auto.without == ["--session work"]
+    assert Asked.of(["server", "--quic=127.0.0.1:0", "--hub", "--listen", "a:1"])?.outside == ["--quic", "127.0.0.1:0", "--hub", "--listen", "a:1"]
 }
 
 test "what it can not do is not passed over" {
-    for bad in [["--quic", "127.0.0.1:1"], ["--hub", ""], ["--nonsense", ""], ["server", "--socket"], ["--exit-after-idle", "0"], ["--exit-after-idle", "25h"], ["--exit-after-idle", "s"]] {
+    for bad in [["server", "--quic"], ["--hub", ""], ["--nonsense", ""], ["server", "--socket"], ["--exit-after-idle", "0"], ["--exit-after-idle", "25h"], ["--exit-after-idle", "s"]] {
         assert (try Asked.of(bad)).is_err()
     }
 }

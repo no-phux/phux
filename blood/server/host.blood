@@ -43,7 +43,7 @@ pub struct Client {
 /// Who connects, as far as the system says it.
 pub struct Peer {
     /// The first processes of the sessions that it runs in, the nearest first.
-    pub leaders: Vec<i32> = [],
+    pub leaders: Vec<wire.ProcIdentity> = [],
     /// Whether all of its ancestors could be seen.
     pub is_certain: bool = true,
     pub has_left: bool = false,
@@ -75,6 +75,8 @@ pub struct Host {
     priv last: u32 = 0,
     /// Everybody who is paired, here or not. None while that can't be read.
     pub paired: Option<Vec<Guest>> = .None,
+    /// The edge, as far as others ask for it.
+    pub edge: EdgeSeen = EdgeSeen {},
     pub makers: Vec<Maker> = [],
     /// The registrations that each run began with and was had by last, each by the hash of its proof.
     pub homes: std.BTreeMap<(wire.BlockKey, wire.RunId), store.Lines>,
@@ -180,10 +182,15 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     id
 }
 
-/// The block whose program leads one of these sessions.
-pub fn Host.led_by(h: Host, leaders: Vec<i32>) -> Option<wire.BlockRef> {
-    for pid in leaders {
-        let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { p.pid == pid } else { false }) } else { false } }
+/// Whether both are one process.
+priv fn is_same(one: wire.ProcIdentity, other: wire.ProcIdentity) -> bool {
+    one.pid == other.pid && one.pgid == other.pgid && one.start_raw == other.start_raw && one.boot_id == other.boot_id
+}
+
+/// The block whose program leads one of these sessions. Its number alone says nothing: once it is free another gets it.
+pub fn Host.led_by(h: Host, leaders: Vec<wire.ProcIdentity>) -> Option<wire.BlockRef> {
+    for leader in leaders {
+        let all = h.m.blocks_where { b => if b.run is .Some(run) { state.may_run(run.state) && (if run.proc is .Some(p) { is_same(p, leader) } else { false }) } else { false } }
         if !all.is_empty() { return .Some(wire.BlockRef { host: h.m.host, block: all[0] }) }
     }
     .None

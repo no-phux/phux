@@ -226,6 +226,7 @@ pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
             h.leases.forget(block)
             h.left_home(block)
             h.end_views(block, .None, .BlockGone)
+            h.edge.gone.push(block)
         },
         .Opened(block) => h.says_who_is_away([block]),
         .RunChanged { block, run, state, .. } => {

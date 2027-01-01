@@ -9,7 +9,7 @@ priv const READS: u64 = 64 * 1024
 /// What is still on its way when the program has ended has so long to come.
 priv const DRAINS_NS: u64 = 100_000_000
 /// How often somebody looks where the system does not say that something is over.
-priv const LOOKS_NS: u64 = 50_000_000
+priv const PEEKS_NS: u64 = 50_000_000
 /// So long after the last signal nobody waits for it any more.
 priv const GIVES_UP_NS: u64 = 2_000_000_000
 /// The token of the waker. Those of programs are their numbers, times four, and what of them it is.
@@ -123,7 +123,7 @@ priv fn Runs.until(r: Runs, now: u64) -> u64 {
 
 priv fn Run.until(r: Run, now: u64) -> u64 {
     // Somebody has to look whether the rest of its group has ended, or where it can't be watched itself.
-    if r.how is .Some(_) || r.has_ended || r.p.ends is .None { return now + LOOKS_NS }
+    if r.how is .Some(_) || r.has_ended || r.p.ends is .None { return now + PEEKS_NS }
     if r.was_killed { NEVER } else { r.kills_at ?? NEVER }
 }
 

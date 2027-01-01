@@ -1,0 +1,79 @@
+/// What the edge and this server say to each other: one JSON object on each line. They are always one build, so a line
+/// that can't be read is a fault, and the edge ends with it. Only what is wrong with one person refuses that one alone.
+namespace phuxd
+
+/// Of a line, with its end.
+pub const LONGEST_WORDS: u64 = 1048576
+/// What may have been read behind a `TO`.
+pub const MOST_HAD: u64 = 65536
+
+pub enum EdgeWord {
+    Edge(str),
+    Comes { number: u64, fd: u64, who: Result<Guest, Misread> },
+    Gone { number: u64, why: wire.DetachReason },
+    Paired(Option<Vec<Guest>>),
+    Reached { computer: str, host: wire.HostKey },
+    Listeners(str),
+    Computers(str),
+}
+
+/// What others ask of the edge, as JSON, and what it has to hear.
+pub struct EdgeSeen {
+    pub listeners: str = "[]",
+    pub computers: str = "[]",
+    /// Blocks that are gone, and the links to them with them.
+    pub gone: Vec<wire.BlockKey> = [],
+}
+
+priv fn count_from_1(v: std.json.Value, name: str) -> u64 fails { Misread } {
+    let n = count_in(v, name)?
+    if n == 0 { fail Misread { why: "'$name' starts at 1" } }
+    n
+}
+
+priv fn list_in(v: std.json.Value, name: str) -> str fails { Misread } {
+    let .Some(list) = v.get_view(name) else { fail Misread { why: "there is no '$name'" } }
+    if !(list is .List { .. }) { fail Misread { why: "'$name' is no list" } }
+    list.encode()
+}
+
+/// Everybody who is paired. One who can't be read could be anybody, so then nothing is known of them all.
+priv fn paired_in(v: std.json.Value) -> Option<Vec<Guest>> fails { Misread } {
+    let list = v.get_view("paired") ?? std.json.Value.Null
+    if list.is_null() { return .None }
+    let .List { items } = list else { fail Misread { why: "'paired' is no list" } }
+    let all: Vec<Guest> = []
+    for i in 0..items.len() { all.push(Guest.of(items[i]) ?? { return .None }) }
+    .Some(all)
+}
+
+pub fn EdgeWord.of(line: [u8]) -> EdgeWord fails { Misread } {
+    let v = std.json.Value.parse_bytes(line) ?? { fail Misread { why: "a line is no JSON" } }
+    let what = ""
+    for one in ["edge", "comes", "gone", "paired", "reached", "listeners", "computers"] { if v.get_view(one) is .Some(_) { what = one.clone(); break } }
+    let names: [str] = match what { "comes" => ["comes", "fd", "who"], "gone" => ["gone", "why"], "reached" => ["reached", "host"], "edge" | "paired" | "listeners" | "computers" => [what.clone()], _ => fail Misread { why: "a line says nothing that is known" } }
+    exactly_these(v, names, "'$what'")?
+    match what {
+        "edge" => .Edge(text_in(v, "edge")?),
+        "comes" => {
+            let (number, fd) = (count_from_1(v, "comes")?, count_from_1(v, "fd")?)
+            .Comes { number, fd, who: try Guest.of(v.get_view("who") ?? std.json.Value.Null) }
+        },
+        "gone" => {
+            let why: wire.DetachReason = match text_in(v, "why")? { "revoked" => .AuthorizationRevoked, "expired" => .AuthorizationExpired, _ => fail Misread { why: "nobody is gone for that" } }
+            .Gone { number: count_from_1(v, "gone")?, why }
+        },
+        "paired" => .Paired(paired_in(v)?),
+        "reached" => .Reached { computer: text_in(v, "reached")?, host: wire.HostKey.from_text(text_in(v, "host")?) catch { _ => fail Misread { why: "'host' is no key" } } },
+        "listeners" => .Listeners(list_in(v, "listeners")?),
+        _ => .Computers(list_in(v, "computers")?),
+    }
+}
+
+/// The line that hands a connection over. None if it does not fit, or too much was read of it already.
+pub fn carry_words(number: u64, fd: u64, to: client.To, within: Option<Vec<str>>, had: [u8]) -> Option<str> {
+    if had.len() > MOST_HAD { return .None }
+    let limit = if within is .Some(words) { std.json.encode(words) } else { "null" }
+    let line = "{\"carry\":$number,\"fd\":$fd,\"to\":${std.json.encode(to.computer)},\"request\":${to.request_id},\"within\":$limit,\"had\":\"${std.enc.base64_str(had, .Standard)}\"}"
+    if line.len() < LONGEST_WORDS { .Some(line) } else { .None }
+}

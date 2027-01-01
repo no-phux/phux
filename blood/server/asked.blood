@@ -30,17 +30,15 @@ priv fn host_methods() -> Vec<wire.MethodSpec> {
 }
 
 @derive(std.Json)
-priv struct Listeners { schema_version: u32 = 1, listeners: Vec<str> = [] }
-@derive(std.Json)
 priv struct ReviewAsked { block: str }
 
 pub fn Host.host_method(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     if ask.args.format != JSON { fail misasked("${ask.method} is asked in $JSON") }
     match ask.method {
-        // It never keeps the computer awake, and nobody reaches it from elsewhere yet.
+        // It never keeps the computer awake.
         "host.awake" => h.say_json(i, ask, "null"),
-        "host.listeners" => h.say_json(i, ask, std.json.encode(Listeners {})),
-        "host.computers" => h.say_json(i, ask, "[]"),
+        "host.listeners" => h.say_json(i, ask, "{\"schema_version\":1,\"listeners\":${h.edge.listeners}}"),
+        "host.computers" => h.say_json(i, ask, h.edge.computers.clone()),
         "host.reload" => h.reload(i, ask)?,
         "host.upgrade" => h.upgrade(i, ask)?,
         "host.returns" => { h.returns = .Some(h.now); h.say_json(i, ask, "null") },

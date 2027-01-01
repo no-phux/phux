@@ -19,6 +19,9 @@ pub shareable extern service Sys {
     priv fn longest_line(fd: i32) -> i32 = "phux_longest_line"
     priv fn send_fd(sock: i32, fd: i32) -> i32 fails { std.os.Errno } = "phux_send_fd"
     priv fn recv_fd(sock: i32) -> i32 fails { std.os.Errno } = "phux_recv_fd"
+    priv fn start_helper(argv: [u8], words: i32, hands: i32) -> i32 fails { std.os.Errno } = "phux_start_helper"
+    priv fn send_hand(sock: i32, fd: i32, number: u64) -> i32 fails { std.os.Errno } = "phux_send_hand"
+    priv fn recv_hand(sock: i32, mut number: u64) -> i32 fails { std.os.Errno } = "phux_recv_hand"
     priv fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
     priv fn leader(fd: i32) -> i32 fails { std.os.Errno } = "tcgetpgrp"
 }
