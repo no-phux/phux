@@ -178,6 +178,50 @@ fn a_computer_without_a_key_has_none_to_take_back() -> Tested {
 
 /// One line after the other, until nobody asks.
 #[test]
+fn mail_for_a_hub_needs_one() -> Tested {
+    let home = Home::new()?;
+    let to_hub = ["mail-to-hub", "--within", "1000"];
+    let asked = home.edge(&to_hub).output()?;
+    assert_eq!(answer(&asked)?, json!({"hub": null}));
+    let listed = home.edge(&["joined"]).output()?;
+    assert_eq!(answer(&listed)?, json!({"joined": []}));
+    for words in [
+        &["mail-to-hub"][..],
+        &["mail-to-hub", "--within", "99999999"],
+    ] {
+        assert_eq!(home.edge(words).output()?.status.code(), Some(2));
+    }
+
+    let uplink = |at: &str| {
+        format!(
+            "[[uplink]]\nname = \"box\"\nhub = \"{at}\"\nca-fingerprint = \"sha256:{}\"\n\
+             client-cert = \"/none/cert\"\nclient-key = \"/none/key\"\n",
+            "00".repeat(32)
+        )
+    };
+    let config = home.0.path().join("config/phux/config.toml");
+    std::fs::write(&config, uplink("127.0.0.1:1"))?;
+    // Nobody who asks is there any more.
+    assert_eq!(home.edge(&to_hub).output()?.status.code(), Some(2));
+    let mut child = home
+        .edge(&to_hub)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut caller = child.stdin.take().ok_or("no input")?;
+    caller.write_all(b"{}\n")?;
+    let away = child.wait_with_output()?;
+    let why = answer(&away)?["error"]["message"].to_string();
+    assert!(why.contains("could not reach the hub 127.0.0.1:1"), "{why}");
+    drop(caller);
+
+    std::fs::write(&config, uplink("127.0.0.1:1") + &uplink("127.0.0.1:2"))?;
+    let two = home.edge(&to_hub).output()?;
+    assert_eq!(answer(&two)?["error"]["code"], "invalid_config");
+    Ok(())
+}
+
+#[test]
 fn pairing_answers_on_its_socket_alone() -> Tested {
     let home = Home::new()?;
     let (near, its_end) = UnixStream::pair()?;
@@ -250,6 +294,33 @@ fn an_address_of_one_that_was_added_is_asked() -> Tested {
     Ok(())
 }
 
+const KEY: &str = "agagagagagagagagagagagagaa";
+
+/// For a block that is called as an option is.
+fn share_link<'a>(key: &'a str, secs: &'a str) -> Vec<&'a str> {
+    let server = ["share-link", "--socket", "/nowhere", "--block"];
+    [&server[..], &[key, "--secs", secs, "--", "--host"]].concat()
+}
+
+#[test]
+fn there_is_no_link_to_a_server_that_nobody_reaches() -> Tested {
+    let home = Home::new()?;
+    let none = home.edge(&share_link(KEY, "60")).output()?;
+    assert_eq!(none.status.code(), Some(2));
+    let said = answer(&none)?;
+    assert_eq!(said["error"]["code"], "usage_error", "{said}");
+    assert!(
+        said["error"]["hint"]
+            .as_str()
+            .is_some_and(|hint| hint.contains("paired mode"))
+    );
+    assert!(
+        !home.0.path().join("state").exists(),
+        "a credential was made"
+    );
+    Ok(())
+}
+
 /// Nothing is done by half when a word is not known.
 #[test]
 fn words_that_are_not_known_end_it() -> Tested {
@@ -264,10 +335,22 @@ fn words_that_are_not_known_end_it() -> Tested {
         &["run", "--ssh", "box", "--", "a", "b"],
         &["run", "--ssh", "-oProxyCommand=id", "--", "a"],
         &["probe", "--", "box"],
+        &["enroll", "--", "box"],
+        &["enroll", "--ssh", "box", "--", "a/b"],
+        // Nothing is on descriptor 3.
+        &["enroll-link", "--", "box"],
+        &["join"],
+        &["ticket", "--expires-in", "soon", "--", "box"],
+        &["settle", "--ssh", "box", "--fresh", "/a.pem", "--", "box"],
         &["pair", "more"],
         // Without a socket there is nobody to answer.
         &["pair"],
         &["revoke-satellite", "a", "b"],
+        &share_link("x", "60"),
+        &share_link(KEY, "0"),
+        &share_link(KEY, "86401"),
+        &["share-link", "--session", KEY, "--ttl", "60", "--", "a"],
+        &share_link(KEY, "60")[..7],
     ] {
         let ended = home.edge(words).output()?;
         assert_eq!(ended.status.code(), Some(2), "{words:?}");

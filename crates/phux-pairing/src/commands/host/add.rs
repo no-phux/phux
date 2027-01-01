@@ -94,7 +94,7 @@ pub(super) fn hardware_key_misplaced(role: HostRole, mode: Option<&AddMode>) -> 
 /// machine's hardware makes a key (kept nowhere), or the command stops.
 // ponytail: the check is one throwaway enclave key per command; the
 // enrollment makes its own. Pass this one down if the extra key matters.
-pub(super) fn hardware_key_ready(wanted: bool) -> Result<(), CliError> {
+pub(crate) fn hardware_key_ready(wanted: bool) -> Result<(), CliError> {
     if !wanted {
         return Ok(());
     }
@@ -252,7 +252,7 @@ pub(super) fn registry_failure(message: String) -> CliError {
 
 /// Map a failure from the shared ssh middle onto the CLI error contract,
 /// with a remedy the operator can paste per failure class.
-pub(super) fn add_failure_error(
+pub(crate) fn add_failure_error(
     ssh_host: &str,
     role: HostRole,
     failure: &EnrollFailure,

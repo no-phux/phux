@@ -17,6 +17,7 @@ use super::events::{EnrollEvent, Retired};
 use super::flow::FarHost;
 use super::identity::{
     CERT_EXTENSION, ClientIdentityFiles, HeldIdentity, KEY_EXTENSION, WorkloadEnrollment,
+    is_enrolled_file,
 };
 use super::pair::json_document_in;
 use super::ssh::{SSH_FAILED, SshOutput, ssh_run_with_stdin};
@@ -151,6 +152,44 @@ pub(crate) fn files_of(dir: &Path, name: &str, id: &str) -> ClientIdentityFiles 
         credential_id: Some(id.to_owned()),
         fresh: true,
     }
+}
+
+/// Whether the entry `name` names `certificate`.
+pub(crate) fn names(name: &str, certificate: &Path) -> Result<bool, String> {
+    let config = phux_config::loader::load().map_err(|why| why.to_string())?;
+    let entry = config.remote.iter().find(|entry| entry.name == name);
+    Ok(entry.and_then(|entry| entry.client_cert.as_deref()) == Some(certificate))
+}
+
+/// Refuse what would take the certificate `old` from an entry that needs it:
+/// `name` has to name `fresh`, and no linked computer `old`.
+pub(crate) fn is_replaced(name: &str, old: Option<&Path>, fresh: &Path) -> Result<(), String> {
+    if !names(name, fresh)? {
+        return Err(format!(
+            "the entry {name} does not name the new certificate"
+        ));
+    }
+    let Some(old) = old else { return Ok(()) };
+    let real = |path: &Path| path.canonicalize().ok();
+    let is_old =
+        |named: &Path| named == old || real(named).is_some_and(|named| Some(named) == real(old));
+    let config = phux_config::loader::load().map_err(|why| why.to_string())?;
+    let mut linked = config.satellites.into_iter();
+    let user = linked.find(|linked| linked.client_cert.as_deref().is_some_and(is_old));
+    user.map_or(Ok(()), |linked| {
+        Err(format!(
+            "the linked computer {} still names the old certificate",
+            linked.name
+        ))
+    })
+}
+
+/// The pair with the certificate `path`, if an enrollment wrote it for `name`.
+pub(crate) fn enrolled_pair(dir: &Path, name: &str, path: &Path) -> Option<ClientIdentityFiles> {
+    is_enrolled_file(path, dir, name, CERT_EXTENSION).then(|| ClientIdentityFiles {
+        fresh: true,
+        ..ClientIdentityFiles::existing(path, &path.with_extension("key"))
+    })
 }
 
 /// Take back a key that waits and that nothing is going to name. It may have

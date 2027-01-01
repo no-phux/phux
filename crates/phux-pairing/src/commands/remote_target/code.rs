@@ -47,6 +47,46 @@ pub fn pair_from_code(
     code: &str,
     hardware_key: bool,
 ) -> Result<(RemoteEntry, CertificateStatus), String> {
+    let linked = enroll_from_code(target, code, hardware_key)?;
+    let recorded = remote::add_or_update(&linked.new).map_err(|err| format!("--code: {err}"));
+    recorded.inspect_err(|_| linked.discard())?;
+    linked.pin();
+    Ok((registered_entry(target, &linked.new), linked.status))
+}
+
+/// What a link made of a computer: an entry that is not written yet, whose files
+/// are there.
+pub(crate) struct Linked {
+    pub(crate) new: remote::NewRemote,
+    pub(crate) status: CertificateStatus,
+    link: pair::ConnectLink,
+    identity: Option<ClientIdentityFiles>,
+}
+
+impl Linked {
+    /// Who vouches for the server from now on.
+    pub(crate) fn pin(&self) {
+        pin(&self.new, &self.link);
+    }
+
+    pub(crate) fn ca_fingerprint(&self) -> Option<&str> {
+        self.link.ca_fingerprint.as_deref()
+    }
+
+    /// Nothing names the identity this enrolled: it must not outlive the refusal.
+    fn discard(&self) {
+        if let Some(files) = &self.identity {
+            files.discard_if_fresh();
+        }
+    }
+}
+
+/// Redeem the link's ticket, when it has one, and write the files of its entry.
+pub(crate) fn enroll_from_code(
+    target: &RemoteTarget,
+    code: &str,
+    hardware_key: bool,
+) -> Result<Linked, String> {
     let link = pair::parse_connect_link(code).map_err(|err| format!("--code: {err}"))?;
     let name = registered_name(target);
     let new = validated(&name, &link)?;
@@ -64,14 +104,18 @@ pub fn pair_from_code(
     } else {
         CertificateStatus::Skipped
     };
-    let new = save(new, &link, identity.as_ref()).inspect_err(|_| {
+    let new = with_files(new, &link, identity.as_ref()).inspect_err(|_| {
         // Nothing names the identity this enrolled: it must not outlive the refusal.
         if let Some(files) = &identity {
-            let _ = std::fs::remove_file(&files.certificate);
-            let _ = std::fs::remove_file(&files.private_key);
+            files.discard_if_fresh();
         }
     })?;
-    Ok((registered_entry(target, &new), status))
+    Ok(Linked {
+        new,
+        status,
+        link,
+        identity,
+    })
 }
 
 /// Why a relay link with no enrollment ticket registers nothing here.
@@ -140,6 +184,18 @@ fn save(
     link: &pair::ConnectLink,
     identity: Option<&ClientIdentityFiles>,
 ) -> Result<remote::NewRemote, String> {
+    let new = with_files(new, link, identity)?;
+    remote::add_or_update(&new).map_err(|err| format!("--code: {err}"))?;
+    pin(&new, link);
+    Ok(new)
+}
+
+/// Name the key in the entry and write its token.
+fn with_files(
+    new: remote::NewRemote,
+    link: &pair::ConnectLink,
+    identity: Option<&ClientIdentityFiles>,
+) -> Result<remote::NewRemote, String> {
     // A ticketless link keeps the identity the entry already holds.
     let held = identity
         .is_none()
@@ -159,7 +215,10 @@ fn save(
         .clone()
         .ok_or_else(|| "--code: the entry has no token file".to_owned())?;
     enroll::write_token(&token_file, &link.token).map_err(|err| format!("--code: {err}"))?;
-    remote::add_or_update(&new).map_err(|err| format!("--code: {err}"))?;
+    Ok(new)
+}
+
+fn pin(new: &remote::NewRemote, link: &pair::ConnectLink) {
     // A relay link pins the relay's leaf, and its `ca` is the server's,
     // which the end-to-end session inside the relayed stream verifies:
     // keyed by the route beside the relay's leaf. An iroh link has no
@@ -174,7 +233,6 @@ fn save(
         link.tls_server_name.as_deref(),
         link.ca_fingerprint.as_deref(),
     );
-    Ok(new)
 }
 
 /// Enroll a workload certificate with the link's single-use ticket, when it

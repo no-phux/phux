@@ -41,6 +41,17 @@ impl Words {
         Ok(Some(self.left.remove(at)))
     }
 
+    /// The number behind `name`.
+    pub(super) fn number<T: std::str::FromStr>(&mut self, name: &str) -> Result<Option<T>, String> {
+        self.value(name)?
+            .map(|value| {
+                value
+                    .parse()
+                    .map_err(|_| format!("`{name}` needs a number"))
+            })
+            .transpose()
+    }
+
     /// The value behind `name`, which has to be there.
     pub(super) fn needs(&mut self, name: &str) -> Result<String, String> {
         self.value(name)?
