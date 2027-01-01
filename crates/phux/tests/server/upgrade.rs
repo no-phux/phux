@@ -23,8 +23,6 @@ mod script;
 
 type Tested = Result<(), Box<dyn Error>>;
 
-mod awake;
-
 fn upgrade(server: &Server) {
     let said = phux(server, &["upgrade", "--json"]);
     assert_eq!(said.code, Some(0), "{said:?}");
