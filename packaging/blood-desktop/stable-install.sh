@@ -36,11 +36,6 @@ minisign -G -W -f -p "$work/key.pub" -s "$work/key" >/dev/null
 serve_stable "$version" "$work/key"
 installer_with_key "$work/key.pub" "$work/install.sh"
 
-if [ "${UNSIGNED:-false}" = true ]; then
-  grep -v -- '--check-notarization' "$work/install.sh" >"$work/unsigned.sh"
-  mv "$work/unsigned.sh" "$work/install.sh"
-fi
-
 # Nothing of a phux that is here already.
 for name in $(env | sed -nE 's/^((PHUX|XDG)_[A-Z0-9_]*)=.*/\1/p'); do unset "$name"; done
 export HOME="$work/home"

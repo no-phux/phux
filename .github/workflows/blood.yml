@@ -359,6 +359,7 @@ jobs:
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
       github.ref == 'refs/heads/main' &&
+      (needs.judge.result == 'success' || needs.plan.outputs.judge != 'true') &&
       (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}
     permissions:
       actions: read

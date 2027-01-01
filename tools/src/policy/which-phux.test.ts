@@ -4,9 +4,9 @@
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
-import { str, table } from "../lib/value.ts";
+import { list, str, table } from "../lib/value.ts";
 import { CHANNELS } from "../release/manifest.ts";
-import { jobs, workflow } from "./workflows.ts";
+import { jobs, run, steps, workflow } from "./workflows.ts";
 
 const FOLDER = ".github/workflows";
 const read = (path: string): string => readFileSync(repoPath(path), "utf8");
@@ -43,6 +43,28 @@ test("a phux in Blood has the place of the one in use where a channel gives it o
   const said = (list ?? "").split(", ").map((word) => word.replaceAll('"', ""));
   const gets = new Set(calls.filter(({ phux }) => phux === "blood").map(({ channel }) => channel));
   expect(said.toSorted()).toEqual(CHANNELS.filter((channel) => gets.has(channel)).toSorted());
+});
+
+test("next gives out a build when somebody can go back from it to stable, and when blood.yml has passed", () => {
+  const next = jobs(workflow("next.yml"));
+  const [back, publish] = [table(next["back"]), table(next["publish"])];
+  expect(steps(back).map(run).join("\n")).toContain("next-to-stable.sh dist");
+  expect(back["continue-on-error"]).toBeUndefined();
+  expect(JSON.stringify(back)).not.toContain("secrets");
+  const targets = list(table(table(back["strategy"])["matrix"])["include"]).map(
+    (leg) => str(table(leg)["target"]) ?? "",
+  );
+  expect(targets.toSorted()).toEqual([
+    "aarch64-apple-darwin",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-unknown-linux-gnu",
+  ]);
+  expect(publish["needs"]).toEqual(["plan", "cli", "back"]);
+  expect(publish["if"]).toBe(
+    "${{ !cancelled() && needs.cli.result == 'success' && needs.back.result == 'success' }}",
+  );
+  const plan = steps(table(next["plan"])).map(run).join("\n");
+  expect(plan).toContain("blood.yml is not green for $SHA");
 });
 
 test("each builder builds what it says", () => {
