@@ -23,9 +23,9 @@ priv fn Net.goes_round(mut n: Net) needs { OnNet } {
         for one in std.mem.take(mut n.b.h.ports) { n.p.asked(mut n.b.h, one, n.now) }
         for one in n.p.take_work() {
             n.p.did(mut n.b.h, match one {
-                .Dial(id, to) => .Dialed(id, match try to.dial("") { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
+                .Dial(id, to) => .Dialed(id, match try to.dial([]) { .Ok(fd) => .Ok(std.os.into_raw(move fd)), .Err(no) => .Err(no.why) }),
                 .Ask(id, _) => .Asked(id, if n.policy is .Some(why) { .Err(why.clone()) } else { .Ok(()) }),
-                .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, "") { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
+                .Listen(id, all, port) => .Bound(id, match try listens_at(all, port, []) { .Ok(at) => .Ok(at), .Err(no) => .Err(no.why) }),
             }, n.now)
         }
         let ready: Vec<std.sys.PollEvent> = []
@@ -81,7 +81,7 @@ priv fn to_send(id: u64, at: u64, text: str, is_last: bool = false) -> wire.Opaq
 priv fn of_piece(said: str) -> str { if said.len() >= 9 { said[9..].clone() } else { said.clone() } }
 
 test "a connection to a port here carries bytes both ways, in order, and ends with its client" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
         let (program, port) = a_program()?
         defer std.os.close_quiet(move program)
         let n = new_net()?
@@ -110,7 +110,7 @@ test "a connection to a port here carries bytes both ways, in order, and ends wi
 }
 
 test "nothing but ports of this computer and what the settings list is reached" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
         let n = new_net()?
         defer (move n).close()
         let owner = n.b.owner()
@@ -135,7 +135,7 @@ test "nothing but ports of this computer and what the settings list is reached" 
 priv const SPEC: str = "{\"listen_host\":\"127.0.0.1\",\"listen_port\":0,\"host\":\"localhost\",\"port\":9}"
 
 test "who listens here hears of each connection, and only the owner ends the listener of another" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
         let n = new_net()?
         defer (move n).close()
         let (owner, device, other) = (n.b.owner(), n.b.guest([everywhere([.Inventory, .Input])]), n.b.guest([everywhere([.Inventory, .Input])]))
@@ -160,7 +160,7 @@ test "who listens here hears of each connection, and only the owner ends the lis
 }
 
 test "what a client forwards ends with its right to it, and it can have so much" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
         let (program, port) = a_program()?
         defer std.os.close_quiet(move program)
         let n = new_net()?
@@ -183,7 +183,7 @@ test "what a client forwards ends with its right to it, and it can have so much"
 }
 
 test "nobody waits without end: for bytes, for news, or for who never answers" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
         let (program, port) = a_program()?
         defer std.os.close_quiet(move program)
         let n = new_net()?
@@ -212,7 +212,7 @@ test "nobody waits without end: for bytes, for news, or for who never answers" {
 }
 
 test "a policy that is written while somebody listens counts from the next connection" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
         let n = new_net()?
         defer (move n).close()
         let client = n.b.owner()
@@ -237,7 +237,7 @@ test "a policy that is written while somebody listens counts from the next conne
 }
 
 test "what is forwarded is sent at once, also when it is small" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
         let (program, port) = a_program()?
         defer std.os.close_quiet(move program)
         let n = new_net()?
@@ -257,7 +257,7 @@ test "what is forwarded is sent at once, also when it is small" {
 }
 
 test "the log has each connection with what it carried and why it ended, and each listener" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
         let (program, port) = a_program()?
         defer std.os.close_quiet(move program)
         let n = new_net()?
@@ -294,7 +294,7 @@ test "the log has each connection with what it carried and why it ended, and eac
 }
 
 test "the log has who was turned away because too much is open, and a listener that went with its client" {
-    provide { std.sys.Host, std.os.Libc } {
+    provide { std.sys.Host, std.os.Libc, inside.Place, inside.Own } {
         let (program, port) = a_program()?
         defer std.os.close_quiet(move program)
         let n = new_net()?

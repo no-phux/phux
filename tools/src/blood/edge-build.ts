@@ -1,7 +1,7 @@
 // Which phux-edge a build of phux carries. It is compiled only when something has changed of what goes into it: else
 // it is the one that a green run on one of main's commits made. Any machine can tell, as the workflow that compiles it
 // names its systems.
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { writeOutputs } from "../lib/actions.ts";
 import { Failure, UsageError } from "../lib/command.ts";
@@ -13,6 +13,8 @@ import { fetched, fetchMain, find, keyOf, onMain } from "./same-rust.ts";
 
 /** The package that the program phux-edge is of. */
 const EDGE = "crates/phux-pairing";
+/** Where phux has the place for it. */
+const PLACE = "blood/inside/inside.c";
 export const WORKFLOW = ".github/workflows/build-edge.yml";
 
 /** Besides its crates. The portable processor and the flags are in the first script. */
@@ -151,6 +153,28 @@ function compiled(): string {
   return ran.stdout.toString();
 }
 
+/** How many bytes phux has for its edge, as SOURCE, which makes the place, says. */
+export function roomIn(source: string): number {
+  const said = /^#define EDGE_ROOM \((\d+)u << 20\)$/m.exec(source)?.[1];
+  if (said === undefined) throw new Failure(`${PLACE} does not say how much room the edge has`);
+  return Number(said) * 2 ** 20;
+}
+
+/** What to say of an edge with SIZE bytes: that it is nearly too large. It fails when it is. */
+export function nearly(size: number, room: number): string | undefined {
+  const both = `phux-edge has ${size} bytes, and phux has room for ${room} (${PLACE})`;
+  if (size > room) throw new Failure(both);
+  return size >= room * 0.9 ? both : undefined;
+}
+
+/** Fails if PROGRAM, as it goes into phux, has no room there. So this is known before phux is built. */
+export function fits(program: string): number {
+  const room = roomIn(readFileSync(join(ROOT, PLACE), "utf8"));
+  const near = nearly(statSync(program).size, room);
+  if (near !== undefined) console.log(`::warning title=The edge nearly fills its place::${near}`);
+  return 0;
+}
+
 /** Fails if PROGRAM, just compiled, was made of a file that does not count, or has a database in it. */
 export function check(program: string): number {
   const list = `${program}.d`;
@@ -165,5 +189,5 @@ export function check(program: string): number {
   const has = databases(compiled());
   if (has.length > 0)
     throw new Failure(`${has.join(", ")} is in the edge: phux-work has its store for others`);
-  return 0;
+  return fits(program);
 }

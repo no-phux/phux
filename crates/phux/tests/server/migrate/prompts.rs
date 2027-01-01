@@ -82,7 +82,10 @@ fn the_whole_prompt_for_the_five_programs() -> Tested {
     let (tmux, _) = text.split_once(SPLIT).ok_or("no zellij")?;
     is("tmux.txt", tmux)?;
     is("rest.txt", &text[tmux.len()..])?;
-    is("actions.txt", actions)?;
+    // In any order: Blood has them in that of docs/reference/actions.md.
+    let mut actions: Vec<_> = actions.lines().collect();
+    actions.sort_unstable();
+    is("actions.txt", &format!("{}\n", actions.join("\n")))?;
     is("five.json", &format!("{doc:#}\n"))
 }
 

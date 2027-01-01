@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { git } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
@@ -9,6 +10,8 @@ import {
   databases,
   forgotten,
   nameOf,
+  nearly,
+  roomIn,
   TARGETS,
   targetsOf,
   WORKFLOW,
@@ -62,6 +65,15 @@ test("a database in the edge is named once", () => {
     "phux-pairing v2.0.2 (/x)\nrusqlite v0.41.1\nlibsqlite3-sys v0.38.0\nrusqlite v0.41.1 (*)\n";
   expect(databases(tree)).toEqual(["rusqlite", "libsqlite3-sys"]);
   expect(databases("phux-pairing v2.0.2 (/x)\nserde v1.0.0\n")).toEqual([]);
+});
+
+test("an edge that has no room in phux is refused, and a nearly full one is said", () => {
+  const room = roomIn(readFileSync(join(ROOT, "blood/inside/inside.c"), "utf8"));
+  expect(room).toBe(48 * 2 ** 20);
+  expect(() => roomIn("")).toThrow("how much room");
+  expect(nearly(room / 2, room)).toBeUndefined();
+  expect(nearly(room, room)).toContain(`room for ${room}`);
+  expect(() => nearly(room + 1, room)).toThrow(`${room + 1} bytes`);
 });
 
 test("each system that is asked for has a job, and a Mac only its own", () => {

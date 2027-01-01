@@ -71,10 +71,14 @@ pub struct Claim {
     pub expires_at: u64,
 }
 
+@derive(std.Json, std.JsonSchema, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum Answer { Granted, Conflict }
+
 @derive(std.Json, std.JsonSchema, Eq, Show)
 pub struct Outcome {
-    /// `granted`, or `conflict` with those in the way.
-    pub outcome: str,
+    /// With `conflict`, `claims` are those in the way.
+    pub outcome: Answer,
     pub claims: Vec<Claim>,
 }
 

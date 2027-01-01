@@ -92,6 +92,8 @@ priv struct Section { first: Option<u64> = .None, tail: Option<u64> = .None, hea
 priv fn Section.at(s: Section) -> Option<u64> { if s.first is .Some(_) { s.first } else if s.tail is .Some(_) { s.tail } else { s.head } }
 
 priv fn systemd(body: str) -> Reconciled {
+    let policy = systemd_policy()
+    policy.push(OOM_POLICY.clone())
     let kept: Vec<str> = []
     let parts: Vec<Section> = [Section {}, Section {}]
     let now: Option<u64> = .None
@@ -110,6 +112,7 @@ priv fn systemd(body: str) -> Reconciled {
                 if o == n && parts[n].first is .None { parts[n].first = .Some(kept.len()) }
                 continue
             }
+            if n == 1 && t.split("=")[0].trim() == "OOMPolicy" { policy.retain { one => one != OOM_POLICY } }
             if !t.is_empty() { parts[n].tail = .Some(kept.len() + 1) }
         }
         kept.push(line.clone())
@@ -117,7 +120,7 @@ priv fn systemd(body: str) -> Reconciled {
     let .Some(service) = parts[1].at() else { return .Strange("it has no [Service] section to carry the policy") }
     let .Some(unit) = parts[0].at() else { return .Strange("it has no [Unit] section to carry the start limit") }
     // The later one first, so that the other place stays right.
-    let new = if service > unit { put(put(kept, service, systemd_policy()), unit, systemd_limit()) } else { put(put(kept, unit, systemd_limit()), service, systemd_policy()) }
+    let new = if service > unit { put(put(kept, service, policy), unit, systemd_limit()) } else { put(put(kept, unit, systemd_limit()), service, policy) }
     settled(body, new)
 }
 

@@ -6,9 +6,9 @@ namespace phux.service
 /// What they say stays. Gives back whether it wrote.
 pub fn Plan.settle(p: Plan, mut out: phux.Out) -> bool needs { phux.Io } fails { phux.Why } {
     let listens = p.quic is .Some(_) || p.listen is .Some(_)
-    if place.machine_policy() is .Some(managed) && listens {
-        // Who manages this computer may forbid it, and nobody here reads what they say.
-        fail phux.Why { text: "this phux does not read ${managed} yet, which may forbid a listener; the phux of the stable channel does" }
+    for (kind, text) in p.asks_for() {
+        let .Ok(addr) = try std.sys.SocketAddr.parse(text) else { continue }
+        if rule(kind, addr).no is .Some(why) { fail phux.Why { text: "${why}; ${phux.doctor.ASK_THEM}" } }
     }
     let inherited = std.sys.Env.var_non_empty("PHUX_WS_ADDR") is .Some(_) || std.sys.Env.var_non_empty("PHUX_QUIC_ADDR") is .Some(_)
     let path = config.config_path()
@@ -18,6 +18,8 @@ pub fn Plan.settle(p: Plan, mut out: phux.Out) -> bool needs { phux.Io } fails {
         .Err(e) => if listens || inherited { fail phux.Why { text: "${path}: ${e.text()}; run `phux config check`" } } else { return false },
     }
     let way = if listens { "--quic/--listen" } else if inherited { "PHUX_WS_ADDR/PHUX_QUIC_ADDR" } else if k.iroh.enabled { "[iroh]" } else if !k.connector.is_empty() { "[[connector]]" } else { return false }
+    // The server keeps it closed, so it needs no mode.
+    if !phux.policy.has_remote() { return false }
     match k.policy.mode {
         .Some(.Paired) => false,
         .Some(.Local) => fail phux.Why { text: "${path} sets [policy] mode = \"local\", which admits no remote entry point, but the service would open one (${way}); set it to \"paired\" (enrolled client certificates only) or install without it" },
