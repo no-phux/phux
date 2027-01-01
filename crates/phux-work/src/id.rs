@@ -9,6 +9,22 @@ use crate::error::Error;
 pub struct OpaqueId([u8; 16]);
 
 impl OpaqueId {
+    /// Lowercase hex, 32 characters.
+    #[must_use]
+    pub fn to_hex(self) -> String {
+        encode_hex(&self.0)
+    }
+
+    /// A stable id from `material`. The same bytes always yield the same id.
+    /// The all-zero digest, which cannot be stored, becomes a one in the last byte.
+    #[must_use]
+    pub fn derive_bytes(material: &[u8]) -> Self {
+        Self(mix_bytes(material))
+    }
+}
+
+#[cfg(feature = "store")]
+impl OpaqueId {
     pub(crate) fn generate() -> Result<Self, Error> {
         Ok(Self(mint()?))
     }
@@ -21,19 +37,6 @@ impl OpaqueId {
             return Err(Error::Corrupt("id is all zeros".to_owned()));
         }
         Ok(Self(bytes))
-    }
-
-    /// Lowercase hex, 32 characters.
-    #[must_use]
-    pub fn to_hex(self) -> String {
-        encode_hex(&self.0)
-    }
-
-    /// A stable id from `material`. The same bytes always yield the same id.
-    /// The all-zero digest, which cannot be stored, becomes a one in the last byte.
-    #[must_use]
-    pub fn derive_bytes(material: &[u8]) -> Self {
-        Self(mix_bytes(material))
     }
 
     pub(crate) const fn as_slice(&self) -> &[u8] {
@@ -93,6 +96,7 @@ impl OperationId {
         encode_hex(&self.0)
     }
 
+    #[cfg(feature = "store")]
     pub(crate) const fn as_slice(&self) -> &[u8] {
         &self.0
     }
