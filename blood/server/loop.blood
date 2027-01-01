@@ -55,11 +55,14 @@ pub const LOGS: u64 = 2
 /// So long the end waits for a piece of a file that is being written.
 priv const WRITES_NS: u64 = 2_000_000_000
 
+/// The programs beside this one and their arguments, each empty if there is none: the edge, and who writes the log.
+pub struct Helpers { pub edge: Vec<str>, pub writer: Vec<str> }
+
 /// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`. The store has threads of its
 /// own, as it waits for the disk.
-pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move sessions: Sessions, move doors: Doors, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>, move runs_edge: Option<terminal.Helper>, writer: Vec<str>, files: Files) needs { Io } fails { std.sys.IoError } {
+pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move sessions: Sessions, move doors: Doors, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, helpers: Helpers, move runs_edge: Option<terminal.Helper>, files: Files) needs { Io } fails { std.sys.IoError } {
     let lock = kept.lock()
-    let outside = Outside.new(edge)
+    let outside = Outside.new(helpers.edge)
     host.now = std.sys.Clock.now()
     if move runs_edge is .Some(helper) { outside.has(Edge.of(move helper, mut host, host.now)) }
     let poll = match try std.sys.Poll.open() {
@@ -84,7 +87,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let book = book_from(settings.env, mut host.notes)
     host.installed.names = book.programs()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
-    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside, logs: Logs.new(writer), upgrade: .None, lock, inhibitor: Inhibitor {}, socket }
+    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside, logs: Logs.new(helpers.writer), upgrade: .None, lock, inhibitor: Inhibitor {}, socket }
     host.after_restart(l.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
     scope {

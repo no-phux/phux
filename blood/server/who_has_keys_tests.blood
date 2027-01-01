@@ -150,7 +150,7 @@ test "an edge that is there and says nothing is not waited for without end" {
 }
 
 /// What the owner asks that depends on who is paired.
-priv fn Bench.asks_to_move(mut b: Bench, guest: u32, block: wire.BlockKey) fails { wire.Fault, state.Refusal } {
+priv fn Bench.asks_to_move(mut b: Bench, guest: u32, block: wire.BlockKey) {
     let (operation, request_id) = b.next()
     let options = json_of("{\"mine\":1}")
     let op: wire.Op = .RunAgain(wire.OpRunAgain { block, expected: (b.h.m.blocks.get_cloned(block) ?? { assert false; return }).revision, options_digest: .Some(wire.Digest { bytes: std.crypto.sha256(options.bytes) }) })
@@ -172,7 +172,7 @@ test "an edge that missed the first answer holds up nobody else, and what comes 
     assert b.h.is_back() && b.note(block).contains("comes back")
     b.waits_for(4_000_000_000)
     assert b.h.asks_who() && b.told().1 is .None
-    b.asks_to_move(guest, other)?
+    b.asks_to_move(guest, other)
     assert !b.h.holds_up(guest)
     std.test.assert_eq("why", b.reason(guest)?, "a_key_starts_it")
     b.waits_for(60_000_000_000)

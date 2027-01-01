@@ -173,7 +173,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
         host.knows_programs(memory)
         host.was = memory
     } else if asked.first is .Some(first) { host.begins_with(first, host.shell) }
-    let end = try serve(mut host, move kept, move settings, Sessions.new(log_bytes), move doors, signals, asked.alone_ns, move runs, edge, move runs_edge, writer, files)
+    let end = try serve(mut host, move kept, move settings, Sessions.new(log_bytes), move doors, signals, asked.alone_ns, move runs, Helpers { edge, writer }, move runs_edge, files)
     address.leave()
     if end is .Err(_) { fail Refused { why: "the system can not wait for connections" } }
 }
