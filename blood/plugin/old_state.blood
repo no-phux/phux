@@ -1,0 +1,74 @@
+/// Two plugins of phux once kept what they remember in their own package. It belongs beside the packages, so that an
+/// update keeps it: this copies it there, overwrites nothing, and leaves the old files where they are.
+namespace plugin
+
+priv const KEPT_INSIDE: [str; 2] = ["com.phux.demo.continuum", "com.phux.demo.agent-tools"]
+priv const DONE: str = ".phux-legacy-migrations"
+
+/// That it was done, in a file named by what was copied.
+@derive(std.Json)
+priv struct Receipt { version: u16, plugin_id: str, source_digest: str, source: str }
+
+/// `state` is the folder of this phux.
+pub fn move_state(root: str, id: str, state: str) needs { std.sys.Fs } fails { config.Trouble } {
+    if !is_in(id, KEPT_INSIDE) { return }
+    let from = std.path.join(root, "state")
+    let about = std.sys.Fs.lstat(from) catch { e => if e.kind is .NotFound { return } else { fail trouble("could not inspect legacy state ${from}: ${config.io_reason(e)}") } }
+    if !(about.kind is .Dir) { fail trouble("legacy state ${from} is not a plain directory; source retained") }
+    let digest = old_digest(from)?
+    let to = state_of(state, id)
+    let receipts = std.path.join(to, DONE)
+    let receipt = std.path.join(receipts, "${digest}.json")
+    own_folder(to)?
+    own_folder(receipts)?
+    if is_done(receipt, id, digest)? { return }
+    copy_state(from, to)?
+    if old_digest(from)? != digest { fail trouble("legacy state changed during migration at ${from}; source and partial copy retained") }
+    let source = std.sys.Fs.resolve(from) catch { e => { fail failed(e) } }
+    write_whole(receipt, std.json.encode(Receipt { version: 1, plugin_id: id.clone(), source_digest: digest, source }))?
+}
+
+priv fn old_digest(from: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    digest_of(from) catch { e => { fail trouble("could not read legacy state ${from}: ${e.message}") } }
+}
+
+priv fn is_done(receipt: str, id: str, digest: str) -> bool needs { std.sys.Fs } fails { config.Trouble } {
+    let text = std.sys.Fs.read_text(receipt) catch {
+        std.sys.IoError { kind, path } => if kind is .NotFound { return false } else { fail trouble("could not read migration receipt ${receipt}: ${config.io_reason(std.sys.IoError { kind, path })}") },
+        std.Malformed { .. } => { fail trouble("could not read migration receipt ${receipt}: stream did not contain valid UTF-8") },
+    }
+    let r = std.json.decode<Receipt>(text) catch { _ => { fail trouble("invalid migration receipt ${receipt}") } }
+    if r.version != 1 || r.plugin_id != id || r.source_digest != digest { fail trouble("migration receipt identity mismatch at ${receipt}") }
+    true
+}
+
+priv fn own_folder(dir: str) needs { std.sys.Fs } fails { config.Trouble } {
+    if (try std.sys.Fs.lstat(dir)) is .Ok(about) && !(about.kind is .Dir) { fail trouble("legacy state conflict at ${dir}; source retained") }
+    private_folder(dir)?
+}
+
+priv fn copy_state(from: str, to: str) needs { std.sys.Fs } fails { config.Trouble } {
+    own_folder(to)?
+    for e in entries_of(from)? {
+        let (old, new) = (std.path.join(from, e.name), std.path.join(to, e.name))
+        if e.kind is .Dir { copy_state(old, new)?; continue }
+        if !(e.kind is .File) { fail trouble("refusing to migrate non-regular legacy state ${old}; source retained") }
+        let bytes = std.sys.Fs.read(old) catch { no => { fail trouble("could not read ${old}: ${config.io_reason(no)}") } }
+        if std.sys.Fs.exists(new) ?? false {
+            if (try std.sys.Fs.read(new)) is .Ok(there) && there == bytes { continue }
+            fail trouble("legacy state conflict: ${old} differs from ${new}; neither was overwritten")
+        }
+        write_new(new, bytes) catch { no => { fail trouble("could not migrate ${old} to ${new} without overwrite: ${no.message}") } }
+    }
+}
+
+/// A new file that is whole as soon as it has its name, and takes the place of none.
+priv fn write_new(path: str, bytes: [u8]) needs { std.sys.Fs } fails { config.Trouble } {
+    let (pid, n) = std.sys.Fs.temp_seed("migrating")
+    let part = "${path}.migrating-${pid}-${n}"
+    std.sys.Fs.write_durable(part, bytes, .Stable) catch { e => { fail failed(e) } }
+    with_mode(part, 0o600)
+    let linked = try std.sys.Fs.link_os(std.path.OsPath.from_str(part), std.path.OsPath.from_str(path))
+    std.sys.Fs.remove(part) ?? {}
+    if linked is .Err(e) { fail failed(e) }
+}

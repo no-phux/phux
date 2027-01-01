@@ -1,0 +1,118 @@
+/// Distros: settings of somebody else that lie between those of phux and one's own. One is a file, or a name that is
+/// looked for in a few folders.
+namespace plugin
+
+pub struct Distro { pub name: str, pub path: str }
+
+/// Where names are looked for, the first first.
+pub fn distro_dirs() -> Vec<str> needs { std.sys.Env } {
+    let out: Vec<str> = []
+    if std.sys.Env.var_non_empty("PHUX_DISTROS_DIR") is .Some(dir) { out.push(dir) }
+    if config.data_root() is .Some(root) { out.push(std.path.join(root, "distros")) }
+    out
+}
+
+/// The file that `said` means, without links.
+pub fn find_distro(said: str, dirs: Vec<str>) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    if said.contains("/") || said.lower().ends_with(".toml") {
+        let file = if is_dir(said) { std.path.join(said, "${std.path.file_name(said) ?? ""}.toml") } else { said.clone() }
+        return layer_file(file)?
+    }
+    if !is_name(said) { fail trouble("invalid distro name `${said}`; use ASCII letters, digits, `_` or `-`, or an explicit path") }
+    let looked: Vec<str> = []
+    // `herdr` is what `starter` was called once.
+    let names: Vec<str> = [said.clone()]
+    if said == "herdr" { names.push("starter") }
+    for name in names {
+        for dir in dirs {
+            let at = in_folder(dir, name)?
+            if is_there(at) { return layer_file(at)? }
+            looked.push(at)
+        }
+    }
+    fail trouble("unknown distro `${said}`; looked for ${if looked.is_empty() { "(no distro search directories available)" } else { std.text.join(looked, ", ") }}")
+}
+
+pub fn distros(dirs: Vec<str>) -> Vec<Distro> needs { std.sys.Fs } fails { config.Trouble } {
+    let out: Vec<Distro> = []
+    for dir in dirs {
+        let places: Vec<str> = [dir.clone()]
+        if stock(dir)? is .Some(current) { places.push(current) }
+        for p in places {
+            for name in names_in(p)? {
+                if out.any({ d => d.name == name }) { continue }
+                let at = in_folder(dir, name)?
+                if is_there(at) { let path = layer_file(at)?; out.push(Distro { name: name.clone(), path }) }
+            }
+        }
+    }
+    out.sort_by_key({ d => d.name.clone() })
+    out
+}
+
+priv fn names_in(dir: str) -> Vec<str> needs { std.sys.Fs } fails { config.Trouble } {
+    let all = std.sys.Fs.list(dir) catch { e => { if e.kind is .NotFound { return [] }; fail trouble("distro layer ${dir}: ${config.io_reason(e)}") } }
+    [e.name.clone() for e in all if is_name(e.name) && is_there("${dir}/${e.name}/${e.name}.toml")]
+}
+
+priv fn is_name(text: str) -> bool { !text.is_empty() && text.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' || b == '-' }) == text.len() }
+
+priv fn is_there(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.lstat(path)) is .Ok(_) }
+
+/// Those that phux brought along, for a folder that is called `distros`.
+priv fn stock(dir: str) -> Option<str> needs { std.sys.Fs } fails { config.Trouble } {
+    if (std.path.file_name(dir) ?? "") != "distros" { return .None }
+    if snapshot(std.path.parent(dir) ?? { return .None })? is .Some(now) { .Some(std.path.join(now, "distros")) } else { .None }
+}
+
+/// A copy of a person's own goes before what phux brought along.
+priv fn in_folder(dir: str, name: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    let own = "${dir}/${name}/${name}.toml"
+    if (std.sys.Fs.exists(own) ?? false) && !(std.sys.Fs.exists("${dir}/${name}/${MARKER}") ?? false) { return own }
+    if stock(dir)? is .Some(now) { "${now}/${name}/${name}.toml" } else { own }
+}
+
+priv fn layer_file(path: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
+    let real = std.sys.Fs.resolve(path) catch { e => { fail trouble("distro layer ${path}: ${config.io_reason(e)}") } }
+    if (try place.at_end(real)) is .Ok(s) && s.kind is .File { return real }
+    fail trouble("distro layer ${path}: not a layer file")
+}
+
+/// Brings the distros of this program along, unless a checkout has them already. `state` is the folder of
+/// this phux, for what its plugins remember.
+pub fn bring_distros(dirs: Vec<str>, version: str, state: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Carried } fails { config.Trouble } {
+    let root = config.data_root() ?? { return }
+    let is_ours = is_there("${root}/distros/starter/${MARKER}") || is_there("${root}/distros/crew/${MARKER}") || is_there("${root}/${POINTER}")
+    if !is_ours && (try find_distro("starter", dirs)) is .Ok(_) { return }
+    let _ = bring_to(root, version, state)?
+}
+
+/// Puts what this program brings along below `root`, with the store's lock. Says whether that changed anything.
+pub fn bring_to(root: str, version: str, state: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Carried } fails { config.Trouble } {
+    let held = open_store(std.path.join(root, "plugins"), version)?
+    defer std.sys.Fs.close_quiet(move held)
+    let before = snapshot(root) ?? .None
+    bring_held(root, version, state)?
+    let after = snapshot(root)? ?? ""
+    (before ?? "") != after
+}
+
+/// The same for who has the store's lock already.
+pub fn bring_held(root: str, version: str, state: str) needs { std.sys.Fs, Carried } fails { config.Trouble } {
+    let files = carried()
+    move_own(root, files, version, state)?
+    let _ = bring(root, files, version, version)?
+}
+
+/// Moves what its plugins kept inside of their package, in the first store or in the one before this.
+priv fn move_own(root: str, files: Vec<File>, version: str, state: str) needs { std.sys.Fs } fails { config.Trouble } {
+    let before = snapshot(root)?
+    for f in files {
+        if !f.name.ends_with("/${FILE}") { continue }
+        let unit = std.path.parent(f.name) ?? ""
+        let first = std.path.join(root, unit)
+        let places: Vec<str> = if is_there("${first}/${MARKER}") { [first] } else { [] }
+        if before is .Some(now) { places.push(std.path.join(now, unit)) }
+        for at in places { if is_there("${at}/state") { move_state(at, load(std.path.join(at, FILE), version)?.id, state)? } }
+    }
+}

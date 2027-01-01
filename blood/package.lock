@@ -42,6 +42,14 @@ Lock {
       deps: ["ansi", "html"]
     }
     LockedDep {
+      name: "regex"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "02d7dd3e91e50049a881107c8561d706500a8777"
+      hash: "blake3:42f8434bc39f7cae8ecae7c61b4977fda13f4e53e66e8e8e7f281e5a90e6071b"
+      path: "pkg/regex"
+    }
+    LockedDep {
       name: "toml"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"

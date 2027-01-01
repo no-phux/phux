@@ -1,0 +1,257 @@
+/// What a guest can and can't do in a folder, and what is kept.
+namespace share
+
+/// A home with a folder `notes` in it, and a secret beside that.
+priv linear struct Home { at: std.r#test.TempDir, notes: str, root: std.os.DirFd, folder: Folder }
+
+priv bundle Tries = { Disk, std.sys.Env }
+
+priv fn to_share(folder: str, only: Option<str> = .None) -> Options { Options { folder: folder.clone(), only: only.clone() } }
+
+/// A folder that may be shared. On a Mac the temporary ones belong to the system.
+priv fn free_dir(name: str) -> std.r#test.TempDir needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    std.r#test.TempDir.new_in(if std.os.target() is .MacOs { std.sys.Env.var("HOME") ?? "" } else { std.sys.temp_dir() }, name)?
+}
+
+priv fn new_home(only: Option<str> = .None) -> Home needs { Tries } fails { std.sys.IoError, No } {
+    let at = free_dir("phux-share")?
+    let home = at.path().clone()
+    match try prepared(home, only) {
+        .Ok(made) => { let (folder, root) = made; Home { at, notes: "$home/notes", root, folder } },
+        .Err(why) => { at.close() ?? {}; fail why },
+    }
+}
+
+priv fn prepared(home: str, only: Option<str>) -> (Folder, std.os.DirFd) needs { Tries } fails { No } {
+    let odd = no("the tests have no folder")
+    std.sys.Fs.create_dir("$home/notes") ?? { fail odd }
+    std.sys.Fs.write("$home/secret", std.bytes.of_str("secret")) ?? { fail odd }
+    for name in ["plan.md", "other.md"] { if only is .Some(_) { std.sys.Fs.write("$home/notes/$name", std.bytes.of_str("plan")) ?? { fail odd } } }
+    open_folder(to_share("$home/notes", only), home)?
+}
+
+priv fn Home.close(move h: Home) needs { Tries } { let Home { at, root, .. } = move h; std.os.DirFd.close_quiet(move root); at.close() ?? {} }
+
+/// What became of it in one word: the version that there is now, or `no`.
+priv fn word_of(said: Result<Done, No>) -> str {
+    match said { .Ok(.Done(.Some(v))) => v.version.clone(), .Ok(.Changed(.Some(v))) => "not ${v.version}", .Ok(.Changed(.None)) => "gone", .Ok(.Done(.None)) => "done", .Err(_) => "no" }
+}
+
+priv fn Home.puts(h: Home, path: str, text: str, base: Base = .Any) -> str needs { Disk } { word_of(try h.folder.write(h.root, path, base, std.bytes.of_str(text))) }
+priv fn Home.edits(h: Home, path: str, old: str, new: str, base: Base = .Any) -> str needs { Disk } { word_of(try h.folder.edit(h.root, path, old, new, base)) }
+priv fn Home.moves(h: Home, from: str, to: str) -> str needs { Disk } { word_of(try h.folder.rename(h.root, from, to, .Any)) }
+priv fn Home.drops(h: Home, path: str, now: u64, room: Room = Room {}) -> bool needs { Disk } { (try h.folder.remove(h.root, path, room, now)).is_ok() }
+priv fn Home.brings(h: Home, path: str, now: u64) -> bool needs { Disk } { (try h.folder.restore(h.root, path, now)).is_ok() }
+pub fn Home.does(h: Home, mut s: State, call: Call, now: u64) -> str needs { Disk } { match try s.change(h.folder, h.root, call, now) { .Ok(said) => said, .Err(_) => "no" } }
+
+pub fn Home.text(h: Home, path: str) -> str needs { Disk } { std.text.from_utf8_lossy(h.folder.read(h.root, path) ?? { return "-" }) }
+
+pub fn Home.names(h: Home) -> str needs { Disk } {
+    let all = std.json.decode<Listing>(h.folder.list(h.root, "") ?? { return "-" }) ?? { return "?" }
+    std.text.join(["${one.name}:${one.kind}" for one in all.entries], " ")
+}
+
+/// Runs a line in the folder, for links and what else there is no name for here.
+pub fn Home.runs(h: Home, line: str) -> bool needs { std.sys.Process } {
+    let c = std.sys.Command { args: ["-c", line.clone()], cwd: h.notes.clone(), ..std.sys.command("/bin/sh") }
+    (std.sys.Process.run_status(c) ?? { return false }).status == .Code(0)
+}
+
+test "every way to name what is not shared is closed, for every method" {
+    provide { std.sys.Host, std.os.Libc, Renames } {
+        let h = new_home()?
+        let _ = h.puts("a.md", "a")
+        let made = h.runs("for d in .git .phux-share node_modules sub; do mkdir -p $$d; echo secret >$$d/x; done; echo secret >.env; ln -s ../secret link; ln -s .. up; ln ../secret hard; mkfifo pipe")
+        let wrong: Vec<str> = []
+        for path in [
+            "", "..", "../secret", "sub/../../secret", "/etc/passwd", "link", "up/secret", "hard", ".env", ".ENV", ".git/x", ".GIT/x", ".g\u{200c}it/x", ".phux-share/x", ".Phux-Share/x", "node_modules/x", "a\0", "sub", "sub/", "sub//x", "./a.md", "a\nb", "-", "pipe", ".phux-tmp-1-1",
+        ] {
+            if path == "-" { continue }
+            if (try h.folder.read(h.root, path)).is_ok() { wrong.push("read $path") }
+            if h.puts(path, "mine") != "no" { wrong.push("write $path") }
+            if h.moves(path, "b.md") != "no" { wrong.push("from $path") }
+            if h.moves("a.md", path) != "no" { wrong.push("to $path") }
+            if h.drops(path, 1) { wrong.push("remove $path") }
+            if h.edits(path, "secret", "mine") != "no" { wrong.push("edit $path") }
+            if path.len() > 0 { if h.brings(path, 1) { wrong.push("restore $path") } }
+        }
+        for path in ["..", "up", ".git", ".phux-share", "node_modules", "up/notes"] { if (try h.folder.list(h.root, path)).is_ok() { wrong.push("list $path") } }
+        let (names, secret) = (h.names(), std.sys.Fs.read_text("${h.at.path()}/secret") ?? "")
+        let hits = h.folder.grep(h.root, Grep { pattern: "secret" }) ?? Hits {}
+        (move h).close()
+        assert made
+        std.test.assert_eq("closed", std.text.join(wrong, ", "), "")
+        std.test.assert_eq("names", names, "a.md:file hard:file link:link pipe:file sub:folder up:link")
+        assert secret == "secret" && hits.hits.len() == 1 && hits.hits[0].path == "sub/x"
+    }
+}
+
+test "a home, a folder of the system and a repository are not shared" {
+    provide { std.sys.Host, std.os.Libc, Renames } {
+        let h = new_home()?
+        let made = h.runs("mkdir -p .git/hooks; ln -s /etc here; ln -s ../.. above")
+        let home = h.at.path().clone()
+        let says: Vec<str> = []
+        for path in ["/", "/etc", home.clone(), "${h.notes}/.git/hooks", "${h.notes}/here", "${h.notes}/above/..", "notes", "${h.notes}/none", "/tmp"] {
+            match try open_folder(to_share(path), home) { .Ok(opened) => { let (_, root) = opened; std.os.DirFd.close_quiet(move root); says.push(path.clone()) }, .Err(_) => {} }
+        }
+        let unset = (try open_folder(to_share(h.notes), ""))
+        let is_closed = match unset { .Ok(opened) => { let (_, root) = opened; std.os.DirFd.close_quiet(move root); false }, .Err(why) => why.why.contains("HOME is not set") }
+        let odd = [left_out_fault(name).is_empty() for name in ["secret", "secret/", "", " a", ".", "a\\b", "./a", "/a", "a/b"]]
+        (move h).close()
+        assert made && is_closed
+        std.test.assert_eq("shared", std.text.join(says, ", "), "")
+        assert odd == [true, true, false, false, false, false, false, false, false]
+        assert root_fault("/Users", "/Users/a") == "is /home or /Users" && root_fault("/home/a/x", "/home/a").is_empty() && !root_fault("/home/b", "/home/b/a").is_empty()
+    }
+}
+
+test "one file alone is all there is" {
+    provide { std.sys.Host, std.os.Libc, Renames } {
+        let h = new_home(.Some("plan.md"))?
+        let (names, plan, other) = (h.names(), h.text("plan.md"), h.text("other.md"))
+        let refused = h.puts("new.md", "x") == "no"
+        let count = Feed.new(h.folder, h.root, .None, 1).files.len()
+        let hits = h.folder.grep(h.root, Grep { pattern: "plan" }) ?? Hits {}
+        (move h).close()
+        assert names == "plan.md:file" && plan == "plan" && other == "-" && refused && count == 1 && hits.hits.len() == 1
+    }
+}
+
+test "of two that began with the same file the second is told so and loses nothing" {
+    provide { std.sys.Host, std.os.Libc, Renames } {
+        let h = new_home()?
+        let first = h.puts("a/b.md", "one", .Absent)
+        let base = Base.Is(first)
+        let _ = h.puts("a/b.md", "two", base)
+        let two = version_of(std.bytes.of_str("two")).version
+        let late = h.puts("a/b.md", "three", base)
+        let taken = h.puts("a/b.md", "four", .Absent)
+        let old = h.edits("a/b.md", "two", "2", base)
+        let none = h.edits("a/b.md", "not there", "2") == "no"
+        let still = h.text("a/b.md")
+        let _ = h.edits("a/b.md", "two", "2 2")
+        let twice = h.edits("a/b.md", "2", "3") == "no"
+        let last = h.text("a/b.md")
+        (move h).close()
+        assert late == "not $two" && taken == late && old == late && none && still == "two" && twice && last == "2 2"
+    }
+}
+
+test "a script stays one, a name that is taken stays, and what a killed server left is dropped" {
+    provide { std.sys.Host, std.os.Libc, Renames } {
+        let h = new_home()?
+        let _ = h.runs("echo one >run.sh; chmod 4755 run.sh; echo x >.phux-tmp-999999999-1; echo x >.phux-tmp-1-1")
+        let _ = h.puts("run.sh", "two")
+        let mode = h.runs("test \"$$(stat -c %a run.sh 2>/dev/null || stat -f %Lp run.sh)\" = 755")
+        let _ = h.puts("other", "other")
+        let taken = h.moves("run.sh", "other") == "no"
+        let _ = h.moves("run.sh", "bin/run.sh")
+        let (other, script) = (h.text("other"), h.text("bin/run.sh"))
+        let (dropped, kept) = (h.runs("! test -e .phux-tmp-999999999-1"), h.runs("test -e .phux-tmp-1-1"))
+        let alone = h.runs("test \"$$(ls -A | sort | tr '\\n' ' ')\" = '.phux-tmp-1-1 bin other '")
+        (move h).close()
+        assert mode && taken && other == "other" && script == "two" && dropped && kept && alone
+    }
+}
+
+test "what is removed comes back, and a full trash refuses and deletes nothing" {
+    provide { std.sys.Host, std.os.Libc, Renames } {
+        let h = new_home()?
+        for one in [(1u64, "one"), (2u64, "two")] {
+            let _ = h.puts("a/b.md", one.1, .Absent)
+            let _ = h.drops("a/b.md", one.0)
+        }
+        let ignore = std.sys.Fs.read_text("${h.notes}/.phux-share/.gitignore") ?? ""
+        let _ = h.brings("a/b.md", 3)
+        let back = h.text("a/b.md")
+        // It never takes the place of a file.
+        let taken = !h.brings("a/b.md", 3)
+        let _ = h.drops("a/b.md", 4)
+        let old = !h.brings("a/b.md", 365 * DAY_MS)
+        for name in ["a1", "b1"] { let _ = h.puts(name, "1234") }
+        let _ = h.drops("a1", 400 * DAY_MS, Room { bytes: 7, files: 9 })
+        let bytes = !h.drops("b1", 400 * DAY_MS, Room { bytes: 7, files: 9 })
+        let files = !h.drops("b1", 400 * DAY_MS, Room { bytes: 99, files: 1 })
+        let _ = h.brings("a1", 400 * DAY_MS)
+        let names = h.names()
+        (move h).close()
+        assert ignore == "*\n" && back == "two" && taken && old && bytes && files
+        std.test.assert_eq("names", names, "a:folder a1:file b1:file")
+    }
+}
+
+pub fn told(news: News) -> str { std.text.join(["${one.what} ${one.path} ${one.by ?? "-"}" for one in news.changes], ", ") }
+
+test "changes tell who and what, also of another program, and only the owner reads who" {
+    provide { std.sys.Host, std.os.Libc, Renames } {
+        let h = new_home()?
+        let feed = Feed.new(h.folder, h.root, .None, 1000)
+        let _ = h.runs("echo 1 >theirs")
+        let (news, none) = (feed.look(h.folder, h.root, .None, 1001), feed.look(h.folder, h.root, .None, 1002))
+        let _ = h.puts("mine", "1")
+        let _ = feed.look(h.folder, h.root, .Some(Mine { paths: ("mine", "mine"), version: .None, by: "ann" }), 1003)
+        let _ = h.runs("rm theirs")
+        let _ = feed.look(h.folder, h.root, .None, 1004)
+        let (all, guest) = (feed.since(1000, true), feed.since(0, false))
+        let next = Feed.new(h.folder, h.root, .Some(feed.told.clone()), 5000)
+        let lost = Feed.new(h.folder, h.root, .None, 5000)
+        (move h).close()
+        assert news && !none && !all.missed && next.since(all.next, true).changes.is_empty() && lost.since(all.next, true).missed
+        std.test.assert_eq("told", told(all), "created theirs -, created mine ann, removed theirs -")
+        std.test.assert_eq("a guest", told(guest), "created theirs -, created mine -, removed theirs -")
+    }
+}
+
+priv fn writes_a(operation: str, party: str, text: str) -> Call {
+    Call { method: "share.write", args: Said { format: WITH_BYTES, bytes: std.bytes.of_str("{\"path\":\"a.md\",\"base\":\"any\"}\n$text") }, operation: operation.clone(), by: party.clone(), party: party.clone(), is_owner: party == "owner" }
+}
+
+test "a name for one request is none for another, and is known in the next server" {
+    provide { std.sys.Host, std.os.Libc, Renames } {
+        let h = new_home()?
+        let s = State { feed: Feed.new(h.folder, h.root, .None, 1) }
+        let first = h.does(mut s, writes_a("1", "owner", "one"), 2)
+        let _ = h.runs("printf since >a.md")
+        let (same, refused) = (0u64, 0u64)
+        for _ in 0..2u64 {
+            if h.does(mut s, writes_a("1", "owner", "one"), 3) == first { same += 1 }
+            for other in [writes_a("1", "owner", "two"), writes_a("1", "guest", "one")] { if h.does(mut s, other, 3) == "no" { refused += 1 } }
+            s = state_of(h.folder, h.root, .Some(s.written()), 4) ?? State { feed: Feed.new(h.folder, h.root, .None, 1) }
+        }
+        let since = h.text("a.md")
+        let _ = h.does(mut s, writes_a("2", "owner", "two"), 5)
+        let two = h.text("a.md")
+        // A guest who writes too much at once waits, and nobody else does.
+        let most = std.text.join(["x" for _ in 0..1_000_000u64], "")
+        let much = [h.does(mut s, writes_a("g$i", "guest", "$most$i"), 6) != "no" for i in 0..34u64]
+        let (other, later) = (h.does(mut s, writes_a("o", "ben", most), 6) != "no", h.does(mut s, writes_a("l", "guest", most), 6 + WINDOW_MS) != "no")
+        (move h).close()
+        assert same == 2 && refused == 4 && since == "since" && two == "two" && first.contains("\"done\":{\"version\"")
+        assert much[32] && !much[33] && other && later
+    }
+}
+
+test "text is found with its lines around it" {
+    provide { std.sys.Host, std.os.Libc, Renames } {
+        let h = new_home()?
+        let _ = h.runs("printf 'one\\r\\ntwo\\nthree\\nfour\\nfive' >a; printf 'three\\0' >b; printf 'a.c\\nabc' >c")
+        let says = [std.json.encode(h.folder.grep(h.root, ask) ?? Hits {}) for ask in [
+            Grep { pattern: "^t", context: 1 }, Grep { pattern: "a.c" }, Grep { pattern: "a.c", fixed: true }, Grep { pattern: "two", path: "a" },
+        ]]
+        let odd = [(try h.folder.grep(h.root, ask)).is_err() for ask in [Grep { pattern: "(" }, Grep {}, Grep { pattern: "x", path: "../secret" }]]
+        (move h).close()
+        std.test.assert_eq("around", says[0], "{\"hits\":[{\"path\":\"a\",\"line\":2,\"text\":\"one\\ntwo\\nthree\"},{\"path\":\"a\",\"line\":3,\"text\":\"two\\nthree\\nfour\"}],\"more\":false}")
+        std.test.assert_eq("two", says[1], "{\"hits\":[{\"path\":\"c\",\"line\":1,\"text\":\"a.c\"},{\"path\":\"c\",\"line\":2,\"text\":\"abc\"}],\"more\":false}")
+        std.test.assert_eq("as text", says[2], "{\"hits\":[{\"path\":\"c\",\"line\":1,\"text\":\"a.c\"}],\"more\":false}")
+        assert says[3].contains("\"line\":2") && odd == [true, true, true]
+    }
+}
+
+test "a page shows a picture, Markdown and text, and nothing else" {
+    let png = PNG_START.to_vec()
+    png.push(0)
+    let all = [page_of(one.0, one.1) for one in [("a.png", png), ("b.MD", std.bytes.of_str("# b")), ("c.html", std.bytes.of_str("<b>")), ("d", [0u8, 1u8]), ("e", [0xffu8])]]
+    std.test.assert_eq("formats", std.text.join([one.format.clone() for one in all], " "), "image/png text/markdown text/plain text/plain text/plain")
+    assert std.text.from_utf8_lossy(all[4].bytes) == "e is neither text nor a PNG"
+}

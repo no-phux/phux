@@ -1,0 +1,81 @@
+/// The name of a conversation with an agent, and the words that begin one or go on with it.
+namespace plugin
+
+pub const MOST_ID_BYTES: u64 = 1024
+priv const MOST_ARGS: u64 = 16
+priv const MOST_ARG_BYTES: u64 = 4096
+priv const MOST_ARGV_BYTES: u64 = 16384
+priv const SHELLS: [str; 11] = ["sh", "bash", "dash", "zsh", "ksh", "fish", "pwsh", "powershell", "powershell.exe", "cmd", "cmd.exe"]
+priv const READERS: [str; 14] = ["python", "python3", "python.exe", "node", "node.exe", "deno", "bun", "ruby", "perl", "lua", "php", "osascript", "env", "busybox"]
+
+pub fn Session.check(s: Session) fails { config.Trouble } {
+    if !is_session_variable(s.native_env) { fail trouble("`[session_identity] native_env` must be a dedicated PHUX_*_SESSION_ID name") }
+    if s.resume_args is .Some(_) && !(s.mode is .NativeOrPhux && s.restore is .ExternalCli) { fail trouble("`resume_args` requires mode `native-or-phux` and restore `external-cli`") }
+    for (key, args) in [("fresh_args", s.fresh_args.clone()), ("fork_args", s.fork_args.clone())] {
+        if args is .Some(_) && s.resume_args is .None { fail trouble("`${key}` requires `resume_args`") }
+    }
+    for (key, args) in [("resume_args", s.resume_args.clone()), ("fresh_args", s.fresh_args.clone()), ("fork_args", s.fork_args.clone())] { if args is .Some(all) { check_args(key, all)? } }
+}
+
+priv fn is_session_variable(name: str) -> bool {
+    name.len() <= 128 && is_shell_name(name) && name.starts_with("PHUX_") && name.ends_with("_SESSION_ID")
+}
+
+/// Whether a shell takes `name` for a variable.
+pub fn is_shell_name(name: str) -> bool {
+    !name.is_empty() && !(name.byte(0) >= '0' && name.byte(0) <= '9') && name.skip_bytes(0, { b => std.text.is_ascii_alnum(b) || b == '_' }) == name.len()
+}
+
+priv fn check_args(key: str, args: Vec<str>) fails { config.Trouble } {
+    if args.is_empty() || args.len() > MOST_ARGS { fail trouble("`${key}` must contain 1..=${MOST_ARGS} elements") }
+    if args.any({ a => a.is_empty() || a.len() > MOST_ARG_BYTES }) { fail trouble("`${key}` elements must contain 1..=${MOST_ARG_BYTES} bytes") }
+    let names: u64 = 0
+    for a in args { if a == SESSION { names += 1 } }
+    if names != 1 || args.any({ a => a != SESSION && a.contains(SESSION) }) { fail trouble("`${key}` must contain exactly one standalone `${SESSION}` argument") }
+}
+
+/// A program that runs what it is given must not be given the name of a conversation, which others chose.
+priv fn check_reader(command: Vec<str>) fails { config.Trouble } {
+    let program = command[0]
+    let parts = program.replace("\\", "/").split("/")
+    let name = std.text.ascii_lower_str(parts[parts.len() - 1].clone())
+    let is_shell = is_in(name, SHELLS)
+    let runs_own = command.len() > 1 && command[1].starts_with(ROOT) && command[1].len() > ROOT.len() + 1 && "/\\".contains(command[1][ROOT.len()..ROOT.len() + 1])
+    if is_shell && !runs_own || is_in(name, READERS) {
+        fail trouble("native session identity must not be exposed to interpreter or evaluator source in ${config.quoted(program)}")
+    }
+}
+
+/// Whether the agent itself can go on with a conversation, begin one under our name, or copy one.
+pub fn Session.resumes(s: Session) -> bool { s.mode is .NativeOrPhux && s.restore is .ExternalCli && s.resume_args is .Some(_) }
+pub fn Session.names_new(s: Session) -> bool { s.resumes() && s.fresh_args is .Some(_) }
+
+/// `argv` with `args` behind it, which say `id`.
+pub fn Session.with_id(s: Session, argv: Vec<str>, args: Option<Vec<str>>, id: str) -> Vec<str> fails { config.Trouble } {
+    let .Some(all) = args else { fail trouble(NO_ARGS) }
+    if !s.resumes() { fail trouble(NO_ARGS) }
+    if wrong_id(id) is .Some(why) { fail trouble("invalid provider-native session identity: ${why}") }
+    let out = argv.clone()
+    for a in all { out.push(if a == SESSION { id.clone() } else { a.clone() }) }
+    let bytes: u64 = 0
+    for a in out { bytes += a.len() + 1 }
+    if bytes > MOST_ARGV_BYTES { fail trouble("expanded resume argv exceeds ${MOST_ARGV_BYTES} bytes") }
+    out
+}
+
+pub const NO_ARGS: str = "integration does not declare provider-native resume arguments"
+
+/// Why `id` names no conversation.
+pub fn wrong_id(id: str) -> Option<str> {
+    if id.is_empty() { return .Some("value must not be empty") }
+    if id.len() > MOST_ID_BYTES { return .Some("value exceeds ${MOST_ID_BYTES} UTF-8 bytes") }
+    if id.trim() != id { return .Some("value must not have leading or trailing whitespace") }
+    if id.starts_with("-") { return .Some("value must not begin with '-'") }
+    if has_control(id) { return .Some("value must not contain control characters") }
+    .None
+}
+
+pub fn has_control(text: str) -> bool {
+    for c in text.chars() { let n: u32 = c; if n < 32 || n >= 127 && n < 160 { return true } }
+    false
+}

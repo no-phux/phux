@@ -1,0 +1,233 @@
+/// What tells the programs that phux knows apart, and what their screens say of what they do. Each is a manifest: data
+/// in TOML, which the server hands in. None of them is in here.
+namespace agents
+
+priv const MOST_RULES: u64 = 128
+priv const MOST_DEPTH: u64 = 8
+priv const MOST_IN_RULE: u64 = 32
+priv const MOST_IN_ALL: u64 = 1024
+priv const MOST_CHARS: u64 = 512
+
+/// What a program does, as its screen or a hook says.
+@derive(Copy, Eq, Show)
+pub enum Does { Idle, Working, Blocked, Done }
+
+pub enum When {
+    Contains(str),
+    Regex { m: regex.Matcher, pattern: str },
+    LineRegex { m: regex.Matcher, pattern: str },
+    All(Vec<When>),
+    Any(Vec<When>),
+    /// One test that must not hold.
+    Not(Vec<When>),
+}
+
+pub struct Rule {
+    id: str,
+    does: Option<Does>,
+    priority: i64,
+    part: Part,
+    when: When,
+    visible_idle: bool,
+    skips: bool,
+}
+
+/// One program that is known.
+pub struct Manifest {
+    pub kind: str,
+    pub name: str,
+    /// How it is called, with the usual first.
+    pub binaries: Vec<str>,
+    /// What of its variables no other program gets. One that ends with `*` stands for all that begin so.
+    pub scrubs: Vec<str>,
+    /// It says where its service is found, so phux reads what was said there itself.
+    pub is_read_here: bool = false,
+    pub rules: Vec<Rule>,
+}
+
+/// What a screen says.
+pub struct Found {
+    pub does: Option<Does> = .None,
+    /// It plainly waits for something to do.
+    pub visible_idle: bool = false,
+    /// Nothing can be told from it, so what was known stays.
+    pub freezes: bool = false,
+    pub rule: Option<str> = .None,
+    /// It is from the title or the progress, which a dialog does not cover.
+    pub is_aside: bool = false,
+}
+
+pub struct Text { lines: Vec<str>, joined: str, lowered: str }
+
+pub fn Part.text(r: Part, shows: Shows) -> Text {
+    let lines = r.lines(shows)
+    let joined = std.text.join(lines, "\n")
+    Text { lowered: std.text.ascii_lower_str(joined), joined, lines }
+}
+
+pub fn hits(m: regex.Matcher, text: str) -> bool { m.is_match_bytes_at(std.bytes.of_str(text), 0) }
+
+pub fn When.holds(t: When, text: Text) -> bool {
+    match t {
+        .Contains(words) => text.lowered.contains(words),
+        .Regex { m, .. } => hits(m, text.joined),
+        .LineRegex { m, .. } => text.lines.any { line => hits(m, line) },
+        .All(all) => all.all { one => one.holds(text) },
+        .Any(all) => all.any { one => one.holds(text) },
+        .Not(one) => !one[0].holds(text),
+    }
+}
+
+/// What its screen says. The title comes before the rest, then the priority counts, and then who is first.
+pub fn Manifest.reads(k: Manifest, shows: Shows) -> Found {
+    let texts: Vec<(Part, Text)> = []
+    let (out, best): (Found, Option<(bool, i64)>) = (Found {}, .None)
+    for rule in k.rules {
+        let at = texts.find_index({ one => one.0 == rule.part }) ?? { texts.push((rule.part, rule.part.text(shows))); texts.len() - 1 }
+        if !rule.when.holds(texts[at].1) { continue }
+        out.visible_idle = out.visible_idle || rule.visible_idle
+        out.freezes = out.freezes || rule.skips
+        let .Some(does) = rule.does else { continue }
+        let rank = (rule.part == .Title, rule.priority)
+        if best is .Some(b) { if rank <= b { continue } }
+        best = .Some(rank)
+        out.does = .Some(does)
+        out.rule = .Some(rule.id.clone())
+        out.is_aside = rule.part == .Title || rule.part == .OscProgress
+    }
+    out
+}
+
+// ---- Manifests ----
+
+@derive(Copy)
+priv struct Count { rule: u64 = 0, all: u64 = 0 }
+
+priv fn Count.takes(mut c: Count, pattern: str) fails { Bad } {
+    c.rule += 1
+    c.all += 1
+    if width_of(pattern) > MOST_CHARS { fail bad("a pattern has over $MOST_CHARS characters") }
+    if c.rule > MOST_IN_RULE { fail bad("more than $MOST_IN_RULE matchers in one rule") }
+    if c.all > MOST_IN_ALL { fail bad("more than $MOST_IN_ALL matchers in the manifest") }
+}
+
+priv fn matcher(pattern: str) -> regex.Matcher fails { Bad } {
+    regex.Matcher.compile(pattern, regex.CompileOptions { budget: .Runtime }) catch { no => fail bad("regex `$pattern`: ${no.why}") }
+}
+
+priv fn test_of(v: toml.Value, depth: u64, mut count: Count) -> When fails { Bad } {
+    if depth > MOST_DEPTH { fail bad("a match nests deeper than $MOST_DEPTH levels") }
+    let .Table { entries } = v else { fail bad("a match is a table") }
+    if entries.len() != 1 { fail bad("a match has one key") }
+    let (key, value) = (entries[0].key.clone(), entries[0].value.clone())
+    if value is .Str { v: pattern } {
+        count.takes(pattern)?
+        return match key {
+            "contains" => .Contains(std.text.ascii_lower_str(pattern)),
+            "regex" => .Regex { m: matcher(pattern)?, pattern: pattern.clone() },
+            "line-regex" => .LineRegex { m: matcher(pattern)?, pattern: pattern.clone() },
+            _ => fail bad("a match has no `$key` with words"),
+        }
+    }
+    if key == "not" { return .Not([test_of(value, depth + 1, mut count)?]) }
+    let .Array { items } = value else { fail bad("a match has no such `$key`") }
+    let all: Vec<When> = []
+    for item in items { all.push(test_of(item, depth + 1, mut count)?) }
+    match key { "all" => .All(all), "any" => .Any(all), _ => fail bad("a match has no `$key`") }
+}
+
+priv fn does_of(word: str) -> Does fails { Bad } {
+    match word { "idle" => .Idle, "working" => .Working, "blocked" => .Blocked, "done" => .Done, _ => fail bad("state `$word` is not known") }
+}
+
+/// A table of which only these keys are known, so that no slip in one goes unseen.
+priv fn only_has(v: toml.Value, keys: Vec<str>) fails { Bad } {
+    let .Table { entries } = v else { fail bad("it is no table") }
+    for one in entries { if !keys.contains(one.key) { fail bad("`${one.key}` is not known") } }
+}
+
+priv fn flag(v: toml.Value, key: str) -> bool fails { Bad } {
+    if v.get(key) is .None { return false }
+    v.get_bool(key) ?? { fail bad("`$key` is true or false") }
+}
+
+priv fn words_in(v: toml.Value, key: str) -> Vec<str> fails { Bad } {
+    let out: Vec<str> = []
+    if v.get(key) is .None { return out }
+    for one in v.get_array(key) ?? { fail bad("`$key` is a list") } {
+        if one is .Str { v: word } { out.push(word.clone()) } else { fail bad("`$key` has only words in it") }
+    }
+    out
+}
+
+priv fn rule_of(v: toml.Value, mut count: Count) -> Rule fails { Bad } {
+    only_has(v, ["id", "state", "priority", "region", "match", "visible-idle", "skip-state-update"])?
+    let id = v.get_str("id") ?? { fail bad("a rule has no id") }
+    count.rule = 0
+    let does: Option<Does> = if v.get("state") is .None { .None } else { .Some(does_of(v.get_str("state") ?? "")?) }
+    Rule {
+        id, does, priority: v.get_int("priority") ?? 0, part: Part.of(v.get_str("region") ?? { fail bad("rule `$id` has no region") })?,
+        when: test_of(v.get("match") ?? { fail bad("rule `$id` has no match") }, 1, mut count)?,
+        visible_idle: flag(v, "visible-idle")?, skips: flag(v, "skip-state-update")?,
+    }
+}
+
+pub fn Manifest.read(text: str) -> Manifest fails { Bad } {
+    let v = toml.parse(text) catch { no => fail bad("line ${no.line}: ${no.msg}") }
+    only_has(v, ["kind", "name", "binaries", "rules", "identity", "scrub-env", "endpoint"])?
+    let kind = v.get_str("kind") ?? ""
+    if kind.is_empty() { fail bad("it has no kind") }
+    if v.get("binaries") is .None { fail bad("it names no binaries") }
+    let (rules, count): (Vec<Rule>, Count) = ([], Count {})
+    for one in v.get_array("rules") ?? [] { rules.push(rule_of(one, mut count)?) }
+    if rules.len() > MOST_RULES { fail bad("over $MOST_RULES rules") }
+    let scrubs = words_in(v, "scrub-env")?
+    scrubs.retain { one => !one.is_empty() && one != "*" }
+    Manifest { name: v.get_str("name") ?? kind.clone(), kind, binaries: words_in(v, "binaries")?, scrubs, is_read_here: !(v.get("endpoint") is .None), rules }
+}
+
+/// Everything that is known.
+pub struct Book { pub all: Vec<Manifest> = [], priv called: Vec<(str, str)> = [] }
+
+pub fn Book.new() -> Book { Book {} }
+
+pub fn Book.is_empty(b: Book) -> bool { b.all.is_empty() }
+
+/// Adds one, in place of the one of this kind that was there.
+pub fn Book.add(mut b: Book, move known: Manifest) {
+    let kind = known.kind.clone()
+    b.all.retain { k => k.kind != kind }
+    b.called.retain { one => one.1 != kind }
+    for one in known.binaries {
+        let name = std.text.ascii_lower_str(one)
+        b.called.retain { had => had.0 != name }
+        b.called.push((name, kind.clone()))
+    }
+    b.all.push(move known)
+}
+
+/// The kind of the program of this name.
+pub fn Book.kind_of(b: Book, binary: str) -> Option<str> {
+    let name = std.text.ascii_lower_str(binary)
+    .Some(b.called.find({ one => one.0 == name })?.1)
+}
+
+pub fn Book.at(b: Book, kind: str) -> Option<u64> { b.all.find_index { k => k.kind == kind } }
+
+/// How it is called for a person.
+pub fn Book.name_of(b: Book, kind: str) -> str { if b.at(kind) is .Some(i) { b.all[i].name.clone() } else { kind.clone() } }
+
+pub fn Book.kinds(b: Book) -> Vec<str> { let all = [k.kind.clone() for k in b.all]; all.sort(); all }
+
+pub fn Book.reads(b: Book, kind: str, shows: Shows) -> Option<Found> { .Some(b.all[b.at(kind)?].reads(shows)) }
+
+/// The program that starts each, in order.
+pub fn Book.programs(b: Book) -> Vec<str> {
+    let all = [k.binaries[0].clone() for k in b.all if !k.binaries.is_empty()]
+    all.sort()
+    all
+}
+
+/// The variables that a program in a new block does not get, with a `*` for any rest: they are about the one that the
+/// server was started in.
+pub fn Book.scrubs(b: Book) -> Vec<str> { let all: Vec<str> = []; for k in b.all { all.append_cloned(k.scrubs) }; all }
