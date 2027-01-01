@@ -9,7 +9,9 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::common::{Out, ServerGuard, eventually, phux_cmd, process_exists, signal, socket_dir, write_executable};
+use crate::common::{
+    Out, ServerGuard, eventually, phux_cmd, process_exists, signal, socket_dir, write_executable,
+};
 use crate::mcp::Mcp;
 use crate::runner::phux_bin;
 
