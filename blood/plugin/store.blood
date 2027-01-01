@@ -24,18 +24,19 @@ pub fn staging(plugins: str) -> str needs { std.sys.Fs } {
 /// A package that is ready, in a folder that goes away.
 pub struct Staged { pub dir: str, pub root: str }
 
-/// Moves a package to where its contents belong, and says where that is and the digest.
+/// Moves a package to where its contents belong, and says where that is and the digest. All of it is on the disk then.
 pub fn publish(plugins: str, id: str, s: Staged) -> (str, str) needs { std.sys.Fs } fails { config.Trouble } {
     let root = s.root
     let digest = digest_of(root)?
     let to = revision(plugins, id, digest)
-    if !(std.sys.Fs.exists(to) ?? false) {
+    let is_new = !(std.sys.Fs.exists(to) ?? false)
+    if is_new {
         std.sys.Fs.make_dir_all(std.path.parent(to) ?? plugins) catch { e => { fail failed(e) } }
         flush_tree(root)?
         std.sys.Fs.rename(root, to) catch { e => { fail trouble("could not move ${root} to ${to}: ${config.io_reason(e)}") } }
     }
     clear(s.dir)
-    settle(plugins, to, digest)?
+    if is_new { flush_above(plugins, to)? } else { settle(plugins, to, digest)? }
     (to, digest)
 }
 
@@ -47,6 +48,11 @@ pub fn clear(dir: str) needs { std.sys.Fs } { std.sys.Fs.remove_tree(dir) ?? {} 
 pub fn settle(plugins: str, root: str, digest: str) needs { std.sys.Fs } fails { config.Trouble } {
     verify(root, digest)?
     flush_tree(root)?
+    flush_above(plugins, root)?
+}
+
+/// The names of the folders down to `root`.
+priv fn flush_above(plugins: str, root: str) needs { std.sys.Fs } fails { config.Trouble } {
     let at = std.path.parent(root) ?? plugins
     loop {
         flush(at)?

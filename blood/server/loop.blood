@@ -60,6 +60,8 @@ priv linear struct Loop {
     lock: i32,
     /// Nothing runs beside the server any more that the next one starts again.
     rests: bool = false,
+    /// Whether that is heard. At its first start a new phux puts many files on the disk before.
+    begins: bool = false,
     /// Where it is found, as the programs in its blocks hear it.
     socket: str,
 }
@@ -197,6 +199,7 @@ priv fn Loop.hears_beside(mut l: Loop, mut host: Host, one: Say) {
     match one {
         .Offers(all, is_heard) => { host.ears = (move host.ears).wanted(is_heard, host.m, host.live); host.took_offers(all) },
         .Ended(name, why) => host.program_ended(name, why),
+        .Begins => l.begins = true,
         .Rests(all) => { l.rests = true; host.goes_along = all.clone() },
         .Found(names) => host.found_installed(names),
         .Note(text) => host.notes.push(text.clone()),
