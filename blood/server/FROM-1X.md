@@ -66,7 +66,7 @@ An old store is only read, or worked on as a copy, until the step called *for go
 | b. copies engines ahead, tries them | Rust, `phux --version` | goes on with pictures, or refuses | the same |
 | c. stops typing, writes the file, **tries all of e with it** | Rust starts `phux --version`, which reads the file, opens a copy of the store, compares the runs, builds every screen to its last line, and reads the arguments of its parent | refuses, types what waited. Also when it crashes or hangs | the same |
 | d. clients hang up, `exec` | Rust | `exec` fails: goes on | the same |
-| e. does the same again, and what c can't know: the lock, the socket, the edge, which has to say that it is there | `phuxd` | **becomes the old program again**, with the same file, lock, socket and arguments | programs end. The store is as Rust left it: either one starts on it |
+| e. does the same again, and what c can't know: the lock, the socket, the edge, which has to say that it is there. Building the screens and trying the copy of the store is done by another process of `phuxd`, which has the file and the copy and nothing else (`rehearsal.blood`) | `phuxd` | **becomes the old program again**, with the same file, lock, socket and arguments. Also when that other process crashes, hangs or is killed for lack of memory | programs end. The store is as Rust left it: either one starts on it |
 | f. keeps a copy of the store for good (below) | `phuxd` | the same: back | the same |
 | **g. for good**: opens the store itself, says that the runs are its own | `phuxd` | the same: back, until the store is open and the runs are registered in it. The copy of f stays, as the store may have been written to | programs end; the next start of either one finds the store |
 | h. reads the terminals, takes clients in | `phuxd` | | as any crash |
@@ -74,8 +74,9 @@ An old store is only read, or worked on as a copy, until the step called *for go
 - **No way back after g**, and a way back all through it: until the store is open nothing that Rust has to read was
   changed. The file is read by position, no terminal was read, and the file, the lock and the socket stay open until the
   thread that leads back has heard that all is done. What g itself writes, Rust can read: the format is the same.
-- The worst is a crash in e: nobody goes back, and all programs end. That is why c does all of it first, with the same
-  functions. A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done (a
+- The worst is a crash of the process that has the terminals: nobody goes back, and all programs end. That is why c does
+  all of it first, and another process once more in e, with the same functions. What neither covers: a crash in opening
+  the store itself or in starting the edge, or one that comes only the second time. Sessions, tabs and names stay then. A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done (a
   screen built, the store copied, tried, the edge there), and can go back while the other one still waits. So a hang
   ends, and much to take over is no hang. The old program gets 30 s more to say that it can have all again. If it says
   nothing in that time there is no way back, which the log tells, and phuxd goes on with the store as usual.

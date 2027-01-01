@@ -48,3 +48,17 @@ test "a build takes the place of a server at another name only if it says that i
         assert gone is .Err(said) && said.why.contains("-gone")
     }
 }
+
+test "who reads why an upgrade went back hears that the other one was killed" {
+    provide { std.sys.Host, std.os.Libc, machine.OneList } {
+        let at = std.r#test.TempDir.with_prefix("phux-killed")?
+        defer at.close() ?? {}
+        let (program, seen) = ("${at.path()}/phuxd", "${at.path()}/seen")
+        std.sys.Fs.write(seen, [])?
+        for (signal, said) in [("KILL", "when memory runs out"), ("SEGV", "signal 11")] {
+            writes_program(program, seen, "kill -$signal $$$$")?
+            let no = try tried(Next { program: program.clone(), left: seen.clone() })
+            assert no is .Err(why) && why.why.contains(said)
+        }
+    }
+}

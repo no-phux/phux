@@ -89,9 +89,10 @@ priv fn says_why(why: str, socket: str) needs { std.sys.Env, std.sys.Stdio, std.
 priv fn says_version(label: str) -> u8 needs { Io } {
     if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() { std.sys.Stdio.write_out("${place.build_kind().text()}\n") ?? { return 1 }; return 0 }
     std.sys.Stdio.write_out("phux ${label}\n") ?? { return 1 }
-    if std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_none() { return 0 }
+    let on = std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB") ?? { return 0 }
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
-    if (try tries(left)) is .Err(no) { say_line("error", no.why); return 1 }
+    let can = if on.starts_with("/") { try rehearses(left, on) } else { try tries(left) }
+    if can is .Err(no) { say_line("error", no.why); return 1 }
     for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, "upgrade-store-lock-taken-over"] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
     0
 }

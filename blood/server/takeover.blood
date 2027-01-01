@@ -42,7 +42,7 @@ pub fn own_name() -> wire.CreatorName fails { Refused } { wire.CreatorName.new(t
 
 /// Starts with a copy of the store, as it is done with the store itself afterwards, and looks whether it knows all that
 /// goes on.
-priv fn starts_with(copy: str, of: str, runs: [GoesOn], memory: std.json.Value) needs { Io, std.sys.Random } fails { Refused } {
+pub fn starts_with(copy: str, of: str, runs: [GoesOn], memory: std.json.Value) needs { Io, std.sys.Random } fails { Refused } {
     let (kept, host) = open_at(copy, .None, of)?
     let done = try {
         host.registers(mut kept)?
@@ -85,7 +85,7 @@ priv fn has_edge(asked: Asked) needs { inside.Program, std.sys.Env, std.sys.Fs, 
 
 /// The arguments of the server that started this process. None if that is no server. If the system does not say them,
 /// nobody knows which store and which ports this would have.
-priv fn asked_of_parent() -> Option<Asked> needs { std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
+pub fn asked_of_parent() -> Option<Asked> needs { std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
     let own = proc_of(std.sys.Process.pid().to_i32()) ?? { fail refused("the system does not say who asks") }
     let (_, words) = started_with(own.up) ?? { fail refused("the system does not say how the server was started") }
     if words.len() < 2 || !words.contains("server") { return .None }
@@ -181,15 +181,15 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
     let _ = told.send(if back is .Some(one) { .Back(one) } else { .Went })
     let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
     stops_at("read", named)?
-    for one in before.runs { if is_another(before, fd, one) { fail refused("what ran in ${one.block.text()} was not left open") }; one.builds()?; let _ = told.send(.Went) }
+    for one in before.runs { if is_another(before, fd, one) { fail refused("what ran in ${one.block.text()} was not left open") } }
     stops_at("built", named)?
     let path = store_at(named)?
     let name = own_name()?
     let trial = store.try_alone(path, name) catch { why => fail refused(why.text()) }
     let rest = try {
         stops_at("copied", named)?
-        let _ = told.send(.Went)
-        starts_with(trial.path, path, before.runs, before.memory)?
+        let _ = told.send(.Waits(TRIES_NS))
+        rehearsed(named, fd, trial.path)?
         trial.keeps() catch { why => fail refused(why.text()) }
         let _ = told.send(.Reads)
         stops_at("tried", named)?
@@ -261,14 +261,7 @@ priv fn program_before(named: str, fd: i32) -> Option<Back> needs { Io } {
     let installed = std.sys.Env.var_non_empty("PHUX_UPGRADE_SOURCE_EXE") ?? installed(started_as())
     let program = "${installed[..installed.rfind("/") ?? 0]}/$UPDATED_FROM"
     if !(std.sys.Fs.exists(program) ?? false) { return .None }
-    let path = "$named.back"
-    let _ = std.sys.Fs.remove(path) ?? {}
-    let file = made_for_us(path) ?? { return .None }
-    let wrote = try std.sys.Fs.write_at(file, 0, left_in(fd) ?? [])
-    std.os.close_quiet(move file)
-    let can: Result<(), Refused> = if wrote is .Ok(_) { try tried(Next { program: program.clone(), left: path.clone() }) } else { .Err(Refused { why: "what it is asked can't be written" }) }
-    let _ = std.sys.Fs.remove(path) ?? {}
-    if can is .Err(no) { say_line("warning", "server: there is no way back from here: ${no.why}"); return .None }
+    if (try asks_with(named, fd, Next { program: program.clone() })) is .Err(no) { say_line("warning", "server: there is no way back from here: ${no.why}"); return .None }
     .Some(Back { program: program.clone(), name: program })
 }
 

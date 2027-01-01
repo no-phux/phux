@@ -25,6 +25,8 @@ pub struct Trial {
 /// Copies the store at `path`, which its server may have open and go on writing to.
 pub fn try_in_use(path: str) -> Trial needs { Io } fails { Error } {
     check_place(path)?
+    // As much as `try_alone` needs, which comes when the terminals are in other hands already, and a little more.
+    has_room(path, size_of_store(path), space_left(path), HEADROOM)?
     let made = copy_while(path, "trying", { ns => std.sys.Clock.sleep(std.time.nanos(ns)); true })?
     let to = trying(path)?
     rename(made, to)?
@@ -40,7 +42,7 @@ pub fn try_alone(path: str, creator: wire.CreatorName) -> Trial needs { Io } fai
     make_private_dir(dir)?
     clear_partials(dir)
     for name in names_in(dir)? { if name.starts_with(TRYING) { remove("$dir/$name") ?? {} } }
-    if space_left(path) is .Some(left) { if left < size_of_store(path) * 3 + HEADROOM { fail .Full(path.clone()) } }
+    has_room(path, size_of_store(path), space_left(path), 0)?
     let trial = Trial { path: trying(path)? }
     let done = try {
         copy_parts(path, trial.path)?
@@ -48,6 +50,12 @@ pub fn try_alone(path: str, creator: wire.CreatorName) -> Trial needs { Io } fai
     }
     if done is .Err(why) { trial.failed(); fail why }
     trial
+}
+
+/// Whether a copy to try something on, one to keep and what is written meanwhile fit on the disk.
+priv fn has_room(path: str, size: u64, left: Option<u64>, more: u64) fails { Error } {
+    let needs = size * 3 + HEADROOM + more
+    if left is .Some(free) { if free < needs { fail .NoRoom { at: path.clone(), needs, free } } }
 }
 
 /// It is not needed any more.
