@@ -12,6 +12,16 @@ use serde_json::{Value, json};
 use super::{Home, Tested, answer};
 
 #[test]
+fn it_says_which_build_it_is() -> Tested {
+    let home = Home::new()?;
+    let said = String::from_utf8(home.edge(&["--version"]).output()?.stdout)?;
+    assert_eq!(said, concat!("phux-edge ", env!("CARGO_PKG_VERSION"), "\n"));
+    let more = home.edge(&["--version", "now"]).output()?;
+    assert_eq!(more.status.code(), Some(2));
+    Ok(())
+}
+
+#[test]
 fn a_policy_is_said_in_every_form() -> Tested {
     let home = Home::new()?;
     let plain = home.edge(&["policy"]).output()?;
