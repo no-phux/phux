@@ -7,6 +7,7 @@
 namespace phuxd
 
 /// How long it waits, and how much waits of one client and of all.
+@derive(Copy)
 pub struct Patience { pub waits_ms: u64 = 120_000, pub of_one: u64 = 64, pub of_all: u64 = 1024 }
 /// A person can't look through more.
 priv const MOST_KEPT: u64 = 65536

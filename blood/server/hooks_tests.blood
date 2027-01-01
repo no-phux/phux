@@ -1,0 +1,100 @@
+/// What hooks hear, and which of them run.
+namespace phuxd
+
+priv fn hooks_in(text: str) -> Hooks needs { std.sys.Fs } {
+    let all = config.load_text(text, "/c/config.toml", config.Limits {}) ?? { assert false; return Hooks {} }
+    Hooks.of(all.config.hooks.all)
+}
+priv fn exit_event(context: Vec<(str, str)>) -> HookEvent { HookEvent { name: PANE_EXIT, context: context.clone() } }
+
+test "an event fits what a hook names" {
+    provide { std.sys.SystemFs } {
+        let (clean, other): ((str, str), (str, str)) = (("exit-code", "0"), ("exit-code", "1"))
+        let (here, there): ((str, str), (str, str)) = (("session", "w"), ("session", "h"))
+        let none: Vec<(str, str)> = []
+        for (when, context, fits) in [
+            ("exit-code = 0", [clean.clone()].to_vec(), true), ("exit-code = 0", [other.clone()].to_vec(), false), ("exit-code = 0", none.clone(), false),
+            ("exit-code = \"*\"", none.clone(), true), ("session-startswith = \"w\"", [here.clone()].to_vec(), true), ("session-startswith = \"w\"", [there.clone()].to_vec(), false),
+            ("session-startswith = \"w\"", none.clone(), false), ("exit-code = 0, session = \"w\"", [clean.clone(), here.clone()].to_vec(), true),
+            ("exit-code = 0, session = \"w\"", [clean.clone(), there.clone()].to_vec(), false),
+        ] {
+            let h = hooks_in("[[hooks.pane-exit]]\nwhen = { $when }\naction = { kind = \"run\", command = \"x\" }\n")
+            std.test.assert_eq(when, h.matched(exit_event(context), "/s").len() == 1, fits)
+        }
+    }
+}
+
+test "only `run` with something to run does anything" {
+    provide { std.sys.SystemFs } {
+        for (action, argv) in [
+            ("\"noop\"", ""), ("{ kind = \"run\", command = \"echo hi\" }", "/bin/sh -c echo hi"), ("{ kind = \"run\", command = [\"say\", \"done\"] }", "say done"),
+            ("{ kind = \"message\", text = \"x\" }", ""), ("{ kind = \"run\", command = 3 }", ""), ("{ kind = \"run\", command = [] }", ""), ("{ kind = \"run\", command = \"  \" }", ""),
+            ("{ kind = \"run\", command = [\"say\", 3] }", ""),
+        ] {
+            let runs = hooks_in("[[hooks.pane-exit]]\naction = $action\n").matched(exit_event([]), "/s")
+            std.test.assert_eq(action, if runs.is_empty() { "" } else { std.text.join(runs[0].argv, " ") }, argv)
+        }
+    }
+}
+
+test "the first of the person's own takes an event, and all of the plugins'" {
+    provide { std.sys.SystemFs } {
+        let h = hooks_in("[[hooks.pane-exit]]\nwhen = { exit-code = 0 }\naction = \"noop\"\n[[hooks.pane-exit]]\naction = { kind = \"run\", command = \"a\" }\n[[hooks.pane-exit]]\naction = { kind = \"run\", command = \"b\" }\n")
+        for id in ["p", "q"] { h.all.push(Hook { on: PANE_EXIT, argv: .Some([id.clone()]), label: id.clone(), plugin: .Some(id.clone()), env: [("PHUX_PLUGIN_ID", id.clone())] }) }
+        for (code, labels) in [("0", "p q"), ("1", "hooks.pane-exit[1] p q")] {
+            std.test.assert_eq(code, std.text.join([r.label.clone() for r in h.matched(exit_event([("exit-code", code.clone())]), "/s")], " "), labels)
+        }
+        let env = h.matched(exit_event([(TERMINAL_ID, "7"), ("exit-code", "1")]), "/s")[1].env.clone()
+        assert env == [("PHUX_EVENT", "pane-exit"), ("PHUX_TERMINAL_ID", "7"), ("PHUX_EXIT_CODE", "1"), ("PHUX_TERMINAL_SERVER", "/s"), ("PHUX_SOCKET", "/s"), ("PHUX_PLUGIN_ID", "p")].to_vec()
+    }
+}
+
+/// What it would start, as `event key=value …`.
+priv fn Bench.runs(mut b: Bench) -> Vec<str> {
+    let out: Vec<str> = []
+    for run in std.mem.take(mut b.h.hooks.waits) {
+        let words: Vec<str> = []
+        for (name, value) in run.env { if name == "PHUX_EVENT" { words.push(value.clone()) } else if !name.ends_with("SOCKET") && !name.ends_with("SERVER") { words.push("${name[5..]}=$value") } }
+        out.push(std.text.join(words, " "))
+    }
+    out
+}
+
+priv fn Bench.says(mut b: Bench, block: wire.BlockKey, activity: wire.Activity) fails { wire.Fault } {
+    let status = wire.Status { activity: .Known(activity), detail: .Some(wire.Raw.from_json("{\"agent_kind\":\"t\",\"agent\":\"Tee\"}")?) }
+    b.h.heard(1, .StatusChanged(creator.StatusChanged { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), status }))
+    b.settle()
+}
+
+test "hooks hear of blocks, clients and agents what they did on 1.x" {
+    provide { std.sys.SystemFs } {
+        let b = new_bench()?
+        let old = b.block(b.ours)?
+        let all = ""
+        for name in [AFTER_NEW_PANE, PANE_EXIT, CLIENT_ATTACHED, CLIENT_DETACHED, FOCUS_CHANGED, AGENT_STATE_CHANGED] { all = "$all[[hooks.$name]]\naction = { kind = \"run\", command = \"x\" }\n" }
+        b.h.hooks_begin(hooks_in(all))
+        assert b.runs().is_empty()
+        let block = b.block(b.ours)?
+        assert b.runs() == ["after-new-pane TERMINAL_ID=2 SESSION=ours"]
+        b.says(old, .Working)?
+        b.says(old, .Working)?
+        assert b.runs() == ["agent-state-changed TERMINAL_ID=1 AGENT_KIND=t AGENT_NAME=Tee TO=working"]
+        let ask = wire.Ask { id: wire.AskId.new("q")?, revision: 1, title: "Go on?", form: .Known(.Confirm), answerable: true, answer_by: .Known(.Anyone), exact: false }
+        b.h.heard(1, .Asked(creator.Asked { generation: wire.CreatorGeneration { n: 1 }, block: old, run: b.run_of(old), ask }))
+        assert b.runs() == ["agent-state-changed TERMINAL_ID=1 AGENT_KIND=t AGENT_NAME=Tee FROM=working TO=blocked"]
+        let owner = b.owner()
+        assert b.runs().is_empty()
+        b.asks(owner, .Showing(client.Showing { session: .Some(b.ours), block: .Some(block) }))
+        assert b.runs() == ["client-attached CLIENT_ID=$owner SESSION=ours", "focus-changed TERMINAL_ID=2 CLIENT_ID=$owner"]
+        b.h.leave(owner)
+        assert b.runs() == ["client-detached CLIENT_ID=$owner SESSION=ours"]
+        b.does(closes(.Block(block)))?
+        assert b.runs() == ["pane-exit TERMINAL_ID=2"]
+    }
+}
+
+test "no more start than may run, and no more wait than that" {
+    let h = Hooks {}
+    for n in 0..HOOKS_RUN + 3 { h.waits.push(HookRun { label: "$n", argv: ["true"], folder: "", env: [] }) }
+    assert h.next().len() == HOOKS_RUN && h.next().is_empty()
+}

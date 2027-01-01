@@ -85,6 +85,7 @@ pub struct Host {
     pub calls: Calls,
     pub answers: agents.Answers,
     pub approvals: Approvals = Approvals {},
+    pub hooks: Hooks = Hooks {},
     pub timers: Vec<Timer> = [],
     /// Closes that could not end are not tried before this.
     pub closes_again: u64 = 0,
@@ -231,6 +232,7 @@ pub fn Host.announce(mut h: Host, news: edge.News) {
     for i in 0..h.clients.len() {
         if h.clients[i].listens() { h.clients[i].tell(news.events(h.m, h.live, h.clients[i].viewer, .None)) }
     }
+    if h.hooks_listen() is .Some(viewer) { h.hooks_hear(news.events(h.m, h.live, viewer, .None)) }
 }
 
 /// So long after `host.returns` an end is one that the next server follows.

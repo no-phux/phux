@@ -223,6 +223,7 @@ pub fn Host.tell(mut h: Host, commit: edge.Commit) {
     for i in 0..h.clients.len() {
         if h.clients[i].listens() { h.clients[i].tell(commit.events(h.live, followed, h.clients[i].viewer)) }
     }
+    if h.hooks_listen() is .Some(viewer) { h.hooks_hear(commit.events(h.live, followed, viewer)) }
 }
 
 pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {

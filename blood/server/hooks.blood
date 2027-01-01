@@ -1,0 +1,181 @@
+/// The commands that a person, or a plugin, wants run when something happens (docs/hooks.md).
+///
+/// Of the person's own the first that fits an event takes it, even if it does nothing. Of the plugins' all run. At
+/// most [`HOOKS_RUN`] run at once, and none for long.
+namespace phuxd
+
+priv const HOOKS_RUN: u64 = 8
+/// More than this wait only if the commands are slower than what happens. What comes then is dropped.
+priv const HOOKS_WAIT: u64 = 64
+priv const HOOK_NS: u64 = 30_000_000_000
+/// How often it is looked whether one is over.
+priv const HOOK_LOOKS_NS: u64 = 250_000_000
+
+/// One that waits for an event of this name.
+pub struct Hook {
+    pub on: str,
+    /// What its context has to say: `*` is anything, and a key that ends in `-startswith` is for a beginning.
+    pub when: Vec<(str, str)> = [],
+    /// None: it takes the event, and nothing runs.
+    pub argv: Option<Vec<str>>,
+    /// What it is called in the log.
+    pub label: str,
+    /// Of a plugin. The person's own are none.
+    pub plugin: Option<str> = .None,
+    pub folder: str = "",
+    pub env: Vec<(str, str)> = [],
+}
+
+/// What is to be started.
+@derive(Eq)
+pub struct HookRun { pub label: str, pub argv: Vec<str>, pub folder: str, pub env: Vec<(str, str)> }
+
+/// Which process one is, by when it began, and how long it may take.
+priv struct HookProc { label: str, pid: i32, started: u64, until: u64 }
+
+pub struct Hooks {
+    pub all: Vec<Hook> = [],
+    heard: Option<HookEars> = .None,
+    waits: Vec<HookRun> = [],
+    /// Asked for, and not known to run yet.
+    starting: u64 = 0,
+    runs: Vec<HookProc> = [],
+    looks_at: u64 = 0,
+}
+
+/// A number reads as its digits, and so on.
+priv fn scalar(value: std.json.Value) -> str { let text = value.encode(); std.json.decode<str>(text) ?? { text } }
+
+priv fn clauses(when: std.json.Value) -> Vec<(str, str)> {
+    let .Object { keys, values } = when else { return [] }
+    [(keys[i].clone(), scalar(values[i])) for i in 0..keys.len()]
+}
+
+/// Only `run` does something here: text is for `/bin/sh -c`, and a list is a command.
+priv fn argv_in(action: config.Action) -> Option<Vec<str>> {
+    if action.name != "run" { return .None }
+    let text = config.Setting.write(action.arg("command")?).encode()
+    if (try std.json.decode<str>(text)) is .Ok(line) { return if line.trim().is_empty() { .None } else { .Some(["/bin/sh", "-c", line]) } }
+    let argv = std.json.decode<Vec<str>>(text) ?? { return .None }
+    if argv.is_empty() { .None } else { .Some(argv) }
+}
+
+/// The person's own.
+pub fn Hooks.of(own: Vec<(str, Vec<config.HookEntry>)>) -> Hooks {
+    let h = Hooks {}
+    for (event, entries) in own {
+        for i in 0..entries.len() {
+            h.all.push(Hook { on: event.clone(), when: clauses(config.Setting.write(entries[i].when)), argv: argv_in(entries[i].action), label: "hooks.$event[$i]" })
+        }
+    }
+    h
+}
+
+priv fn holds(key: str, wanted: str, context: Vec<(str, str)>) -> bool {
+    if wanted == "*" { return true }
+    let (name, is_start) = if key.ends_with("-startswith") { (key[..key.len() - 11].clone(), true) } else { (key.clone(), false) }
+    context.any { one => one.0 == name && (if is_start { one.1.starts_with(wanted) } else { one.1 == wanted }) }
+}
+
+/// The name that a part of the context has for a program: `exit-code` is `PHUX_EXIT_CODE`.
+pub fn variable_of(key: str) -> str { "PHUX_${key.replace("-", "_").upper()}" }
+
+/// What runs for an event, for the server at this socket.
+pub fn Hooks.matched(h: Hooks, e: HookEvent, socket: str) -> Vec<HookRun> {
+    let env: Vec<(str, str)> = [("PHUX_EVENT", e.name.clone())]
+    for (key, value) in e.context { env.push((variable_of(key), value.clone())) }
+    // The server may have been started in a block of another one.
+    if e.context.any({ one => one.0 == TERMINAL_ID }) { env.push(("PHUX_TERMINAL_SERVER", socket.clone())) }
+    env.push(("PHUX_SOCKET", socket.clone()))
+    let out: Vec<HookRun> = []
+    let is_taken = false
+    for hook in h.all {
+        if hook.on != e.name || (hook.plugin is .None && is_taken) || !hook.when.all({ one => holds(one.0, one.1, e.context) }) { continue }
+        if hook.plugin is .None { is_taken = true }
+        let .Some(argv) = hook.argv else { continue }
+        let with = env.clone()
+        for one in hook.env { with.push(one.clone()) }
+        out.push(HookRun { label: hook.label.clone(), argv: argv.clone(), folder: hook.folder.clone(), env: with })
+    }
+    out
+}
+
+/// From here on what happens is news.
+pub fn Host.hooks_begin(mut h: Host, move hooks: Hooks) {
+    let heard: Option<HookEars> = if hooks.all.is_empty() { .None } else { .Some(HookEars.new(h.m)) }
+    h.hooks = Hooks { heard, ..hooks }
+}
+
+/// One that sees everything, as the owner at this computer does.
+pub fn Host.hooks_listen(h: Host) -> Option<edge.Viewer> {
+    if h.hooks.heard is .None { return .None }
+    .Some(edge.Viewer { rights: state.Rights.owner(), is_person: true })
+}
+
+pub fn Host.hooks_hear(mut h: Host, events: Vec<server.EventSent>) {
+    let heard = h.hooks.heard.clone() ?? { return }
+    for one in events {
+        let .Known(change) = one.event.change else { continue }
+        for e in heard.hear(one.session, change) {
+            for run in h.hooks.matched(e, h.socket) {
+                if h.hooks.waits.len() < HOOKS_WAIT { h.hooks.waits.push(run.clone()) } else { h.notes.push("${run.label} is left out: too many wait") }
+            }
+        }
+    }
+    h.hooks.heard = .Some(heard)
+}
+
+/// The next ones that may start.
+pub fn Hooks.next(mut h: Hooks) -> Vec<HookRun> {
+    let most = HOOKS_RUN.saturating_sub(h.runs.len() + h.starting)
+    let (now, later): (Vec<HookRun>, Vec<HookRun>) = ([], [])
+    for one in std.mem.take(mut h.waits) { if now.len() < most { now.push(one.clone()) } else { later.push(one.clone()) } }
+    h.waits = later
+    h.starting += now.len()
+    now
+}
+
+/// One was started, as this process, or was not.
+pub fn Hooks.began(mut h: Hooks, label: str, pid: Option<i32>, now: u64) needs { std.sys.Fs, Bsd } {
+    h.starting = h.starting.saturating_sub(1)
+    let .Some(pid) = pid else { return }
+    // It may be over already.
+    let .Some(started) = began_at(pid) else { return }
+    h.runs.push(HookProc { label: label.clone(), pid, started, until: now + HOOK_NS })
+    h.looks_at = now + HOOK_LOOKS_NS
+}
+
+pub fn Hooks.until(h: Hooks) -> Option<u64> { if h.runs.is_empty() { .None } else { .Some(h.looks_at) } }
+
+/// Forgets those that are over, and ends the ones that take too long. What became of them is for the log.
+pub fn Hooks.look(mut h: Hooks, now: u64, mut notes: Vec<str>) needs { std.sys.Fs, std.sys.Process, Bsd } {
+    if h.runs.is_empty() || now < h.looks_at { return }
+    h.looks_at = now + HOOK_LOOKS_NS
+    let rest: Vec<HookProc> = []
+    for one in h.runs {
+        if began_at(one.pid) != Option.Some(one.started) { continue }
+        if now < one.until { rest.push(one.clone()); continue }
+        notes.push("${one.label} took too long and was ended")
+        std.sys.Process.kill(one.pid.to_u64(), 9) ?? {}
+    }
+    h.runs = rest
+}
+
+/// The server ends, and what it started with it.
+pub fn Hooks.end(mut h: Hooks) needs { std.sys.Fs, std.sys.Process, Bsd } {
+    for one in h.runs { if began_at(one.pid) == Option.Some(one.started) { std.sys.Process.kill(one.pid.to_u64(), 9) ?? {} } }
+    h.runs = []
+}
+
+/// Leaves it running by itself and says which process it is.
+priv const HOOK_START: str = "cd \"$$1\" && shift && { env \"$$@\" </dev/null >/dev/null 2>&1 & echo $$!; }"
+
+pub fn start_hook(run: HookRun) -> Option<i32> needs { std.sys.Process } {
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", HOOK_START.clone(), "sh", if run.folder.is_empty() { "." } else { run.folder.clone() }]
+    for (name, value) in run.env { c.args.push("$name=$value") }
+    for one in run.argv { c.args.push(one.clone()) }
+    c.stdout = .Capture
+    let out = std.sys.Process.run(c) ?? { return .None }
+    .Some(std.num.parse_i32(out.stdout.trim()) ?? { return .None })
+}

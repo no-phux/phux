@@ -1,0 +1,178 @@
+/// What a hook hears of this server, in the names and words that it has on 1.x.
+///
+/// It is made of the changes that a client gets which follows everything, and of nothing else. So no other part of the
+/// server has to think of hooks, and a block of any kind gives them: "pane" is only what 1.x called it.
+namespace phuxd
+
+pub const AFTER_NEW_PANE: str = "after-new-pane"
+pub const PANE_EXIT: str = "pane-exit"
+pub const FOCUS_CHANGED: str = "focus-changed"
+pub const CLIENT_ATTACHED: str = "client-attached"
+pub const CLIENT_DETACHED: str = "client-detached"
+pub const AGENT_STATE_CHANGED: str = "agent-state-changed"
+/// The block that it is about, where it is about one.
+pub const TERMINAL_ID: str = "terminal-id"
+
+@derive(Eq)
+pub struct HookEvent { pub name: str, pub context: Vec<(str, str)> }
+
+/// What was so when something was last heard: a change says only what is now.
+pub struct HookEars {
+    blocks: std.BTreeMap<wire.BlockKey, KnownBlock>,
+    sessions: std.BTreeMap<wire.SessionKey, str>,
+    clients: std.BTreeMap<u32, ClientShows>,
+}
+
+priv struct KnownBlock {
+    alias: u32,
+    session: wire.SessionKey,
+    /// The run that may still be going.
+    runs: Option<wire.RunId> = .None,
+    /// The block that it is a part of.
+    part_of: Option<wire.BlockKey> = .None,
+    /// What it says that it does, and what hooks heard last, with all its parts.
+    says: wire.Activity = .Unknown,
+    activity: wire.Activity = .Unknown,
+    /// The agent in it, as its creator calls it.
+    kind: str = "",
+    agent: str = "",
+}
+
+/// One that shows no session is only connected, as a command is, and no hook hears of it.
+@derive(Copy)
+priv struct ClientShows { session: Option<wire.SessionKey> = .None, block: Option<wire.BlockKey> = .None }
+
+priv fn known_of(b: wire.Block) -> KnownBlock {
+    let runs: Option<wire.RunId> = if b.run is .Some(run) { if run.state == .Ended || run.state == .Failed { .None } else { .Some(run.id) } } else { .None }
+    KnownBlock { alias: b.alias.n, session: b.session, runs, part_of: if b.facts.placeable { .None } else { b.bound_to } }
+}
+
+/// What is there already is no news.
+pub fn HookEars.new(m: state.Model) -> HookEars {
+    let h = HookEars { blocks: std.BTreeMap.new(), sessions: std.BTreeMap.new(), clients: std.BTreeMap.new() }
+    m.blocks.for_each { key, row => { h.blocks.insert(key, known_of(row)); } }
+    m.sessions.for_each { key, row => { h.sessions.insert(key, row.name.clone()); } }
+    h
+}
+
+/// What hooks hear of a change to a session, or to the host.
+pub fn HookEars.hear(mut h: HookEars, session: Option<wire.SessionKey>, change: wire.Change) -> Vec<HookEvent> {
+    match change {
+        .Session(row) => { h.sessions.insert(row.key, row.name.clone()); [] },
+        .SessionGone => h.ended(session ?? { return [] }),
+        .Block(row) => h.block(row),
+        .BlockGone(gone) => h.gone(gone.block, if gone.left is .Some(left) { .Some(left.why.clone()) } else { .None }),
+        .Status(c) => h.status(c.block, c.status),
+        .Client(line) => h.client(line),
+        .ClientGone(c) => h.detached(c.client, h.clients.remove(c.client) ?? ClientShows {}),
+        _ => [],
+    }
+}
+
+priv fn about(name: str, alias: u32, more: Vec<(str, str)>) -> Vec<HookEvent> {
+    let context: Vec<(str, str)> = [(TERMINAL_ID.clone(), "$alias")]
+    for one in more { context.push(one.clone()) }
+    [HookEvent { name: name.clone(), context }]
+}
+
+priv fn exits(alias: u32, outcome: Option<wire.Open<wire.Outcome>>) -> Vec<HookEvent> {
+    about(PANE_EXIT, alias, if outcome is .Some(.Known(.Exited(one))) { [("exit-code", "${one.code}")] } else { [] })
+}
+
+priv fn HookEars.block(mut h: HookEars, row: wire.Block) -> Vec<HookEvent> {
+    let is = known_of(row)
+    let .Some(had) = h.blocks.remove(row.key) else {
+        h.blocks.insert(row.key, is)
+        return about(AFTER_NEW_PANE, row.alias.n, if h.sessions.get_cloned(row.session) is .Some(name) { [("session", name)] } else { [] })
+    }
+    let ended = had.runs is .Some(_) && is.runs is .None
+    h.blocks.insert(row.key, KnownBlock { runs: is.runs, session: is.session, part_of: is.part_of, ..had })
+    if !ended { return [] }
+    exits(row.alias.n, if row.run is .Some(run) { run.outcome.clone() } else { .None })
+}
+
+priv fn HookEars.gone(mut h: HookEars, block: wire.BlockKey, why: Option<wire.Open<wire.LeftWhy>>) -> Vec<HookEvent> {
+    let was = h.blocks.remove(block) ?? { return [] }
+    if why is .Some(.Known(.Moved(moved))) {
+        // It comes there as it was, and may have come already. The end of the session it left is not its end.
+        h.blocks.insert(block, KnownBlock { session: moved.to ?? was.session, ..was })
+        return []
+    }
+    if was.runs is .None { return [] }
+    exits(was.alias, if why is .Some(.Known(.Ended(end))) { .Some(end.outcome.clone()) } else { .None })
+}
+
+/// Nothing is said of the blocks it still had.
+priv fn HookEars.ended(mut h: HookEars, session: wire.SessionKey) -> Vec<HookEvent> {
+    h.sessions.remove(session)
+    let out: Vec<HookEvent> = []
+    for key in h.blocks.keys_cloned() {
+        let was = h.blocks.get_cloned(key) ?? { continue }
+        if was.session != session { continue }
+        h.blocks.remove(key)
+        if was.runs is .Some(_) { out.append_move(exits(was.alias, .None)) }
+    }
+    out
+}
+
+/// The block that this one is a part of, or itself.
+priv fn HookEars.whole(h: HookEars, block: wire.BlockKey) -> wire.BlockKey {
+    let of = h.blocks.get_cloned(block) ?? { return block }
+    let whole = of.part_of ?? { return block }
+    if h.blocks.contains(whole) { whole } else { block }
+}
+
+/// What a block does with all its parts. It waits when one of them does, and it knows better what it does than they do.
+priv fn HookEars.does(h: HookEars, whole: wire.BlockKey) -> wire.Activity {
+    let does = if h.blocks.get_cloned(whole) is .Some(own) { own.says } else { .Unknown }
+    h.blocks.for_each { _k, one => if one.part_of == Option.Some(whole) && (one.says == .NeedsYou || does == .Unknown) { does = one.says } }
+    does
+}
+
+/// What 1.x calls it.
+priv fn word_of(does: wire.Activity) -> str { match does { .Unknown => "unknown", .Idle => "idle", .Working => "working", .NeedsYou => "blocked", .Done => "done" } }
+
+/// Its creator's own words, which others may leave out.
+@derive(std.Json)
+priv struct AgentWords { agent_kind: Option<str> = .None, agent: Option<str> = .None }
+
+/// A block and its parts are told of as one: each says of the same agent what it does.
+priv fn HookEars.status(mut h: HookEars, block: wire.BlockKey, status: wire.Status) -> Vec<HookEvent> {
+    let .Known(says) = status.activity else { return [] }
+    let known = h.blocks.remove(block) ?? { return [] }
+    let words: AgentWords = if status.detail is .Some(raw) { std.json.decode<AgentWords>(raw.text()) ?? AgentWords {} } else { AgentWords {} }
+    h.blocks.insert(block, KnownBlock { says, kind: words.agent_kind ?? "", agent: words.agent ?? "", ..known })
+    let key = h.whole(block)
+    let activity = h.does(key)
+    let whole = h.blocks.get_cloned(key) ?? { return [] }
+    if whole.activity == activity { return [] }
+    h.blocks.insert(key, KnownBlock { activity, ..whole.clone() })
+    let more: Vec<(str, str)> = [("agent-kind", whole.kind.clone())]
+    if whole.agent != "" { more.push(("agent-name", whole.agent.clone())) }
+    if whole.activity != .Unknown { more.push(("from", word_of(whole.activity))) }
+    more.push(("to", word_of(activity)))
+    about(AGENT_STATE_CHANGED, whole.alias, more)
+}
+
+priv fn HookEars.client(mut h: HookEars, line: wire.ClientLine) -> Vec<HookEvent> {
+    let id = line.client.id
+    let is = ClientShows { session: line.session, block: if line.block is .Some(at) { .Some(at.block) } else { .None } }
+    let was = h.clients.remove(id) ?? ClientShows {}
+    h.clients.insert(id, is)
+    let out: Vec<HookEvent> = []
+    if was.session != is.session {
+        out.append_move(h.detached(id, was))
+        if is.session is .Some(session) { if h.sessions.get_cloned(session) is .Some(name) {
+            out.push(HookEvent { name: CLIENT_ATTACHED, context: [("client-id", "$id"), ("session", name)] })
+        } }
+    }
+    if was.block != is.block { if is.block is .Some(block) { if h.blocks.get_cloned(block) is .Some(known) { out.append_move(about(FOCUS_CHANGED, known.alias, [("client-id", "$id")])) } } }
+    out
+}
+
+priv fn HookEars.detached(h: HookEars, client: u32, was: ClientShows) -> Vec<HookEvent> {
+    let session = was.session ?? { return [] }
+    let context: Vec<(str, str)> = [("client-id", "$client")]
+    if h.sessions.get_cloned(session) is .Some(name) { context.push(("session", name)) }
+    [HookEvent { name: CLIENT_DETACHED, context }]
+}

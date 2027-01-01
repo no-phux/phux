@@ -91,6 +91,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         let reads = fork { files.keep() }
         worker.give(0, .CopyEachDay, host.at)
         end = try l.rounds(mut host, worker, files, signals, alone_ns)
+        host.hooks.end()
         worker.finish()
         files.finish()
         keeps.join()
@@ -119,6 +120,8 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
         for does in std.mem.take(mut host.starts.asked) { files.give(.Start { phux: host.phux.clone(), does: does.clone(), socket: l.socket.clone() }) }
+        host.hooks.look(now, mut host.notes)
+        for one in host.hooks.next() { files.give(.Hook(one.clone())) }
         l.upgrades(mut host, files, now)
         l.settle(mut host, now)?
         let end = l.end_at(alone_ns)
@@ -130,7 +133,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.now = now
         host.at = wall()
         while files.take() is .Some(one) {
-            match one { .Piece(number, said) => host.answered(number, said), .Tried(said) => l.was_tried(mut host, said, now) }
+            match one { .Piece(number, said) => host.answered(number, said), .Tried(said) => l.was_tried(mut host, said, now), .Hooked(label, pid) => host.hooks.began(label, pid, now) }
         }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } }
         for e in ready { l.take(e, mut host, signals, now)? }
@@ -250,6 +253,7 @@ pub fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conns
 priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u64> {
     let at = other
     if host.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if host.hooks.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.looks_next() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.ts.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.upgrades_at(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
