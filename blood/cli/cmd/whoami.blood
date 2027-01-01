@@ -1,0 +1,64 @@
+/// `phux whoami`.
+namespace phux.whoami
+
+/// Report who this connection is to the server
+///
+/// Prints the principal and credential id, the auth route, the peer uid, the OS user and host the server runs as (also
+/// the user every pane runs as), and the server's version. With `--remote HOST` it reports what that dial authenticated
+/// as there. Does not start a server.
+@derive(phux.Verb)
+@phux.Verb(name: "whoami", heading: "Scripting", order: 148, tool: "reads",
+    examples: "phux whoami\nphux whoami --remote mini")
+pub struct Whoami {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Me>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Me {
+    pub schema_version: u32 = 1,
+    pub principal: Option<str>,
+    pub credential_id: Option<str>,
+    pub host: str,
+    pub server_version: str,
+    pub pane: Option<str>,
+    /// Why no pane is named, when there may be one.
+    pub pane_doubt: Option<str>,
+    pub block: Option<phux.link.BlockRow>,
+    /// Whether what it says counts as said by the agent in its pane.
+    pub signs: bool,
+}
+
+/// That is what the server told, and not what the environment says.
+pub fn run(c: Whoami, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.at(mut out, c.remote, false)?
+    let asker = l.asker()
+    let me = Me {
+        principal: .None, credential_id: .None, host: l.host()?.name, server_version: l.version(), pane: .None,
+        pane_doubt: if asker is .Unconfirmed { .Some("the server can't tell which program asks") } else { .None }, block: .None, signs: false,
+    }
+    if l.own()? is .Some(own) {
+        me.pane = .Some(own.at.text())
+        let s = l.session(own.session)?
+        if phux.link.view_of(s, own.block.block) is .Some(b) { me.block = .Some(l.row(s, b)) }
+    }
+    if l.hello().you is .Some(you) {
+        if asker is .NoBlock(_) {
+            me.principal = you.label.clone()
+            me.credential_id = match you.party { .Known(.Principal(.Known(.Credential(id)))) => .Some(id.clone()), _ => .None }
+        }
+        me.signs = asker is .Block && !(you.evidence is .Known(.SameSession))
+    }
+    if out.json { out.answer(me); return 0 }
+    let none = "none"
+    let fields: Vec<(str, str)> = [
+        ("Principal", (me.principal ?? me.credential_id ?? none).clone()),
+        ("Host", me.host.clone()),
+        ("Server version", me.server_version.clone()),
+        ("Block", (me.pane ?? me.pane_doubt ?? none).clone()),
+    ]
+    for line in phux.key_values(fields) { out.line(line) }
+    0
+}

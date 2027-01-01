@@ -6,6 +6,9 @@ pub enum Scripting {
     Mcp(phux.mcp.Mcp),
     Completion(phux.completion.Completion),
     GenReference(phux.gen_reference.GenReference),
+    @Family(with: true) Resource(phux.resource.Resource),
+    RuntimeInfo(phux.runtime_info.RuntimeInfo),
+    Whoami(phux.whoami.Whoami),
 }
 
 pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -13,5 +16,8 @@ pub fn Scripting.run(c: Scripting, mut out: Out) -> u8 needs { Io } fails { Refu
         .Mcp(one) => phux.mcp.run(one, mut out)?,
         .Completion(one) => phux.completion.run(one, mut out)?,
         .GenReference(one) => phux.gen_reference.run(one, mut out)?,
+        .Resource(one) => phux.resource.run(one, mut out)?,
+        .RuntimeInfo(one) => phux.runtime_info.run(one, mut out),
+        .Whoami(one) => phux.whoami.run(one, mut out)?,
     }
 }
