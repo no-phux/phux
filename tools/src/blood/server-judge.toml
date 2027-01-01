@@ -3,10 +3,10 @@
 # only grows: it names each test that passes and is not here. Every one of them
 # fails with a server that does nothing, so a pass says something.
 #
-# The tests of a server's insides can not judge another one. They link phux_server:
-# server::{agreed,asks,life,moving,page,phone,renamed,resource,sessions,tiles},
-# parts of server::{line,page::ends,page::find} and coord_mail, fleet::pair_credentials,
-# and lifecycle_e2e::workload_e2e.
+# Some tests run phux_server within themselves and can not judge another one:
+# server::{agreed,asks,moving,page::ends,renamed,resource,tiles} and one in
+# server::line. Those that copy `phux` elsewhere, or start one of 1.x, get the
+# server in that copy.
 
 judges = [
   "lifecycle_e2e::added_computer_e2e::a_copy_that_is_stopped_takes_its_way_along",
