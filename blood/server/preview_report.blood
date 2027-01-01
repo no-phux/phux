@@ -1,0 +1,137 @@
+/// What the first start of 2.0 does with the records of a 1.x server, in numbers and in words (`old_rows.blood`).
+namespace phuxd
+
+@derive(std.Json, std.JsonSchema, Copy, Eq, Show)
+pub struct OldCounts {
+    pub sessions: u64 = 0,
+    pub tabs: u64 = 0,
+    /// What is on this computer.
+    pub blocks: u64 = 0,
+    /// Those of them that are in no tab.
+    pub in_no_tab: u64 = 0,
+    /// Spots that show something on another computer.
+    pub remote: u64 = 0,
+}
+
+/// What a person has to do with a note.
+@derive(std.Json, std.JsonSchema, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum NotePart { Look, Gone, Changed }
+
+/// One thing that is not what it was, with the names of 1.x.
+@derive(std.Json, std.JsonSchema, Eq, Show)
+pub struct OldNote { pub what: str, pub part: NotePart, pub text: str }
+
+@derive(std.Json, std.JsonSchema, Eq, Show)
+pub struct OldReport {
+    pub from: str = "a phux 1.x server",
+    /// Where the 1.x files are.
+    pub files: str,
+    pub before: OldCounts,
+    pub after: OldCounts,
+    pub notes: Vec<OldNote> = [],
+}
+
+pub fn OldReport.needs_a_look(r: OldReport) -> bool { r.notes.any({ one => one.part is .Look }) }
+
+pub fn OldReport.tells(mut r: OldReport, what: str, part: NotePart, text: str) { r.notes.push(OldNote { what: what.clone(), part, text: text.clone() }) }
+
+/// The records as 1.x had them, next to what comes of them.
+priv struct Compared { sessions: Vec<OldSession>, layouts: Vec<OldLayout>, resources: Vec<OldResource>, came: Arrived, report: OldReport }
+
+/// Compares the records with what this phux begins with.
+pub fn compared(old: store.OldStore, files: str, standing: Vec<(str, Vec<str>)>) -> OldReport needs { std.sys.Fs, Bsd } fails { Refused } {
+    let c = Compared {
+        sessions: read_sessions(old.sessions)?, layouts: [read_old<OldLayout>(one, "arrangement")? for one in old.arrangements], resources: read_resources(old.resources)?,
+        came: arrive(old, standing)?, report: OldReport { files: files.clone(), before: OldCounts {}, after: OldCounts {} },
+    }
+    c.counts(old.intake)
+    for s in c.sessions { c.of_session(s, old.intake) }
+    c.of_others()
+    c.of_numbers()
+    c.report
+}
+
+priv fn Compared.tabs_of(c: Compared, s: OldSession) -> Vec<OldGroup> {
+    let key = s.arrangement ?? { return [] }
+    let out: Vec<OldGroup> = []
+    for one in c.layouts { if one.key == key { out = one.groups.clone() } }
+    out
+}
+
+/// Those with a conversation are no tile of their own: they belong to the terminal of their agent.
+priv fn Compared.counts(mut c: Compared, intake: wire.SessionKey) {
+    let before = OldCounts { blocks: c.resources.filter({ r => !(r.launch is .Agent) }).len() }
+    let placed: Vec<wire.BlockKey> = []
+    for s in c.sessions {
+        let tabs = c.tabs_of(s)
+        // Everyone has the intake, also who never put anything there.
+        if s.key != intake || !tabs.is_empty() || c.resources.any({ r => r.session == s.key }) { before.sessions += 1 }
+        before.tabs += tabs.len()
+        for tab in tabs { for spot in spots_of(tab.tree) { if spot.block is .Some(key) { placed.push(key) } else { before.remote += 1 } } }
+    }
+    before.in_no_tab = c.resources.filter({ r => !(r.launch is .Agent) && !placed.contains(r.key) }).len()
+    c.report.before = before
+    let detached = c.came.seed.rows.blocks.filter({ b => b.detached is .Some(_) }).len()
+    c.report.after = OldCounts { sessions: c.came.along.sessions, tabs: c.came.along.tabs, blocks: c.came.along.panes, in_no_tab: detached }
+}
+
+priv fn stays(n: u64) -> str { if n == 1 { "does not come along" } else { "do not come along" } }
+priv fn called(name: str) -> str { std.json.encode(a_name(name) ?? "") }
+
+priv fn Compared.of_session(mut c: Compared, s: OldSession, intake: wire.SessionKey) {
+    let (name, tabs) = ("session ${called(s.name)}", c.tabs_of(s))
+    let far = 0u64
+    for tab in tabs { for spot in spots_of(tab.tree) { if spot.block is .None { far += 1 } } }
+    if far > 0 { c.report.tells("remote", .Look, "$name: ${count_in_words(far, FAR_PANES)} ${stays(far)}. Open what you still want from here") }
+    let at = c.came.seed.rows.sessions.find_index({ now => now.key == s.key })
+    let .Some(i) = at else {
+        if s.key == intake { return }
+        let has = c.resources.filter({ r => r.session == s.key }).len()
+        if has == 0 { c.report.tells("empty_session", .Gone, "$name: nothing is in it, and it was to end then") } else { c.report.tells("standing", .Gone, "$name: phux opened it for your config, and opens it again") }
+        return
+    }
+    let now = c.came.seed.rows.sessions[i].name.clone()
+    if now != s.name { c.report.tells("renamed_session", .Changed, "$name is now called ${std.json.encode(now)}") }
+    for n in 0..tabs.len() { c.of_tab(name, s.key, tabs[n], n + 1) }
+}
+
+priv fn Compared.of_tab(mut c: Compared, session: str, key: wire.SessionKey, tab: OldGroup, n: u64) {
+    let (tab_key, name) = (old_tab_key(key, tab.id), "tab ${if tab.name is .Some(said) { called(said) } else { "$n" }} of $session")
+    let at = c.came.seed.rows.tabs.find_index({ now => now.key == tab_key })
+    let .Some(i) = at else { c.report.tells("empty_tab", .Gone, "$name: all that it showed is in another tab, or can't be shown here"); return }
+    let now = c.came.seed.rows.tabs[i].name.clone()
+    if (now ?? "") != (tab.name ?? "") { c.report.tells("renamed_tab", .Changed, if now is .Some(said) { "$name is now called ${std.json.encode(said)}" } else { "$name has no name now: nothing in it could be shown" }) }
+}
+
+/// Documents, pages and programs without a terminal.
+priv fn Compared.of_others(mut c: Compared) {
+    let n = c.came.along.others
+    if n > 0 { c.report.tells("no_terminal", .Look, "${count_in_words(n, NO_PANES)} ${stays(n)}") }
+}
+
+/// Terminals that go by another number now, and those that were in more than one spot.
+priv fn Compared.of_numbers(mut c: Compared) {
+    let (seen, twice): (Vec<wire.BlockKey>, Vec<wire.BlockKey>) = ([], [])
+    for one in c.layouts { for tab in one.groups { for spot in spots_of(tab.tree) { if spot.block is .Some(key) { if seen.contains(key) { if !twice.contains(key) { twice.push(key) } } else { seen.push(key) } } } } }
+    for b in c.came.seed.rows.blocks {
+        if twice.contains(b.key) { c.report.tells("only_first_spot", .Changed, "@${b.alias.n} was in more than one spot, and is only in the first") }
+        let i = c.resources.find_index({ r => r.key == b.key }) ?? { continue }
+        let .Terminal(launch) = c.resources[i].launch else { continue }
+        let said = terminal.read_options(std.bytes.of_str(launch)) ?? { continue }
+        if old_command(said.argv) is .Some(words) { c.report.tells("old_command", .Look, "@${b.alias.n}: it was started with `$words`, which may not work when it is started again") }
+        let was = said.pane_id ?? { continue }
+        if was != b.alias.n { c.report.tells("renumbered", .Changed, "@${b.alias.n} was @$was, which another pane had too") }
+    }
+}
+
+/// The words that name a `phux` command: three at most. A name, a path or anything else that a person chose comes after them.
+priv fn old_command(argv: Vec<str>) -> Option<str> {
+    if argv.is_empty() || terminal.base_name(argv[0]) != "phux" { return .None }
+    let out: Vec<str> = ["phux"]
+    for word in argv[1..] {
+        if out.len() > 3 || word.is_empty() || !std.bytes.of_str(word).all({ b => (b >= 'a' && b <= 'z') || b == '-' }) { break }
+        out.push(word.clone())
+    }
+    .Some(std.text.join(out, " "))
+}

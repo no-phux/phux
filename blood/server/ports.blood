@@ -1,0 +1,376 @@
+/// All that clients forward: who listens for whom, on this computer for a client elsewhere or there for a port here, and
+/// the connections of each. Every client can see who listens.
+namespace phuxd
+
+priv const MOST_LISTENERS_OF_ONE: u64 = 16
+priv const MOST_LISTENERS: u64 = 256
+priv const LONGEST_NAME: u64 = 255
+/// There may be no room for another file.
+priv const DEAF_NS: u64 = 100_000_000
+/// So many are taken before others have their turn.
+priv const TAKEN_AT_ONCE: u64 = 32
+
+@derive(std.Json)
+pub struct ListenSpec { pub listen_host: str, pub listen_port: u16, pub host: str, pub port: u16 }
+
+@derive(std.Json, Copy)
+priv struct Traffic { active: u32, to_target: u64, from_target: u64 }
+
+@derive(std.Json)
+priv struct Listed { id: u64, direction: str, client_id: u64, client_name: str, spec: ListenSpec, since_ms: u64, traffic: Option<Traffic> }
+
+priv struct Listening {
+    id: u64,
+    client: u32,
+    /// For the log: its client, which may be gone.
+    by: Doer,
+    spec: ListenSpec,
+    since_ms: u64,
+    /// None: the client listens itself.
+    sockets: Option<Vec<i32>> = .None,
+    /// Bytes of the connections that are over.
+    came: u64 = 0,
+    went: u64 = 0,
+    /// Nobody is taken until then.
+    deaf_until: Option<u64> = .None,
+    watched: bool = false,
+}
+
+@derive(Copy)
+priv enum PortNews { Accepted { listener: u64, id: u64 }, Stopped { listener: u64 } }
+
+/// What a client did not hear yet, and the call that waits for more.
+priv struct Hears { client: u32, news: Vec<PortNews> = [], waits: Option<(u32, u64)> = .None }
+
+/// A connection or a listener that is being made.
+priv struct Making { id: u64, call: u32, client: u32, by: Doer, to: str, spec: Option<ListenSpec>, until: u64 }
+
+/// `Ask` is whether one that came from there may come in.
+pub enum PortWork { Dial(u64, ToDial), Listen(u64, Vec<str>, u16), Ask(u64, std.sys.IpAddr) }
+/// A connection is a raw descriptor.
+pub enum PortDid { Dialed(u64, Result<i32, str>), Bound(u64, Result<Bound, str>), Asked(u64, Result<(), str>) }
+
+pub linear struct Ports {
+    links: Vec<Link>,
+    priv listeners: Vec<Listening> = [],
+    priv hears: Vec<Hears> = [],
+    priv making: Vec<Making> = [],
+    priv works: Vec<PortWork> = [],
+    /// Sockets that are to be closed.
+    priv ends: Vec<i32> = [],
+    /// Given last, to a connection or a listener. None is used again.
+    priv last: u64 = 0,
+}
+
+pub fn Ports.new() -> Ports { Ports { links: [] } }
+pub fn Ports.take_work(mut p: Ports) -> Vec<PortWork> { std.mem.take(mut p.works) }
+
+pub fn spec_in(ask: Use) -> ListenSpec fails { edge.No } {
+    let spec = asked_in<ListenSpec>(ask)?
+    if spec.listen_host.len() > LONGEST_HOST || spec.host.len() > LONGEST_HOST { fail misasked("the name of a host is not that long") }
+    let is_to_something = if spec.host.starts_with("/") { spec.port == 0 } else { !spec.host.is_empty() && spec.port != 0 }
+    if ask.method == "host.forward.announce" && (spec.listen_host.is_empty() || !is_to_something) { fail misasked("it has to say where it listens, and for what") }
+    if !is_to_something { fail misasked("a server listener names the target its client dials: a host and port, or a Unix socket path") }
+    spec
+}
+
+pub fn ListenSpec.to_listen(s: ListenSpec) -> Vec<str> fails { edge.No } { families(s.listen_host)? }
+
+// ---- What is asked ----
+
+pub fn Ports.asked(mut p: Ports, mut host: Host, one: PortCall, now: u64) needs { std.os.Libc } {
+    let said = try p.does(mut host, one, now)
+    if said is .Ok(text) { if text is .Some(json) { host.answered(one.call, .Ok(json_of(json))) } } else if said is .Err(no) { host.answered(one.call, .Err(no)) }
+}
+
+/// The answer, unless it comes later.
+priv fn Ports.does(mut p: Ports, mut host: Host, one: PortCall, now: u64) -> Option<str> needs { std.os.Libc } fails { edge.No } {
+    match one.ask {
+        .Open(to, dial) => {
+            if p.links_of(one.client) >= MOST_OPEN { fail misasked("this client has $MOST_OPEN connections open; close one") }
+            let id = p.makes(host, one, to, .None, now)
+            p.works.push(.Dial(id, dial.clone()))
+        },
+        .Read(id) => { let i = p.link(one.client, id)?; p.links[i].read(mut host, one.call, now); p.links[i].step(mut host, now) },
+        .Write(id, piece) => { let i = p.link(one.client, id)?; p.links[i].send(mut host, one.call, piece); p.links[i].step(mut host, now) },
+        .Close(id) => { if (try p.link(one.client, id)) is .Ok(i) { p.links[i].ends(mut host, "closed") }; return .Some("null") },
+        .Listen(spec, hosts) => {
+            p.has_room_to_listen(one.client)?
+            let id = p.makes(host, one, literal(spec.listen_host, spec.listen_port), .Some(spec.clone()), now)
+            p.works.push(.Listen(id, hosts.clone(), spec.listen_port))
+        },
+        .Announce(spec) => {
+            p.has_room_to_listen(one.client)?
+            p.last += 1
+            p.keeps_listener(mut host, Listening { id: p.last, client: one.client, by: doer_of(host, one.client), spec: spec.clone(), since_ms: host.at.n })
+            return .Some(p.listed(host, p.listeners.len() - 1))
+        },
+        .List => return .Some("[${std.text.join([p.listed(host, i) for i in 0..p.listeners.len()], ",")}]"),
+        .Stop(id) => { p.stops(mut host, one.client, id)?; return .Some("null") },
+        .Next => {
+            let n = p.hears_of(one.client)
+            if p.hears[n].waits is .Some(_) { fail misasked("this client waits for that already") }
+            p.hears[n].waits = .Some((one.call, now + ASKS_AGAIN_NS))
+        },
+    }
+    .None
+}
+
+priv fn Ports.makes(mut p: Ports, host: Host, one: PortCall, to: str, spec: Option<ListenSpec>, now: u64) -> u64 {
+    p.last += 1
+    p.making.push(Making { id: p.last, call: one.call, client: one.client, by: doer_of(host, one.client), to: to.clone(), spec: spec.clone(), until: now + DIALS_NS })
+    p.last
+}
+
+/// One that left keeps its number in the log.
+priv fn doer_of(host: Host, client: u32) -> Doer { host.doer(client) ?? Doer { actor: LogActor {}, client, name: "" } }
+
+priv fn Listening.direction(one: Listening) -> str { if one.sockets is .Some(_) { "remote" } else { "local" } }
+priv fn Listening.at(one: Listening) -> str { shown_to(literal(one.spec.listen_host, one.spec.listen_port)) }
+
+priv fn Ports.keeps_listener(mut p: Ports, mut host: Host, one: Listening) {
+    host.logs_listens(one.by, one.id, one.at(), one.direction())
+    p.listeners.push(one.clone())
+}
+
+priv fn Ports.link(p: Ports, client: u32, id: u64) -> u64 fails { edge.No } {
+    p.links.find_index({ one => one.id == id && one.client == client && !one.is_over && !one.is_held }) ?? { fail not_open(id) }
+}
+
+/// Also those that are being made.
+priv fn Ports.links_of(p: Ports, client: u32) -> u64 {
+    let n: u64 = 0
+    for one in p.links { if one.client == client && !one.is_over { n += 1 } }
+    for one in p.making { if one.client == client && one.spec is .None { n += 1 } }
+    n
+}
+
+/// One that was ended counts until its client heard of it.
+priv fn Ports.has_room_to_listen(p: Ports, client: u32) fails { edge.No } {
+    let (its, all) = (0u64, p.listeners.len())
+    for one in p.listeners { if one.client == client { its += 1 } }
+    for one in p.making { if one.spec is .Some(_) { all += 1; if one.client == client { its += 1 } } }
+    for one in p.hears { if one.client == client { for news in one.news { if news is .Stopped { .. } { its += 1 } } } }
+    if its >= MOST_LISTENERS_OF_ONE { fail misasked("this client has $MOST_LISTENERS_OF_ONE listeners; stop one") }
+    if all >= MOST_LISTENERS { fail misasked("this server has $MOST_LISTENERS listeners already") }
+}
+
+priv fn Ports.hears_of(mut p: Ports, client: u32) -> u64 {
+    if (p.hears.find_index { one => one.client == client }) is .Some(n) { return n }
+    p.hears.push(Hears { client })
+    p.hears.len() - 1
+}
+
+priv fn Ports.listed(p: Ports, host: Host, i: u64) -> str {
+    let one = p.listeners[i].clone()
+    let name = if host.at(one.client) is .Some(at) { host.clients[at].name.clone() } else { "" }
+    let (active, came, went) = (0u32, one.came, one.went)
+    for link in p.links { if link.listener == Option.Some(one.id) && !link.is_over { let (c, w) = link.carried(); active += 1; came += c; went += w } }
+    std.json.encode(Listed {
+        id: one.id, direction: one.direction(), client_id: one.client.to_u64(),
+        client_name: name[..std.text.floor_char_boundary(name, LONGEST_NAME)].clone(), spec: one.spec, since_ms: one.since_ms,
+        traffic: if one.sockets is .Some(_) { .Some(Traffic { active, to_target: came, from_target: went }) } else { .None },
+    })
+}
+
+/// Whoever has the listener hears of it. What is connected goes on.
+priv fn Ports.stops(mut p: Ports, mut host: Host, client: u32, id: u64) fails { edge.No } {
+    let i = p.listeners.find_index({ one => one.id == id }) ?? { fail misasked("no listener $id") }
+    let of = p.listeners[i].client
+    if !is_same_or_owner(host, client, of) { fail misasked("only the owner stops the listener of another device") }
+    p.forgets(mut host, i, doer_of(host, client), "stopped")
+    if of != client { let n = p.hears_of(of); p.hears[n].news.push(.Stopped { listener: id }) }
+}
+
+priv fn is_same_or_owner(host: Host, client: u32, other: u32) -> bool {
+    let me = host.clients[host.at(client) ?? { return false }].caller.actor.principal
+    if me is .Owner { return true }
+    if host.at(other) is .Some(i) { host.clients[i].caller.actor.principal == me } else { false }
+}
+
+priv fn Ports.forgets(mut p: Ports, mut host: Host, i: u64, by: Doer, why: str) {
+    let one = p.listeners.remove(i) ?? { return }
+    host.logs_stopped(by, one.client, one.id, one.at(), one.direction(), why)
+    if one.sockets is .Some(all) { p.ends.append_cloned(all) }
+}
+
+// ---- What came of it ----
+
+/// A thread is done with one.
+pub fn Ports.did(mut p: Ports, mut host: Host, move what: PortDid, now: u64) needs { std.os.Libc } {
+    match move what {
+        .Dialed(id, said) => {
+            let .Some(one) = p.made(id) else { if said is .Ok(raw) { std.os.close_quiet(std.os.from_raw(raw)) }; return }
+            match said {
+                .Ok(raw) => { p.keeps(Link.new(id, one.by, one.to, std.os.from_raw(raw), now)); host.logs_opened(one.by, id, one.to); host.answered(one.call, .Ok(json_of("$id"))) },
+                .Err(why) => host.answered(one.call, .Err(misasked("could not connect to ${one.to}: $why"))),
+            }
+        },
+        .Bound(id, said) => {
+            let .Some(one) = p.made(id) else { if said is .Ok(all) { p.ends.append_cloned(all.sockets) }; return }
+            match said {
+                .Ok(all) => {
+                    let spec = one.spec ?? { return }
+                    p.keeps_listener(mut host, Listening { id, client: one.client, by: one.by, spec: ListenSpec { listen_host: all.host, listen_port: all.port, ..spec }, since_ms: host.at.n, sockets: .Some(all.sockets) })
+                    host.answered(one.call, .Ok(json_of(p.listed(host, p.listeners.len() - 1))))
+                },
+                .Err(why) => host.answered(one.call, .Err(misasked("cannot listen on ${one.to}: $why"))),
+            }
+        },
+        .Asked(id, said) => {
+            let .Some(i) = (p.links.find_index { one => one.id == id && one.is_held && !one.is_over }) else { return }
+            if said is .Err(why) { host.notes.push("a connection to forward was refused: $why"); return p.links[i].ends(mut host, "error") }
+            p.links[i].is_held = false
+            p.comes(mut host, i)
+        },
+    }
+}
+
+priv fn Ports.made(mut p: Ports, id: u64) -> Option<Making> {
+    let i = p.making.find_index({ one => one.id == id })?
+    .Some(p.making.remove(i) ?? { return .None })
+}
+
+priv fn Ports.keeps(mut p: Ports, move one: Link) needs { std.os.Libc } {
+    one.never_waits()
+    p.links.push(move one)
+}
+
+/// Tells the client of one that its listener took.
+priv fn Ports.comes(mut p: Ports, mut host: Host, i: u64) {
+    let (client, id) = (p.links[i].client, p.links[i].id)
+    let .Some(listener) = p.links[i].listener else { return }
+    host.logs_taken(p.links[i].by, listener, .Some(id), p.links[i].to, p.links[i].peer_port)
+    let n = p.hears_of(client)
+    // What is over by then it need not know.
+    p.hears[n].news = [one for one in p.hears[n].news if if one is .Accepted { id: was, .. } { p.links.any({ link => link.id == was && !link.is_over }) } else { true }]
+    p.hears[n].news.push(.Accepted { listener, id })
+}
+
+/// The poll says that there is something with this number.
+pub fn Ports.ready(mut p: Ports, mut host: Host, id: u64, now: u64) needs { std.os.Libc } {
+    if (p.links.find_index { one => one.id == id }) is .Some(i) { return p.links[i].step(mut host, now) }
+    let .Some(i) = (p.listeners.find_index { one => one.id == id }) else { return }
+    for raw in p.listeners[i].sockets ?? [] { p.takes_from(mut host, i, raw, now) }
+}
+
+/// One that is more than its client may have is closed at once.
+priv fn Ports.takes_from(mut p: Ports, mut host: Host, i: u64, raw: i32, now: u64) needs { std.os.Libc } {
+    let (client, listener, by, at) = (p.listeners[i].client, p.listeners[i].id, p.listeners[i].by.clone(), p.listeners[i].at())
+    for _ in 0..TAKEN_AT_ONCE {
+        let socket = std.os.from_raw(raw)
+        let came = try std.os.accept_nonblocking(socket)
+        let _ = std.os.into_raw(move socket)
+        match move came {
+            .Ok(fd) => {
+                let peer_port = port_of_peer(fd)
+                if p.links_of(client) >= MOST_OPEN { host.logs_taken(by, listener, .None, at, peer_port); std.os.close_quiet(move fd); continue }
+                p.last += 1
+                sends_at_once(fd)
+                // The policy can be another one than when it began to listen.
+                p.works.push(.Ask(p.last, from_where(fd)))
+                p.keeps(Link.new(p.last, by, at, move fd, now, .Some(listener), peer_port))
+            },
+            .Err(e) => {
+                if e.code == std.os.ECONNABORTED || e.code == std.os.EINTR { continue }
+                if e.code != std.os.EAGAIN { p.listeners[i].deaf_until = .Some(now + DEAF_NS) }
+                return
+            },
+        }
+    }
+}
+
+// ---- Each round ----
+
+/// Ends what belongs to who is gone or may not have it any more, answers who waited long enough, and has the poll watch
+/// what is waited for.
+pub fn Ports.step(mut p: Ports, mut host: Host, mut poll: std.sys.Poller, now: u64) needs { std.os.Libc, std.sys.Poll } {
+    if p.is_idle() { return }
+    for client in p.clients() { if !may_still_forward(host, client) { p.leaves(mut host, client) } }
+    for i in 0..p.links.len() { if now >= p.links[i].until() { p.links[i].step(mut host, now) } }
+    for one in std.mem.take(mut p.making) { if now >= one.until { host.answered(one.call, .Err(misasked("no answer from ${one.to} within ${DIALS_NS / 1_000_000_000} s"))) } else { p.making.push(one.clone()) } }
+    for n in 0..p.hears.len() { p.tells(mut host, n, now) }
+    p.watches(mut host, mut poll, now)
+}
+
+priv fn Ports.is_idle(p: Ports) -> bool { p.links.is_empty() && p.listeners.is_empty() && p.making.is_empty() && p.hears.is_empty() && p.ends.is_empty() }
+
+priv fn Ports.clients(p: Ports) -> Vec<u32> {
+    let all = [one.client for one in p.listeners]
+    for one in p.links { all.push(one.client) }
+    for one in p.making { all.push(one.client) }
+    for one in p.hears { all.push(one.client) }
+    all.sort()
+    all.dedup()
+    all
+}
+
+priv fn may_still_forward(host: Host, client: u32) -> bool {
+    let i = host.at(client) ?? { return false }
+    host.lacks_on(i, needs(.Input), .Host, "forward ports here") is .None
+}
+
+priv fn Ports.leaves(mut p: Ports, mut host: Host, client: u32) {
+    for i in 0..p.links.len() { if p.links[i].client == client && !p.links[i].is_over { p.links[i].ends(mut host, "disconnected") } }
+    while (p.listeners.find_index { one => one.client == client }) is .Some(i) { p.forgets(mut host, i, p.listeners[i].by.clone(), "disconnected") }
+    for one in p.making { if one.client == client { host.answered(one.call, .Err(misasked("its client left"))) } }
+    for one in p.hears { if one.client == client { if one.waits is .Some(w) { host.answered(w.0, .Err(misasked("its client left"))) } } }
+    p.making.retain { one => one.client != client }
+    p.hears.retain { one => one.client != client }
+}
+
+priv fn Ports.tells(mut p: Ports, mut host: Host, n: u64, now: u64) {
+    let .Some((call, until)) = p.hears[n].waits else { return }
+    if p.hears[n].news.is_empty() && now < until { return }
+    p.hears[n].waits = .None
+    let text = if p.hears[n].news.is_empty() { "null" } else {
+        match p.hears[n].news[0] { .Accepted { listener, id } => "{\"accepted\":{\"listener\":$listener,\"id\":$id}}", .Stopped { listener } => "{\"stopped\":{\"listener\":$listener}}" }
+    }
+    if !p.hears[n].news.is_empty() { p.hears[n].news = p.hears[n].news[1..].to_vec() }
+    host.answered(call, .Ok(json_of(text)))
+}
+
+priv fn Ports.watches(mut p: Ports, mut host: Host, mut poll: std.sys.Poller, now: u64) needs { std.os.Libc, std.sys.Poll } {
+    let i: u64 = 0
+    while i < p.links.len() {
+        p.links[i].watch(mut host, mut poll)
+        if !p.links[i].is_over { i += 1; continue }
+        let link = p.links.remove(i) ?? { continue }
+        let (came, went) = link.carried()
+        // Of one that was not let in nobody heard, so it has no end either.
+        if !link.is_held { host.logs_closed(link.by, link.id, link.to, went, came, link.why) }
+        if link.listener is .Some(of) { if (p.listeners.find_index { one => one.id == of }) is .Some(n) { p.listeners[n].came += came; p.listeners[n].went += went } }
+        link.close()
+    }
+    for n in 0..p.listeners.len() {
+        if p.listeners[n].deaf_until is .Some(t) { if now >= t { p.listeners[n].deaf_until = .None } }
+        let wants = p.listeners[n].deaf_until is .None
+        if wants == p.listeners[n].watched { continue }
+        p.listeners[n].watched = wants
+        for raw in p.listeners[n].sockets ?? [] {
+            let token = Whose.Port(p.listeners[n].id).token()
+            if wants { std.sys.Poll.register(mut poll, raw, token, interest(.Read)) ?? {} } else { std.sys.Poll.deregister(mut poll, raw) ?? {} }
+        }
+    }
+    for raw in std.mem.take(mut p.ends) {
+        std.sys.Poll.deregister(mut poll, raw) ?? {}
+        std.os.close_quiet(std.os.from_raw(raw))
+    }
+}
+
+/// When something is due, whatever happens until then.
+pub fn Ports.until(p: Ports) -> Option<u64> {
+    let at = NEVER
+    for one in p.links { at = std.num.min(at, one.until()) }
+    for one in p.making { at = std.num.min(at, one.until) }
+    for one in p.hears { if one.waits is .Some(w) { at = std.num.min(at, if one.news.is_empty() { w.1 } else { 0 }) } }
+    for one in p.listeners { if one.deaf_until is .Some(t) { at = std.num.min(at, t) } }
+    if at == NEVER { .None } else { .Some(at) }
+}
+
+pub fn Ports.close(move p: Ports) needs { std.os.Libc } {
+    let Ports { links, listeners, ends, .. } = move p
+    for one in move links { one.close() }
+    for one in listeners { ends.append_cloned(one.sockets ?? []) }
+    for raw in ends { std.os.close_quiet(std.os.from_raw(raw)) }
+}

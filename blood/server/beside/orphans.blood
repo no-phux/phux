@@ -1,0 +1,92 @@
+/// The numbers of the programs that run for plugins, in a file each. A server that was killed leaves them behind, and
+/// the next one ends what still runs of them. It is careful: a number can be somebody else's by now.
+namespace phuxd
+
+/// So long they have to end when they are asked to.
+pub const ENDS_NS: u64 = 5_000_000_000
+
+/// `<startup>.<server>.pid`, as the server in Rust has it.
+@derive(std.Json)
+priv struct PidFile { pid: i32, pgid: i32, start_time: str, server_pid: i32 = 0, server_start_time: str = "", boot_id: str = "" }
+
+pub fn Lasting.pid_file(l: Lasting, store: str) -> str needs { std.sys.Process } { "${l.dir(store)}/${l.id}.${std.sys.Process.pid()}.pid" }
+
+priv bundle Watches = { std.sys.Fs, Bsd, terminal.Runs }
+
+pub fn write_pid_file(path: str, pid: i32) needs { std.sys.Fs, std.sys.Process, Bsd } {
+    let me = std.sys.Process.pid().to_i32()
+    let file = PidFile { pid, pgid: pid, start_time: start_of_process(pid) ?? { return }, server_pid: me, server_start_time: start_of_process(me) ?? "", boot_id: boot_text() ?? "" }
+    std.sys.write_text(path, std.json.encode(file)) ?? { return }
+    plugin.with_mode(path, 0o600)
+}
+
+/// What is to become of one.
+@derive(Copy, Eq, Show)
+priv enum Fate { Ends, Stays, Forgotten }
+
+priv struct Orphan { path: str, file: PidFile }
+
+priv fn fate_of(f: PidFile, boot: Option<str>) -> Fate needs { Watches } {
+    if !f.boot_id.is_empty() && boot != Option.Some(f.boot_id.clone()) { return .Forgotten }
+    if f.has_server() { return .Stays }
+    if f.pid != f.pgid || f.pid <= 1 { return .Forgotten }
+    if f.still_runs() { .Ends } else { .Forgotten }
+}
+
+/// One whose start can't be read counts as there.
+priv fn PidFile.has_server(f: PidFile) -> bool needs { Watches } {
+    if f.server_pid <= 0 || !terminal.exists(f.server_pid) { return false }
+    let start = start_of_process(f.server_pid) ?? { return true }
+    f.server_start_time.is_empty() || start == f.server_start_time
+}
+
+/// It is the same process, or it has left some behind in its group that began after it.
+priv fn PidFile.still_runs(f: PidFile) -> bool needs { Watches } {
+    if terminal.exists(f.pid) { return start_of_process(f.pid) == Option.Some(f.start_time.clone()) }
+    let began = ticks_of(f.start_time) ?? { return false }
+    started_in_group(f.pgid).any { at => at >= began }
+}
+
+pub struct Orphans { priv all: Vec<Orphan> = [], priv until: u64 = 0, priv was_killed: bool = false }
+
+/// Asks those to end that have no server any more.
+pub fn Orphans.find(store: str, now: u64) -> Orphans needs { Watches } {
+    let (o, boot) = (Orphans { until: now + ENDS_NS }, boot_text())
+    for path in pid_files(startup_dir(store)) {
+        let file = std.json.decode<PidFile>(std.sys.Fs.read_text(path) ?? { continue }) ?? { let _ = std.sys.Fs.remove(path) ?? {}; continue }
+        match fate_of(file, boot) {
+            .Stays => {},
+            .Forgotten => { let _ = std.sys.Fs.remove(path) ?? {} },
+            .Ends => { terminal.signal_group(file.pgid, std.os.SIGTERM) ?? {}; o.all.push(Orphan { path: path.clone(), file }) },
+        }
+    }
+    o
+}
+
+priv fn pid_files(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for owner in std.sys.Fs.list(dir) ?? [] {
+        for one in std.sys.Fs.list("$dir/${owner.name}") ?? [] {
+            let (name, path) = (one.name.clone(), "$dir/${owner.name}/${one.name}")
+            if name.ends_with(".pid.tmp") { let _ = std.sys.Fs.remove(path) ?? {} } else if name.ends_with(".pid") { out.push(path) }
+        }
+    }
+    out
+}
+
+/// Goes on with it, and says whether all are gone, or nothing more can be done.
+pub fn Orphans.are_gone(mut o: Orphans, now: u64) -> bool needs { Watches } {
+    if o.all.is_empty() { return true }
+    let boot = boot_text()
+    o.all.retain { one =>
+        let stays = fate_of(one.file, boot) is .Ends
+        if !stays { let _ = std.sys.Fs.remove(one.path) ?? {} }
+        stays
+    }
+    if now < o.until { return o.all.is_empty() }
+    if o.was_killed { return true }
+    for one in o.all { terminal.signal_group(one.file.pgid, std.sys.SIGKILL) ?? {} }
+    o.was_killed = true
+    o.until = now + 2_000_000_000
+    false
+}

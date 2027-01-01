@@ -1,0 +1,116 @@
+/// Who among the programs may say what: nobody answers for another, and a run is for who can show that it is theirs.
+namespace phuxd
+
+/// What a program can say of a run, without the run and the registration.
+priv const OF_A_RUN: [str; 15] = [
+    "\"type\":\"block_ended\",\"outcome\":{\"exited\":{\"code\":0}}", "\"type\":\"block_lost\"", "\"type\":\"block_status\",\"activity\":\"idle\"",
+    "\"type\":\"block_keep\",\"saved\":{\"format\":\"x/1\",\"bytes\":\"\"}", "\"type\":\"block_unask\",\"ask\":\"q\"", "\"type\":\"block_withdraw\",\"why\":\"archived\"",
+    "\"type\":\"block_withdraw\",\"why\":\"not_shared\"", "\"type\":\"block_rebind\"", "\"type\":\"block_started\"", "\"type\":\"block_failed\",\"failed\":{\"stage\":\"exec\",\"why\":\"no\"}",
+    "\"type\":\"block_ask\",\"id\":\"q\",\"revision\":2,\"title\":\"?\",\"form\":\"confirm\",\"answerable\":true",
+    "\"type\":\"block_event\",\"name\":\"bell\",\"body\":{\"format\":\"x/1\",\"bytes\":\"\"}",
+    "\"type\":\"block_output\",\"output\":\"terminal\",\"item\":{\"chunk\":{\"seq\":1,\"body\":\"AA==\"}}",
+    "\"type\":\"input_taken\",\"operation\":\"aaaaaaaaaaaasaaaaaaaaaaabe\",\"verdict\":\"taken\"",
+    "\"type\":\"answer_taken\",\"operation\":\"aaaaaaaaaaaasaaaaaaaaaaabe\",\"ask\":\"q\",\"verdict\":\"taken\"",
+]
+
+/// The program at `i` says this line.
+priv fn Two.says(mut t: Two, i: u64, line: str) fails { Misread } {
+    let s = Speaker.new()
+    match s.hear(std.bytes.of_str(line)) {
+        .Said(what) => t.h.hear_program(i, what, 0),
+        .Bad(why) => fail Misread { why: "$line: $why" },
+        _ => fail Misread { why: line.clone() },
+    }
+}
+
+priv fn Two.is_refused(mut t: Two, i: u64, line: str) -> bool fails { Misread } {
+    t.h.makers[i].told = []
+    t.says(i, line)?
+    t.h.makers[i].told.any({ one => one is .NotTaken(_) })
+}
+
+priv fn Two.line(t: Two, more: str, generation: u64) -> str { "{$more,\"generation\":$generation,\"block\":\"${t.at.block.text()}\",\"run\":${t.run.n}}" }
+
+test "no program answers for another, whichever registration it names" {
+    provide { std.sys.Host } {
+        let t = wanted_by_two()?
+        t.h.is_up(Maker { id: 20, name: wire.CreatorName.new("evil.app")?, declaration: declaration()?, generation: .Some(wire.CreatorGeneration { n: 7 }), line: [7; 32], has_door: true, p: Program { is_listed: true } })
+        let evil = (t.h.makers.find_index { m => m.id == 20 }) ?? 0
+        t.says(t.index(1), t.line("\"type\":\"block_ask\",\"id\":\"q\",\"revision\":1,\"title\":\"?\",\"form\":\"confirm\",\"answerable\":true", 1))?
+        let _ = t.settles(.Done)
+        let (row, wrote) = (t.h.m.blocks.get_cloned(t.at.block), t.h.kept.numbered())
+        let live = t.h.live.blocks.get_cloned(t.at.block) ?? { assert false; return }
+        assert live.asks.len() == 1
+        for more in OF_A_RUN {
+            let s = Speaker.new()
+            let heard = s.hear(std.bytes.of_str(t.line(more, 1)))
+            std.test.assert_eq(more, if heard is .Bad(why) { why.clone() } else { "" }, "")
+            // Another one, the other of the same name that does not have the run, and the one that has it under a wrong number.
+            for (who, generation) in [(evil, 1u64), (evil, 7), (t.index(2), 1), (t.index(2), 2), (t.index(1), 2), (t.index(1), 0), (t.index(1), 99)] {
+                if !t.is_refused(who, t.line(more, generation))? { std.test.assert_eq("$who as $generation: $more", "done", "refused") }
+            }
+        }
+        assert !t.h.is_busy() && t.h.kept.numbered() == wrote
+        assert t.h.m.blocks.get_cloned(t.at.block) == row
+        let now = t.h.live.blocks.get_cloned(t.at.block) ?? { assert false; return }
+        assert now.asks == live.asks && now.status == live.status
+    }
+}
+
+test "only who was asked answers, and only what names this registration is taken" {
+    provide { std.sys.Host } {
+        let t = wanted_by_two()?
+        let owner = t.h.join(client.Hello.new("one"), Peer {})
+        t.h.ask(owner, .BlockRead(client.BlockRead { request_id: 1, to: .Block(t.at), method: "text", args: json_of("{}") }))
+        let asked = t.h.calls.all.len()
+        assert asked == 1
+        let number = t.h.calls.all[0].number
+        for (who, generation) in [(t.index(2), 1u64), (t.index(2), 2)] {
+            for answer in ["{\"ok\":{\"format\":\"x/1\",\"bytes\":\"\"}}", "{\"failed\":{\"refused\":\"no\"}}"] {
+                let line = "{\"type\":\"block_result\",\"request\":$number,\"generation\":$generation,\"answer\":$answer}"
+                assert t.is_refused(who, line)?
+            }
+        }
+        assert t.h.calls.all.len() == 1
+        for more in [
+            "\"type\":\"block_announce\",\"request\":1,\"announce\":{\"external\":\"u\",\"flavor\":\"shell\"}", "\"type\":\"list_done\"",
+            "\"type\":\"block_withdraw_external\",\"external\":\"t\",\"why\":\"archived\"",
+        ] {
+            for generation in [0u64, 2, 99] { assert t.is_refused(t.index(1), "{$more,\"generation\":$generation}")? }
+        }
+        assert t.h.m.blocks.len() == 1 && !t.h.is_busy()
+    }
+}
+
+/// A stale number could name anyone's shell.
+test "what a program says of its process is not believed" {
+    provide { std.sys.Host } {
+        let t = wanted_by_two()?
+        let was = t.h.m.blocks.get_cloned(t.at.block)
+        for what in ["block_started", "run_resumed"] {
+            t.h.hear_program(t.index(1), if what == "block_started" { .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block: t.at.block, run: t.run, proc: .Some(proc(4242, 1)) }) } else {
+                .RunResumed(creator.RunResumed { generation: wire.CreatorGeneration { n: 1 }, block: t.at.block, run: t.run, proc: .Some(proc(4242, 1)) })
+            }, 0)
+            let _ = t.settles(.Done)
+            assert t.h.m.blocks.get_cloned(t.at.block) == was
+        }
+    }
+}
+
+test "a proof that was never given, or was cancelled, opens nothing" {
+    provide { std.sys.Host } {
+        let secret = wire.Secret { bytes: [3; 32] }
+        let line = std.crypto.sha256(secret.bytes)
+        let of_others: Vec<[u8; 32]> = [ANOTHER]
+        for (kept, opens) in [([line].to_vec(), true), (of_others, false), (Vec<[u8; 32]>.new(), false)] {
+            let t = wanted_by_two()?
+            t.h.comes(30, DECLARED, .Some(secret), Peer {})?
+            let rows: Vec<(wire.CreatorGeneration, [u8; 32])> = []
+            for one in kept { rows.push((wire.CreatorGeneration { n: 1 }, one)) }
+            t.h.proven(30, DECLARED, .Some(secret), .Registrations(rows))
+            let at = (t.h.makers.find_index { m => m.id == 30 }) ?? 99
+            assert (t.h.makers[at].p.turned is .None) == opens
+            if t.h.makers[at].p.turned is .Some(why) { assert why.0 == "proof" }
+        }
+    }
+}

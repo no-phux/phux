@@ -1,0 +1,90 @@
+/// A folder that nobody else can look into, for the copies that `phux preview-upgrade` works on. It is locked while it is
+/// used, so the next run can tell one that a killed run left from one in use.
+namespace phuxd
+
+priv const PREVIEWS: str = "phux-preview-"
+/// Characters behind that.
+priv const RANDOM_PART: u64 = 24
+priv const ALNUM: str = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+
+pub linear struct PreviewFolder { pub path: str, lock: std.os.Fd }
+
+pub bundle PreviewFolders = { std.sys.Fs, std.sys.Random, std.sys.Clock, std.os.Libc }
+
+/// Makes one in `temp`, and removes what killed runs left there.
+pub fn PreviewFolder.in_temp(temp: str) -> PreviewFolder needs { PreviewFolders } fails { Refused } {
+    loop {
+        let path = "$temp/$PREVIEWS${random_part()?}"
+        std.os.mkdir_bytes(std.bytes.of_str(path), 0o700) catch { why => fail refused("making a private folder in $temp: ${why.message()}") }
+        // Another run may take it for a leftover until it is locked.
+        let mine: Result<Option<std.os.Fd>, std.os.Errno> = try locked_leftover(path)
+        match move mine {
+            .Ok(.Some(lock)) => { sweep(temp); return PreviewFolder { path, lock: move lock } },
+            .Ok(.None) => {},
+            .Err(why) => {
+                std.os.rmdir_bytes(std.bytes.of_str(path)) ?? {}
+                fail refused("locking a private folder in $temp: ${why.message()}")
+            },
+        }
+    }
+}
+
+priv fn random_part() -> str needs { std.sys.Random } fails { Refused } {
+    let (out, all) = ("", std.bytes.of_str(ALNUM))
+    for b in std.sys.Random.bytes(RANDOM_PART) ?? { fail refused("the system has no chance to give") } { out.push_char(std.text.Char(all[b.to_u64() % all.len()].to_u32())) }
+    out
+}
+
+pub fn is_preview_folder(name: str) -> bool {
+    let rest = name.strip_prefix(PREVIEWS) ?? { return false }
+    rest.len() == RANDOM_PART && std.bytes.of_str(rest).all({ b => std.text.is_ascii_alnum(b) })
+}
+
+/// The folder at `path`, locked. `.None`: a run uses it, or it is gone. Anything else fails, for it would fail again.
+priv fn locked_leftover(path: str) -> Option<std.os.Fd> needs { std.os.Libc } fails { std.os.Errno } {
+    let fd = std.os.open_bytes(std.bytes.of_str(path), std.os.O_RDONLY | std.os.O_CLOEXEC, 0) catch { why => {
+        if why.code == std.os.ENOENT { return .None }
+        fail why
+    } }
+    let has: Result<(), std.os.Errno> = try std.os.flock(fd, .ExclusiveNonBlocking)
+    // Whoever had it before may have removed it.
+    if has is .Ok(_) && is_still_at(fd, path) { return .Some(move fd) }
+    std.os.close_quiet(move fd)
+    if has is .Err(why) { if why.code != std.os.EAGAIN { fail why } }
+    .None
+}
+
+priv fn is_still_at(fd: std.os.Fd, path: str) -> bool needs { std.os.Libc } {
+    let (open, there) = (std.sys.stat_meta(fd.fstat() ?? { return false }), std.sys.stat_meta(std.os.lstat(path) ?? { return false }))
+    open.inode == there.inode && open.dev == there.dev
+}
+
+/// What can't be removed is somebody else's, or in use. The lock is held until the folder is gone.
+priv fn sweep(temp: str) needs { std.sys.Fs, std.os.Libc } {
+    for one in std.sys.Fs.list(temp) ?? [] {
+        let path = "$temp/${one.name}"
+        if !is_preview_folder(one.name) { continue }
+        let is = std.os.lstat(path) ?? { continue }
+        if !(std.sys.stat_meta(is).kind is .Dir) || std.os.current_euid() != .Some(std.sys.stat_uid(is)) { continue }
+        let free: Option<std.os.Fd> = locked_leftover(path) ?? { continue }
+        let .Some(lock) = move free else { continue }
+        std.sys.Fs.remove_tree(path) ?? {}
+        std.os.close_quiet(move lock)
+    }
+}
+
+/// Removes it from the disk, though a thread may still be writing there: a file that was made meanwhile keeps the folder
+/// from going.
+pub fn PreviewFolder.clear(f: PreviewFolder) needs { PreviewFolders } {
+    for _ in 0..100 {
+        std.sys.Fs.remove_tree(f.path) ?? {}
+        if !(std.sys.Fs.exists(f.path) ?? false) { break }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+pub fn PreviewFolder.remove(move f: PreviewFolder) needs { PreviewFolders } {
+    f.clear()
+    let PreviewFolder { path: _, lock } = move f
+    std.os.close_quiet(move lock)
+}

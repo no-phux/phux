@@ -1,0 +1,90 @@
+/// What an administrator of this machine turned off (docs/security.md#machine-policy). `phux-edge policy` reads it, as it
+/// does for the command line, so both judge it alike.
+namespace phuxd
+
+pub const REMEDY: str = "only an administrator of this machine can change its policy, so ask whoever manages it; `phux policy` shows it"
+priv const READS_NS: u64 = 10_000_000_000
+
+@derive(std.Json)
+priv struct Decision { transport: str, allowed: bool, reason: str = "" }
+@derive(std.Json)
+priv struct Explained { decisions: Vec<Decision> }
+@derive(std.Json)
+priv struct Judged { warnings: Vec<str>, explain: Explained, audit_reads: Option<str> = .None }
+@derive(std.Json)
+priv struct FromEdge { document: Judged, is_trusted: bool }
+
+/// What there is to say of the policy, why nothing is shared or forwarded from here, if that is so, and whether each read
+/// has to be in the signed log.
+@derive(Eq, Show)
+pub struct Policy { pub warnings: Vec<str> = [], pub no_share: Option<str> = .None, pub no_forward: Option<str> = .None, pub has_full_log: bool = false }
+
+/// What holds where nobody can read it: all that it could forbid to a server that runs already.
+pub fn untrusted(why: str) -> Policy { Policy { no_share: .Some(why.clone()), no_forward: .Some(why.clone()), has_full_log: true } }
+
+/// Whether the server at `socket` may run, and what it may do.
+pub fn read_policy(socket: str) -> Policy needs { inside.Writes, std.sys.Env, Bsd } fails { Refused } {
+    if place.machine_policy() is .None { return Policy {} }
+    let _ = puts_edge(own_edge(socket))?
+    judged_by(who_judges(socket))?
+}
+
+/// The edge for this program, and no other that lies somewhere. An install without one starts where there is no policy.
+pub fn who_judges(socket: str) -> Vec<str> needs { inside.Program, std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, Bsd } { place.in_profile([own_edge(socket)]) }
+
+/// What nobody can read may forbid anything.
+pub fn judged_by(edge: Vec<str>) -> Policy needs { std.sys.Process } fails { Refused } {
+    let judged = judgement(edge, [])?
+    if judged.forbids("unix")? is .Some(why) { fail Refused { why } }
+    Policy { no_share: judged.forbids("share")?, no_forward: judged.forbids("forward", ["hosts", "egress", "ingress"])?, has_full_log: judged.audit_reads == Option.Some("full"), warnings: judged.warnings }
+}
+
+priv fn judgement(edge: Vec<str>, about: Vec<str>) -> Judged needs { std.sys.Process } fails { Refused } {
+    if edge.is_empty() { fail Refused { why: "the machine policy can not be read: there is no phux-edge" } }
+    let program = edge[edge.len() - 1].clone()
+    let words = edge.clone()
+    words.append_move(["policy", "--explain"])
+    words.append_cloned(about)
+    let ask = std.sys.argv_command(words)
+    ask.stdout = .Capture
+    ask.timeout_ns = READS_NS
+    let said = std.sys.Process.run_status(ask) catch { _ => fail Refused { why: "the machine policy can not be read: $program does not start" } }
+    let (is_done, answer) = (said.status == .Code(0), try std.json.decode<FromEdge>(said.stdout))
+    let .Ok(known) = answer else { fail Refused { why: "the machine policy can not be read: $program says something else" } }
+    if !is_done || !known.is_trusted { fail Refused { why: "the machine policy can not be trusted" } }
+    known.document
+}
+
+/// Why not, or `.None` where it is allowed. A rule whose name ends with one of `besides` is about a place that was not
+/// named here, so it does not count. The command line judges those last.
+priv fn Judged.forbids(j: Judged, what: str, besides: Vec<str> = []) -> Option<str> fails { Refused } {
+    let said = j.explain.decisions.find({ d => d.transport == what }) ?? { fail Refused { why: "the machine policy can not be read: it says nothing of $what" } }
+    if said.allowed || besides.any({ one => said.reason.contains("network.allow-$one") || said.reason.contains("network.deny-$one") }) { .None } else { .Some(said.reason.clone()) }
+}
+
+@derive(Copy, Eq)
+pub enum Leads { Dials, Listens }
+
+/// Why nobody may come from there to what listens here for a client. Nothing but a yes lets one in.
+pub fn may_come(edge: Vec<str>, ip: std.sys.IpAddr) needs { inside.Writes } fails { Refused } {
+    if may_forward(edge, .None, .Some(ip), .Listens)? is .Some(why) { fail Refused { why } }
+}
+
+/// Why a client may not get there from here. The policy is read each time, since it counts from when it is written.
+pub fn may_forward(edge: Vec<str>, host: Option<str>, ip: Option<std.sys.IpAddr>, way: Leads) -> Option<str> needs { inside.Writes } fails { Refused } {
+    if place.machine_policy() is .None { return .None }
+    // Somebody may have cleared its folder since the server began.
+    if !edge.is_empty() { let _ = puts_edge(edge[edge.len() - 1])? }
+    forwards_by(edge, host, ip, way)?
+}
+
+pub fn forwards_by(edge: Vec<str>, host: Option<str>, ip: Option<std.sys.IpAddr>, way: Leads) -> Option<str> needs { std.sys.Process } fails { Refused } {
+    let about: Vec<str> = ["--transport", "forward"]
+    if way == .Listens { about.push("--listen") }
+    if host is .Some(name) { about.append_move(["--host", name.clone()]) }
+    // The port plays no part.
+    if ip is .Some(addr) { about.append_move(["--peer", std.sys.SocketAddr.from_ip(addr, 1).text()]) }
+    let besides: Vec<str> = if host is .None { ["hosts"] } else { [] }
+    if ip is .None { besides.append_move(["egress", "ingress"]) }
+    judgement(edge, about)?.forbids("forward", besides)?
+}

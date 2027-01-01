@@ -1,0 +1,26 @@
+/// How many pictures are on their way to a client that says which it has shown. More than it takes would only show
+/// later what is old by then.
+namespace phuxd
+
+priv const FEW: u64 = 2
+priv const MOST: u64 = 8
+
+pub struct Pace { priv on_way: Vec<(u32, u64)> = [], priv most: u64 = FEW, priv quickest: Option<u64> = .None, priv held: bool = false }
+
+pub fn Pace.has_room(mut p: Pace) -> bool {
+    let has = p.on_way.len() < p.most
+    p.held = p.held || !has
+    has
+}
+
+pub fn Pace.sent(mut p: Pace, cut: u32, now: u64) { p.on_way.push((cut, now)) }
+
+pub fn Pace.shown(mut p: Pace, cut: u32, now: u64) {
+    let .Some(at) = (p.on_way.find_index { one => one.0 == cut }) else { return }
+    let took = now - p.on_way[at].1
+    p.on_way = p.on_way[at + 1..].to_vec()
+    let held = std.mem.replace(mut p.held, false)
+    let .Some(quickest) = p.quickest else { p.quickest = .Some(took); return }
+    p.quickest = .Some(std.num.min(quickest, took))
+    if took > quickest * 2 { p.most = FEW } else if held && took <= quickest * 3 / 2 { p.most = std.num.min(MOST, p.most + 1) }
+}

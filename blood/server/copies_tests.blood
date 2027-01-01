@@ -1,0 +1,44 @@
+namespace phuxd
+
+priv const HOUR: u64 = 3_600_000_000_000
+
+/// Whether a copy of the store is asked for after so long.
+priv fn Host.copies_after(mut h: Host, ns: u64) -> bool {
+    h.now += ns
+    h.step()
+    h.take_jobs().any { one => one.job is .CopyEachDay }
+}
+
+test "the store is copied again and again, also after one that failed, and a new one not at once" {
+    provide { std.sys.Host, std.os.Libc } {
+        let h = bare_host()?
+        h.begins_copies()
+        assert !h.copies_after(0) && h.copies_after(HOUR)
+        // Not while it is being made.
+        assert !h.copies_after(HOUR)
+        h.copied(.Copied(.None))
+        assert !h.copies_after(HOUR - 1) && h.copies_after(1)
+        h.copied(.Failed(.Missing("x")))
+        assert h.notes.len() == 1 && h.copies_after(HOUR)
+        h.kept = Kept.new(7)
+        h.timers = []
+        h.begins_copies()
+        assert h.copies_after(0) && !h.has_work()
+    }
+}
+
+test "nobody hears where a session was left before the store has it" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let i = h.at(h.join(client.Hello.new("one"), Peer {})) ?? 0
+        h.showing(i, client.Showing { session: .Some(h.m.intake), tab: .Some(wire.TabKey { hi: 1, lo: 1 }), block: .Some(at.block) })
+        assert h.is_busy()
+        h.stored(h.kept.numbered(), .Done)
+        assert !h.is_busy() && !h.has_work()
+        h.shows_no_more(i)
+        assert h.is_busy()
+        // One that failed holds nobody up.
+        h.stored(h.kept.numbered(), .Failed(.Full("no room")))
+        assert !h.is_busy() && h.notes.len() == 1
+    }
+}

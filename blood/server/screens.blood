@@ -1,0 +1,117 @@
+/// What terminals are asked: pictures, text, signals, and what one would run.
+namespace phuxd
+
+/// A picture of it: for one view that asked, or for all.
+/// How many lines a viewer of a terminal wants above the screen, 0 for all, if that is what it sent up: 1, then the number.
+priv fn older(up: Option<Vec<u8>>) -> Option<u64> {
+    let all = up?
+    if all.len() != 5 || all[0] != 1 { return .None }
+    .Some(all[1].to_u64() << 24 | all[2].to_u64() << 16 | all[3].to_u64() << 8 | all[4].to_u64())
+}
+
+pub fn Shells.cut(mut s: Shells, i: u64, asked: Option<u32>, why: Option<wire.CutWhy>, lines: u64 = terminal.USUAL_HISTORY) {
+    if asked is .None && !s.all[i].is_watched { return }
+    let one = s.all[i].clone()
+    let size = wire.Size { width: one.size.cols.to_u32(), height: one.size.rows.to_u32(), unit: .Known(.Cells) }
+    let picture = s.ts.picture(one.n, lines) ?? { return s.failed(asked, one.generation, .Failed, "nothing of it is there to show") }
+    s.says.push(.Cut(creator.Cut {
+        request_id: asked, generation: one.generation, block: one.block, run: one.run, output: SCREEN, format: terminal.OUTPUT,
+        after: one.seq, size: .Some(size), why, bytes: picture.bytes.view_of().to_vec(),
+        leaves_out: if picture.leaves_out { .Some(true) } else { .None },
+    }))
+}
+
+pub fn Shells.failed(mut s: Shells, request: Option<u32>, generation: wire.CreatorGeneration, failure: wire.Failure, why: str) {
+    if request is .Some(request_id) { s.says.push(.RequestFailed(creator.RequestFailed { request_id, generation, failure, why: why.clone() })) }
+}
+
+pub fn Shells.view(mut s: Shells, m: creator.View, up: Option<Vec<u8>>) needs { Shelled } {
+    // All output that the picture will have in it goes before it.
+    s.hear()
+    match s.at(m.block, m.run) {
+        .Some(i) => s.cut(i, .Some(m.request_id), .None, older(up) ?? terminal.USUAL_HISTORY),
+        .None => s.failed(.Some(m.request_id), m.generation, .Failed, "its terminal is gone"),
+    }
+}
+
+pub fn Shells.answer(mut s: Shells, request_id: u32, generation: wire.CreatorGeneration, block: Option<wire.BlockKey>, run: Option<wire.RunId>, call: agents.Call, now: u64) needs { Shelled } {
+    let at = s.at(block ?? { return }, run ?? { return })
+    let .Some(i) = at else { return s.failed(.Some(request_id), generation, .Refused, "its terminal is gone") }
+    if call.method == PORTS { return s.looks_for_ports(i, request_id) }
+    match try s.result_of(i, call, now) {
+        .Ok(result) => s.says.push(.MethodResult(creator.MethodResult { request_id, generation, result })),
+        .Err(no) => s.failed(.Some(request_id), generation, .Refused, no.why),
+    }
+}
+
+pub fn no_because(why: str) -> terminal.Refused { terminal.Refused { why: why.clone() } }
+
+priv fn Shells.result_of(mut s: Shells, i: u64, call: agents.Call, now: u64) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
+    if is_about_agents(call.method) { return s.asked(i, call)? }
+    match call.method {
+        "signal" | "end" | "clipboard" => s.once(i, call, now)?,
+        "GET_SCREEN" => s.screen(i, call.args)?,
+        "text" => s.text(i, call.args)?,
+        _ => fail no_because("no method ${call.method}"),
+    }
+}
+
+pub fn Shells.signal(mut s: Shells, i: u64, method: str, args: wire.Opaque, now: u64) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
+    if args.format != "terminal.signal/1" { fail no_because("its arguments are terminal.signal/1") }
+    let sent = terminal.signal_of(method, args.bytes)?
+    s.ts.signal(s.all[i].n, sent, now)?
+    if sent == std.os.SIGSTOP || sent == std.os.SIGCONT { s.all[i].seat.is_frozen = sent == std.os.SIGSTOP; s.status(i) }
+    wire.Opaque { format: "terminal.sent/1", bytes: [] }
+}
+
+@derive(std.Json)
+priv struct ClipboardText { text: str }
+
+/// Answers its program, which asked for the clipboard (OSC 52) and whose person lets it read that.
+pub fn Shells.clipboard(mut s: Shells, i: u64, args: wire.Opaque, now: u64) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
+    if args.format != "terminal.clipboard/1" { fail no_because("its arguments are terminal.clipboard/1") }
+    let asked = std.json.decode_bytes<ClipboardText>(args.bytes) ?? { fail no_because("its arguments can't be read") }
+    if asked.text.len() > MOST_COPIED { fail no_because("that is more than 1 MiB") }
+    if s.all[i].is_over { fail no_because("its program has ended") }
+    s.ts.give_clipboard(s.all[i].n, std.bytes.of_str(asked.text), .None, now)
+    wire.Opaque { format: "terminal.sent/1", bytes: [] }
+}
+
+// ---- Running one again ----
+
+priv const ANEW: str = "Its conversation can't be taken up, so it would begin a new one."
+
+pub fn Shells.review(mut s: Shells, m: creator.Review) needs { Shelled } {
+    let launch = terminal.read_options(m.options.bytes) ?? { return s.failed(.Some(m.request_id), m.generation, .Refused, "its options can't be read") }
+    let saved = saved_from(m.saved)
+    match s.settings.next(launch, saved.program, saved.token) {
+        .Same => s.says_it_runs(m, launch, m.options),
+        .This(other) => s.says_it_runs(m, other, said_by(other)),
+        // Only its integration may know how, and that is on the disk.
+        .Asks => s.talks.asks(m, Talked { launch, saved, hears: s.settings.again.hears }, s.clock.ns),
+    }
+}
+
+/// What was found out of an agent that waited for it.
+pub fn Shells.talk_goes_on(mut s: Shells, t: Talk, goes: TakenUp) {
+    let (m, of) = (t.review.clone(), t.of.clone())
+    if goes.with is .Some(next) { return s.says_it_runs(m, next, said_by(next)) }
+    let is_agent = goes.is_agent || of.launch.restore is .Some(_) || of.saved.conversation is .Some(_) || (!of.launch.argv.is_empty() && s.book.kind_in(of.launch.argv) is .Some(_))
+    s.says_it_runs(m, of.launch, m.options, .Some(is_agent))
+}
+
+pub fn said_by(l: terminal.Launch) -> wire.Opaque { wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(l)) } }
+
+/// Says what it would run. With `asks` a person has to say so, and that is whether it's an agent.
+priv fn Shells.says_it_runs(mut s: Shells, m: creator.Review, next: terminal.Launch, options: wire.Opaque, asks: Option<bool> = .None) {
+    let saved = saved_from(m.saved)
+    let again = terminal.tried(next)
+    let whole: Option<str> = if next.argv.is_empty() { .Some("your shell, ${s.settings.shell}") } else if again is .Some(_) { .Some("and then your shell, ${s.settings.shell}") } else { .None }
+    // One like LD_PRELOAD can run something else, so the owner reads what each is set to.
+    let lines: Vec<str> = []
+    if whole is .Some(first) { lines.push(first) }
+    for (name, value) in next.env { lines.push("sets ${terminal.as_argument("${name}=${value}")}") }
+    let directory = if again is .Some(_) { next.cwd.clone() } else { either(saved.directory, either(next.last_cwd, next.cwd)) }
+    let summary = wire.StartSummary { argv: next.argv.clone(), directory, env_names: [one.0.clone() for one in next.env], note: if asks == Option.Some(true) { .Some(ANEW) } else { .None }, whole: if lines.is_empty() { .None } else { .Some(std.text.join(lines, "\n")) } }
+    s.says.push(.Reviewed(creator.Reviewed { request_id: m.request_id, generation: m.generation, options: options.clone(), summary, needs_owner: asks is .Some(_) }))
+}

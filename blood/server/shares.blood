@@ -1,0 +1,380 @@
+/// The creator `phux.share`: a folder that is a block, so whoever may see the block reads its files, and whoever may type
+/// into it writes them. What waits for the disk is done beside the loop, and here stands what is asked and who waits.
+namespace phuxd
+
+pub const SHARES: str = "phux.share"
+priv const FOLDER: str = "folder"
+priv const PAGE: str = "page"
+priv const CHANGED: str = "share.changed"
+priv const CHANGES: str = "share.changes"
+/// How often a share that somebody looks at is looked through for what other programs did.
+priv const LOOKS_EVERY_NS: u64 = 2_000_000_000
+/// What one share may have waiting, and what of it is read at once.
+priv const MOST_ASKED: u64 = 64
+priv const MOST_PATIENT: u64 = 256
+priv const MOST_READS: u64 = 4
+/// Most bytes that wait to be written, for all shares.
+priv const MOST_TO_WRITE: u64 = 64 * 1024 * 1024
+priv const OVER: str = "this folder is not shared any more"
+priv const BUSY: str = "too much is asked of this folder now; try again"
+
+/// Somebody waits for a change.
+@derive(Copy)
+priv struct Waits { number: u32, since: share.Since, until: u64, is_owner: bool, seen: bool = false }
+
+priv struct ToRead { number: u32, method: str, args: share.Said }
+
+priv struct Shared {
+    id: u64,
+    block: wire.BlockKey,
+    run: wire.RunId,
+    generation: wire.CreatorGeneration,
+    options: str,
+    place: str,
+    /// Another server process had it.
+    came: bool,
+    folder: share.Folder = share.Folder {},
+    /// None until it is open.
+    root: Option<i32> = .None,
+    /// None while a thread works on it.
+    state: Option<share.State> = .None,
+    /// Who hears what becomes of the change that is made now.
+    changes: Option<u32> = .None,
+    calls: Vec<(u32, share.Call)> = [],
+    reads: Vec<ToRead> = [],
+    /// So many are read now.
+    reading: u64 = 0,
+    waits: Vec<Waits> = [],
+    is_shown: bool = false,
+    look_at: u64 = 0,
+}
+
+/// What a thread is to do for the share with this number, and where.
+pub struct ToShare { pub id: u64, pub place: str, pub work: share.Work }
+
+pub struct Shares {
+    priv all: Vec<Shared> = [],
+    priv says: Vec<wire.FromCreator> = [],
+    priv does: Vec<ToShare> = [],
+    /// Who hears what became of a change that a thread still made when its share ended.
+    priv late: Vec<(u64, u32, wire.CreatorGeneration)> = [],
+    priv next: u64 = 1,
+    priv home: str,
+    /// Another server process will have them, so nothing is changed.
+    priv leaves: bool = false,
+}
+
+/// A server without a HOME has "/" for it.
+pub fn Shares.new(home: str) -> Shares { Shares { home: if home == "/" { "" } else { home.clone() } } }
+
+priv fn share_method(name: str, effect: wire.Effect, verb: wire.Verb, waits_secs: u32 = 0) -> wire.MethodSpec {
+    wire.MethodSpec { name: name.clone(), effect: .Known(effect), need: needs(verb), repeat: .Known(if effect == .Read { .Safe } else { .Once }), timeout_ms: (waits_secs + 30) * 1000 }
+}
+
+/// Who observes the block reads, and who may type into it writes.
+pub fn shares_declared() -> wire.Declaration fails { wire.Fault } {
+    let methods = [share_method(name, .Read, .Observe) for name in ["share.list", "share.read", "share.grep"]]
+    methods.push(share_method(CHANGES, .Read, .Observe, share.LONGEST_WAIT_SECS))
+    for name in ["share.write", "share.edit", "share.move", "share.remove", "share.restore"] { methods.push(share_method(name, .Write, .Input)) }
+    wire.Declaration {
+        name: wire.CreatorName.new(SHARES)?, version: VERSION, contract: CONTRACT, takes_flavors: false,
+        flavors: [wire.Flavor {
+            name: wire.FlavorName.new(FOLDER)?, title: "Shared folder", opens: true, open_need: needs(.Create), options_format: share.JSON,
+            outputs: [wire.OutputSpec { name: PAGE, delivery: .Known(.Snapshot), formats: [share.TEXT, share.MARKDOWN, share.PNG], watch: needs(.Observe) }],
+            input_need: needs(.Input),
+            methods,
+            events: [wire.EventSpec { name: CHANGED, need: needs(.Observe) }],
+            facts: wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: false, can_run_again: true, controllable: false, ends_with: .Server, holds_server: false },
+        }],
+    }
+}
+
+pub fn Shares.take_says(mut s: Shares) -> Vec<wire.FromCreator> { std.mem.take(mut s.says) }
+pub fn Shares.take_work(mut s: Shares) -> Vec<ToShare> { std.mem.take(mut s.does) }
+
+priv fn Shares.at(s: Shares, block: Option<wire.BlockKey>, run: Option<wire.RunId>) -> Option<u64> {
+    s.all.find_index { one => Option.Some(one.block) == block && Option.Some(one.run) == run }
+}
+
+// ---- What is asked ----
+
+pub fn Shares.told(mut s: Shares, what: wire.ToCreator, now: u64) needs { std.os.Libc } {
+    match what {
+        .Start(m) => s.start(m),
+        .Stop(m) => if s.at(.Some(m.block), .Some(m.run)) is .Some(i) { s.ends(i) },
+        .ClosedHere(m) => if s.at(.Some(m.block), .Some(m.run)) is .Some(i) { s.ends(i) },
+        .OutputWatched(m) => if s.at(.Some(m.block), .Some(m.run)) is .Some(i) { s.all[i].is_shown = m.watched; s.all[i].look_at = 0 },
+        .MethodRead(m) => s.reads(m, now) catch { no => s.refuses(m.request_id, m.generation, no.why) },
+        .MethodCall(m) => s.changes(m) catch { no => s.refuses(m.request_id, m.generation, no.why) },
+        .View(m) => s.refuses(m.request_id, m.generation, "it shows a page"),
+        .Review(m) => s.reviews(m) catch { no => s.refuses(m.request_id, m.generation, no.why) },
+        _ => {},
+    }
+    s.works(now)
+}
+
+priv fn Shares.refuses(mut s: Shares, request_id: u32, generation: wire.CreatorGeneration, why: str) {
+    s.says.push(.RequestFailed(creator.RequestFailed { request_id, generation, failure: .Refused, why: why.clone() }))
+}
+
+priv fn not_started(m: creator.Start, why: str) -> wire.FromCreator { .StartFailed(creator.StartFailed { generation: m.generation, block: m.block, run: m.run, stage: why.clone(), message: why.clone() }) }
+
+priv fn Shares.start(mut s: Shares, m: creator.Start) {
+    if s.at(.Some(m.block), .Some(m.run)) is .Some(i) {
+        if s.all[i].root is .Some(_) { s.says.push(.Started(creator.Started { generation: m.generation, block: m.block, run: m.run })) }
+        return
+    }
+    // People see the stage of a start that failed.
+    let options = share.options_of(m.options.format, m.options.bytes) catch { no => { s.says.push(not_started(m, no.why)); return } }
+    s.opens(m.block, m.run, m.generation, std.text.from_utf8_lossy(m.options.bytes), options, .None)
+}
+
+priv fn Shares.opens(mut s: Shares, block: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, text: str, options: share.Options, carried: Option<str>) {
+    let id = s.next
+    s.next += 1
+    s.all.push(Shared { id, block, run, generation, options: text.clone(), place: options.folder.clone(), came: carried is .Some(_) })
+    s.does.push(ToShare { id, place: options.folder.clone(), work: .Open { options: options.clone(), home: s.home.clone(), carried: carried.clone() } })
+}
+
+priv fn Shares.reviews(mut s: Shares, m: creator.Review) fails { terminal.Refused } {
+    let options = share.options_of(m.options.format, m.options.bytes) catch { no => fail no_because(no.why) }
+    let summary = wire.StartSummary { argv: [], directory: .Some(options.folder), note: .Some("shares this folder again, with whoever may see the block") }
+    s.says.push(.Reviewed(creator.Reviewed { request_id: m.request_id, generation: m.generation, options: m.options.clone(), summary, needs_owner: false }))
+}
+
+priv fn share_args(args: wire.Opaque) -> share.Said { share.Said { format: args.format.clone(), bytes: args.bytes.clone() } }
+
+/// Whether this is the owner at this computer.
+priv fn is_the_owner(by: wire.Attribution) -> bool { by.party == wire.Open.Known(.Principal(.Known(.Owner))) && by.evidence == wire.Open.Known(.Issued) }
+
+/// Who that is: as the owner reads it, and as nobody else is.
+priv fn who_of(by: wire.Attribution) -> (str, str) {
+    let party = match by.party {
+        .Known(.Principal(.Known(.Owner))) => "owner",
+        .Known(.Principal(.Known(.Credential(id)))) => "key $id",
+        .Known(.Block(at)) => "block ${at.host.text()} ${at.block.text()}",
+        _ => "unknown",
+    }
+    let plain = match by.party { .Known(.Principal(.Known(.Credential(id)))) => id.clone(), .Known(.Block(at)) => "block ${at.block.text()}", _ => party.clone() }
+    (by.label.clone() ?? plain, party)
+}
+
+/// Its folder may still be opened, as after an upgrade: then what is asked waits for that.
+priv fn Shares.there(s: Shares, block: Option<wire.BlockKey>, run: Option<wire.RunId>) -> u64 fails { terminal.Refused } {
+    let i = s.at(block, run) ?? { fail no_because(OVER) }
+    i
+}
+
+priv fn Shares.reads(mut s: Shares, m: creator.MethodRead, now: u64) fails { terminal.Refused } {
+    let i = s.there(m.block, m.run)?
+    if m.method != CHANGES {
+        if s.all[i].reads.len() >= MOST_ASKED { fail no_because(BUSY) }
+        s.all[i].reads.push(ToRead { number: m.request_id, method: m.method.clone(), args: share_args(m.args) })
+        return
+    }
+    let since = share.since_of(share_args(m.args)) catch { no => fail no_because(no.why) }
+    if s.all[i].waits.len() >= MOST_PATIENT { fail no_because(BUSY) }
+    s.all[i].waits.push(Waits { number: m.request_id, since, until: now + std.num.min(since.wait_secs, share.LONGEST_WAIT_SECS).to_u64() * 1_000_000_000, is_owner: is_the_owner(m.by) })
+}
+
+priv fn Shares.changes(mut s: Shares, m: creator.MethodCall) fails { terminal.Refused } {
+    let i = s.there(m.block, m.run)?
+    let waiting: u64 = m.args.bytes.len()
+    for one in s.all { for call in one.calls { waiting += call.1.args.bytes.len() } }
+    if s.all[i].calls.len() >= MOST_ASKED || waiting > MOST_TO_WRITE { fail no_because(BUSY) }
+    let (by, party) = who_of(m.by)
+    s.all[i].calls.push((m.request_id, share.Call { method: m.method.clone(), args: share_args(m.args), operation: m.operation.text(), by, party, is_owner: is_the_owner(m.by) }))
+}
+
+// ---- What is done beside the loop ----
+
+/// Gives the threads what is due.
+pub fn Shares.works(mut s: Shares, now: u64) needs { std.os.Libc } {
+    for i in 0..s.all.len() {
+        s.begins_reads(i)
+        s.answers_late(i, now)
+        s.begins_step(i, now)
+    }
+}
+
+priv fn Shares.begins_reads(mut s: Shares, i: u64) needs { std.os.Libc } {
+    let .Some(open) = s.all[i].root else { return }
+    let count = std.num.min(MOST_READS.saturating_sub(s.all[i].reading), s.all[i].reads.len())
+    let begun: u64 = 0
+    for one in s.all[i].reads[..count].to_vec() {
+        let root = share.handle_of(open) ?? { break }
+        begun += 1
+        s.does.push(ToShare { id: s.all[i].id, place: s.all[i].place.clone(), work: .Read { root, folder: s.all[i].folder.clone(), number: one.number, method: one.method.clone(), args: one.args.clone() } })
+    }
+    s.all[i].reading += begun
+    s.all[i].reads = s.all[i].reads[begun..].to_vec()
+}
+
+/// Somebody wants to know what other programs do.
+priv fn Shared.is_followed(one: Shared) -> bool { one.is_shown || one.waits.len() > 0 }
+
+priv fn Shared.wants_look(one: Shared, now: u64) -> bool { one.waits.any({ w => !w.seen }) || one.is_followed() && now >= one.look_at }
+
+priv fn Shares.begins_step(mut s: Shares, i: u64, now: u64) needs { std.os.Libc } {
+    if s.leaves || s.all[i].state is .None || s.all[i].calls.is_empty() && !s.all[i].wants_look(now) { return }
+    let .Some(open) = s.all[i].root else { return }
+    let root = share.handle_of(open) ?? { return }
+    let .Some(state) = std.mem.take(mut s.all[i].state) else { return share.close_handle(root) }
+    let call: Option<share.Call> = .None
+    if s.all[i].calls.is_empty() {
+        for w in 0..s.all[i].waits.len() { s.all[i].waits[w].seen = true }
+    } else if (try s.all[i].calls.remove(0)) is .Ok(one) {
+        s.all[i].changes = .Some(one.0)
+        call = .Some(one.1)
+    }
+    s.does.push(ToShare { id: s.all[i].id, place: s.all[i].place.clone(), work: .Step { root, folder: s.all[i].folder.clone(), state, call, draws: s.all[i].is_shown } })
+}
+
+/// A thread is done with something.
+pub fn Shares.did(mut s: Shares, id: u64, move what: share.Did, now: u64) needs { std.os.Libc } {
+    let i = (s.all.find_index { one => one.id == id }) ?? {
+        // It ended meanwhile.
+        if what is .Opened(.Ok(open)) { share.close_handle(open.root) }
+        if what is .Stepped(done) { if done.answer is .Some(said) { s.answers_late_one(id, said) } }
+        return
+    }
+    match move what {
+        .Opened(said) => s.opened(i, move said),
+        .Read(number, said) => { s.all[i].reading -= 1; s.answers(i, number, said) },
+        .Stepped(done) => s.stepped(i, move done, now),
+    }
+    s.works(now)
+}
+
+priv fn Shares.opened(mut s: Shares, i: u64, move said: Result<share.Opened, share.No>) needs { std.os.Libc } {
+    let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    match move said {
+        .Ok(open) => {
+            let share.Opened { root, folder, state } = move open
+            s.all[i].root = .Some(root)
+            s.all[i].folder = folder
+            s.all[i].state = .Some(state)
+            if !s.all[i].came { s.says.push(.Started(creator.Started { generation, block, run })) }
+        },
+        .Err(no) => if s.all[i].came { s.ends(i, false) } else {
+            let _ = s.all.remove(i) ?? { return }
+            s.says.push(.StartFailed(creator.StartFailed { generation, block, run, stage: no.why.clone(), message: no.why.clone() }))
+        },
+    }
+}
+
+priv fn Shares.answers(mut s: Shares, i: u64, request_id: u32, said: Result<share.Said, share.No>) {
+    s.says_answer(request_id, s.all[i].generation, said)
+}
+
+priv fn Shares.answers_late_one(mut s: Shares, id: u64, said: Result<share.Said, share.No>) {
+    let i = s.late.find_index({ one => one.0 == id }) ?? { return }
+    let (_, number, generation) = s.late[i]
+    let _ = s.late.remove(i) ?? { return }
+    s.says_answer(number, generation, said)
+}
+
+priv fn Shares.says_answer(mut s: Shares, request_id: u32, generation: wire.CreatorGeneration, said: Result<share.Said, share.No>) {
+    match said {
+        .Ok(one) => s.says.push(.MethodResult(creator.MethodResult { request_id, generation, result: wire.Opaque { format: one.format.clone(), bytes: one.bytes.clone() } })),
+        .Err(no) => s.refuses(request_id, generation, no.why),
+    }
+}
+
+priv fn Shares.stepped(mut s: Shares, i: u64, move done: share.Stepped, now: u64) {
+    let share.Stepped { state, is_news, answer, page } = move done
+    let (generation, block, run, last) = (s.all[i].generation, s.all[i].block, s.all[i].run, state.last())
+    s.all[i].state = .Some(state)
+    let is_done = if answer is .Some(said) { said is .Ok(_) } else { false }
+    if is_news || is_done {
+        let body = wire.Opaque { format: share.JSON, bytes: std.bytes.of_str("{\"next\":$last}") }
+        s.says.push(.Reported(creator.Reported { generation, block, run, name: CHANGED, body: .Some(body) }))
+    }
+    if answer is .Some(said) { if std.mem.take(mut s.all[i].changes) is .Some(number) { s.answers(i, number, said) } }
+    if page is .Some(one) { s.says.push(.SnapshotOutput(creator.SnapshotOutput { generation, block, run, output: PAGE, format: one.format.clone(), body: one.bytes.clone() })) }
+    // After a change it is looked at once more, and then drawn.
+    s.all[i].look_at = if is_news || is_done { now } else { now + LOOKS_EVERY_NS }
+    s.answers_waits(i, now)
+}
+
+/// Those who waited for what came, or waited long enough.
+priv fn Shares.answers_waits(mut s: Shares, i: u64, now: u64) {
+    let .Some(state) = s.all[i].state.clone() else { return }
+    let rest: Vec<Waits> = []
+    for w in std.mem.take(mut s.all[i].waits) {
+        let news = state.since(w.since.after, w.is_owner)
+        if w.seen && (!news.changes.is_empty() || news.missed || w.since.wait_secs == 0 || now >= w.until) {
+            s.answers(i, w.number, .Ok(share.Said { format: share.JSON, bytes: std.bytes.of_str(std.json.encode(news)) }))
+        } else { rest.push(w) }
+    }
+    s.all[i].waits = rest
+}
+
+priv fn Shares.answers_late(mut s: Shares, i: u64, now: u64) { if s.all[i].waits.any({ w => w.seen && now >= w.until }) { s.answers_waits(i, now) } }
+
+/// When something is due, whatever happens until then.
+pub fn Shares.until(s: Shares) -> Option<u64> {
+    let at: Option<u64> = .None
+    for one in s.all {
+        // What a thread has comes back by itself.
+        if one.state is .None || s.leaves { continue }
+        if one.is_followed() { at = .Some(std.num.min(at ?? one.look_at, one.look_at)) }
+        for w in one.waits { at = .Some(std.num.min(at ?? w.until, w.until)) }
+    }
+    at
+}
+
+// ---- The end, and the next server ----
+
+priv fn Shares.ends(mut s: Shares, i: u64, ok: bool = true) needs { std.os.Libc } {
+    let one = s.all.remove(i) ?? { return }
+    s.closes(one)
+    s.says.push(.Ended(creator.Ended { generation: one.generation, block: one.block, run: one.run, outcome: .Known(.Finished(wire.OutcomeFinished { ok })) }))
+}
+
+priv fn Shares.closes(mut s: Shares, one: Shared) needs { std.os.Libc } {
+    if one.root is .Some(root) { share.close_handle(root) }
+    for w in one.waits { s.refuses(w.number, one.generation, OVER) }
+    for r in one.reads { s.refuses(r.number, one.generation, OVER) }
+    for c in one.calls { s.refuses(c.0, one.generation, OVER) }
+    // The file may be written although the share is over, so that waits for the thread.
+    if one.changes is .Some(number) { s.late.push((one.id, number, one.generation)) }
+}
+
+/// What is gone is not open any more.
+pub fn Shares.keep_only(mut s: Shares, is_there: (wire.BlockKey, wire.RunId) -> bool) needs { std.os.Libc } {
+    let gone = [one.clone() for one in s.all if !is_there(one.block, one.run)]
+    if gone.is_empty() { return }
+    s.all.retain { one => is_there(one.block, one.run) }
+    for one in gone { s.closes(one) }
+}
+
+/// Another server process is to have them: from now on nothing is changed.
+pub fn Shares.leave(mut s: Shares) { s.leaves = true }
+pub fn Shares.stay(mut s: Shares) { s.leaves = false }
+pub fn Shares.can_go(s: Shares) -> bool { s.all.all({ one => one.state is .Some(_) }) }
+
+/// What goes on in the next server, and what would end with this one, and why.
+pub fn Shares.carry(s: Shares) -> (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) {
+    let (goes, stays): (Vec<GoesOn>, Vec<(wire.BlockKey, str)>) = ([], [])
+    for one in s.all {
+        let .Some(state) = one.state.clone() else { stays.push((one.block, "its folder ${one.place} does not answer")); continue }
+        goes.push(GoesOn { creator: SHARES, block: one.block, run: one.run, carried: terminal.Carried { format: share.JSON, bytes: terminal.owned(std.bytes.of_str(state.written())) } })
+    }
+    (goes, stays)
+}
+
+/// How a run was started is beside it in the file, and with that which folder it shares.
+pub fn share_carried(one: GoesOn) -> (str, share.Options) fails { terminal.Refused } {
+    let state = std.text.from_utf8_lossy(one.carried.bytes.view_of())
+    if one.carried.format != share.JSON || !share.can_be_had(state) { fail no_because("what the server before left of a share can't be read") }
+    let options = one.options() ?? { fail no_because("the server before did not say which folder it shared") }
+    let text = std.text.from_utf8_lossy(options.bytes)
+    (text, share.options_of(options.format, options.bytes) catch { no => fail no_because(no.why) })
+}
+
+/// One that another process had is this one's now. Its folder is opened again.
+pub fn Shares.goes_on(mut s: Shares, one: GoesOn, generation: wire.CreatorGeneration) fails { terminal.Refused } {
+    let (text, options) = share_carried(one)?
+    s.opens(one.block, one.run, generation, text, options, .Some(std.text.from_utf8_lossy(one.carried.bytes.view_of())))
+}

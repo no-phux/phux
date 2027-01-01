@@ -1,0 +1,242 @@
+/// What the store of phux 1.x says, as the first records of this server: the names, tabs, splits and folders of its
+/// terminals. Its programs stay where they run. What is on another computer, and what is no terminal, is left out and
+/// counted. 1.x allows some things that have no place here, and each has one rule:
+///
+/// - A terminal in two spots is in the first, in the order in which the tabs are shown.
+/// - A tab with nothing left to show is left out, and a session that lasts only as long as something is in it.
+/// - A name without what can't be printed, and a session's with its key behind it if that changed it.
+namespace phuxd
+
+/// How much came along, and how much did not.
+@derive(Copy, std.Json, Eq, Show)
+pub struct Along {
+    pub sessions: u64 = 0,
+    pub tabs: u64 = 0,
+    pub panes: u64 = 0,
+    /// Terminals of other computers, which did not.
+    pub elsewhere: u64 = 0,
+    /// Documents, pages and programs without a terminal, which did not.
+    pub others: u64 = 0,
+}
+
+priv const FAR_PANES: (str, str) = ("pane on another computer", "panes on other computers")
+priv const NO_PANES: (str, str) = ("document or page", "documents or pages")
+/// What never comes along, whatever a store holds: 1.x writes the tags nowhere, and nobody here would understand the rest.
+pub const STAYS_THERE: str = "the tags of panes, the history of changes, and which requests were carried out"
+
+/// How many of something, in words.
+pub fn count_in_words(n: u64, name: (str, str)) -> str { "$n ${if n == 1 { name.0 } else { name.1 }}" }
+
+/// What did not come along, if there was anything.
+pub fn Along.left(a: Along) -> Option<str> {
+    let parts = [count_in_words(n, name) for (n, name) in [(a.elsewhere, FAR_PANES), (a.others, NO_PANES)] if n > 0]
+    if parts.is_empty() { .None } else { .Some(std.text.join(parts, " and ")) }
+}
+
+/// A terminal that came along, as the 1.x server had it.
+pub struct OldPane {
+    /// Nothing says that there was more than a shell in it.
+    pub is_shell: bool = false,
+    /// What ran in it.
+    pub proc: Option<wire.ProcIdentity> = .None,
+}
+
+/// What a server begins with.
+pub struct Arrived { pub seed: store.Seed, pub along: Along = Along {}, pub panes: Vec<(wire.BlockKey, OldPane)> = [] }
+
+priv const LAUNCH: str = "v1.launch/1"
+/// So many numbers a server may have given out that its store does not know of: to what is gone, and to all that is no
+/// terminal.
+priv const UNSEEN: u32 = 1000
+/// Nobody gave out a higher one: a server counts up from one.
+priv const HIGHEST: u32 = 2_147_483_647
+
+priv struct Arriving {
+    sessions: Vec<OldSession>,
+    layouts: Vec<OldLayout>,
+    /// In the order of their keys.
+    resources: Vec<OldResource>,
+    left_out: Vec<wire.SessionKey> = [],
+    panes: Vec<(wire.BlockKey, OldPane)> = [],
+    along: Along = Along {},
+}
+
+/// Reads what 1.x had. `standing` are the sessions that phux kept running for the settings, by name, each with the command of
+/// its terminal. They are made again, if anything still asks for them.
+pub fn arrive(old: store.OldStore, standing: Vec<(str, Vec<str>)>) -> Arrived needs { std.sys.Fs, Bsd } fails { Refused } {
+    let a = Arriving { sessions: read_sessions(old.sessions)?, layouts: [read_old<OldLayout>(one, "arrangement")? for one in old.arrangements], resources: read_resources(old.resources)? }
+    a.leaves_out(standing, old.intake)
+    let (numbers, next) = a.numbers()
+    let (blocks, payloads): (Vec<wire.Block>, Vec<(wire.BlockKey, store.Payload)>) = ([], [])
+    for r in a.resources {
+        if a.left_out.contains(a.session_of(r)) { continue }
+        if r.launch is .Terminal(launch) { blocks.push(r.row(numbers)?); let (pane, options) = r.pane(launch); a.panes.push((r.key, move pane)); payloads.push((r.key, store.Payload { options })) }
+        else if !(r.launch is .Agent) { a.along.others += 1 }
+    }
+    a.along.others -= a.apps_in_two()
+    a.along.panes = blocks.len()
+    let (sessions, tabs) = a.places(mut blocks, old.intake)
+    a.along.tabs = tabs.len()
+    let rows = store.Rows { host: old.host, intake: old.intake, next_alias: wire.Alias { n: next }, sessions, tabs, blocks }
+    Arrived { seed: store.Seed { rows, payloads, migrated_from: .Some("a phux 1.x server") }, along: a.along, panes: a.panes.clone() }
+}
+
+/// What was bound to a terminal is where that is.
+priv fn Arriving.session_of(a: Arriving, r: OldResource) -> wire.SessionKey {
+    if r.kind is .Terminal || r.kind is .Process { return r.session }
+    if a.up_of(r) is .Some(up) { if up.kind is .Terminal { return up.session } }
+    r.session
+}
+
+priv fn Arriving.up_of(a: Arriving, r: OldResource) -> Option<OldResource> {
+    let key = r.parent?
+    let at = a.resources.find_index({ one => one.key == key }) ?? { return .None }
+    .Some(a.resources[at].clone())
+}
+
+/// What phux itself made for an entry in the settings.
+priv fn Arriving.leaves_out(mut a: Arriving, standing: Vec<(str, Vec<str>)>, intake: wire.SessionKey) {
+    for s in a.sessions {
+        let at = standing.find_index({ one => one.0 == s.name }) ?? { continue }
+        let (inside, own) = (0u64, true)
+        for r in a.resources {
+            if a.session_of(r) != s.key { continue }
+            inside += 1
+            let of = if r.kind is .Terminal { Option.Some(r.clone()) } else { a.up_of(r) }
+            own = own && if of is .Some(one) { one.is_standing(standing[at].1) } else { false }
+        }
+        if own && inside > 0 && s.key != intake && a.far_in(s).is_empty() { a.left_out.push(s.key) }
+    }
+}
+
+/// Whether phux made it for an entry with this command. Its own program may have moved since.
+priv fn OldResource.is_standing(r: OldResource, command: Vec<str>) -> bool {
+    let .Terminal(launch) = r.launch else { return false }
+    let had = (terminal.read_options(std.bytes.of_str(launch)) ?? { return false }).argv
+    r.by is .System && !had.is_empty() && !command.is_empty() && terminal.base_name(had[0]) == terminal.base_name(command[0]) && had[1..] == command[1..]
+}
+
+/// The picture and the tree of one app were two, and are one here.
+priv fn Arriving.apps_in_two(a: Arriving) -> u64 {
+    let of: std.BTreeMap<wire.BlockKey, (u64, u64)> = std.BTreeMap.new()
+    for r in a.resources {
+        if !(r.kind is .Picture || r.kind is .Tree) || a.left_out.contains(a.session_of(r)) { continue }
+        let up = a.up_of(r) ?? { continue }
+        if !(up.kind is .Terminal) { continue }
+        let (pictures, trees) = of.get_cloned(up.key) ?? (0, 0)
+        let _ = of.insert(up.key, if r.kind is .Picture { (pictures + 1, trees) } else { (pictures, trees + 1) })
+    }
+    let n = 0u64
+    of.for_each { _up, both => if both.0 == 1 && both.1 == 1 { n += 1 } }
+    n
+}
+
+/// Every one keeps the number that people know it by. Of two with one number, the one that runs keeps it. The next one is
+/// above all that were given out, also to what is gone.
+priv fn Arriving.numbers(a: Arriving) -> (std.BTreeMap<wire.BlockKey, u32>, u32) {
+    let (wanted, highest): (Vec<(u32, bool, wire.BlockKey)>, u32) = ([], 0)
+    for r in a.resources {
+        let .Terminal(launch) = r.launch else { continue }
+        let said = terminal.read_options(std.bytes.of_str(launch)) ?? { continue }
+        for n in [said.pane_id ?? 0, said.parent ?? 0] { if n <= HIGHEST { highest = std.num.max(highest, n) } }
+        if said.pane_id is .Some(n) { if n > 0 && n <= HIGHEST { wanted.push((n, !r.may_run(), r.key)) } }
+    }
+    wanted.sort()
+    let given: std.BTreeMap<wire.BlockKey, u32> = std.BTreeMap.new()
+    for i in 0..wanted.len() { if i == 0 || wanted[i].0 != wanted[i - 1].0 { let _ = given.insert(wanted[i].2, wanted[i].0) } }
+    let next = highest + 1 + UNSEEN
+    for s in a.sessions { next += a.far_in(s).len().to_u32() }
+    for r in a.resources { if !given.contains(r.key) { let _ = given.insert(r.key, next); next += 1 } }
+    (given, next)
+}
+
+priv fn Arriving.layout_of(a: Arriving, s: OldSession) -> Vec<OldGroup> {
+    let key = s.arrangement ?? { return [] }
+    let out: Vec<OldGroup> = []
+    for one in a.layouts { if one.key == key { out = one.groups.clone() } }
+    out
+}
+
+/// What a session shows of other computers.
+priv fn Arriving.far_in(a: Arriving, s: OldSession) -> Vec<OldSpot> {
+    let out: Vec<OldSpot> = []
+    for group in a.layout_of(s) { for spot in spots_of(group.tree) { if spot.block is .None { out.push(spot) } } }
+    out
+}
+
+/// The sessions that stay, and their tabs. What is in no tab says so itself.
+priv fn Arriving.places(mut a: Arriving, mut blocks: Vec<wire.Block>, intake: wire.SessionKey) -> (Vec<wire.Session>, Vec<wire.Tab>) {
+    let (sessions, tabs, taken, one): (Vec<wire.Session>, Vec<wire.Tab>, Vec<str>, wire.Revision) = ([], [], [for_session(s) for s in a.sessions], wire.Revision { n: 1 })
+    for s in a.sessions {
+        if a.left_out.contains(s.key) { continue }
+        a.along.elsewhere += a.far_in(s).len()
+        let own: Vec<wire.TabKey> = []
+        // Which of its terminals have no spot yet.
+        let free = [b.key for b in blocks if b.session == s.key]
+        let holds = !free.is_empty()
+        for group in a.layout_of(s) {
+            let layout = layout_from(group.tree, mut free) ?? { continue }
+            let key = old_tab_key(s.key, group.id)
+            own.push(key)
+            tabs.push(wire.Tab { key, session: s.key, name: a_name(group.name ?? ""), locked: group.locked, layout, revision: one })
+        }
+        for b in mut blocks { if b.session == s.key && !free.contains(b.key) { b.detached = .None } }
+        if s.lifetime != .Persistent && !holds { continue }
+        // Everyone has the intake, also who never put anything there.
+        if s.key != intake || holds { a.along.sessions += 1 }
+        let name = for_session(s)
+        if state.means_something_else(name) { name = sayable(name, taken); taken.push(name.clone()) }
+        sessions.push(wire.Session { key: s.key, name, lifetime: s.lifetime, awaiting: s.awaiting, tabs: own, r#view: 0, attrs: s.attrs.clone(), created: s.created, revision: s.revision })
+    }
+    (sessions, tabs)
+}
+
+/// The same after every start, and another one in another session: 1.x lets the groups of two sessions share an id.
+pub fn old_tab_key(session: wire.SessionKey, group: [u8]) -> wire.TabKey {
+    let all = std.bytes.Bytes.new()
+    all.push_bytes(b"phux 1.x tab\0")
+    all.push_u64_be(session.hi)
+    all.push_u64_be(session.lo)
+    all.push_byte(0)
+    all.push_bytes(group)
+    let digest = std.crypto.sha256(all.view_of())
+    wire.TabKey { hi: std.bytes.load_u64_be(digest, 0), lo: std.bytes.load_u64_be(digest, 8) }
+}
+
+priv const MOST_IN_NAME: u64 = 256
+
+/// So much of a text as is no longer than that, in whole characters.
+priv fn cut_name(text: str, most: u64) -> str {
+    if text.len() <= most { return text.clone() }
+    let (at, bytes) = (most, std.bytes.of_str(text))
+    while at > 0 && bytes[at] & 0xC0 == 0x80 { at -= 1 }
+    text[..at].clone()
+}
+
+/// A name without what can't be printed, or none.
+pub fn a_name(said: str) -> Option<str> {
+    let out = ""
+    for c in said.chars() { if !(c < 0x20 || (c >= 0x7F && c < 0xA0)) { out.push_char(c) } }
+    let name = cut_name(out, MOST_IN_NAME)
+    if name.trim().is_empty() { .None } else { .Some(name) }
+}
+
+/// A session has to have a name, and one of its own.
+priv fn for_session(s: OldSession) -> str {
+    let name = a_name(s.name)
+    if name == .Some(s.name.clone()) { return s.name.clone() }
+    let key = " ${s.key.text()}"
+    "${cut_name(name ?? "unnamed", MOST_IN_NAME - key.len())}$key"
+}
+
+/// 1.x took names that a command reads as something else: `a:1` is a tab of `a`. Such a session gets one that can be said,
+/// with a number behind it if somebody has that one.
+pub fn sayable(name: str, taken: Vec<str>) -> str {
+    let plain = name.replace(":", "-")
+    while plain.contains("/@") { plain = plain.replace("/@", "/") }
+    while plain.starts_with("@") || plain.starts_with("#") || plain.starts_with("%") || plain.starts_with("^") { plain = plain[1..].clone() }
+    if plain.trim().is_empty() || plain == "." || plain == "=" { plain = "unnamed" }
+    let (now, n) = (plain.clone(), 2u64)
+    while taken.contains(now) || state.means_something_else(now) { now = "${cut_name(plain, MOST_IN_NAME - "-$n".len())}-$n"; n += 1 }
+    now
+}
