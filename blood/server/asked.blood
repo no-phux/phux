@@ -126,12 +126,12 @@ pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Mis
     let n = h.edge.asked.find_index({ one => one.0.to_u64() == number }) ?? { return }
     let (call, ask) = h.edge.asked.remove(n) ?? { return }
     if !ask.is_met_by(said) { h.edge.asked.push((call, ask)); fail Misread { why: "it answered something else than it was asked" } }
-    if said is .Everybody(all) {
+    if said is .Everybody { all, tailnet_owner } {
         if all is .Err(why) { h.notes.push("it can't be read who is paired, so only the owner does what depends on that: $why") }
-        return h.everybody_is(call, if all is .Ok(is) { .Some(is.clone()) } else { .None })
+        return h.everybody_is(call, WhoIsPaired { all: if all is .Ok(is) { .Some(is.clone()) } else { .None }, tailnet_owner: .Some(tailnet_owner) })
     }
     let text: Result<str, str> = match said {
-        .Everybody(_) => return,
+        .Everybody { .. } => return,
         .Listeners(_) => .Ok(h.listeners_text()),
         .Computers { all, why } => if why is .Some(no) { .Err(no.clone()) } else { .Ok(all.clone()) },
         .Config { why } => { let own = h.was_reread(call); if why is .Some(no) { .Err(no.clone()) } else { .Ok(own) } },
@@ -142,7 +142,7 @@ pub fn Host.edge_answers(mut h: Host, number: u64, said: EdgeAnswer) fails { Mis
 
 /// There is no edge, or it went before it answered.
 pub fn Host.edge_is_silent(mut h: Host, number: u32, ask: EdgeAsk) {
-    if ask is .Everybody { return h.everybody_is(number, .None) }
+    if ask is .Everybody { return h.everybody_is(number, WhoIsPaired {}) }
     h.answered(number, match ask {
         .Listeners => .Ok(json_of(h.listeners_text())),
         .Everybody => return,

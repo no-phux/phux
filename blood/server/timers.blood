@@ -82,7 +82,7 @@ pub fn Host.step(mut h: Host) {
             .Answer(operation) => h.answer_is_late(operation),
             .Approval(id) => h.approval_expired(id),
             .Listens(number) => h.answer_listeners(.Some(number)),
-            .Who(number) => h.everybody_is(number, .None),
+            .Who(number) => h.everybody_is(number, WhoIsPaired {}),
             .Call(number) => h.call_is_lost(number),
             .Clipboard(number) => h.clipboard_late(number),
             .Awake => h.awake_again(),
