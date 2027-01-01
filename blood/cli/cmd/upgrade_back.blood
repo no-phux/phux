@@ -50,7 +50,10 @@ pub fn went_back(socket: str) -> bool needs { phux.Io } {
     }
     let root = phux.update.server_root()
     // One that was started by the name `Current` still says so when that leads to another by now.
-    if root is .Some(app) { if phux.update.release_run_by(pid, app) is .Some(release) { return ![release, ""].contains(installed_in(app)) } }
+    if root is .Some(app) {
+        let current = installed_in(app)
+        if phux.update.release_run_by(pid, app) is .Some(release) { return !current.is_empty() && release != current }
+    }
     programs.any({ p => is_put_aside(p, root) })
 }
 
