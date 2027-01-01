@@ -81,6 +81,7 @@ fn published(install: source::Install) -> Result<Plan, UpdateError> {
         handoff: &|_| Vec::new(),
         progress: &|_| {},
         install: install.clone(),
+        installed: super::own_build()?,
         release_keys: signature::RELEASE_KEYS,
         server_bundle: None,
         desktop: None,
