@@ -17,6 +17,7 @@ import { oldPhux } from "../dev/old-phux.ts";
 import { Failure } from "../lib/command.ts";
 import { list, table } from "../lib/value.ts";
 import { Home, run, until } from "./packed.ts";
+import { runsFrom } from "./runs-from.ts";
 
 const TIMES = 10;
 /** What the socket of each server is called. It decides which one phux starts. */
@@ -72,6 +73,11 @@ const APPS = "Library/Application Support/sh.phux/Server/Versions";
 const APP = "phux Server.app/Contents/MacOS/phux";
 /** Where `phux update` keeps the program that it replaced, but on a Mac, which has the app of before. */
 const BACKUP = "bin/.phux-update-backup/phux";
+
+/** What a server of the newest build there is to run. */
+function installed(home: Home): string {
+  return process.platform === "darwin" ? join(home.folder, APPS, "Current", APP) : home.phux;
+}
 
 /** What the servers and the programs that they tried have said. Nobody can look there once the folder is gone. */
 async function tells(home: Home): Promise<void> {
@@ -176,6 +182,7 @@ export async function allCheck(
         },
         () => `${named} on ${line}, where ${serves} serves: ${JSON.stringify(said)}`,
       );
+      if (line !== "1.x") await runsFrom((await asks(at(socket)))["pid"], installed(home));
       const target = session(line);
       await run([home.phux, "send-keys", target, "goes on", "Enter"], at(socket));
       await until(
@@ -241,6 +248,7 @@ export async function upgradesCheck(
             `${String(now["server_version"])} serves after upgrade ${String(n)}, not ${named}`,
           );
         }
+        await runsFrom(pid, installed(home));
         await Bun.sleep(300);
       }
     } finally {
@@ -347,15 +355,16 @@ export async function backCheck(
       throw new Failure("it does not say that it went back, and why");
     await serves(pid, await label(older));
     await answer("second");
-    const back = await started(pid);
-    if (process.platform === "darwin" && !back.includes("/Versions/older/"))
-      throw new Failure(`it went back to another than the one that ran: ${back}`);
+    // The one that ran, and not the other that lies there.
+    const before = process.platform === "darwin" ? join(APPS, "older", APP) : BACKUP;
+    await runsFrom(pid, join(home.folder, before));
     say("ok  back: the one before goes on with every pane, and the person reads why");
 
     rmSync(taken);
     const named = await label(newer);
     await phux("upgrade", "--json");
     await serves(pid, named);
+    await runsFrom(pid, installed(home));
     await answer("third");
     say("ok  back: the next upgrade takes over");
 
@@ -363,6 +372,7 @@ export async function backCheck(
     await phux("new", "--json", "-s", "anew", "--", "/bin/cat");
     const anew = (await status())["pid"];
     await serves(anew, named);
+    await runsFrom(anew, installed(home));
     const begun = await started(anew);
     if (process.platform === "darwin" && !begun.includes("/Versions/Current/"))
       throw new Failure(`the server of the next start is not that of the app: ${begun}`);
