@@ -37,6 +37,10 @@ jobs:
 
   cli-build:
     needs: plan
+    # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
+    concurrency:
+      group: ${{ github.ref == 'refs/heads/main' && format('rehearsal-cli-{0}', github.run_id) || 'mac-side-1' }}
+      queue: max
     uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ github.sha }}
