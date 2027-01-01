@@ -188,3 +188,22 @@ test "a character of several code points has the cells of one, also for who look
         }
     }
 }
+
+test "the colours that a program set are in the picture, and those of a theme are not" {
+    let size = Size { cols: 20, rows: 3 }
+    let plain = Screen.new(size, Kept {})
+    plain.write(b"text")
+    let bare = std.text.from_utf8_lossy((plain.picture(0) ?? { fail std.NotFound {} }).bytes.view_of())
+    // Somebody may still have one that is no more.
+    assert bare.contains("\x1b]104\x07\x1b]110\x07\x1b]111\x07\x1b]112\x07") && !bare.contains("rgb:")
+    for screen in ["", "\x1b[?1049h"] {
+        let s = Screen.new(size, Kept {})
+        s.write(std.bytes.of_str("${screen}\x1b]4;1;#123456;200;#0a0b0c\x07\x1b]11;#010203\x07\x1b[31mred"))
+        let other = Screen.new(size, Kept {})
+        other.write(b"\x1b]4;5;#040506\x07\x1b]10;#040506\x07")
+        other.write((s.picture(0) ?? { fail std.NotFound {} }).bytes.view_of())
+        let (has, was) = (other.term.vt.palette, s.term.vt.palette)
+        assert has.overrides[1] == .Some(vt.Rgb { r: 0x12, g: 0x34, b: 0x56 }) && has.overrides[200] == was.overrides[200] && has.overrides[5] is .None
+        assert has.bg_override == .Some(vt.Rgb { r: 1, g: 2, b: 3 }) && has.fg_override is .None && has.cursor_override is .None
+    }
+}
