@@ -66,6 +66,7 @@ fn a_next_update_installs_the_bundle_before_the_server_is_handed_off() -> Tested
         handoff: &handoff,
         progress: &crate::commands::update::progress::silent,
         install: direct(&bin.join("phux")),
+        installed: own_build()?,
         release_keys: &[&release_key],
         server_bundle: Some(root.clone()),
         desktop: None,
