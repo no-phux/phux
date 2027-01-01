@@ -80,6 +80,9 @@ pub linear struct Keeper {
     searches: Vec<Searching> = [],
     scopes: Vec<Scope> = [],
     unscoped: Vec<wire.ProcIdentity> = [],
+    /// The name that the person logs in with, once it was asked for.
+    asked_login: Option<u64> = .None,
+    login: Option<str> = .None,
     orphans: Orphans = Orphans {},
     has_orphans: bool = true,
     mode: Mode = .Goes,
@@ -192,7 +195,7 @@ priv fn Keeper.is_over_with(mut k: Keeper, move one: Over) needs { Keeps } {
     if k.slots.find_index({ s => s.run == Option.Some(one.n) }) is .Some(i) { return k.slot_over(i, one) }
     if k.hooks.find_index({ h => h.n == one.n }) is .Some(i) { return k.hook_over(i, move one) }
     if k.searches.find_index({ s => s.n == one.n }) is .Some(i) { return k.searched(i, one) }
-    if k.scopes.find_index({ s => s.n == one.n }) is .Some(i) { let _ = k.scopes.remove(i) ?? { return }; return }
+    if k.scopes.find_index({ s => s.n == one.n }) is .Some(i) { return k.scoped(i, one) }
     if k.creators.find_index({ c => c.1 == one.n }) is .Some(i) {
         let (name, _) = k.creators.remove(i) ?? { return }
         k.says.push(.Ended(name.clone(), if one.how is .Err(no) { .Some("${name.text()} can't be started: ${reason_not(no)}") } else { .None }))
