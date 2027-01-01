@@ -101,6 +101,9 @@ pub fn Client.tries(c: Client, mut s: Search, mut wants: Request, patience: Pati
     .None
 }
 
+/// How long the keeper may hold it, if it is a wait.
+pub fn Request.waits_ms(r: Request) -> Option<u64> { match r { .WaitMail { timeout_ms, .. } => .Some(timeout_ms), .WaitLeasedMail { wait, .. } => .Some(wait.timeout_ms), _ => .None } }
+
 /// The same, when `ms` of its time are over.
 pub fn Request.after(r: Request, ms: u64) -> Request {
     match r {

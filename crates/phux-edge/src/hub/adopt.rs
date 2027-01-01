@@ -56,6 +56,8 @@ pub struct SatelliteAdopter {
     slots: Arc<Mutex<BTreeMap<SatelliteHost, Slot>>>,
     /// The store satellites' mail and claims go to ([`coord`]).
     work_store: Option<phux_work::Client>,
+    /// Whether this server is leaving, for the satellites that wait for mail.
+    leaving: tokio::sync::watch::Sender<bool>,
 }
 
 impl SatelliteAdopter {
@@ -66,6 +68,7 @@ impl SatelliteAdopter {
         Self {
             slots: Arc::default(),
             work_store,
+            leaving: tokio::sync::watch::Sender::default(),
         }
     }
 
@@ -87,6 +90,24 @@ impl SatelliteAdopter {
             all.extend(both.filter(|link| link.close_reason().is_none()).cloned());
         }
         all
+    }
+
+    /// Hang up on satellites that use the work store, and on those that come
+    /// while `leaving`. They ask again at once; without a word they would first
+    /// wait for the silence to be long.
+    pub(crate) fn set_leaving(&self, leaving: bool) {
+        self.leaving.send_replace(leaving);
+    }
+
+    /// Whether a satellite is connected that uses the work store.
+    pub(crate) fn has_mail_links(&self) -> bool {
+        self.leaving.receiver_count() > 0
+    }
+
+    /// Resolves once this server leaves.
+    pub(crate) fn left(&self) -> impl Future<Output = ()> + use<> {
+        let mut leaving = self.leaving.subscribe();
+        async move { drop(leaving.wait_for(|leaving| *leaving).await) }
     }
 
     /// Accept exactly `hosts` from now on. One that was accepted already keeps
