@@ -120,6 +120,14 @@ pub fn Keymap.hints(k: Keymap) -> Vec<Hint> {
         let names = [c.name() for c in b.keys[first.len()..]]
         found.push((std.text.join(names, " "), b.act.clone()))
     }
+    [Hint { group: GROUPS[r.group].clone(), keys: std.text.join(r.keys, " "), label: r.label.clone() } for r in rows_of(found)]
+}
+
+/// What a table of keys does, in the order of the which-key list: the keys that reach one thing, and what that is.
+pub fn titled(table: Vec<(str, Named)>) -> Vec<(Vec<str>, str)> { [(r.keys.clone(), r.label.clone()) for r in rows_of(table)] }
+
+priv fn rows_of(table: Vec<(str, Named)>) -> Vec<HintRow> {
+    let found = table.clone()
     found.sort_by { (a: (str, Named), b: (str, Named)) -> std.Ordering => a.0.cmp(b.0) }
     let rows: Vec<HintRow> = []
     let jumps: Vec<str> = []
@@ -145,7 +153,7 @@ pub fn Keymap.hints(k: Keymap) -> Vec<Hint> {
         let y = b.group * 1000 + b.rank
         if x == y { a.label.cmp(b.label) } else { x.cmp(y) }
     } }
-    [Hint { group: GROUPS[r.group].clone(), keys: std.text.join(r.keys, " "), label: r.label.clone() } for r in rows]
+    rows
 }
 
 /// The keys bound to exactly this action, as a menu shows them, empty for none.

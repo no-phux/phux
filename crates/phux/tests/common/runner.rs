@@ -118,6 +118,16 @@ pub fn judged(phux: &Path) -> Option<PathBuf> {
     judged.clone()
 }
 
+/// The `phux-edge` under test: the one that is judged, else the one that cargo
+/// built beside this `phux` (`cargo build -p phux-pairing`).
+pub fn edge_bin(phux: &Path) -> PathBuf {
+    let beside = |of: PathBuf| of.with_file_name("phux-edge");
+    let named = |key: &str| std::env::var_os(key).map(PathBuf::from);
+    named("PHUX_TEST_EDGE")
+        .or_else(|| named("PHUX_TEST_SERVER").map(beside))
+        .unwrap_or_else(|| beside(phux.to_path_buf()))
+}
+
 /// A folder with what is judged. Each test has its own, which says who asked.
 fn side_by_side(phux: &Path, others: &Others) -> std::io::Result<PathBuf> {
     let parent = phux.with_file_name("judged");
@@ -212,8 +222,6 @@ fn fill(new: &Path, dir: &Path, phux: &Path, others: &Others) -> std::io::Result
         put(cli, &new.join("cli/phux"))?;
         if let Some(edge) = &others.edge {
             put(edge, &new.join("cli/phux-edge"))?;
-            // Where a test looks that runs it itself.
-            put(edge, &new.join("phux-edge"))?;
         }
         // It starts what it finds beside itself as the server.
         script(
