@@ -79,6 +79,9 @@ const afterRegistryChange = commit({
   "clients/rune/Cargo.lock": runeLock("0.179.0", "0.1.91", "bbb"),
 });
 
+const beforeView = runeContentHash(afterRegistryChange, repo);
+const afterViewChange = commit({ "blood/phone/phone.blood": "// The view.\n" });
+
 afterAll(() => {
   rmSync(repo, { recursive: true, force: true });
 });
@@ -101,6 +104,11 @@ test("code, lock mismatch, or registry edits move the Rune content hash", () => 
   expect(runeContentHash(afterLockMismatch, repo, classifier)).not.toBe(hBase);
   expect(runeContentHash(afterCodeChange, repo, classifier)).not.toBe(hBase);
   expect(runeContentHash(afterRegistryChange, repo, classifier)).not.toBe(hBase);
+});
+
+test("a changed Blood view moves the Rune content hash", () => {
+  expect(beforeView).toMatch(/^[a-f0-9]{64}$/);
+  expect(runeContentHash(afterViewChange, repo)).not.toBe(beforeView);
 });
 
 test("content validation reuses verified main-push qualification and fails closed on mismatch or failure", () => {
