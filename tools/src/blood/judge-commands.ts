@@ -6,19 +6,24 @@ import { judge, judgeCli } from "./judge.ts";
 export const judges: Record<string, Command> = {
   "server-judge": {
     summary: "Run phux's end-to-end tests against another server program",
-    usage: "--server PROGRAM [--listed | FILTER]",
-    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml, server-judge-agents.toml and server-judge-plugins.toml has to pass. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects.",
+    usage: "--server PROGRAM [--late] [--listed | FILTER]",
+    help: "The program is started wherever a test would start `phux server`, with its arguments and environment (crates/phux/tests/common/runner.rs). Every test in tools/src/blood/server-judge.toml, server-judge-agents.toml and server-judge-plugins.toml has to pass. One that passes and is not listed there is named, unless it also passes with a server that does nothing. --listed runs only the listed ones, FILTER (a nextest filterset) only what it selects. With --late each change takes the store 300 ms more, and without a FILTER only the listed tests run.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,
         allowPositionals: true,
-        options: { server: { type: "string" }, listed: { type: "boolean", default: false } },
+        options: {
+          server: { type: "string" },
+          listed: { type: "boolean", default: false },
+          late: { type: "boolean", default: false },
+        },
       });
       const [filter, more] = positionals;
       if (more !== undefined || (values.listed && filter !== undefined))
         throw new UsageError("name either --listed or one FILTER");
       const server = resolve(required(values.server, "--server"));
-      return judge(server, values.listed ? "listed" : (filter ?? "all()"));
+      const listed = values.listed || (values.late && filter === undefined);
+      return judge(server, listed ? "listed" : (filter ?? "all()"), values.late);
     },
   },
   "cli-judge": {

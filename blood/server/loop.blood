@@ -100,7 +100,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         .Ok(b) => b,
         .Err(why) => { waker.release(); kept.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
     }
-    let worker = store.Worker.new(move kept, waker)
+    let worker = store.Worker.new(move kept, waker, waits_of_tests())
     files.serves(waker)
     let around = host.around(settings)
     host.starts.tells.append_move(host.rules.first_tells())

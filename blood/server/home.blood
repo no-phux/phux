@@ -65,6 +65,12 @@ priv fn open_or_make(path: str, held: Option<i32>, at: wire.Stamp) -> (store.Sto
     (move opened).apart()
 }
 
+/// How much slower the disk is than it is, for `just server-judge --late`. Only a build that is in no release listens to it.
+pub fn waits_of_tests() -> u64 needs { std.sys.Env, std.sys.Process } {
+    let said = std.sys.Env.var("PHUX_TEST_STORE_WAIT_MS") ?? { return 0 }
+    if place.is_dev() { (std.num.parse_u64(said) ?? 0) * 1_000_000 } else { 0 }
+}
+
 /// Where people were, as the store has it.
 pub fn Host.remember(mut h: Host, kept: store.Store) needs { store.Sqlite } {
     for one in kept.creators() ?? [] {
