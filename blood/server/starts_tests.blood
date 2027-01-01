@@ -89,6 +89,7 @@ test "what ended with a server runs again with the next one, if nobody had stopp
 /// Processes by their numbers, the nearest first. All began at the same time.
 priv fn by(pids: [i32]) -> Peer { Peer { above: [proc(pid, 5) for pid in pids] } }
 priv fn chats_declared() -> str { "{\"name\":\"phux.chat\",\"version\":\"1\",\"contract\":1,\"flavors\":[]}" }
+priv fn waits(h: Host) -> Vec<u64> { [(t.at - h.now) / 1_000_000_000 for t in h.timers if t.due == .OwnAgain] }
 
 test "only the process that the server started for it has a name of phux" {
     provide { std.sys.Host } {
@@ -139,5 +140,44 @@ test "after a start of the server it is who has the proof" {
         // Nor has a plugin that says it makes chats.
         h.took_offers([Offer { name: chats.clone(), argv: ["mine"], owner: .Some(Owner { id: "t.web", name: "", version: "1", root: "/p" }) }])
         assert !h.is_phuxs_own(chats, true, by([7]))
+    }
+}
+
+test "one of phux's own that dies rests as every program does, and is given up like one" {
+    provide { std.sys.Host } {
+        let (h, block) = with_document()?
+        let name = wire.CreatorName.new("sh.phux.document")?
+        h.knows_running(name, 7)
+        let _ = told_now(mut h)
+        for rests in [1u64, 2, 4, 8, 16] {
+            h.program_ended(name, .None)
+            // Its connection ends too, and that changes nothing.
+            h.own_comes_again(name, 0)
+            assert told_now(mut h).is_empty() && waits(h)[0] == rests
+            h.now += 60_000_000_000
+            h.step()
+            assert told_now(mut h) == ["start sh.phux.document"] && waits(h).is_empty()
+        }
+        h.program_ended(name, .None)
+        assert told_now(mut h).is_empty() && waits(h).is_empty()
+    }
+}
+
+test "one of phux's own stays gone if nothing of its goes on" {
+    provide { std.sys.Host } {
+        for why in ["closed", "asked to stop", "can't start"] {
+            let (h, block) = with_document()?
+            let name = wire.CreatorName.new("sh.phux.document")?
+            h.knows_running(name, 7)
+            let _ = told_now(mut h)
+            if why == "closed" { h.m.blocks.remove(block) }
+            if why == "asked to stop" {
+                let row = h.m.blocks.get_cloned(block) ?? { assert false; return }
+                let run = wire.Run { stop: .Some(.Known(.Asking)), ..row.run ?? { assert false; return } }
+                h.m.blocks.insert(block, wire.Block { run: .Some(run), ..row })
+            }
+            h.program_ended(name, if why == "can't start" { .Some("no such file") } else { .None })
+            assert told_now(mut h).is_empty() && waits(h).is_empty()
+        }
     }
 }

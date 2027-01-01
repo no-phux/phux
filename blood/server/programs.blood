@@ -47,6 +47,8 @@ pub fn Maker.has_listed(m: Maker) -> bool { m.generation is .Some(_) && (!m.has_
 pub fn Maker.is_coming(m: Maker) -> bool { m.has_door && m.generation is .None && !m.p.has_gone }
 priv fn Maker.is_there(m: Maker) -> bool { m.has_door && !m.p.has_gone }
 
+/// Whether one by this name is connected, registered or not.
+pub fn Host.has_one(h: Host, name: wire.CreatorName) -> bool { h.makers.any { m => m.is_there() && m.name == name } }
 pub fn Host.has_programs(h: Host) -> bool { h.makers.any { m => m.is_there() } }
 pub fn Host.has_door(h: Host, name: wire.CreatorName, generation: wire.CreatorGeneration) -> bool { if h.maker_at(name, generation) is .Some(i) { h.makers[i].has_door } else { false } }
 priv fn Host.program(h: Host, maker: u64) -> Option<u64> { h.makers.find_index { m => m.id == maker && m.is_there() } }
@@ -194,6 +196,7 @@ pub fn Host.program_went(mut h: Host, maker: u64, why: str) {
     h.leaves.retain { at => if h.m.blocks.get_view(at.0) is .Some(b) { if b.run is .Some(run) { run.generation != generation } else { false } } else { false } }
     h.tells_stops()
     h.tells_released()
+    h.own_comes_again(name, 0)
 }
 
 /// Who has the run of this block, by its place in `makers`. One that is over can still be shown by somebody.

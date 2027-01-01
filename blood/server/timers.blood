@@ -37,6 +37,8 @@ pub enum Due {
     /// The programs that a request waits for.
     Comes(u32),
     ComeBack,
+    /// Phux's own programs that ended again and again.
+    OwnAgain,
     /// The store has to have a copy of each day.
     Copy,
     /// Programs were asked to stop what ends with this server.
@@ -99,6 +101,7 @@ pub fn Host.step(mut h: Host) {
             .Copy => h.copies(),
             .Comes(number) => h.did_not_come(number),
             .ComeBack => h.programs_come_back(),
+            .OwnAgain => h.own_go_on(),
             .Leaves => h.leaves_over(),
         }
     }
