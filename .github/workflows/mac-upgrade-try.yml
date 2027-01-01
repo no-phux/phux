@@ -1,0 +1,80 @@
+# Throwaway: the upgrade from the public phux to the one in Blood on a Mac, there and back.
+name: mac-upgrade-try
+on:
+  push:
+    branches: [try/way-back-mac]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 40
+    concurrency:
+      group: mac-side-2
+      queue: max
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 513
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+          engine: "false"
+      - name: Build phux
+        run: bun tools/main.ts blood-phux "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" target/release/phux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: phux-edge-aarch64-apple-darwin-27af0d664d756821b9e1de4f01932f58
+          run-id: 53174616528
+          github-token: ${{ github.token }}
+          path: edge
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: page-all
+          run-id: 53174616528
+          github-token: ${{ github.token }}
+          path: page
+      - name: Put it together, signed for this Mac alone
+        run: |
+          chmod +x edge/phux-edge
+          codesign --force --options runtime --identifier sh.phux.edge --sign - edge/phux-edge
+          bun tools/main.ts blood-carried put edge target/release/phux edge/phux-edge
+          bun tools/main.ts blood-carried put page target/release/phux page/phux.page
+          bun tools/main.ts build-release target/release/phux
+          codesign --force --sign - target/release/phux
+          cp target/release/phux "$RUNNER_TEMP/phux"
+          "$RUNNER_TEMP/phux" --version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phux-mac
+          path: target/release/phux
+      - name: The phux that people have
+        run: bash packaging/published-phux.sh stable "$PWD/.people-stable"
+      - name: Made to fail, then as it is, then a new start
+        if: ${{ !cancelled() }}
+        run: bun tools/main.ts blood-upgrades back .people-stable/bin/phux target/release/phux
+      - name: The same in /tmp
+        if: ${{ !cancelled() }}
+        run: TMPDIR=/tmp bun tools/main.ts blood-upgrades back .people-stable/bin/phux target/release/phux
+      - name: Under load
+        if: ${{ !cancelled() }}
+        run: bun tools/main.ts blood-upgrades 2.0 .people-stable/bin/phux target/release/phux
+      - name: Beside a 1.x
+        if: ${{ !cancelled() }}
+        run: bun tools/main.ts blood-upgrades all .people-stable/bin/phux target/release/phux
+      - name: From the internet, as the system marks it
+        if: ${{ !cancelled() }}
+        run: |
+          cp target/release/phux marked
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" marked
+          bun tools/main.ts blood-upgrades back .people-stable/bin/phux marked || echo "::notice::marked: red"
+      - name: What crashed
+        if: ${{ !cancelled() }}
+        run: |
+          find ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports -name '*phux*' 2>/dev/null |
+            while read -r f; do echo "== $f"; head -c 6000 "$f"; done
