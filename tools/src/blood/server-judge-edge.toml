@@ -5,7 +5,7 @@ judges = [
   "lifecycle_e2e::pair_enable_e2e::pair_enable_writes_paired_mode_and_mints",
   "server::box_there::a_hint_names_the_computer_that_was_meant",
   "server::box_there::a_linked_computer_that_runs_1x_is_to_be_updated",
-  "server::box_there::a_pipe_reaches_a_2_0_server_beside_a_1x_one",
+  "server::box_there::beside::a_pipe_reaches_a_2_0_server_beside_a_1x_one",
   "server::browser_cert::a_server_does_not_wait_for_tailscale_to_end",
   "server::browser_cert::browsers_get_their_own_and_devices_the_one_that_they_know",
   "server::devices::a_1x_server_keeps_its_port_when_it_is_restarted",
