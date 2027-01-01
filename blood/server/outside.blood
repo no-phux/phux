@@ -50,6 +50,8 @@ pub fn Edge.of(move helper: terminal.Helper, mut host: Host, now: u64) -> Edge {
     let e = Edge { helper, since: now, rx: std.bytes.Bytes.new(), tx: std.bytes.Bytes.new() }
     e.says(.Server)
     host.edge.comes = true
+    // It ends for good who was invited to anything else, and the store of before has them again at the next start.
+    if host.beside is .Some(_) { return e }
     let blocks = blocks_words(host.m.host, host.m.blocks.keys_cloned())
     if blocks is .Blocks { there: .None, .. } {
         host.notes.push("there are too many blocks for the edge: who was invited to one that went while it was away keeps that")
@@ -257,13 +259,19 @@ priv fn Loop.starts_edge(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     }
 }
 
+/// The blocks that nobody is invited to any more. None as long as the store of before is not in use: there they still are.
+pub fn Host.links_over(mut h: Host) -> Vec<wire.BlockKey> {
+    let gone = std.mem.take(mut h.edge.gone)
+    if h.beside is .Some(_) { [] } else { gone }
+}
+
 /// Hears the edge, tells it what there is, and starts or ends it. It comes before the connections are heard, so that who
 /// is gone says nothing more.
 pub fn Loop.edges(mut l: Loop, mut host: Host, now: u64) needs { Io } {
     l.outside.sees_it_end(now)
     // Nobody is let in before what goes on is there again. But that may depend on who is paired, which the edge says.
     if l.shut_until is .None || host.asks_who() { l.starts_edge(mut host, now) }
-    for block in std.mem.take(mut host.edge.gone) { l.outside.tell(.LinksEnd(block)) }
+    for block in host.links_over() { l.outside.tell(.LinksEnd(block)) }
     let is_shut = l.shut_until == Option.Some(NEVER) || l.ends is .Some(_)
     let heard: Result<(), Misread> = .Ok(())
     if move std.mem.take(mut l.outside.edge) is .Some(e) { heard = try e.hear(mut host, mut l.conns, mut l.next, is_shut, now); l.outside.has(move e) }

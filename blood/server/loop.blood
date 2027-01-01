@@ -85,19 +85,22 @@ priv const WRITES_NS: u64 = 2_000_000_000
 
 /// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`. The store has threads of its
 /// own, as it waits for the disk.
-pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move sessions: Sessions, move doors: Doors, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>, files: Files) needs { Io } fails { std.sys.IoError } {
+pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move sessions: Sessions, move doors: Doors, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>, move runs_edge: Option<terminal.Helper>, files: Files) needs { Io } fails { std.sys.IoError } {
     let lock = kept.lock()
+    let outside = Outside.new(edge)
+    host.now = std.sys.Clock.now()
+    if move runs_edge is .Some(helper) { outside.has(Edge.of(move helper, mut host, host.now)) }
     let poll = match try std.sys.Poll.open() {
         .Ok(p) => p,
-        .Err(why) => { kept.close(); (move doors).close(); fail why },
+        .Err(why) => { kept.close(); outside.close(); (move doors).close(); fail why },
     }
     let waker = match try std.sys.Poller.waker(mut poll, Whose.Work.token()) {
         .Ok(w) => w,
-        .Err(why) => { kept.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
+        .Err(why) => { kept.close(); outside.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
     }
     let beside = match try Aside.new(waker) {
         .Ok(b) => b,
-        .Err(why) => { waker.release(); kept.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
+        .Err(why) => { waker.release(); kept.close(); outside.close(); std.sys.Poll.close(mut poll) ?? {}; (move doors).close(); fail why },
     }
     let worker = store.Worker.new(move kept, waker)
     files.serves(waker)
@@ -109,9 +112,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let book = book_from(settings.env, mut host.notes)
     host.installed.names = book.programs()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings, agents.Now { at: host.at, ns: std.sys.Clock.now() }, move book)
-    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside: Outside.new(edge), upgrade: .None, lock, inhibitor: Inhibitor {}, socket }
-    // What it puts off is counted from now.
-    host.now = std.sys.Clock.now()
+    let l = Loop { poll, doors, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, sessions, outside, upgrade: .None, lock, inhibitor: Inhibitor {}, socket }
     host.after_restart(l.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
     scope {

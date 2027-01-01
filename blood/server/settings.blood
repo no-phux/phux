@@ -27,8 +27,25 @@ pub fn Rules.first(path: str, before: Option<std.json.Value>) -> Rules needs { s
     if memory.get_view("settings").cloned() is .Some(left) {
         if (try config.from_left(left.encode())) is .Ok(now) { return Rules { path: path.clone(), boot: now.clone(), now, unread: .Some(no.why) } }
     }
-    let now = (config.load_text("", path, config.Limits {}) ?? { fail no }).config
+    let now = allows_least((config.load_text("", path, config.Limits {}) ?? { fail no }).config)
     Rules { path: path.clone(), boot: now.clone(), now, unread: .Some(no.why), is_unknown: true }
+}
+
+/// The settings as they ship, without all that somebody else than the owner gets by them: the person may have forbidden
+/// it. What waits for the owner's yes is refused, as nobody knows how long it may wait. FROM-1X.md has the list.
+pub fn allows_least(shipped: config.Config) -> config.Config {
+    config.Config {
+        forward: config.ForwardConfig { tcp: false, allow: [], agent: false },
+        restore: config.RestoreConfig { on_start: false, program_resume: false, program: [], trust: [], ..shipped.restore.clone() },
+        defaults: config.DefaultsConfig { approval_max_pending: 0, approval_max_pending_total: 0, ..shipped.defaults.clone() },
+        ..shipped.clone()
+    }
+}
+
+/// Why something is refused that the settings may allow.
+pub fn Rules.why_not(r: Rules) -> Option<str> {
+    if !r.is_unknown { return .None }
+    .Some("the settings can't be read, and until they can only the owner may: ${r.unread ?? ""}")
 }
 
 /// What whoever has the plugins is told first. Of settings that nobody knows it hears nothing: it would end what runs.

@@ -63,6 +63,8 @@ pub linear struct Upgrade {
     priv seen: Option<std.sys.Stat> = .None,
     priv file: Option<std.os.Fd> = .None,
     priv written: u64 = 0,
+    /// This program itself, which the next one becomes again if it can't go on.
+    priv own: Option<Own> = .None,
 }
 
 @derive(std.Json)
@@ -70,12 +72,13 @@ priv struct UpgradeArgs { may_end: Vec<str> = [] }
 @derive(std.Json)
 priv struct WouldEnd { block: str, name: str, why: str }
 @derive(std.Json)
-priv struct UpgradeAnswer { began: bool, ends: Vec<WouldEnd> = [] }
+priv struct UpgradeAnswer { began: bool, ends: Vec<WouldEnd> = [], no_way_back: Option<str> = .None }
 
 /// `host.upgrade`.
 pub fn Host.upgrade(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let args = asked_in<UpgradeArgs>(ask)?
     if h.upgrading.asked is .Some(_) || h.is_upgraded { fail misasked("another upgrade is on its way") }
+    if h.beside is .Some(path) { fail misasked("this server has its records in $path, as it could not use its own, and no other goes on with that. Stop it and start one, and that has its own again") }
     let may_end = [key for text in args.may_end if (try wire.BlockKey.from_text(text)) is .Ok(key)]
     h.is_upgraded = true
     h.upgrading.failed = .None
@@ -122,8 +125,9 @@ priv fn Host.hears_withheld(mut h: Host) {
 priv fn Host.upgrade_answered(mut h: Host, call: u32, answer: UpgradeAnswer) { h.answered(call, .Ok(json_of(std.json.encode(answer)))) }
 
 pub fn Upgrade.close(move up: Upgrade) needs { std.os.Libc } {
-    let Upgrade { file, .. } = move up
+    let Upgrade { file, own, .. } = move up
     if move file is .Some(fd) { std.os.close_quiet(move fd) }
+    if move own is .Some(o) { (move o).close() }
 }
 
 // ---- The steps ----
@@ -216,7 +220,10 @@ pub fn Loop.upgrades_at(l: Loop, now: u64) -> Option<u64> {
 /// The program was tried, or can't be.
 pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u64) needs { Io } {
     let up = std.mem.take(mut l.upgrade) ?? { return }
-    if said is .Err(why) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, why)), now) }
+    if said is .Err(why) {
+        let told = if up.step is .Looks { why } else { "$why. $STAYS" }
+        return l.goes_on(mut host, move up, .Some(failed_as(.Refused, told)), now)
+    }
     if up.step is .Looks {
         host.upgrading.withholds = true
         l.shuts_door()
@@ -224,7 +231,11 @@ pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u
         up.step = .Calms
     } else {
         let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {}
-        host.upgrade_answered(up.call, UpgradeAnswer { began: true })
+        let own = Own.now(host.began_as)
+        let no_way_back: Option<str> = if own is .None { .Some(NO_WAY_BACK.clone()) } else { .None }
+        if move std.mem.replace(mut up.own, move own) is .Some(old) { (move old).close() }
+        if no_way_back is .Some(why) { host.notes.push(why.clone()) }
+        host.upgrade_answered(up.call, UpgradeAnswer { began: true, no_way_back })
         up.step = .Answers { until: now + ANSWERS_NS }
     }
     l.holds(move up)
@@ -263,7 +274,8 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
 
 /// This server stays. Who asked hears why, if they did not yet.
 priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<edge.No>, now: u64) needs { Io } {
-    let Upgrade { call, file, step, .. } = move up
+    let Upgrade { call, file, step, own, .. } = move up
+    if move own is .Some(o) { (move o).close() }
     if move file is .Some(fd) { std.os.close_quiet(move fd); let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {} }
     l.shells.stays()
     if step is .Parts { .. } || step is .Edge || step is .Helpers { .. } { l.rests = false; host.starts.tells.push(.Resume) }
@@ -280,7 +292,7 @@ priv fn Loop.becomes(mut l: Loop, mut host: Host, move up: Upgrade, now: u64) ne
     let typed = [t.clone() for one in std.mem.take(mut host.upgrading.withheld) if one.typed is .Some(t)]
     // The next one decides for itself, and would not know of it.
     l.inhibitor.lets_go()
-    let why = l.exec(up, host.memory(typed))
+    let why = l.exec(up, host.memory(typed, if up.own is .Some(o) { o.json(up.program) } else { "null" }))
     host.decides_awake()
     host.upgrade_failed(why)
     host.types_again(typed)
@@ -292,20 +304,38 @@ priv fn Loop.exec(l: Loop, up: Upgrade, memory: str) -> str needs { Io } {
     if seen(up.program) != up.seen { return "another program was installed meanwhile" }
     let _ = std.sys.Fs.write_at(file, up.written, std.bytes.of_str(memory)) catch { why => return "$why" }
     let fd = file.borrow().raw_fd()
-    let passed = [fd, l.doors.phux.borrow().raw_fd(), l.lock]
+    let passed: Vec<i32> = [fd, l.doors.phux.borrow().raw_fd(), l.lock]
+    if up.own is .Some(o) { if o.fd is .Some(open) { passed.push(open.borrow().raw_fd()) } }
     let args: Vec<str> = [up.program.clone()]
     args.append_move(again_args(std.os.args(), l.socket, fd))
-    let failed = exec_with(passed, up.program, args)
+    let failed = exec_with(passed, up.program, args, std.sys.Env.snapshot())
     // Whatever failed, no program that is started later has them.
     for one in passed { let _ = std.os.Libc.fcntl(one, std.os.F_SETFD, std.os.FD_CLOEXEC) ?? 0 }
     failed
 }
 
 /// Becomes the program, which has these open too. It only comes back when it failed.
-priv fn exec_with(passed: [i32], program: str, args: Vec<str>) -> str needs { Io } {
+priv fn exec_with(passed: [i32], program: str, args: Vec<str>, env: std.sys.EnvMap) -> str needs { std.os.Libc, std.sys.ProcSys, Bsd } {
     for one in passed { let _ = std.os.Libc.fcntl(one, std.os.F_SETFD, 0) catch { why => return why.message() } }
-    let failed = try std.sys.exec_replace(program, args, std.sys.Env.snapshot())
+    // What this thread does not hear, the program would never hear, and nobody could end it in order.
+    hears_signals(true)
+    let failed = try std.sys.exec_replace(program, args, env)
+    hears_signals(false)
     if failed is .Err(why) { why.message() } else { "it did not start" }
+}
+
+/// TERM, INT and HUP, one bit each.
+priv const ENDING: u64 = 1 << 14 | 1 << 1 | 1
+/// As long as a set of signals is on any system.
+priv const SET_BYTES: u64 = 128
+
+/// Whether this thread hears what ends a server, or leaves it to who watches for it.
+priv fn hears_signals(hears: bool) needs { Bsd } {
+    let set = std.bytes.Bytes.new()
+    set.push_u64_le(ENDING)
+    while set.len() < SET_BYTES { set.push_byte(0) }
+    let block = if std.os.target() is .MacOs { 1 } else { 0 }
+    let _ = Bsd.sigprocmask(if hears { block + 1 } else { block }, set.view_of(), 0)
 }
 
 /// A new file that is only this user's from the start. It fails where anything has the name already, also a link.
@@ -329,17 +359,16 @@ pub fn again_args(was: [str], socket: str, file: i32) -> Vec<str> {
 
 // ---- The start of the next one ----
 
-/// What the server before left, which this process was until now.
-pub fn inherited(fd: i32) -> Before needs { std.os.Libc, std.sys.Fs } fails { Refused } {
+/// What the server before left, which this process was until now. The file stays open, and is as it was.
+pub fn left_in(fd: i32) -> Vec<u8> needs { std.os.Libc } fails { Refused } {
     if fd <= 2 { fail refused("--resume takes the number of an open file") }
-    let file = std.os.from_raw(fd)
-    defer std.os.close_quiet(move file)
-    let all = std.bytes.Bytes.new()
+    let all: Vec<u8> = []
+    let piece = Vec.zeroed_u8(1 << 20)
     loop {
-        let n = std.sys.Fs.read_at(file, all.len(), 1 << 20, mut all) ?? { fail refused("what the server before left can't be read") }
-        if n == 0 { break }
+        let n = std.os.Libc.pread(fd, mut piece, all.len().to_i64()) ?? { fail refused("what the server before left can't be read") }
+        if n <= 0 { return all }
+        all.push_bytes(piece[..n.to_u64()])
     }
-    read_before(all.view_of())?
 }
 
 /// The runs that go on have a creator again. Gives those that do.

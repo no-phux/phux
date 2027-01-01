@@ -89,3 +89,18 @@ test "the whole answer is there for what asked, and only for that" {
     b.h.who.now = .Some(WhoIsPaired { tailnet_owner: .Some(tailnet_owner) })
     assert b.h.who_is_paired().tailnet_owner == Option.Some(true) && b.h.everybody() is .None
 }
+
+test "who asks before the edge has said a word waits for it" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys } {
+        let h = bare_host()?
+        h.edge.comes = true
+        let id = h.join(client.Hello.new("here"), Peer {})
+        h.clients[0].out = Out.new()
+        h.ask(id, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: "host.listeners", args: json_of("null") }))
+        assert h.clients[0].out.is_empty() && h.edge.asks.len() == 1
+        // One that ended without a word answers nothing more.
+        h.edge = EdgeSeen {}
+        h.ask(id, .BlockRead(client.BlockRead { request_id: 10, to: .Host, method: "host.listeners", args: json_of("null") }))
+        assert said_to(mut h, id)? == .BlockResult(server.BlockResult { request_id: 10, result: json_of("{\"schema_version\":1,\"listeners\":[]}"), operation: .None })
+    }
+}
