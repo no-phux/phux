@@ -125,6 +125,9 @@ export class Server {
       stdin: "ignore",
       stdout: log,
       stderr: log,
+      // A group of its own. Some scripts stop the server for a moment, and when a program ends whose group has a
+      // stopped one in it, the system may hang up on all of that group: the shell or the runner that started this.
+      detached: true,
     });
   }
 
