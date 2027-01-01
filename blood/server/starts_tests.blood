@@ -136,6 +136,9 @@ test "after a start of the server it is who has the proof" {
         }
         let inside = Peer { leaders: [proc(60, 5)], above: [proc(61, 5), proc(60, 5), proc(7, 5)] }
         assert h.led_by(inside.leaders) is .Some(_) && !h.is_phuxs_own(chats, true, inside) && !h.is_phuxs_own(chats, false, inside)
+        // Nor who may be in one: what started it can't be seen, or its block is gone.
+        for hidden in [Peer { is_certain: false, ..by([7]) }, Peer { is_of_a_run: true, has_left: true, ..by([7]) }] { assert !h.is_phuxs_own(chats, true, hidden) && !h.is_phuxs_own(chats, false, hidden) }
+        assert h.is_phuxs_own(chats, true, Peer { has_left: true, ..by([7]) })
         for other in ["phux.terminal", "phux.agent", "phux.mine"] { assert !h.is_phuxs_own(wire.CreatorName.new(other)?, true, by([7])) }
         // Nor has a plugin that says it makes chats.
         h.took_offers([Offer { name: chats.clone(), argv: ["mine"], owner: .Some(Owner { id: "t.web", name: "", version: "1", root: "/p" }) }])
@@ -149,8 +152,9 @@ test "one of phux's own that dies rests as every program does, and is given up l
         let name = wire.CreatorName.new("sh.phux.document")?
         h.knows_running(name, 7)
         let _ = told_now(mut h)
-        for rests in [1u64, 2, 4, 8, 16] {
-            h.program_ended(name, .None)
+        // It ends, or there was no room to start it.
+        for (rests, why) in [(1u64, Option<str>.None), (2, .Some("out of memory")), (4, .Some("out of memory")), (8, .None), (16, .Some("out of memory"))] {
+            h.program_ended(name, why)
             // Its connection ends too, and that changes nothing.
             h.own_comes_again(name, 0)
             assert told_now(mut h).is_empty() && waits(h)[0] == rests
@@ -165,7 +169,7 @@ test "one of phux's own that dies rests as every program does, and is given up l
 
 test "one of phux's own stays gone if nothing of its goes on" {
     provide { std.sys.Host } {
-        for why in ["closed", "asked to stop", "can't start"] {
+        for why in ["closed", "asked to stop"] {
             let (h, block) = with_document()?
             let name = wire.CreatorName.new("sh.phux.document")?
             h.knows_running(name, 7)
@@ -176,7 +180,7 @@ test "one of phux's own stays gone if nothing of its goes on" {
                 let run = wire.Run { stop: .Some(.Known(.Asking)), ..row.run ?? { assert false; return } }
                 h.m.blocks.insert(block, wire.Block { run: .Some(run), ..row })
             }
-            h.program_ended(name, if why == "can't start" { .Some("no such file") } else { .None })
+            h.program_ended(name, .None)
             assert told_now(mut h).is_empty() && waits(h).is_empty()
         }
     }
