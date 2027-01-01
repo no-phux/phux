@@ -8,6 +8,12 @@ pub enum Panes {
     Run(phux.run.Run),
     Wait(phux.wait.Wait),
     @Family(with: true) Tag(phux.tag.Tag),
+    Mv(phux.mv.Mv),
+    SwapPane(phux.swap_pane.SwapPane),
+    InsertPane(phux.insert_pane.InsertPane),
+    @Family(with: true) Slot(phux.slot.Slot),
+    Lock(phux.lock.Lock),
+    Unlock(phux.lock.Unlock),
 }
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
@@ -17,5 +23,11 @@ pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io } fails { Refusal } {
         .Run(one) => phux.run.go(one, mut out)?,
         .Wait(one) => phux.wait.run(one, mut out)?,
         .Tag(one) => phux.tag.run(one, mut out)?,
+        .Mv(one) => phux.mv.run(one, mut out)?,
+        .SwapPane(one) => phux.swap_pane.run(one, mut out)?,
+        .InsertPane(one) => phux.insert_pane.run(one, mut out)?,
+        .Slot(one) => phux.slot.run(one, mut out)?,
+        .Lock(one) => phux.lock.lock(one, mut out)?,
+        .Unlock(one) => phux.lock.unlock(one, mut out)?,
     }
 }

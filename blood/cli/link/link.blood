@@ -27,6 +27,18 @@ pub fn of(mut out: phux.Out, target: str) -> (Link, str) needs { phux.Io } fails
     (to(mut out, computer, false)?, rest)
 }
 
+/// The one that two TARGETs are on, and both as it reads them. A program goes on where it runs, so they have to be on
+/// one computer.
+pub fn of_both(mut out: phux.Out, a: str, b: str) -> (Link, str, str) needs { phux.Io } fails { phux.Refusal } {
+    let (computer, first) = phux.words.computer(a)
+    let (other, second) = phux.words.computer(b)
+    if computer != other {
+        fail phux.misused("${a} and ${b} do not name one computer, and a pane cannot leave its own",
+            "a program goes on where it runs; name both by number, as ${if computer.is_empty() { other } else { computer }}/@N")
+    }
+    (to(mut out, computer, false)?, first, second)
+}
+
 /// The server that `--remote` names, or the one on this computer.
 pub fn at(mut out: phux.Out, remote: phux.Remote, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
     let .Some(typed) = remote.remote else { return here(mut out, starts)? }

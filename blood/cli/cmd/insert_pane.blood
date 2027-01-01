@@ -1,0 +1,68 @@
+/// `phux insert-pane`.
+namespace phux.insert_pane
+
+/// Insert an existing pane into a layout
+///
+/// Both selectors must each resolve to exactly one local pane in the same session. This command does not spawn: create
+/// `NEW_PANE` first with `phux spawn`, then insert it. Omitted direction defaults horizontal.
+@derive(phux.Verb)
+@phux.Verb(name: "insert-pane", heading: "Tabs and panes", order: 44, tool: "writes",
+    examples: "phux insert-pane @7 @9\nphux insert-pane --split vertical --ratio 0.3 @7 @9")
+pub struct InsertPane {
+    /// Existing layout leaf beside which `NEW_PANE` is inserted.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Already-created pane to insert; no implicit spawn occurs.
+    pub new_pane: str,
+    /// Split axis: `horizontal` stacks the panes, `vertical` places them side-by-side.
+    @phux.Verb(flag: "--split", default: "horizontal")
+    pub split: phux.layout.Split,
+    /// Fraction assigned to TARGET; must be strictly between 0 and 1.
+    @phux.Verb(flag: "--ratio", default: "0.5")
+    pub ratio: phux.layout.Ratio,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.layout.Placed>,
+}
+
+pub fn run(c: InsertPane, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (here, _) = phux.words.computer(c.target)
+    let (there, far) = phux.words.computer(c.new_pane)
+    if here.is_empty() && !there.is_empty() { return shown(c, far, mut out)? }
+    let (l, a, b) = phux.link.of_both(mut out, c.target, c.new_pane)?
+    let target = l.block(a)?
+    let new = l.block(b)?
+    let at = phux.layout.beside(target.block.block, c.split, c.ratio)?
+    let op = wire.Op.Place(wire.OpPlace { block: new.block.block, at })
+    phux.layout.done(mut l, op, new, told(target, new), "inserted ${new.at.text()} beside ${target.at.text()}", mut out)?
+}
+
+priv fn told(target: phux.link.Found, new: phux.link.Found) -> phux.layout.Placed {
+    let said = phux.layout.placed("insert-pane", target)
+    said.target_terminal_id = phux.layout.number(target)
+    said.target_block = phux.layout.key(target)
+    said.new_terminal_id = phux.layout.number(new)
+    said.new_block = phux.layout.key(new)
+    said
+}
+
+/// A block of a linked computer beside one of here. It goes on there, and closing it here only takes it off the screen.
+priv fn shown(c: InsertPane, there: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.here(mut out, false)?
+    let target = l.block(c.target)?
+    let (far, _) = phux.link.of(mut out, c.new_pane)?
+    let found = far.block(there)?
+    let made = phux.link.opening(phux.link.Kind { creator: found.made_by.creator.text(), flavor: found.made_by.flavor.text() }, wire.Opaque { format: "none" })?
+    let block = made.block.clone()
+    block.made_by = found.made_by.clone()
+    block.key = .Some(found.block.block)
+    block.name = found.name.clone()
+    block.borrow = true
+    block.start = .Later
+    let at = phux.layout.beside(target.block.block, c.split, c.ratio)?
+    let done = l.change(.Open(wire.OpOpen { block, at, on: .Some(found.block.host) }), [made.options])?
+    if done.blocks.is_empty() { fail phux.refused("no_such_target", "${c.new_pane} is gone", "", 1) }
+    let new = found.clone()
+    new.at = l.address(done.blocks[0].alias)
+    if out.json { out.answer(told(target, new)) } else { out.line("${c.new_pane} is shown as ${new.at.text()} beside ${target.at.text()}") }
+    0
+}

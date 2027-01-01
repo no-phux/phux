@@ -1,0 +1,44 @@
+/// `phux mv`.
+namespace phux.mv
+
+/// Move a pane into another session, or beside another pane
+///
+/// When DEST names a session, SOURCE joins it as a pane and keeps its process, scrollback, and id; it is not placed in
+/// the destination's layout. Otherwise DEST is a pane and SOURCE is inserted beside it, crossing sessions when needed.
+@derive(phux.Verb)
+@phux.Verb(name: "mv", heading: "Tabs and panes", order: 38, tool: "writes",
+    examples: "phux mv @7 review\nphux mv --split vertical @7 @9")
+pub struct Mv {
+    /// Pane to move.
+    pub source: str,
+    /// Destination session, or the pane to place SOURCE beside.
+    pub dest: str,
+    /// Split axis beside a destination pane: `horizontal` stacks the panes, `vertical` places them side-by-side.
+    @phux.Verb(flag: "--split", default: "horizontal")
+    pub split: phux.layout.Split,
+    /// Fraction assigned to a destination pane; must be strictly between 0 and 1.
+    @phux.Verb(flag: "--ratio", default: "0.5")
+    pub ratio: phux.layout.Ratio,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.layout.Placed>,
+}
+
+pub fn run(c: Mv, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, from, to) = phux.link.of_both(mut out, c.source, c.dest)?
+    let source = l.block(from)?
+    let said = phux.layout.placed("move-pane", source)
+    said.source_terminal_id = phux.layout.number(source)
+    said.source_block = phux.layout.key(source)
+    if phux.link.read(to)? is .Named(name) {
+        if l.session_called(name)? is .Some(line) {
+            let at: wire.PlaceAt = .NewTab(wire.PlaceAtNewTab { session: line.session.key })
+            let sentence = "moved ${source.at.text()} to ${line.session.name}"
+            return phux.layout.done(mut l, .Place(wire.OpPlace { block: source.block.block, at }), source, said, sentence, mut out)?
+        }
+    }
+    let target = l.block(to)?
+    said.target_terminal_id = phux.layout.number(target)
+    said.target_block = phux.layout.key(target)
+    let at = phux.layout.beside(target.block.block, c.split, c.ratio)?
+    phux.layout.done(mut l, .Place(wire.OpPlace { block: source.block.block, at }), source, said, "moved ${source.at.text()} beside ${target.at.text()}", mut out)?
+}
