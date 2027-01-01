@@ -27,3 +27,13 @@ test "the files are where the environment says" {
     assert tidy("/a/./b/../c") == "/a/c"
     assert tidy("../a/..") == ".."
 }
+
+test "a session without a name is called after its folder" {
+    for (template, cwd, want) in [
+        ("default", "/me/phux", "default"), ("phux-$${cwd-basename}", "/me/phux", "phux-phux"), ("$${cwd-basename}", "/tmp/a:b", "a_b"), ("$${cwd-basename}", "/", "default"),
+        ("$${cwd-basename}", "/me/@proj", "_proj"), ("$${what}", "/me", "$${what}"), ("$${cwd-basename}", "/me/$${random-name}", "$${random-name}"),
+    ] { assert session_name(template, cwd, [], 7) == want }
+    assert session_name("a", "/", ["a", "a-2"], 0) == "a-3"
+    let first = session_name("$${random-name}", "/", [], 99)
+    assert first.contains("-") && session_name("$${random-name}", "/", [first.clone()], 99) != first
+}

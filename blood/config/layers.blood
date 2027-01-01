@@ -140,7 +140,7 @@ priv fn starter_for(path: str) -> str needs { std.sys.Fs } {
     if is_file(starter) { starter } else { path.clone() }
 }
 
-priv fn is_file(path: str) -> bool needs { std.sys.Fs } {
+pub fn is_file(path: str) -> bool needs { std.sys.Fs } {
     let real = std.sys.Fs.resolve(path) ?? { return false }
     let about = std.sys.Fs.stat(real) ?? { return false }
     about.kind is .File
