@@ -45,6 +45,7 @@ mod manage;
 mod paired_mode;
 mod rebind;
 use manage::run_credential_action;
+pub(crate) use paired_mode::write_paired_mode;
 use paired_mode::{bound_or_refusal, bound_remote_listener};
 use phux_config::overlay::MagicDns;
 pub(crate) use rebind::rebind_server;
@@ -1756,7 +1757,7 @@ width = 30 # keep
 # chosen later
 ";
         std::fs::write(&config, original).expect("seed config");
-        crate::commands::service::write_paired_mode(&config).expect("set paired");
+        super::write_paired_mode(&config).expect("set paired");
         let written = std::fs::read_to_string(&config).expect("read config");
         assert!(written.contains("# header stays"), "{written}");
         assert!(written.contains("width = 30 # keep"), "{written}");
@@ -1767,7 +1768,7 @@ width = 30 # keep
         assert_eq!(loaded.sidebar.width, 30);
 
         let missing = dir.path().join("nested").join("config.toml");
-        crate::commands::service::write_paired_mode(&missing).expect("create");
+        super::write_paired_mode(&missing).expect("create");
         let created = std::fs::read_to_string(&missing).expect("created");
         assert!(created.contains("[policy]"), "{created}");
         assert!(created.contains("mode = \"paired\""), "{created}");

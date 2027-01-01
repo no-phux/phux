@@ -9,7 +9,7 @@ use std::ffi::OsStr;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::commands::ssh_bootstrap::shell_quote;
+use crate::commands::quote::shell_quote;
 
 /// The default Nix store prefix, overridable through `NIX_STORE`.
 const DEFAULT_NIX_STORE: &str = "/nix/store";

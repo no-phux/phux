@@ -183,7 +183,7 @@ fn ensure_paired(config: &Path) -> Result<bool, CliError> {
         })?;
     match mode {
         Some(phux_config::PolicyMode::Paired) => Ok(false),
-        None => crate::commands::service::write_paired_mode(config)
+        None => crate::commands::pair::write_paired_mode(config)
             .map(|()| true)
             .map_err(registry),
         Some(phux_config::PolicyMode::Local) => Err(CliError::new(
