@@ -208,7 +208,7 @@ pub fn Terminal.resize(mut t: Terminal, size: Size, now: u64, mut news: Vec<News
     // Lines of another width can not go above these.
     t.fill()
     // What waits was written for the size that is still there. It is no more than in any round, so a flood holds up no size.
-    if t.is_read() { t.read_upto(READ_A_ROUND, now, mut news) }
+    if t.is_read() { t.read_upto(READ_A_ROUND, READ_A_ROUND, now, mut news) }
     t.owes_size = !t.is_over() && !t.child.resize(size)
     t.screen.resize(size)
     t.take_answers()
