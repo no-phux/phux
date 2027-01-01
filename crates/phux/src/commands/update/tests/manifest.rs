@@ -88,3 +88,28 @@ fn an_old_manifest_whose_signature_never_fits_is_read_without_a_wait() -> Result
     assert_eq!(fake.anew.borrow().len(), 1);
     Ok(())
 }
+
+#[test]
+fn a_manifest_that_is_away_for_a_moment_is_read_again() -> Result<(), UpdateError> {
+    let whole = body("b", &now());
+    let fake = FakeReleases::new("v0.13.0");
+    *fake.anew.borrow_mut() = VecDeque::from([
+        Err(UpdateError::Fetch("not listed".to_owned())),
+        Ok((whole.clone(), signed(&whole))),
+    ]);
+    let outcome = check_blood(&fake)?;
+    assert_eq!(offered(&outcome), Some("b".repeat(40).as_str()));
+    Ok(())
+}
+
+#[test]
+fn a_manifest_that_stays_away_is_said_in_the_words_of_the_first_try() {
+    let fake = FakeReleases::new("v0.13.0");
+    *fake.anew.borrow_mut() = VecDeque::from([Err(UpdateError::Fetch("not listed".to_owned()))]);
+    let refused = check_blood(&fake).unwrap_err();
+    assert!(
+        refused.to_string().starts_with("no blood manifest"),
+        "{refused}"
+    );
+    assert_eq!(refused.remedy(), "run `phux update` again in a minute");
+}
