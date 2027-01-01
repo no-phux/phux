@@ -3,8 +3,8 @@
 
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::time::Duration;
 
 use phux_core::block::{Block, Opaque, Rows};
 use phux_core::{ResourceKey, Revision, SessionKey, Stamp};
@@ -271,15 +271,15 @@ fn what_a_crash_left_in_the_second_file_comes_along() -> Tested {
 }
 
 /// Each commit adds a session with one terminal, and every few of them the
-/// second file is folded into the store.
-fn writes(path: &Path, ends: &AtomicBool) -> Result<(u32, Duration), Box<dyn Error + Send + Sync>> {
+/// second file is folded into the store. It goes on until nobody holds the
+/// other end of `ends`.
+fn writes(path: &Path, ends: &Receiver<()>) -> Result<u32, Box<dyn Error + Send + Sync>> {
     let mut store = Connection::open(path)?;
     // Held up even once, a commit fails.
     store.busy_timeout(Duration::ZERO)?;
-    let (mut n, mut slowest) = (0u32, Duration::ZERO);
-    while !ends.load(Ordering::Relaxed) {
+    let mut n = 0u32;
+    while ends.recv_timeout(Duration::from_millis(20)) == Err(RecvTimeoutError::Timeout) {
         n += 1;
-        let begun = Instant::now();
         let mut key = [9u8; 16];
         key[..4].copy_from_slice(&n.to_be_bytes());
         let (session, block) = (SessionKey::from_bytes(key), ResourceKey::from_bytes(key));
@@ -310,13 +310,11 @@ fn writes(path: &Path, ends: &AtomicBool) -> Result<(u32, Duration), Box<dyn Err
             params![key, pane.to_string()],
         )?;
         commit.commit()?;
-        slowest = slowest.max(begun.elapsed());
         if n.is_multiple_of(5) {
             store.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |_| Ok(()))?;
         }
-        std::thread::sleep(Duration::from_millis(20));
     }
-    Ok((n, slowest))
+    Ok(n)
 }
 
 /// A 1.x server that works meanwhile: each copy is of one moment, and nothing
@@ -329,19 +327,19 @@ fn a_server_that_writes_is_not_held_up() -> Tested {
     store.pragma_update(None, "journal_mode", "WAL")?;
     let lock = fs::File::open(folder(&here).join("v1.sqlite3.lock"))?;
     lock.try_lock()?;
-    let ends = AtomicBool::new(false);
+    let (goes_on, ends) = mpsc::channel();
     let (mut seen, wrote) = std::thread::scope(|scope| {
-        let writer = scope.spawn(|| writes(&path, &ends));
+        let writer = scope.spawn(move || writes(&path, &ends));
         let looked: Vec<_> = (0..12)
             .map(|_| {
                 here.phux(&["preview-upgrade", "--json"])
                     .map_err(|why| why.to_string())
             })
             .collect();
-        ends.store(true, Ordering::Relaxed);
+        drop(goes_on);
         (looked, writer.join())
     });
-    let (commits, _slowest) = wrote
+    let commits = wrote
         .map_err(|_| "the writer fell")?
         .map_err(|why| why.to_string())?;
     assert!(commits > 5, "{commits}");
