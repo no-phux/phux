@@ -40,7 +40,7 @@ A new kind of block is a creator. No file but its own asks what kind a block is.
 
 `just server-judge` runs phux's own end-to-end tests with the Rust command line and this server. Those in
 `tools/src/blood/server-judge*.toml` have to pass. Those in `server-judge-edge.toml` need `phux-edge` beside the server.
-Those in `server-judge-browser.toml` count only where `CHROME` names a browser; that file says how to run them.
+Those in `server-judge-browser.toml` count only where `CHROME` names a browser, which it has to in CI; that file says how to run them.
 
 ## When this and the command line are one program
 
