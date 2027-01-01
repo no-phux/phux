@@ -86,9 +86,12 @@ priv fn placed(t: phux.tool.Tool, args: std.json.Value, document: std.json.Value
     }
 }
 
+/// Where a document says which block it is about.
+pub const SAYS_WHICH: [str; 4] = ["resource", "terminal", "pane", "terminal_id"]
+
 priv fn named(document: std.json.Value) -> std.json.Value {
     if !(document is .Object { .. }) { return phux.values.record([("result", document.clone())]) }
-    for key in ["resource", "terminal", "pane", "terminal_id"] {
+    for key in SAYS_WHICH {
         let id = phux.values.text(document, key) ?? ""
         if exact(id) is .Some(_) { return phux.values.with(document, "resource_id", phux.values.word(id)) }
     }

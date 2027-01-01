@@ -25,10 +25,6 @@ pub enum News {
 pub fn Follow.one(of: Found) -> Follow { Follow { only: .Some(of.block), sessions: [of.session] } }
 pub fn Follow.all() -> Follow { Follow { only: .None, sessions: [] } }
 
-/// How long a server that is replaced or started again may stay away.
-priv const BACK_WITHIN: u64 = 10 * phux.SECOND
-priv const LOOK_AGAIN: u64 = 100 * phux.MS
-
 /// What happened next. `.None` when that is nothing until `until`, or when somebody pressed Ctrl-C.
 pub fn Follow.next(mut f: Follow, mut l: Link, until: Option<u64>) -> Option<Vec<News>> needs { phux.Io } fails { phux.line.Trouble } {
     loop {
