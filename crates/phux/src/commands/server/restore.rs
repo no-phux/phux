@@ -9,7 +9,7 @@ use phux_config::socket::{default_socket_path, is_line_one};
 use phux_server::org_store::v2::Error as Store;
 use phux_server::server::{Error, begin_anew, copies, dir_of, restore, restore_old};
 
-use crate::commands::ssh_bootstrap::shell_quote;
+use crate::commands::quote::shell_quote;
 use crate::commands::update::handoff::typed_at;
 
 /// What the person asked for. The newest backup, if nothing.
