@@ -75,9 +75,9 @@ jobs:
   server-mac:
     name: server in Blood on a Mac
     if: contains(inputs.parts, 'server-mac')
-    # Only on this branch and port/creators: the port has one Mac at a time.
+    # Side branches have two of the five Macs, and wait for each other.
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('server-mac-{0}', github.run_id) || 'mac-port' }}
+      group: ${{ github.ref == 'refs/heads/main' && format('server-mac-{0}', github.run_id) || 'mac-side-2' }}
       queue: max
     runs-on: macos-26
     timeout-minutes: 130

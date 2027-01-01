@@ -1,6 +1,8 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { required, UsageError, type Command } from "../lib/command.ts";
+import { oldPhux, readPin, RELEASED_PIN } from "../dev/old-phux.ts";
+import { besideStable } from "./beside-stable.ts";
 import { EVERY, judge, judgeCli, parseShard, type Shard } from "./judge.ts";
 import { forJudges } from "./ready.ts";
 import { policyCheck } from "./policy.ts";
@@ -89,6 +91,24 @@ export const judges: Record<string, Command> = {
         shard: shardOf(values.shard),
         count: values.count,
       });
+    },
+  },
+  "beside-stable": {
+    summary: "Try the terminal client with this phux and with the one that is out",
+    usage: "--phux PROGRAM --blood CLIENT [--jobs N]",
+    help: "Runs every probe of `blood-tui-check` and every check of `blood-client-live` and `blood-client-check` with the release in .config/released-phux.json, and then with PROGRAM. Prints what fails with either, also into the summary of a run of GitHub's. One that passes with the release and not with PROGRAM is an error.",
+    run(args) {
+      const { values } = parseArgs({
+        args,
+        options: {
+          phux: { type: "string" },
+          blood: { type: "string" },
+          jobs: { type: "string", default: "4" },
+        },
+      });
+      const phux = resolve(required(values.phux, "--phux"));
+      const blood = resolve(required(values.blood, "--blood"));
+      return besideStable(oldPhux(readPin(RELEASED_PIN)), phux, blood, Number(values.jobs));
     },
   },
   "switch-count": {

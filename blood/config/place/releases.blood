@@ -1,0 +1,27 @@
+/// The releases of phux that a Mac has for its server, in a folder for each: `Versions/RELEASE/phux Server.app`. `Current`
+/// is a link to the one that is installed.
+namespace place
+
+/// The server in it.
+pub const IN_RELEASE: str = "phux Server.app/Contents/MacOS/phux"
+
+/// Which of the releases in `versions` the system means by `program`, when it says what a process runs. A server in Blood
+/// has a second name for its file beside its store, and the system may say either. So it counts which file it is.
+pub fn release_of(versions: str, program: str) -> Option<str> needs { std.sys.Fs, std.os.Libc } {
+    let all = std.sys.Fs.resolve(versions) ?? versions.clone()
+    if program.starts_with("$all/") {
+        let rest = program[all.len() + 1..].clone()
+        return .Some(rest.split("/")[0].clone())
+    }
+    let is = file_at(program)?
+    for one in std.sys.Fs.list(all) ?? [] {
+        if one.name == "Current" { continue }
+        let other = file_at("$all/${one.name}/$IN_RELEASE") ?? { continue }
+        if other.inode == is.inode && other.dev == is.dev { return .Some(one.name.clone()) }
+    }
+    .None
+}
+
+priv fn file_at(path: str) -> Option<std.sys.Stat> needs { std.os.Libc } {
+    .Some(std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path)) ?? { return .None }))
+}

@@ -64,6 +64,14 @@ priv fn has_room(path: str, size: u64, left: Option<u64>, more: u64) fails { Err
     if left is .Some(free) { if free < needs { fail .NoRoom { at: path.clone(), needs, free } } }
 }
 
+/// Many times what a start writes.
+priv const STARTS: u64 = 8 * NEEDS
+
+/// Whether another program could open the store at `path`. It tries only once its server is gone, and with that every
+/// other way.
+pub fn could_open(path: str) needs { Disk } fails { Error } { opens_with(path, space_left(path))? }
+priv fn opens_with(path: str, left: Option<u64>) fails { Error } { if left is .Some(free) { if free < STARTS { fail .Full(path.clone()) } } }
+
 /// It is not needed any more.
 pub fn Trial.done(t: Trial) needs { std.os.Libc } {
     let (dir, own) = split(t.path)

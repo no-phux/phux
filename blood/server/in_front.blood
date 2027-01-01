@@ -26,6 +26,8 @@ priv fn words_of_proc(pid: i32) -> Vec<str> needs { std.sys.Fs, Bsd } {
 pub fn group_in_front(child: i32, pgid: i32) -> Option<agents.Group> needs { std.sys.Fs, Bsd } {
     let argv = words_of_proc(pgid)
     if argv.is_empty() { return .None }
+    // Until it becomes its program, a child has the words of who started it.
+    if pgid == child { if parent_of(child) is .Some(up) { if words_of_proc(up) == argv { return .None } } }
     let started = began_at(pgid)
     let since: Option<u64> = .None
     // macOS counts in microseconds since 1970.

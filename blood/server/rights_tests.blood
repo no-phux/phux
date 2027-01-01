@@ -1,11 +1,11 @@
 /// What a program in one block can't do for another, and what only a person may say.
 namespace phuxd
 
-priv fn question(answer_by: wire.AnswerBy) -> wire.Ask fails { wire.Fault } {
-    wire.Ask { id: wire.AskId.new("q")?, revision: 1, title: "Go on?", form: .Known(.Confirm), answerable: true, answer_by: .Known(answer_by), exact: false }
+priv fn question(answer_by: wire.Open<wire.AnswerBy>) -> wire.Ask fails { wire.Fault } {
+    wire.Ask { id: wire.AskId.new("q")?, revision: 1, title: "Go on?", form: .Known(.Confirm), answerable: true, answer_by: answer_by.clone(), exact: false }
 }
 
-priv fn Bench.is_asked(mut b: Bench, block: wire.BlockKey, answer_by: wire.AnswerBy) fails { wire.Fault } {
+priv fn Bench.is_asked(mut b: Bench, block: wire.BlockKey, answer_by: wire.Open<wire.AnswerBy>) fails { wire.Fault } {
     b.h.heard(1, .Asked(creator.Asked { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), ask: question(answer_by)? }))
     b.settle()
 }
@@ -21,7 +21,7 @@ priv fn Bench.is_told_an_answer(b: Bench) -> bool { b.h.makers[0].told.any { t =
 test "an agent does not answer what only a person may" {
     let b = new_bench()?
     let (block, other) = (b.block(b.ours)?, b.block(b.ours)?)
-    b.is_asked(block, .Person)?
+    b.is_asked(block, .Known(.Person))?
     let (agent, beside) = (b.joins("agent", Peer {}), b.joins("beside", Peer {}))
     b.sits_in(agent, block)
     b.sits_in(beside, other)
@@ -51,7 +51,7 @@ test "an agent does not answer what only a person may" {
 test "whom nobody judges does not hear that it was taken" {
     let b = new_bench()?
     let block = b.block(b.ours)?
-    b.is_asked(block, .Person)?
+    b.is_asked(block, .Known(.Person))?
     let owner = b.owner()
     let _ = b.answers(owner, block)?
     b.h.now += 10_000_000_000
@@ -62,7 +62,7 @@ test "whom nobody judges does not hear that it was taken" {
 test "a grant of one block is for that one, and answers nothing in it" {
     let b = new_bench()?
     let (own, other) = (b.block(b.ours)?, b.block(b.ours)?)
-    b.is_asked(own, .Anyone)?
+    b.is_asked(own, .Known(.Anyone))?
     let guest = b.guest([state.Clause { on: .Block(own), verbs: state.all_verbs() }])
     b.sits_in(guest, own)
     let _ = b.answers(guest, own)?
@@ -128,5 +128,15 @@ test "who only looks asks nothing for a block, tells nothing of its agent and de
             std.test.assert_eq(method, reason_for(mut h, looks, call), "not_allowed")
             assert reason_for(mut h, owner, call) != "not_allowed"
         }
+    }
+}
+
+test "a word for who may answer that is not known here is of a person" {
+    for (word, is_given) in [("person", false), ("elder", false), ("anyone", true)] {
+        let b = new_bench()?
+        let block = b.block(b.ours)?
+        b.is_asked(block, wire.part_from<wire.Open<wire.AnswerBy>>("\"$word\"")?)?
+        let _ = b.answers(b.guest([everywhere(state.all_verbs())]), block)?
+        std.test.assert_eq(word, b.is_told_an_answer(), is_given)
     }
 }

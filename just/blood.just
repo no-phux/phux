@@ -179,3 +179,20 @@ switch-judge *ARGS: worktree-claim blood-tui-build && (worktree-verify "switch-j
     export PHUX_TEST_BLOOD_TUI="{{justfile_directory()}}/target/blood/bphux"
     bun tools/main.ts old-phux
     bun tools/main.ts switch-judge --phux "$phux" "$@"
+
+# Every probe of the terminal client with phux in Blood and with the release that people have: what that one does,
+# this one has to do too. CI names what it has built: PHUX_TEST_CLI and BPHUX.
+[group('test')]
+[doc('Hold phux in Blood against the release that is out, by the terminal client: just beside-stable [--jobs N].')]
+[positional-arguments]
+beside-stable *ARGS: worktree-claim blood-tui-build && (worktree-verify "beside-stable")
+    #!/usr/bin/env bash
+    set -euo pipefail
+    phux="${PHUX_TEST_CLI:-}"
+    if [[ -z "$phux" ]]; then
+      just _blood-member cli phux.main phux
+      phux="{{justfile_directory()}}/target/blood/phux"
+      cargo build -p phux-pairing
+      ln -sfn "${CARGO_TARGET_DIR:-{{justfile_directory()}}/target}/debug/phux-edge" "${phux%/*}/phux-edge"
+    fi
+    bun tools/main.ts beside-stable --phux "$phux" --blood target/blood/bphux "$@"

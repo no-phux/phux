@@ -65,7 +65,9 @@ pub fn is_put_aside(program: str, app: Option<str>) -> bool needs { std.sys.Fs }
     let current = std.sys.Fs.read_link("${root}/Versions/Current") ?? { return false }
     for base in [root.clone(), phux.update.real(root)] {
         let rest = program.strip_prefix("${base}/Versions/") ?? { continue }
-        return rest.split("/")[0] != current
+        let version = rest.split("/")[0].clone()
+        // The server is started by the name `Current`, and is the one that it leads to.
+        return version != "Current" && version != current
     }
     false
 }

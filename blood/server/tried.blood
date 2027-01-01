@@ -9,6 +9,9 @@ pub const CAN_GO_ON: str = "upgrade-blob-readable"
 pub const ANY_NAME: str = "upgrade-any-socket-name"
 /// A server in Rust without it waits for the lock of the store, which its own process has, and then all there ends.
 pub const TAKES_LOCK: str = "upgrade-store-lock-taken-over"
+/// Without it a chat ends there, if this server can't say how it was started. That is so for one in Rust.
+pub const CHATS_COME: str = "upgrade-chats-come-by-themselves"
+pub const ENDS_CHATS: str = "it has to be told how each chat was started"
 /// So long a program has to answer.
 pub const TRIES_NS: u64 = 30_000_000_000
 priv const MOST_TRIED: u64 = 64 * 1024
@@ -51,8 +54,8 @@ priv const EARLY_NS: u64 = 1_000_000_000
 /// A program that is to take this place, and go on with what is in the file `left`, if one is named, at `socket`. It is
 /// started from `at`, if that is another name for the same file. With `copy`, it does all that it would do with
 /// that copy of the store, and nothing else. What else `copy` may say is in `rehearses`.
-/// `lock`: it gets the one of the store, open.
-pub struct Next { pub program: str, pub left: str = "", pub at: str = "", pub socket: str = "", pub lock: bool = false, pub copy: str = "" }
+/// `lock`: it gets the one of the store, open. `chats`: there are some of which nobody knows how they were started.
+pub struct Next { pub program: str, pub left: str = "", pub at: str = "", pub socket: str = "", pub lock: bool = false, pub chats: bool = false, pub copy: str = "" }
 
 /// Whether it could.
 pub fn tried(next: Next, within: u64 = TRIES_NS) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, machine.Helpers } fails { Refused } {
@@ -73,6 +76,7 @@ pub fn tried(next: Next, within: u64 = TRIES_NS) needs { std.sys.Process, std.sy
     let is_named = !next.socket.is_empty() && !place.is_line_two(next.socket)
     if is_named && !says.contains(ANY_NAME) { fail Refused { why: "$program serves no socket but one called `${place.LINE_TWO}`, and this server is on ${next.socket}" } }
     if next.lock && !says.contains(TAKES_LOCK) { fail Refused { why: "$program is too old to have the records of this server" } }
+    if next.chats && !says.contains(CHATS_COME) { fail Refused { why: ENDS_CHATS } }
     // It said so beside its kind.
     if left.is_empty() && out.err.contains(IN_USE) { fail Refused { why: "$program can't take over: ${no_from(out)}" } }
     if left.is_empty() { if place.build_kind().refuses(place.BuildKind.of(says)) is .Some(why) { fail Refused { why: "$why: $program. To switch deliberately, stop this server and start the other build" } } }

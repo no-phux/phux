@@ -1,0 +1,20 @@
+namespace place
+
+test "a process runs a release by whatever name its file has" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let top = std.sys.Fs.resolve(dir.path())?
+        let all = "$top/Versions"
+        for name in ["v1", "v2"] {
+            std.sys.Fs.make_dir_all(folder("$all/$name/$IN_RELEASE"))?
+            std.sys.Fs.write("$all/$name/$IN_RELEASE", std.bytes.of_str("the same in both"))?
+        }
+        std.sys.Fs.symlink("v2", "$all/Current")?
+        std.os.link("$all/v1/$IN_RELEASE", "$top/phux")?
+        std.sys.Fs.write("$top/other", std.bytes.of_str("the same in both"))?
+        assert release_of(all, "$all/v1/$IN_RELEASE") == .Some("v1") && release_of(all, "$top/phux") == .Some("v1")
+        assert release_of(all, "$all/Current/$IN_RELEASE") == .Some("Current")
+        for none in ["$top/other", "$top/gone", "", "/usr/bin/phux"] { assert release_of(all, none).is_none() }
+    }
+}

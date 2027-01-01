@@ -194,7 +194,7 @@ priv fn kept_version(pid: i32) -> Kept needs { phux.Io } fails { No } {
     let path = ""
     for line in std.text.lines(std.text.from_utf8_lossy(said.stdout)) { if path.is_empty() && line.starts_with("n/") { path = line[1..].clone() } }
     let root = phux.update.server_root() ?? { fail .Program("") }
-    let version = phux.update.release_of(root, path) ?? { fail .Program("") }
+    let version = place.release_of("${root}/Versions", path) ?? { fail .Program("") }
     let file = std.sys.Fs.open(path, .Read) ?? { fail .Program(version) }
     let kept = Kept { file: move file, path: path.clone() }
     if is_phux(path) && kept.is_trusted() { return kept }
