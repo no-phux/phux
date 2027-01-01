@@ -206,8 +206,7 @@ priv fn Given.apart(g: Given) fails { Misuse } {
         if there[i].said.group.is_empty() { continue }
         for j in i + 1..there.len() {
             if there[j].said.group != there[i].said.group { continue }
-            let (a, b) = if there[i].is_option() { (i, j) } else { (j, i) }
-            fail .Both(there[a].clone(), there[b].clone())
+            fail .Both(there[j].clone(), there[i].clone())
         }
     }
 }
