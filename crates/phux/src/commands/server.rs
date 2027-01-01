@@ -14,6 +14,7 @@ mod restore;
 mod run;
 pub(crate) mod serve;
 mod spawn;
+mod stand_in;
 mod startup;
 pub(crate) mod stop;
 
@@ -247,6 +248,9 @@ pub(crate) fn run(args: crate::commands::ServerArgs, socket: Option<PathBuf>) ->
     if let Err(why) = not_of_1x(&at) {
         error!("server: {why}");
         return ExitCode::FAILURE;
+    }
+    if let Some(program) = stand_in::beside() {
+        return stand_in::run(&program);
     }
     serve::run(&args, socket)
 }
