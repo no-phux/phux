@@ -31,8 +31,8 @@ pub fn Asked.edge_args(asked: Asked, program: str, socket: str, phux: str) -> Ve
 /// What the edge is asked for besides, by the option and by the variable of a unit.
 pub const LISTENERS: [(str, str); 2] = [("--listen", "PHUX_WS_ADDR"), ("--quic", "PHUX_QUIC_ADDR")]
 
-/// Listens where the unit says too, if nobody said another address. A process that began again in place has the arguments
-/// and the environment from before the unit was written anew.
+/// Listens where the unit says, unless an option says another address. A process that began again in place has the
+/// environment from before the unit was written anew, so that one counts last: the edge reads it where nothing else says.
 pub fn Asked.listens(mut asked: Asked, unit: str -> Option<str>) {
     for (option, name) in LISTENERS {
         if asked.outside.contains(option) { continue }

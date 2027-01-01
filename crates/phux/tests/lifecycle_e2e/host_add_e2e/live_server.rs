@@ -302,3 +302,32 @@ fn a_server_made_local_lets_nobody_in_after_an_upgrade() {
     assert!(!out.status.success(), "{out:?}");
     assert!(common::process_exists(machines.pane), "the pane survives");
 }
+
+/// A server that its service started has the address of then in its environment.
+#[test]
+#[ignore = "spawns and re-execs a real server; runs in the e2e lane"]
+fn a_server_listens_where_its_unit_says_now_and_not_where_it_was_started() {
+    let (old, new) = (free_port(), free_port());
+    let at = |port: &str| format!("127.0.0.1:{port}");
+    let machines = Machines::start_with(&[("PHUX_QUIC_ADDR", &at(&old))]);
+    let out = machines.run("near", &["host", "add", "me@box", "--quic-port", &old]);
+    assert!(out.status.success(), "{}", super::stderr(&out));
+    let quic = || {
+        let report = listeners::listener_report(&machines.root().join("far/run/phux2.sock"));
+        let all = report.into_iter();
+        all.filter(|slot| slot.transport == RemoteListenerTransport::Quic && slot.bound)
+            .filter_map(|slot| slot.addr)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(quic(), [at(&old)]);
+
+    let unit = std::fs::read_to_string(machines.unit()).expect("unit");
+    assert!(unit.contains(&at(&old)), "{unit}");
+    std::fs::write(machines.unit(), unit.replace(&at(&old), &at(&new))).expect("unit");
+    let out = machines.run("far", &["upgrade"]);
+    assert!(out.status.success(), "{}", super::stderr(&out));
+    let moves = || quic() == [at(&new)];
+    let moved = common::eventually(Duration::from_secs(20), moves);
+    assert!(moved, "it listens at {:?}, not at {new}", quic());
+    assert!(common::process_exists(machines.pane), "the pane survives");
+}
