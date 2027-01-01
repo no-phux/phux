@@ -59,6 +59,8 @@ pub linear struct Terminal {
     priv stage: Stage = .Runs,
     /// Until when it has to be there.
     priv starts: Option<u64> = .None,
+    /// Where it was meant to start, if it starts nowhere else.
+    priv folder: str = "",
     /// Nobody has the terminal open. When to look again.
     priv alone: Option<u64> = .None,
     /// The system did not take the size.
@@ -89,6 +91,7 @@ priv fn Terminal.new(n: u64, move screen: Screen, move child: Child) -> Terminal
 /// Starts a program. Whether it is there is told later.
 pub fn Terminal.start(n: u64, c: Command, size: Size, kept: Kept, now: u64) -> Terminal needs { Tty } fails { NotStarted } {
     let t = Terminal.new(n, Screen.new(size, kept), Child.start(c, size)?)
+    if c.strict && c.own > 0 { t.folder = c.folders[c.own - 1].clone() }
     t.starts = .Some(now + STARTS_NS)
     t
 }
@@ -330,7 +333,7 @@ priv fn Terminal.step_start(mut t: Terminal, until: u64, now: u64, mut news: Vec
     if std.mem.replace(mut t.may_have_started, false) { is_there = t.child.started() }
     match is_there {
         .Some(.Ok(_)) => { t.starts = .None; t.tell(.Started, mut news); true },
-        .Some(.Err(why)) => { t.failed(why.stage, why.errno, "${why.stage}: ${std.os.Errno { code: why.errno }.message()}", mut news); false },
+        .Some(.Err(why)) => { t.failed(why.stage, why.errno, "${if why.stage == "cwd" && t.folder != "" { "can't enter \"${safe_name(t.folder)}\"" } else { why.stage.clone() }}: ${std.os.Errno { code: why.errno }.message()}", mut news); false },
         .None => {
             if now >= until { t.failed("spawn", std.os.ETIMEDOUT, "the program did not start in time", mut news) }
             false
