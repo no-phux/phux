@@ -35,5 +35,6 @@ A script has one step a line. `#` starts a comment.
 | `# keeps windows` | The app has a file of windows, `$DESK_STATE`. `sh` can start a second one on it as `$DESK`. |
 | `repeat N`, `end` | The steps between them N times. `{n}` in them is the count. |
 | `sleep MS` | Only when there is nothing to wait for. |
+| `still MS` | The app gets no turn for so long, and the next step ends its wait, as a person's key does after a pause. Between the steps of a `sleep` it takes turns of its own. |
 | `shot FILE` | A picture. Look at it. Only relative paths: CI runs each script in a folder and keeps what is written there. |
 | `tree FILE`, `screen FILE` | The accessibility tree, or the text of the panes. `-` prints it. |

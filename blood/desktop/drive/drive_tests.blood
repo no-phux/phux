@@ -102,3 +102,11 @@ test "a place in a pane is the middle of its cell, however large that is" {
     let t = Script.new(steps_of("click cell 1 1"))
     assert t.next("", 0) is .Over
 }
+
+test "the step after a wait without a turn belongs to it" {
+    let s = Script.new(steps_of("sleep 1\nstill 900\ntype ab"))
+    let _ = s.next("", 0)
+    assert s.next("", 1000000) is .Later { .. } && !s.goes_on()
+    assert s.next("", 1000000) is .Now(.Still { ms: 900 }) && s.goes_on()
+    assert done(s.next("", 1000000)) == (ui.engine.EV_TEXT, 0, 0, 97) && !s.goes_on()
+}

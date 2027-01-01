@@ -1,0 +1,13 @@
+# What is typed while the server is away is left out when another shell comes up in its pane. What is typed after a
+# pause is a new line, from its first key on, also when the app had no turn since the pause began.
+focus
+size 1000 640
+wait $
+sh phux server stop --yes; sleep 1; phux server --ensure
+wait trying again
+type echo lost
+wait did not arrive
+still 1000
+type echo a$((1+1))b
+key enter
+wait a2b
