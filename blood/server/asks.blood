@@ -191,7 +191,6 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
     let asked = edge.Asked { op: under_its_name(ask.op), options: ask.options.clone() ?? [] }
     let is_new = !h.m.receipts.contains(ask.operation)
     if is_new {
-        if h.waits_for_programs(i, asked.op, .Apply(client.Apply { op: asked.op.clone(), ..ask.clone() }))? { return }
         if h.kept.young.waits_until(caller, ask.op, h.at) is .Some(until) { fail busy(until, h.at) }
         // Who asks to run it again has not read what that is: its creator says it first.
         if ask.op is .RunAgain(op) { if asked.options.is_empty() { return h.run_again(i, ask, op)? } }
@@ -201,7 +200,14 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
     h.choose(mut asked, ask.operation)
     if is_new { edge.check(asked, h.m, caller, viewer)? }
     let now: Then = .Client { client, request_id: ask.request_id }
-    h.change_as(ask.operation, caller, viewer.rights, .Op(asked.op.clone()), Beside { options: asked.options.clone() }, now) catch { why => fail edge.No.refused(why, h.m, viewer, h.at) }
+    h.change_as(ask.operation, caller, viewer.rights, .Op(asked.op.clone()), Beside { options: asked.options.clone() }, now) catch { why => {
+        let ready = client.Apply { op: asked.op.clone(), ..ask.clone() }
+        // All else about it is right, so the programs that it needs are started for it.
+        if why is .CreatorAway(_) { if h.waits_for_programs(i, ready.op, .Apply(ready.clone()))? { return } }
+        // The owner is asked once they are there, as only they know what it takes.
+        if why is .NeedsApproval { if h.waits_if_right(i, viewer.rights.approved(), ready)? { return } }
+        fail edge.No.refused(why, h.m, viewer, h.at)
+    } }
 }
 
 pub fn Host.receipt_read(mut h: Host, i: u64, ask: client.ReceiptRead) fails { edge.No } {

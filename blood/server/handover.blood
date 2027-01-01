@@ -81,8 +81,11 @@ pub fn read_before(all: [u8]) -> Before fails { Refused } {
         if carried.stored() is .Some(place) { engine = .Some(piece(all, place.0, place.1)?) }
         runs.push(GoesOn { creator: line.creator.clone(), block, run, carried: move carried, fd: if line.fds.is_empty() { Option<i32>.None } else { .Some(line.fds[0]) }, engine: move engine })
     }
-    for one in entries(head, "tries") { at += (std.json.decode<TriesRead>(one.encode()) ?? { fail damaged_file("a part has no length") }).bytes }
-    if at > all.len() { fail damaged_file("it is cut short") }
+    for one in entries(head, "tries") {
+        let len = (std.json.decode<TriesRead>(one.encode()) ?? { fail damaged_file("a part has no length") }).bytes
+        if len > all.len() - at { fail damaged_file("it is cut short") }
+        at += len
+    }
     let memory = if at == all.len() { std.json.Value.Null } else { std.json.Value.parse(std.text.from_utf8_lossy(all[at..])) ?? { fail damaged_file("its end is no JSON") } }
     Before { listener, lock: number_in(head, "store_lock"), runs, memory }
 }
@@ -157,7 +160,8 @@ pub fn Host.knows_again(mut h: Host, memory: std.json.Value) {
         let .List { items } = one else { continue }
         if items.len() != 2 { continue }
         let block = wire.part_from<wire.BlockKey>(items[0].encode()) ?? { continue }
-        h.sizes.goes_back(block, wire.part_from<wire.Size>(items[1].encode()) ?? { continue })
+        let size = wire.part_from<wire.Size>(items[1].encode()) ?? { continue }
+        if fits(size, .None, size.unit) { h.sizes.goes_back(block, size) }
     }
     h.types_again([t for one in entries(memory, "typed") if typed_of(one) is .Some(t)])
 }

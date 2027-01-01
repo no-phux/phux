@@ -4,19 +4,19 @@ namespace phuxd
 priv fn on_block(block: wire.BlockKey, verbs: Vec<wire.Verb>) -> state.Clause { state.Clause { on: .Block(block), verbs: verbs.clone() } }
 
 /// A terminal whose program has ended.
-priv fn Bench.ended(mut b: Bench) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
+pub fn Bench.ended(mut b: Bench) -> wire.BlockKey fails { wire.Fault, state.Refusal } {
     let block = b.block(b.ours)?
     b.ends(block)?
     block
 }
 
-priv fn Bench.ends(mut b: Bench, block: wire.BlockKey) fails { state.Refusal } {
+pub fn Bench.ends(mut b: Bench, block: wire.BlockKey) fails { state.Refusal } {
     b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Exited(wire.OutcomeExited { code: 0 }), why: .None }, Beside {})?
     b.settle()
 }
 
 /// It is asked to run again, and its creator was asked what that is.
-priv fn Bench.again(mut b: Bench, client: u32, block: wire.BlockKey) -> Option<creator.Review> {
+pub fn Bench.again(mut b: Bench, client: u32, block: wire.BlockKey) -> Option<creator.Review> {
     b.h.makers[0].told = []
     let .Some(row) = b.h.m.blocks.get_cloned(block) else { return .None }
     b.changes(client, .RunAgain(wire.OpRunAgain { block, expected: row.revision }))
@@ -25,16 +25,16 @@ priv fn Bench.again(mut b: Bench, client: u32, block: wire.BlockKey) -> Option<c
 }
 
 /// Its creator says that only the owner lets that run.
-priv fn Bench.is_personal(mut b: Bench, asked: Option<creator.Review>) {
+pub fn Bench.is_personal(mut b: Bench, asked: Option<creator.Review>) {
     let .Some(r) = asked else { return }
     b.h.reviewed(creator.Reviewed { request_id: r.request_id, generation: r.generation, options: r.options.clone(), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: true })
     b.settle()
 }
 
-priv fn Bench.is_running(b: Bench, block: wire.BlockKey) -> bool { if b.h.m.blocks.get_cloned(block) is .Some(row) { state.may_be_running(row) } else { false } }
+pub fn Bench.is_running(b: Bench, block: wire.BlockKey) -> bool { if b.h.m.blocks.get_cloned(block) is .Some(row) { state.may_be_running(row) } else { false } }
 
 /// Runs it with other options.
-priv fn Bench.brings(mut b: Bench, client: u32, block: wire.BlockKey) {
+pub fn Bench.brings(mut b: Bench, client: u32, block: wire.BlockKey) {
     let .Some(row) = b.h.m.blocks.get_cloned(block) else { return }
     let options = json_of("{\"mine\":1}")
     let (operation, request_id) = b.next()
@@ -160,8 +160,8 @@ test "a key that came while its creator still said what would run has that read 
 }
 
 /// The next server over the same records, which hears from its edge who is paired.
-priv fn Bench.next_server(b: Bench, paired: Vec<Guest>) -> Bench fails { wire.Fault, state.Refusal } {
-    let next = new_bench()?
+pub fn Bench.next_server(b: Bench, paired: Vec<Guest>) -> Bench fails { wire.Fault, state.Refusal } {
+    let next = new_bench("another")?
     next.h.m = b.h.m.clone()
     next.h.has_edge = true
     next.h.paired = .Some(paired.clone())

@@ -320,7 +320,7 @@ pub fn folder_of(said: [u8]) -> Option<str> {
     if !path.starts_with("/") { return .None }
     let (out, i, bytes) = (std.bytes.Bytes.new(), 0u64, std.bytes.of_str(path))
     while i < bytes.len() {
-        if bytes[i] == '%' && i + 2 < bytes.len() { if (try std.enc.hex_decode_vec(path[i + 1..i + 3])) is .Ok(one) { out.push_bytes(one); i += 3; continue } }
+        if bytes[i] == '%' && i + 2 < bytes.len() { if (try std.enc.hex_decode_vec(std.text.from_utf8_lossy(bytes[i + 1..i + 3]))) is .Ok(one) { out.push_bytes(one); i += 3; continue } }
         out.push_bytes(bytes[i..i + 1])
         i += 1
     }

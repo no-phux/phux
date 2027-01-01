@@ -29,11 +29,32 @@ pub fn Host.run_again(mut h: Host, i: u64, ask: client.Apply, op: wire.OpRunAgai
     let trial = edge.Asked { op: .RunAgain(wire.OpRunAgain { options_digest: .None, ..op.clone() }), options: [] }
     edge.check(trial, h.m, h.clients[i].caller, h.clients[i].viewer)?
     if state.may_be_running(row) { fail edge.No.refused(.StillRunning(op.block), h.m, h.clients[i].viewer, h.at) }
-    // Who may not start it hears that before its creator is asked. What the owner has to approve waits until they can read it.
-    if h.lacks_on(i, needs(.Create), state.On.block(row), "run it again") is .Some(no) { if no.refusal.reason != "needs_approval" { fail no } }
+    if h.waits_to_be_read(i, row, ask, op)? { return }
     if h.clients[i].calls >= MOST_CALLS { fail too_many() }
     h.clients[i].calls += 1
     h.review(Review { block: op.block, revision: row.revision, client: .Some(h.clients[i].id), ask: .Some(ask.clone()), op: op.clone() })
+}
+
+/// Whether it waits for the program that says what would run. It is asked only if nothing else is wrong. What the owner has
+/// to approve counts as approved here: they decide once they can read what runs.
+priv fn Host.waits_to_be_read(mut h: Host, i: u64, row: wire.Block, ask: client.Apply, op: wire.OpRunAgain) -> bool fails { edge.No } {
+    let rights = h.clients[i].viewer.rights.approved()
+    may_open_again(rights, h.need_to_open(row.made_by), row, op)?
+    h.waits_if_right(i, rights, ask)?
+}
+
+/// Tries the change with these rights, and has the programs started that it needs if they are all that it lacks.
+pub fn Host.waits_if_right(mut h: Host, i: u64, rights: state.Rights, ask: client.Apply) -> bool fails { edge.No } {
+    let (caller, viewer) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone())
+    let Result.Err(why) = try h.would_change(caller, rights, .Op(ask.op.clone())) else { return false }
+    if why is .CreatorAway(_) { if h.waits_for_programs(i, ask.op, .Apply(ask.clone()))? { return true } }
+    fail edge.No.refused(why, h.m, viewer, h.at)
+}
+
+/// Other options make it a new one: a right on what it was says nothing of what it will be.
+priv fn may_open_again(rights: state.Rights, need: Option<wire.Need>, row: wire.Block, op: wire.OpRunAgain) fails { edge.No } {
+    let .Some(need) = need else { return }
+    if lacking(rights, need, state.On.block(row, op.options_digest is .Some(_)), "open that") is .Some(no) { fail no }
 }
 
 /// The server begins what an earlier one had running.
@@ -104,9 +125,7 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let .Some(i) = h.at(client) else { return }
     let _ = h.seen_block(i, wire.BlockRef { host: h.m.host, block: review.block })?
     if said.needs_owner && !h.has_the_key(h.clients[i], row.key) { h.clients[i].may_start(row)? }
-    // Other options make it a new one: a right on what it was says nothing of what it will be.
-    let on = state.On.block(row, review.op.options_digest is .Some(_))
-    if h.need_to_open(row.made_by) is .Some(need) { if h.lacks_on(i, need, on, "open that") is .Some(no) { fail no } }
+    may_open_again(h.clients[i].viewer.rights, h.need_to_open(row.made_by), row, review.op)?
     let (caller, viewer) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone())
     let then: Then = .Client { client, request_id: ask.request_id }
     h.change_as(ask.operation, caller, viewer.rights, .Op(op), beside, then) catch { why => fail edge.No.refused(why, h.m, viewer, h.at) }

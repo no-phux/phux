@@ -9,7 +9,7 @@ priv const NAMED: u64 = 3
 
 /// With the rights that the client has at this moment. Nothing changes.
 pub fn Host.would(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading>) -> Would fails { edge.No } {
-    if ask is .Apply(m) { return h.would_change(i, m, runs)? }
+    if ask is .Apply(m) { return h.would_apply(i, m, runs)? }
     h.may_send(i, ask)?
     let reach = state.Reach.new()
     match ask {
@@ -56,7 +56,7 @@ priv fn Host.would_call(h: Host, i: u64, ask: client.BlockCall) -> Would fails {
     Would { reach, says, sent: .Some(readable(ask.args)?) }
 }
 
-priv fn Host.would_change(mut h: Host, i: u64, ask: client.Apply, runs: Option<Reading>) -> Would fails { edge.No } {
+priv fn Host.would_apply(mut h: Host, i: u64, ask: client.Apply, runs: Option<Reading>) -> Would fails { edge.No } {
     let (caller, viewer) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone())
     let asked = edge.Asked { op: under_its_name(ask.op), options: ask.options.clone() ?? [] }
     h.may_bring(i, asked.op, asked.options)?
@@ -64,7 +64,7 @@ priv fn Host.would_change(mut h: Host, i: u64, ask: client.Apply, runs: Option<R
     h.choose(mut asked, ask.operation)
     edge.check(asked, h.m, caller, viewer)?
     let change: state.Ask = .Op(asked.op.clone())
-    let given = h.given_to(caller, viewer.rights, change)
+    let given = h.given(caller, viewer.rights, change)
     if runs is .Some(read) { given.runs = .Some(wire.Digest { bytes: std.crypto.sha256(read.said.options.bytes) }) }
     let trial = h.m.clone()
     let done = trial.apply(ask.operation, change, move given, caller) catch { why => fail edge.No.refused(why, h.m, viewer, h.at) }

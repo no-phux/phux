@@ -31,7 +31,8 @@ pub enum Then {
 /// What came with a request and is not in it.
 pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub runs: Option<wire.Digest> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
 
-priv struct Pending { number: u64, done: state.Done, ask: state.Ask, was: state.Model, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
+/// `becomes` is what the records are once the store has it. Until then everybody sees and is judged by what was kept last.
+priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Model, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
 
 /// What waits until the records can be changed again.
 pub enum Later {
@@ -141,7 +142,7 @@ pub fn Host.change_or_note(mut h: Host, caller: state.Caller, ask: state.Ask, mo
 }
 
 /// What the records need to know of this moment for a change that somebody asks for.
-pub fn Host.given_to(mut h: Host, caller: state.Caller, rights: state.Rights, ask: state.Ask, filled: Option<state.Filled> = .None) -> state.Given {
+pub fn Host.given(mut h: Host, caller: state.Caller, rights: state.Rights, ask: state.Ask, filled: Option<state.Filled> = .None) -> state.Given {
     let creators = std.BTreeMap.new<wire.CreatorName, Vec<wire.CreatorGeneration>>()
     // Whom a client asks for is there once it said what it has. A creator that speaks is there at once.
     for one in h.makers { if one.generation is .Some(g) { if one.has_listed() || caller.creator is .Some(_) {
@@ -155,13 +156,19 @@ pub fn Host.given_to(mut h: Host, caller: state.Caller, rights: state.Rights, as
     state.Given { server: h.server, now: h.at, creators, filled: all, rights: rights.clone(), seed: h.fresh(), whole_before, others: if rights.is_owners { .Some([]) } else { h.who_else() } }
 }
 
+/// Fails as the change would. Nothing is changed.
+pub fn Host.would_change(mut h: Host, caller: state.Caller, rights: state.Rights, ask: state.Ask) fails { state.Refusal } {
+    let trial = h.m.clone()
+    let _ = trial.apply(h.fresh_operation(), ask, h.given(caller, rights, ask), caller)?
+}
+
 /// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
 pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
-    let given = h.given_to(caller, rights, ask, beside.filled)
+    let given = h.given(caller, rights, ask, beside.filled)
     given.runs = beside.runs
-    let was = h.m.clone()
-    let done = h.m.apply(operation, ask, move given, caller)?
-    let pending = Pending { number: 0, done, ask: ask.clone(), was, then: then.clone(), at: h.at }
+    let becomes = h.m.clone()
+    let done = becomes.apply(operation, ask, move given, caller)?
+    let pending = Pending { number: 0, done, ask: ask.clone(), becomes, then: then.clone(), at: h.at }
     if pending.done.deltas.is_empty() { h.landed(pending); return }
     let t = store.Transition { journal_seq: h.kept.journal + 1, now: h.at, deltas: pending.done.deltas.clone(), receipt: pending.done.receipt.clone() }
     for delta in t.deltas {
@@ -200,9 +207,8 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
     }
 }
 
-/// Nothing of it stands, and who asked hears why.
+/// The records stay as they are, and who asked hears why.
 pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
-    h.m = p.was.clone()
     h.says_not_kept(p.then, why.text())
     let .Client { client, request_id } = p.then else { return }
     let code: wire.ErrorCode = if why is .Full(_) { .ResourceExhausted } else { .InternalError }
@@ -211,6 +217,7 @@ pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
 
 /// The change is on the disk: who asked hears of it, then everybody, and then it is acted on.
 pub fn Host.landed(mut h: Host, p: Pending) {
+    h.m = p.becomes.clone()
     if p.then is .Client { client, request_id } { h.say_applied(client, request_id, p.done) }
     h.says_it_has_it(p.then)
     // Nobody else ends it now.

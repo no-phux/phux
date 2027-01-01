@@ -2,9 +2,9 @@
 namespace phuxd
 
 /// A host with a block that runs in the first session, and another session.
-priv struct Site { h: Host, block: wire.BlockKey, ours: wire.SessionKey, theirs: wire.SessionKey, owner: u32 }
+pub struct Site { h: Host, block: wire.BlockKey, ours: wire.SessionKey, theirs: wire.SessionKey, owner: u32 }
 
-priv fn site() -> Site needs { std.sys.Random } fails { std.os.Errno, wire.Fault, Misread } {
+pub fn site() -> Site needs { std.sys.Random } fails { std.os.Errno, wire.Fault, Misread } {
     let (h, at) = host_with_block()?
     let theirs = wire.SessionKey { hi: 9, lo: 9 }
     let row = h.m.sessions.get_cloned(h.m.intake) ?? { fail Misread { why: "no session" } }
@@ -15,7 +15,7 @@ priv fn site() -> Site needs { std.sys.Random } fails { std.os.Errno, wire.Fault
 }
 
 /// Puts the block into that session, and the store has it at once.
-priv fn Site.puts(mut s: Site, session: wire.SessionKey) needs { std.test.Asserts } {
+pub fn Site.puts(mut s: Site, session: wire.SessionKey) needs { std.test.Asserts } {
     s.h.change_or_note(state.Caller.server(), .Op(.Place(wire.OpPlace { block: s.block, at: .Detached(wire.PlaceAtDetached { session, why: .Hidden }) })), Beside {})
     std.test.assert_eq(std.text.join(s.h.notes, ", "), s.h.notes.len(), 0)
     let .Some(pending) = s.h.kept.pending else { return }
@@ -23,21 +23,21 @@ priv fn Site.puts(mut s: Site, session: wire.SessionKey) needs { std.test.Assert
 }
 
 /// Somebody with these grants, who heard nothing yet.
-priv fn Site.guest(mut s: Site, may: Vec<str>) -> u32 {
+pub fn Site.guest(mut s: Site, may: Vec<str>) -> u32 {
     let id = s.h.clients[greets(mut s.h, who("may", std.json.encode(may)))].id
     let _ = s.hears(id)
     id
 }
 
 /// All that it hears now.
-priv fn Site.hears(mut s: Site, client: u32) -> Vec<wire.ToClient> {
+pub fn Site.hears(mut s: Site, client: u32) -> Vec<wire.ToClient> {
     let (out, all): (std.bytes.Bytes, Vec<wire.ToClient>) = (std.bytes.Bytes.new(), [])
     s.h.take_out(client, mut out, 0)
     while !out.is_empty() { all.push(first(mut out) ?? { break }) }
     all
 }
 
-priv fn Site.opens(mut s: Site, client: u32) -> wire.StreamId {
+pub fn Site.opens(mut s: Site, client: u32) -> wire.StreamId {
     let size = wire.Size { unit: .Known(.Cells), width: 90, height: 30 }
     s.h.ask(client, .ViewOpen(client.ViewOpen { request_id: 1, block: s.h.here(s.block), output: "", formats: [terminal.OUTPUT], size: .Some(size) }))
     let _ = s.hears(client)
@@ -45,15 +45,15 @@ priv fn Site.opens(mut s: Site, client: u32) -> wire.StreamId {
     if views.is_empty() { wire.StreamId { n: 0 } } else { views[0].stream }
 }
 
-priv fn Site.takes(mut s: Site, client: u32, for_ms: Option<u32>) {
+pub fn Site.takes(mut s: Site, client: u32, for_ms: Option<u32>) {
     s.h.ask(client, .LeaseClaim(client.LeaseClaim { request_id: 2, block: s.h.here(s.block), claim: .Take, for_ms }))
     let _ = s.hears(client)
 }
 
 /// How many say how large it is.
-priv fn Site.sizes(s: Site) -> u64 { if s.h.sizes.all.get_view(s.block) is .Some(line) { line.views.len() } else { 0 } }
+pub fn Site.sizes(s: Site) -> u64 { if s.h.sizes.all.get_view(s.block) is .Some(line) { line.views.len() } else { 0 } }
 
-priv fn Site.is_held(s: Site) -> bool { s.h.leases.all.contains(s.block) }
+pub fn Site.is_held(s: Site) -> bool { s.h.leases.all.contains(s.block) }
 
 test "a block that leaves is taken from who types in it" {
     provide { std.sys.Host } {

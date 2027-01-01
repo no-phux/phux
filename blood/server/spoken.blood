@@ -163,7 +163,7 @@ priv fn output(at: At1, v: std.json.Value) -> wire.FromCreator fails { Misspoken
     let output: str = field(v, "output")?
     let item = v.get_view("item") ?? { fail damaged("no item") }
     let At1 { block, run, generation } = at
-    if item.get_view("chunk") is .Some(x) { return .StreamOutput(creator.StreamOutput { generation, block, run, output, seq: field(x, "seq")?, bytes: bytes(x, "body")? }) }
+    if item.get_view("chunk") is .Some(x) { return .StreamOutput(creator.StreamOutput { generation, block, run, output, seq: place(x, "seq")?, bytes: bytes(x, "body")? }) }
     if item.get_view("cut") is .Some(x) {
         let why: wire.CutWhy = match word(x, "why") ?? "" { "resized" => .Resized, "final" => .Final, "restarted" => .Restarted, _ => fail damaged("why") }
         return .Cut(cut(at, output, .None, .Some(why), x.get_view("cut") ?? { fail damaged("no cut") })?)
@@ -180,7 +180,7 @@ priv fn output(at: At1, v: std.json.Value) -> wire.FromCreator fails { Misspoken
 
 priv fn cut(at: At1, output: str, request_id: Option<u32>, why: Option<wire.CutWhy>, x: std.json.Value) -> creator.Cut fails { Misspoken } {
     creator.Cut {
-        request_id, generation: at.generation, block: at.block, run: at.run, output: output.clone(), format: field(x, "format")?, after: field(x, "after")?,
+        request_id, generation: at.generation, block: at.block, run: at.run, output: output.clone(), format: field(x, "format")?, after: place(x, "after")?,
         size: maybe(x, "size")?, why, bytes: bytes(x, "body")?, leaves_out: maybe(x, "leaves_out")?,
     }
 }
@@ -196,6 +196,13 @@ priv fn maybe<T: wire.Part>(v: std.json.Value, key: str) -> Option<T> fails { Mi
 }
 
 priv fn field<T: wire.Part>(v: std.json.Value, key: str) -> T fails { Misspoken } { maybe<T>(v, key)? ?? { fail damaged("no $key") } }
+
+/// Where in an output something is. There is always one behind it.
+priv fn place(v: std.json.Value, key: str) -> u64 fails { Misspoken } {
+    let at: u64 = field(v, key)?
+    if at == std.u64.MAX { fail damaged("$key is too large") }
+    at
+}
 
 /// A record of which the fields stand among others. `no` are those that are false when they are left out.
 priv fn picked<T: wire.Part>(v: std.json.Value, keys: [str], no: str) -> T fails { Misspoken } {

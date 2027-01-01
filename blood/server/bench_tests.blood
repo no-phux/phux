@@ -11,9 +11,9 @@ pub struct Told { pub done: u64 = 0, pub fails: Vec<server.Failed> = [], pub res
 priv fn shell_flavor() -> wire.FlavorRef fails { wire.Fault } { wire.FlavorRef { creator: wire.CreatorName.new("phux.terminal")?, flavor: wire.FlavorName.new("shell")? } }
 
 /// Two sessions, and somebody who makes terminals.
-priv fn new_bench() -> Bench fails { wire.Fault, state.Refusal } {
+priv fn new_bench(seed: str = "seed") -> Bench fails { wire.Fault, state.Refusal } {
     let m = state.Model.new(wire.HostKey { hi: 9, lo: 9 }, wire.SessionKey { hi: 1, lo: 1 }, wire.Stamp { n: 1 })
-    let h = Host.new(m, wire.InstanceId { hi: 5, lo: 5 }, "here", "/home/me", std.crypto.sha256(std.bytes.of_str("seed")), 0)
+    let h = Host.new(m, wire.InstanceId { hi: 5, lo: 5 }, "here", "/home/me", std.crypto.sha256(std.bytes.of_str(seed)), 0)
     h.at = wire.Stamp { n: 1_000_000 }
     let made = declaration()?
     h.is_up(Maker { id: 1, name: made.name.clone(), declaration: made, generation: .Some(wire.CreatorGeneration { n: 1 }), line: [0; 32] })
