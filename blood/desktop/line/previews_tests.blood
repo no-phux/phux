@@ -23,7 +23,7 @@ test "the directory of another session allows only its current non-secret termin
         l.core.show_elsewhere(link)
         l.core.link = .Some(link.clone())
         l.core.out.clear()
-        l.preview([id.clone()], 1)
+        l.preview([Wish { pane: id.clone(), pace: .Often }], 1)
         assert l.core.client.panes.is_empty()
         assert (l.core.out.len() == 0) == password
     }
@@ -45,7 +45,7 @@ test "reads come with colours, and rapid hovers bound outstanding requests" {
     l.core.link = .Some(move link)
     let id = bphux.state.PaneId.local(9)
     l.core.client.panes.push(bphux.state.Pane { id: id.clone(), key: block.bytes().view_of().to_vec(), replica: bphux.Replica.new(80, 24) })
-    l.preview([id.clone()], 1)
+    l.preview([Wish { pane: id.clone(), pace: .Often }], 1)
     let sent = l.core.out.view_of()
     assert sent[4] == bphux.server.BLOCK_READ
     assert std.text.from_utf8_lossy(bphux.field(sent[5..], 6) ?? b"").ends_with("\"format\":2}")
@@ -61,9 +61,87 @@ test "reads come with colours, and rapid hovers bound outstanding requests" {
     assert l.server.reads[0].picture is .Some(p) && p.bytes == [120u8]
     for i in 0..20u64 {
         l.preview([], i)
-        l.preview([id.clone()], i)
+        l.preview([Wish { pane: id.clone(), pace: .Often }], i)
     }
     assert l.server.reads.len() == LIMIT
     l.preview([], 21)
     assert l.server.preview_wake() is .None
+}
+
+/// A line whose one other pane a swipe may show.
+priv fn near() -> (Line, bphux.state.PaneId) {
+    let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+    l.core.placed = true
+    l.core.client.connection = .Attached
+    let link = bphux.server.Link.new("work", .Joins)
+    let session = bphux.server.Key { lo: 10 }
+    let block = bphux.server.Key { lo: 11 }
+    let v = bphux.server.View { host: link.host, server: link.host, view: 1, live: 1, session: bphux.server.Session { key: session, name: "work" } }
+    v.put_row(bphux.server.Row { block: bphux.server.Block { session, key: block, alias: 9, creator: bphux.server.TERMINAL } })
+    link.mirror.current = true
+    link.mirror.view = .Some(move v)
+    l.core.link = .Some(move link)
+    let id = bphux.state.PaneId.local(9)
+    l.core.client.panes.push(bphux.state.Pane { id: id.clone(), key: block.bytes().view_of().to_vec(), replica: bphux.Replica.new(80, 24) })
+    (l, id)
+}
+
+/// How often the server is asked from one time to another, when the app wakes as it says. Each is answered at once.
+priv fn Line.asked(mut l: Line, id: bphux.state.PaneId, pace: Pace, from_ns: u64, to_ns: u64) -> u64 {
+    let n: u64 = 0
+    let now = from_ns
+    loop {
+        l.preview([Wish { pane: id.clone(), pace }], now)
+        let out = std.mem.take(mut l.core.out)
+        if out.len() > 0 {
+            n += 1
+            let result = std.bytes.Bytes.new()
+            result.push_u16_be(SCREEN.len().to_u16())
+            result.push_str(SCREEN)
+            result.push_str("{\"cols\":40,\"rows\":23,\"rendered\":{\"format\":\"vt\",\"data\":\"eA==\"}}")
+            let body = std.bytes.Bytes.new()
+            bphux.put_field(mut body, 1, bphux.be(bphux.uint(out.view_of()[5..], 1), 4))
+            bphux.put_field(mut body, 4, result)
+            assert preview_reply(mut l.server.reads, bphux.server.BLOCK_RESULT, body, now)
+        }
+        let .Some(at) = l.server.preview_wake() else { return n }
+        if at >= to_ns { return n }
+        now = std.num.max(at, now)
+    }
+    n
+}
+
+/// The server says that something happened in it at that time.
+priv fn Line.hears(mut l: Line, at: u64) {
+    let .Some(link) = std.mem.take(mut l.core.link) else { return }
+    if std.mem.take(mut link.mirror.view) is .Some(v) { v.blocks[0].live.unseen = .Some(("output", at)); link.mirror.view = .Some(move v) }
+    l.core.link = .Some(move link)
+}
+
+test "what a swipe may show is read once, and at rest only after word of a change, seldom" {
+    let s: u64 = 1000000000
+    let (l, id) = near()
+    std.test.assert_eq("on arriving", l.asked(id, .Seldom, 1, 3600 * s), 1)
+    assert l.server.preview_wake() is .None
+    // Whatever it tells of, and however often.
+    let n: u64 = 0
+    for i in 0..600u64 { let now = 3600 * s + i * s / 10; l.hears(now); n += l.asked(id, .Seldom, now, now + s / 10) }
+    std.test.assert_eq("in a minute of output", n, 6)
+    let _ = l.asked(id, .Seldom, 3660 * s, 3700 * s)
+    // A finger has it read at once and then goes on, and the picture stays there all the time.
+    std.test.assert_eq("under a finger", l.asked(id, .Often, 3700 * s, 3701 * s), 3)
+    std.test.assert_eq("after it", l.asked(id, .Seldom, 3701 * s, 7200 * s), 1)
+    let kept = false
+    l.server.pictures { _, _ => kept = true }
+    assert kept
+}
+
+test "nothing is read while the app is out of view, and once when the person is back" {
+    let s: u64 = 1000000000
+    let (l, id) = near()
+    std.test.assert_eq("never seen", l.asked(id, .Still, 1, 100 * s), 0)
+    std.test.assert_eq("back", l.asked(id, .Seldom, 100 * s, 200 * s), 1)
+    l.hears(200 * s)
+    std.test.assert_eq("out of view", l.asked(id, .Still, 200 * s, 900 * s), 0)
+    std.test.assert_eq("back again", l.asked(id, .Seldom, 900 * s, 1000 * s), 1)
 }

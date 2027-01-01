@@ -68,3 +68,17 @@ test "a newline at the end of what a keyboard wrote is Enter, and text of severa
     }
     for text in ["", "ls", "a\nb", "a\nb\n", "a\n\n"] { assert before_return(text) is .None }
 }
+
+priv fn does(mut h: Held, kind: u32) -> desk.line.Pace {
+    h.route(ui.engine.HostEvent { kind, mods: 0, a: 0, b: 0, t_ns: 1 })
+    h.app.nearby
+}
+
+test "the panes beside are kept up often under a finger, and not at all out of view" {
+    let h = held()
+    assert h.app.nearby is .Seldom
+    assert does(mut h, ui.engine.EV_DOWN) is .Often && does(mut h, ui.engine.EV_MOVE) is .Often && does(mut h, ui.engine.EV_UP) is .Seldom
+    assert does(mut h, ui.engine.EV_DOWN) is .Often && does(mut h, ui.engine.EV_BLUR) is .Seldom
+    h.app.nearby = .Still
+    assert does(mut h, ui.engine.EV_BLUR) is .Still && does(mut h, ui.engine.EV_MOVE) is .Seldom
+}
