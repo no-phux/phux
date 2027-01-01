@@ -96,7 +96,7 @@ priv fn says_version(label: str, own: Vec<Offer>) -> u8 needs { Io } {
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
     let can = if on == "1" { try tries(left, own) } else { try rehearses(left, on, own) }
     if can is .Err(no) { std.sys.Stdio.eprintln("phux: error: ${no.why}"); return 1 }
-    for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, TAKES_LOCK] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
+    for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, TAKES_LOCK, CHATS_COME] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
     0
 }
 
