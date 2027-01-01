@@ -88,6 +88,7 @@ judges = [
   "server::takes_over::a_lock_that_was_closed_is_in_nobodys_way",
   "server::takes_over::a_start_cut_off_anywhere_leaves_a_store_for_both",
   "server::takes_over::alone::a_slow_trial_costs_time_and_no_session",
+  "server::takes_over::alone::a_start_without_a_temporary_folder_is_none_the_worse",
   "server::takes_over::alone::a_terminal_that_crashes_it_takes_no_other_along",
   "server::takes_over::alone::nobody_goes_back_to_one_that_is_too_old_for_the_lock",
   "server::takes_over::alone::one_that_hangs_gives_all_back_to_itself",

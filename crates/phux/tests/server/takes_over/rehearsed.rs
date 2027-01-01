@@ -3,12 +3,12 @@
 
 use super::{Site, Tested, blocks};
 use crate::cli::{phux, shows, with};
-use crate::server::{Server, until};
-use std::path::PathBuf;
+use crate::server::Server;
 use std::time::{Duration, Instant};
 
 /// What the process of the server started and waits for, that runs the program
 /// it is itself.
+#[cfg(target_os = "linux")]
 fn rehearsal(server: u32) -> Option<u32> {
     let all = std::fs::read_dir("/proc").ok()?.flatten();
     let mut pids = all.filter_map(|one| one.file_name().to_str()?.parse::<u32>().ok());
@@ -48,8 +48,12 @@ fn a_crash_before_anything_is_done_ends_nothing() -> Tested {
 }
 
 /// It could not close, unlock, write or type anything.
+#[cfg(target_os = "linux")]
 #[test]
 fn who_tries_it_first_has_nothing_of_the_server() -> Tested {
+    use crate::server::until;
+    use std::path::PathBuf;
+
     let Some(site) = Site::new("")? else {
         return Ok(());
     };

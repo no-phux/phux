@@ -16,11 +16,9 @@ use crate::line::Computer;
 use crate::person::configure;
 use crate::server::{Server, program_at, until, until_within};
 
-#[cfg(target_os = "linux")]
 mod alone;
 #[cfg(target_os = "linux")]
 mod own_edge;
-#[cfg(target_os = "linux")]
 mod rehearsed;
 
 type Tested = Result<(), Box<dyn Error>>;
@@ -121,8 +119,9 @@ impl Site {
 
     /// Which program this process is now.
     fn is_the_new_one(&self) -> bool {
-        let exe = std::fs::read_link(format!("/proc/{}/exe", self.server.pid()));
-        exe.is_ok_and(|exe| exe.ends_with("phux-test-server"))
+        let exe = i32::try_from(self.server.pid()).ok();
+        let exe = exe.and_then(phux_resource::proc_query::process_executable);
+        exe.is_some_and(|exe| exe.ends_with("phux-test-server"))
     }
 
     fn stores(&self, starts: &str) -> usize {
@@ -204,7 +203,6 @@ fn nothing_is_lost_wherever_it_stops() -> Tested {
 }
 
 /// Nothing waits for ever there.
-#[cfg(target_os = "linux")]
 #[test]
 fn one_that_hangs_gives_everything_back() -> Tested {
     for (how, secs) in [("opened fails", 0), ("opened hangs", 10)] {
@@ -231,7 +229,6 @@ fn one_that_hangs_gives_everything_back() -> Tested {
 
 /// An old program with much history needs a while to say that it can have all
 /// again. Nobody gives up what goes well meanwhile, nor the way back.
-#[cfg(target_os = "linux")]
 #[test]
 fn an_old_program_that_is_slow_is_waited_for() -> Tested {
     // How long it takes, what happens, and whether the new one serves then.
@@ -258,7 +255,6 @@ fn an_old_program_that_is_slow_is_waited_for() -> Tested {
 
 /// With no old program to go back to it goes on beside the store, which the next
 /// start has again.
-#[cfg(target_os = "linux")]
 #[test]
 fn without_the_old_one_everything_runs_on_beside_its_store() -> Tested {
     // What happens, how long it takes at least, and how many copies of before there are.
@@ -427,7 +423,6 @@ fn a_start_cut_off_anywhere_leaves_a_store_for_both() -> Tested {
 }
 
 /// The number of a lock that is not open is none: nothing ends for it.
-#[cfg(target_os = "linux")]
 #[test]
 fn a_lock_that_was_closed_is_in_nobodys_way() -> Tested {
     let Some(site) = Site::new("")? else {

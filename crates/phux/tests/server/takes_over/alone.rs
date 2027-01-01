@@ -8,12 +8,26 @@ use std::time::{Duration, Instant};
 use super::{Site, Tested, blocks};
 use crate::cli::{phux, shows, with};
 use crate::page::ends::children;
-use crate::server::until;
+use crate::server::{Server, until};
 
-/// Another file of the same program, as an update puts it there.
-fn puts_another(site: &Site) -> Tested {
-    std::fs::remove_file(site.installed.with_file_name("phux-test-server"))?;
-    Ok(site.update(false)?)
+/// Another file of the same program, as an update puts it there, and an upgrade
+/// to it that fails. A Mac starts no file that is gone. There the phux that asks
+/// doesn't say that the one before went on.
+fn goes_back(site: &Site, stops: &str) -> Tested {
+    let installed = site.installed.with_file_name("phux-test-server");
+    if cfg!(target_os = "macos") {
+        std::fs::rename(&installed, installed.with_extension("before"))?;
+    } else {
+        std::fs::remove_file(installed)?;
+    }
+    site.update(false)?;
+    site.stops(stops)?;
+    if cfg!(target_os = "macos") {
+        phux(&site.server, &["upgrade"]);
+    } else {
+        site.upgrade_in_vain();
+    }
+    Ok(())
 }
 
 /// It has all that it had, in the store that it had.
@@ -50,9 +64,7 @@ fn who_goes_back_to_itself_may_be_slow_too() -> Tested {
     site.update(false)?;
     site.upgrade();
     let before = blocks(&site);
-    puts_another(&site)?;
-    site.stops("tried there hangs")?;
-    site.upgrade_in_vain();
+    goes_back(&site, "tried there hangs")?;
     goes_on(&site, &at, &before);
     Ok(())
 }
@@ -66,9 +78,7 @@ fn one_that_hangs_gives_all_back_to_itself() -> Tested {
     site.update(false)?;
     site.upgrade();
     let before = blocks(&site);
-    puts_another(&site)?;
-    site.stops("opened hangs once")?;
-    site.upgrade_in_vain();
+    goes_back(&site, "opened hangs once")?;
     goes_on(&site, &at, &before);
     let began = Instant::now();
     let said = phux(&site.server, &["upgrade"]);
@@ -129,5 +139,36 @@ fn nobody_goes_back_to_one_that_is_too_old_for_the_lock() -> Tested {
     assert!(site.is_the_new_one());
     phux(&site.server, &["send-keys", &at, "still here", "Enter"]).ok();
     shows(&site.server, &at, "still here");
+    Ok(())
+}
+
+/// So launchd and cron start it. What runs in it finds such a folder on a Mac,
+/// which has one for each person.
+#[test]
+fn a_start_without_a_temporary_folder_is_none_the_worse() -> Tested {
+    let Some(mut site) = Site::new("")? else {
+        return Ok(());
+    };
+    assert!(site.server.end().success());
+    let home = std::mem::replace(&mut site.server.home, tempfile::tempdir()?);
+    site.server = Server::without_temp(home, &site.installed);
+    let at = with(&site.server, "work", &["cat"]);
+    let before = blocks(&site);
+    site.update(true)?;
+    site.upgrade();
+    assert!(site.is_the_new_one());
+    goes_on(&site, &at, &before);
+    assert!(site.server.end().success());
+    let home = std::mem::replace(&mut site.server.home, tempfile::tempdir()?);
+    site.server = Server::without_temp(home, &site.installed);
+    assert!(site.is_the_new_one());
+    let says = "[ -d \"$TMPDIR\" ] && echo has one || echo has none; cat";
+    let at = with(&site.server, "new", &["/bin/sh", "-c", says]);
+    let has = if cfg!(target_os = "macos") {
+        "has one"
+    } else {
+        "has none"
+    };
+    shows(&site.server, &at, has);
     Ok(())
 }
