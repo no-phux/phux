@@ -59,6 +59,7 @@ pub struct Block {
     /// What a person hears of it, whoever made it. Left out while nobody
     /// changed it.
     #[serde(default, skip_serializing_if = "Notices::are_on")]
+    #[schemars(extend("default" = "on"))]
     pub notices: Open<Notices>,
     /// Set exactly when no tab holds it. Where it *is* placed is written
     /// only in the tab, so the two can't disagree.
