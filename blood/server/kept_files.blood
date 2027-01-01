@@ -23,6 +23,8 @@ pub struct Lines {
     priv known: Vec<wire.BlockKey>,
     priv swept: u64 = 0,
     priv is_due: bool = true,
+    /// How many changes were on record when it was looked last.
+    priv journal: u64 = 0,
     /// The terminal that is read now.
     priv reads: Option<TextRead> = .None,
 }
@@ -228,4 +230,15 @@ pub fn Shells.lines_until(s: Shells) -> Option<u64> {
     at
 }
 
-pub fn Loop.keeps(mut l: Loop, host: Host, files: Files, all: bool = false) { files.keep_lines(l.shells.keeps_lines(host.m, all)) }
+/// Something else is on record now: what was ended or has another name may not be kept any more, also if nothing is
+/// written there ever again.
+pub fn Shells.has_changed(mut s: Shells, journal: u64) {
+    let .Some(l) = std.mem.take(mut s.lines) else { return }
+    if l.journal != journal { l.journal = journal; l.is_due = true }
+    s.lines = .Some(l)
+}
+
+pub fn Loop.keeps(mut l: Loop, host: Host, files: Files, all: bool = false) {
+    l.shells.has_changed(host.kept.journal)
+    files.keep_lines(l.shells.keeps_lines(host.m, all))
+}
