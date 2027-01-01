@@ -32,8 +32,9 @@ fn a_pane_runs_in_its_own_systemd_scope() {
     let end = Instant::now() + Duration::from_secs(15);
     let mut seen = String::new();
     while Instant::now() < end {
+        // By what it runs: a server may have other programs beside it.
         let child = Command::new("pgrep")
-            .args(["-P", &server.pid().to_string()])
+            .args(["-P", &server.pid().to_string(), "-x", "-f", "sleep 600"])
             .output()
             .expect("run pgrep");
         let child = String::from_utf8_lossy(&child.stdout);

@@ -11,7 +11,7 @@ use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::SessionKey;
-use phux_core::block::BlockKey;
+use phux_core::block::{BlockKey, RunState};
 use phux_protocol::input::key::{ModSet, PhysicalKey};
 use phux_protocol::input::mouse::{MouseAction, MouseButton};
 use phux_protocol::v2::client::ViewClose;
@@ -20,7 +20,7 @@ use serde_json::json;
 
 use crate::cli::{Said, phux, with};
 use crate::client::Client;
-use crate::life::{made, session};
+use crate::life::{made, session, state};
 use crate::page::{
     call, chrome, key, look, picture, picture_of, pixels, pointer, read, reads, says, site, title,
 };
@@ -247,6 +247,10 @@ fn what_does_not_change_sends_nothing() {
     let mut here = Here::new();
     let empty = here.open(sh("sleep 60"));
     let client = &mut here.client;
+    // Whoever looks when it says that it runs is drawn for once more.
+    client.until("it runs", |client| {
+        state(client, empty) == Some(RunState::Running)
+    });
     let view = look(client, empty, "image/png", pixels(300, 200, 100));
     picture(client, view);
     // Each is as much work as one of the film, and they come one by one.
