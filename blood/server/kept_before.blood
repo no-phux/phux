@@ -15,7 +15,8 @@ pub fn leaves_before(server: i32, socket: str) needs { std.sys.Fs, std.os.Libc, 
     let path = "$socket.before"
     std.sys.Fs.remove(path) ?? {}
     let program = image_at(server) ?? { return }
-    if app_of(program).is_none() { return }
+    // A server in Blood has a second name for its file there, and the system may say either.
+    if app_of(program).is_none() && place.leaf(place.folder(place.folder(program))) != BUILDS { return }
     let file = made_for_us(path) ?? { return }
     let _ = std.sys.Fs.write_at(file, 0, std.bytes.of_str("${mark_of(server) ?? ""}$program")) ?? 0
     std.os.close_quiet(move file)
