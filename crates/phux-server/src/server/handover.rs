@@ -65,7 +65,6 @@ const ANSWERS_WITHIN: Duration = Duration::from_secs(1);
 /// How long a client has to hang up once the server said its last. Until then
 /// what a person types still comes.
 const LEAVES_WITHIN: Duration = Duration::from_millis(500);
-const LOOK_AGAIN: Duration = Duration::from_millis(5);
 
 type Key = (BlockKey, RunId);
 
@@ -96,9 +95,7 @@ pub(super) async fn part(host: &Host) {
 async fn part_links(host: &Host) {
     if let Some(links) = host.with(|server, _| server.links.clone()) {
         drop(tokio::time::timeout(LEAVES_WITHIN, links.heard()).await);
-        links.part();
-        // Their connections still have to say it.
-        tokio::time::sleep(LOOK_AGAIN).await;
+        links.part().await;
     }
 }
 
