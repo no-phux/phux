@@ -8,24 +8,24 @@ test "what phux brings along is put where its contents say, once" {
         let files = carried()
         for name in config.OWN_PLUGINS { assert files.any({ f => f.name == "plugins/${name}/${FILE}" }) }
         private_folder("${root}/plugins")?
-        let first = bring(root, files, "1", "0.194.0")?
-        assert (snapshot(root)? ?? "") == first && bring(root, files, "1", "0.194.0")? == first
+        let first = bring(root, files, "1", "2.0.1")?
+        assert (snapshot(root)? ?? "") == first && bring(root, files, "1", "2.0.1")? == first
         assert std.sys.Fs.lstat("${first}/plugins/agent-tools/scripts/phux-agent-wrap.sh")?.mode & 0o111 == 0o111
         // What a plugin kept in the store before this one comes along.
         private_folder("${first}/plugins/agent-tools/state")?
         std.sys.write_text("${first}/plugins/agent-tools/state/f", "kept")?
-        move_own(root, files, "0.194.0", "${root}/state")?
+        move_own(root, files, "2.0.1", "${root}/state")?
         assert std.sys.Fs.read_text("${state_of("${root}/state", "com.phux.demo.agent-tools")}/f")? == "kept"
         std.sys.Fs.remove_tree("${first}/plugins/agent-tools/state")?
-        let second = bring(root, files, "2", "0.194.0")?
+        let second = bring(root, files, "2", "2.0.1")?
         assert second != first && std.sys.Fs.exists("${first}/distros/starter/starter.toml")?
         let c = config.Config { builtin_plugins: config.Named { all: [("usage", true), ("nope", true)] } }
         assert own_unknown(c) == ["nope"]
-        add_from(mut c, "/nowhere/config.toml", second, own_on(c), "0.194.0")
+        add_from(mut c, "/nowhere/config.toml", second, own_on(c), "2.0.1")
         assert c.plugins.len() == 1 && c.plugins[0].manifest == own_file(second, "usage")
         // Listed by the person already, and switched off there.
         c.plugins[0].enabled = false
-        add_from(mut c, "/nowhere/config.toml", second, own_on(c), "0.194.0")
+        add_from(mut c, "/nowhere/config.toml", second, own_on(c), "2.0.1")
         assert c.plugins.len() == 1
     }
 }

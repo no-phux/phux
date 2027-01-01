@@ -23,7 +23,7 @@ on:
         type: boolean
         default: false
       only:
-        description: On another branch, run no more than these - pool, client, judge, desktop, windows, rune, rest or a part of it, counts.
+        description: On another branch, run no more than these - pool, client, judge, desktop, windows, rune, rest or a part of it, counts. With the word changed, those of them that the change needs.
         type: string
         default: ""
       tip:
@@ -184,8 +184,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - *checkout
-      - &linked
-        uses: ./.github/actions/blood-engine
+      - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
           compiler: "false"
@@ -212,6 +211,7 @@ jobs:
           unit-targets: ${{ needs.plan.outputs.unit_targets }}
           e2e: ${{ needs.plan.outputs.e2e }}
 
+  # C passes structs in another way here.
   test-build-x86:
     name: test build (x86_64)
     needs: [plan, engine]
@@ -243,6 +243,7 @@ jobs:
       programs: ${{ needs.plan.outputs.e2e == 'true' }}
     secrets: *cachix
 
+  # What else main's CI tries.
   rest:
     name: rest
     needs: [plan, engine]
@@ -256,41 +257,23 @@ jobs:
     if: needs.plan.outputs.client == 'true'
     uses: ./.github/workflows/blood-client.yml
 
-  # Every probe, and the end-to-end tests that can judge it.
+  # Every probe of the terminal client, and the end-to-end tests that can judge it.
   terminal:
-    name: terminal client, ${{ matrix.check }}
+    name: terminal client
     needs: [plan, test-build]
     if: needs.plan.outputs.client == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [blood-tui-check, blood-server-check, web-check]
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - *linked
-      - uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          build-cache: none
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: phux-tests-${{ runner.arch }}
-          path: ${{ runner.temp }}
-      - env:
-          CHECK: ${{ matrix.check }}
-          PHUX_TEST_ARCHIVE: ${{ runner.temp }}/phux-tests.tar.zst
-        run: BPHUX="$GHOSTTY_DIR/bin/bphux" PHUX_WEB_PAGE="$GHOSTTY_DIR/web" nix develop -c just "$CHECK"
+    uses: ./.github/workflows/blood-terminal.yml
+    secrets: *cachix
 
-  # Red says that the port to Blood went back. No publish waits for it.
+  # The server and the command line in Blood. Red says that the port went back. No publish waits for it, and it opens
+  # an issue as rune and rest do.
   judge:
     needs: [plan, test-build]
     if: needs.plan.outputs.judge == 'true'
     uses: ./.github/workflows/blood-judge.yml
     secrets: *cachix
 
-  # Its own tests, which need no phux, and its scripts against a server.
+  # The desktop app: its own tests, which need no phux, and its scripts against a server.
   app-tests:
     name: desktop
     needs: [plan, engine]
@@ -307,30 +290,17 @@ jobs:
       part: scripts
     secrets: *cachix
 
-  # Only the app waits for it.
+  # After a new Blood or patch. Only the app waits for it.
   windows:
     needs: [plan, engine]
     if: needs.plan.outputs.windows == 'true'
     uses: ./.github/workflows/desk-ui-linux.yml
 
-  # It takes longest, so it waits for no engine.
+  # It takes longest, so it builds its own engine and starts with the others.
   rune:
     needs: plan
     if: needs.plan.outputs.rune == 'true'
-    strategy:
-      fail-fast: false
-      matrix:
-        phase: [test, lint]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    # As in rune-build.yml, or main's cache does not fit.
-    env:
-      CARGO_PROFILE_DEV_OPT_LEVEL: "0"
-    steps:
-      - *checkout
-      - uses: ./.github/actions/rune-host
-        with:
-          phase: ${{ matrix.phase }}
+    uses: ./.github/workflows/blood-rune.yml
 
   passed:
     needs: [plan, engine, lint, tests, tests-x86, client, terminal, judge, app-tests, desktop, windows, rune, rest, counts]
@@ -341,14 +311,15 @@ jobs:
       needs: ${{ toJSON(needs) }}
       engines: ${{ needs.engine.result == 'success' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
 
+  # main's check of the speed.
   counts:
     needs: [plan, engine]
     if: needs.plan.outputs.counts == 'true'
     uses: ./.github/workflows/blood-counts.yml
     secrets: *cachix
 
-  # The archives to publish. They wait for no test. What a candidate built of this very commit is taken, and
-  # only the Mac signs its own.
+  # The archives to publish. They wait for no test, and each installs and attaches. What a candidate
+  # built of this very commit is taken, and only the Mac signs its own.
   cli:
     needs: [plan, engine]
     if: needs.plan.outputs.release == 'true' && needs.plan.outputs.built == ''
@@ -381,7 +352,7 @@ jobs:
   # whoever publishes asks for both, of each job below it.
   publish:
     name: publish blood
-    # rune, rest and judge go on after it, and open an issue when they are red.
+    # rune and rest go on after it, and open an issue when they are red.
     needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, cli, cli-mac]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
@@ -394,7 +365,7 @@ jobs:
     concurrency: &channel
       group: next-blood
       cancel-in-progress: false
-      # Else the next one that waits would cancel the one before it.
+      # Else the next one that waits would cancel the one before it, also when that is the newer commit.
       queue: max
     uses: ./.github/workflows/blood-publish.yml
     with:
@@ -423,6 +394,7 @@ jobs:
       ref: ${{ github.sha }}
       phux: ${{ needs.plan.outputs.release == 'true' }}
       signed: ${{ github.ref == 'refs/heads/main' }}
+  # With the phux that is out.
   desk-quick:
     name: desk-proof
     needs: [plan, desk]
@@ -450,8 +422,8 @@ jobs:
       what: app
     secrets: *minisign
 
-  # For a change of the app or of colours. The rest of the list goes on, and red there closes this way for the
-  # pushes after it (tools/src/blood/lanes.ts).
+  # For a change of the app or of colours, tried with the phux that is out. The rest of the list goes on, and red
+  # there closes this way for the pushes after it (tools/src/blood/lanes.ts).
   publish-quick:
     name: publish the desktop app at once
     needs: [plan, engine, app-tests, desk, desk-quick]

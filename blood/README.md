@@ -23,6 +23,7 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`document/`](./document) | Texts and pictures as tiles | `phux creator document` |
 | [`chat/`](./chat) | Chats: what is said, its file, and the letters to agents | `phux creator chat` |
 | [`page/`](./page) | Web pages as tiles, each in a browser | `phux creator page` |
+| [`window/`](./window) | Programs with windows as tiles, and the screen of whoever sits there | `phux creator window` |
 | [`machine/`](./machine) | What a server tells of the computer: folders, paths, checkouts, what works there, and files that clients send it | For the server in Blood |
 | [`store/`](./store) | The organization store, in the same file as the Rust server's | For the server in Blood; `blood-store prove` holds it against the Rust one |
 

@@ -50,8 +50,12 @@ priv fn hub_in_script(path: str) -> Hub needs { phux.Io } fails { phux.Why } {
     }
 }
 
-priv fn rewritten(path: str, text: str) needs { phux.Io } fails { phux.Why } {
-    std.sys.Fs.write(path, std.bytes.of_str(text)) catch { e => fail phux.Why { text: "could not write ${path}: ${phux.line.in_words(e)}" } }
+/// Where it is a link, the file that it leads to is written, and the link stays.
+priv fn rewritten(path: str, text: str) needs { std.sys.Fs } fails { phux.Why } {
+    try {
+        let file = std.sys.Fs.resolve(path)?
+        std.sys.Fs.write(file, std.bytes.of_str(text))?
+    } catch { e => fail phux.Why { text: "could not write ${path}: ${phux.line.in_words(e)}" } }
 }
 
 /// It is not started, as it would want the socket of a server that runs. The next one that starts hands over to it.

@@ -36,6 +36,22 @@ export function hasBrowser(env: Readonly<Record<string, string | undefined>>): b
   return is("CHROME");
 }
 
+/** What a few tests need beside a browser, as `cli-judge.toml` names it, and how those tests begin. */
+const NEEDS = {
+  ffmpeg: "server::page::film::",
+  "Claude Code": "server::talks::claude::",
+} as const;
+export type Need = keyof typeof NEEDS;
+
+/** What of it is not here. In CI there is always ffmpeg, and one job has Claude Code. */
+export function lacking(env: Readonly<Record<string, string | undefined>>): readonly Need[] {
+  const is = (name: string): boolean => (env[name] ?? "") !== "";
+  const out: Need[] = [];
+  if (!is("CI") && Bun.which("ffmpeg") === null) out.push("ffmpeg");
+  if (!is("CLAUDE")) out.push("Claude Code");
+  return out;
+}
+
 /** One of several parts of a run, side by side on other computers. */
 export interface Shard {
   readonly at: number;
@@ -118,11 +134,15 @@ export async function judge(
 ): Promise<number> {
   if (!existsSync(server)) throw new Failure(`there is no ${server}`);
   const browser = hasBrowser(process.env);
-  const fits = readJudges(browser).filter((test) => !late || test !== TOO_MANY);
+  const lacks = lacking(process.env);
+  const fits = readJudges(browser).filter(
+    (test) => !lacks.some((need) => test.startsWith(NEEDS[need])) && !(late && test === TOO_MANY),
+  );
   const listed = shareOf(fits, shard);
   if (what === "listed" && listed.length === 0) throw new Failure(`${LIST} names no test`);
   const filter = `${OURS} & (${what === "listed" ? filterset(listed) : what})`;
   if (!browser) console.log(`left out: ${named(BROWSER_LIST).length} that need a browser`);
+  for (const need of lacks) console.log(`left out: ${NEEDS[need]}, which needs ${need}`);
   forget();
   const folder = mkdtempSync(join(tmpdir(), "phux-judge-"));
   const asked = join(folder, "asked");
@@ -177,15 +197,21 @@ export function readCliList(): CliList {
 }
 
 /**
- * The tests that may fail here. Where there is a browser there is a screen too, and what needs no more than those
- * has to pass.
+ * The tests that may fail here. Where there is a browser there is a screen too, and what needs no more than what is
+ * there has to pass.
  */
 export function excused(
   fails: ReadonlyMap<string, string>,
   browser: boolean,
+  lacks: readonly Need[],
 ): ReadonlyMap<string, string> {
-  const isThere = (cause: string): boolean => /^here: needs a (browser|screen)\b/.test(cause);
-  return new Map([...fails].filter(([, cause]) => !(browser && isThere(cause))));
+  const isThere = (cause: string): boolean =>
+    browser &&
+    (/^here: needs a (browser|screen)\b/.test(cause) ||
+      Object.keys(NEEDS).some(
+        (need) => cause === `here: needs ${need}` && !lacks.some((one) => one === need),
+      ));
+  return new Map([...fails].filter(([, cause]) => !isThere(cause)));
 }
 
 /** What to say, and the exit status: every test has to pass but those that the list names. */
@@ -223,7 +249,7 @@ export async function judgeCli(cli: string, filter: string, shard?: Shard): Prom
   const beside = edge();
   for (const one of [cli, beside]) if (!existsSync(one)) throw new Failure(`there is no ${one}`);
   const { rust, fails } = readCliList();
-  const may = excused(fails, hasBrowser(process.env));
+  const may = excused(fails, hasBrowser(process.env), lacking(process.env));
   const part = shard === undefined ? [] : ["--partition", `slice:${shard.at}/${shard.of}`];
   forget();
   try {

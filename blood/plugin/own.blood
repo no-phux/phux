@@ -76,14 +76,20 @@ pub fn manifest_path(entry: config.PluginConfigEntry, config_path: str) -> str {
     if entry.manifest.starts_with("/") { entry.manifest.clone() } else { std.path.join(std.path.parent(config_path) ?? "", entry.manifest) }
 }
 
+priv fn stamp(label: str) -> str { "Immutable built-in phux bundle ${label}\n" }
+
+/// Whether a phux of that version brought what is in `dir`.
+pub fn is_of(dir: str, label: str) -> bool needs { std.sys.Fs } {
+    let marked: Option<str> = try std.sys.Fs.read_text(std.path.join(dir, MARKER))
+    (marked ?? "") == stamp(label)
+}
+
 /// Puts what this program brings along into the store below `root`, unless that is there, and makes it the one in
 /// use. `label` is the version with the build. Who calls it holds the store's lock.
 pub fn bring(root: str, files: Vec<File>, label: str, version: str) -> str needs { std.sys.Fs } fails { config.Trouble } {
     let plugins = std.path.join(root, "plugins")
-    let stamp = "Immutable built-in phux bundle ${label}\n"
     if snapshot(root)? is .Some(now) {
-        let marked: Option<str> = try std.sys.Fs.read_text(std.path.join(now, MARKER))
-        if (marked ?? "") == stamp {
+        if is_of(now, label) {
             // The pointer was only written once all of it was on the disk.
             verify(now, std.path.file_name(now) ?? "")?
             return now
@@ -92,7 +98,7 @@ pub fn bring(root: str, files: Vec<File>, label: str, version: str) -> str needs
     let dir = staging(plugins)
     errdefer clear(dir)
     for f in files { put(std.path.join(dir, f.name), f.text)? }
-    put(std.path.join(dir, MARKER), stamp)?
+    put(std.path.join(dir, MARKER), stamp(label))?
     for f in files { if f.name.ends_with("/${FILE}") { let _ = load(std.path.join(dir, f.name), version)? } }
     let (to, _) = publish(plugins, BUNDLE, Staged { dir: dir.clone(), root: dir.clone() })?
     write_whole(std.path.join(root, POINTER), "${to[root.len() + 1..]}\n")?
