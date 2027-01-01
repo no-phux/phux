@@ -75,10 +75,8 @@ export function installWorkspace(kit: string) {
       }
     }
     cpSync(join(androidUi(), "java"), join(kit, "java"), { recursive: true });
-    cpSync(
-      join(import.meta.dir, "Workspace.java"),
-      join(kit, "java/dev/phux/phone/Workspace.java"),
-    );
+    for (const file of new Bun.Glob("*.java").scanSync({ cwd: import.meta.dir }))
+      cpSync(join(import.meta.dir, file), join(kit, "java/dev/phux/phone", file));
     appendFileSync(
       join(kit, "proguard-rules.pro"),
       "-keep class org.bloodlang.ui.BloodView { native <methods>; }\n-keep class dev.phux.phone.Workspace { *; }\n",
