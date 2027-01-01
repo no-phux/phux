@@ -23,6 +23,8 @@ pub struct Review {
 
 /// Whether the server itself asks, after it ended and started.
 pub fn Review.is_of_server(r: Review) -> bool { r.client is .None }
+/// Whether the server begins it by itself, if nothing speaks against that.
+pub fn Review.begins(r: Review) -> bool { r.is_of_server() && !r.only_says }
 
 priv fn read_again() -> edge.No {
     edge.No.new(.PreconditionFailed, "not_reviewed", "what it would run was not read, or may have changed since: read it again")
@@ -125,7 +127,7 @@ pub fn Host.review_with(mut h: Host, key: wire.BlockKey, review: Review, answer:
 }
 
 pub fn Host.not_reviewed(mut h: Host, review: Review, no: edge.No) {
-    if review.client is .None { return }
+    if review.client is .None { if review.begins() { h.begins_with_next(review.block) }; return }
     let .Some(client) = review.client else { return }
     if h.at(client) is .Some(i) { h.clients[i].calls -= 1 }
     if review.read is .Some(request) { return h.fails(client, request, .None, misasked(no.message)) }
