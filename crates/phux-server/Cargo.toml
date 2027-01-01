@@ -15,7 +15,7 @@ workspace = true
 
 [features]
 # `server::measured`, for the benches. Never enabled by a runtime dependency.
-testing = []
+testing = ["phux-edge/testing"]
 
 
 [dependencies]

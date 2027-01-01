@@ -112,6 +112,12 @@ impl ConnectionGrant {
         self
     }
 
+    /// Whether whoever has it only looks.
+    #[must_use]
+    pub const fn is_view_only(&self) -> bool {
+        self.view_only
+    }
+
     /// This grant, attributed to `principal`: a tailnet owner device's
     /// `tailnet:` credential, which names no registry record.
     #[must_use]

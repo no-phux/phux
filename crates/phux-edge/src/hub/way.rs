@@ -6,8 +6,8 @@
 //!
 //! What is read here is the first message alone, which has to be `HELLO`: what
 //! only a server may write there is taken off, and for a paired device it says
-//! what that may do there at most ([`super::within`]). Nothing can be said before it or
-//! instead of it, and the server ends a connection on which a second one
+//! what that may do there at most ([`Pass::Within`]). Nothing can be said before
+//! it or instead of it, and the server ends a connection on which a second one
 //! comes. So a client that only looks does so there as well. Of what comes
 //! back the first message is looked at too: it says which host that is, and that
 //! the device is held to that. Nothing more is passed on before it.
@@ -22,6 +22,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
+use phux_dial::hub::or_beside;
 use phux_protocol::ids::SatelliteHost;
 use phux_protocol::v2::client::To;
 use phux_protocol::v2::server::{Done, Failed};
@@ -150,7 +151,8 @@ impl Ways {
         })
     }
 
-    /// Reach the computer of that name. The registry is read each time, so one
+    /// Reach the computer of that name, also where its 2.0 server is from when the
+    /// 1.x one ended until it has the port itself. The registry is read each time, so one
     /// that was linked a moment ago is found.
     ///
     /// # Errors
@@ -160,7 +162,15 @@ impl Ways {
         let linked = self.linked()?;
         let host = SatelliteHost::new(computer);
         let entry = linked.get(&host).ok_or_else(|| not_linked(computer))?;
-        tokio::time::timeout(DIAL_WITHIN, dial_raw(&self.transport, &host, entry))
+        let beside = entry.beside_old();
+        let beside = beside.as_ref().map(|beside| async {
+            let made = dial_raw(&self.transport, &host, beside);
+            tokio::time::timeout(BESIDE_WITHIN, made).await.ok()?.ok()
+        });
+        let first = dial_raw(&self.transport, &host, entry);
+        // Boxed: two dials are long.
+        let made = Box::pin(or_beside(first, beside, |why| why.is_unanswered));
+        tokio::time::timeout(DIAL_WITHIN, made)
             .await
             .map_err(|_| format!("'{computer}' did not answer"))?
             .map_err(|why| format!("'{computer}' is not reached: {why}"))
