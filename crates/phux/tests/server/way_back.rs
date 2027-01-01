@@ -16,6 +16,7 @@ use crate::guests::{Host, Tested};
 use crate::line::Computer;
 use crate::server::{until, until_within};
 
+mod cut_off;
 mod missions;
 mod side_by_side;
 mod waited_for;
@@ -310,10 +311,10 @@ fn nothing_is_lost_or_there_twice_between_the_two() -> Tested {
     Ok(())
 }
 
-/// The released one in a place where another program changes what it reads or says.
-fn puts_between(here: &Computer, rust: &Path, script: &str) -> Tested {
+/// A program in a place where another one changes what it reads or says.
+fn puts_between(here: &Computer, program: &Path, script: &str) -> Tested {
     let real = here.home.path().join("real/phux");
-    copies(rust, &real)?;
+    copies(program, &real)?;
     let real = real.display();
     let text = format!(
         "#!/bin/bash\nif [ -n \"$PHUX_PROBE_UPGRADE_BLOB\" ]; then real='{real}'; cat >left; {script}; fi\nexec '{real}' \"$@\"\n"
