@@ -204,8 +204,7 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
     let blob = written_for_next(l.door.borrow().raw_fd(), l.lock, runs)
     let path = "${l.socket}.upgrade"
     let _ = std.sys.Fs.remove(path) ?? {}
-    let made = match try std.sys.Fs.open(path, .ReadWriteCreateNew) { .Ok(fd) => fd, .Err(why) => return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "no room for the upgrade: ${why}")), now) }
-    std.sys.set_file_mode(made, 0o600) ?? {}
+    let made = match try made_for_us(path) { .Ok(fd) => fd, .Err(why) => return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "no room for the upgrade: ${why}")), now) }
     let wrote = try std.sys.Fs.write_at(made, 0, blob.view_of())
     if move std.mem.replace(mut up.file, .Some(move made)) is .Some(old) { std.os.close_quiet(move old) }
     if wrote is .Err(why) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "no room for the upgrade: ${why}")), now) }
@@ -243,12 +242,24 @@ priv fn Loop.exec(l: Loop, up: Upgrade, memory: str) -> str needs { Io } {
     let _ = std.sys.Fs.write_at(file, up.written, std.bytes.of_str(memory)) catch { why => return "$why" }
     let fd = file.borrow().raw_fd()
     let passed = [fd, l.door.borrow().raw_fd(), l.lock]
-    for one in passed { let _ = std.os.Libc.fcntl(one, std.os.F_SETFD, 0) catch { why => return why.message() } }
     let args: Vec<str> = [up.program.clone()]
     args.append_move(again_args(std.os.args(), l.socket, fd))
-    let failed = try std.sys.exec_replace(up.program, args, std.sys.Env.snapshot())
+    let failed = exec_with(passed, up.program, args)
+    // Whatever failed, no program that is started later has them.
     for one in passed { let _ = std.os.Libc.fcntl(one, std.os.F_SETFD, std.os.FD_CLOEXEC) ?? 0 }
+    failed
+}
+
+/// Becomes the program, which has these open too. It only comes back when it failed.
+priv fn exec_with(passed: [i32], program: str, args: Vec<str>) -> str needs { Io } {
+    for one in passed { let _ = std.os.Libc.fcntl(one, std.os.F_SETFD, 0) catch { why => return why.message() } }
+    let failed = try std.sys.exec_replace(program, args, std.sys.Env.snapshot())
     if failed is .Err(why) { why.message() } else { "it did not start" }
+}
+
+/// A new file that is only this user's from the start. It fails where anything has the name already, also a link.
+pub fn made_for_us(path: str) -> std.os.Fd needs { std.os.Libc } fails { std.os.Errno } {
+    std.os.from_raw(std.os.Libc.open(path, std.os.O_RDWR | std.os.O_CREAT | std.os.O_EXCL | std.os.O_CLOEXEC, 0o600)?)
 }
 
 /// The same arguments as this process had, but for what is different now.

@@ -284,7 +284,7 @@ priv fn Loop.let_in(mut l: Loop, now: u64) needs { Io } fails { std.sys.IoError 
                 let ours = false
                 if peer is .Ok(p) { ours = std.os.current_euid() == Option.Some(p.uid()); pid = p.pid() }
                 if !ours { std.os.close_quiet(move fd); continue }
-                let c = Conn.new(l.next, move fd, peer_of(pid, l.socket), now)
+                let c = Conn.new(l.next, move fd, peer_of(pid, l.socket, std.sys.Process.pid().to_i32()), now)
                 l.next += 1
                 if l.conns.len() >= MOST_CONNS { part(mut c.tx, .Some("too many connections")); c.leaves(now) }
                 l.conns.push(move c)
