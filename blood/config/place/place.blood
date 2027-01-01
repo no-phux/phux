@@ -6,7 +6,7 @@ namespace place
 pub const LINE_TWO: str = "phux2.sock"
 pub const LINE_ONE: str = "phux.sock"
 
-/// `PHUX_PROFILE`, or `dev` for a program that cargo has just built, so that it never meets the phux in use.
+/// `PHUX_PROFILE`, or `dev` for a program that a developer has just built, so that it never meets the phux in use.
 pub fn profile() -> str needs { std.sys.Env, std.sys.Process } {
     let said = (std.sys.Env.var("PHUX_PROFILE") ?? "").trim().clone()
     if said.is_empty() { return if is_dev() { "dev" } else { "default" } }
@@ -21,6 +21,7 @@ priv fn fits(b: u8) -> bool {
 }
 
 pub fn is_dev() -> bool needs { std.sys.Process } {
+    if written() == '2' { return true }
     let own = std.sys.Process.self_path() ?? ""
     own.contains("/target/")
 }

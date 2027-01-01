@@ -27,6 +27,7 @@ import { BUILDS, check, crates, nameOf, TARGETS } from "./edge-build.ts";
 import { keep, look } from "./kept.ts";
 import { APART_OF_TESTS, compilerFrom, fetched, find, keyOf } from "./same-rust.ts";
 import { sources } from "./sources.ts";
+import { belong, replace } from "../release/build-name.ts";
 import { mainBase, workingChanges } from "../routing/detect.ts";
 import { nameOfPage, webBuild, PACKED, pageSources } from "./web-app.ts";
 
@@ -239,9 +240,10 @@ export async function phux(out: string, how: How): Promise<number> {
   if (ran.exitCode !== 0) return ran.exitCode ?? 1;
   put("edge", `${file}.new`, edge());
   if (how.page) put("page", `${file}.new`, await page());
-  // A Mac starts nothing whose signature is of another content.
-  if (process.platform === "darwin")
-    step(["codesign", "--force", "--sign", "-", `${file}.new`], ROOT);
+  const built = readFileSync(`${file}.new`);
+  belong(built, "developer");
+  // It signs for a Mac too, which starts nothing whose signature is of another content.
+  replace(`${file}.new`, built);
   renameSync(`${file}.new`, file);
   // One that a judge has put there would be used in place of its own.
   rmSync(join(dirname(file), EDGE), { force: true });

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ROOT } from "../lib/repo.ts";
-import { name, release } from "./build-name.ts";
+import { belong, name } from "./build-name.ts";
 
 const MARK = "phux says which build it is here";
 const program = (): Buffer =>
@@ -30,13 +30,15 @@ test("512 commits fit, and what is no name is refused", () => {
   expect(() => name(program().subarray(0, 900), "blood", sha("a"), [])).toThrow("cut short");
 });
 
-test("a program in Blood says that it was handed out", () => {
+test("a program in Blood says whose it is", () => {
   const mark = "phux is handed out by packaging:";
   const phux = Buffer.from(`before${mark}0after`);
-  release(phux);
+  belong(phux, "release");
   expect(phux.toString()).toBe(`before${mark}1after`);
-  expect(() => release(Buffer.from("phux"))).toThrow("no one place");
-  expect(() => release(Buffer.concat([phux, phux]))).toThrow("no one place");
+  belong(phux, "developer");
+  expect(phux.toString()).toBe(`before${mark}2after`);
+  expect(() => belong(Buffer.from("phux"), "release")).toThrow("no one place");
+  expect(() => belong(Buffer.concat([phux, phux]), "release")).toThrow("no one place");
   const blood = readFileSync(join(ROOT, "blood/config/place/build.blood"), "utf8");
   expect(blood).toContain(`b"${mark}"`);
 });
