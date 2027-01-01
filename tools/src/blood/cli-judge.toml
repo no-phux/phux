@@ -23,8 +23,6 @@ rust = [
   "policy",
   "preview-upgrade",
   "relay",
-  "resume-then-shell",
-  "server restore",
   "share",
   "stdio-bridge",
   "target-pipe",

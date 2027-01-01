@@ -130,3 +130,7 @@ test "the shell comes when a program that was tried is over, also one that stopp
         assert b.ends(n)? == .Exited(3)
     }
 }
+
+test "each word of the shell's command stays one" {
+    assert then_shell(["/bin/sh", "-c", "echo 'it is'"], ["true"])[2].ends_with("exec \"$$0\" '-c' 'echo '\\''it is'\\'''")
+}
