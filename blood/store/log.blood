@@ -1,0 +1,74 @@
+/// What the write-ahead file still holds, read before SQLite is let near it.
+///
+/// SQLite takes a damaged frame for the end of the file and quietly forgets every commit after it. A crash looks the same
+/// but for one thing: it leaves nothing of the same series behind the break. A file that was cut short in the middle
+/// can't be told from a crash. That it is empty, or gone altogether, can be told: the store says that one follows.
+/// https://www.sqlite.org/fileformat2.html#the_write_ahead_log
+namespace store
+
+/// The state of a write-ahead file.
+@derive(Copy, Eq, Show)
+priv enum Log {
+    /// There is none.
+    Gone,
+    /// It reads to its end, or to where a process died. Whether it holds any commit.
+    Whole { commits: bool },
+    /// Commits stand where SQLite will not find them.
+    Damaged,
+}
+
+priv const LOG_HEADER: u64 = 32
+priv const FRAME_HEADER: u64 = 24
+priv const MAGIC: u32 = 0x377F0682
+
+priv fn read_log(path: str) -> Log needs { std.os.Libc } fails { Error } {
+    if read_start("$path-wal", std.u64.MAX)? is .Some(bytes) { judge_log(bytes) } else { .Gone }
+}
+
+/// Word number `at`.
+priv fn word(bytes: [u8], at: u64) -> u32 { std.bytes.load_u32_be(bytes, at * 4) }
+
+priv fn judge_log(bytes: [u8]) -> Log {
+    // A process that died while it made the file wrote no frame.
+    if bytes.len() < LOG_HEADER { return .Whole { commits: false } }
+    let big_endian = word(bytes, 0) & 1 == 1
+    let sum = log_sum((0, 0), bytes[0..24], big_endian)
+    let size = word(bytes, 2).to_u64()
+    let is_header = word(bytes, 0) & 0xFFFFFFFE == MAGIC && sum == (word(bytes, 6), word(bytes, 7)) && size >= 512 && size & (size - 1) == 0
+    if !is_header { return if bytes.len() == LOG_HEADER { .Whole { commits: false } } else { .Damaged } }
+    let commits = false
+    let broken = false
+    let at = LOG_HEADER
+    while bytes.len() - at >= FRAME_HEADER + size {
+        let frame = bytes[at..at + FRAME_HEADER + size]
+        at += FRAME_HEADER + size
+        // An earlier series left what follows: both numbers were others then. Damage changes one of them at most.
+        let first = word(frame, 2) == word(bytes, 4)
+        let second = word(frame, 3) == word(bytes, 5)
+        let is_commit = word(frame, 1) != 0
+        if !broken {
+            let next = log_sum(log_sum(sum, frame[0..8], big_endian), frame[FRAME_HEADER..frame.len()], big_endian)
+            if first && second && next == (word(frame, 4), word(frame, 5)) {
+                sum = next
+                commits = commits || is_commit
+                continue
+            }
+            broken = true
+        }
+        if is_commit && (first || second) { return .Damaged }
+    }
+    .Whole { commits }
+}
+
+@overflow(wrap)
+priv fn log_sum(start: (u32, u32), bytes: [u8], big_endian: bool) -> (u32, u32) {
+    let (a, b) = start
+    for i in 0..bytes.len() / 8 {
+        let (x, y) = if big_endian { (std.bytes.load_u32_be(bytes, i * 8), std.bytes.load_u32_be(bytes, i * 8 + 4)) } else {
+            (std.bytes.load_u32_le(bytes, i * 8), std.bytes.load_u32_le(bytes, i * 8 + 4))
+        }
+        a += x + b
+        b += y + a
+    }
+    (a, b)
+}

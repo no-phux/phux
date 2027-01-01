@@ -1,0 +1,133 @@
+/// A child by itself, with real programs.
+namespace terminal
+
+priv const F_DUPFD: i32 = 0
+
+/// Of Linux alone, and for the test of one that has no `close_range`.
+priv extern service Refuse {
+    /// Where `data` lies: `memset` gives back its first argument, and writes nothing when `none` is 0.
+    fn address(data: [u8], none: std.ffi.CSize) -> u64 = "memset"
+    @target(os: "linux")
+    fn prctl(what: i32, a: u64, b: u64, c: u64, d: u64) -> i32 fails { std.os.Errno } = "prctl"
+}
+
+priv fn run_of(move argv: Vec<str>) -> Command needs { std.sys.Env } {
+    Command { argv, env: std.sys.Env.snapshot(), folders: ["/"] }
+}
+
+/// Reads until it is over, and says what came and how it ended.
+priv fn all_of(mut c: Child) -> (str, Outcome) needs { Tty, std.sys.Clock } {
+    let all = std.bytes.Bytes.new()
+    let until = std.sys.Clock.now() + 20_000_000_000
+    while std.sys.Clock.now() < until {
+        let moved = c.read(mut all, 65536)
+        if c.started() is .Some(.Err(why)) { return ("${why.stage} ${why.errno}", .Unobserved) }
+        if moved is .Some(_) { continue }
+        if c.ended() is .Some(how) { if c.read(mut all, 65536) is .Some(_) { continue }; return (std.text.from_utf8_lossy(all.view_of()), how) }
+        std.time.sleep(std.time.millis(1))
+    }
+    ("late: ${std.text.from_utf8_lossy(all.view_of())}", .Unobserved)
+}
+
+test "a program has a terminal of its own, and its status is known" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let c = Child.start(run_of(["sh", "-c", "tty -s && stty size && pwd; exit 7"]), Size { cols: 91, rows: 17 })?
+        let (said, how) = all_of(mut c)
+        c.close()
+        std.test.assert_eq("what it said", said, "17 91\r\n/\r\n")
+        assert(how == Outcome.Exited(7))
+    }
+}
+
+test "what can not be started says why" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        for (name, why) in [("/nowhere/to/be", "exec 2"), ("no-such-program-at-all", "exec 2"), ("/etc/passwd", "exec 13")] {
+            let c = Child.start(run_of([name.clone()]), Size { cols: 80, rows: 24 })?
+            let (said, _) = all_of(mut c)
+            c.close()
+            std.test.assert_eq("why", said, why)
+        }
+        let strict = run_of(["true"])
+        strict.folders = ["/nowhere", "/"]
+        strict.strict = true
+        let c = Child.start(strict, Size { cols: 80, rows: 24 })?
+        let (said, _) = all_of(mut c)
+        c.close()
+        std.test.assert_eq("why", said, "cwd 2")
+    }
+}
+
+/// What a program finds open of two descriptors that the server left open for everybody.
+priv fn found_open() -> str needs { Tty, std.sys.Env, std.sys.Clock } fails { std.os.Errno, NotStarted } {
+    let (low, high) = (std.os.Libc.fcntl(0, F_DUPFD, 20)?, std.os.Libc.fcntl(0, F_DUPFD, 200)?)
+    let look = "for n in 0 1 2 3 $low $high; do if [ -e /dev/fd/$$n ]; then printf \"$$n \"; fi; done"
+    let c = try Child.start(run_of(["sh", "-c", look]), Size { cols: 80, rows: 24 })
+    for raw in [low, high] { std.os.close_quiet(std.os.from_raw(raw)) }
+    let c = move c?
+    let (said, _) = all_of(mut c)
+    c.close()
+    said
+}
+
+test "a program gets nothing that the server has open" {
+    provide { std.sys.Host, std.os.Libc, Sys } { std.test.assert_eq("open", found_open()?, "0 1 2 ") }
+}
+
+/// From now on `close_range` is to this thread, and to what it starts, a call that the system does not have. Whether
+/// that could be said.
+priv fn refuse_close_range() -> bool needs { std.Unsafe, Refuse } fails { std.os.Errno } {
+    if !(std.os.target() is .Linux) { return false }
+    let rules = std.bytes.Bytes.new()
+    // Take the call's number. 436: ENOSYS. Everything else goes through.
+    let all: [(u32, u32, u32); 4] = [(0x20, 0, 0), (0x15, 1, 436), (0x06, 0, 0x50026), (0x06, 0, 0x7FFF0000)]
+    for (code, other, k) in all {
+        rules.push_u32_le(code | other << 24)
+        rules.push_u32_le(k)
+    }
+    let none = std.ffi.CSize.from_u64(0)
+    let list = std.bytes.Bytes.new()
+    list.push_u64_le(4)
+    list.push_u64_le(Refuse.address(rules.view_of(), none))
+    let _ = Refuse.prctl(38, 1, 0, 0, 0)?
+    let _ = Refuse.prctl(22, 2, Refuse.address(list.view_of(), none), 0, 0)?
+    // Both have to live until here.
+    rules.len() == 32 && list.len() == 16
+}
+
+test "nor where the system can not close them all at once" {
+    if !(std.os.target() is .Linux) { return }
+    provide { std.sys.Host, std.os.Libc, Sys, std.Unsafe, Refuse } {
+        assert refuse_close_range()?
+        std.test.assert_eq("open", found_open()?, "0 1 2 ")
+    }
+}
+
+/// A socket that came from elsewhere, where nobody asked macOS to leave out the signal.
+priv fn leave_signal(sock: std.os.Fd) needs { std.os.Libc } fails { std.os.Errno } {
+    if std.os.target() is .MacOs { std.os.set_option(sock, std.os.SOL_SOCKET, std.os.SO_NOSIGPIPE, 0)? }
+}
+
+/// What it came to, once to somebody who is there and then to nobody.
+priv fn sent_to_nobody(c: Child, first: bool) -> Option<i32> needs { Tty } fails { std.os.Errno } {
+    let (ours, theirs) = std.os.unix_pair()?
+    let before = try { leave_signal(ours)?; if first { send_terminal(ours, c)? } }
+    std.os.close_quiet(move theirs)
+    let after = try send_terminal(ours, c)
+    std.os.close_quiet(move ours)
+    move before?
+    match after { .Ok(_) => .None, .Err(e) => .Some(e.code) }
+}
+
+test "a terminal for a process that is gone is refused, and no signal ends this one" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let c = Child.start(run_of(["true"]), Size { cols: 80, rows: 24 })?
+        let (one, two) = (try sent_to_nobody(c, true), try sent_to_nobody(c, false))
+        // The terminal of a program that ended takes nothing either.
+        let (_, how) = all_of(mut c)
+        let written = c.write(b"too late")
+        c.close()
+        assert how == Outcome.Exited(0)
+        assert one? == Option.Some(std.os.EPIPE) && two? == Option.Some(std.os.EPIPE)
+        assert !(written is .Nothing)
+    }
+}

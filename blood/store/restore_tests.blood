@@ -1,0 +1,86 @@
+namespace store
+
+/// As if the copy had been made that many days ago.
+priv fn age(copy: str, days: i64) needs { std.os.Libc, std.sys.Clock } fails { std.os.Errno } {
+    let then = std.sys.file_time_to_timespec(.At(std.time.Timestamp { ns: std.time.wall_ns() - days * DAY_NS }))
+    std.os.utimens(copy, std.os.FileTimes { access: then, modified: then }, 0)?
+}
+
+test "one copy a day is made, three stay, and those of a person stay too" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let store = Store.create(path, empty_seed(), NOW)?
+        defer store.close()
+        let by_hand = snapshot(path, "before")?
+        age(by_hand, 30)?
+        assert !is_kept_up(path)
+        let made: Vec<str> = []
+        for _ in 0..4 {
+            for one in made { if is_there(one) { age(one, 1 + (made.len() - (made.find_index({ two => two == one }) ?? 0)).to_i64() )? } }
+            made.push(copy_each_day(path)? ?? { assert false; "" })
+            assert copy_each_day(path)?.is_none() && is_kept_up(path)
+        }
+        assert backups(path) == [made[3].clone(), made[2].clone(), made[1].clone(), by_hand.clone()] && !is_there(made[0])
+        // One from a wrong clock stops nothing and comes last.
+        age(made[3], -300)?
+        assert backups(path)[3] == made[3] && copy_each_day(path)?.is_some()
+        set_copy_aside(path)
+        assert backups(path)[0].contains("/before-")
+    }
+}
+
+test "a backup takes the place of a damaged store, and all of it is kept" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        let backup = ""
+        {
+            let store = Store.create(path, empty_seed(), NOW)?
+            defer store.close()
+            store.commit(puts(0, 1, "work"))?
+            backup = snapshot(path, "before")?
+            store.commit(puts(1, 2, "later"))?
+            assert (try restore(path, backup, .ThisHost, NOW)) is .Err(.InUse(_))
+        }
+
+        let whole = restore(path, backup, .ThisHost, NOW)?
+        assert whole.is_certain && whole.kept.len() == 1
+        let one = look_in(path)?
+        assert names_of(one.rows) == ["intake", "work"] && one.rows.next_alias.n == 1001 && !one.mended
+        // And back.
+        let _ = restore(path, whole.kept[0], .ThisHost, NOW)?
+        let two = look_in(path)?
+        assert names_of(two.rows) == ["intake", "work", "later"]
+
+        std.sys.write_text(path, "nothing of a store")?
+        let before = files_beside(path)?
+        for bad in [path.clone(), "$path-restoring", dir.join("none")?] {
+            assert (try restore(path, bad, .ThisHost, NOW)) is .Err(.BadBackup { .. })
+            assert files_beside(path)? == before
+        }
+        let lost = restore(path, backup, .ThisHost, NOW)?
+        assert !lost.is_certain
+        let three = look_in(path)?
+        assert names_of(three.rows) == ["intake", "work"] && three.rows.next_alias.n > 1_000_000
+    }
+}
+
+test "a store of another host is put here only when a person says so" {
+    provide { std.sys.Host, std.os.Libc, Sqlite, Disk } {
+        let Folder { dir, path } = move new_place()?
+        defer dir.close_quiet()
+        make(path)?
+        let other = empty_seed()
+        other.rows.host = wire.HostKey { hi: 9, lo: 9 }
+        let theirs = dir.join("theirs.sqlite3")?
+        Store.create(theirs, other, NOW)?.close()
+        assert (try restore(path, theirs, .ThisHost, NOW)) is .Err(.OtherHost(_))
+        let _ = restore(path, theirs, .Any, NOW)?
+        let now = look_in(path)?
+        assert now.rows.host == other.rows.host
+        assert begin_anew(path, empty_seed(), NOW)?.len() == 1
+        let anew = look_in(path)?
+        assert anew.rows == empty_seed().rows && !anew.mended
+    }
+}

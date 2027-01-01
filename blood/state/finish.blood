@@ -1,0 +1,258 @@
+/// What every request goes through once its own work is done: what follows from it, the locks and the rules, the new
+/// numbers, and the rows to store.
+namespace state
+
+pub fn Work.finish(mut w: Work, ask: Ask) -> Done fails { Refusal } {
+    w.carry_out(ask)?
+    w.settle()
+    w.settle_revisions()
+    if !ask.overrides_locks() { w.check_locks()? }
+    w.check_rules(ask)?
+    w.gives_nobody_more()?
+    w.raise_views()
+    w.reply.revision = w.revision_named(ask)
+    let receipt: Option<store.Receipt> = if ask is .Op(op) { if ask.is_report() { .None } else { .Some(w.receipt(op)?) } } else { .None }
+    Done { operation: w.operation, reply: w.reply.clone(), deltas: w.deltas()?, receipt, happened: w.happened(), effects: w.effects.clone(), before: w.before() }
+}
+
+pub fn Work.receipt(w: Work, op: wire.Op) -> store.Receipt fails { Refusal } {
+    let receipt = store.Receipt {
+        operation: w.operation, actor: w.caller.actor.clone(), block: w.caller.block, via: w.caller.via(), op: op.clone(), at: w.given.now,
+        reply: w.reply.clone(), undo: w.how_to_undo(op),
+    }
+    // What can not be written to undo it does not hold up the request.
+    if receipt.undo is .Some(_) { if (try store.write_row(receipt)) is .Err(_) { receipt.undo = .None } }
+    writable(.Receipt(w.operation), receipt)?
+    receipt
+}
+
+priv fn writable<T: wire.Part>(record: Record, row: T) fails { Refusal } { let _ = store.write_row(row) catch { why => fail .Unwritable { record: record.clone(), why: why.text() } } }
+
+/// Whoever may arrange two sessions could otherwise give out more than the owner did, also to themselves.
+priv fn Work.gives_nobody_more(w: Work) fails { Refusal } {
+    if w.given.rights.is_owners { return }
+    for (was, now) in changes(w.was.blocks, w.m.blocks) {
+        let .Some(old) = was else { continue }
+        let .Some(new) = now else { continue }
+        if old.session == new.session && old.reach == new.reach && old.home == new.home { continue }
+        let .Some(others) = w.given.others else { fail .NobodyKnowsWho }
+        for one in others { if one.gains(old, new) is .Some(verb) { fail .GivesRights { block: new.key, verb } } }
+    }
+}
+
+/// What nobody asked for and what has to follow.
+pub fn Work.settle(mut w: Work) {
+    // What was shown with a block that went is placed nowhere now.
+    let stranded = std.BTreeSet.new<wire.BlockKey>()
+    for key in w.was.blocks.keys_cloned() { stranded.insert(key); for guest in w.m.guests_of(key) { stranded.insert(guest) } }
+    for key in stranded.to_vec_cloned() { if w.is_stranded(key) { w.detach(key, .NotPlaced) ?? {} } }
+    // A session that ends when it is empty.
+    let sessions = std.BTreeSet.new<wire.SessionKey>()
+    for key in w.was.blocks.keys_cloned() {
+        if w.old_block(key) is .Some(block) { sessions.insert(block.session) }
+        if w.m.blocks.get_view(key) is .Some(block) { sessions.insert(block.session) }
+    }
+    for key in w.was.sessions.keys_cloned() { sessions.insert(key) }
+    for key in sessions.to_vec_cloned() {
+        let ends = if w.m.sessions.get_view(key) is .Some(row) { row.lifetime == .Ephemeral } else { false }
+        if ends && w.old_session(key) is .Some(_) && key != w.m.intake && !w.m.is_kept(key) { w.drop_session(key) }
+    }
+    // Closes of what is gone.
+    for id in w.m.closes.keys_cloned() {
+        let is_pointless = if w.m.closes.get_view(id) is .Some(close) { !w.m.has(close.target) } else { false }
+        if is_pointless { let _ = w.drop_close(id) }
+    }
+}
+
+pub fn Work.is_stranded(w: Work, key: wire.BlockKey) -> bool {
+    let .Some(block) = w.m.blocks.get_view(key) else { return false }
+    let .Some(host) = shown_with(block) else { return false }
+    let .Some(was) = w.old_block(key) else { return false }
+    if was.detached != block.detached { return false }
+    if w.m.blocks.get_view(host) is .Some(other) { other.session != block.session } else { true }
+}
+
+pub fn Work.settle_revisions(mut w: Work) {
+    for (was, now) in changes(w.was.sessions, w.m.sessions) { if was is .Some(_) && now is .Some(row) { w.m.sessions.insert(row.key, wire.Session { revision: next_of(row.revision), ..row.clone() }) } }
+    for (was, now) in changes(w.was.tabs, w.m.tabs) { if was is .Some(_) && now is .Some(row) { w.m.tabs.insert(row.key, wire.Tab { revision: next_of(row.revision), ..row.clone() }) } }
+    for (was, now) in changes(w.was.blocks, w.m.blocks) { if was is .Some(_) && now is .Some(row) { w.m.blocks.insert(row.key, wire.Block { revision: next_of(row.revision), ..row.clone() }) } }
+}
+
+// Locks.
+
+/// A locked tab is not left with nothing that stays, and no tab is locked that has nothing.
+pub fn Work.check_locks(w: Work) fails { Refusal } {
+    let is_any = false
+    w.m.tabs.for_each { _k, tab => if tab.locked { is_any = true } }
+    for key in w.was.tabs.keys_cloned() { if w.old_tab(key) is .Some(tab) { if tab.locked { is_any = true } } }
+    if !is_any { return }
+    let tabs = std.BTreeSet.new<wire.TabKey>()
+    for key in w.m.tabs.keys_cloned() { tabs.insert(key) }
+    for key in w.was.tabs.keys_cloned() { tabs.insert(key) }
+    let before = w.part_before()
+    for key in tabs.to_vec_cloned() {
+        let (was, now) = (w.old_tab(key), w.m.tabs.get_cloned(key))
+        let was_locked = if was is .Some(tab) { tab.locked } else { false }
+        if !was_locked {
+            if now is .Some(tab) { if tab.locked && !keeps(w.m, tab) { fail .NothingToLock(key) } }
+            continue
+        }
+        let .Some(tab) = now else { fail .TabLocked(key) }
+        if !keeps(w.m, tab) { if was is .Some(old) { if keeps(before, old) { fail .TabLocked(key) } } }
+    }
+}
+
+/// Whether one of a tab's blocks stays: it is not closing, and does not go once it has stopped.
+priv fn keeps(m: Model, tab: wire.Tab) -> bool { blocks_of(tab.layout).any { key => !leaves(m, key) && m.closed_with(key) is .None } }
+
+priv fn leaves(m: Model, key: wire.BlockKey) -> bool {
+    if !m.blocks.contains(key) { return true }
+    m.chain(key).any { block => if block.run is .Some(run) { run.state == .Stopping && block.on_end == .Remove } else { false } }
+}
+
+// The new numbers of sessions.
+
+pub fn Model.session_of(m: Model, target: wire.CloseTarget) -> Option<wire.SessionKey> {
+    match target {
+        .Session(key) => .Some(key),
+        .Tab(key) => if m.tabs.get_view(key) is .Some(tab) { .Some(tab.session) } else { .None },
+        .Block(key) => if m.blocks.get_view(key) is .Some(block) { .Some(block.session) } else { .None },
+    }
+}
+
+pub fn Work.raise_views(mut w: Work) {
+    let seen = std.BTreeSet.new<wire.SessionKey>()
+    for (was, now) in changes(w.was.sessions, w.m.sessions) {
+        if was is .Some(row) { seen.insert(row.key) }
+        if now is .Some(row) { seen.insert(row.key) }
+    }
+    for (was, now) in changes(w.was.tabs, w.m.tabs) {
+        if was is .Some(row) { seen.insert(row.session) }
+        if now is .Some(row) { seen.insert(row.session) }
+    }
+    for (was, now) in changes(w.was.blocks, w.m.blocks) {
+        if was is .Some(row) { seen.insert(row.session) }
+        if now is .Some(row) { seen.insert(row.session) }
+    }
+    for (was, now) in changes(w.was.closes, w.m.closes) {
+        let row = if was is .Some(_) { was } else { now }
+        let .Some(close) = row else { continue }
+        let gone: Option<wire.SessionKey> = match close.target {
+            .Session(key) => .Some(key),
+            .Tab(key) => if w.old_tab(key) is .Some(tab) { .Some(tab.session) } else { .None },
+            .Block(key) => if w.old_block(key) is .Some(block) { .Some(block.session) } else { .None },
+        }
+        let is_there = w.m.session_of(close.target)
+        if (if is_there is .Some(_) { is_there } else { gone }) is .Some(key) { seen.insert(key) }
+    }
+    for key in seen.to_vec_cloned() {
+        if w.m.sessions.get_cloned(key) is .Some(row) { w.put_session(wire.Session { r#view: row.r#view.saturating_add(1), ..row.clone() }) }
+    }
+}
+
+/// The revision of what the request is about, as it is now.
+pub fn Work.revision_named(w: Work, ask: Ask) -> Option<wire.Revision> {
+    let block: Option<wire.BlockKey> = .None
+    match ask {
+        .Op(op) => match op {
+            .SessionRename(o) => return w.revision_of_session(o.session),
+            .SessionSetLifetime(o) => return w.revision_of_session(o.session),
+            .SessionSetProject(o) => return w.revision_of_session(o.session),
+            .SessionMove(o) => return w.revision_of_session(o.session),
+            .SessionAccept(o) => return w.revision_of_session(o.session),
+            .TabRename(o) => return w.revision_of_tab(o.tab),
+            .TabLock(o) => return w.revision_of_tab(o.tab),
+            .TabMove(o) => return w.revision_of_tab(o.tab),
+            .Place(o) => block = .Some(o.block),
+            .BlockRename(o) => block = .Some(o.block),
+            .BlockTag(o) => block = .Some(o.block),
+            .BlockNotices(o) => block = .Some(o.block),
+            .SetReach(o) => block = .Some(o.block),
+            .SetActsFor(o) => block = .Some(o.block),
+            .Rebind(o) => block = .Some(o.block),
+            .StopRun(o) => block = .Some(o.block),
+            .RunAgain(o) => block = .Some(o.block),
+            _ => {},
+        },
+        .SetFacts { block: key, .. } | .RunStarted { block: key, .. } | .RunResumed { block: key, .. } | .RunEnded { block: key, .. }
+        | .RunLost { block: key, .. } | .RunSaved { block: key, .. } => block = .Some(key),
+        _ => {},
+    }
+    if w.reply.session is .Some(key) { return w.revision_of_session(key) }
+    if block is .None && !w.reply.blocks.is_empty() { block = .Some(w.reply.blocks[0].block) }
+    let .Some(key) = block else { return .None }
+    if w.m.blocks.get_view(key) is .Some(row) { .Some(row.revision) } else { .None }
+}
+
+pub fn Work.revision_of_session(w: Work, key: wire.SessionKey) -> Option<wire.Revision> { if w.m.sessions.get_view(key) is .Some(row) { .Some(row.revision) } else { .None } }
+pub fn Work.revision_of_tab(w: Work, key: wire.TabKey) -> Option<wire.Revision> { if w.m.tabs.get_view(key) is .Some(row) { .Some(row.revision) } else { .None } }
+
+/// The rows to write: what goes first, then what is there.
+pub fn Work.deltas(w: Work) -> Vec<store.Delta> fails { Refusal } {
+    let (drops, puts): (Vec<store.Delta>, Vec<store.Delta>) = ([], [])
+    for (was, now) in changes(w.was.sessions, w.m.sessions) {
+        if now is .Some(row) { writable(.Session(row.key), row)?; puts.push(.PutSession(row.clone())) } else if was is .Some(row) { drops.push(.DropSession(row.key)) }
+    }
+    for (was, now) in changes(w.was.tabs, w.m.tabs) {
+        if now is .Some(row) { writable(.Tab(row.key), row)?; puts.push(.PutTab(row.clone())) } else if was is .Some(row) { drops.push(.DropTab(row.key)) }
+    }
+    for (was, now) in changes(w.was.blocks, w.m.blocks) {
+        if now is .Some(row) { writable(.Block(row.key), row)?; puts.push(.PutBlock(row.clone())) } else if was is .Some(row) { drops.push(.DropBlock(row.key)) }
+    }
+    for (was, now) in changes(w.was.closes, w.m.closes) {
+        if now is .Some(row) { writable(.Close(row.close), row)?; puts.push(.PutClose(row.clone())) } else if was is .Some(row) { drops.push(.DropClose(row.close)) }
+    }
+    for (was, now) in changes(w.was.owed, w.m.owed) {
+        if now is .Some(row) { puts.push(.PutOwed(row.clone())) } else if was is .Some(row) { drops.push(.DropOwed(row.host, row.block)) }
+    }
+    for (was, now) in changes(w.was.stops, w.m.stops) {
+        if now is .Some(row) { writable(.Block(row.block), row)?; puts.push(.PutStop(row.clone())) } else if was is .Some(row) { drops.push(.DropStop(row.block, row.run.id)) }
+    }
+    for (was, now) in changes(w.was.externals, w.m.externals) {
+        if now is .Some(row) { writable(.External { creator: row.creator.clone(), id: row.id.clone() }, row)?; puts.push(.PutExternal(row.clone())) }
+        else if was is .Some(row) { drops.push(.DropExternal(row.creator.clone(), row.id.clone())) }
+    }
+    drops.append_move(puts)
+    drops.append_move(w.beside.clone())
+    for (block, run) in w.past { drops.push(.PastRun(block, run.clone())) }
+    if w.m.next_alias != w.was.next_alias { drops.push(.NextAlias(w.m.next_alias)) }
+    drops
+}
+
+pub fn Work.happened(w: Work) -> Vec<Happened> {
+    let out: Vec<Happened> = []
+    for (was, now) in changes(w.was.sessions, w.m.sessions) {
+        match (was, now) { (.None, .Some(row)) => out.push(.SessionMade(row.key)), (.Some(row), .None) => out.push(.SessionGone(row.key)), _ => {} }
+    }
+    // A block moves when its tab is another one, which its own row does not say.
+    let (moved, spots) = (std.BTreeSet.new<wire.BlockKey>(), std.BTreeMap.new<wire.BlockKey, wire.TabKey>())
+    for (was, now) in changes(w.was.tabs, w.m.tabs) {
+        match (was, now) { (.None, .Some(row)) => out.push(.TabMade(row.key)), (.Some(row), .None) => out.push(.TabGone(row.key)), _ => {} }
+        if was is .Some(row) { for key in blocks_of(row.layout) { moved.insert(key); spots.insert(key, row.key) } }
+        if now is .Some(row) { for key in blocks_of(row.layout) { moved.insert(key) } }
+    }
+    for key in w.was.blocks.keys_cloned() { moved.insert(key) }
+    for key in moved.to_vec_cloned() {
+        let .Some(block) = w.m.blocks.get_view(key) else { continue }
+        let old = w.old_block(key)
+        if old is .Some(was) {
+            let spot = w.m.tab_of(key)
+            let old_spot: Option<wire.TabKey> = if spots.get_cloned(key) is .Some(tab) { .Some(tab) } else if was.detached is .Some(_) { .None } else { spot }
+            if was.session != block.session || was.detached != block.detached || old_spot != spot { out.push(.Moved(key)) }
+        } else { out.push(.Opened(key)) }
+        let .Some(run) = block.run else { continue }
+        let same = if old is .Some(was) { if was.run is .Some(r) { r.id == run.id && r.state == run.state } else { false } } else { false }
+        if !same { out.push(.RunChanged { block: key, run: run.id, state: run.state, outcome: run.outcome.clone() }) }
+    }
+    out.append_move(w.ended.clone())
+    w.gone.for_each { key, why => out.push(.Left(key, why)) }
+    for close in w.landed { out.push(.CloseLanded(close)) }
+    for (was, now) in changes(w.was.closes, w.m.closes) {
+        match (was, now) {
+            (.None, .Some(row)) => out.push(.Closing { close: row.close, target: row.target, until: row.until }),
+            (.Some(row), .None) => if !w.landed.contains(row.close) { out.push(if w.m.has(row.target) { .CloseUndone(row.close) } else { .CloseLanded(row.close) }) },
+            _ => {},
+        }
+    }
+    out
+}

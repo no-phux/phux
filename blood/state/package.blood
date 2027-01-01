@@ -1,0 +1,7 @@
+/// The state of a server: sessions, tabs, blocks, and how a request changes them. No sockets, no disk, no clock.
+Package {
+    name: "state"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "wire", caps: [] }, Dep { name: "store", caps: [], allow_ffi: true }]
+}
