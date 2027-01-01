@@ -298,7 +298,11 @@ pub fn Link.put(mut l: Link, mut out: std.bytes.Bytes, block: Key, act: u8, even
         if l.mirror.view is .Some(v) { if !l.mirror.current && l.looks[i].meant is .None && l.looks[i].starts is .None { l.looks[i].meant = .Some(running(v, block) ?? NO_RUN) } }
         return l.looks[i].hold(act, event)
     }
-    if l.looks[i].view is .Open { stream, events: .Some(format), .. } { l.typed += 1; input(mut out, stream, l.typed, act, format, event) }
+    if l.looks[i].view is .Open { stream, events: .Some(format), .. } {
+        l.typed += 1
+        if act == TYPED || act == PASTED { l.before.keys += 1 }
+        input(mut out, stream, l.typed, act, format, event)
+    }
     true
 }
 
