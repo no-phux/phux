@@ -44,7 +44,7 @@ pub fn Program.goes(mut p: Program) needs { Tty } {
 pub fn Program.signal(p: Program, signal: i32) needs { Tty } { signal_group(p.pid, signal) ?? {} }
 
 /// How it ended, if it has. Until this says so its number is nobody else's. `Err` when it never began.
-pub fn Program.ended(mut p: Program) -> Option<Result<Outcome, NotStarted>> needs { Tty } {
+pub fn Program.ended(p: Program) -> Option<Result<Outcome, NotStarted>> needs { Tty } {
     let how = ended(p.pid, false)?
     if p.said is .Some(fd) { if told_by(fd) is .Some(.Err(no)) { return .Some(.Err(no)) } }
     .Some(.Ok(how))

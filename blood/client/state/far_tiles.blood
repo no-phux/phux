@@ -81,6 +81,7 @@ pub fn Core.meet_far(mut c: Core, l: bphux.server.Link, v: bphux.server.View) {
     for h in here {
         let i = c.far_at(h.0) ?? {
             let link = bphux.server.Link.looking()
+            if c.far_before.find_index({ x => x.0 == h.0 }) is .Some(k) { link.before = std.mem.take(mut c.far_before[k].1) }
             link.watches = c.role == bphux.VIEWER
             link.opens = c.may_open()
             c.far.push(Far { host: h.0, link: move link, out: std.bytes.Bytes.new() })
@@ -154,6 +155,7 @@ pub fn Core.hear_far(mut c: Core, i: u64, kind: u8, body: [u8]) fails { std.Malf
     if kind == bphux.HELLO_OK {
         if host != c.far[i].host { c.lose_far(i, "another computer answers by that name"); return }
         c.far[i].stands = .Here
+        if c.far[i].link.missing() > 0 { c.say(.Warning, "what was typed last on ${c.far[i].name} didn't arrive") }
         c.show_session()
     }
     if kind == bphux.server.VIEW_OPENED && news is .Shows { block, .. } { for t in mut c.far[i].tiles { if t.block == block { t.came = true } } }
@@ -253,4 +255,10 @@ pub fn Core.ask_reach(mut c: Core) {
     if !(c.far[i].stands is .Here) { return }
     bphux.ping(mut c.far[i].out, 0)
     c.reach = .Some(Reach { pane: to, typed_ns: since, asked: .Some(0) })
+}
+
+/// The client of the next connection makes its ways there anew, in the place of these.
+pub fn Core.keep_far(mut c: Core, mut old: Core) {
+    c.far_before = std.mem.take(mut old.far_before)
+    for f in mut old.far { c.far_before.push((f.host, std.mem.take(mut f.link.before))) }
 }

@@ -17,6 +17,8 @@ pub struct Review {
     as_made: bool = false,
     /// It is only said what it is, and not begun.
     only_says: bool = false,
+    /// The first answer came too late. This one decides.
+    is_second: bool = false,
 }
 
 /// Whether the server itself asks, after it ended and started.
@@ -73,12 +75,31 @@ pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey, begins: bool = 
     h.review(Review { block, revision: row.revision, client: .None, ask: .None, op, only_says: !begins })
 }
 
+/// What the server left to a person was read after all. It is asked about a second time, and then it stays as it is.
+pub fn Host.asks_once_more(mut h: Host, number: u32) {
+    let at = h.calls.left.find_index({ one => one.0 == number }) ?? { return }
+    let (_, block, revision) = h.calls.left.remove(at) ?? { return }
+    if !h.is_untouched(block, revision) { return }
+    h.review(Review { block, revision, client: .None, ask: .None, op: wire.OpRunAgain { block, expected: revision }, is_second: true })
+}
+
+priv fn Host.is_untouched(h: Host, block: wire.BlockKey, revision: wire.Revision) -> bool {
+    if h.m.blocks.get_view(block) is .Some(row) { row.revision == revision && !state.may_be_running(row) } else { false }
+}
+
+/// What began meanwhile, or is gone, is not asked about again.
+pub fn Host.forgets_late(mut h: Host) {
+    if h.calls.left.is_empty() { return }
+    let all = std.mem.take(mut h.calls.left)
+    h.calls.left = [one for one in all if h.is_untouched(one.1, one.2)]
+}
+
 /// Whether what ran before runs again, or never will. Who came earlier would hear that it has ended. An edge that can't be
 /// started holds up nobody, and one that hangs not for long.
 pub fn Host.is_back(h: Host) -> bool { !h.has_work() && !h.reviews_for_itself() && !(h.asks_who() && h.edge.can_be_asked() && !h.who.opens) }
 
 /// Whether a creator is still asked what such a block would run.
-priv fn Host.reviews_for_itself(h: Host) -> bool { h.calls.all.any({ call => if call.what is .Review(review) { review.client is .None } else { false } }) }
+pub fn Host.reviews_for_itself(h: Host) -> bool { h.calls.all.any({ call => if call.what is .Review(review) { review.client is .None } else { false } }) }
 
 pub fn Host.review(mut h: Host, review: Review) { h.give_then(.Payload(review.block), .Reviews { block: review.block, review: review.clone() }) }
 
@@ -110,12 +131,15 @@ pub fn Host.not_reviewed(mut h: Host, review: Review, no: edge.No) {
 
 /// Its creator says what would run.
 pub fn Host.reviewed(mut h: Host, said: creator.Reviewed) {
+    let late = h.calls.late.find_index({ one => one == said.request_id })
+    if late is .Some(i) { let _ = h.calls.late.remove(i) ?? 0 }
     let .Some(at) = (h.calls.all.find_index { c => c.number == said.request_id && c.what is .Review(_) }) else { return }
     // What the server itself begins is asked about once more when it starts.
     let of_server = if h.calls.all[at].what is .Review(one) { one.is_of_server() } else { false }
     if !of_server && h.asks_first(.Reviewed(said.clone())) { return }
     let call = h.calls.all.remove(at) ?? { return }
     let .Review(review) = call.what else { return }
+    if late is .Some(_) && review.is_of_server() && !review.only_says && !review.is_second { h.calls.left.push((said.request_id, review.block, review.revision)) }
     let said = h.left_to_person(review.block, said)
     if review.read is .Some(request) { return h.say_read(review, request, said) }
     if (try h.start_reviewed(review, said)) is .Err(no) {
@@ -143,7 +167,7 @@ pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) 
     let op: wire.Op = .RunAgain(review.op.clone())
     let beside = Beside { options: [said.options.clone()], runs: .Some(digest) }
     let .Some(client) = review.client else {
-        if said.needs_owner { h.name_stopped(row.key, said.summary) } else if !review.only_says { h.begins_again(row.key, move op, move beside) }
+        if said.needs_owner || review.only_says { h.name_stopped(row.key, said.summary) } else { h.begins_again(row.key, move op, move beside) }
         return
     }
     let .Some(ask) = review.ask else { return }

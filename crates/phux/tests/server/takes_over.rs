@@ -109,6 +109,14 @@ impl Site {
         assert_eq!(said.code, Some(0), "{said:?}");
     }
 
+    /// The old program goes on, and whoever asked hears that.
+    fn upgrade_in_vain(&self) {
+        let said = phux(&self.server, &["upgrade", "--json"]);
+        assert_eq!(said.code, Some(2), "{said:?}");
+        let json: serde_json::Value = serde_json::from_str(&said.out).expect(&said.out);
+        assert_eq!(json["result"], "went_back", "{said:?}");
+    }
+
     /// Which program this process is now.
     fn is_the_new_one(&self) -> bool {
         let exe = std::fs::read_link(format!("/proc/{}/exe", self.server.pid()));
@@ -162,7 +170,11 @@ fn nothing_is_lost_wherever_it_stops() -> Tested {
         let how = step.map_or_else(String::new, |step| format!("{step} fails"));
         site.has_edge(step == Some(&"edge")).unwrap();
         site.stops(&how).unwrap();
-        site.upgrade();
+        if step.is_some() {
+            site.upgrade_in_vain();
+        } else {
+            site.upgrade();
+        }
         until("one of them answers", || {
             (phux(server, &["ls"]).code == Some(0)).then_some(())
         });
@@ -192,7 +204,7 @@ fn one_that_hangs_gives_everything_back() -> Tested {
         site.update(true)?;
         site.stops(how)?;
         let began = Instant::now();
-        site.upgrade();
+        site.upgrade_in_vain();
         until_within(Duration::from_secs(60), "the old one answers", || {
             (phux(&site.server, &["ls"]).code == Some(0)).then_some(())
         });
@@ -305,7 +317,7 @@ fn one_goes_back_to_the_one_that_ran_before() -> Tested {
     for step in STEPS.into_iter().filter(|step| *step != "edge") {
         puts(&site.new)?;
         site.stops(&format!("{step} fails once"))?;
-        site.upgrade();
+        site.upgrade_in_vain();
         types(step);
         assert!(is_old(), "{step}");
     }
@@ -428,7 +440,11 @@ fn a_lock_that_was_closed_is_in_nobodys_way() -> Tested {
     site.update(true)?;
     for (how, is_new) in [("lock closed\nopened fails", false), ("lock closed", true)] {
         site.stops(how)?;
-        site.upgrade();
+        if is_new {
+            site.upgrade();
+        } else {
+            site.upgrade_in_vain();
+        }
         assert_eq!(site.is_the_new_one(), is_new, "{how:?}");
         phux(&site.server, &["send-keys", &at, how, "Enter"]).ok();
         shows(&site.server, &at, "closed");

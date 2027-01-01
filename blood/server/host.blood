@@ -4,7 +4,7 @@
 namespace phuxd
 
 /// The phux that this is part of. A command compares it with its own.
-pub const VERSION: str = "2.0.0" // x-release-please-version
+pub const VERSION: str = "2.0.1" // x-release-please-version
 
 priv const MIN_CHUNK: u32 = 1024
 priv const MAX_CHUNK: u32 = 262144
@@ -83,8 +83,12 @@ pub struct Host {
     /// Everybody who is paired, here or not, as the edge said when that changed last: only for what somebody who left
     /// still has here. None while that can't be read.
     pub paired: Option<Vec<Guest>> = .None,
+    /// What whoever connects is told of this program: the version with the build. The edge and programs hear the plain one.
+    pub label: str = VERSION,
     /// Whether anybody can come from another computer at all.
     pub has_edge: bool = false,
+    /// Why there is none, where there should be one.
+    pub no_edge: str = "",
     /// Without an edge: the files that could name a key, and whether one of them is there.
     pub key_files: Vec<str> = [],
     pub may_have_keys: bool = false,
@@ -137,6 +141,8 @@ pub struct Host {
     pub reads: Vec<(u32, Piece)> = [],
     /// What the signed log does not have yet, and whether an administrator wants each read in it.
     pub log: LogBook = LogBook.new(),
+    /// Who asked how many are missing before any writer said something.
+    pub log_asks: Vec<(u32, Use)> = [],
     pub has_full_log: bool = false,
     pub lookups: Lookups = Lookups {},
     /// What is asked of ports, and why whoever manages this computer forbids that, if so.
@@ -230,7 +236,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     client.out.say(server.HelloOk {
         major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch,
         server: h.server, host: h.m.host, client: id, max_chunk_bytes: chunk,
-        you: .Some(caller.attribution()), program: "phux ${VERSION}", may: .Some(move may), held: .Some(move held), within: hello.within.clone(),
+        you: .Some(caller.attribution()), program: "phux ${h.label}", may: .Some(move may), held: .Some(move held), within: hello.within.clone(),
         // Input goes in only for the reader and the run that it names.
         features: .Some(["for_reader", "for_run", OPEN_LINK]),
     })

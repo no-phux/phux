@@ -1,7 +1,7 @@
 namespace phux.door
 
 test "the folder of a door is this user's alone, new each time, and gone with it" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let a = new_folder()?
         let b = new_folder()?
         assert a != b && std.sys.Fs.stat(a)?.mode & 0o777 == 0o700

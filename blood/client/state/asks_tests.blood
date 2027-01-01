@@ -155,3 +155,21 @@ test "a title that the body begins with is not said twice" {
         assert in_full(bphux.server.Ask { id: "q", revision: 1, title: title.clone(), body: body.clone(), form: .Confirm, answerable: true }).len() == want
     }
 }
+
+test "nothing that is done here brings a connection back that is over" {
+    for what in ["focus", "zoom", "divider", "put away", "answer"] {
+        let c = met()?
+        asks_said(mut c, 1, 1, "")?
+        assert c.client.connection is .Attached
+        c.client.connection = .Lost { why: "gone", tries: 1 }
+        c.line_over()
+        match what {
+            "focus" => c.act(.FocusPane { pane: PaneId.local(2) }),
+            "zoom" => c.act(.ToggleZoom),
+            "divider" => c.act(.SetRatio { path: [], ratio: 0.3 }),
+            "put away" => c.act(.Answer { pane: PaneId.local(1), id: "1:q", text: .None }),
+            _ => c.act(.Reply { to: bphux.server.Asked { block: A, ask: "q", revision: 1 }, reply: "{}" }),
+        }
+        assert c.client.connection is .Lost { .. }
+    }
+}

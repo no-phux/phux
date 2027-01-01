@@ -100,6 +100,7 @@ pub linear struct Shells {
     priv book: agents.Book,
     priv pace: agents.Pace,
     priv finds: Finds = Finds {},
+    priv talks: Talks = Talks {},
     /// What is kept on the disk, if anything is.
     pub lines: Option<Lines> = .None,
     /// Programs that have begun, for who gives each its place. The loop takes them out.

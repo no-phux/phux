@@ -9,6 +9,7 @@ import { ROOT } from "../lib/repo.ts";
 import { str, table } from "../lib/value.ts";
 import { Classifier, type UnitMode } from "../routing/classify.ts";
 import { NOTHING, proofs, without, type Proof } from "./proof.ts";
+import { readJudges } from "./judge.ts";
 import { BINARIES } from "./suites.ts";
 import { diffPaths } from "../routing/detect.ts";
 import { NATIVE_SETUP_PATHS } from "../routing/plan.ts";
@@ -28,7 +29,7 @@ const ENGINE = [
 const CALLS = ["crates/phux-vt/**", "Cargo.lock", "rust-toolchain.toml", ".cargo/**"];
 const CLIENT = [
   ".github/workflows/blood-client.yml",
-  "blood/{agents,cli,client,config,web,dev,edge,lua,machine,model,plugin,server,shipped,state,store,terminal,tui,wire,words}/**",
+  "blood/{agents,cli,client,config,web,dev,edge,inside,lua,machine,model,plugin,server,shipped,state,store,terminal,tui,wire,words}/**",
   "blood/workspace.blood",
   ".config/{lua,sqlite}.json",
   "crates/phux-wire-fixtures/tests/v2/*.txt",
@@ -65,6 +66,18 @@ const SERVER = [
   "blood/workspace.blood",
   "tools/src/blood/store.ts",
 ];
+/** What the port to Blood is judged by, beside phux itself. The engine counts for everything. */
+const JUDGE = [
+  ".github/workflows/blood-judge.yml",
+  ".config/{lua,old-phux,sqlite}.json",
+  "blood/{agents,cli,config,edge,lua,machine,plugin,server,shipped,state,store,terminal,wire,words}/**",
+  "crates/phux-{edge,pairing}/**",
+  "crates/phux-wire-fixtures/tests/v2/*.txt",
+  "docs/spec/wire-schema-2.json",
+  "tools/src/blood/{cli-judge,server-judge*}.toml",
+  "tools/src/blood/{judge*,sources,suites}.ts",
+  "just/blood.just",
+];
 /** Values alone. The app has a copy of its own of them, and phux's tests try them. */
 const COLOURS = ["crates/phux-design/{tokens,src/generated,tests}/**"];
 /** What a push may hold and still have its app out before the whole list is over. clients/rune is in neither. */
@@ -80,6 +93,8 @@ export interface Lanes {
   /** The same on x86_64, for a change of the engine or of the calls to it. */
   readonly pool_x86: boolean;
   readonly client: boolean;
+  /** The server and the command line in Blood, by phux's end-to-end tests. */
+  readonly judge: boolean;
   /** The desktop app in Blood, and the linter for all of our Blood. */
   readonly desktop: boolean;
   /** Blood's own tests of its windows, with our patches and without. */
@@ -116,6 +131,15 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
     own ||
     (pool && !isNarrow) ||
     unitTargets.split(",").some((one) => BINARIES.includes(one.split(":")[1] ?? ""));
+  // Any test may judge the command line. One in no list waits for the clock, and keeps its narrow archive.
+  const judged = new Set([...BINARIES, ...readJudges().map((test) => test.split("::")[0] ?? "")]);
+  const judge =
+    all ||
+    paths.some((path) => matchesAny(path, JUDGE)) ||
+    (pool && !isNarrow) ||
+    unitTargets
+      .split(",")
+      .some((one) => one.startsWith("phux:") && judged.has(one.split(":")[1] ?? ""));
   const desktop = all || paths?.some((path) => matchesAny(path, DESKTOP)) === true;
   const windows = paths?.some((path) => matchesAny(path, WINDOWS)) !== false;
   const rune = all || needed.has("rune");
@@ -130,18 +154,20 @@ export function lanes(paths: readonly string[] | undefined, released: boolean): 
   // `just e2e` goes by the targets whatever the mode, and a proof of the whole has to have tried it.
   const whole = { unit_mode: "workspace", unit_targets: "" } as const;
   const few = { unit_mode: "narrow", unit_targets: pool ? unitTargets : CLIENT_TARGETS } as const;
-  const archive = !pool || (isNarrow && !client && !desktop) ? few : whole;
+  // The judges run all of phux's tests, and its edge.
+  const archive = !judge && (!pool || (isNarrow && !client && !desktop)) ? few : whole;
   return {
     pool,
     pool_x86: isPool || (pool && paths.some((path) => matchesAny(path, CALLS))),
     client,
+    judge,
     desktop,
     windows,
     rune,
     rest,
     counts: paths === undefined,
     e2e: isPool || (pool && e2eNeeded),
-    engine: pool || client || desktop || windows || rune || rest !== "" || released,
+    engine: pool || client || judge || desktop || windows || rune || rest !== "" || released,
     ...archive,
   };
 }
@@ -169,6 +195,7 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     pool: chosen.pool && wants("pool"),
     pool_x86: chosen.pool_x86 && (wants("pool") || wants("pool_x86")),
     client: chosen.client && wants("client"),
+    judge: chosen.judge && wants("judge"),
     desktop: chosen.desktop && wants("desktop"),
     windows: chosen.windows && wants("windows"),
     rune: chosen.rune && wants("rune"),
@@ -176,7 +203,8 @@ export function only(chosen: Lanes, names: readonly string[]): Lanes {
     counts: chosen.counts && wants("counts"),
   };
   const narrow = { unit_mode: "narrow", unit_targets: CLIENT_TARGETS } as const;
-  return { ...chosen, ...some, ...(some.pool || some.pool_x86 ? {} : { ...narrow, e2e: false }) };
+  const e2e = chosen.e2e && (some.pool || some.pool_x86);
+  return { ...chosen, ...some, ...(some.pool || some.pool_x86 || some.judge ? {} : narrow), e2e };
 }
 
 /** The commits that the workflow passed, newest first. RUNS are of one branch, as `gh run list` tells them. */
@@ -401,7 +429,7 @@ export interface Options {
   /** phux's tests on x86_64 and no more, tried once for a commit though its push did not need them. */
   readonly x86: boolean;
   readonly released: boolean;
-  /** Not chosen by what changed, but these: pool, client, desktop, windows, rune, rest or a part of it. */
+  /** Not chosen by what changed, but these: pool, client, judge, desktop, windows, rune, rest or a part of it. */
   readonly names: readonly string[];
 }
 

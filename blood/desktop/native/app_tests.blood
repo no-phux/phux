@@ -23,10 +23,10 @@ test "menus are encoded one entry a line" {
     }
     let plain = MenuCommand { title: "Copy Mode", command: "pane.copy", with_command: false }
     let menus: Vec<Menu> = [
-        Menu { title: "", items: [.About, .Separator, .Services] },
+        Menu { title: "", items: [.About { build: "1.2.3+blood.0123456" }, .Separator, .Services] },
         Menu { title: "Shell", items: [.Command(close), .Command(zoom), .Command(plain)] },
     ]
-    assert app_shown(menus)? == "0|menu|\n1|about\n1|separator\n1|services\n0|menu|Shell\n1|command|Close Tab|tab.close|w|cr\n1|command|Zoom|pane.zoom|enter|csotdx\n1|command|Copy Mode|pane.copy||\n"
+    assert app_shown(menus)? == "0|menu|\n1|about|1.2.3+blood.0123456\n1|separator\n1|services\n0|menu|Shell\n1|command|Close Tab|tab.close|w|cr\n1|command|Zoom|pane.zoom|enter|csotdx\n1|command|Copy Mode|pane.copy||\n"
 }
 
 test "a menu text with a control character and an unnamed item are refused" {

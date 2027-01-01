@@ -63,6 +63,7 @@ pub fn run(c: Doctor, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     all.append_cloned(privacy(mut out, heard))
     all.append_cloned([shim(), skill(), plugins(), certificate(), tokens(), authority(), identities(settings), logs(), audit(socket, heard)])
     all.append_cloned([listeners(socket, heard), reachable(heard)])
+    all.push(edge())
     if replies(heard) is .Some(one) { all.push(one) }
     if chain() is .Some(one) { all.push(one) }
     if browser(settings) is .Some(one) { all.push(one) }

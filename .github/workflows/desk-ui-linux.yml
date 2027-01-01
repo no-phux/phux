@@ -40,7 +40,7 @@ jobs:
           commit="$(jq -r .commit .config/blood-toolchain.json)"
           git init -q "$RUNNER_TEMP/blood"
           cd "$RUNNER_TEMP/blood"
-          git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
+          "$GITHUB_WORKSPACE/.github/again.sh" git fetch -q --depth 1 https://github.com/anomalyco/blood "$commit"
           git checkout -q --detach FETCH_HEAD
           if [ "$TREE" = patched ]; then
             git apply "$GITHUB_WORKSPACE"/blood/desktop/patches/*.patch

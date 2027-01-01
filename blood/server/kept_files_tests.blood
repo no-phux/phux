@@ -168,16 +168,15 @@ test "a run shows what was before the restart, and nothing of it if it begins as
             // It is kept once it is quiet, and then no more until something comes.
             s.all.truncate(1)
             s.clock.ns = 3 * QUIET_NS
-            assert s.keeps_lines(b.h.m).len() == 1 && s.all[0].owed.since is .None && s.keeps_lines(b.h.m).is_empty()
-            // What is gone is not kept any more, although no terminal says anything again.
-            s.clock.ns += 10 * SWEEP_NS
-            assert s.keeps_lines(b.h.m).is_empty() && s.lines_until() is .None
+            assert s.keeps_lines(b.h.m, 0).len() == 1 && s.all[0].owed.since is .None && s.keeps_lines(b.h.m, 0).is_empty()
+            // What is not to be kept any more goes, though no output comes.
+            assert s.lines_until() is .None
             let _ = b.h.m.blocks.remove(one)
-            s.has_changed(1)
-            let goes = s.keeps_lines(b.h.m)
-            assert goes.len() == 1 && goes[0].text is .None
-            s.has_changed(1)
-            assert s.keeps_lines(b.h.m).is_empty() && s.lines_until() is .None
+            assert s.keeps_lines(b.h.m, 1).is_empty() && s.lines_until() == Option.Some(3 * QUIET_NS + SWEEP_NS)
+            s.clock.ns += SWEEP_NS
+            let goes = s.keeps_lines(b.h.m, 1)
+            assert goes.len() == 1 && goes[0].text is .None && s.lines_until() is .None
+            assert s.keeps_lines(b.h.m, 1).is_empty()
         })?
     }
 }

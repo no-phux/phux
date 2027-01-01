@@ -41,6 +41,8 @@ pub enum Due {
     Copy,
     /// Programs were asked to stop what ends with this server.
     Leaves,
+    /// The writer of the log did not say yet whether it can.
+    Logged,
 }
 
 @derive(Copy)
@@ -88,7 +90,7 @@ pub fn Host.step(mut h: Host) {
             .Listens(number) => h.answer_listeners(.Some(number)),
             .Who(number) => h.who_is_late(number),
             .Opens => h.opens_anyway(),
-            .Call(number) => h.call_is_lost(number),
+            .Call(number) => h.call_is_due(number),
             .Clipboard(number) => h.clipboard_late(number),
             .Counts => h.counts_again(),
             .Awake => h.awake_again(),
@@ -100,6 +102,7 @@ pub fn Host.step(mut h: Host) {
             .Comes(number) => h.did_not_come(number),
             .ComeBack => h.programs_come_back(),
             .Leaves => h.leaves_over(),
+            .Logged => h.knows_unlogged(),
         }
     }
     // What is on its way to the next server is closed by that one, which would miss it otherwise.

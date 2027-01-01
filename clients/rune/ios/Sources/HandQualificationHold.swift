@@ -65,13 +65,13 @@ extension HandSurface {
         }
         let selected = await settle(1) { self.copyShown }
         let up = await settle(1) { self.keyboard.isUp }
-        if selected { await touch([CGPoint(x: bounds.midX, y: place.y - 90)]) }
+        if selected { try await letGo(at: place) }
         return (selected, up)
     }
 
     /// Copy is drawn only once the finger is lifted, so the check waits for it rather than reading it at once.
     private var copyShown: Bool {
-        reader.elements.contains { $0.accessibilityLabel == "Copy" }
+        pickMenu("Copy") != nil
     }
 
     /// Polls for `done` every 100 ms for up to `seconds`, and returns what it saw last.

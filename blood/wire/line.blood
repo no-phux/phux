@@ -1,0 +1,45 @@
+/// A line of JSON on its way, as programs that make blocks and the server say them to each other (docs/creators.md).
+namespace wire
+
+pub struct Line { priv out: std.bytes.Bytes }
+
+pub fn Line.new(what: str) -> Line {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"type\":\"$what\"")
+    Line { out }
+}
+
+priv fn Line.key(mut l: Line, key: str) {
+    let last = l.out.view_of()[l.out.len() - 1]
+    if last != '{' { l.out.push_byte(',') }
+    l.out.push_str("\"$key\":")
+}
+
+pub fn Line.field<T: Part>(mut l: Line, key: str, x: T) { l.key(key); put_part(x, mut l.out) }
+pub fn Line.maybe<T: Part>(mut l: Line, key: str, x: Option<T>) { if x is .Some(v) { l.field(key, v) } }
+pub fn Line.bytes(mut l: Line, key: str, x: [u8]) { l.field(key, std.enc.base64_str(x, .Standard)) }
+
+/// JSON that is there as text. Whoever gives it knows that it is sound.
+pub fn Line.json(mut l: Line, key: str, text: str) { l.key(key); l.out.push_str(text) }
+
+/// An object in it, which `fill` fills.
+pub fn Line.inner(mut l: Line, key: str, fill: (mut Line) -> ()) {
+    l.key(key)
+    l.out.push_byte('{')
+    fill(mut l)
+    l.out.push_byte('}')
+}
+
+pub fn Line.opaque(mut l: Line, key: str, x: Opaque) { l.inner(key, { o => o.field("format", x.format); o.bytes("bytes", x.bytes) }) }
+
+/// The run that it is about.
+pub fn Line.at(mut l: Line, block: BlockKey, run: RunId, generation: CreatorGeneration) {
+    l.field("block", block)
+    l.field("run", run)
+    l.field("generation", generation)
+}
+
+pub fn Line.done(move l: Line) -> std.bytes.Bytes {
+    l.out.push_str("}\n")
+    move l.out
+}

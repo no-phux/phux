@@ -53,6 +53,19 @@ impl Drop for Server {
 
 impl Server {
     async fn new() -> Tested<Self> {
+        let mut server = Self::begun().await?;
+        loop {
+            let listeners = server.hears("listeners").await?;
+            let quic = &listeners["listeners"][0];
+            if quic["bound"] == json!(true) {
+                server.addr = quic["addr"].as_str().ok_or("no address")?.parse()?;
+                return Ok(server);
+            }
+        }
+    }
+
+    /// It may not listen yet.
+    async fn begun() -> Tested<Self> {
         let dir = private_tempdir();
         let at = |name: &str| dir.path().join(name);
         let paths = WorkloadPaths::in_dir(dir.path());
@@ -119,14 +132,7 @@ impl Server {
         };
         assert_eq!(server.hears("edge").await?, json!({ "edge": "1" }));
         server.says(&json!({ "server": "1" })).await?;
-        loop {
-            let listeners = server.hears("listeners").await?;
-            let quic = &listeners["listeners"][0];
-            if quic["bound"] == json!(true) {
-                server.addr = quic["addr"].as_str().ok_or("no address")?.parse()?;
-                return Ok(server);
-            }
-        }
+        Ok(server)
     }
 
     async fn says(&mut self, word: &Value) -> Tested {
@@ -370,6 +376,19 @@ async fn one_device_has_so_many_connections_and_others_have_theirs() -> Tested {
         far.to.write_all(&frame(9)).await?;
         let (line, _here) = server.comes().await?;
         assert_eq!(line["who"]["id"], json!(id));
+        Ok(())
+    })
+    .await
+}
+
+/// It waits until that is known.
+#[tokio::test]
+async fn who_asks_at_once_hears_where_it_listens() -> Tested {
+    local(async {
+        let mut server = Server::begun().await?;
+        server.says(&json!({ "listeners": null, "ask": 4 })).await?;
+        let listeners = server.hears("ask").await?;
+        assert_eq!(listeners["listeners"][0]["bound"], json!(true));
         Ok(())
     })
     .await

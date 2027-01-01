@@ -3,7 +3,7 @@ namespace phux.service
 
 /// The same for who writes, loads or removes it: a phux that was just built stays away from the one in use.
 pub fn writable_unit(m: place.unit.Manager) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } fails { phux.Why } {
-    let path = match place.unit.path(m) { .Ok(p) => p, .Err(why) => fail phux.Why { text: why } }
+    let path = place.unit.path(m) catch { no => fail phux.Why { text: no.why } }
     if place.guard.forbidden(path) is .Some(why) { fail phux.Why { text: why } }
     path
 }
@@ -36,10 +36,16 @@ pub fn reload(m: place.unit.Manager) needs { std.sys.Process } fails { phux.Why 
     if m is .Systemd { tool(["systemctl", "--user", "daemon-reload"])? }
 }
 
+/// Has systemd start it at login.
+pub fn enabled(m: place.unit.Manager) needs { std.sys.Env, std.sys.Process } fails { phux.Why } {
+    reload(m)?
+    tool(["systemctl", "--user", "enable", place.unit.systemd_unit()])?
+}
+
 /// Starts a unit that is not loaded.
 pub fn start_unit(m: place.unit.Manager) needs { std.sys.Env, std.sys.Process } fails { phux.Why } {
     match m {
-        .Launchd => match place.unit.path(m) { .Ok(path) => tool(["launchctl", "bootstrap", "gui/${place.unit.uid()}", path])?, .Err(why) => fail phux.Why { text: why } },
+        .Launchd => match try place.unit.path(m) { .Ok(path) => tool(["launchctl", "bootstrap", "gui/${place.unit.uid()}", path])?, .Err(no) => fail phux.Why { text: no.why } },
         .Systemd => tool(["systemctl", "--user", "start", place.unit.systemd_unit()])?,
     }
 }

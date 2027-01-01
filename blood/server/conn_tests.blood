@@ -41,6 +41,17 @@ priv fn heard(mut host: Host, sent: [u8]) -> Conn needs { std.os.Libc } fails { 
     c
 }
 
+test "who connects hears which build this is" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        host.label = "$VERSION+blood.0123456"
+        let c = heard(mut host, hello("one", 2)?.view_of())?
+        defer { c.close() }
+        let .HelloOk(said) = first(mut c.tx)? else { assert false; return }
+        assert said.program == "phux $VERSION+blood.0123456"
+    }
+}
+
 test "a client comes in, asks, and hears of another" {
     provide { std.sys.Host, std.os.Libc } {
         let host = bare_host()?

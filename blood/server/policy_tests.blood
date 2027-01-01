@@ -62,10 +62,10 @@ test "a server does not start if its edge says that it would not" {
         for script in ["[ \"$*\" = '--check --socket s' ] || { echo no >&2; exit 1; }", "echo 'phux-edge: no mode' >&2; exit 1", "exit 2"] {
             std.sys.Fs.write(at, std.bytes.of_str("#!/bin/sh\n$script\n"))?
             set_mode(at, 0o755)?
-            let said: str = match try is_allowed([at.clone(), "--socket", "s"]) { .Ok(_) => "starts", .Err(no) => no.why.clone() }
+            let said: str = match try is_allowed([at.clone(), "--socket", "s"]) { .Ok(.None) => "starts", .Ok(.Some(why)) => "starts, as $why", .Err(no) => no.why.clone() }
             all.push(said)
         }
-        assert all == ["starts", "no mode", "starts"]
-        assert (try is_allowed([])).is_ok()
+        assert all == ["starts", "no mode", "starts, as $at ended without an answer"]
+        assert is_allowed([])? is .None && is_allowed(["/no/edge"])? is .Some(_)
     }
 }

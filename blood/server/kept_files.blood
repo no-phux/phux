@@ -22,9 +22,9 @@ pub struct Lines {
     /// The blocks that have a file, or are about to.
     priv known: Vec<wire.BlockKey>,
     priv swept: u64 = 0,
+    /// As many changes had come into the model then.
+    priv saw: u64 = 0,
     priv is_due: bool = true,
-    /// How many changes were on record when it was looked last.
-    priv journal: u64 = 0,
     /// The terminal that is read now.
     priv reads: Option<TextRead> = .None,
 }
@@ -151,14 +151,17 @@ pub fn LinesFile.write(move f: LinesFile) needs { std.sys.Fs } fails { Refused }
 
 // ---- What the loop does ----
 
-/// The files that change now. With `all` the server ends, and what it shows is the last of it.
-pub fn Shells.keeps_lines(mut s: Shells, m: state.Model, all: bool = false) -> Vec<LinesFile> {
+/// The files that change now. With `all` the server ends, and what it shows is the last of it. `landed` is how many changes
+/// came into the model.
+pub fn Shells.keeps_lines(mut s: Shells, m: state.Model, landed: u64, all: bool = false) -> Vec<LinesFile> {
     let out: Vec<LinesFile> = []
+    // It may have been that one is not to be kept any more.
+    if std.mem.take(mut s.lines) is .Some(l) { l.is_due = l.is_due || l.saw != landed; l.saw = landed; s.lines = .Some(l) }
     if !all && (s.lines_until() ?? { return out }) > s.clock.ns { return out }
     let .Some(l) = std.mem.take(mut s.lines) else { return out }
     if all { s.reads_all(mut l, m, mut out) } else if s.reads_on(mut l, m) is .Some(file) { out.push(move file) }
-    l.is_due = s.clock.ns < l.swept + SWEEP_NS
-    if !l.is_due {
+    if l.is_due && s.clock.ns >= l.swept + SWEEP_NS {
+        l.is_due = false
         l.swept = s.clock.ns
         out.append_move(l.barred(m))
     }
@@ -230,15 +233,4 @@ pub fn Shells.lines_until(s: Shells) -> Option<u64> {
     at
 }
 
-/// Something else is on record now: what was ended or has another name may not be kept any more, also if nothing is
-/// written there ever again.
-pub fn Shells.has_changed(mut s: Shells, journal: u64) {
-    let .Some(l) = std.mem.take(mut s.lines) else { return }
-    if l.journal != journal { l.journal = journal; l.is_due = true }
-    s.lines = .Some(l)
-}
-
-pub fn Loop.keeps(mut l: Loop, host: Host, files: Files, all: bool = false) {
-    l.shells.has_changed(host.kept.journal)
-    files.keep_lines(l.shells.keeps_lines(host.m, all))
-}
+pub fn Loop.keeps(mut l: Loop, host: Host, files: Files, all: bool = false) { files.keep_lines(l.shells.keeps_lines(host.m, host.kept.landed, all)) }

@@ -23,7 +23,6 @@ judges = [
   "automation_e2e::workspace_archive_e2e::archive::archive_export_captures_a_real_split_tree_and_restore_replays_it",
   "download_e2e::download_pulls_multichunk_files_verifies_them_and_respects_force",
   "git_e2e::git_verbs_read_the_panes_checkout",
-  "lifecycle_e2e::added_computer_e2e::a_long_temporary_folder_is_no_hindrance",
   "lifecycle_e2e::upgrade_e2e::agent_session_and_its_log_survive_graceful_upgrade",
   "lifecycle_e2e::upgrade_e2e::child_and_scrollback_survive_graceful_upgrade",
   "server::again::a_program_gets_it_once",
@@ -69,6 +68,7 @@ judges = [
   "server::copies::a_server_without_time_is_asked_again",
   "server::cut::a_computer_with_another_key_is_not_shown",
   "server::damage::a_backup_takes_the_place_of_a_damaged_store",
+  "server::damage::a_server_begins_anew_beside_a_damaged_store",
   "server::damage::a_server_starts_after_one_that_hangs_up",
   "server::damage::a_server_starts_beside_the_lock_of_one_that_is_dying",
   "server::damage::ensure_does_not_count_one_that_hangs_up",
@@ -303,5 +303,6 @@ judges = [
   "terminal_e2e::resize_e2e::resize_changes_the_panes_real_grid",
   "terminal_e2e::resize_e2e::resize_json_reports_requested_and_applied",
   "terminal_e2e::resize_e2e::resize_refuses_an_unknown_target_without_touching_any_pane",
+  "upload_e2e::upload_refused_and_unknown_keep_receipts_and_do_not_retry",
   "upload_e2e::upload_retains_multichunk_and_empty_files_without_attaching",
 ]

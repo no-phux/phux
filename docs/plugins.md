@@ -133,7 +133,7 @@ With restricted grants, `io.open` modes containing `+` need both read and
 write access, and `os.rename` needs write access to both paths. On denial,
 `io.open`, `os.rename` and `os.remove` return `nil, message`; `io.lines`,
 `io.input` and `io.output` raise. `os.exit` raises, and `debug` keeps only
-`debug.getinfo` and `debug.traceback`.
+`debug.getinfo`, which leaves out `func`, and `debug.traceback`.
 
 Even with all grants, `io.popen` and `os.execute` raise; use `rex.exec`. A
 `shell` path in launch options must pass the `exec` check, including in nested

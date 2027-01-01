@@ -270,10 +270,8 @@ fn an_audit_log_that_is_not_written_is_named() -> Tested {
     std::fs::remove_dir_all(dir)?;
     std::fs::write(dir, "in the way")?;
     here.does(&["server", "--ensure"])?;
-    // It is known once the server has tried to write.
-    until("doctor names it", || {
-        (log().ok()?["status"] == "warn").then_some(())
-    });
+    let bad = log()?;
+    assert_eq!(bad["status"], "warn", "{bad}");
     Ok(())
 }
 

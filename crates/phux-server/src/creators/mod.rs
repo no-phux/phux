@@ -234,6 +234,10 @@ pub trait Around {
     /// left when each begins as the block was made.
     fn starts_with(&self, block: BlockKey, stored: Payload) -> Payload;
 
+    /// Whether each run of this block begins as the block was made, whatever
+    /// the run before it left.
+    fn begins_as_made(&self, block: BlockKey) -> bool;
+
     /// Whether this server has seen that very process itself.
     fn has_seen(&self, proc: &ProcIdentity) -> bool;
 

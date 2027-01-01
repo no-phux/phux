@@ -5,7 +5,8 @@ use phux_core::block::{
 };
 use phux_core::{ProcIdentity, Stamp};
 use phux_resource::creator::{
-    Contributed, Gone, GoneWhy, RunAnswer, RunAt, Start, StartFailed, ToCreator, status_line,
+    Contributed, Gone, GoneWhy, RunAnswer, RunAt, Start, StartFailed, StartHints, ToCreator,
+    status_line,
 };
 
 use super::ask::Wait;
@@ -71,7 +72,10 @@ impl<K: Keep, A: Around> Registry<K, A> {
             options: payload.options,
             saved: payload.saved,
             size: opening.size,
-            hints: opening.hints,
+            hints: StartHints {
+                as_made: self.around.begins_as_made(at.block),
+                ..opening.hints
+            },
             access,
             ssh_keys: self.ssh_agent.clone().filter(|_| uses_keys),
         })

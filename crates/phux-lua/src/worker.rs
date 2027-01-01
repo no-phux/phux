@@ -459,8 +459,23 @@ fn load(host: &Rc<dyn Host>, path: &Path, options: Options) -> (Loaded, Option<R
     (loaded, Some(runtime))
 }
 
+/// Whether the opener reads `url` as an address, and neither as an option of
+/// its own nor as a file.
+fn has_scheme(url: &str) -> bool {
+    url.split_once(':').is_some_and(|(scheme, _)| {
+        scheme.starts_with(|first: char| first.is_ascii_alphabetic())
+            && scheme
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"+-.".contains(&byte))
+    })
+}
+
 /// Opens `url` with the system's opener, on the machine the client runs on.
 fn open_url(url: &str) -> Result<Value, ApiError> {
+    if !has_scheme(url) {
+        let why = "url has to be an address with a scheme, such as https://phux.dev";
+        return Err(ApiError::new("bad_request", why));
+    }
     let opener = if cfg!(target_os = "macos") {
         "open"
     } else {
@@ -486,4 +501,29 @@ fn connection_error_leaves_the_label_to_the_client() -> Result<(), mpsc::RecvTim
     assert_eq!(level, Level::Error);
     assert_eq!(message, "offline (code=no_server)");
     Ok(())
+}
+
+#[test]
+fn only_an_address_with_a_scheme_is_opened() {
+    for url in [
+        "https://a.b",
+        "mailto:me@a.b",
+        "x-apple.systempreferences:com",
+    ] {
+        assert!(has_scheme(url), "{url}");
+    }
+    for url in [
+        "",
+        "-a",
+        "--help",
+        "-aTerminal:x",
+        ":x",
+        "a.b/c:d",
+        "/etc/passwd",
+        "1a:b",
+        " https://a.b",
+    ] {
+        let refused = open_url(url).expect_err(url);
+        assert_eq!(refused.code, "bad_request", "{url}");
+    }
 }

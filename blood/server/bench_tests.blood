@@ -6,7 +6,7 @@ priv const OURS: wire.SessionKey = wire.SessionKey { hi: 2, lo: 1 }
 pub struct Bench { pub h: Host, pub ours: wire.SessionKey = OURS, pub theirs: wire.SessionKey = OURS, pub asked: u64 = 0 }
 
 /// What a client was told.
-pub struct Told { pub done: u64 = 0, pub fails: Vec<server.Failed> = [], pub results: Vec<str> = [], pub answered: Vec<server.Answered> = [] }
+pub struct Told { pub done: u64 = 0, pub fails: Vec<server.Failed> = [], pub results: Vec<str> = [], pub answered: Vec<server.Answered> = [], pub openers: Vec<Vec<str>> = [] }
 
 priv fn shell_flavor() -> wire.FlavorRef fails { wire.Fault } { wire.FlavorRef { creator: wire.CreatorName.new("phux.terminal")?, flavor: wire.FlavorName.new("shell")? } }
 
@@ -148,6 +148,7 @@ pub fn Bench.heard(mut b: Bench, client: u32) -> Told fails { wire.Fault } {
             .Some(.AppliedOk(_)) | .Some(.Done(_)) => heard.done += 1,
             .Some(.BlockResult(r)) => heard.results.push(std.text.from_utf8_lossy(r.result.bytes)),
             .Some(.Answered(a)) => heard.answered.push(a),
+            .Some(.Creators(c)) => heard.openers.push([one.name.text() for one in c.list.creators if !one.opens.is_empty()]),
             _ => {},
         }
     }

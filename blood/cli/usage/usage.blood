@@ -23,7 +23,6 @@ pub struct Usage {
     pub refresh: bool,
 }
 
-/// The names that begin with `phux.` are the server's, so a plugin puts its own before it.
 priv const KEY: str = "com.phux.usage/v1"
 /// A client that wants a new reading writes something else there.
 priv const WISH: str = "com.phux.usage.refresh/v1"
@@ -33,8 +32,7 @@ pub fn run(c: Usage, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Ref
     let now = std.sys.Clock.wall().ns / 1000000
     let dir = "${place.state_dir()}/usage"
     // Hooks come many at once, and none waits for another.
-    let opened = try { open(dir, !c.publish)? } catch { why => fail phux.refused("transport", why.text, "check the directory is writable", 1) }
-    let .Some((store, state)) = opened else { out.say(.Info, "usage: another publish is running; nothing to do"); return 0 }
+    let .Some((store, state)) = open(dir, !c.publish)? else { out.say(.Info, "usage: another publish is running; nothing to do"); return 0 }
     let did = try told(c, mut out, store, mut state, dir, now)
     store.end()
     match did { .Ok(_) => 0, .Err(no) => fail no }
@@ -49,28 +47,30 @@ priv fn told(c: Usage, mut out: phux.Out, store: Store, mut state: State, dir: s
     let is_new = wish is .Some(_) && wish != state.refresh_seen
     if is_new { state.refresh_seen = wish.clone() }
     state.last_run_ms = now
+    // Kept before anybody is asked: a hook that can keep nothing would ask every vendor each time.
+    let can_keep = try store.save(state)
+    if c.publish && !c.refresh && can_keep is .Err(e) { out.say(.Warn, unsaved(dir, e)); return }
     let s = Snapshot { host: host_name(), observed_at_ms: now, plans: collected(Places.found(), mut state, now, c.refresh || is_new) }
-    if (try store.save(state)) is .Err(e) { out.say(.Warn, "usage: could not save state in ${dir}: ${phux.line.in_words(e)}") }
+    if (try store.save(state)) is .Err(e) { out.say(.Warn, unsaved(dir, e)) }
     if c.refresh || s.is_news(had) { for l in mut server { keeps(mut l, s)? } }
     if out.json { out.line(std.json.encode(s)) } else { out.write(s.text(now)) }
 }
 
+priv fn unsaved(dir: str, e: std.sys.IoError) -> str { "usage: could not save state in ${dir}: ${phux.line.in_words(e)}" }
+
 /// What is there now, and the last wish of a client.
 priv fn kept(mut l: phux.link.Link) -> (Option<Snapshot>, Option<str>) needs { phux.Io } fails { phux.Refusal } {
-    let wish: Option<str> = .None
-    if l.data_read(.Host, WISH)? is .Some(b) { wish = .Some(std.text.from_utf8_lossy(b)) }
-    let b = l.data_read(.Host, KEY)? ?? { return (.None, wish) }
-    let had: Option<Snapshot> = try std.json.decode<Snapshot>(std.text.from_utf8_lossy(b))
+    let wish = phux.published.here(mut l, WISH)?
+    let text = phux.published.here(mut l, KEY)? ?? { return (.None, wish) }
+    let had: Option<Snapshot> = try std.json.decode<Snapshot>(text)
     (had, wish)
 }
 
 priv fn keeps(mut l: phux.link.Link, s: Snapshot) needs { phux.Io } fails { phux.Refusal } {
-    let bytes = std.bytes.of_str(std.json.encode(s))
-    if bytes.len() > MOST_BYTES { fail phux.refused("transport", "the usage document is ${bytes.len()} bytes, over the ${MOST_BYTES}-byte limit", "report this as a bug", 1) }
-    l.data_set(.Host, KEY, .Some(bytes)) catch { no => fail if LOST.any({ code => no.code == code }) { no } else { phux.refused("transport", "the server refused phux.usage/v1: ${no.message}", "check this connection's grant covers `bind@global`", 1) } }
+    let text = std.json.encode(s)
+    if text.len() > MOST_BYTES { fail phux.refused("transport", "the usage document is ${text.len()} bytes, over the ${MOST_BYTES}-byte limit", "report this as a bug", 1) }
+    phux.published.keep(mut l, KEY, text)?
 }
-
-priv const LOST: [str; 3] = ["server_disconnected", "timeout", "transport"]
 
 /// Where the vendors' programs keep their files.
 pub struct Places { pub claude: phux.usage.claude.Files, pub codex: str, pub grok: str, pub proxy: str }

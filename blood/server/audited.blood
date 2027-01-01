@@ -125,6 +125,13 @@ pub fn Host.logs_connection(mut h: Host, client: u32, comes: bool) {
     h.logs_deed(by, Deed { kind, action, only_reads: true })
 }
 
+/// A program in `block` read the clipboard of the person at a client. `asked` may be gone by now.
+pub fn Host.logs_clipboard(mut h: Host, client: u32, block: wire.BlockKey, bytes: u64, asked: Option<Doer>) {
+    let Option.Some(by) = h.doer(client) else { return }
+    let who = if asked is .Some(one) { "{\"client\":${one.client},\"name\":${std.json.encode(one.name)}}" } else { "null" }
+    h.logs_deed(by, Deed { kind: "clipboard.read", action: "read", target: .Some(resource(block)), more: "\"bytes\":$bytes,\"asked_by\":$who," })
+}
+
 // ---- What the owner decides ----
 
 /// `shown` names what it reaches. What else the owner was shown stays out: it can be secret.

@@ -42,7 +42,7 @@ priv fn played(answers: Vec<str>) -> (str, u64, Vec<str>, u64) needs { phux.Io, 
 test "only what passes is asked again, four times within five seconds" {
     for why in [CHANGED, EXITING, LATE] { assert is_passing(why) }
     for why in [BAD, "upgrade failed: pane ResourceId(2v1) did not provide an upgrade handoff: actor dropped its reply", "upgrade failed: server not ready for upgrade (no listener context)"] { assert !is_passing(why) }
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         assert played([CHANGED, EXITING, "yes"])? == ("yes", 3, ["500", "1500"], 1)
         assert played([LATE, LATE, LATE, LATE, "yes"])? == (LATE, 4, ["500", "1500", "3000"], 1)
         assert played([BAD, "yes"])? == (BAD, 1, [], 0)
@@ -88,7 +88,7 @@ test "the words of a server that was asked are those that scripts know" {
 }
 
 test "a server that says nothing is not waited for" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let socket = "${dir.path()}/s"
@@ -100,7 +100,7 @@ test "a server that says nothing is not waited for" {
 }
 
 test "a server that stopped during the upgrade is not one that never ran" {
-    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys } {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         let dir = std.r#test.TempDir.new()?
         defer std.r#test.TempDir.close_quiet(move dir)
         let socket = "${dir.path()}/s"

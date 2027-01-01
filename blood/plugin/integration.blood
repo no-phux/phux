@@ -88,6 +88,8 @@ pub enum NamedBy { NativeOrPhux, Phux }
 pub enum RestoredBy { ExternalCli, PhuxSession }
 
 pub fn read_integration(path: str) -> Integration needs { std.sys.Fs } fails { config.Trouble } {
+    // A pipe there, or a file without end, must not hold up who reads it.
+    if (try std.sys.Fs.stat(path)) is .Ok(is) { if !(is.kind is .File) || is.len > MOST_BYTES { fail trouble("integration template io: not a file of ${MOST_BYTES} bytes at most") } }
     let text = try { std.sys.Fs.read_text(path)? } catch {
         std.sys.IoError { kind, path: at } => fail trouble("integration template io: ${config.io_reason(std.sys.IoError { kind, path: at })}"),
         std.Malformed { .. } => fail trouble("integration template io: stream did not contain valid UTF-8"),

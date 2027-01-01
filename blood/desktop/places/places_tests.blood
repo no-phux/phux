@@ -82,6 +82,8 @@ test "doctor can report broken checks even when it exits with an error" {
     let out = desk.base.Out {}
     heard(mut s, f, ran("checked", false, "{\"checks\":[{\"name\":\"disk\",\"status\":\"fail\"}]}", "broken"), mut out)
     assert s.doing.is_empty() && !s.failed && s.findings[0].bad
+    f.build = "1.2.3+blood.0123456"
+    assert report(s, f).starts_with("phux-blood 1.2.3+blood.0123456, Linux\n")
     heard(mut s, f, ran("checked", false, "", "error: unavailable"), mut out)
     assert s.findings.is_empty() && s.failed && s.said == "unavailable"
 }
@@ -143,6 +145,14 @@ test "manual checks clear old offers and a CLI update cannot offer itself twice"
     command(mut s, f, desk.base.named("install-update"), .None, mut out)
     heard(mut s, f, .Ran { what: "install", status: .Some(0), out: "{\"update_available\":true,\"to\":\"1.1\",\"target_label\":\"1.1\",\"desktop\":{\"result\":\"current\"}}", err: "" }, mut out)
     assert words(s, f, "update").contains("1.1") && titles(rows(s, f, "update")) == "Check Again, Update Channel"
+}
+
+test "an update that a server could not follow still brings the new app, and says what goes on" {
+    let s = State { doing: "Installing" }
+    let out = desk.base.Out {}
+    heard(mut s, with_box(.Here, ""), .Ran { what: "install", status: .Some(2), out: "{\"to\":\"1.1\",\"servers\":[{\"result\":\"went_back\",\"detail\":\"no room\"}],\"desktop\":{\"result\":\"updated\"}}", err: "" }, mut out)
+    assert s.failed && s.said.ends_with("Nothing was lost: no room") && s.doing.is_empty()
+    assert titles(rows(s, with_box(.Here, ""), "update")) == "Restart to Finish Updating, What Is New, Update Channel"
 }
 
 test "Stable updates the app as Blood does" {

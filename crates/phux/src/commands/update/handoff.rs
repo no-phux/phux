@@ -24,6 +24,9 @@ pub(crate) enum Handoff {
     NoServer,
     /// A 1.x server, which goes on with its own program.
     LeftAlone,
+    /// The new program could not take over, and the server went on with the one
+    /// before.
+    WentBack(String),
     /// The server refused.
     Refused(String),
     /// The handoff was not attempted (`--no-restart`).
@@ -42,6 +45,7 @@ impl Handoff {
             Self::Elsewhere(_) => "other_installation",
             Self::NoServer => "no_server",
             Self::LeftAlone => "left_alone",
+            Self::WentBack(_) => "went_back",
             Self::Refused(_) => "refused",
             Self::Skipped => "skipped",
             Self::Failed(_) => "failed",
@@ -51,9 +55,10 @@ impl Handoff {
     /// The human detail, when there is one.
     pub(crate) fn detail(&self) -> Option<String> {
         match self {
-            Self::Refused(detail) | Self::Failed(detail) | Self::Behind(detail) => {
-                Some(detail.clone())
-            }
+            Self::Refused(detail)
+            | Self::WentBack(detail)
+            | Self::Failed(detail)
+            | Self::Behind(detail) => Some(detail.clone()),
             Self::Elsewhere(program) => Some(program.as_ref()?.display().to_string()),
             _ => None,
         }
@@ -62,9 +67,12 @@ impl Handoff {
     /// Whether the server goes on with the phux that it had, though it was
     /// asked.
     pub(crate) const fn is_refused(&self) -> bool {
-        matches!(self, Self::Refused(_) | Self::Failed(_))
+        matches!(self, Self::Refused(_) | Self::Failed(_) | Self::WentBack(_))
     }
 }
+
+/// What goes for everything in a server that went back.
+pub(crate) const NOTHING_LOST: &str = "nothing was lost: everything in the server runs on";
 
 const LEFT_IN_TWO: &str = "what you made in phux 2.0 goes on in its own server; \
                            `phux update` brings you back to it. While it has the usual ports, your other \
@@ -133,6 +141,9 @@ impl Served {
             Handoff::LeftAlone => LEFT_IN_ONE.to_owned(),
             Handoff::Skipped => {
                 format!("server left alone (--no-restart); run {upgrade} when ready")
+            }
+            Handoff::WentBack(told) => {
+                format!("{told}\n  {NOTHING_LOST}; {upgrade} tries it again")
             }
             Handoff::Refused(message) => {
                 let next = match classify(message) {

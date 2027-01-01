@@ -1,0 +1,93 @@
+/// The ports that clients forward, as the server has them.
+namespace phux.forward
+
+/// What a listener takes and where that goes, in the words of the protocol.
+@derive(std.Json)
+pub struct Ports { pub listen_host: str, pub listen_port: u16, pub host: str, pub port: u16 }
+
+@derive(std.Json, Copy)
+pub struct Traffic { pub active: u32, pub to_target: u64, pub from_target: u64 }
+
+@derive(std.Json)
+pub struct Listener {
+    pub id: u64,
+    pub direction: str,
+    pub client_id: u64,
+    pub client_name: str,
+    pub spec: Ports,
+    pub since_ms: u64,
+    pub traffic: Option<Traffic>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Row {
+    id: u64,
+    direction: str,
+    client_id: u64,
+    client_name: str,
+    listen_host: str,
+    listen_port: u16,
+    host: str,
+    port: u16,
+    since_ms: u64,
+    active: Option<u32>,
+    to_target: Option<u64>,
+    from_target: Option<u64>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Listed { pub schema_version: u32 = 1, pub operation: str = "forward_ls", pub listeners: Vec<Row> }
+
+pub fn Listener.row(l: Listener) -> Row {
+    let t = l.traffic
+    Row {
+        id: l.id, direction: l.direction.clone(), client_id: l.client_id, client_name: l.client_name.clone(),
+        listen_host: l.spec.listen_host.clone(), listen_port: l.spec.listen_port, host: l.spec.host.clone(), port: l.spec.port, since_ms: l.since_ms,
+        active: if t is .Some(n) { .Some(n.active) } else { .None },
+        to_target: if t is .Some(n) { .Some(n.to_target) } else { .None },
+        from_target: if t is .Some(n) { .Some(n.from_target) } else { .None },
+    }
+}
+
+/// How wide each column is at least, and which are numbers.
+priv const COLUMNS: [(str, u64, bool); 9] = [
+    ("ID", 5, false), ("FWD", 3, false), ("LISTENS ON", 22, false), ("REACHES", 22, false), ("CLIENT", 24, false),
+    ("SINCE (UTC)", 19, false), ("OPEN", 4, true), ("BYTES IN", 10, true), ("BYTES OUT", 10, true),
+]
+
+pub fn table(all: Vec<Listener>) -> Vec<str> {
+    if all.is_empty() { return ["No forward listeners on this server."] }
+    let out = [set([name.clone() for (name, _, _) in COLUMNS])]
+    for l in all { out.push(set(l.cells())) }
+    out
+}
+
+/// One listens on the server and reaches the client's computer, and the other way round.
+pub fn Listener.cells(l: Listener) -> Vec<str> {
+    let is_remote = l.direction == "remote"
+    let (listens, reaches) = (label(l.spec.listen_host, l.spec.listen_port), label(l.spec.host, l.spec.port))
+    let seen: Vec<str> = if l.traffic is .Some(t) { ["${t.active}", "${t.to_target}", "${t.from_target}"] } else { ["-", "-", "-"] }
+    let cells: Vec<str> = [
+        "${l.id}", if is_remote { "-R" } else { "-L" },
+        "${if is_remote { "server" } else { "client" }} ${phux.shown(listens)}", "${if is_remote { "client" } else { "server" }} ${phux.shown(reaches)}",
+        "${if l.client_name.is_empty() { "?" } else { phux.shown(l.client_name) }} #${l.client_id}", since(l.since_ms),
+    ]
+    cells.append_cloned(seen)
+    cells
+}
+
+pub fn since(ms: u64) -> str {
+    if ms > 9200000000000 { return "?" }
+    std.time.format_civil(std.time.utc(std.time.Timestamp { ns: ms.to_i64() * 1000000 }), "%Y-%m-%d %H:%M:%S")
+}
+
+priv fn set(cells: Vec<str>) -> str {
+    let out = ""
+    for i in 0..cells.len() {
+        let (_, wide, is_number) = COLUMNS[i]
+        let space = " ".repeat(wide - std.num.min(wide, phux.width(cells[i])))
+        if i > 0 { out.push("  ") }
+        out.push(if is_number { "$space${cells[i]}" } else { "${cells[i]}$space" })
+    }
+    out
+}

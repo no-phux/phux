@@ -29,6 +29,8 @@ pub enum Misuse {
     NotAsked { take: Take, typed: str },
     Missing(Take),
     Both(Take, Take),
+    /// This command does not go together with what stands before it.
+    Mixed(str),
     NoSubcommand,
     /// Not one of the choices.
     NoChoice { take: Take, typed: str },

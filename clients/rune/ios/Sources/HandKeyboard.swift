@@ -101,7 +101,7 @@ final class HandKeyboard {
         guard shown != isUp || lost else { return }
         #if targetEnvironment(simulator)
         let began = ContinuousClock.now
-        defer { HandSurface.noteFollow(lost ? "lost" : shown ? "show" : "hide", since: began) }
+        defer { HandSurface.noteFollow(lost ? "lost" : shown ? "show" : "hide", since: began, steps: input.steps) }
         #endif
         // UIKit may put it away by itself. A new token brings it back.
         token &+= 1
