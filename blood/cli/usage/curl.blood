@@ -1,0 +1,98 @@
+/// Asks the vendors over HTTPS with the system's curl, all at once. A question goes to its input with the token in it: so
+/// no list of processes shows one, and `-q` keeps a `.curlrc` from printing it.
+namespace phux.usage
+
+/// A question: an address, and what is sent with it.
+pub struct Ask { pub url: str, pub headers: Vec<(str, str)> }
+
+pub struct Reply { pub status: u16, pub body: str }
+
+/// Why a vendor gave no numbers.
+pub enum Trouble {
+    /// 429.
+    Throttled,
+    /// The vendor does not take the sign-in, or what was asked.
+    Rejected(str),
+    Failed(str),
+}
+
+/// Hooks are ended after 30 seconds.
+priv const WITHIN: u64 = 8
+priv const MOST: u64 = 1048576
+priv const MARK: str = "\n@@phux-usage-status@@"
+
+/// The answers, in the order of the questions, and why there is none.
+pub fn asked(all: Vec<Option<Ask>>) -> Vec<Result<Reply, str>> needs { phux.Io } {
+    let out: Vec<Result<Reply, str>> = [.Err("") for _ in all]
+    let running = Vec.new_linear<Turn>()
+    for i in 0..all.len() {
+        let .Some(a) = all[i] else { continue }
+        match begun(a, i) { .Ok(t) => running.push_linear(move t), .Err(why) => out[i] = .Err(why) }
+    }
+    running.drain_with { move t => { let (i, got) = t.ended(); out[i] = got } }
+    out
+}
+
+priv linear struct Turn { child: std.sys.IoChild, of: u64, until: u64 }
+
+priv fn begun(a: Ask, of: u64) -> Result<Turn, str> needs { phux.Io } {
+    let cmd = std.sys.argv_command(["curl", "-q", "--silent", "--show-error", "--config", "-"])
+    let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: false, reset_sigpipe: true }
+    let child = match try std.sys.spawn_io(cmd, how) { .Ok(c) => move c, .Err(e) => return .Err("cannot run curl: ${phux.line.in_words(e)}") }
+    if (try child.write_all(std.bytes.of_str(a.as_sent()))) is .Err(e) { child.abort(); return .Err("cannot write to curl: ${phux.line.in_words(e)}") }
+    child.close_stdin()
+    .Ok(Turn { child: move child, of, until: std.sys.Clock.now() + (WITHIN + 2) * phux.SECOND })
+}
+
+/// Each value is quoted as curl reads it, so nothing in one begins another option. `proto` keeps a token from going
+/// anywhere but over TLS.
+pub fn Ask.as_sent(a: Ask) -> str {
+    let out = "url = ${as_word(a.url)}\nproto = \"=https\"\nmax-filesize = ${MOST}\nmax-time = ${WITHIN}\nwrite-out = ${as_word("${MARK}%{http_code}")}\n"
+    for (name, value) in a.headers { out.push("header = ${as_word("${name}: ${value}")}\n") }
+    out
+}
+
+priv fn as_word(text: str) -> str {
+    "\"${text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t")}\""
+}
+
+priv fn Turn.ended(move t: Turn) -> (u64, Result<Reply, str>) needs { phux.Io } {
+    let Turn { child, of, until } = move t
+    let (said, err) = (std.bytes.Bytes.new(), std.bytes.Bytes.new())
+    if !heard(mut child, mut said, false, until) || !heard(mut child, mut err, true, until) { child.abort(); return (of, .Err("request timed out")) }
+    let how: std.sys.Exit = child.close_exit() ?? .Unknown
+    if !(how is .Code { code: 0 }) {
+        // curl names what is wrong, and never what it was told to send.
+        let words = std.text.from_utf8_lossy(err).split("\n")[0].trim().clone()
+        return (of, .Err(if words.is_empty() { "curl failed" } else { (words.strip_prefix("curl: ") ?? words).clone() }))
+    }
+    (of, reply_of(std.text.from_utf8_lossy(said)))
+}
+
+/// Reads to the end. Not when that has not come before `until`.
+priv fn heard(mut child: std.sys.IoChild, mut into: std.bytes.Bytes, errors: bool, until: u64) -> bool needs { phux.Io } {
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= until || into.len() > 2 * MOST { return false }
+        let got = if errors { try child.read_stderr_within(mut into, until - now) } else { try child.read_stdout_within(mut into, until - now) }
+        match got { .Ok(0) => return true, .Ok(_) => {}, .Err(e) => if !(e.kind is .TimedOut) { return true } }
+    }
+}
+
+priv fn reply_of(said: str) -> Result<Reply, str> {
+    let at = said.rfind(MARK) ?? { return .Err("curl printed no status") }
+    let code = std.text.parse_u64(said[at + MARK.len()..].trim()) ?? { return .Err("curl printed no status") }
+    .Ok(Reply { status: std.num.min(code, 999).to_u16(), body: said[..at].clone() })
+}
+
+/// What the answer holds, when it is one.
+pub fn body_of(got: Result<Reply, str>, vendor: str) -> Result<std.json.Value, Trouble> {
+    let r = match got { .Ok(r) => r, .Err(why) => return .Err(.Failed(why.clone())) }
+    match r.status {
+        200 => .Ok(phux.values.of(r.body)),
+        429 => .Err(.Throttled),
+        401 => .Err(.Rejected("${vendor} rejected the stored sign-in")),
+        400 | 403 => .Err(.Rejected("${vendor} refused the request (HTTP ${r.status})")),
+        other => .Err(.Failed("${vendor} answered HTTP ${other}")),
+    }
+}

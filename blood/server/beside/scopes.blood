@@ -30,18 +30,41 @@ pub fn Keeper.run_scopes(mut k: Keeper) needs { Keeps } {
     for s in k.scopes { if now >= s.until { k.runs.stop(s.n, 0, now) } }
     if !(k.mode is .Goes) || k.unscoped.is_empty() { return }
     let unit = unit_of(std.sys.Fs.read_text("/proc/self/cgroup") ?? "")
-    if unit is .None && !lingers() { k.unscoped = []; return }
+    if unit is .None {
+        let .Some(name) = k.login else { k.asks_login(now); return }
+        if !lingers(name) { k.unscoped = []; return }
+    }
     while k.scopes.len() < SCOPES_AT_ONCE {
         let proc = k.unscoped.pop() ?? { return }
         // Its number could be another's by now.
         if !is_there(proc) { continue }
-        if (try k.begin_scope(scope_call(proc.pid, unit))) is .Ok(n) { k.scopes.push(Scope { n, until: now + SCOPE_NS }) }
+        if (try k.begin_scope(scope_call(proc.pid, unit), .Nowhere)) is .Ok(n) { k.scopes.push(Scope { n, until: now + SCOPE_NS }) }
     }
 }
 
-priv fn Keeper.begin_scope(mut k: Keeper, argv: Vec<str>) -> u64 needs { Keeps } fails { Refused } {
+/// Who this is, asked once. The system knows them wherever they are kept, and may take its time for one from elsewhere.
+pub fn Keeper.asks_login(mut k: Keeper, now: u64) needs { Keeps } {
+    if k.asked_login is .Some(_) { return }
+    match try k.begin_scope(["id", "-un"], .Heard) {
+        .Ok(n) => { k.asked_login = .Some(n); k.scopes.push(Scope { n, until: now + SCOPE_NS }) },
+        .Err(_) => k.login = .Some(""),
+    }
+}
+
+/// One of them is over: a place was made or not, or the system has said who this is.
+pub fn Keeper.scoped(mut k: Keeper, i: u64, one: Over) {
+    let s = k.scopes.remove(i) ?? { return }
+    if k.asked_login == Option.Some(s.n) { k.login = .Some(one.out.trim().clone()) }
+}
+
+/// Whether this person's systemd goes on when they log out. A name that is no file's is nobody's.
+pub fn lingers(name: str) -> bool needs { std.sys.Fs } {
+    !name.is_empty() && !name.contains("/") && name != "." && name != ".." && (std.sys.Fs.exists("/var/lib/systemd/linger/$name") ?? false)
+}
+
+priv fn Keeper.begin_scope(mut k: Keeper, argv: Vec<str>, writes: Writes) -> u64 needs { Keeps } fails { Refused } {
     let errand = k.errand(.None, argv, [])?
-    let (n, _) = k.runs.start(errand, .Nowhere, false) catch { no => fail refused(reason_not(no)) }
+    let (n, _) = k.runs.start(errand, writes, false) catch { no => fail refused(reason_not(no)) }
     k.runs.goes(n)
     n
 }
@@ -57,16 +80,6 @@ pub fn unit_of(cgroup: str) -> Option<str> {
         if one.ends_with(".service") || one.ends_with(".scope") { return .Some(one.clone()) }
     }
     .None
-}
-
-/// Whether this person's systemd goes on when they log out.
-priv fn lingers() -> bool needs { std.sys.Fs } {
-    let me = "${std.os.current_euid() ?? { return false }}"
-    for line in (std.sys.Fs.read_text("/etc/passwd") ?? "").split("\n") {
-        let parts = line.split(":")
-        if parts.len() > 2 && parts[2] == me { return std.sys.Fs.exists("/var/lib/systemd/linger/${parts[0]}") ?? false }
-    }
-    false
 }
 
 /// `StartTransientUnit(name, mode, properties, aux)` for this process, to stop after `server`.
