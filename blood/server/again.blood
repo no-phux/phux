@@ -1,0 +1,134 @@
+/// Running a block again. What it would run is read from its creator first, and a command that somebody typed once is
+/// run again only when a person says so.
+namespace phuxd
+
+/// What its creator is asked before a block runs again.
+pub struct Review {
+    block: wire.BlockKey,
+    /// The block as it was when this began.
+    revision: wire.Revision,
+    /// Who asked. None: the server itself, after it ended and started.
+    client: Option<u32>,
+    ask: Option<client.Apply>,
+    op: wire.OpRunAgain,
+}
+
+priv fn read_again() -> edge.No {
+    edge.No.new(.PreconditionFailed, "not_reviewed", "what it would run was not read, or may have changed since: read it again")
+}
+
+priv fn unread(why: str) -> edge.No { edge.No.new(.PreconditionFailed, "not_reviewed", why) }
+
+pub fn Host.run_again(mut h: Host, i: u64, ask: client.Apply, op: wire.OpRunAgain) fails { edge.No } {
+    let row = h.seen_block(i, wire.BlockRef { host: h.m.host, block: op.block })?
+    let trial = edge.Asked { op: ask.op.clone(), options: [] }
+    edge.check(trial, h.m, h.clients[i].caller, h.clients[i].viewer)?
+    if state.may_be_running(row) { fail edge.No.new(.PreconditionFailed, "still_running", "it is still running") }
+    if h.clients[i].calls >= MOST_CALLS { fail too_many() }
+    h.clients[i].calls += 1
+    h.review(Review { block: op.block, revision: row.revision, client: .Some(h.clients[i].id), ask: .Some(ask.clone()), op: op.clone() })
+}
+
+/// The server begins what an earlier one had running.
+pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey) {
+    let .Some(row) = h.m.blocks.get_cloned(block) else { return }
+    let op = wire.OpRunAgain { block, expected: row.revision }
+    h.review(Review { block, revision: row.revision, client: .None, ask: .None, op })
+}
+
+pub fn Host.review(mut h: Host, review: Review) { h.give_then(.Payload(review.block), .Reviews { block: review.block, review: review.clone() }) }
+
+pub fn Host.review_with(mut h: Host, key: wire.BlockKey, review: Review, answer: store.Answer) {
+    let .Some(row) = h.m.blocks.get_cloned(key) else { return h.not_reviewed(review, unread("it has just gone")) }
+    let payload: Option<store.Payload> = if answer is .Payload(p) { p.clone() } else { .None }
+    let .Some(payload) = payload else { return h.not_reviewed(review, unread("how to start it is not on record")) }
+    let i = h.maker_named(row.made_by.creator) ?? { return h.not_reviewed(review, unread("its creator is away")) }
+    let generation = h.makers[i].generation ?? { return h.not_reviewed(review, unread("its creator is away")) }
+    let number = h.waits(.Review(review.clone()), REVIEWS_MS)
+    h.makers[i].told.push(.Review(creator.Review { request_id: number, generation, flavor: base_of(row.made_by), options: payload.options.clone(), saved: payload.saved.clone() }))
+}
+
+pub fn Host.not_reviewed(mut h: Host, review: Review, no: edge.No) {
+    if review.client is .None { return }
+    let .Some(client) = review.client else { return }
+    let .Some(ask) = review.ask else { return }
+    if h.at(client) is .Some(i) { h.clients[i].calls -= 1 }
+    h.fails(client, ask.request_id, .Some(ask.operation), edge.No { code: .PreconditionFailed, ..no.clone() })
+}
+
+/// Its creator says what would run.
+pub fn Host.reviewed(mut h: Host, said: creator.Reviewed) {
+    let .Some(at) = (h.calls.all.find_index { c => c.number == said.request_id && c.what is .Review(_) }) else { return }
+    let call = h.calls.all.remove(at) ?? { return }
+    let .Review(review) = call.what else { return }
+    if (try h.start_reviewed(review, said)) is .Err(no) { h.not_reviewed(review, no) }
+}
+
+pub fn Host.start_reviewed(mut h: Host, review: Review, said: creator.Reviewed) fails { edge.No } {
+    let .Some(row) = h.m.blocks.get_cloned(review.block) else { fail not_found("that block") }
+    if row.revision != review.revision { fail read_again() }
+    let digest = wire.Digest { bytes: std.crypto.sha256(said.options.bytes) }
+    if review.op.options_digest is .Some(wanted) { if wanted != digest { fail read_again() } }
+    let op: wire.Op = .RunAgain(wire.OpRunAgain { options_digest: .Some(digest), ..review.op.clone() })
+    let beside = Beside { options: [said.options.clone()] }
+    let .Some(client) = review.client else {
+        if !said.needs_owner { h.change(state.Caller.server(), .Op(op), beside) catch { _ => return } }
+        return
+    }
+    let .Some(ask) = review.ask else { return }
+    let .Some(i) = h.at(client) else { return }
+    let _ = h.seen_block(i, wire.BlockRef { host: h.m.host, block: review.block })?
+    if said.needs_owner { h.clients[i].may_start(row)? }
+    let (caller, viewer) = (h.clients[i].caller.clone(), h.clients[i].viewer.clone())
+    let then: Then = .Client { client, request_id: ask.request_id }
+    h.change_as(ask.operation, caller, viewer.rights, .Op(op), beside, then) catch { why => fail edge.No.refused(why, h.m, viewer, h.at) }
+    h.clients[i].calls -= 1
+}
+
+/// Why nobody can say that a person asks, if so.
+pub fn Client.doubt(c: Client) -> Option<str> {
+    if c.has_left { return .Some("this program was started in or for a block, and is not in it: start it from outside of phux, or say yes in another window") }
+    if c.caller.evidence == .Issued { .None } else { .Some("phux can't tell which program asks (its server has to see your processes)") }
+}
+
+pub fn Client.may_start(c: Client, row: wire.Block) fails { edge.No } {
+    let is_outside = c.caller.block is .None
+    let doubt = c.doubt()
+    if c.viewer.rights.is_owners && c.viewer.is_person && is_outside && doubt is .None { return }
+    let how = if is_outside { doubt ?? "press Enter in it, and not from inside of another block" } else { "press Enter in it, and not from inside of another block" }
+    fail edge.No.new(.PreconditionFailed, "needs_owner", "@${row.alias.n} would run a command again, and only a person may say so: $how")
+}
+
+// ---- Names of sessions ----
+
+/// A session that was asked for without a name is called like the folder that it begins in.
+pub fn Host.choose(h: Host, mut asked: edge.Asked) {
+    let .SessionEnsure(op) = asked.op else { return }
+    if !op.name.is_empty() { return }
+    let folder = h.home.clone()
+    if asked.options.len() == 1 { if folder_in(asked.options[0]) is .Some(dir) { folder = dir } }
+    asked.op = .SessionEnsure(wire.OpSessionEnsure { name: name_for(folder), ..op.clone() })
+}
+
+priv const USUAL_NAME: str = "default"
+priv const LONGEST_NAME: u64 = 256
+
+/// A name that can be asked for by itself: nothing in it means something else.
+pub fn name_for(folder: str) -> str {
+    let last = folder.clone()
+    while last.ends_with("/") { last = last[..last.len() - 1].clone() }
+    let name = last[(last.rfind("/") ?? { return USUAL_NAME }) + 1..].clone()
+    if name.trim().is_empty() { return USUAL_NAME }
+    let out = ""
+    for at in 0..name.len() {
+        if !name.is_char_boundary(at) { continue }
+        let end = at + 1
+        while !name.is_char_boundary(end) { end += 1 }
+        if end > LONGEST_NAME { break }
+        let one = name[at..end].clone()
+        out = "$out${if one == ":" || one < " " || one == "\x7f" { "_" } else { one }}"
+    }
+    for start in ["@", "#", "%", "^"] { if out.starts_with(start) { out = "_${out[1..]}" } }
+    if out == "." || out == "=" { return "_" }
+    out
+}

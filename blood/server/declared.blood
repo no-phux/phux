@@ -1,0 +1,32 @@
+/// What can be made here, as the creators declare it.
+namespace phuxd
+
+priv fn wrong_name(what: str) -> edge.No { edge.No.new(.InvalidCommand, "wrong_name", "'$what' is no name of a flavor") }
+
+pub fn Host.flavors_read(mut h: Host, client: u32, ask: client.FlavorsRead) fails { edge.No } {
+    if ask.host is .Some(host) { if host != h.m.host { fail not_yet("flavors on another host") } }
+    let (name, of_plugin) = (ask.name.clone() ?? "", false)
+    for part in name.split("/") { if !name.is_empty() { let _ = wire.FlavorName.new(part) ?? { fail wrong_name(name) } } }
+    if name.contains("/") { of_plugin = true }
+    let (lines, options): (Vec<wire.FlavorLine>, Vec<wire.Opaque>) = ([], [])
+    for maker in h.makers {
+        if of_plugin || (ask.creator is .Some(_) && ask.creator != Option.Some(maker.name.clone())) { continue }
+        for f in maker.declaration.flavors {
+            if !(name.is_empty() || f.name.text() == name || f.other_names.any({ o => o.text() == name })) { continue }
+            let default = h.makers.count({ m => m.declaration.flavors.any({ o => o.name == f.name }) }) == 1
+            lines.push(wire.FlavorLine { made_by: wire.FlavorRef { creator: maker.name.clone(), flavor: f.name.clone() }, other_names: f.other_names.clone(), title: f.title.clone(), facts: f.facts.clone(), default })
+            options.push(wire.Opaque { format: f.options_format.clone(), bytes: std.bytes.of_str(f.options_schema.clone() ?? "") })
+        }
+    }
+    h.say(client, server.Flavors { request_id: ask.request_id, matches: wire.FlavorList { flavors: lines }, options })
+}
+
+pub fn Host.creators_read(mut h: Host, client: u32, ask: client.CreatorsRead) {
+    let lines: Vec<wire.CreatorLine> = []
+    for maker in h.makers {
+        let down: Option<wire.Down> = if maker.generation is .Some(_) { .None } else { .Some(wire.Down { why: .Known(.CreatorAway) }) }
+        let blocks = h.m.blocks_where({ b => b.made_by.creator == maker.name }).len().to_u32()
+        lines.push(wire.CreatorLine { name: maker.name.clone(), declared: .Some(maker.declaration.clone()), down, blocks })
+    }
+    h.say(client, server.Creators { request_id: ask.request_id, list: wire.CreatorList { creators: lines } })
+}

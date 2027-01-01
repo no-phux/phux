@@ -5,7 +5,11 @@ extern service phuxd.Session { fn setsid() -> i32 = "setsid" }
 
 priv fn say_line(level: str, text: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("phux: ${level}: ${text}") }
 
-pub fn main() -> u8 needs { Io, std.sys.Env, std.sys.Random } {
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session } { start() }
+}
+
+priv fn start() -> u8 needs { Io, std.sys.Env, std.sys.Random, phuxd.Session } {
     let given = std.os.args()
     let asked = match try Asked.of(given) {
         .Ok(a) => a,
@@ -17,7 +21,7 @@ pub fn main() -> u8 needs { Io, std.sys.Env, std.sys.Random } {
         std.sys.Stdio.eprintln("  hint: start it without `--autosave`")
         return 2
     }
-    if asked.daemonize { provide { phuxd.Session } { let _ = phuxd.Session.setsid() } }
+    if asked.daemonize { let _ = phuxd.Session.setsid() }
     for what in asked.without { say_line("info", "server: ${what} is not in this server yet, and it goes on without") }
     if (try run(asked)) is .Err(no) { say_line("error", "server failed: ${no.why}"); return 1 }
     0
@@ -41,7 +45,11 @@ priv fn at(named: str, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) ne
 }
 
 priv fn in_place(address: Address, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io, std.sys.Env, std.sys.Random } fails { Refused } {
-    let host = Host.new() ?? { fail Refused { why: "the system gives no random bytes" } }
-    let door = address.listen()?
-    serve(mut host, move door, signals, alone_ns) ?? { fail Refused { why: "the system can not wait for connections" } }
+    let (kept, host) = open(address.path)?
+    let ready = try { host.register_own(mut kept, declaration() catch { _ => fail Refused { why: "what it can make has a name that none can have" } })?; address.listen()? }
+    let door = match move ready { .Ok(door) => door, .Err(no) => { kept.close(); fail no } }
+    host.after_restart()
+    let shell = std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh"
+    let settings = terminal.Settings { env: std.sys.Env.snapshot(), shell, version: VERSION, socket: address.path.clone() }
+    serve(mut host, move kept, move settings, move door, signals, alone_ns) ?? { fail Refused { why: "the system can not wait for connections" } }
 }

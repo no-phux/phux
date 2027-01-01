@@ -1,0 +1,57 @@
+/// What is due later, if nothing else happens.
+namespace phuxd
+
+@derive(Copy, Eq)
+pub enum Due {
+    /// A picture should have been drawn by now.
+    Drawn { at: At, asked: u64 },
+    /// What a picture has in it should have come by now.
+    Early { at: At, asked: u64 },
+    Lease { block: wire.BlockKey, number: u64 },
+    /// Nobody said what became of an input.
+    Sent(wire.OperationId),
+    /// A creator did not answer.
+    Call(u32),
+}
+
+pub struct Timer { pub at: u64, pub due: Due }
+
+pub fn Host.timer(mut h: Host, after_ns: u64, due: Due) { h.timers.push(Timer { at: h.now + after_ns, due }) }
+
+priv const MS: u64 = 1_000_000
+
+/// When something is due next.
+pub fn Host.until(h: Host) -> Option<u64> {
+    let next: Option<u64> = .None
+    for one in h.timers { next = .Some(std.num.min(next ?? one.at, one.at)) }
+    if h.is_busy() { return next }
+    h.m.closes.for_each { _k, close =>
+        // One that could not end is tried again after a while.
+        let left = std.num.max(close.until.n.saturating_sub(h.at.n) * MS, if h.closes_again > h.now { h.closes_again - h.now } else { 0 })
+        next = .Some(std.num.min(next ?? h.now + left, h.now + left))
+    }
+    next
+}
+
+/// Does what is due now.
+pub fn Host.step(mut h: Host) {
+    let (now, due): (u64, Vec<Due>) = (h.now, [])
+    let rest: Vec<Timer> = []
+    for one in h.timers { if one.at <= now { due.push(one.due) } else { rest.push(one.clone()) } }
+    h.timers = rest
+    for one in due {
+        match one {
+            .Drawn { at, asked } => h.not_drawn(at, asked, "it was not drawn"),
+            .Early { at, asked } => h.waited(at, asked),
+            .Lease { block, number } => h.lease_is_over(block, number),
+            .Sent(operation) => h.input_became(operation, .Unknown, .None),
+            .Call(number) => h.call_is_late(number),
+        }
+    }
+    if h.is_busy() || h.closes_again > now { return }
+    let over: Vec<wire.OperationId> = []
+    h.m.closes.for_each { _k, close => if close.until.n <= h.at.n { over.push(close.close) } }
+    if over.is_empty() { return }
+    h.closes_again = now + 1000 * MS
+    for close in over { h.later(.Own(.CloseExpired(close))) }
+}

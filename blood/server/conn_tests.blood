@@ -25,11 +25,17 @@ priv fn first(mut all: std.bytes.Bytes) -> wire.ToClient fails { wire.Fault, wir
     match wire.FromServer.decode(frame)? { .Client(m) => m, .Creator(_) => fail wire.Fault.Short("the answer") }
 }
 
+/// A host with nothing in it.
+pub fn bare_host() -> Host needs { std.sys.Random } fails { std.os.Errno } {
+    let rows = new_rows(wire.Stamp { n: 1 })?
+    Host.new(state.Model.of(move rows), wire.InstanceId { hi: 1, lo: 2 }, "here", "/home/me", [7; 32], 0)
+}
+
 /// A host, and a connection to it that already said `sent`.
 priv fn heard(mut host: Host, sent: [u8]) -> Conn needs { std.os.Libc } fails { std.os.Errno } {
     let (ours, theirs) = std.os.unix_pair_nonblocking()?
     std.os.close_quiet(move theirs)
-    let c = Conn.new(1, move ours, .None, NOW)
+    let c = Conn.new(1, move ours, Peer {}, NOW)
     c.rx.push_bytes(sent)
     c.hear(mut host, NOW)
     c
@@ -37,7 +43,7 @@ priv fn heard(mut host: Host, sent: [u8]) -> Conn needs { std.os.Libc } fails { 
 
 test "a client comes in, asks, and hears of another" {
     provide { std.sys.Host, std.os.Libc } {
-        let host = Host.new()?
+        let host = bare_host()?
         let sent = hello("one", 2)?
         sent.push_bytes(ping(7)?.view_of())
         let c = heard(mut host, sent.view_of())?
@@ -50,18 +56,18 @@ test "a client comes in, asks, and hears of another" {
         assert first(mut c.tx)? == .Done(server.Done { request_id: 3 })
         let other = heard(mut host, hello("two", 2)?.view_of())?
         defer { other.close() }
-        let _ = host.take_out(1, mut c.tx)
+        c.take_from(mut host, NOW)
         assert first(mut c.tx)? is .EventSent(_)
     }
 }
 
 test "what it can not do is refused, and the connection goes on" {
     provide { std.sys.Host, std.os.Libc } {
-        let host = Host.new()?
+        let host = bare_host()?
         let c = heard(mut host, hello("one", 2)?.view_of())?
         defer { c.close() }
         let _ = first(mut c.tx)?
-        wire.encode(client.FlavorsRead { request_id: 8 }, mut c.rx)?
+        wire.encode(client.FlavorsRead { request_id: 8, host: .Some(wire.HostKey { hi: 9, lo: 9 }) }, mut c.rx)?
         // One that no build knows yet, as a request and without one.
         c.rx.push_bytes([0, 0, 0, 8, 0x50, 1, 4, 4, 0, 0, 0, 9, 0, 0, 0, 1, 0x50])
         c.hear(mut host, NOW)
@@ -77,7 +83,7 @@ test "what it can not do is refused, and the connection goes on" {
 
 test "another major version hears what to do, and who says no hello hears nothing" {
     provide { std.sys.Host, std.os.Libc } {
-        let host = Host.new()?
+        let host = bare_host()?
         let old = heard(mut host, hello("old", 1)?.view_of())?
         defer { old.close() }
         assert first(mut old.tx)? is .Failed(_)
@@ -94,7 +100,7 @@ test "another major version hears what to do, and who says no hello hears nothin
 
 test "a flood is heard in turns, and not while its answers wait" {
     provide { std.sys.Host, std.os.Libc } {
-        let host = Host.new()?
+        let host = bare_host()?
         let sent = hello("one", 2)?
         for i in 0..100u64 { sent.push_bytes(ping(i)?.view_of()) }
         let c = heard(mut host, sent.view_of())?
@@ -111,7 +117,7 @@ test "a flood is heard in turns, and not while its answers wait" {
 
 test "a message that is cut off or too long ends the connection" {
     provide { std.sys.Host, std.os.Libc } {
-        let host = Host.new()?
+        let host = bare_host()?
         for bad in [[0u8, 0, 0, 0, 0], [0xFF, 0, 0, 0, 0], [0, 0, 0, 1, 0x59]] {
             let sent = hello("one", 2)?
             sent.push_bytes(bad)

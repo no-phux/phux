@@ -1,0 +1,184 @@
+/// Changes of the records, and how they get to the disk. One at a time: the next one waits until the store has the one
+/// before, and nobody hears of a change that is not kept. If it can't be kept, it never was.
+namespace phuxd
+
+/// Something for the store, with the number of its answer.
+pub struct Job { pub number: u64, pub job: store.Job, pub at: wire.Stamp }
+
+/// What goes on with an answer of the store.
+priv enum After {
+    Starts { block: wire.BlockKey, run: wire.RunId },
+    Reviews { block: wire.BlockKey, review: Review },
+    Reads { client: u32, request_id: u32, key: str },
+    Writes { client: u32, request_id: u32, at: wire.DataAt, key: str, is_there: bool },
+}
+
+/// Who hears what became of a change.
+@derive(Eq)
+pub enum Then { Nobody, Client { client: u32, request_id: u32 } }
+
+/// What came with a request and is not in it.
+pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None }
+
+priv struct Pending { number: u64, done: state.Done, ask: state.Ask, was: state.Model, then: Then, at: wire.Stamp }
+
+/// What waits until the records can be changed again.
+pub enum Later {
+    Own(state.Ask),
+    Said(u64, wire.FromCreator),
+    /// To run it again, as it ran when an earlier server ended.
+    Again(wire.BlockKey),
+}
+
+pub struct Kept {
+    priv jobs: Vec<Job> = [],
+    priv numbered: u64 = 0,
+    /// The last commit in the store's journal.
+    priv journal: u64,
+    priv pending: Option<Pending> = .None,
+    priv after: std.BTreeMap<u64, After>,
+    priv later: std.VecDeque<Later>,
+    /// Requests of before that nobody knows the answer of.
+    pub claimed: std.BTreeSet<wire.OperationId>,
+}
+
+pub fn Kept.new(journal: u64) -> Kept { Kept { journal, after: std.BTreeMap.new(), later: std.VecDeque.new(), claimed: std.BTreeSet.new() } }
+
+/// Whether a change is on its way to the disk. What a client asks then waits.
+pub fn Host.is_busy(h: Host) -> bool { h.kept.pending is .Some(_) }
+
+pub fn Host.take_jobs(mut h: Host) -> Vec<Job> { std.mem.take(mut h.kept.jobs) }
+
+pub fn Host.give(mut h: Host, move job: store.Job) -> u64 {
+    h.kept.numbered += 1
+    h.kept.jobs.push(Job { number: h.kept.numbered, job, at: h.at })
+    h.kept.numbered
+}
+
+pub fn Host.give_then(mut h: Host, move job: store.Job, move after: After) { let n = h.give(move job); h.kept.after.insert(n, after) }
+
+/// Does this once no change is on its way.
+pub fn Host.later(mut h: Host, move what: Later) {
+    h.kept.later.push_back(move what)
+    h.go_on()
+}
+
+pub fn Host.go_on(mut h: Host) {
+    while !h.is_busy() {
+        match h.kept.later.pop_front() ?? { return } {
+            .Own(ask) => { let _ = try h.change(state.Caller.server(), ask, Beside {}) },
+            .Said(maker, what) => h.hear_maker(maker, what),
+            .Again(block) => h.review_for_itself(block),
+        }
+    }
+}
+
+/// The server changes something itself, or a creator does.
+pub fn Host.change(mut h: Host, caller: state.Caller, ask: state.Ask, move beside: Beside) fails { state.Refusal } {
+    let operation = h.fresh_operation()
+    h.change_as(operation, caller, state.Rights.owner(), ask, move beside, .Nobody)?
+}
+
+/// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
+pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
+    let creators = std.BTreeMap.new<wire.CreatorName, Vec<wire.CreatorGeneration>>()
+    for one in h.makers { if one.generation is .Some(g) { creators.insert(one.name.clone(), [g]) } }
+    let filled = [state.Filled { facts: h.facts_of(new), started_by: caller.attribution() } for new in ask.new_blocks()]
+    let whole_before = h.clients.any({ c => !c.viewer.sees_all() })
+    let given = state.Given { server: h.server, now: h.at, creators, filled, rights: rights.clone(), seed: h.fresh(), whole_before }
+    let was = h.m.clone()
+    let done = h.m.apply(operation, ask, move given, caller)?
+    let pending = Pending { number: 0, done, ask: ask.clone(), was, then: then.clone(), at: h.at }
+    if pending.done.deltas.is_empty() { h.landed(pending); return }
+    let t = store.Transition { journal_seq: h.kept.journal + 1, now: h.at, deltas: pending.done.deltas.clone(), receipt: pending.done.receipt.clone() }
+    for delta in t.deltas {
+        match delta {
+            .PutOptions(block, digest) => { for one in beside.options { if std.crypto.sha256(one.bytes) == digest.bytes { t.options.push((block, one.clone())); break } } },
+            .PutBlock(row) => if row.run is .Some(run) { if h.line_of(row.made_by.creator, run.generation) is .Some(line) { t.homes.push(store.Lines { block: row.key, run: run.id, began: line, last: line }) } },
+            .PutStop(stop) => if h.line_of(stop.creator, stop.run.generation) is .Some(line) { t.homes.push(store.Lines { block: stop.block, run: stop.run.id, began: line, last: line }) },
+            _ => {},
+        }
+    }
+    if beside.saved is .Some(one) { t.saved.push(one.clone()) }
+    pending.number = h.give(.Commit(move t))
+    h.kept.pending = .Some(pending)
+}
+
+/// The store did something, or why it did not.
+pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
+    if h.kept.pending is .Some(one) { if one.number == number {
+        let pending = one.clone()
+        h.kept.pending = .None
+        if answer is .Failed(why) { h.was_not_kept(pending, why) } else { h.kept.journal += 1; h.landed(pending) }
+        h.go_on()
+        return
+    } }
+    let after = h.kept.after.remove(number) ?? { return }
+    match after {
+        .Starts { block, run } => h.start_with(block, run, answer),
+        .Reviews { block, review } => h.review_with(block, review, answer),
+        .Reads { client, request_id, key } => h.say_values(client, request_id, key, answer),
+        .Writes { client, request_id, at, key, is_there } => h.say_written(client, request_id, at, key, is_there, answer),
+    }
+}
+
+/// Nothing of it stands, and who asked hears why.
+pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
+    h.m = p.was.clone()
+    let .Client { client, request_id } = p.then else { return }
+    let code: wire.ErrorCode = if why is .Full(_) { .ResourceExhausted } else { .InternalError }
+    h.fails(client, request_id, .Some(p.done.operation), edge.No.new(code, "store", why.text()))
+}
+
+/// The change is on the disk: who asked hears of it, then everybody, and then it is acted on.
+pub fn Host.landed(mut h: Host, p: Pending) {
+    if p.then is .Client { client, request_id } { h.say_applied(client, request_id, p.done) }
+    if p.done.replayed || p.done.deltas.is_empty() { return }
+    h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })
+    for what in p.done.happened { h.acts_on(what, p.ask) }
+    for effect in p.done.effects { h.carry_out(effect) }
+}
+
+pub fn Host.say_applied(mut h: Host, client: u32, request_id: u32, done: state.Done) {
+    let .Some(i) = h.at(client) else { return }
+    match try edge.applied(done, h.m, h.clients[i].viewer) {
+        .Ok(applied) => h.clients[i].out.say(server.AppliedOk { request_id, applied }),
+        .Err(no) => h.fails(client, request_id, .Some(done.operation), no),
+    }
+}
+
+pub fn Host.tell(mut h: Host, commit: edge.Commit) {
+    let followed = h.live.follow(commit)
+    for i in 0..h.clients.len() {
+        if h.clients[i].listens() { h.clients[i].tell(commit.events(h.live, followed, h.clients[i].viewer)) }
+    }
+}
+
+pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
+    match what {
+        .Left(block, _) => {
+            h.sizes.forget(block)
+            h.leases.forget(block)
+            h.end_views(block, .None, .BlockGone)
+        },
+        .Opened(block) => h.say_if_away([block]),
+        .RunChanged { block, run, state, .. } => match state {
+            .Ended | .Failed => h.end_views(block, .Some(run), .RunEnded),
+            .Lost => h.end_views(block, .Some(run), .CreatorAway),
+            .Running => if !(ask is .RunResumed { .. }) { h.size_again(block) },
+            _ => {},
+        },
+        _ => {},
+    }
+}
+
+pub fn Host.carry_out(mut h: Host, effect: state.Effect) {
+    match effect {
+        .Start { block, run, .. } => if block.host == h.m.host { h.give_then(.Payload(block.block), .Starts { block: block.block, run }) },
+        .Stop { block, creator, run, generation, force, .. } => if block.host == h.m.host {
+            let _ = h.tell_maker(creator, .Stop(creator.Stop { generation, block: block.block, run, within_ms: if force { .Some(0) } else { .None } }))
+        },
+        // No other host is reached from here yet.
+        .Tell { .. } => {},
+    }
+}

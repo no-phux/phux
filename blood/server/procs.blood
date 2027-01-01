@@ -1,0 +1,56 @@
+/// What the system says of other processes. Only Linux is read so far: elsewhere nothing is known, and nobody is then
+/// taken for somebody they may not be.
+namespace phuxd
+
+/// How far up from the process that connected this looks.
+priv const GENERATIONS: u64 = 64
+
+priv struct Proc { up: i32, group: i32, session: i32, started: u64 }
+
+priv fn proc_of(pid: i32) -> Option<Proc> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/$pid/stat") ?? { return .None }
+    // The name can have anything in it, also brackets and spaces.
+    let all = text[(text.rfind(")") ?? { return .None }) + 1..].trim().split(" ")
+    if all.len() < 20 { return .None }
+    try { Proc { up: std.num.parse_i32(all[1])?, group: std.num.parse_i32(all[2])?, session: std.num.parse_i32(all[3])?, started: std.num.parse_u64(all[19])? } }
+}
+
+/// What tells this process from a later one with the same number.
+pub fn identity_of(pid: i32) -> Option<wire.ProcIdentity> needs { std.sys.Fs } {
+    let p = proc_of(pid)?
+    let text = std.sys.Fs.read_text("/proc/sys/kernel/random/boot_id") ?? { return .None }
+    let id = std.enc.hex_decode_vec(text.trim().replace("-", "")) ?? { return .None }
+    if id.len() != 16 { return .None }
+    let boot: [u8; 16] = [0; 16]
+    for i in 0..16 { boot[i] = id[i] }
+    .Some(wire.ProcIdentity { pid, pgid: p.group, start_raw: p.started, boot_id: boot })
+}
+
+/// A variable that a process was started with.
+priv fn var_of(pid: i32, name: str) -> Option<str> needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("/proc/$pid/environ") ?? { return .None }
+    for one in text.split("\0") { if one.starts_with("$name=") { return .Some(one[name.len() + 1..].clone()) } }
+    .None
+}
+
+/// Who is at the other end of a connection to `socket`.
+pub fn peer_of(pid: Option<i32>, socket: str) -> Peer needs { std.sys.Fs } {
+    let p = Peer { is_certain: false }
+    let .Some(first) = pid else { return p }
+    let (at, all): (i32, Vec<i32>) = (first, [])
+    for _ in 0..GENERATIONS {
+        // 0 is a process that this server can't see.
+        if at <= 1 { p.is_certain = at == 1 && !all.is_empty(); break }
+        let .Some(one) = proc_of(at) else { break }
+        all.push(at)
+        if !p.leaders.contains(one.session) { p.leaders.push(one.session) }
+        at = one.up
+    }
+    // What the system itself started for a block, such as an app, never was in one.
+    if !p.leaders.contains(1) { p.has_left = all.any({ one => is_marked(one, socket) }) }
+    p
+}
+
+priv fn is_marked(pid: i32, socket: str) -> bool needs { std.sys.Fs } {
+    var_of(pid, "PHUX_TERMINAL_SERVER") == Option.Some(socket.clone()) || var_of(pid, "PHUX_CREATOR_SERVER") == Option.Some(socket.clone())
+}

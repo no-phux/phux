@@ -32,12 +32,10 @@ priv const MOST_CONNS: u64 = 512
 /// Out of descriptors, most likely. It passes.
 priv const DOOR_AGAIN_NS: u64 = 100000000
 
-bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs }
+bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, terminal.Runs, store.Io, std.tasks.Tasks }
 
 priv linear struct Loop {
     poll: std.sys.Poller,
-    /// A task gets a share of it, and wakes the loop when its work is done.
-    waker: std.sys.Waker,
     door: std.os.Fd,
     conns: Vec<Conn>,
     next: u64,
@@ -47,6 +45,9 @@ priv linear struct Loop {
     alone_since: Option<u64>,
     /// Set while the server ends: nobody else comes in, and everybody hears why.
     ends: Option<u64>,
+    shells: Shells,
+    /// Where it is found, as the programs in its blocks hear it.
+    socket: str,
 }
 
 priv fn interest(w: Wants) -> std.sys.Interest {
@@ -57,38 +58,82 @@ priv fn interest(w: Wants) -> std.sys.Interest {
     }
 }
 
-/// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`.
-pub fn serve(mut host: Host, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
+/// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`. The store has threads of its
+/// own, as it waits for the disk.
+pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
     let poll = match try std.sys.Poll.open() {
         .Ok(p) => p,
-        .Err(why) => { std.os.close_quiet(move door); fail why },
+        .Err(why) => { kept.close(); std.os.close_quiet(move door); fail why },
     }
     let waker = match try std.sys.Poller.waker(mut poll, Whose.Work.token()) {
         .Ok(w) => w,
-        .Err(why) => { std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
+        .Err(why) => { kept.close(); std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
     }
-    let l = Loop { poll, waker, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None }
-    let end = try l.rounds(mut host, signals, alone_ns)
+    let worker = store.Worker.new(move kept, waker)
+    let socket = settings.socket.clone()
+    let shells = Shells.new(Whose.Maker(0).token().raw, move settings)
+    let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, socket }
+    let end: Result<(), std.sys.IoError> = .Ok(())
+    scope {
+        let keeps = fork { worker.keep() }
+        let copies = fork { worker.make_copies() }
+        worker.give(0, .CopyEachDay, host.at)
+        end = try l.rounds(mut host, worker, signals, alone_ns)
+        worker.finish()
+        keeps.join()
+        copies.join()
+    }
     l.close()
-    move end?
+    worker.release()
+    waker.release()
+    end?
 }
 
-priv fn Loop.rounds(mut l: Loop, mut host: Host, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
+priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, signals: std.sys.SignalWatcher, alone_ns: Option<u64>) needs { Io } fails { std.sys.IoError } {
     let read = std.sys.Interest.of(.Readable)
     std.sys.Poll.register_fd(mut l.poll, l.door.borrow(), Whose.Door.token(), read)?
     if std.sys.Signals.poll_fd(signals) is .Some(fd) { std.sys.Poll.register_fd(mut l.poll, fd, Whose.Signal.token(), read)? }
     let ready: Vec<std.sys.PollEvent> = []
     loop {
         let now = std.sys.Clock.now()
+        host.now = now
+        host.at = wall()
+        host.step()
+        l.carry(mut host, worker, now)?
         l.settle(mut host, now)?
         let end = l.end_at(alone_ns)
         if end is .Some(t) { if now >= t { return } }
         if l.ends is .Some(_) { if l.conns.is_empty() { return } }
-        let _ = std.sys.Poll.wait(mut l.poll, mut ready, l.wait(now, end))?
+        let _ = std.sys.Poll.wait(mut l.poll, mut ready, l.wait(host, now, end))?
         now = std.sys.Clock.now()
+        host.now = now
+        host.at = wall()
+        while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } }
         for e in ready { l.take(e, mut host, signals, now)? }
         for i in 0..l.conns.len() { l.conns[i].hear(mut host, now) }
     }
+}
+
+/// Passes on what the host wants of the store and of who makes blocks, and what those say, until nobody has more.
+priv fn Loop.carry(mut l: Loop, mut host: Host, worker: store.Worker, now: u64) needs { Io } fails { std.sys.IoError } {
+    l.shells.ts.step(mut l.poll, now)?
+    loop {
+        for i in 0..host.makers.len() {
+            // Every other creator is a program of its own, which has no door here yet.
+            for what in std.mem.take(mut host.makers[i].told) { l.shells.told(what, host.alias_for(what), now) }
+        }
+        l.shells.hear()
+        let (maker, says) = (1u64, l.shells.take_says())
+        if says.is_empty() { break }
+        for what in move says { host.heard(maker, move what) }
+    }
+    for one in move host.take_jobs() {
+        let Job { number, job, at } = move one
+        worker.give(number, move job, at)
+    }
+    l.shells.keep_only { block, run => host.runs_now(block, run) }
+    // What was told may have to be written to a terminal, and what was started has to be watched.
+    l.shells.ts.step(mut l.poll, now)?
 }
 
 /// When the server ends if nobody does anything.
@@ -106,8 +151,9 @@ priv fn Loop.take(mut l: Loop, e: std.sys.PollEvent, mut host: Host, signals: st
         .Conn(id) => if (l.conns.find_index { c => c.id == id }) is .Some(i) {
             if e.readable || e.hangup || e.error { l.conns[i].read(now) }
         },
-        // Nothing is given to a task yet, and no creator watches anything.
-        .Work | .Maker(_) => {},
+        .Maker(_) => l.shells.ts.ready(e, now),
+        // The loop takes the answers in each round.
+        .Work => {},
     }
 }
 
@@ -124,7 +170,7 @@ priv fn Loop.part_all(mut l: Loop, mut host: Host, now: u64) needs { Io } fails 
     if l.shut_until is .None { std.sys.Poll.deregister_fd(mut l.poll, l.door.borrow())? }
     l.shut_until = .None
     host.parts()
-    l.say_all(mut host)
+    l.say_all(mut host, now)
     for i in 0..l.conns.len() { l.conns[i].leaves(now) }
 }
 
@@ -145,7 +191,7 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
         }
         i += 1
     }
-    l.say_all(mut host)
+    l.say_all(mut host, now)
     for n in 0..l.conns.len() {
         l.conns[n].write()
         let wants = l.conns[n].wants()
@@ -163,13 +209,13 @@ priv fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { 
 }
 
 /// Hands each connection what the host has for its client.
-priv fn Loop.say_all(mut l: Loop, mut host: Host) {
-    for i in 0..l.conns.len() { if l.conns[i].client is .Some(id) { if !host.take_out(id, mut l.conns[i].tx) { l.conns[i].gone = true } } }
-}
+priv fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conns.len() { l.conns[i].take_from(mut host, now) } }
 
 /// How long nothing has to be done if nothing happens.
-priv fn Loop.wait(l: Loop, now: u64, other: Option<u64>) -> Option<u64> {
+priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u64> {
     let at = other
+    if host.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if l.shells.ts.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     for c in l.conns {
         if c.gone || c.has_more() { return .Some(0) }
@@ -188,7 +234,7 @@ priv fn Loop.let_in(mut l: Loop, now: u64) needs { Io } fails { std.sys.IoError 
                 let ours = false
                 if peer is .Ok(p) { ours = std.os.current_euid() == Option.Some(p.uid()); pid = p.pid() }
                 if !ours { std.os.close_quiet(move fd); continue }
-                let c = Conn.new(l.next, move fd, pid, now)
+                let c = Conn.new(l.next, move fd, peer_of(pid, l.socket), now)
                 l.next += 1
                 if l.conns.len() >= MOST_CONNS { part(mut c.tx, .Some("too many connections")); c.leaves(now) }
                 if (try std.sys.Poll.register_fd(mut l.poll, c.fd.borrow(), Whose.Conn(c.id).token(), interest(.Read))).is_err() { c.gone = true }
@@ -207,9 +253,9 @@ priv fn Loop.let_in(mut l: Loop, now: u64) needs { Io } fails { std.sys.IoError 
 }
 
 priv fn Loop.close(move l: Loop) needs { Io } {
-    let Loop { poll, waker, door, conns, next: _, shut_until: _, alone_since: _, ends: _ } = move l
+    let Loop { poll, door, conns, shells, .. } = move l
     for c in move conns { c.close() }
-    waker.release()
+    (move shells).close(mut poll)
     std.sys.Poll.close(mut poll) ?? {}
     std.os.close_quiet(move door)
 }
