@@ -6,6 +6,11 @@ namespace phux.link
 pub struct Asked {
     pub id: str,
     pub question: str,
+    @std.Json(omit_empty: true)
+    pub suggestions: Vec<str> = [],
+    /// The agent there shows it in a dialog of its own, and it is answered there alone.
+    @std.Json(omit_empty: true)
+    pub for_program: Option<bool> = .None,
     /// A page that opens on that person's own machine if they say yes.
     @std.Json(omit_empty: true)
     pub link: Option<str> = .None,
@@ -31,7 +36,9 @@ priv const LOOKS: u64 = 200 * phux.MS
 pub fn Link.ask(mut l: Link, of: Found, what: Asked) -> AskRef needs { phux.Io } fails { phux.Refusal } {
     // Before it is asked, so that its end is not missed.
     l.watch(of.session)?
-    read_json(l.call(of.block, "ask", wire.Opaque { format: "terminal.ask/1", bytes: std.bytes.of_str(std.json.encode(what)) })?)?
+    let said = l.call(of.block, "ask", wire.Opaque { format: "terminal.ask/1", bytes: std.bytes.of_str(std.json.encode(what)) })?
+    // An older server says only that it was asked.
+    if said.bytes.is_empty() { AskRef { id: what.id.clone() } } else { read_json(said)? }
 }
 
 pub fn Link.became_of(mut l: Link, of: Found, ask: AskRef) -> AskState needs { phux.Io } fails { phux.Refusal } {

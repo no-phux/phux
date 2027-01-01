@@ -137,3 +137,19 @@ pub fn keyed(typed: Option<str>) -> Option<wire.OperationId> fails { phux.Refusa
     }
     .Some(wire.OperationId { hi: std.num.parse_u64_radix(text[..16], 16) ?? 0, lo: std.num.parse_u64_radix(text[16..], 16) ?? 0 })
 }
+
+/// The blocks that a target stands for: all in a session or a tab, every one with a tag, or the one that is named.
+pub fn Link.meant(mut l: Link, target: str) -> Vec<Found> needs { phux.Io } fails { phux.Refusal } {
+    if read(target)? is .Tag(_) { return l.blocks(target)? }
+    let held = l.thing(target)?
+    let all = match held.thing {
+        .Session(_) => [b.clone() for b in held.view.blocks],
+        .Tab(tab) => {
+            let of = blocks_of(held.view, tab)
+            [b.clone() for b in held.view.blocks if of.contains(b.block.key)]
+        },
+        .Block(_) => return [l.block(target)?],
+    }
+    if all.is_empty() { fail phux.refused("no_such_target", "there is nothing in `${target}`", "", 1) }
+    [l.found(held.view, b) for b in all]
+}
