@@ -193,7 +193,10 @@ fn with_a_folder_it_keeps_the_log_there() -> Tested {
     assert_eq!(log.hears()?, json!({ "log": env!("CARGO_PKG_VERSION") }));
     let missing = json!({ "n": 1, "count": 2, "from": 0, "to": 1 });
     log.says(&json!({ "missing": missing }))?;
-    assert_eq!(log.hears()?, json!({ "wrote": 1 }));
+    assert_eq!(
+        log.hears()?,
+        json!({ "wrote": 1, "counted": [], "settled": false })
+    );
     log.says(&json!({ "ends": true }))?;
     assert!(log.ends()?.status.success());
     let written = std::fs::read_to_string(dir.join("audit.jsonl"))?;
@@ -264,6 +267,12 @@ fn pipe_with(home: &tempfile::TempDir, more: &str, words: &[&str]) -> Tested<Edg
     let script = "#!/bin/sh
 : >\"$HOME/ssh-ran\"
 case \"$*\" in
+*'-O check'*) ;;
+*BatchMode=yes*) echo silent ;;
+*) echo asks ;;
+esac >>\"$HOME/ssh-ran\"
+case \"$*\" in
+*'-O check'*) exit 1 ;;
 *gone*) echo 'connect to host gone: No route to host' >&2; exit 255 ;;
 *away*) echo 'me@away: Permission denied (publickey).' >&2; exit 255 ;;
 *stdio-bridge*) exec /bin/cat ;;
@@ -303,6 +312,25 @@ fn a_command_has_its_way_to_another_computer() -> Tested {
     assert_eq!(back, frame);
     way.words.get_ref().shutdown(std::net::Shutdown::Both)?;
     assert!(way.ends()?.status.success());
+    Ok(())
+}
+
+/// The terminal may be drawn on by then.
+#[test]
+fn neither_its_login_nor_its_connection_asks() -> Tested {
+    let home = tempfile::tempdir()?;
+    let mut way = pipe(&home, &["pipe", "box"])?;
+    let mut said = String::new();
+    way.words.read_line(&mut said)?;
+    // Once a frame came back, both have run.
+    let mut frame = [0, 0, 0, 1, 0xee];
+    way.words.get_mut().write_all(&frame)?;
+    way.words.read_exact(&mut frame)?;
+    way.words.get_ref().shutdown(std::net::Shutdown::Both)?;
+    assert!(way.ends()?.status.success());
+    let ran = std::fs::read_to_string(home.path().join("ssh-ran"))?;
+    assert!(ran.lines().count() >= 2, "{ran}");
+    assert!(ran.lines().all(|how| how == "silent"), "{ran}");
     Ok(())
 }
 

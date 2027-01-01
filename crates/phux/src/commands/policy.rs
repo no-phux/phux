@@ -4,23 +4,12 @@
 
 use std::process::ExitCode;
 
-use phux_config::machine_policy::{Feature, MachinePolicy, REMEDY, Source, Store};
+use phux_config::machine_policy::{Feature, MachinePolicy, Source, Store};
 use serde_json::{Value, json};
 
-use crate::commands::json_err::{CliError, codes};
 mod explain;
 
-/// The refusal for a command that would turn `feature` on, when the
-/// machine policy locks it.
-pub(crate) fn locked(feature: Feature) -> Option<CliError> {
-    refusal(&MachinePolicy::read(), feature)
-}
-
-fn refusal(policy: &MachinePolicy, feature: Feature) -> Option<CliError> {
-    policy
-        .refusal(feature)
-        .map(|message| CliError::new(codes::PERMISSION_DENIED, message, REMEDY))
-}
+pub(crate) use super::locked::locked;
 
 /// Who manages this machine and what its policy turns off, for `phux
 /// status` and `phux doctor`; `None` when no policy is set.
@@ -230,7 +219,8 @@ pub(crate) fn policy_from(text: &str) -> std::io::Result<MachinePolicy> {
 mod tests {
     use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 
-    use super::{Feature, MachinePolicy, document, lines, refusal, refuses, summary};
+    use super::{Feature, MachinePolicy, document, lines, refuses, summary};
+    use crate::commands::locked::refusal;
 
     fn read(text: &str, mode: u32) -> MachinePolicy {
         let dir = tempfile::tempdir().expect("tempdir");

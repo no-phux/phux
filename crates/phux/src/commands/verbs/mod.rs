@@ -78,24 +78,21 @@ mod window;
 pub(crate) mod worktree;
 
 pub(crate) use archive::share;
-pub(crate) use refusals::no_share_only;
 use refusals::{
     LIST, no_acp, no_agent_command, no_command, no_execution, no_page_mirror, no_tree_command,
     not_here, without,
 };
 
-pub(crate) use again::what_it_runs;
 pub(crate) use agents::agents_there;
 pub(crate) use attach::no_session;
 pub(crate) use chat::{chat_to_share, said_there};
 pub(crate) use doctor::doctor;
-pub(crate) use guests::{Invited, guests_block, what_starts};
+pub(crate) use guests::{guests_block, what_starts};
 use met::{connect_within, judged};
 pub(crate) use migrate::migrate;
 pub(crate) use named::{names, session_of};
 pub(crate) use old::after_update;
 pub(crate) use resource::verb_label;
-pub(crate) use share::{CertificateState, certificate_state, link_to, says_how_it_opens};
 
 use std::io;
 use std::path::{Path, PathBuf};

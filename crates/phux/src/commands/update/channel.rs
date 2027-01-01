@@ -5,6 +5,8 @@ use std::path::Path;
 
 use phux_client_runtime::release::Channel;
 
+pub(crate) use crate::commands::enroll::channel_of_build as of_build;
+
 use super::UpdateError;
 use super::source::Install;
 
@@ -37,13 +39,6 @@ impl From<ChannelArg> for Channel {
             ChannelArg::Lts => Self::Lts,
         }
     }
-}
-
-/// The channel this binary was compiled as.
-pub(crate) fn of_build() -> Channel {
-    phux_config::build_name::channel()
-        .and_then(Channel::parse)
-        .unwrap_or_default()
 }
 
 /// `--channel` wins; then `<bindir>/.phux-channel`; then the baked-in

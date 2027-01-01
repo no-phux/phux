@@ -10,18 +10,8 @@ use phux_core::block::{Block, BlockKey, BlockRef, OnEnd, Reach};
 use phux_protocol::v2::host::Reviewed;
 
 use super::{EXIT_USAGE, Refusal, Server, codes};
+use crate::commands::around::Invited;
 use crate::exit_codes::EXIT_FAILURE;
-
-/// A block that somebody is to be invited to.
-pub(crate) struct Invited {
-    pub(crate) block: BlockRef,
-    /// What a person calls it.
-    pub(crate) called: String,
-    /// Whether what is typed there is said, and never run.
-    pub(crate) is_chat: bool,
-    /// Whether this runs in no block of that server, and was started in none.
-    pub(crate) is_outside: bool,
-}
 
 /// The block that `target` means on the server at `socket`, and what a person
 /// calls it. It has to be one that others can be let into from here, and with

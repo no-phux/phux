@@ -31,8 +31,9 @@ struct SummaryBucket {
 pub(super) struct ReadFolder {
     window_minute: Option<i64>,
     buckets: BTreeMap<SummaryKey, SummaryBucket>,
-    /// How often they were drained.
+    /// How often they were drained, and how often something was put there.
     drained: u64,
+    recorded: u64,
 }
 
 impl ReadFolder {
@@ -55,9 +56,9 @@ impl ReadFolder {
         Vec::new()
     }
 
-    /// Whether there is nothing to drain, and how often that was done.
-    pub(super) fn is_drained(&self) -> (bool, u64) {
-        (self.buckets.is_empty(), self.drained)
+    /// How often all was drained, and how often something was recorded.
+    pub(super) const fn times(&self) -> (u64, u64) {
+        (self.drained, self.recorded)
     }
 
     /// Drain every pending bucket in deterministic key order.
@@ -87,6 +88,7 @@ impl ReadFolder {
         if !self.buckets.contains_key(&key) && self.buckets.len() >= MAX_SUMMARY_BUCKETS {
             flushed.extend(self.drain_all());
         }
+        self.recorded += 1;
         let ts = format_ts(now);
         self.window_minute = Some(minute_bucket(now));
         self.buckets
