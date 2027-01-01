@@ -70,6 +70,7 @@ priv fn in_place(address: Address, signals: std.sys.SignalWatcher, asked: Asked)
     let settings = terminal.Settings { env: own_env(), shell, version: VERSION, socket: address.path.clone() }
     let runs: Vec<GoesOn> = []
     if move before is .Some(b) {
+        drops_program_copy()
         let Before { runs: left, memory, .. } = move b
         runs = move left
         host.was = memory
@@ -85,6 +86,18 @@ priv fn edge_beside(program: str, socket: str, asked: Asked) -> Vec<str> needs {
         fail Refused { why: "nobody can connect from outside (${asked.outside[0]}): there is no $at" }
     }
     asked.edge_args(at, socket)
+}
+
+/// A server in Rust starts the next one from a copy of the program, which is of no use once that runs.
+priv fn drops_program_copy() needs { std.sys.Env, std.sys.Fs } {
+    let copy = std.sys.Env.var_non_empty("PHUX_UPGRADE_SNAPSHOT_DIR") ?? { return }
+    if is_program_copy(copy, std.sys.Env.var_non_empty("TMPDIR") ?? "/tmp") { std.sys.Fs.remove_tree(copy) ?? {} }
+}
+
+/// Nothing else is ever taken away, whatever the variable says.
+pub fn is_program_copy(copy: str, temp: str) -> bool {
+    let name = copy.strip_prefix("${if temp.ends_with("/") { temp[..temp.len() - 1] } else { temp }}/phux-upgrade-") ?? { return false }
+    !name.is_empty() && !name.contains("/")
 }
 
 /// Without what only an upgrade says.

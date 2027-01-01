@@ -134,7 +134,7 @@ priv fn Search.look_in_part(mut s: Search, part: TextBlock) {
     let before = s.page.hits.len()
     let rows = look_in(part, Sought { word: s.word.clone(), exact: s.asked.exact, pane: s.at.pane, room: std.num.min(s.left(), s.limit() - before) }, mut s.page.hits)
     s.page.rows += rows
-    s.at = SearchAt { pane: s.at.pane, up: part.up + rows, rows: part.last, hits: s.at.hits + s.page.hits.len() - before }
+    s.at = SearchAt { pane: s.at.pane, up: part.up.saturating_add(rows), rows: part.last, hits: s.at.hits + s.page.hits.len() - before }
 }
 
 /// Answers it with what was found in blocks that the client may still look in.

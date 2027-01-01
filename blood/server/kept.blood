@@ -31,7 +31,8 @@ pub enum Then {
 /// What came with a request and is not in it.
 pub struct Beside { pub options: Vec<wire.Opaque> = [], pub saved: Option<(wire.BlockKey, wire.Opaque)> = .None, pub filled: Option<state.Filled> = .None, pub forget: Option<(wire.BlockKey, Option<str>)> = .None }
 
-priv struct Pending { number: u64, done: state.Done, ask: state.Ask, was: state.Model, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
+/// `becomes` is what the records are once the store has it. Until then everybody sees and is judged by what was kept last.
+priv struct Pending { number: u64, done: state.Done, ask: state.Ask, becomes: state.Model, then: Then, at: wire.Stamp, homes: Vec<store.Lines> = [] }
 
 /// What waits until the records can be changed again.
 pub enum Later {
@@ -74,6 +75,21 @@ pub fn Host.has_work(h: Host) -> bool { h.is_busy() || h.kept.owed > 0 || !h.kep
 pub fn Kept.numbered(k: Kept) -> u64 { k.numbered }
 
 pub fn Host.take_jobs(mut h: Host) -> Vec<Job> { std.mem.take(mut h.kept.jobs) }
+
+/// How often it is looked whether a copy of the store is due.
+priv const COPY_EVERY_NS: u64 = 3_600_000_000_000
+
+/// Nobody waits for this one, and neither does the end of the server.
+pub fn Host.copies(mut h: Host) { h.kept.jobs.push(Job { number: 0, job: .CopyEachDay, at: h.at }) }
+
+/// A store that is new has nothing to lose yet, and its first copy would stand for the whole day.
+pub fn Host.begins_copies(mut h: Host) { h.timer(if h.kept.journal == 0 { COPY_EVERY_NS } else { 0 }, .Copy) }
+
+/// What became of a copy. One that failed is no reason to stop.
+pub fn Host.copied(mut h: Host, answer: store.Answer) {
+    if answer is .Failed(why) { h.notes.push("the store has no copy of today: ${why.text()}") }
+    h.timer(COPY_EVERY_NS, .Copy)
+}
 
 pub fn Host.give(mut h: Host, move job: store.Job) -> u64 {
     h.kept.numbered += 1
@@ -125,8 +141,7 @@ pub fn Host.change_or_note(mut h: Host, caller: state.Caller, ask: state.Ask, mo
     h.change(caller, ask, move beside) catch { why => h.notes.push("a change was refused: ${why.text()}") }
 }
 
-/// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
-pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
+priv fn Host.given(mut h: Host, caller: state.Caller, rights: state.Rights, ask: state.Ask, filled: Option<state.Filled>) -> state.Given {
     let creators = std.BTreeMap.new<wire.CreatorName, Vec<wire.CreatorGeneration>>()
     // Whom a client asks for is there once it said what it has. A creator that speaks is there at once.
     for one in h.makers { if one.generation is .Some(g) { if one.has_listed() || caller.creator is .Some(_) {
@@ -135,12 +150,22 @@ pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Ca
         all.sort()
         creators.insert(one.name.clone(), all)
     } } }
-    let filled = [beside.filled.clone() ?? state.Filled { facts: h.facts_of(new), started_by: caller.attribution(), need: h.need_to_open(new.made_by) } for new in ask.new_blocks()]
+    let all = [filled.clone() ?? state.Filled { facts: h.facts_of(new), started_by: caller.attribution(), need: h.need_to_open(new.made_by) } for new in ask.new_blocks()]
     let whole_before = h.clients.any({ c => !c.viewer.sees_all() })
-    let given = state.Given { server: h.server, now: h.at, creators, filled, rights: rights.clone(), seed: h.fresh(), whole_before, others: if rights.is_owners { .Some([]) } else { h.who_else() } }
-    let was = h.m.clone()
-    let done = h.m.apply(operation, ask, move given, caller)?
-    let pending = Pending { number: 0, done, ask: ask.clone(), was, then: then.clone(), at: h.at }
+    state.Given { server: h.server, now: h.at, creators, filled: all, rights: rights.clone(), seed: h.fresh(), whole_before, others: if rights.is_owners { .Some([]) } else { h.who_else() } }
+}
+
+/// Fails as the change would. Nothing is changed.
+pub fn Host.would_change(mut h: Host, caller: state.Caller, rights: state.Rights, ask: state.Ask) fails { state.Refusal } {
+    let trial = h.m.clone()
+    let _ = trial.apply(h.fresh_operation(), ask, h.given(caller, rights, ask, .None), caller)?
+}
+
+/// Changes the records, all of it or nothing. Who asked hears of it once the store has it.
+pub fn Host.change_as(mut h: Host, operation: wire.OperationId, caller: state.Caller, rights: state.Rights, ask: state.Ask, move beside: Beside, then: Then) fails { state.Refusal } {
+    let becomes = h.m.clone()
+    let done = becomes.apply(operation, ask, h.given(caller, rights, ask, beside.filled), caller)?
+    let pending = Pending { number: 0, done, ask: ask.clone(), becomes, then: then.clone(), at: h.at }
     if pending.done.deltas.is_empty() { h.landed(pending); return }
     let t = store.Transition { journal_seq: h.kept.journal + 1, now: h.at, deltas: pending.done.deltas.clone(), receipt: pending.done.receipt.clone() }
     for delta in t.deltas {
@@ -179,9 +204,8 @@ pub fn Host.stored(mut h: Host, number: u64, move answer: store.Answer) {
     }
 }
 
-/// Nothing of it stands, and who asked hears why.
+/// The records stay as they are, and who asked hears why.
 pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
-    h.m = p.was.clone()
     h.says_not_kept(p.then, why.text())
     let .Client { client, request_id } = p.then else { return }
     let code: wire.ErrorCode = if why is .Full(_) { .ResourceExhausted } else { .InternalError }
@@ -190,14 +214,20 @@ pub fn Host.was_not_kept(mut h: Host, p: Pending, why: store.Error) {
 
 /// The change is on the disk: who asked hears of it, then everybody, and then it is acted on.
 pub fn Host.landed(mut h: Host, p: Pending) {
+    h.m = p.becomes.clone()
     if p.then is .Client { client, request_id } { h.say_applied(client, request_id, p.done) }
     h.says_it_has_it(p.then)
+    // Nobody else ends it now.
+    if p.ask is .RunLost { block, run } {
+        if h.m.stops.get_cloned((block, run)) is .Some(stop) { h.carry_out(state.effect_of(h.m.host, stop), true) }
+    }
     if p.done.replayed || p.done.deltas.is_empty() { return }
     if p.done.receipt is .Some(row) { h.kept.young.note(row, h.at) }
     for one in p.homes { h.homes.insert((one.block, one.run), one.clone()) }
     h.tell(edge.Commit { done: p.done.clone(), ask: p.ask.clone(), at: p.at, after: h.m })
+    h.withdraw_after(p.done)
     for what in p.done.happened { h.acts_on(what, p.ask) }
-    for effect in p.done.effects { h.carry_out(effect) }
+    for effect in p.done.effects { h.carry_out(effect, p.ask is .RunLost { .. }) }
     if h.has_programs() { h.tells_stops(); h.tells_released() }
 }
 
@@ -211,8 +241,6 @@ pub fn Host.say_applied(mut h: Host, client: u32, request_id: u32, done: state.D
 
 pub fn Host.tell(mut h: Host, commit: edge.Commit) {
     let followed = h.live.follow(commit)
-    // Blocks that were granted by themselves may be in another session now.
-    for i in 0..h.clients.len() { h.clients[i].viewer.rights.follow(h.m) }
     for i in 0..h.clients.len() {
         if h.clients[i].listens() { h.clients[i].tell(commit.events(h.live, followed, h.clients[i].viewer)) }
     }
@@ -241,13 +269,15 @@ pub fn Host.acts_on(mut h: Host, what: state.Happened, ask: state.Ask) {
     }
 }
 
-pub fn Host.carry_out(mut h: Host, effect: state.Effect) {
+/// `is_lost`: its creator has just said that it knows nothing of that run.
+pub fn Host.carry_out(mut h: Host, effect: state.Effect, is_lost: bool) {
     match effect {
         .Start { block, run, .. } => if block.host == h.m.host { h.give_then(.Payload(block.block), .Starts { block: block.block, run }) },
-        .Stop { block, creator, run, generation, force, .. } => if block.host == h.m.host {
+        .Stop { block, creator, run, generation, proc, force } => if block.host == h.m.host {
             // A program hears that its block was closed instead.
-            if h.m.stops.contains((block.block, run)) && h.has_door(creator, generation) { return }
-            let _ = h.tell_maker(creator, generation, .Stop(creator.Stop { generation, block: block.block, run, within_ms: if force { .Some(0) } else { .None } }))
+            let hears = h.m.stops.contains((block.block, run)) && h.has_door(creator, generation)
+            let is_told = !is_lost && !hears && h.tell_maker(creator, generation, .Stop(creator.Stop { generation, block: block.block, run, within_ms: if force { .Some(0) } else { .None } }))
+            if !is_told && proc is .Some(p) { h.stops_unheld(block.block, run, p, force) }
         },
         // No other host is reached from here yet.
         .Tell { .. } => {},

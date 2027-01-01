@@ -51,3 +51,8 @@ test "a window that gets smaller loses only rows without text beneath the cursor
     s.resize({ let small = wide; small.rows = 24; small })
     assert s.text_block(up, first.last).text.ends_with("\n29\n")
 }
+
+test "no number from outside ends the search" {
+    let s = of(80, 24, "one")
+    for n in [0xffff_ffffu64, 0x1_0000_0001, 0xffff_ffff_ffff_ffff] { assert s.text_block(n, 0).text.is_empty(); let _ = s.text_block(0, n); let _ = s.text_block(n, n) }
+}

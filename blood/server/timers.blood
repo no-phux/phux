@@ -22,6 +22,8 @@ pub enum Due {
     /// The programs that a request waits for.
     Comes(u32),
     ComeBack,
+    /// The store has to have a copy of each day.
+    Copy,
     /// Programs were asked to stop what ends with this server.
     Leaves,
 }
@@ -70,6 +72,7 @@ pub fn Host.step(mut h: Host) {
             .Stamps => h.stamps(),
             .Unanswered(number) => h.no_stamp(number),
             .Prune => h.prunes(),
+            .Copy => h.copies(),
             .Comes(number) => h.did_not_come(number),
             .ComeBack => h.programs_come_back(),
             .Leaves => h.leaves_over(),

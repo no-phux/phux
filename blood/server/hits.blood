@@ -36,7 +36,7 @@ priv fn look_in(b: TextBlock, sought: Sought, mut hits: Vec<Hit>) -> u64 {
         if first_in(hay[start..end], sought.word) is .Some(at) {
             let (from, to) = cut_around(b.text[start..end], at, sought.word.len())
             let below = rows - row_of(b.starts, start + at)
-            hits.push(Hit { pane: sought.pane, up: b.up + below - 1, text: b.text[start + from..start + to].clone(), at: at - from, count: times_in(hay[start + at..end], sought.word) })
+            hits.push(Hit { pane: sought.pane, up: b.up.saturating_add(below - 1), text: b.text[start + from..start + to].clone(), at: at - from, count: times_in(hay[start + at..end], sought.word) })
             found += 1
             if found == sought.room { return rows - row_of(b.starts, start) }
         }

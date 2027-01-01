@@ -144,16 +144,19 @@ pub fn Rights.sees_session(r: Rights, key: wire.SessionKey) -> bool {
 /// A block's row has what its program says, so it takes what watching it does.
 pub fn Rights.sees(r: Rights, block: wire.Block) -> bool { r.is_owners || (r.sees_session(block.session) && r.has(.Observe, On.block(block))) }
 
-/// The records changed: where are the blocks that were granted by themselves now?
-pub fn Rights.follow(mut r: Rights, m: Model) {
-    let .Some(clauses) = r.clauses else { return }
+/// The records changed: where are the blocks that were granted by themselves now? Whether it sees other sessions than
+/// before.
+pub fn Rights.follow(mut r: Rights, m: Model) -> bool {
+    let .Some(clauses) = r.clauses else { return false }
     let through = std.BTreeSet.new<wire.SessionKey>()
     for one in clauses {
         if one.on is .Block(key) {
             if m.blocks.get_view(key) is .Some(block) { if r.has(.Observe, On.block(block)) { through.insert(block.session) } }
         }
     }
+    let others = through != r.through
     r.through = move through
+    others
 }
 
 /// The verb of the protocol that a change takes.

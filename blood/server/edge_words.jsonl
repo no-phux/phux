@@ -71,6 +71,9 @@
 {"to":"edge","then":"taken","why":"at the end","line":"{\"ends\":\"stopping\"}"}
 {"to":"edge","then":"taken","why":"where is it reached now?","line":"{\"listeners\":null,\"ask\":3}"}
 {"to":"edge","then":"taken","why":"a block is gone for good","line":"{\"links_end\":\"aebagbafaydqqcikbmga2dqpca\"}"}
+{"to":"edge","then":"taken","why":"every block there is, after each greeting","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\",\"there\":[\"aebagbafaydqqcikbmga2dqpca\"]}}"}
+{"to":"edge","then":"taken","why":"a host without blocks","line":"{\"blocks\":{\"host\":\"aebagbafaydqqcikbmga2dqpca\",\"there\":[]}}"}
+{"to":"edge","then":"ends","why":"no host","line":"{\"blocks\":{\"there\":[]}}"}
 {"to":"edge","then":"taken","why":"a client wants to go to another computer","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[\"observe@global\"],\"had\":\"AAAA\"}"}
 {"to":"edge","then":"taken","why":"the owner does","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":null,\"had\":\"\"}"}
 {"to":"edge","then":"taken","why":"they may do nothing there","line":"{\"carry\":9,\"fd\":4,\"to\":\"box\",\"request\":1,\"within\":[],\"had\":\"AAAA\"}"}

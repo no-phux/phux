@@ -15,9 +15,9 @@ pub struct TextBlock { pub text: str = "", pub starts: Vec<u64> = [], pub up: u6
 pub fn Screen.text_block(mut s: Screen, up: u64, then: u64) -> TextBlock {
     let all = engine.active_screen(s.term.vt)
     let (rows, last) = (all.pages.total_rows, (all.evicted_rows + all.pages.total_rows) & 0xffff_ffff)
-    let printed = if then == 0 { 0 } else { (last + 0x1_0000_0000 - then) & 0xffff_ffff }
+    let printed = if then == 0 { 0 } else { (last + 0x1_0000_0000 - (then & 0xffff_ffff)) & 0xffff_ffff }
     // Fewer than before if the window got smaller: blank rows beneath the cursor go.
-    let now = if printed < 0x8000_0000 { up + printed } else { up.saturating_sub(0x1_0000_0000 - printed) }
+    let now = if printed < 0x8000_0000 { up.saturating_add(printed) } else { up.saturating_sub(0x1_0000_0000 - printed) }
     let block = TextBlock { up: std.num.min(now, rows), last }
     let end = rows - block.up
     if end == 0 { return block }

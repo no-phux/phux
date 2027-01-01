@@ -14,6 +14,11 @@ test "the newest line comes first, with its row, and how often the word is in it
     assert hits_in(words("ÄÖ İx\n", [0]), "äö i").is_empty() && hits_in(words("ÄÖ İx\n", [0]), "öäö").is_empty() && hits_in(words("ÄÖ İx\n", [0]), "x")[0].at == 7
 }
 
+test "a creator that counts to the end of all numbers ends nothing" {
+    let b = TextBlock { up: 0xffff_ffff_ffff_ffff, ..words("one\ntwo\n", [0, 4]) }
+    assert hits_in(b, "o").len() == 2
+}
+
 test "a long line is cut around its first match" {
     let many = std.text.repeat("你", 400)
     let hit = hits_in(words("${many}needle${many}needle\n", [0]), "needle")[0].clone()

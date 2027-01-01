@@ -85,6 +85,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     let socket = settings.socket.clone()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings)
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, outside: Outside.new(edge), upgrade: .None, lock, socket }
+    host.now = std.sys.Clock.now()
     host.after_restart(l.shells.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
     let around = machine.Around.here(host.home)
@@ -94,7 +95,6 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         let reads = fork { files.keep() }
         let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
         let turns = fork { files.in_turn(around) }
-        worker.give(0, .CopyEachDay, host.at)
         end = try l.rounds(mut host, worker, files, signals, alone_ns)
         worker.finish()
         files.finish()
@@ -122,6 +122,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         host.now = now
         host.at = wall()
         host.step()
+        host.looks_after_unheld()
         l.carry(mut host, worker, now)?
         for why in std.mem.take(mut host.notes) { std.sys.Stdio.eprintln("phux: warning: server: $why") }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
@@ -147,7 +148,7 @@ priv fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fi
         while files.take() is .Some(one) {
             match one { .Piece(number, said) => host.answered(number, said), .Found(number, said) => host.found(number, said), .Tried(said) => l.was_tried(mut host, said, now) }
         }
-        while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } }
+        while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } else { host.copied(answer.1) } }
         for e in ready { l.take(e, mut host, signals, now)? }
         // Who is gone says nothing more, whatever it sent already.
         l.edges(mut host, now)
@@ -270,6 +271,7 @@ priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u
     let at = other
     if host.until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shells.ts.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
+    if host.unheld_until() is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.outside.until(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.upgrades_at(now) is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }
     if l.shut_until is .Some(t) { at = .Some(std.num.min(at ?? t, t)) }

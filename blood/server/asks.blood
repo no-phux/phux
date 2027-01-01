@@ -183,7 +183,6 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
     let asked = edge.Asked { op: under_its_name(ask.op), options: ask.options.clone() ?? [] }
     let is_new = !h.m.receipts.contains(ask.operation)
     if is_new {
-        if h.waits_for_programs(i, client.Apply { op: asked.op.clone(), ..ask.clone() })? { return }
         if h.kept.young.waits_until(caller, ask.op, h.at) is .Some(until) { fail busy(until, h.at) }
         // Who asks to run it again has not read what that is: its creator says it first.
         if ask.op is .RunAgain(op) { if asked.options.is_empty() { return h.run_again(i, ask, op)? } }
@@ -191,7 +190,11 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
         edge.check(asked, h.m, caller, viewer)?
     }
     let now: Then = .Client { client, request_id: ask.request_id }
-    h.change_as(ask.operation, caller, viewer.rights, .Op(asked.op.clone()), Beside { options: asked.options.clone() }, now) catch { why => fail edge.No.refused(why, h.m, viewer, h.at) }
+    h.change_as(ask.operation, caller, viewer.rights, .Op(asked.op.clone()), Beside { options: asked.options.clone() }, now) catch { why => {
+        // All else about it is right, so the programs that it needs are started for it.
+        if why is .CreatorAway(_) { if h.waits_for_programs(i, client.Apply { op: asked.op.clone(), ..ask.clone() })? { return } }
+        fail edge.No.refused(why, h.m, viewer, h.at)
+    } }
 }
 
 pub fn Host.receipt_read(mut h: Host, i: u64, ask: client.ReceiptRead) fails { edge.No } {
@@ -264,7 +267,7 @@ pub fn Host.view_open(mut h: Host, i: u64, ask: client.ViewOpen) fails { edge.No
     let .Some(run) = row.run else { fail h.nothing_of(key) }
     let .Some(flavor) = h.flavor_of(key) else { fail h.nothing_of(key) }
     let Found { output, format } = to_show(flavor, ask)?
-    for block in [key, edge.whole_of(h.m, key)] { if h.lacks(i, output.watch, block, "look at ${output.name} here") is .Some(no) { fail no } }
+    if h.may_watch(i, key, output) is .Some(no) { fail no }
     let (goes, delivery): (Goes, wire.DeliveryKind) = match output.delivery {
         .Known(.Stream) => (.Behind, .Stream),
         .Known(.Snapshot) => (.Shows(0), .Snapshot),
