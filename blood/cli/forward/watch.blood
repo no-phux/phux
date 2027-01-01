@@ -1,0 +1,28 @@
+/// What the poll tells of a socket. One that nobody wants anything of is not in it: an end that is known would wake it
+/// without rest.
+namespace phux.forward
+
+@derive(Copy, Eq, Show)
+pub struct Wants { pub read: bool = false, pub write: bool = false }
+
+priv fn Wants.is_any(w: Wants) -> bool { w.read || w.write }
+
+/// Has the poll tell what is wanted now. Returns what it tells from now on.
+pub fn watches(mut poll: std.sys.Poller, raw: i32, had: Wants, now: Wants) -> Wants needs { std.sys.Poll } {
+    if had == now { return now }
+    if !now.is_any() { std.sys.Poll.deregister(mut poll, raw) ?? {}; return now }
+    let interest = if now.read && now.write { std.sys.Interest.of(.Readable).with(.Writable) } else if now.read { std.sys.Interest.of(.Readable) } else { std.sys.Interest.of(.Writable) }
+    let token = std.sys.Token { raw: raw.to_u64() }
+    let done = if had.is_any() { try std.sys.Poll.modify(mut poll, raw, token, interest) } else { try std.sys.Poll.register(mut poll, raw, token, interest) }
+    if done.is_ok() { now } else { had }
+}
+
+/// Until something happens, but not past `until`.
+pub fn waits(mut poll: std.sys.Poller, until: Option<u64>) needs { std.sys.Poll, std.sys.Clock } fails { Wrong } {
+    let ready: Vec<std.sys.PollEvent> = []
+    let left: Option<u64> = if until is .Some(at) { let now = std.sys.Clock.now(); .Some(if at > now { at - now } else { 0 }) } else { .None }
+    match try std.sys.Poll.wait(mut poll, mut ready, left) {
+        .Ok(_) => {},
+        .Err(e) => if !e.is_interrupted() { fail Wrong { why: "cannot wait: ${phux.line.in_words(e)}" } },
+    }
+}

@@ -113,7 +113,8 @@ impl Site {
     fn upgrade_in_vain(&self) {
         let said = phux(&self.server, &["upgrade", "--json"]);
         assert_eq!(said.code, Some(2), "{said:?}");
-        assert_eq!(said.json()["result"], "went_back", "{said:?}");
+        let json: serde_json::Value = serde_json::from_str(&said.out).expect(&said.out);
+        assert_eq!(json["result"], "went_back", "{said:?}");
     }
 
     /// Which program this process is now.
@@ -439,7 +440,11 @@ fn a_lock_that_was_closed_is_in_nobodys_way() -> Tested {
     site.update(true)?;
     for (how, is_new) in [("lock closed\nopened fails", false), ("lock closed", true)] {
         site.stops(how)?;
-        site.upgrade();
+        if is_new {
+            site.upgrade();
+        } else {
+            site.upgrade_in_vain();
+        }
         assert_eq!(site.is_the_new_one(), is_new, "{how:?}");
         phux(&site.server, &["send-keys", &at, how, "Enter"]).ok();
         shows(&site.server, &at, "closed");

@@ -1,0 +1,114 @@
+/// The ways in that are no listener: a relay that the server waits at, and its endpoint of iroh.
+namespace phux.pair
+
+/// The relay sees only what the device and the server encrypt to each other.
+pub fn Job.by_relay(j: Job, mut e: Edge, route: str, enroll: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (relay, leaf) = relay_for(route, j.c.relay) catch { why => fail phux.failed("pair: ${why.text}") }
+    let _ = heard(j.socket) catch { no => fail phux.failed(no.message) }
+    let .Some(authority) = phux.values.text(certificate(mut e, .None, .None, [])?, "authority") else {
+        fail phux.failed("pair: pairing through a relay needs the server's certificate to chain to its workload CA (ADR-0153); this one predates it. `phux workload authority --rotate` issues one (every device then re-pairs)")
+    }
+    let made = j.minted(mut e, enroll, mut out)?
+    let name = name_for(j.c.name, .None)
+    let pins = Pins { leaf: leaf.clone(), authority: .Some(authority.clone()), ticket: if made.ticket is .Some(t) { .Some(t.secret.clone()) } else { .None } }
+    let text = link("quic=quic://${relay}&sni=${route}", name, pins, made.token)
+    if out.json {
+        let to = phux.values.record([("endpoint", phux.values.word(relay)), ("route", phux.values.word(route))])
+        return j.document(made, .Some(text), Reached { leaf, authority: .Some(authority) }, [("relay", to)], mut out)
+    }
+    let pin = if leaf is .Some(leaf) { "SHA-256 ${leaf} (the relay sees only ciphertext)" } else { "none configured: a loopback relay only" }
+    let facts: Vec<Fact> = [
+        Fact { label: "Relay", value: "${relay}, route \"${route}\"" }, Fact { label: "Relay pin", value: pin },
+        Fact { label: "Server CA", value: "${authority} (verified end to end through the relay)" },
+    ]
+    j.show(mut e, Card { made, link: .Some(text), name, leaf, facts }, mut out)?
+}
+
+/// The relay that the server here waits at, and what to trust there.
+priv fn relay_for(route: str, named: Option<str>) -> (str, Option<str>) needs { phux.Io } fails { phux.Why } {
+    if misfit(route) is .Some(why) { fail phux.Why { text: "--relay-route: invalid route name \"${route}\": ${why}" } }
+    let all = (phux.cfg.loaded() catch { e => fail phux.Why { text: "could not read the phux config ${config.config_path()}: ${e.text()}" } }).config.connector
+    let names = std.text.join([c.relay.clone() for c in all], ", ")
+    let i: u64 = 0
+    if named is .Some(relay) {
+        i = all.find_index({ c => c.relay == relay }) ?? { fail phux.Why { text: "no [[connector]] entry dials relay ${phux.quoted(relay)} (configured: ${if names.is_empty() { "none" } else { names }}), so none was minted" } }
+    } else if all.len() > 1 {
+        fail phux.Why { text: "several [[connector]] relays are configured (${names}); pass --relay HOST:PORT naming the one this route is enrolled on" }
+    } else if all.is_empty() {
+        fail phux.Why { text: "this server has no [[connector]] relay configured, so a relay link would route to nothing and none was minted.\n  enroll the route with `phux relay pair --route ROUTE` on the relay host, add a [[connector]] entry naming that relay, and restart the server" }
+    }
+    if undialed(all[i].relay) is .Some(why) { fail phux.Why { text: "the [[connector]] relay ${phux.quoted(all[i].relay)} cannot go in a link (connect code quic endpoint needs ${why}); none was minted" } }
+    (all[i].relay.clone(), all[i].cert_fingerprint.clone())
+}
+
+/// Why this is no name of a route.
+pub fn misfit(route: str) -> Option<str> {
+    if route.is_empty() { return .Some("must not be empty") }
+    if route.len() > 63 { return .Some("longer than 63 characters") }
+    if route.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= '0' && b <= '9' || b == '-' }) < route.len() { return .Some("characters outside [a-z0-9-] (uppercase is rejected, not normalized)") }
+    if route.starts_with("-") || route.ends_with("-") { .Some("leading or trailing hyphen") } else { .None }
+}
+
+/// What a device that reads the link would miss in the address.
+pub fn undialed(relay: str) -> Option<str> {
+    let end = relay.rfind(":") ?? { return .Some("HOST:PORT") }
+    let host = relay[..end].clone()
+    let is_plain = host.skip_bytes(0, { b => b > ' ' && b != 127 && b != '/' && b != '?' && b != '#' && b != '@' }) == host.len()
+    let is_v6 = host.starts_with("[") && host.ends_with("]") && host.len() > 2 && (try std.sys.IpAddr.parse(host[1..host.len() - 1])) is .Ok(.V6(_))
+    if !is_plain || !is_v6 && (host.is_empty() || host.contains(":") || host.contains("[") || host.contains("]")) { return .Some("a valid HOST:PORT") }
+    if (std.num.parse_u16(relay[end + 1..]) ?? 0) == 0 { .Some("a non-zero numeric port") } else { .None }
+}
+
+priv const OLD_CERTIFICATE: str = "pair: an iroh link needs the server's certificate to chain to its workload CA; this one predates it, so nothing was changed or minted. `phux workload authority --rotate` issues one (every device then re-pairs)"
+
+/// The device dials the key of the server, wherever that is. Asking for it turns it on.
+pub fn Job.by_iroh(j: Job, mut e: Edge, enroll: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    // One that is not there yet is made by the restart.
+    let before = certificate(mut e, .None, .None, [])?
+    if is_on(before, "exists") && phux.values.text(before, "authority") is .None { fail phux.failed(OLD_CERTIFICATE) }
+    let at = iroh_at(j.socket, mut out) catch { no => fail phux.failed(no.message) }
+    let .Some(authority) = phux.values.text(certificate(mut e, .None, .None, [])?, "authority") else { fail phux.failed(OLD_CERTIFICATE) }
+    let made = j.minted(mut e, enroll, mut out)?
+    let name = name_for(j.c.name, .None)
+    let pins = Pins { authority: .Some(authority.clone()), ticket: if made.ticket is .Some(t) { .Some(t.secret.clone()) } else { .None } }
+    let text = link("iroh=${at}", name, pins, made.token)
+    if out.json { return j.document(made, .Some(text), Reached { authority: .Some(authority) }, [("iroh", phux.values.word(at))], mut out) }
+    let facts: Vec<Fact> = [
+        Fact { label: "Iroh", value: "${at} (found by its public key)" },
+        Fact { label: "Server CA", value: "${authority} (verified end to end inside the connection)" },
+    ]
+    j.show(mut e, Card { made, link: .Some(text), name, leaf: .None, facts }, mut out)?
+}
+
+/// How long a server that started again has to open it.
+priv const IROH_WITHIN: u64 = 15 * phux.SECOND
+
+priv fn iroh_at(socket: str, mut out: phux.Out) -> str needs { phux.Io } fails { phux.Refusal } {
+    if iroh_of(heard(socket)?.all) is .Some(s) { return address_of(s)? }
+    turn_on()?
+    out.say(.Info, "pair: set [iroh] enabled = true in ${config.config_path()}; restarting the server (panes are kept)")
+    if (try starts_again(socket, out.json)) is .Err(why) { fail refuse("${why.text}; [iroh] is already on in config.toml, so `phux upgrade` binds it") }
+    let until = std.sys.Clock.now() + IROH_WITHIN
+    loop {
+        if (try heard(socket)) is .Ok(h) && iroh_of(h.all) is .Some(s) { return address_of(s)? }
+        if std.sys.Clock.now() >= until { fail refuse("the server at ${socket} did not report an iroh endpoint after the restart; `phux doctor` names why") }
+        pause(200)
+    }
+}
+
+priv fn address_of(s: phux.doctor.Slot) -> str fails { phux.Refusal } {
+    if s.bound && s.addr is .Some(at) { return at.clone() }
+    fail refuse("the server's iroh endpoint is ${s.closed()}, so none was minted (`phux doctor`)")
+}
+
+/// A server has a way in from elsewhere only in paired mode.
+priv fn turn_on() needs { phux.Io } fails { phux.Refusal } {
+    let path = config.config_path()
+    let k = phux.cfg.loaded() catch { e => fail refuse("${path}: ${e.text()}; run `phux config check`") }
+    match k.config.policy.mode {
+        .Some(.Local) => fail refuse("${path} sets [policy] mode = \"local\", which admits no remote device; set it to \"paired\" to pair over iroh"),
+        .Some(.Paired) => {},
+        .None => write_mode()?,
+    }
+    set("iroh.enabled", "[iroh] enabled", .Bool(true))?
+}

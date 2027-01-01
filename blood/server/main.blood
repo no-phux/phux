@@ -49,8 +49,8 @@ priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
     let signals = std.sys.Signals.open([.Term, .Int, .Hup]) ?? { says_why("can not listen for signals", ""); return 1 }
     let (files, around, code) = (Files.new(phux_beside(own_program())), machine.Around.here(home_of()), 0u8)
     scope {
-        let reads = [fork { files.reads_files() } for _ in 0..READERS]
-        let (tries, rules) = (fork { files.tries_servers() }, fork { files.reads_rules() })
+        let reads = [fork { provide { std.sys.Env.Snapshot } { files.reads_files() } } for _ in 0..READERS]
+        let (tries, rules) = (fork { provide { std.sys.Env.Snapshot } { files.tries_servers() } }, fork { provide { std.sys.Env.Snapshot } { files.reads_rules() } })
         let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
         let (turns, lines) = (fork { files.in_turn(around) }, fork { files.writes_lines() })
         let sharers = [fork { files.works_in_shares() } for _ in 0..SHARERS]
@@ -123,17 +123,9 @@ pub linear struct Begun {
     pub before: Option<Before> = .None,
 }
 
-pub fn Begun.close(move b: Begun) needs { Io } {
-    let Begun { address, door, kept, runs_edge, .. } = move b
-    if move runs_edge is .Some(helper) { terminal.kill_helper((move helper).close()) }
-    std.os.close_quiet(move door)
-    kept.close()
-    address.leave()
-}
-
 priv fn begins(asked: Asked, files: Files) -> Begun needs { Io, std.sys.Random } fails { Refused } {
     if asked.resume is .Some(fd) { return goes_on(fd, asked)? }
-    if place.guard.in_use_at(place.state_dir()) is .Some(root) { fail Refused { why: "$root is the phux that you use, and this server is in no release: name another with PHUX_PROFILE=dev" } }
+    if place.guard.kept_from(place.state_dir()) is .Some(root) { fail Refused { why: "$root is the phux that you use, and this server is in no release: name another with PHUX_PROFILE=dev" } }
     let address = Address.claim(named_in(asked))?
     match try begins_cold(address, asked, files) { .Ok((edge, kept, host, door)) => Begun { address, door, kept, host, edge }, .Err(no) => { address.leave(); fail no } }
 }
@@ -180,6 +172,7 @@ priv fn in_place(move begun: Begun, signals: std.sys.SignalWatcher, asked: Asked
     host.follows_rules()
     let log_bytes = rules.now.defaults.agent_log_bytes.to_u64()
     host.starts.is_known = false
+    host.starts.was_told = false
     host.notes.append_move(move notes)
     let runs: Vec<GoesOn> = []
     if move before is .Some(b) {

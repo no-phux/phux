@@ -40,6 +40,8 @@ pub enum Say {
     /// Who can be started, in the order of whom a link or a file goes to first, and whether somebody wants to hear of
     /// what happens.
     Offers(Vec<Offer>, bool),
+    /// Nobody can say who can be started, as the settings are wrong.
+    NoOffers,
     /// A creator that was started has ended, or could not be started and why.
     Ended(wire.CreatorName, Option<str>),
     /// Everything has ended that had to. These go on.
@@ -115,7 +117,7 @@ pub fn Keeper.new(move runs: Runs, a: Around) -> Keeper needs { Keeps } {
 /// What phux brings along is there before anything of it runs.
 pub fn bring_own(profile: str) needs { Keeps } fails { Refused } {
     let root = plugin.own_root() ?? { return }
-    if place.guard.in_use_at(root) is .Some(used) { fail refused("$used is the phux that you use") }
+    if place.guard.kept_from(root) is .Some(used) { fail refused("$used is the phux that you use") }
     let _ = plugin.bring_to(root, VERSION, profile) catch { no => fail refused("what phux brings along can't be put in place: ${no.text()}") }
 }
 
@@ -149,6 +151,7 @@ pub fn Keeper.told(mut k: Keeper, move what: Tell) needs { Keeps } {
 priv fn Keeper.refuse(mut k: Keeper, why: str, now: u64) {
     k.report.rejected = .Some((k.report.requested, why.clone()))
     k.note("plugins: $why")
+    k.says.push(.NoOffers)
     k.reports_at = now
 }
 

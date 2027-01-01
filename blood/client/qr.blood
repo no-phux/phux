@@ -1,6 +1,6 @@
 /// A text as a QR code, for the camera of a phone (ISO/IEC 18004). Bytes, the lowest level of repair, since a
 /// screen has no stains, and up to version 25, which holds 1269 bytes.
-namespace desk.places
+namespace bphux.qr
 
 /// For each version from 1: how many bytes of repair each block has, and how many blocks there are.
 priv const REPAIR: [u64; 25] = [7, 10, 15, 20, 26, 18, 20, 24, 30, 18, 20, 24, 26, 30, 22, 24, 28, 30, 28, 28, 28, 28, 30, 30, 26]
@@ -23,7 +23,7 @@ priv fn capacity(version: u64) -> u64 {
 priv fn room(version: u64) -> u64 { capacity(version) - REPAIR[version - 1] * BLOCKS[version - 1] }
 
 /// The lines of the code, true where it is dark, or none when the text is too long.
-pub fn qr(text: str) -> Option<Vec<Vec<bool>>> {
+pub fn lines(text: str) -> Option<Vec<Vec<bool>>> {
     let bytes: [u8] = text
     let version: u64 = 1
     // Four bits say that these are bytes, and eight or sixteen how many.

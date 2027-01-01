@@ -70,9 +70,15 @@ priv fn met(mut out: phux.Out, way: phux.far.Way, starts: bool, wait: u64) -> Li
 }
 
 priv fn there(mut out: phux.Out, name: str, starts: bool, wait: u64) -> Link needs { phux.Io } fails { phux.Refusal } {
+    phux.there.warn_of_end(name, mut out)
     let (line, started) = if starts { phux.there.entered(name, wait)? } else { (phux.there.greeted(name, false, wait)?, false) }
     if started { out.say(.Info, "started phux on ${name}") }
     Link { line, socket: "", home: .On(name.clone()), through: "", far: name.clone(), started }
+}
+
+/// The one at `socket` itself, for who wants to know why it is not met.
+pub fn at_socket(socket: str, wait: u64) -> Link needs { phux.Io } fails { phux.line.Trouble } {
+    Link { line: phux.met.tried(socket, "", wait)?, socket: socket.clone(), home: .Here, through: "" }
 }
 
 /// The one at the end of a way that is opening, which has to answer before `until`.
