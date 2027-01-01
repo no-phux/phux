@@ -83,17 +83,13 @@ jobs:
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
+      # All of the workspace at once. Some tests read files beside the terminal's package.
       - name: Test its packages
         run: |
-          failed=()
-          for part in wire words engine engine/c state edge terminal server; do
-            echo "::group::$part"
-            (cd "blood/$part" && "$BLOOD" pkg fetch && "$BLOOD" test) || failed+=("$part")
-            echo "::endgroup::"
-          done
-          bun tools/main.ts blood-store test . || failed+=(store)
-          echo "failed: ${failed[*]:-none}"
-          [ "${#failed[@]}" -eq 0 ]
+          bun tools/main.ts blood-store check
+          cd blood/terminal
+          "$BLOOD" pkg fetch
+          "$BLOOD" test
       # As on a person's Mac: no folder for the login, a system that says who connects, and a real shell.
       - name: A shell in a session, with the phux that is out
         if: ${{ !cancelled() }}
