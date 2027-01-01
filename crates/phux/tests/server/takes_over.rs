@@ -380,9 +380,17 @@ fn puts_next_version(from: &Path, to: &Path) -> std::io::Result<()> {
         bytes[at..at + next.len()].copy_from_slice(next);
     }
     assert!(at > 0, "{} says no version", from.display());
-    let partial = to.with_extension("next");
+    let partial = to.with_extension("other");
     std::fs::write(&partial, bytes)?;
     std::fs::set_permissions(&partial, std::fs::Permissions::from_mode(0o755))?;
+    install_over(&partial, to)
+}
+
+/// A program of an update, in the place of one that runs.
+#[cfg(target_os = "linux")]
+fn install_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    let partial = to.with_extension("next");
+    std::fs::copy(from, &partial)?;
     std::fs::rename(partial, to)
 }
 
@@ -436,10 +444,20 @@ fn who_goes_back_has_its_own_edge() -> Tested {
         sees(step);
         assert!(runs()?.to_string_lossy().ends_with(" (deleted)"), "{step}");
     }
-    // Nothing of it stays once the next one has really taken over.
+    // One that really takes over has its own, and nothing of the others stays.
+    install_over(&new, &beside)?;
+    install_over(&new.with_file_name("phux-edge"), &edge)?;
     host.here.does(&["upgrade"])?;
     sees("the next one");
     assert!(runs()?.ends_with("phux-test-server"));
+    let found = format!(
+        "find '{}' -path '*/builds/*/phux-edge'",
+        host.here.home.path().display()
+    );
+    let kept = std::process::Command::new("sh")
+        .args(["-c", &found])
+        .output()?;
+    assert_eq!(String::from_utf8(kept.stdout)?.lines().count(), 1);
     Ok(())
 }
 
