@@ -14,7 +14,7 @@ priv fn sign(status: str, ink: bool) -> str {
     if ink && colour != 0 { "\x1b[${colour}m${glyph}\x1b[0m" } else { glyph }
 }
 
-priv fn row(mut t: phux.Table, status: str, name: str, detail: str, label: str, notes: Vec<str>, ink: bool) {
+priv fn row(mut t: phux.Table, status: str, name: str, detail: str, notes: Vec<str>, label: str, ink: bool) {
     t.row([sign(status, ink), name.clone(), detail.clone()])
     for note in notes { t.row(["", "", "${label}: ${note.trim_start()}"]) }
 }
@@ -25,12 +25,12 @@ priv fn lines_in(text: str) -> Vec<str> { if text.is_empty() { [] } else { [l.cl
 pub fn rows_of(mut t: phux.Table, items: Vec<Item>, heading: str, ink: bool, fix: |str| -> str) {
     t.line("")
     t.line(heading)
-    for i in items { row(mut t, i.status, i.title, i.reason, "fix", [fix(l) for l in lines_in(i.fix_command ?? "")], ink) }
+    for i in items { row(mut t, i.status, i.title, i.reason, [fix(l) for l in lines_in(i.fix_command ?? "")], "fix", ink) }
 }
 
 pub fn report(checks: Vec<Check>, works: Vec<Item>, ink: bool) -> str {
     let t = phux.Table {}
-    for c in checks { row(mut t, c.status, label(c.name), c.detail, "hint", lines_in(c.hint ?? ""), ink) }
+    for c in checks { row(mut t, c.status, label(c.name), c.detail, lines_in(c.hint ?? ""), "hint", ink) }
     rows_of(mut t, works, "What works here", ink, { command => command.clone() })
     "${std.text.join(t.lines(), "\n")}\n\n${summary(checks)}\n"
 }

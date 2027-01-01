@@ -140,7 +140,7 @@ priv fn chain() -> Option<Check> needs { std.sys.Env, std.sys.Process, std.sys.F
     .Some(unseen("remote-cert-chain", "whether the server certificate at ${path} chains to the workload CA"))
 }
 
-priv fn identities(k: phux.kept.Kept) -> Check needs { std.sys.Fs } {
+priv fn identities(k: phux.kept.Kept) -> Check {
     if k.broken.is_empty() && !k.extends && !k.has("remote") { return pass("client-certs", "no remote presents an enrolled workload client certificate") }
     unseen("client-certs", "until when the client certificates of the remotes are good")
 }

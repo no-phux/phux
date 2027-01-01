@@ -36,7 +36,7 @@ pub struct Slot {
 @derive(std.Json)
 priv struct Slots { listeners: Vec<Slot> = [] }
 
-@derive(std.Json)
+@derive(std.Json, Copy)
 priv struct Unwritten { failures: u64 = 0 }
 
 /// Asks it once, for all the checks.

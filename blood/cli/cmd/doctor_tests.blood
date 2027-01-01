@@ -11,15 +11,15 @@ test "counts of the checks close the report" {
 }
 
 test "checks, hints and what works have one column" {
-    let works: Vec<Item> = [item("t", "Transfer", "off", "not on", "do a\ndo b")]
+    let works: Vec<Item> = [item(("t", "Transfer"), "off", "not on", "do a\ndo b")]
     let said = report([pass("config", "fine"), warn("workload-authority", "missing", "init it\n  then retry"), bad("x", "broken", "")], works, false)
     assert said == "✓  Config              fine\n!  Workload authority  missing\n                       hint: init it\n                       hint: then retry\n✗  X                   broken\n\nWhat works here\n–  Transfer            not on\n                       fix: do a\n                       fix: do b\n\n1 failure, 1 warning\n"
 }
 
 test "only the sign has a colour, and off has none" {
     let t = phux.Table {}
-    row(mut t, "fail", "a", "broken", "hint", ["fix it"], true)
-    row(mut t, "off", "b", "not on", "hint", [], true)
+    row(mut t, "fail", "a", "broken", ["fix it"], "hint", true)
+    row(mut t, "off", "b", "not on", [], "hint", true)
     assert std.text.join(t.lines(), "\n") == "\x1b[31m✗\x1b[0m  a  broken\n      hint: fix it\n–  b  not on"
 }
 

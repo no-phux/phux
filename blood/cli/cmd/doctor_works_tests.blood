@@ -18,7 +18,7 @@ test "no agent, one that tells nothing, and one that is read from its screen" {
 }
 
 test "the JSON of an item is what other programs read" {
-    assert std.json.encode(item("skill", "Agent skill", "ok", "fine", "")) == "{\"id\":\"skill\",\"title\":\"Agent skill\",\"status\":\"ok\",\"reason\":\"fine\",\"fix_command\":null,\"fix_action\":null}"
+    assert std.json.encode(item(("skill", "Agent skill"), "ok", "fine", "")) == "{\"id\":\"skill\",\"title\":\"Agent skill\",\"status\":\"ok\",\"reason\":\"fine\",\"fix_command\":null,\"fix_action\":null}"
     assert std.json.encode(notifications(Heard {})).ends_with("\"fix_action\":null,\"push_devices\":[]}")
 }
 
