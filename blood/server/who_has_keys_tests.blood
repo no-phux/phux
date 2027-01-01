@@ -87,7 +87,7 @@ test "nobody is let in before it is known what runs again, unless no edge can sa
     let block = b.block(b.ours)?
     b.h.edge.comes = true
     assert b.h.is_back()
-    b.h.review_for_itself(block, true)
+    b.h.review_for_itself(block)
     assert !b.h.is_back()
     for one in b.h.take_jobs() { b.h.stored(one.number, .Payload(.Some(store.Payload { options: json_of("{}") }))) }
     assert !b.h.has_work() && !b.h.is_back()

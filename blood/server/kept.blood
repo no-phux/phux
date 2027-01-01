@@ -157,9 +157,9 @@ pub fn Host.go_on(mut h: Host) {
             .Asks(client, ask) => h.ask(client, ask),
             .NotTakenBack { block, run, generation } => h.not_taken_back(block, run, generation),
             .Decides(said, what) => h.knowing(said, what),
-            .Again(block) => h.review_for_itself(block, true),
+            .Again(block) => h.review_for_itself(block),
             .NamesAgain(block) => h.review_for_itself(block, false),
-            .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block, true) },
+            .AgainIfOver(block, run) => if h.run_is_over(block, run) { h.review_for_itself(block) },
         }
     }
 }

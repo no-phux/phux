@@ -60,7 +60,7 @@ priv fn may_open_again(rights: state.Rights, need: Option<wire.Need>, row: wire.
 }
 
 /// The server begins what an earlier one had running, or says what it is that a person has to begin.
-pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey, begins: bool) {
+pub fn Host.review_for_itself(mut h: Host, block: wire.BlockKey, begins: bool = true) {
     let .Some(row) = h.m.blocks.get_cloned(block) else { return }
     let op = wire.OpRunAgain { block, expected: row.revision }
     h.review(Review { block, revision: row.revision, client: .None, ask: .None, op, only_says: !begins })
