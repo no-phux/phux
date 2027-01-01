@@ -117,7 +117,7 @@ pub fn Keeper.new(move runs: Runs, a: Around) -> Keeper needs { Keeps } {
 /// What phux brings along is there before anything of it runs.
 pub fn bring_own(profile: str) needs { Keeps } fails { Refused } {
     let root = plugin.own_root() ?? { return }
-    if place.guard.in_use_at(root) is .Some(used) { fail refused("$used is the phux that you use") }
+    if place.guard.kept_from(root) is .Some(used) { fail refused("$used is the phux that you use") }
     let _ = plugin.bring_to(root, VERSION, profile) catch { no => fail refused("what phux brings along can't be put in place: ${no.text()}") }
 }
 

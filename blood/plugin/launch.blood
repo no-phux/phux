@@ -74,10 +74,13 @@ pub fn integrations(all: Vec<Configured>) -> Vec<Found> needs { std.sys.Fs, std.
     out
 }
 
+priv const MOST_TEMPLATES: u64 = 512
+
 priv fn templates(root: str) -> Vec<str> needs { std.sys.Fs } fails { NoLaunch } {
     let dir = std.path.join(root, "integrations")
     let names = try { std.sys.Fs.list(dir)? } catch { e => { if e.kind is .NotFound { return [] }; fail .Other("could not read integration directory ${dir}: ${config.io_reason(e)}") } }
     let out: Vec<str> = [std.path.join(dir, e.name) for e in names if e.name.ends_with(".toml") && e.name.len() > 5]
+    if out.len() > MOST_TEMPLATES { fail .Other("there are more than ${MOST_TEMPLATES} integrations in ${dir}") }
     out.sort()
     out
 }

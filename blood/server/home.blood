@@ -5,10 +5,11 @@ priv const STORE: str = "v2.sqlite3"
 priv fn home_of() -> str needs { std.sys.Env } { std.sys.Env.var_non_empty("HOME") ?? "/" }
 
 /// Makes the folder, if nobody else can write in it, and nothing else is there.
-priv fn prepare(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { Refused } {
+priv fn prepare(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc } fails { Refused } {
+    // Before a folder is made there.
+    if place.guard.kept_from(dir) is .Some(root) { fail refused("refusing to put a 2.0 store at $dir: a phux that is in use has $root") }
     for i in 1..dir.len() + 1 { if i == dir.len() || dir.byte(i) == '/' { std.sys.Fs.create_dir_mode(dir[..i].clone(), 0o700) ?? {} } }
     let at = std.sys.Fs.resolve(dir) ?? { fail refused("$dir can not be made") }
-    if place.guard.in_use_at(at) is .Some(root) { fail refused("refusing to put a 2.0 store at $at: a phux that is in use has $root") }
     let is = std.os.lstat(at) ?? { fail refused("$dir can not be read") }
     if std.os.current_euid() != Option.Some(std.sys.stat_uid(is)) || std.sys.stat_meta(is).mode & 0o022 != 0 { fail refused("others can write in $at") }
     let file = "$at/$STORE"
