@@ -5,12 +5,12 @@
 local core = ...
 local run, guard, host, now, encode, decode, wide, narrow = core.run, core.guard, core.host, core.now, core.encode, core.decode, core.wide, core.narrow
 local type, pairs, ipairs, select, error = type, pairs, ipairs, select, error
-local tostring, rawequal, setmetatable = tostring, rawequal, setmetatable
+local tostring, tonumber, rawequal, setmetatable = tostring, tonumber, rawequal, setmetatable
 local globals, loadstring = _G, loadstring
 local format, sub, find, match, gsub, gmatch, byte = string.format, string.sub, string.find, string.match, string.gsub, string.gmatch, string.byte
 local insert, remove, concat = table.insert, table.remove, table.concat
 local floor, huge, max, min = math.floor, math.huge, math.max, math.min
-local getinfo = debug.getinfo
+local getinfo, running = debug.getinfo, coroutine.running
 local io, os, debug, package, coroutine = io, os, debug, package, coroutine
 local open_file, read_from, close_file = io.open, getmetatable(io.stdout).__index.read, io.close
 

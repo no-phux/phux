@@ -94,7 +94,7 @@ when nothing is watched, when that can't be read, and when it does not fit in a 
 **Who is paired.** Before `phuxd` lets someone move a block to where others gain by it, or put something else in a block
 that a key starts, it asks `{"paired": null, "ask": 6}`. The answer is from the files at that moment: everybody with a
 record that counts, also where no listener lets them in now. Nobody was ever paired: that is `[]`. `starts` has the
-links that will start a block and were not used yet. Both are `null`, with `why`, when only one of them can't be read or
+links to start a block, in use or not. Both are `null`, with `why`, when only one of them can't be read or
 they do not fit in a line. Then only the owner does such things.
 
 **When the records can't be read.** As today. Nobody new comes in on a record that can't be read. Those who are
@@ -139,9 +139,10 @@ From then on no byte of it passes through `phuxd`. The edge dials, stamps `withi
 server to it, as [`hub/way.rs`](src/hub/way.rs) does. It says `{"reached": "box", "host": "…"}` when it learns which host that
 is. When the record of `guest` is taken back, its way ends at once.
 
-**For a command** (`phux attach box`, `--remote`) no server is needed. The command starts `phux-edge pipe box` with a
-socket pair as descriptor 0. The first line back is empty when it got there, or `sign-in WHY`, `refused WHY` or `lost
-WHY`, as with `phux host-pipe` today. Then frames follow as on the local socket. `ssh` can still ask on the terminal.
+**For a command** (`phux attach box`, `--remote`) no server is needed. The command starts `phux-edge pipe box` with one end of a
+socket pair as descriptor 0, and with `pipe --start box` a server is started there if none runs. `phux-edge sign-in box`
+only opens the way, which stays open a while for whoever comes next. The first line back is empty when it got there, or `sign-in WHY`, `refused WHY` or `lost
+WHY`, as with `phux host-pipe`, which is the same code ([`pipe.rs`](src/pipe.rs)) behind a socket that the caller listens on. Then frames follow as on the local socket. `ssh` can still ask on the terminal.
 Each new try is a new pipe. Keys and tokens never come into the command's own process.
 
 **Pairing and records** (`phux pair`, `host`, `workload`) are commands of `phux-edge` that work on the files, as they
@@ -197,13 +198,36 @@ which is `null` when it did not.
 
 | To the edge | What it does, and says |
 | --- | --- |
-| `{"blocks": {"host": KEY, "there": [KEY, …]}}` | Right behind the greeting: every block that this host has, with those that were closed and can still come back. Whoever was invited to one that is not there has nothing left, and nobody has who was invited by a store that was here before. Where they do not fit in a line, `there` is `null` and never a part of them: then nobody is ended by it, but the rest holds. |
+| `{"blocks": {"host": KEY, "there": [KEY, …]}}` | Right behind the greeting, but never from a server whose store is only for now: that would end everybody whom the real one invited. All else works without it. It says every block that this host has, with those that were closed and can still come back. Whoever was invited to one that is not there has nothing left, and nobody has who was invited by a store that was here before. Where they do not fit in a line, `there` is `null` and never a part of them: then nobody is ended by it, but the rest holds. |
 | `{"links_end": KEY}` | The block is gone for good. So are the browser links to it, and whoever was invited to nothing else. |
 | `{"listeners": null, "ask": 3}` | `{"listeners": […], "ask": 3}`, as `phux status` shows them. Without a number the edge says it after each change. Only the answer has the replies that lately could not leave this computer: those change all the time. |
-| `{"paired": null, "ask": 6}` | `{"paired": [{…}], "starts": [{"id": …, "block": KEY}], "why": null, "ask": 6}`: who is paired, here or not. |
+| `{"paired": null, "ask": 6}` | `{"paired": [{…}], "starts": [{"id": …, "block": KEY}], "tailnet_owner": false, "why": null, "ask": 6}`: who is paired, here or not. `tailnet_owner` says whether the owner's own devices come in by who they are on the tailnet; they have no record, so they are not in the list. |
 | `{"computers": null, "ask": 3}` | `{"computers": […], "why": null, "ask": 3}`: what runs on each computer that is linked, or why it is away. It takes 3 s at most. Where there is too much for a line, the computers with the most are named without it, and `why` in each says so. |
 | `{"config": null, "ask": 4}` | It reads the config again, and links the computers that it names now: `{"config": true, "why": null, "ask": 4}`. |
 | `{"door": {"port_range": null, "linger_secs": 0}, "ask": 5}` | It opens a way in over QUIC for one `phux attach --ssh`, for paired devices that have its token: `{"door": {…}, "why": null, "ask": 5}`. Who may ask for it is up to `phuxd`. The token is for who asked alone, and never in a log. |
+| `{"grant": {…}, "ask": 9}` | `{"grant": true, "why": null, "ask": 9}`, or `false` and why nothing could be posted to that. |
+| `{"push": {"to": {…}, "waiting": 2, "working": 1}}` | It posts both counts there, once. There is no answer. |
+
+**Phones that are away.** A phone says with `host.away` where to post while its app is closed: `gateway`, `grant` (a secret)
+and `host`. `phuxd` asks with `grant` whether that is of use, and gives the phone the `why` if not. It keeps what the
+phone left in its store, next to who left it, and never prints it. Whom to tell, and when, is up to `phuxd`, as
+[`absent.rs`](../phux-server/src/server/absent.rs) has it:
+
+- Every 5 s it compares both counts with what it last sent for each device, and says `push` only where they differ.
+- Nothing goes to a device while the connection on which it said that is there. When it comes back and goes again, it is
+  told anew.
+- Whoever left it must still be able to ask for it now. Who that is decides how `phuxd` knows:
+  - the owner on this computer always can;
+  - the owner's device by its name on the tailnet (the id that `is_tailnet_owner_id` knows) can while `tailnet_owner` in
+    the answer to `paired` is `true`, and is forgotten when it is `false`. It is never in the list;
+  - any other can while it is in that list and may approve. Else it is forgotten.
+
+  While `paired` is `null`, or there is no answer, nothing is sent on a record, and nobody is forgotten for it.
+- The edge posts one at a time to each phone. What comes meanwhile waits, and only the newest of it is posted.
+
+Two counts are all that leaves this computer. No other field can be said, so no name, question or text of a pane gets
+into a push, or into the log of one. Whether this computer may post at all is in the administrator's policy, which the
+edge reads each time. So `phuxd` needs an edge too where a device left something and nobody listens.
 
 ## What stays fixed
 

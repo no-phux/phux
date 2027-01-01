@@ -10,12 +10,12 @@ priv fn sample() -> Plan {
 priv fn patched(move r: Reconciled) -> str { match r { .Patched(text) => text, .Current => "current", .Strange(why) => why } }
 
 test "a new unit is up to date, and says back what was put in" {
-    for m in [Manager.Launchd, Manager.Systemd] {
+    for m in [place.unit.Manager.Launchd, place.unit.Manager.Systemd] {
         let body = sample().unit(m)
         assert patched(reconciled(m, body)) == "current"
-        assert unit_env(m, body, "PHUX_WS_TOKENS") == .Some("/s/50% of $$HOME")
-        assert unit_env(m, body, "PHUX_SOCKET") == .Some("/r/x.sock")
-        assert unit_env(m, body, "PHUX_WS_ADDR") is .None
+        assert place.unit.value(m, body, "PHUX_WS_TOKENS") == .Some("/s/50% of $$HOME")
+        assert place.unit.value(m, body, "PHUX_SOCKET") == .Some("/r/x.sock")
+        assert place.unit.value(m, body, "PHUX_WS_ADDR") is .None
         assert patched(with_binary(m, body, "/opt/a & b/phux")) == "current"
         assert patched(with_binary(m, body, "/new/phux")).contains("/new/phux")
     }
@@ -48,7 +48,7 @@ test "a unit of another shape is left alone" {
 test "a unit that runs its script keeps the shell" {
     let p = sample()
     p.restore = .Some("/s/it's.json")
-    for m in [Manager.Launchd, Manager.Systemd] { assert patched(with_binary(m, p.unit(m), "/new/phux")) == "current" }
+    for m in [place.unit.Manager.Launchd, place.unit.Manager.Systemd] { assert patched(with_binary(m, p.unit(m), "/new/phux")) == "current" }
     assert p.script().contains("archive='/s/it'\\''s.json'")
 }
 
@@ -58,6 +58,6 @@ test "a listener is added to a plist, and replaced there" {
     p.listen = .Some("0.0.0.0:1")
     p.quic = .Some("0.0.0.0:2")
     let new = with_listeners(body, p)
-    assert unit_env(.Launchd, new, "PHUX_WS_ADDR") == .Some("0.0.0.0:1")
-    assert unit_env(.Launchd, new, "PHUX_QUIC_ADDR") == .Some("0.0.0.0:2")
+    assert place.unit.value(.Launchd, new, "PHUX_WS_ADDR") == .Some("0.0.0.0:1")
+    assert place.unit.value(.Launchd, new, "PHUX_QUIC_ADDR") == .Some("0.0.0.0:2")
 }

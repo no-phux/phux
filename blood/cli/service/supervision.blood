@@ -5,13 +5,8 @@ namespace phux.service
 /// For `phux service status` and `phux doctor`.
 pub const ARMED: str = "the running server keeps its panes and stays unsupervised, so a crash before the hand-over is not caught by anything; supervision begins at the next login, or at the first `phux` command after that server exits, and `phux service uninstall` cancels it"
 
-/// Says that a unit waits. Beside the unit nothing tells one that waits from one that somebody stopped.
-pub fn marker() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.state_dir()}/service-adopt-pending" }
-
-pub fn is_marked() -> bool needs { std.sys.Env, std.sys.Process, std.sys.Fs } { std.sys.Fs.exists(marker()) ?? false }
-
 pub fn mark(unit: str) -> Result<(), str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let path = marker()
+    let path = place.unit.marker()
     if (try std.sys.Fs.make_dir_all(place.folder(path))) is .Err(e) { return .Err("could not create ${place.folder(path)}: ${phux.line.in_words(e)}") }
     match phux.files.write(path, "${unit}\n") {
         .Ok(_) => .Ok(()),
@@ -19,34 +14,29 @@ pub fn mark(unit: str) -> Result<(), str> needs { std.sys.Env, std.sys.Process, 
     }
 }
 
-pub fn unmark() needs { std.sys.Env, std.sys.Process, std.sys.Fs } { std.sys.Fs.remove(marker()) ?? {} }
+pub fn unmark() needs { std.sys.Env, std.sys.Process, std.sys.Fs } { std.sys.Fs.remove(place.unit.marker()) ?? {} }
 
 /// What a marker says. It does not say whether the unit runs.
 @derive(Copy)
-priv enum Waits { No, Gone, Yes(Manager) }
+priv enum Waits { No, Gone, Yes(place.unit.Manager) }
 
 /// `socket` is that of the server that is meant, or empty for the unit whatever server it has.
 priv fn waits(socket: str) -> Waits needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if !is_marked() { return .No }
-    let .Some(m) = manager() else { return .No }
-    if !(unit_path(m) is .Ok(_)) { return .No }
-    let .Some(body) = unit_text(m) else { return .Gone }
-    if socket.is_empty() || serves(m, body, socket) { .Yes(m) } else { .No }
+    if !place.unit.is_marked() { return .No }
+    let .Some(m) = place.unit.manager() else { return .No }
+    if !(place.unit.path(m) is .Ok(_)) { return .No }
+    let .Some(body) = place.unit.text(m) else { return .Gone }
+    if socket.is_empty() || place.unit.serves(m, body, socket) { .Yes(m) } else { .No }
 }
 
 /// Whether this profile's unit waits for its first start.
 pub fn is_armed() -> bool needs { std.sys.Env, std.sys.Process, std.sys.Fs } { waits("") is .Yes(_) }
 
-/// Where the server of a unit listens. Nobody gives it the `PHUX_SOCKET` of this program.
-pub fn socket_of(m: Manager, body: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { unit_env(m, body, "PHUX_SOCKET") ?? place.own_socket() }
-
-pub fn serves(m: Manager, body: str, socket: str) -> bool needs { std.sys.Env, std.sys.Process, std.sys.Fs } { place.same(socket_of(m, body), socket) }
-
 /// The unit that waits for the server at `socket` to end. One that the system runs already waits no more.
 pub fn armed_unit(socket: str) -> Option<str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     let .Yes(m) = waits(socket) else { return .None }
     if unit_runs(m) { return .None }
-    match unit_path(m) { .Ok(p) => .Some(p), .Err(_) => .None }
+    match place.unit.path(m) { .Ok(p) => .Some(p), .Err(_) => .None }
 }
 
 /// Takes away a marker that nothing waits behind any more: a login starts a unit without phux.
@@ -81,14 +71,14 @@ pub enum Supervision {
     Armed,
     Stopped,
     /// Without `linger` it ends when the person logs out.
-    Running { manager: Manager, linger: bool },
+    Running { manager: place.unit.Manager, linger: bool },
 }
 
 pub fn supervision(socket: str) -> Supervision needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let .Some(m) = manager() else { return .Unsupported }
+    let .Some(m) = place.unit.manager() else { return .Unsupported }
     if armed_unit(socket) is .Some(_) { return .Armed }
-    let .Some(body) = unit_text(m) else { return .Unsupervised }
-    if !serves(m, body, socket) { return .Unsupervised }
+    let .Some(body) = place.unit.text(m) else { return .Unsupervised }
+    if !place.unit.serves(m, body, socket) { return .Unsupervised }
     if !unit_runs(m) { return .Stopped }
     .Running { manager: m, linger: m is .Launchd || lingers() }
 }
@@ -97,17 +87,17 @@ pub fn supervision(socket: str) -> Supervision needs { std.sys.Env, std.sys.Proc
 /// Nothing for a server that phux starts itself.
 pub fn unit_command(s: Supervision, ends_first: bool) -> Option<Vec<str>> needs { std.sys.Env, std.sys.Process } {
     let loaded = match s { .Running { .. } => true, .Stopped => false, _ => return .None }
-    let .Some(m) = manager() else { return .None }
-    if m is .Systemd { return .Some(["systemctl", "--user", if ends_first { "restart" } else { "start" }, systemd_unit()]) }
-    if !loaded { return match unit_path(m) { .Ok(path) => .Some(["launchctl", "bootstrap", "gui/${uid()}", path]), .Err(_) => .None } }
-    .Some(if ends_first { ["launchctl", "kickstart", "-k", launchd_target()] } else { ["launchctl", "kickstart", launchd_target()] })
+    let .Some(m) = place.unit.manager() else { return .None }
+    if m is .Systemd { return .Some(["systemctl", "--user", if ends_first { "restart" } else { "start" }, place.unit.systemd_unit()]) }
+    if !loaded { return match place.unit.path(m) { .Ok(path) => .Some(["launchctl", "bootstrap", "gui/${place.unit.uid()}", path]), .Err(_) => .None } }
+    .Some(if ends_first { ["launchctl", "kickstart", "-k", place.unit.launchd_target()] } else { ["launchctl", "kickstart", place.unit.launchd_target()] })
 }
 
 /// The system would start the one at `socket` again by itself. systemd waits a while before it does.
 priv fn tends(s: Supervision) -> bool needs { std.sys.Env, std.sys.Process } {
     if s is .Running { .. } { return true }
-    if !(s is .Stopped) || !(manager() is .Some(.Systemd)) { return false }
-    let ask: Vec<str> = ["systemctl", "--user", "show", "--property=ActiveState", "--value", systemd_unit()]
+    if !(s is .Stopped) || !(place.unit.manager() is .Some(.Systemd)) { return false }
+    let ask: Vec<str> = ["systemctl", "--user", "show", "--property=ActiveState", "--value", place.unit.systemd_unit()]
     match try phux.files.said(ask) { .Ok(d) => std.text.from_utf8_lossy(d.stdout).trim() == "activating", .Err(_) => false }
 }
 
@@ -124,7 +114,7 @@ pub fn revived(mut out: phux.Out, socket: str) -> bool needs { phux.Io } {
 
 /// Without this, the units of a person end when they log out, and start only when they log in.
 pub fn lingers() -> bool needs { std.sys.Process } {
-    match try phux.files.said(["loginctl", "show-user", "${uid()}", "--property=Linger", "--value"]) {
+    match try phux.files.said(["loginctl", "show-user", "${place.unit.uid()}", "--property=Linger", "--value"]) {
         .Ok(d) => d.status is .Code { code: 0 } && std.text.from_utf8_lossy(d.stdout).trim() == "yes",
         .Err(_) => false,
     }
@@ -137,7 +127,7 @@ pub fn linger(mut out: phux.Out) needs { phux.Io } {
         // It may be on and still say that something failed.
         if did is .Err(why) {
             if !lingers() {
-                let who = std.sys.Env.var("USER") ?? "${uid()}"
+                let who = std.sys.Env.var("USER") ?? "${place.unit.uid()}"
                 out.warn("service: linger is off, so the server stops at logout and starts only at\nthe next login, not at boot. ${why}\n  run: sudo loginctl enable-linger ${who}")
                 return
             }

@@ -388,3 +388,18 @@ void phux_lua_close(Vm *vm) {
 
 /* The time that all threads of this process have used. */
 double phux_lua_cpu(void) { return now(CLOCK_PROCESS_CPUTIME_ID); }
+
+static const uint8_t TYPES[] = {
+#embed "../../crates/phux/lua/rex.d.lua"
+};
+static const uint8_t COMMAND[] = {
+#embed "../../crates/phux-lua/src/rex.sh"
+};
+
+/* A file that phux writes for others: what an editor knows `rex` by, and the command `rex`. */
+uint64_t phux_lua_file(uint32_t which, uint8_t *to, uint64_t room) {
+  const uint8_t *from = which ? COMMAND : TYPES;
+  uint64_t n = which ? sizeof COMMAND : sizeof TYPES;
+  memcpy(to, from, n < room ? n : room);
+  return n;
+}

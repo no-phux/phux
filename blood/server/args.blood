@@ -30,6 +30,19 @@ pub fn Asked.edge_args(asked: Asked, program: str, socket: str, phux: str) -> Ve
     out
 }
 
+/// What the edge is asked for besides, by the option and by the variable of a unit.
+pub const LISTENERS: [(str, str); 2] = [("--listen", "PHUX_WS_ADDR"), ("--quic", "PHUX_QUIC_ADDR")]
+
+/// Listens where the unit says too, if nobody said another address. A process that began again in place has the arguments
+/// and the environment from before the unit was written anew.
+pub fn Asked.listens(mut asked: Asked, unit: str -> Option<str>) {
+    for (option, name) in LISTENERS {
+        if asked.outside.contains(option) { continue }
+        let at = unit(name) ?? { continue }
+        if (try std.sys.SocketAddr.parse(at)) is .Ok(_) { asked.outside.append_move([option.clone(), at]) }
+    }
+}
+
 /// Why it does not start. `usage` is for a mistake in the arguments.
 @derive(Eq, Show)
 pub struct Refused { pub why: str, pub usage: bool = false }
