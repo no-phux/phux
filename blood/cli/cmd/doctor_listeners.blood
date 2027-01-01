@@ -27,7 +27,7 @@ priv fn stand_ins(all: Vec<Slot>) -> Vec<str> {
 priv fn listeners(socket: str, h: Heard) -> Check needs { phux.Io } {
     if h.absent { return warn("remote-listeners", "no server to ask about remote listeners", START) }
     if h.no is .Some(no) {
-        let is_gone = phux.place.not_a_socket(socket) is .None && phux.probe.look(socket) is .Stale
+        let is_gone = place.not_a_socket(socket) is .None && phux.probe.look(socket) is .Stale
         return warn("remote-listeners", "could not ask the server about remote listeners: ${no.message}",
             if is_gone { "the socket may be stale — remove it and start a fresh server" } else { "see the server log for why this request failed" })
     }

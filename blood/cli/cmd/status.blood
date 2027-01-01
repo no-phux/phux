@@ -71,7 +71,7 @@ pub fn run(c: Status, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         .Ok(l) => l,
         .Err(no) => {
             if !out.json || no.code != "no_server" { fail no }
-            let socket = if out.socket.is_empty() { phux.place.socket() } else { out.socket.clone() }
+            let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
             out.answer(Absent { socket, error: AbsentWhy { code: no.code.clone(), message: no.message.clone() }, remedy: no.remedy.clone() })
             return no.exit
         },
@@ -104,7 +104,7 @@ pub fn run(c: Status, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         ("Sessions", "${made.len()}"),
     ]
     if awake is .Some(a) { fields.push(("Keep awake", keeps_awake(a))) }
-    fields.push(("Log", phux.place.log()))
+    fields.push(("Log", place.log()))
     for line in phux.key_values(fields) { out.line(line) }
     out.line("")
     let t = phux.Table.of(["SESSION", "TABS", "BLOCKS", "CLIENTS"])

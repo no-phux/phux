@@ -179,7 +179,7 @@ pub fn Out.end(mut o: Out, exit: u8) -> u8 needs { std.sys.Stdio } {
     o.refuse(Refusal {
         code: "cli_error",
         message: std.text.join([e.message.clone() for e in errors], "; "),
-        remedy: if hints.is_empty() { "fix what the message names and retry; `phux doctor` checks the install" } else { std.text.join(hints, "\n") },
+        remedy: if hints.is_empty() { ADVICE.clone() } else { std.text.join(hints, "\n") },
         exit,
     })
 }

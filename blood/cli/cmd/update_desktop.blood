@@ -182,7 +182,7 @@ pub fn built_at(app: str) -> Option<i64> needs { std.sys.Fs } {
 
 priv fn replace_app(here: Here, p: Plan, build: Build, app: str) needs { Outside, phux.Io } fails { phux.Refusal } {
     if is_known_older(app, p, build) { fail older_app(build) }
-    let place = phux.place.folder(app)
+    let place = place.folder(app)
     // Beside the app, so that it gets to its place in one step.
     let dir = staging(place)?
     defer swept(dir)

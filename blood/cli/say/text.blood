@@ -1,6 +1,9 @@
 /// Names and messages that come from elsewhere, made safe to print.
 namespace phux
 
+/// As one word of a shell.
+pub fn shell_quoted(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+
 /// `'value'`. No character in it can move the cursor or turn the line around.
 pub fn quoted(value: str) -> str { "'${seen(value, "")}'" }
 

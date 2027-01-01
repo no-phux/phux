@@ -30,6 +30,9 @@ The struct is the only declaration. Its comment is the help, each field is an op
 - `phux.link.of(mut out, target)` connects to the server that a TARGET means. `here(mut out, true)` starts one if none runs.
   Then `block`, `blocks`, `session`, `read`, `change`, `type_in`, and `watch` with `news` for what waits. What only reads is
   asked again after a lost connection. A change is not: `change_as` takes an operation id that `became` asks about later.
+- `place` (in `blood/config`) knows where the socket, the state and the log of this profile are. The server may ask it too.
+- `phux.cfg.in_use()` is the settings, and `phux.cfg.ring_quietly` lets a server that runs read them again. What a plugin is,
+  where it is kept and who changes that is in `blood/plugin`; `phux.plugins.seen_on` adds what the server says of it.
 - `phux.address.Address` is the only thing that prints `@3`. It has the computer in it, and `local()` gives nothing for a
   block of another one. Never print `wire.Alias`.
 - `out` writes. `line`, `table` and `answer` go to stdout; `info`, `ok` and `warn` to stderr, and behind `--json` they wait.
@@ -38,7 +41,6 @@ The struct is the only declaration. Its comment is the help, each field is an op
 ## Not here yet
 
 - QUIC, TLS and iroh: `phux.there.dial` is the one place that connects to another computer, for `--remote`.
-- The configuration. `phux.kept` reads the few settings that a command needs, and not the files under `extends`.
-  `link/names.blood` and the name of a session in `phux new` wait for the whole.
+- `phux terminfo host`, which goes over ssh and waits for the same.
 - The server. A command that needs one starts `phuxd` from the folder that `phux` itself is in, and `phux server` becomes it.
 - The store. `phux server restore`, and how much a 1.x server beside this one still has, wait for it.

@@ -60,7 +60,7 @@ const ALONE = ["blood/dev", "blood/engine", "blood/model", "plugins/claude-talk"
   },
 );
 /** These are built where they are, in one workspace, and lie in it as they do in the repository. */
-const MEMBERS = ["cli", "server", "wire"].map((name) => `blood/${name}`);
+const MEMBERS = ["cli", "config", "plugin", "server", "wire"].map((name) => `blood/${name}`);
 for (const under of MEMBERS)
   ALONE.push({ cwd: join(ROOT, "blood"), root: join(ROOT, "blood"), from: "blood", under });
 /** The client's program is not in the workspace. */

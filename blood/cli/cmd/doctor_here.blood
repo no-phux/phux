@@ -8,10 +8,29 @@ pub fn may_be(path: str) -> bool needs { std.sys.Fs } {
 
 pub fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
 
-priv fn settings_check(k: phux.kept.Kept) -> Check needs { std.sys.Fs } {
-    if !there(k.path) { return pass("config", "no config at ${k.path} (shipped defaults apply)") }
-    if !k.broken.is_empty() { return bad("config", "cannot read ${k.path}: ${k.broken}", "run `phux config check` for the parse position") }
-    unseen("config", "whether phux knows every key in ${k.path}")
+priv fn settings_check() -> Check needs { phux.Io } {
+    let path = config.config_path()
+    if !may_be(path) { return pass("config", "no config at ${path} (shipped defaults apply)") }
+    let text = match try phux.cfg.own_text(path) {
+        .Ok(text) => text,
+        .Err(e) => return bad("config", e.text().replace("could not read", "cannot read"), "fix the file's permissions, or point XDG_CONFIG_HOME elsewhere"),
+    }
+    let found = match try config.check(text, path, phux.cfg.themes()) { .Ok(r) => r, .Err(e) => return bad("config", e.text(), "run `phux config check` for the parse position") }
+    let n = found.findings.len()
+    if n == 0 { return pass("config", "${path} is valid") }
+    let hint = "run `phux config check` for the full list with key paths"
+    if found.is_ok() { warn("config", "${n} warning${if n == 1 { "" } else { "s" }} in ${path}", hint) } else { bad("config", "${n} problem${if n == 1 { "" } else { "s" }} in ${path}", hint) }
+}
+
+/// Whether every plugin that the settings name loads, and is still the one that was installed.
+priv fn plugins() -> Check needs { phux.Io } {
+    let s = match try phux.plugins.seen_alone() { .Ok(s) => s, .Err(e) => return bad("plugins", e.text(), "run `phux config check`") }
+    if !s.health.errors.is_empty() {
+        return bad("plugins", std.text.join(s.health.errors, "; "), "`phux plugin list` names each one; `phux plugin update` installs a package anew")
+    }
+    let unknown: Vec<str> = match s.packages { .Ok(p) => p.notes.clone(), .Err(e) => [e.text()] }
+    if !unknown.is_empty() { return warn("plugins", std.text.join(unknown, "; "), "run `phux doctor` again when no `phux plugin` command runs") }
+    pass("plugins", "${s.rows.len()} plugin${if s.rows.len() == 1 { "" } else { "s" }}")
 }
 
 pub fn environment(names: Vec<str>) -> Check {
@@ -24,7 +43,7 @@ pub fn environment(names: Vec<str>) -> Check {
 
 /// Every profile has its own sessions, and a program that was just built has a profile of its own: "my sessions are gone".
 priv fn instance() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let (profile, state) = (phux.place.profile(), phux.place.state_dir())
+    let (profile, state) = (place.profile(), place.state_dir())
     if profile == "default" { return pass("instance", "profile ${profile}; state ${state}") }
     let why = if std.sys.Env.var("PHUX_PROFILE") is .Some(_) { "PHUX_PROFILE is set" } else { "a development build, not an installed release" }
     warn("instance", "profile ${profile} (${why}); state ${state}",
@@ -33,10 +52,10 @@ priv fn instance() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
 
 /// Several computers may have one home. Then the stores are on a network, where SQLite does not work for two of them.
 priv fn state() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let dir = phux.place.state_dir()
-    if phux.place.foreign_state() is .Some(note) { return warn("state", note, "each machine sharing this home keeps its own sessions; nothing was moved") }
+    let dir = place.state_dir()
+    if place.foreign_state() is .Some(note) { return warn("state", note, "each machine sharing this home keeps its own sessions; nothing was moved") }
     let at = dir.clone()
-    while !there(at) && at.len() > 1 && at.contains("/") { at = phux.place.folder(at) }
+    while !there(at) && at.len() > 1 && at.contains("/") { at = place.folder(at) }
     if on_network(std.sys.Fs.resolve(at) ?? at.clone(), mounts()) is .Some(kind) {
         return warn("state", "${dir} is on a network filesystem (${kind})", "SQLite stores there are safe only while one machine uses them; point XDG_STATE_HOME at a local disk")
     }
@@ -99,16 +118,16 @@ pub fn socket_path(socket: str) -> Check {
 
 /// Where a crash would have been logged, and whether it could have been.
 priv fn logs() -> Check needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let (dir, log) = (phux.place.state_dir(), phux.place.log())
+    let (dir, log) = (place.state_dir(), place.log())
     let n = match try phux.logs.client_logs(dir) { .Ok(all) => all.len(), .Err(_) => 0 }
     let detail = "server log ${log}${if there(log) { "" } else { " (not created yet)" }}; ${count(n, "client log", "client logs")}; state dir ${dir}"
-    let is_shut = match try phux.place.at_end(dir) { .Ok(s) => s.mode & 0o222 == 0, .Err(_) => false }
+    let is_shut = match try place.at_end(dir) { .Ok(s) => s.mode & 0o222 == 0, .Err(_) => false }
     if !is_shut { return pass("logs", detail) }
     warn("logs", "${detail} — state dir is not writable", "the next crash would leave no log; restore write access with `chmod u+w ${dir}`")
 }
 
 priv fn in_state(variable: str, name: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    std.sys.Env.var(variable) ?? "${phux.place.state_dir()}/${name}"
+    std.sys.Env.var(variable) ?? "${place.state_dir()}/${name}"
 }
 
 priv fn is_operators() -> bool needs { std.sys.Env } { std.sys.Env.var("PHUX_WS_TLS_CERT") is .Some(_) || std.sys.Env.var("PHUX_WS_TLS_KEY") is .Some(_) }
@@ -135,19 +154,24 @@ priv fn ca() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { in_stat
 
 /// Whether phones, which trust the CA of this computer, can trust the certificate of its server.
 priv fn chain() -> Option<Check> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let path = "${phux.place.state_dir()}/remote-cert.pem"
+    let path = "${place.state_dir()}/remote-cert.pem"
     if is_operators() || !may_be(path) || !may_be(ca()) { return .None }
     .Some(unseen("remote-cert-chain", "whether the server certificate at ${path} chains to the workload CA"))
 }
 
-priv fn identities(k: phux.kept.Kept) -> Check {
-    if k.broken.is_empty() && !k.extends && !k.has("remote") { return pass("client-certs", "no remote presents an enrolled workload client certificate") }
+priv fn identities(k: Result<config.Loaded, config.Trouble>) -> Check {
+    let .Ok(l) = k else {
+        let why = if k is .Err(e) { e.text() } else { "" }
+        return warn("client-certs", "could not read the remote registry (${why})", "fix the config (`phux config check`), then rerun `phux doctor`")
+    }
+    if !l.config.remote.any({ r => r.client_cert is .Some(_) || r.client_key is .Some(_) }) { return pass("client-certs", "no remote presents an enrolled workload client certificate") }
     unseen("client-certs", "until when the client certificates of the remotes are good")
 }
 
 /// It speaks only when a certificate for browsers is asked for, or may be.
-priv fn browser(k: phux.kept.Kept) -> Option<Check> {
-    if !k.broken.is_empty() || !k.extends && !k.has("browser") { return .None }
+priv fn browser(k: Result<config.Loaded, config.Trouble>) -> Option<Check> {
+    let .Ok(l) = k else { return .None }
+    if l.config.browser.certificate is .None { return .None }
     .Some(unseen("browser-cert", "whether browsers get a certificate"))
 }
 

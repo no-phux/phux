@@ -57,7 +57,7 @@ pub struct One { pub id: str, pub path: str, pub report: str }
 priv fn One.of(w: Written) -> One { One { id: w.id.clone(), path: w.dir.clone(), report: "${w.dir}/report.md" } }
 
 pub fn run(c: Report, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let root = "${phux.place.state_dir()}/reports"
+    let root = "${place.state_dir()}/reports"
     match c {
         .All(_) => list(root, mut out),
         .New(one) => new(one, root, mut out)?,
@@ -90,7 +90,7 @@ priv fn new(c: New, root: str, mut out: phux.Out) -> u8 needs { phux.Io } fails 
     }
     let note = std.text.join(c.note, " ").trim()
     let draft = Draft { note: if note.is_empty() { .None } else { .Some(note.clone()) }, seen }
-    let made = try { write_in(root, phux.place.state_dir(), draft)? } catch { e => {
+    let made = try { write_in(root, place.state_dir(), draft)? } catch { e => {
         let why = "could not write a bug report: ${phux.line.in_words(e)}"
         if out.json { fail phux.refused("io", why, "check that the phux state directory is writable; `phux doctor` names it", 1) }
         fail phux.refused("io", "report: ${why}", "", 1)

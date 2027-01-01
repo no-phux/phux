@@ -1,0 +1,171 @@
+### audit good
+## config.toml
+audit = { reads = "full" }
+### audit bad 1
+## config.toml
+audit = "x"
+### audit bad 2
+## config.toml
+audit = 5
+### audit bad 3
+## config.toml
+audit = { nonsense = 1 }
+### audit.* good
+## config.toml
+audit.reads = "full"
+### audit.* bad 1
+## config.toml
+audit.reads = "wrong"
+### audit.* bad 2
+## config.toml
+audit.reads = 3
+### mistyped audit
+## config.toml
+audit.readsx = 1
+### browser good
+## config.toml
+browser = { certificate = "word é", key = "word é" }
+### browser bad 1
+## config.toml
+browser = "x"
+### browser bad 2
+## config.toml
+browser = 5
+### browser bad 3
+## config.toml
+browser = { nonsense = 1 }
+### browser.* good
+## config.toml
+browser.certificate = "word é"
+browser.key = "word é"
+### browser.* bad 1
+## config.toml
+browser.certificate = 5
+browser.key = 5
+### browser.* bad 2
+## config.toml
+browser.certificate = true
+browser.key = true
+### browser.* bad 3
+## config.toml
+browser.certificate = ["a"]
+browser.key = ["a"]
+### mistyped browser
+## config.toml
+browser.certificatex = 1
+### builtin-plugins good
+## config.toml
+builtin-plugins = { one = false }
+### builtin-plugins bad 1
+## config.toml
+builtin-plugins = "x"
+### builtin-plugins bad 2
+## config.toml
+builtin-plugins = 5
+### builtin-plugins bad 3
+## config.toml
+builtin-plugins = { nonsense = 1 }
+### chrome good
+## config.toml
+chrome = { compact-cols = 7, compact-rows = 7 }
+### chrome bad 1
+## config.toml
+chrome = "x"
+### chrome bad 2
+## config.toml
+chrome = 5
+### chrome bad 3
+## config.toml
+chrome = { nonsense = 1 }
+### chrome.* good
+## config.toml
+chrome.compact-cols = 7
+chrome.compact-rows = 7
+chrome.dim-unfocused = true
+chrome.min-pane-cols = 7
+chrome.new-tab-after-current = true
+chrome.title = "word é"
+### chrome.* bad 1
+## config.toml
+chrome.compact-cols = -1
+chrome.compact-rows = -1
+chrome.dim-unfocused = "yes"
+chrome.min-pane-cols = -1
+chrome.new-tab-after-current = "yes"
+chrome.title = 5
+### chrome.* bad 2
+## config.toml
+chrome.compact-cols = "7"
+chrome.compact-rows = "7"
+chrome.dim-unfocused = 1
+chrome.min-pane-cols = "7"
+chrome.new-tab-after-current = 1
+chrome.title = true
+### chrome.* bad 3
+## config.toml
+chrome.compact-cols = 1.0
+chrome.compact-rows = 1.0
+chrome.min-pane-cols = 1.0
+chrome.title = ["a"]
+### chrome.* bad 4
+## config.toml
+chrome.compact-cols = 4294967296
+chrome.compact-rows = 4294967296
+chrome.min-pane-cols = 4294967296
+### mistyped chrome
+## config.toml
+chrome.compact-colsx = 1
+### connector good
+## config.toml
+connector = [{ relay = "word é" }, { relay = "word é" }]
+### connector bad 1
+## config.toml
+connector = "x"
+### connector bad 2
+## config.toml
+connector = [5]
+### connector bad 3
+## config.toml
+connector = { a = 1 }
+### connector[].cert-fingerprint good
+## config.toml
+connector = [{ relay = "word é", cert-fingerprint = "word é" }]
+### connector[].cert-fingerprint bad 1
+## config.toml
+connector = [{ relay = "word é", cert-fingerprint = 5 }]
+### connector[].cert-fingerprint bad 2
+## config.toml
+connector = [{ relay = "word é", cert-fingerprint = true }]
+### connector[].cert-fingerprint bad 3
+## config.toml
+connector = [{ relay = "word é", cert-fingerprint = ["a"] }]
+### connector[].relay good
+## config.toml
+connector = [{ relay = "word é" }]
+### connector[].relay bad 1
+## config.toml
+connector = [{ relay = 5 }]
+### connector[].relay bad 2
+## config.toml
+connector = [{ relay = true }]
+### connector[].relay bad 3
+## config.toml
+connector = [{ relay = ["a"] }]
+### connector[].token-file good
+## config.toml
+connector = [{ relay = "word é", token-file = "word é" }]
+### connector[].token-file bad 1
+## config.toml
+connector = [{ relay = "word é", token-file = 5 }]
+### connector[].token-file bad 2
+## config.toml
+connector = [{ relay = "word é", token-file = true }]
+### connector[].token-file bad 3
+## config.toml
+connector = [{ relay = "word é", token-file = ["a"] }]
+### defaults good
+## config.toml
+defaults = { agent-log-bytes = 7, approval-max-pending = 7 }
+### defaults bad 1
+## config.toml
+defaults = "x"

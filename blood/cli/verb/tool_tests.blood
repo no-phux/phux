@@ -20,6 +20,7 @@ test "a call of a tool is a command line" {
     assert words("phux_move_pane", "{\"source\":\"@1\",\"target\":\"@2\",\"direction\":\"vertical\"}")? == ["mv", "--json", "--split=vertical", "--", "@1", "@2"]
     assert words("phux_signal", "{\"target\":\"@1\",\"signal\":\"kill\",\"confirm\":true}")? == ["signal", "--json", "--yes", "--", "@1", "kill"]
     assert words("phux_paste", "{\"target\":\"@1\",\"text\":\"-x\",\"untrusted\":true,\"submit\":true}")? == ["paste", "--json", "--untrusted", "--submit", "--", "@1", "-x"]
+    assert words("phux_plugin_action", "{\"plugin_id\":\"a\",\"action_id\":\"b\",\"input\":\"5\"}")? == ["config", "run", "--json", "--input-json=\"5\"", "--", "a", "b"]
 }
 
 test "what does not fit is refused in words" {

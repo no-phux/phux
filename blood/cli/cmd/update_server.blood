@@ -27,7 +27,7 @@ pub fn install_server(cli: Asset, build: Build, root: str, keys: Vec<str>) needs
     defer swept(dir)
     let app = unpack_app(from, dir, SERVER_APP, keys)?
     if !is_file("${app}/Contents/MacOS/phux") { fail archive("${from.name} has no Contents/MacOS/phux") }
-    let used = programs_in_use(phux.place.socket())
+    let used = programs_in_use(place.socket())
     try { publish(root, app, release, used)? } catch { e => fail install("could not install ${SERVER_APP}: ${said(e)}") }
 }
 
@@ -73,7 +73,7 @@ priv fn no_links(dir: str) needs { std.sys.Fs } fails { phux.Refusal } {
 /// for a 1.x server: then nothing is thrown away.
 priv fn programs_in_use(socket: str) -> Option<Vec<str>> needs { phux.Io } {
     // A 1.x server beside this one is reached only by a program of its own.
-    if phux.upgrade.server_pid("${phux.place.folder(socket)}/${phux.place.LINE_ONE}") is .Some(_) { return .None }
+    if phux.upgrade.server_pid("${place.folder(socket)}/${place.LINE_ONE}") is .Some(_) { return .None }
     if is_mac() { return mac_programs() }
     let all: Vec<str> = []
     for entry in std.sys.Fs.list("/proc") ?? [] {

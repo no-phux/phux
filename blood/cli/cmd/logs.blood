@@ -57,15 +57,15 @@ pub fn run(c: Logs, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     }
     let lines = c.lines ?? LINES
     if c.server {
-        let log = phux.place.log()
+        let log = place.log()
         return tail(log, c.follow, lines, "logs: no server log at ${log} yet.\nA server writes it when it next starts; run `phux server --ensure`.")?
     }
-    let dir = phux.place.state_dir()
+    let dir = place.state_dir()
     if c.client {
         let log = one_of(dir, c.pid)?
         return tail(log, c.follow, lines, "logs: no client log at ${log} yet.\nStart a client with `RUST_LOG=phux=debug phux attach` to record one;\nbare `phux logs` lists the ones that exist.")?
     }
-    let all = inventory(dir, phux.place.log())
+    let all = inventory(dir, place.log())
     if out.json { out.answer(all) } else { out.write(all.text(std.sys.Clock.wall().ns)) }
     0
 }
@@ -106,7 +106,7 @@ pub fn client_logs(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.Io
 priv fn is_client_log(name: str) -> bool { name.starts_with("client-") && name.ends_with(".log") }
 
 priv fn pid_of(path: str) -> Option<u32> {
-    let name = phux.place.leaf(path)
+    let name = place.leaf(path)
     let digits = name[std.num.min(7, name.len())..].strip_suffix(".log") ?? { return .None }
     if !phux.is_digits(digits) { return .None }
     let n = std.text.parse_u64(digits) ?? { return .None }
@@ -114,7 +114,7 @@ priv fn pid_of(path: str) -> Option<u32> {
 }
 
 pub fn facts(path: str) -> Facts needs { std.sys.Fs } {
-    match try phux.place.at_end(path) {
+    match try place.at_end(path) {
         .Ok(s) => Facts { path: path.clone(), exists: true, size_bytes: .Some(s.len), modified_unix: if s.modified.ns < 0 { .None } else { .Some((s.modified.ns / SECOND).to_u64()) } },
         .Err(_) => Facts { path: path.clone(), exists: false, size_bytes: .None, modified_unix: .None },
     }
@@ -124,7 +124,7 @@ pub fn facts(path: str) -> Facts needs { std.sys.Fs } {
 priv fn newest_first(dir: str) -> Vec<ClientLog> needs { std.sys.Fs } {
     let timed: Vec<(i64, str)> = []
     for path in client_logs(dir) ?? [] {
-        timed.push((match try phux.place.at_end(path) { .Ok(s) => s.modified.ns, .Err(_) => 0 }, path.clone()))
+        timed.push((match try place.at_end(path) { .Ok(s) => s.modified.ns, .Err(_) => 0 }, path.clone()))
     }
     timed.sort_by({ a, b => if a.0 != b.0 { b.0.cmp(a.0) } else { a.1.cmp(b.1) } })
     let out: Vec<ClientLog> = []
@@ -155,7 +155,7 @@ pub fn Inventory.text(all: Inventory, now: i64) -> str needs { std.sys.Fs } {
 
 priv fn told(path: str, size: Option<u64>, now: i64) -> str needs { std.sys.Fs } {
     let .Some(bytes) = size else { return "${path} (not created yet)" }
-    let age = match try phux.place.at_end(path) {
+    let age = match try place.at_end(path) {
         .Ok(s) if now >= s.modified.ns => ", written ${how_old(((now - s.modified.ns) / SECOND).to_u64())} ago",
         _ => "",
     }

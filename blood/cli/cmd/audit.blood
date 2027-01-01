@@ -49,14 +49,14 @@ pub struct Verdict {
 }
 
 pub fn run(c: Audit, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let socket = if out.socket.is_empty() { phux.place.socket() } else { out.socket.clone() }
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
     let dir = folder(socket)
     match c { .Tail(one) => show(one, dir, mut out)?, .Verify(_) => judge(dir, mut out)? }
 }
 
 /// Where the server at `socket` keeps its log: beside its store, or for one of 1.x in the state folder.
 pub fn folder(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if phux.place.is_line_one(socket) { "${phux.place.state_dir()}/audit" } else { "${phux.place.store(socket)}/audit" }
+    if place.is_line_one(socket) { "${place.state_dir()}/audit" } else { "${place.store(socket)}/audit" }
 }
 
 priv fn show(c: Tail, dir: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
@@ -94,10 +94,10 @@ priv fn wide(text: str, to: u64) -> str { "${text}${" ".repeat(to - std.num.min(
 /// Prints what is appended until somebody ends it. What is left of a file that was put away comes first.
 priv fn follow(dir: str, since: u64, mut out: phux.Out) needs { phux.Io } {
     let live = "${dir}/${LOG}"
-    let (inode, at): (u64, u64) = match try phux.place.at_end(live) { .Ok(s) => (s.inode, s.len), .Err(_) => (0, 0) }
+    let (inode, at): (u64, u64) = match try place.at_end(live) { .Ok(s) => (s.inode, s.len), .Err(_) => (0, 0) }
     while !out.closed {
         std.sys.Clock.sleep(std.time.millis(500))
-        let now = phux.place.at_end(live) ?? { continue }
+        let now = place.at_end(live) ?? { continue }
         if now.inode != inode {
             let _ = more("${live}.1", at, since, mut out)
             inode = now.inode

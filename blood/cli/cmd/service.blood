@@ -124,7 +124,7 @@ pub struct PruneLogs {
 pub fn run(c: Service, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c is .Status(_) { return status(mut out)? }
     if c is .Logs(l) {
-        let log = phux.place.log()
+        let log = place.log()
         return phux.logs.tail(log, l.follow, l.lines, "phux service: no log at ${log} yet.\nA server writes it when it next starts; `phux logs` lists every log path.")?
     }
     out.collect()
@@ -178,7 +178,7 @@ priv fn status(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal }
 }
 
 priv fn prune(dry: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
-    let dir = phux.place.state_dir()
+    let dir = place.state_dir()
     let all = match try phux.logs.client_logs(dir) {
         .Ok(all) => all,
         // Nobody wrote one yet.

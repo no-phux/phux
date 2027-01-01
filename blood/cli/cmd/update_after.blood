@@ -21,7 +21,7 @@ pub fn said_by(program: str, within: u64) -> Option<str> needs { std.sys.Process
 /// Says it as the build that was just installed: of programs that are too old for this phux. 
 /// and of a 1.x server that goes on beside this one.
 priv fn say_after(mut out: phux.Out) -> u8 needs { phux.Io } {
-    let socket = phux.place.socket()
+    let socket = place.socket()
     let is_old = phux.upgrade.runs_at(socket) is .Other(_)
     if !is_old && phux.old.beside(socket) is .Some(b) { out.line(b.after_update(socket)) }
     for one in phux.doctor.too_old() { out.line("${one.detail}: ${one.hint ?? ""}") }

@@ -13,44 +13,24 @@ pub fn Plan.settle(p: Plan, mut out: phux.Out) -> Result<bool, str> needs { phux
         return .Err("this phux does not read ${MACHINE_POLICY} yet, which may forbid a listener; the phux of the stable channel does")
     }
     let inherited = std.sys.Env.var_non_empty("PHUX_WS_ADDR") is .Some(_) || std.sys.Env.var_non_empty("PHUX_QUIC_ADDR") is .Some(_)
-    let k = phux.kept.read()
-    if !k.broken.is_empty() {
+    let path = config.config_path()
+    let k = match try phux.cfg.loaded() {
+        .Ok(l) => l.config,
         // Without a listener nothing is known to need it, and the server says what is wrong with its settings.
-        return if listens || inherited { .Err("${k.path}: ${k.broken}; run `phux config check`") } else { .Ok(false) }
+        .Err(e) => return if listens || inherited { .Err("${path}: ${e.text()}; run `phux config check`") } else { .Ok(false) },
     }
-    let way = if listens { "--quic/--listen" } else if inherited { "PHUX_WS_ADDR/PHUX_QUIC_ADDR" } else if k.is_on("iroh", "enabled") { "[iroh]" } else if k.has("connector") { "[[connector]]" } else { return .Ok(false) }
-    match k.text("policy", "mode") {
-        .Some("paired") => .Ok(false),
-        .Some("local") => .Err("${k.path} sets [policy] mode = \"local\", which admits no remote entry point, but the service would open one (${way}); set it to \"paired\" (enrolled client certificates only) or install without it"),
-        .Some(other) => .Err("${k.path}: [policy] mode is ${phux.quoted(other)}, and can be \"paired\" or \"local\"; run `phux config check`"),
+    let way = if listens { "--quic/--listen" } else if inherited { "PHUX_WS_ADDR/PHUX_QUIC_ADDR" } else if k.iroh.enabled { "[iroh]" } else if !k.connector.is_empty() { "[[connector]]" } else { return .Ok(false) }
+    match k.policy.mode {
+        .Some(.Paired) => .Ok(false),
+        .Some(.Local) => .Err("${path} sets [policy] mode = \"local\", which admits no remote entry point, but the service would open one (${way}); set it to \"paired\" (enrolled client certificates only) or install without it"),
         .None => {
-            if k.extends { return .Err("${k.path} extends other files, which this phux does not read yet: set [policy] mode = \"paired\" in it by hand if none of them does") }
-            if paired(k.path) is .Err(why) { return .Err("could not set [policy] mode in ${k.path}: ${why}") }
-            out.info("service: set [policy] mode = \"paired\" in ${k.path} for ${way}: the remote entry point serves only clients holding an enrolled certificate (`phux host add`, `phux pair --enroll`)")
+            let wrote = try config.write_edit(path, "policy.mode", .Set(.Str("paired")))
+            if wrote is .Err(e) { return .Err("could not set [policy] mode in ${path}: ${e.text()}") }
+            if tightened(place.state_dir()) is .Err(why) { return .Err(why) }
+            out.info("service: set [policy] mode = \"paired\" in ${path} for ${way}: the remote entry point serves only clients holding an enrolled certificate (`phux host add`, `phux pair --enroll`)")
             .Ok(true)
         },
     }
-}
-
-/// Adds the line, and nothing else changes.
-priv fn paired(path: str) -> Result<(), str> needs { phux.Io } {
-    // It was read a moment ago, so what can not be read now is not there.
-    let old = phux.files.read(path) ?? ""
-    let lines: Vec<str> = old.split("\n")
-    let new = ""
-    let done = false
-    for i in 0..lines.len() {
-        new.push(if i > 0 { "\n${lines[i]}" } else { lines[i].clone() })
-        if !done && lines[i].trim() == "[policy]" { new.push("\nmode = \"paired\""); done = true }
-    }
-    if !done { new.push("${if old.is_empty() || old.ends_with("\n") { "" } else { "\n" }}${if old.is_empty() { "" } else { "\n" }}[policy]\nmode = \"paired\"\n") }
-    // It is read again before it counts: a table may be written in other ways.
-    let reads = match try toml.parse(new) { .Ok(v) => (v.get_table("policy") ?? toml.Value.Table([])).get_str("mode") == .Some("paired"), .Err(_) => false }
-    if !reads { return .Err("the [policy] table has a shape that this phux does not change; write it by hand") }
-    let real = std.sys.Fs.resolve(path) ?? path.clone()
-    if (try std.sys.Fs.make_dir_all(phux.place.folder(real))) is .Err(e) { return .Err(phux.line.in_words(e)) }
-    if (try std.sys.Fs.write_atomic(real, new)) is .Err(e) { return .Err(phux.line.in_words(e)) }
-    tightened(phux.place.state_dir())
 }
 
 /// A paired server does not start on a state folder that others may look into.
@@ -74,9 +54,9 @@ pub fn before(m: Manager, unit_path: str) -> Before needs { phux.Io } { Before {
 
 pub fn Before.settle(mut b: Before, p: Plan, mut out: phux.Out) -> Result<(), str> needs { phux.Io } {
     if p.reads() is .Err(why) { return .Err(why) }
-    let old = phux.files.read(phux.kept.path())
+    let old = phux.files.read(config.config_path())
     match p.settle(mut out) {
-        .Ok(wrote) => { if wrote { b.settings = .Some((old, phux.files.read(phux.kept.path()) ?? "")) }; .Ok(()) },
+        .Ok(wrote) => { if wrote { b.settings = .Some((old, phux.files.read(config.config_path()) ?? "")) }; .Ok(()) },
         .Err(why) => .Err(why),
     }
 }
@@ -104,7 +84,7 @@ priv fn Before.put_back(b: Before, p: Plan) -> Result<(), str> needs { phux.Io }
     let _ = reload(b.m)
     if !b.armed { unmark() }
     let .Some((old, wrote)) = b.settings.clone() else { return .Ok(()) }
-    let path = phux.kept.path()
+    let path = config.config_path()
     // Somebody wrote in them since, and that stays.
     if phux.files.read(path) != .Some(wrote.clone()) { return .Err("${path} changed meanwhile: `mode` is still in its [policy]") }
     if old is .Some(text) { return match phux.files.write(path, text) { .Ok(_) => .Ok(()), .Err(e) => .Err("${path}: ${e}") } }

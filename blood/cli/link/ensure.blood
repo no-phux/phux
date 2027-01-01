@@ -51,7 +51,7 @@ priv fn worked(socket: str, seeds: bool, signals: std.sys.SignalWatcher) -> str 
             break
         }
         if std.sys.Clock.now() - begun >= secs * phux.SECOND {
-            stop = .Some(Not { why: .Late, text: "coordinator startup did not complete within ${secs}s; see ${phux.place.log()}" })
+            stop = .Some(Not { why: .Late, text: "coordinator startup did not complete within ${secs}s; see ${place.log()}" })
             break
         }
         phux.probe.pause(phux.probe.step(std.sys.Clock.now() - begun))

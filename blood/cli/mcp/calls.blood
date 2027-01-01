@@ -187,7 +187,7 @@ priv fn Calls.status(c: Calls, args: std.json.Value) -> std.json.Value needs { p
         .None => {
             // The server may hold the call until somebody allows it, and only it knows. What was asked may have secrets in
             // it, so the receipt says which tool and no more.
-            let socket = phux.values.text(kept.args, "socket") ?? phux.place.socket()
+            let socket = phux.values.text(kept.args, "socket") ?? place.socket()
             let check = phux.values.record([
                 ("tool", phux.values.word("phux_approvals")), ("arguments", phux.values.record([("socket", phux.values.word(socket))])),
                 ("requires", phux.values.word("caller with inventory and observe on Global approval records; delegate if refused")),

@@ -68,12 +68,14 @@ pub fn run(c: New, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
         if !out.asks || !out.screen { fail phux.no_terminal() }
         fail phux.not_here("showing a session")
     }
-    phux.name.check(name)?
+    let is_named = c.name is .Some(_) || c.session is .Some(_)
+    if is_named { phux.name.check(name)? }
     let l = phux.link.at(mut out, c.remote, true)?
+    if !is_named { name = phux.cfg.first_session([row.session.name.clone() for row in l.host()?.sessions]).0 }
     let is_far = c.remote.remote is .Some(_)
     let cwd: Option<str> = if c.cwd is .None && is_far { .None } else { .Some((c.cwd ?? (std.sys.cwd() ?? "")).clone()) }
     let attrs = wire.Attrs {}
-    if !is_far && cwd is .Some(dir) { attrs.repository = phux.checkout.find(dir, phux.place.host()) }
+    if !is_far && cwd is .Some(dir) { attrs.repository = phux.checkout.find(dir, place.host()) }
     let tabs: Vec<wire.NewTab> = []
     let options: Vec<wire.Opaque> = []
     if !c.empty {

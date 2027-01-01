@@ -71,7 +71,7 @@ priv const START: str = "start one with `phux server --ensure`"
 priv fn server(socket: str, h: Heard) -> Check needs { phux.Io } {
     if h.absent { return warn("server", "no server at ${socket}", START) }
     if h.no is .Some(no) {
-        return bad("server", no.message, if phux.place.not_a_socket(socket) is .Some(_) { phux.met.ANOTHER_PATH } else { "`phux server restart` starts it anew" })
+        return bad("server", no.message, if place.not_a_socket(socket) is .Some(_) { phux.met.ANOTHER_PATH } else { "`phux server restart` starts it anew" })
     }
     let detail = "reachable at ${socket} (${count(h.sessions, "session", "sessions")}, ${count(h.blocks, "block", "blocks")}); ${h.version}"
     if h.version == phux.update.own_label() { return pass("server", detail) }
@@ -104,7 +104,7 @@ pub fn supervision(pid: Option<i32>, group: Option<str>, unit: str, lingers: || 
 
 /// Other servers of this person, which an update may have left behind.
 priv fn others(socket: str) -> Option<Check> needs { phux.Io } {
-    let found = [s.clone() for s in phux.place.kept_sockets() if !phux.place.same(s, socket) && phux.probe.look(s) is .Live]
+    let found = [s.clone() for s in place.kept_sockets() if !place.same(s, socket) && phux.probe.look(s) is .Live]
     if found.is_empty() { return .None }
     .Some(unseen("server-version", "whether ${std.text.join(found, ", ")} ${if found.len() == 1 { "runs" } else { "run" }} this phux"))
 }

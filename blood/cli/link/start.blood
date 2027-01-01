@@ -28,7 +28,7 @@ priv const LOOK_AGAIN: u64 = 20 * phux.MS
 
 /// Greets the server at `socket`, and starts it first if it does not run.
 pub fn started(mut out: phux.Out, socket: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
-    if phux.place.is_line_one(socket) { return phux.met.greeted(socket, "", wait)? }
+    if place.is_line_one(socket) { return phux.met.greeted(socket, "", wait)? }
     let (_, met) = try { outlived(mut out, socket, false, wait)? } catch { no => fail failed(socket, no.why) }
     match met { .Ok(l) => l, .Err(why) => fail phux.met.judged(socket, "", wait, why) }
 }
@@ -37,7 +37,7 @@ pub fn started(mut out: phux.Out, socket: str, wait: u64) -> phux.line.Line need
 pub fn ensured(socket: str, seeds: bool) -> How needs { phux.Io } fails { NoServer } {
     // What it says to people on the way is not for who asked for this.
     let quiet = phux.Out.silent()
-    if phux.place.is_line_one(socket) { fail NoServer { why: "a socket called `${phux.place.LINE_ONE}` is one of phux 1.x, and so ${socket} is" } }
+    if place.is_line_one(socket) { fail NoServer { why: "a socket called `${place.LINE_ONE}` is one of phux 1.x, and so ${socket} is" } }
     let (how, met) = outlived(mut quiet, socket, seeds, 500 * phux.MS)?
     match met {
         .Err(.Old) => fail NoServer { why: "something that is not phux 2.0 answers at ${socket}" },
@@ -62,8 +62,8 @@ priv fn outlived(mut out: phux.Out, socket: str, seeds: bool, wait: u64) -> (How
 
 /// Makes sure that somebody accepts at `socket`. Of several commands that come at once, one does it.
 pub fn ensure(mut out: phux.Out, socket: str, seeds: bool) -> How needs { phux.Io } fails { NoServer } {
-    if phux.place.not_a_socket(socket) is .Some(what) { fail NoServer { why: "${what}; ${phux.met.ANOTHER_PATH}" } }
-    if phux.place.forbidden(socket) is .Some(why) { fail NoServer { why } }
+    if place.not_a_socket(socket) is .Some(what) { fail NoServer { why: "${what}; ${phux.met.ANOTHER_PATH}" } }
+    if place.forbidden(socket) is .Some(why) { fail NoServer { why } }
     if phux.probe.settled(socket) is .Live { phux.service.sweep(socket); return .Reused }
     // Reading the settings may take long, and nobody waits for that.
     let first: Option<Seed> = if seeds { .Some(seed()) } else { .None }
@@ -77,9 +77,8 @@ pub fn ensure(mut out: phux.Out, socket: str, seeds: bool) -> How needs { phux.I
 priv struct Seed { name: str, folder: str, command: Option<str> }
 
 priv fn seed() -> Seed needs { phux.Io } {
-    let k = phux.kept.read()
-    let folder = std.sys.Fs.resolve(".") ?? "/"
-    Seed { name: k.first_name(folder), folder, command: k.text("defaults", "spawn-on-attach") }
+    let (name, command) = phux.cfg.first_session([])
+    Seed { name, folder: std.sys.Fs.resolve(".") ?? "/", command }
 }
 
 priv fn in_turn(mut out: phux.Out, socket: str, first: Option<Seed>) -> How needs { phux.Io } fails { NoServer } {
@@ -107,12 +106,12 @@ pub fn served(socket: str) needs { phux.Io } fails { NoServer } {
 
 priv fn waited(begun: u64, who: str, socket: str) needs { phux.Io } fails { NoServer } {
     let past = std.sys.Clock.now() - begun
-    if past >= STARTS_WITHIN * phux.SECOND { fail NoServer { why: "${who} did not accept on ${socket} within ${STARTS_WITHIN}s (see ${phux.place.log()})", late: true } }
+    if past >= STARTS_WITHIN * phux.SECOND { fail NoServer { why: "${who} did not accept on ${socket} within ${STARTS_WITHIN}s (see ${place.log()})", late: true } }
     phux.probe.pause(phux.probe.step(past))
 }
 
 priv fn spawned(mut out: phux.Out, socket: str, first: Option<Seed>) needs { phux.Io } fails { NoServer } {
-    let log = phux.place.log()
+    let log = place.log()
     if !out.json { out.info("starting the phux server at ${socket} (its log: ${log})") }
     let writes = opened(log)
     let before = written(log)
@@ -149,7 +148,7 @@ priv fn spawned(mut out: phux.Out, socket: str, first: Option<Seed>) needs { phu
 
 /// Makes the log ready, for its person alone. Without one the server writes nowhere.
 priv fn opened(log: str) -> bool needs { phux.Io } {
-    phux.place.private_folder(phux.place.folder(log)) ?? {}
+    phux.place.private_folder(place.folder(log)) ?? {}
     let .Ok(fd) = try std.sys.Fs.open_mode_os(std.path.OsPath.from_str(log), .Append, 0o600) else { return false }
     std.sys.Fs.close_quiet(move fd)
     true
@@ -168,7 +167,7 @@ priv fn let_go(move child: std.sys.IoChild) needs { std.sys.Process } {
 }
 
 priv fn written(log: str) -> u64 needs { std.sys.Fs } {
-    match try phux.place.at_end(log) { .Ok(s) => s.len, .Err(_) => 0 }
+    match try place.at_end(log) { .Ok(s) => s.len, .Err(_) => 0 }
 }
 
 priv const IDLE: str = "PHUX_AUTO_SPAWN_EXIT_AFTER_IDLE"

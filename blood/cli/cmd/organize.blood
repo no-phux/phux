@@ -106,7 +106,7 @@ priv fn repository_of(b: wire.BlockView) -> Result<wire.Repository, str> needs {
     if b.block.home != wire.Home.Here { return .Err("it runs on another computer") }
     let folder = (if b.status is .Some(s) { s.directory ?? "" } else { "" }).clone()
     if folder.is_empty() { return .Err("it has no folder") }
-    if phux.checkout.find(folder, phux.place.host()) is .Some(of) { .Ok(of) } else { .Err("${phux.printable(folder)} is in no repository") }
+    if phux.checkout.find(folder, place.host()) is .Some(of) { .Ok(of) } else { .Err("${phux.printable(folder)} is in no repository") }
 }
 
 /// Does all of it. What the server refuses is told, and the rest is done. When it refuses everything, the run before can

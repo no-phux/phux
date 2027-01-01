@@ -5,7 +5,7 @@ namespace phux.service
 pub fn plan(w: Wanted, socket: str) -> Result<Plan, str> needs { phux.Io } {
     let program = try phux.place.program()
     let .Ok(own) = program else { return .Err("could not resolve the running phux binary") }
-    let state = phux.place.state_dir()
+    let state = place.state_dir()
     let (cert, key) = given_tls(state)
     .Ok(with_tls_of_unit(Plan {
         binary: phux.place.bundled(own),
@@ -13,11 +13,11 @@ pub fn plan(w: Wanted, socket: str) -> Result<Plan, str> needs { phux.Io } {
         tokens: std.sys.Env.var("PHUX_WS_TOKENS") ?? "${state}/remote-tokens",
         cert, key,
         // Nobody gives the server of a unit this program's `PHUX_SOCKET`.
-        socket: if phux.place.same(socket, phux.place.own_socket()) { .None } else { .Some(socket.clone()) },
+        socket: if place.same(socket, place.own_socket()) { .None } else { .Some(socket.clone()) },
         hub: w.hub,
         at: socket.clone(),
         profile: profile(),
-        log: phux.place.log(),
+        log: place.log(),
         restore: if w.restore { .Some("${state}/workspace.json") } else { .None },
         wrapper: "${state}/service-wrapper.sh",
     }))
@@ -54,11 +54,11 @@ pub fn Plan.written(p: Plan, m: Manager, path: str) -> Result<(), str> needs { p
     // A pane of the phux in use has its keys in the environment.
     let secrets: Vec<Option<str>> = [.Some(p.tokens.clone()), p.cert.clone(), p.key.clone()]
     for secret in secrets {
-        if secret is .Some(s) { if phux.guard.forbidden(s) is .Some(why) { return .Err(why) } }
+        if secret is .Some(s) { if place.guard.forbidden(s) is .Some(why) { return .Err(why) } }
     }
-    let dir = phux.place.folder(path)
+    let dir = place.folder(path)
     if (try std.sys.Fs.make_dir_all(dir)) is .Err(e) { return .Err("could not create ${dir}: ${phux.line.in_words(e)}") }
-    let logs = phux.place.folder(p.log)
+    let logs = place.folder(p.log)
     if (try phux.place.private_folder(logs)) is .Err(e) { return .Err("could not create ${logs}: ${phux.line.in_words(e)}") }
     if p.restore is .Some(_) {
         if phux.files.write(p.wrapper, p.script()) is .Err(e) { return .Err("could not write ${p.wrapper}: ${e}") }

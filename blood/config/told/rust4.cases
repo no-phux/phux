@@ -1,0 +1,270 @@
+### phux-config/settings/write 15
+## config.toml
+[sidebar]
+width = 1
+### phux-config/settings/write 16
+## config.toml
+[voice]
+transcriber = ["curl", "-F", "file=@{path}"]
+### phux-config/settings/write 17
+## config.toml
+[sidebar]
+width = 32
+### phux-config/settings/write 18
+## config.toml
+# precious
+[sidebar]
+width = 28
+### phux-config/settings/write 19
+## config.toml
+[sidebar]
+widht = 1
+### phux-config/settings/write 20
+## config.toml
+# phux config
+# [sidebar]
+# width = 28
+[sidebar]
+width = 32
+### phux-config/toml_registry 1
+## config.toml
+[[remote]]
+name='a'
+endpoint='ssh://a'
+[[remote]]
+name='b'
+endpoint='ssh://b'
+### phux-config/toml_registry 2
+## config.toml
+# my notes
+[defaults]
+shell = "fish"
+### phux-config/toml_registry 3
+## config.toml
+# keep me
+[[remote]]
+name = "a"
+### phux-config/toml_registry 4
+## config.toml
+# keep header
+remote = [
+  # first entry
+  { name = "a", endpoint = "ssh://a" },
+]
+### phux-config/toml_registry 5
+## config.toml
+remote = ["not-a-table"]
+### phux-config/toml_registry 6
+## config.toml
+remote = [{ name = "a" }, 42]
+### phux-config/toml_registry 7
+## config.toml
+remote = "scalar"
+### phux-config/toml_registry 8
+## config.toml
+[remote]
+name = "a"
+### phux-config/unused 1
+## config.toml
+[defaults]
+window-size = "smallest"
+### phux-config/unused 2
+## config.toml
+[defaults]
+cwd-inheritance = "home"
+### phux-config/unused 3
+## config.toml
+[defaults]
+retain-on-exit = true
+### phux-config/unused 4
+## config.toml
+[sidebar]
+hosts = false
+width = 30
+### phux-config/unused 5
+## config.toml
+[organize]
+jev = true
+offline = true
+### phux-config/unused 6
+## config.toml
+[voice]
+transcriber = ["hear"]
+### phux-config/unused 7
+## config.toml
+[[sessions]]
+name = "api"
+color = "coral"
+### phux-config/unused 8
+## config.toml
+[[remote]]
+name = "a"
+endpoint = "quic://a:1"
+[[remote]]
+name = "b"
+endpoint = "quic://b:1"
+color = "navy"
+### phux-config/unused 9
+## config.toml
+[share]
+excludes = [".git", "my drafts"]
+[[share.entries]]
+name = "notes"
+path = "~/it's here"
+[[share.entries]]
+name = "plans"
+path = "/data/plans"
+### phux-config/unused 10
+## config.toml
+[defaults]
+history-limit = 10
+cwd-inheritance = "inherit-focused"
+retain-on-exit = false
+### phux-config/unused 11
+## config.toml
+[[remote]]
+name = "a"
+endpoint = "quic://a:1"
+### phux-config/uplink 1
+## config.toml
+            [[uplink]]
+            name = "sandbox"
+            hub = "hub.example:8788"
+            ca-fingerprint = "sha256:ab"
+            client-cert = "/s/u.pem"
+            client-key = "/s/u.key"
+            mail-only = true
+        
+### phux-config/it/configuration/distro 1
+## config.toml
+[defaults]
+history-limit = 456
+### phux-config/it/configuration/distro 2
+## config.toml
+[sidebar]
+width = 30
+### phux-config/it/configuration/distro 3
+## config.toml
+# hand written
+extends = [
+  'personal.toml', # keep layer
+] # keep array
+
+[defaults]
+history-limit   =   789 # personal wins
+### phux-config/it/configuration/distro 4
+## config.toml
+[sidebar]
+widht = 12
+### phux-config/it/configuration/distro 5
+## config.toml
+extends = ['missing.toml']
+### phux-config/it/configuration/distro 6
+## config.toml
+extends = ['bad.toml']
+### phux-config/it/configuration/distro 7
+## config.toml
+[keybindings]
+prefix = 'not a chord'
+### phux-config/it/configuration/distro 8
+## config.toml
+[sidebar]
+width = 'wide'
+### phux-config/it/configuration/distro 9
+## config.toml
+[sidebar]
+width = 31
+### phux-config/it/configuration/distro 10
+## config.toml
+# precious
+[sidebar]
+width = 32
+### phux-config/it/configuration/distro 11
+## config.toml
+extends = 'a.toml'
+### phux-config/it/configuration/distro 12
+## config.toml
+extends = [3]
+### phux-config/it/configuration/distro 13
+## config.toml
+extends = [
+# phux-managed-distro
+'a',
+# phux-managed-distro
+'b']
+### phux-config/it/configuration/distro 14
+## config.toml
+extends = [
+# phux-managed-distro
+'selected.toml' # keep this operator note
+]
+### phux-config/it/configuration/distro 15
+## config.toml
+extends = [
+# phux-managed-distro
+'selected.toml' # keep this operator note
+, 'personal.toml']
+### phux-config/it/configuration/distro 16
+## config.toml
+extends = ['personal.toml',
+# phux-managed-distro
+'selected.toml' # keep this operator note
+]
+### phux-config/it/configuration/distro 17
+## config.toml
+[[plugins]]
+manifest = 'missing/phux-plugin.toml'
+### phux-config/it/configuration/distro 18
+## config.toml
+[[plugins]]
+manifest = 'missing/phux-plugin.toml'
+enabled = false
+### phux-config/it/configuration/herdr_distro 1
+## config.toml
+[keybindings]
+which-key-delay-ms = 800
+
+[keybindings.prefix-table]
+"Space" = "show-help"
+
+[theme]
+accent = "magenta"
+
+[[plugins-append]]
+manifest = "/home/me/extra/phux-plugin.toml"
+### phux-config/it/configuration/herdr_distro 2
+## config.toml
+plugins = []
+### phux-config/it/configuration/layers 1
+## config.toml
+[defaults]
+history-limit = 1111
+mouse         = false
+
+[keybindings.prefix-table]
+"b" = "new-tab"
+### phux-config/it/configuration/layers 2
+## config.toml
+extends = ["base.toml"]
+
+[defaults]
+history-limit = 2222
+
+[keybindings.prefix-table]
+"g" = "detach"
+### phux-config/it/configuration/layers 3
+## config.toml
+extends = ["distro.toml"]
+
+[keybindings]
+prefix = "C-b"
+### phux-config/it/configuration/layers 4
+## config.toml
+[status]
+right = ["session-name", { kind = "time", format = "%H:%M" }]
+### phux-config/it/configuration/layers 5
+## config.toml
+extends = ["distro.toml"]
+
+[status]
+right = ["session-name"]

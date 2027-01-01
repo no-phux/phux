@@ -86,7 +86,7 @@ priv fn pane(which: Privacy, mut out: phux.Out) -> u8 needs { phux.Io } fails { 
     let charged: Option<str> = match try held(mut out) { .Ok(said) => charged_to(said), .Err(_) => .None }
     let opened = phux.service.tool(["open", which.url()]) is .Ok(_)
     // macOS knows the app by its place, so it is named through its link.
-    let path: Option<str> = if app() is .Some(a) && (charged is .None || phux.place.same(charged ?? "", a)) { .Some(a) } else { charged }
+    let path: Option<str> = if app() is .Some(a) && (charged is .None || place.same(charged ?? "", a)) { .Some(a) } else { charged }
     if out.json { out.line(std.json.encode(Opened { opened, path, service: which.wire(), url: which.url() })); return if opened { 0 } else { 1 } }
     if !opened { out.warn("could not open System Settings; open it at ${which.url()}") }
     out.line(match path {

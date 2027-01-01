@@ -70,7 +70,7 @@ priv fn staged_release(here: Here, p: Plan, from: Asset, dir: str) -> (str, str)
 }
 
 priv fn handed(w: Wish) -> Vec<phux.upgrade.Served> needs { Outside, phux.Io } {
-    if w.no_restart { return [phux.upgrade.Served { socket: phux.place.socket(), is_usual: true, went: .Skipped }] }
+    if w.no_restart { return [phux.upgrade.Served { socket: place.socket(), is_usual: true, went: .Skipped }] }
     Outside.shows("handing the server off...")
     Outside.hand_off(.Every)
 }

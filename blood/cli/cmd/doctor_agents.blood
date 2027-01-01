@@ -113,11 +113,11 @@ pub struct Agent {
     pub install: str,
 }
 
-priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { match try phux.place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { match try place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
 
 priv fn is_program(name: str) -> bool needs { std.sys.Env, std.sys.Fs } {
     for dir in (std.sys.Env.var("PATH") ?? "").split(":") {
-        let found = try phux.place.at_end("${dir}/${name}")
+        let found = try place.at_end("${dir}/${name}")
         if found is .Ok(s) && s.kind is .File && s.mode & 0o111 != 0 { return true }
     }
     false

@@ -23,6 +23,7 @@ pub trait Creator {
 }
 
 /// Terminals. They come with their own programs and screens; until then the server says that they are away.
+@derive(Copy)
 pub struct Terminals {}
 
 impl Creator for Terminals {
@@ -33,6 +34,7 @@ impl Creator for Terminals {
 }
 
 /// Every creator that there is. Another one is another case here.
+@derive(Copy)
 pub enum Maker { Terminals(Terminals) }
 
 pub fn Maker.name(m: Maker) -> str { match m { .Terminals(c) => c.name() } }

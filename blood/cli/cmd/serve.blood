@@ -2,7 +2,7 @@
 namespace phux.server
 
 priv fn not_of_1x(socket: str) needs { std.sys.Fs } fails { phux.Refusal } {
-    if phux.place.is_line_one(socket) { fail phux.refused("cli_error", "server: a socket called `${phux.place.LINE_ONE}` is one of phux 1.x, and so ${socket} is", "", 1) }
+    if place.is_line_one(socket) { fail phux.refused("cli_error", "server: a socket called `${place.LINE_ONE}` is one of phux 1.x, and so ${socket} is", "", 1) }
 }
 
 /// The server is a program beside this one, which goes on in this one's place: a service looks after this very process.
@@ -38,14 +38,14 @@ priv fn ensure(seeds: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { p
     let done: Result<str, phux.ensure.Not> = if phux.place.too_long(socket) is .Some(why) { .Err(phux.ensure.Not { why: .Failed, text: why }) } else { try phux.ensure.ensured(socket, seeds) }
     match done {
         .Ok(how) => {
-            if out.json { out.line(std.json.encode(Ensured { socket: socket.clone(), disposition: how, near: near(socket), cli_version: phux.update.own_label(), server_log: phux.place.log() })) }
+            if out.json { out.line(std.json.encode(Ensured { socket: socket.clone(), disposition: how, near: near(socket), cli_version: phux.update.own_label(), server_log: place.log() })) }
             0
         },
         .Err(no) => {
             if !out.json { fail phux.refused("cli_error", "server --ensure: ${socket}: ${no.text}", "", 1) }
             let code = match no.why { .Late => "server_start_timeout", .Cancelled => "server_start_cancelled", .Failed => "server_start_failed" }
             let said = phux.refused(code, "could not make the local server available at ${socket}: ${no.text}", "", 1)
-            said.remedy = "retry; inspect ${phux.place.log()}; run `phux config check` and `phux doctor`"
+            said.remedy = "retry; inspect ${place.log()}; run `phux config check` and `phux doctor`"
             fail said
         },
     }
@@ -56,7 +56,7 @@ priv fn near(socket: str) -> bool needs { phux.Io } {
     let .Ok(l) = try phux.link.quick(socket, 500 * phux.MS) else { return false }
     let .Some(pid) = l.pid() else { return false }
     if !(std.os.target() is .Linux) { return pid > 0 }
-    phux.place.leaf(std.sys.Fs.read_link("/proc/${pid}/exe") ?? "").starts_with("phux")
+    place.leaf(std.sys.Fs.read_link("/proc/${pid}/exe") ?? "").starts_with("phux")
 }
 
 priv const NAMED: u64 = 5
@@ -86,6 +86,6 @@ pub fn ending(socket: str) -> str needs { phux.Io } {
 /// Until the package `store` is here, only what it would refuse is known.
 priv fn restore(_: Restore, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let socket = phux.place.chosen(out)
-    if phux.place.is_line_one(socket) { fail phux.refused("cli_error", "server restore: the server at ${socket} is not a 2.0 one, and keeps no backups", "", 1) }
+    if place.is_line_one(socket) { fail phux.refused("cli_error", "server restore: the server at ${socket} is not a 2.0 one, and keeps no backups", "", 1) }
     fail phux.not_here("`phux server restore`")
 }

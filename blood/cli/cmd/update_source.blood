@@ -26,7 +26,7 @@ pub struct Install { pub source: Source, pub program: str, pub nixos: bool = fal
 pub fn Install.is_ours(i: Install) -> bool { i.source is .Direct }
 
 /// Where its programs are.
-pub fn Install.bin(i: Install) -> str { phux.place.folder(i.program) }
+pub fn Install.bin(i: Install) -> str { place.folder(i.program) }
 
 /// The command that updates it, where that is not `phux update`.
 pub fn Install.native(i: Install) -> Option<str> {
@@ -69,7 +69,7 @@ pub fn probed() -> Probe needs { phux.Io } fails { phux.Refusal } {
         home: real(set("HOME")), chosen: real(set("PHUX_INSTALL_DIR")), cargo: set("CARGO_HOME"), store: set("NIX_STORE"), brew: set("HOMEBREW_PREFIX"),
         mise: std.sys.Env.var_non_empty("MISE_DATA_DIR") ?? data,
         nixos: there("/etc/NIXOS"), pacman: there("/var/lib/pacman/local"),
-        system: if phux.place.folder(program) == "/usr/bin" { packaged(program) } else { .None },
+        system: if place.folder(program) == "/usr/bin" { packaged(program) } else { .None },
         program,
     }
 }
@@ -98,7 +98,7 @@ pub fn detect(p: Probe) -> Install { Install { source: source_of(p), program: p.
 
 /// The most certain sign first: a store may lie under a folder that says something else.
 priv fn source_of(p: Probe) -> Source {
-    let (program, bin) = (p.program.clone(), phux.place.folder(p.program))
+    let (program, bin) = (p.program.clone(), place.folder(p.program))
     if is_under(program, if p.store.is_empty() { "/nix/store" } else { p.store.clone() }) { return .Nix }
     if "${bin}/".contains("/Cellar/") || is_under(program, p.brew) || is_under(program, "/home/linuxbrew/.linuxbrew") { return .Homebrew }
     let cargo = if p.cargo.is_empty() && !p.home.is_empty() { "${p.home}/.cargo" } else { p.cargo.clone() }
@@ -107,7 +107,7 @@ priv fn source_of(p: Probe) -> Source {
     for dir in direct(p) { if is_same(bin, dir) { return .Direct } }
     if p.pacman && bin == "/usr/bin" { return .Pacman }
     if p.system is .Some(s) { return s }
-    let leaf = phux.place.leaf(bin)
+    let leaf = place.leaf(bin)
     if (leaf == "debug" || leaf == "release") && "${bin}/".contains("/target/") { .Checkout } else { .Unknown }
 }
 

@@ -75,7 +75,7 @@ pub fn go(w: Wish, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     let install = detect(probed()?)
     // Before anything is asked of the network. Only a look may always tell.
     if !w.check && left_to_others(install) is .Some(no) { fail no }
-    let (bin, in_work) = (install.bin(), phux.place.is_dev())
+    let (bin, in_work) = (install.bin(), place.is_dev())
     if !w.check && !in_work { mend_app(bin) }
     let desktop: Option<str> = if in_work { .None } else { app_of(bin) }
     let other: Option<Desktop> = if desktop is .None { app_of_another(bin) } else { .None }
@@ -110,7 +110,7 @@ pub fn first_other(all: str, i: Install) -> Option<str> needs { std.sys.Fs } {
         let path = "${dir}/phux"
         let met: Option<std.sys.Stat> = try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))
         let runs = met is .Some(s) && s.kind is .File && s.mode & 0o111 != 0
-        if runs { return if phux.place.same(path, i.program) { .None } else { .Some(path) } }
+        if runs { return if place.same(path, i.program) { .None } else { .Some(path) } }
     }
     .None
 }

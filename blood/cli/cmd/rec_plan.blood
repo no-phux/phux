@@ -6,7 +6,7 @@ pub struct Plan { pub path: str, pub format: phux.RecFormat, pub cast: str }
 
 pub fn plan(path: str, asked: Option<phux.RecFormat>) -> Plan needs { phux.Io } fails { phux.Refusal } {
     let (format, name) = match asked { .Some(f) => (f, path.clone()), .None => by_name(path)? }
-    let dir = if name.contains("/") { phux.place.folder(name) } else { "" }
+    let dir = if name.contains("/") { place.folder(name) } else { "" }
     if !dir.is_empty() && !is_dir(dir) { fail plainly("rec: cannot write ${name}: ${dir} is not a directory") }
     let cast = if format is .Cast { name.clone() } else { "${phux.cast.temp_dir()}/phux-rec-${std.os.current_pid()}.cast" }
     Plan { path: name, format, cast }
@@ -16,7 +16,7 @@ priv fn is_dir(path: str) -> bool needs { std.sys.Fs } { match try std.sys.Fs.st
 
 /// What its ending says.
 pub fn by_name(path: str) -> (phux.RecFormat, str) fails { phux.Refusal } {
-    let leaf = phux.place.leaf(path)
+    let leaf = place.leaf(path)
     // `.cast` is a hidden file without an ending.
     let dot = leaf.rfind(".") ?? 0
     if dot == 0 {

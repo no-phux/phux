@@ -5,15 +5,15 @@ pub const ANOTHER_PATH: str = "phux leaves it as it is: name another path with `
 
 /// Connects to the server at `socket`, and through it to `computer` if that is not empty.
 pub fn greeted(socket: str, computer: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.Refusal } {
-    if phux.place.is_line_one(socket) {
-        fail phux.refused("no_server", "no server running at ${socket}", "a socket called `${phux.place.LINE_ONE}` is one of phux 1.x; leave it out, or name another", 1)
+    if place.is_line_one(socket) {
+        fail phux.refused("no_server", "no server running at ${socket}", "a socket called `${place.LINE_ONE}` is one of phux 1.x; leave it out, or name another", 1)
     }
     try { tried(socket, computer, wait)? } catch { why => fail judged(socket, computer, wait, why) }
 }
 
 /// A server that is just being replaced ends the first connection, and takes the next one.
 pub fn tried(socket: str, computer: str, wait: u64) -> phux.line.Line needs { phux.Io } fails { phux.line.Trouble } {
-    if phux.place.forbidden(socket) is .Some(why) { fail .Unreached { kind: .Denied, why } }
+    if place.forbidden(socket) is .Some(why) { fail .Unreached { kind: .Denied, why } }
     if shared(socket) is .Some(why) { fail .Unreached { kind: .Denied, why } }
     match try phux.line.to(socket, computer, wait) {
         .Ok(l) => return l,
@@ -24,8 +24,8 @@ pub fn tried(socket: str, computer: str, wait: u64) -> phux.line.Line needs { ph
 
 /// A folder in /tmp that others could have made or can write to.
 priv fn shared(socket: str) -> Option<str> needs { phux.Io } {
-    let dir = phux.place.folder(socket)
-    if !dir.starts_with("/tmp/phux-") || dir[5..].contains("/") || dir != phux.place.runtime_dir() { return .None }
+    let dir = place.folder(socket)
+    if !dir.starts_with("/tmp/phux-") || dir[5..].contains("/") || dir != place.runtime_dir() { return .None }
     let .Ok(stat) = try std.sys.Fs.lstat(dir) else { return .None }
     if !(stat.kind is .Dir) { return .Some("refusing to use ${dir}: it is not a directory") }
     if stat.mode & 0o022 != 0 { return .Some("refusing to use ${dir}: it can be written by other users") }
@@ -44,7 +44,7 @@ pub fn judged(socket: str, computer: str, wait: u64, why: phux.line.Trouble) -> 
 }
 
 priv fn unreached(socket: str, kind: std.sys.IoKind, said: str) -> phux.Refusal needs { phux.Io } {
-    if phux.place.not_a_socket(socket) is .Some(what) { return phux.refused("no_server", what, ANOTHER_PATH, 1) }
+    if place.not_a_socket(socket) is .Some(what) { return phux.refused("no_server", what, ANOTHER_PATH, 1) }
     if phux.line.is_nobody(kind) {
         let starts = "`${phux.place.typed(socket, "server --ensure")}` starts a 2.0 server"
         let .Some(old) = phux.old.beside(socket) else { return phux.refused("no_server", "no server running at ${socket}", starts, 1) }
@@ -70,7 +70,7 @@ priv fn locked_out(socket: str) -> Option<str> needs { phux.Io } {
             return .Some("the ${what}'s mode is ${octal(mode)}, which locks you out: run `chmod ${if needed == 0o600 { "600" } else { "700" }} ${path}`")
         }
         if !path.contains("/") || path.len() < 2 { return .None }
-        path = phux.place.folder(path)
+        path = place.folder(path)
         what = "directory"
         needed = 0o700
     }

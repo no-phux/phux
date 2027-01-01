@@ -21,7 +21,7 @@ pub fn step(is_new_session: bool) -> Step needs { phux.Io } fails { phux.Refusal
 pub fn Step.id(s: Step) -> wire.OperationId fails { phux.Refusal } { wire.OperationId.from_text(s.operation) ?? { fail phux.refused("cli_error", "the last run has no name for a change", "", 1) } }
 
 /// Not the file of phux 1.x, which has the names of its server in it.
-priv fn path() -> str needs { phux.Io } { "${phux.place.state_dir()}/organize/last-2.json" }
+priv fn path() -> str needs { phux.Io } { "${place.state_dir()}/organize/last-2.json" }
 
 priv fn failed(why: str) -> phux.Refusal needs { phux.Io } {
     phux.refused("cli_error", "${path()}: ${why}", "it says how to take the run back, so nothing is done without it", 1)
@@ -31,7 +31,7 @@ priv fn failed(why: str) -> phux.Refusal needs { phux.Io } {
 pub fn save(run: Run) needs { phux.Io } fails { phux.Refusal } {
     try {
         if run.steps.is_empty() { std.sys.Fs.remove(path())?; return }
-        std.sys.Fs.make_dir_all(phux.place.folder(path()))?
+        std.sys.Fs.make_dir_all(place.folder(path()))?
         std.sys.Fs.write_atomic(path(), std.bytes.of_str(std.json.encode(run)))?
     } catch { e => fail failed(phux.line.in_words(e)) }
 }

@@ -70,7 +70,7 @@ priv fn saved_commit(whole: std.json.Value) -> Option<Build> {
 
 /// Puts `from` over `to` and keeps `from`.
 priv fn restored(from: str, to: str, bin: str) needs { std.sys.Fs } fails { phux.Refusal } {
-    let temp = "${bin}/.phux-update-recover-${phux.place.leaf(to)}"
+    let temp = "${bin}/.phux-update-recover-${place.leaf(to)}"
     std.sys.Fs.remove(temp) ?? {}
     doubled(from, temp, "could not stage recovery of ${to}")?
     sync_file(temp, "recovered binary")?

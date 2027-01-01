@@ -1,196 +1,10 @@
-/// Where the files of this phux are: its socket, its state and its log. Every profile has its own, and
-/// crates/phux-config-core/src/instance.rs is the reference for the names.
+/// How a person types what this program tells them to, and what it starts. Where the files are is in `place`, of
+/// blood/config.
 namespace phux.place
-
-pub const LINE_TWO: str = "phux2.sock"
-pub const LINE_ONE: str = "phux.sock"
-
-/// `PHUX_PROFILE`, or `dev` for a program that cargo has just built, so that it never meets the phux in use.
-pub fn profile() -> str needs { std.sys.Env, std.sys.Process } {
-    let said = (std.sys.Env.var("PHUX_PROFILE") ?? "").trim().clone()
-    if said.is_empty() { return if is_dev() { "dev" } else { "default" } }
-    let clean = ""
-    for c in said.chars() { clean.push_scalar(if c < 128 && fits(c.to_u8()) { c } else { '-' }) }
-    let name = std.text.trim_bytes(clean, { b => b == '.' || b == '-' }).clone()
-    if name.is_empty() { "dev" } else { name }
-}
-
-priv fn fits(b: u8) -> bool {
-    b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '.' || b == '_' || b == '-'
-}
-
-pub fn is_dev() -> bool needs { std.sys.Process } {
-    let own = std.sys.Process.self_path() ?? ""
-    own.contains("/target/")
-}
-
-priv fn suffixed(stem: str) -> str needs { std.sys.Env, std.sys.Process } {
-    let p = profile()
-    if p == "default" { stem.clone() } else { "${stem}-${p}" }
-}
-
-priv fn user() -> str needs { std.sys.Env } { std.sys.Env.var("UID") ?? std.sys.Env.var("USER") ?? "default" }
-
-/// For sockets, which end with the login.
-pub fn runtime_dir() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(dir) { return "${dir}/${suffixed("phux")}" }
-    let login = "/run/user/${std.os.current_euid() ?? 0}"
-    if std.sys.Fs.exists(login) ?? false { return "${login}/${suffixed("phux")}" }
-    "/tmp/${suffixed("phux-${user()}")}"
-}
-
-/// The sockets of the phux that somebody works with.
-priv fn in_use() -> Vec<str> needs { std.sys.Env } {
-    let dirs: Vec<str> = ["/tmp/phux-${user()}"]
-    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(dir) && !dir.starts_with("/tmp/") { dirs.push("${dir}/phux") }
-    if std.os.current_euid() is .Some(uid) { dirs.push("/run/user/${uid}/phux") }
-    let all: Vec<str> = []
-    for d in dirs { all.push("${d}/${LINE_ONE}"); all.push("${d}/${LINE_TWO}") }
-    all
-}
-
-/// One file, through whatever links.
-pub fn same(a: str, b: str) -> bool needs { std.sys.Fs } { a == b || phux.guard.real(a) == phux.guard.real(b) }
-
-/// The socket that a command uses without `--socket`.
-pub fn socket() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if std.sys.Env.var_non_empty("PHUX_SOCKET") is .Some(said) {
-        if !is_dev() || !is_in_use(said) { return said }
-    }
-    "${runtime_dir()}/${LINE_TWO}"
-}
-
-/// Somebody works with it.
-priv fn is_in_use(socket: str) -> bool needs { std.sys.Env, std.sys.Fs } {
-    for s in in_use() { if same(socket, s) { return true } }
-    false
-}
-
-/// Why this program stays away from a socket, if it does.
-pub fn forbidden(socket: str) -> Option<str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if !is_dev() || !is_in_use(socket) { return .None }
-    .Some("refusing to use the production phux socket ${socket} from a development build\nhint: dev builds run their own server under the `dev` profile\nhint: use `phux` from the installed release for the production server, and never copy a dev build over the installed binary")
-}
-
-/// A server of 1.x listens there.
-pub fn is_line_one(socket: str) -> bool needs { std.sys.Fs } {
-    let real = std.sys.Fs.resolve(socket) ?? socket.clone()
-    leaf(real) == LINE_ONE
-}
-
-pub fn leaf(path: str) -> str { path[if path.contains("/") { (path.rfind("/") ?? 0) + 1 } else { 0 }..].clone() }
-
-pub fn folder(path: str) -> str { if path.contains("/") { path[..path.rfind("/") ?? 0].clone() } else { "." } }
-
-pub fn state_dir() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let base = std.sys.Env.var_non_empty("XDG_STATE_HOME") ?? "${std.sys.Env.var("HOME") ?? ""}/.local/state"
-    let shared = "${base}/${suffixed("phux")}"
-    // Several computers may have one home. The first one that wrote here keeps the folder, the others have one each in it.
-    let owner = (std.sys.Fs.read_text("${shared}/machine-id") ?? "").trim().clone()
-    let me = machine()
-    if owner.is_empty() || me.is_empty() || owner == me { shared } else { "${shared}/machines/${me}" }
-}
-
-/// The sockets that are there, of every profile of this person.
-pub fn kept_sockets() -> Vec<str> needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.os.Libc } {
-    let base = folder(runtime_dir())
-    let stem = if base == "/tmp" { "phux-${user()}" } else { "phux" }
-    let names = [n.name.clone() for n in std.sys.Fs.list(base) ?? [] if n.name == stem || n.name.starts_with("${stem}-")]
-    names.sort_by({ a, b => a.cmp(b) })
-    let out: Vec<str> = []
-    for n in names {
-        let dir = "${base}/${n}"
-        let own = match try std.os.lstat(dir) { .Ok(is) => std.os.current_euid() == .Some(std.sys.stat_uid(is)), .Err(_) => false }
-        if !own { continue }
-        for name in [LINE_ONE, LINE_TWO] { if std.sys.Fs.exists("${dir}/${name}") ?? false { out.push("${dir}/${name}") } }
-    }
-    out
-}
-
-/// That the state folder is another computer's, so that this one has its own in it.
-pub fn foreign_state() -> Option<str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let own = state_dir()
-    let (at, me) = (own.find("/machines/") ?? { return .None }, leaf(own))
-    let shared = own[..at]
-    let owner = (std.sys.Fs.read_text("${shared}/machine-id") ?? "").trim().clone()
-    if me != machine() || owner.is_empty() { return .None }
-    .Some("${shared} belongs to machine ${owner}; this machine, ${me}, keeps its state in ${own}. If this is the same machine under a new name, write ${me} into ${shared}/machine-id")
-}
-
-/// Nothing where it is not known, as on a Mac.
-priv fn machine() -> str needs { std.sys.Env, std.sys.Fs } {
-    let host = phux.place.host()
-    for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
-        let id = (std.sys.Fs.read_text(path) ?? "").trim().clone()
-        if id.is_empty() { continue }
-        let out = ""
-        for c in "${host}-${id}".chars() { out.push_scalar(if c != '.' && c < 128 && fits(c.to_u8()) { c } else { '-' }) }
-        return out
-    }
-    ""
-}
-
-/// Where a 2.0 server keeps its store and its audit log. Not in the state folder, which 1.x has too.
-pub fn store(socket: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    let two = "${state_dir()}.two"
-    let at = real(socket)
-    if at == real("${runtime_dir()}/${LINE_TWO}") { "${two}/main" } else { "${two}/sockets/${escaped(at)}" }
-}
-
-/// A path as the name of one folder: two never have the same.
-priv fn escaped(path: str) -> str {
-    let out = ""
-    for b in std.bytes.of_str(path) {
-        let one: [u8; 1] = [b]
-        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_'
-        out.push(if plain { std.text.from_utf8_lossy(one) } else { "%${std.enc.hex_str_in(one, .Upper)}" })
-    }
-    out
-}
-
-/// The one way to write the path of a socket. The socket itself may be a link: that is another name.
-priv fn real(path: str) -> str needs { std.sys.Fs } {
-    let dir = phux.guard.real(folder(path))
-    if dir == "/" { "/${leaf(path)}" } else { "${dir}/${leaf(path)}" }
-}
-
-pub fn log() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${state_dir()}/server.log" }
-
-/// What a path leads to. `Fs.stat` tells of a link itself.
-pub fn at_end(path: str) -> std.sys.Stat needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.stat(std.sys.Fs.resolve(path)?)? }
-
-/// What is at a path that should be a socket, when it is something else.
-pub fn not_a_socket(path: str) -> Option<str> needs { std.sys.Fs } {
-    let own = try std.sys.Fs.lstat(path)
-    let .Ok(stat) = own else { return .None }
-    let what = match stat.kind {
-        .Dir => "a folder",
-        .File => "an ordinary file",
-        .Symlink => match try at_end(path) {
-            .Ok(to) => if is_socket(to) { return .None } else { "a link to something else" },
-            .Err(_) => "a link that leads nowhere",
-        },
-        .Other => if is_socket(stat) { return .None } else if stat.mode & S_IFMT == S_IFIFO { "a named pipe" } else { "a device" },
-    }
-    .Some("${path} is ${what}, not a socket")
-}
-
-priv const S_IFMT: u16 = 0o170000
-priv const S_IFSOCK: u16 = 0o140000
-priv const S_IFIFO: u16 = 0o010000
-
-priv fn is_socket(s: std.sys.Stat) -> bool { s.kind is .Other && s.mode & S_IFMT == S_IFSOCK }
 
 /// How to type a command for the server at `socket`.
 pub fn typed(socket: str, words: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if same(socket, phux.place.socket()) { "phux ${words}" } else { "phux --socket ${phux.shell_word(socket)} ${words}" }
-}
-
-/// What this computer is called, without its domain.
-pub fn host() -> str needs { std.sys.Env } {
-    let whole = std.sys.Env.hostname() ?? ""
-    let short = "${whole.split(".")[0]}"
-    if short.is_empty() { "local" } else { short }
+    if place.same(socket, place.socket()) { "phux ${words}" } else { "phux --socket ${phux.shell_word(socket)} ${words}" }
 }
 
 /// A file that can be run, also through a link.
@@ -200,15 +14,12 @@ pub fn is_program(path: str) -> bool needs { std.sys.Fs } {
 }
 
 /// The socket of this command: that of `--socket`, or the usual one.
-pub fn chosen(out: phux.Out) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { if out.socket.is_empty() { phux.place.socket() } else { out.socket.clone() } }
-
-/// Where a server that the system starts listens, whatever `PHUX_SOCKET` says here.
-pub fn own_socket() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${runtime_dir()}/${LINE_TWO}" }
+pub fn chosen(out: phux.Out) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { if out.socket.is_empty() { place.socket() } else { out.socket.clone() } }
 
 /// Makes a folder, and those above it, that only their person may look into.
 pub fn private_folder(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     if std.sys.Fs.exists(dir)? { return }
-    let above = folder(dir)
+    let above = place.folder(dir)
     if !above.is_empty() && above != dir { private_folder(above)? }
     std.sys.Fs.create_dir_mode(dir, 0o700)?
 }
@@ -229,7 +40,7 @@ pub fn program() -> str needs { std.sys.Process } fails { std.sys.IoError } {
 /// The program to run with the word `server`. On a Mac that is the installed app of the server when it is of this build,
 /// because what the system allows is allowed to that one.
 pub fn bundled(own: str) -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
-    if !(std.os.target() is .MacOs) || is_dev() { return own.clone() }
+    if !(std.os.target() is .MacOs) || place.is_dev() { return own.clone() }
     let .Some(home) = std.sys.Env.var_non_empty("HOME") else { return own.clone() }
     let root = "${home}/Library/Application Support/sh.phux/Server"
     let app = "${root}/Versions/Current/phux Server.app/Contents/MacOS/phux"
@@ -254,6 +65,6 @@ pub fn server_program() -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs 
 
 /// The server in Blood, if it lies beside `own`.
 pub fn daemon(own: str) -> Option<str> needs { std.sys.Fs } {
-    let beside = "${folder(own)}/phuxd"
+    let beside = "${place.folder(own)}/phuxd"
     if std.sys.Fs.exists(beside) ?? false { .Some(beside) } else { .None }
 }

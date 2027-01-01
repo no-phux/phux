@@ -61,7 +61,7 @@ pub fn to_change(mut out: phux.Out, target: str, remote: phux.Remote) -> (Link, 
 }
 
 priv fn to(mut out: phux.Out, computer: str, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
-    let socket = if out.socket.is_empty() { phux.place.socket() } else { out.socket.clone() }
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
     let wait = patience()?
     let line = if starts && computer.is_empty() { phux.start.started(mut out, socket, wait)? } else { phux.met.greeted(socket, computer, wait)? }
     Link { line, socket, home: if computer.is_empty() { .Here } else { .On(computer.clone()) }, through: computer.clone() }
@@ -291,6 +291,9 @@ pub fn operation() -> wire.OperationId needs { std.sys.Random } fails { phux.Ref
     let id = std.sys.Random.bytes(16) ?? { fail phux.refused("cli_error", "the system gives no random numbers", "", 1) }
     wire.OperationId { hi: std.bytes.load_u64_be(id, 0), lo: std.bytes.load_u64_be(id, 8) }
 }
+
+/// Any number.
+pub fn chance() -> u64 needs { std.sys.Random } { std.bytes.load_u64_be(std.sys.Random.bytes(8) ?? { return 0 }, 0) }
 
 /// Changes what is where. `options` has what creators need for the blocks that `op` makes.
 pub fn Link.change(mut l: Link, move op: wire.Op, move options: Vec<wire.Opaque>) -> wire.Applied needs { phux.Io } fails { phux.Refusal } {

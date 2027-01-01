@@ -11,6 +11,8 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 | [`desktop/`](./desktop/README.md) | The shared graphical workspace and desktop host | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
 | [`voice/`](./voice) | `phux-voice`, which turns speech into text with the engine of Hex (`.config/hex.json`) | Beside the desktop app; it speaks lines of JSON |
 | [`server/`](./server/README.md) | phux's server, `phuxd` | The start of it: it lets clients in and has no terminals. `just server-judge` tries it |
+| [`config/`](./config) | phux's settings: every key with its default, check, help and reference; the files, and how one is written | For the server and commands in Blood; its tests compare it with what `phux config` said. `client/` still has its own |
+| [`plugin/`](./plugin) | Plugins: the reader and checker of `phux-plugin.toml`, the store with its lock file, getting one from git, and what is known of each | For the server and `phux plugin`. Its Carried service has files in the program, from `carried.c` |
 | [`dev/`](./dev) | What a person and CI check Blood code with, `pdev` | Takes over from `tools/src/blood` piece by piece; `pdev bench` so far |
 | [`model/`](./model) | Small models of the server that try every order of steps | phux-server's tests walk each on the real code; `blood run . -- NAME > FILE` writes the graph |
 | [`cli/`](./cli) | The command line: `phux ls`, `phux run` and the rest | The first commands; the Rust one ships |
@@ -55,7 +57,7 @@ just blood-tui-check                          # the terminal client, by every pr
 
 ## Ours, though Blood has a package for it
 
-- `client/input/layers.blood` reads settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
+- `config/` and `client/input/layers.blood` read settings on `toml` and not by `config`: `extends` and `x-append` are phux's rules, and `config`
   forgets the line of a value.
 - `cli/verb/` parses on its own and takes only single values from `cli`: people know the errors of the Rust parser by
   their words, and a command in `cli` keeps its options to itself, so no completion or tool can be made from it.

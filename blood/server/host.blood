@@ -110,13 +110,13 @@ pub fn Host.take_out(mut h: Host, client: u32, mut to: std.bytes.Bytes) -> bool 
 priv fn Host.changed(mut h: Host, move change: wire.Change) {
     h.live += 1
     let event = server.EventSent { host: h.key, live: .Some(h.live), event: wire.Event { change: .Known(move change) } }
-    for c in mut h.clients { if c.listens { c.say(event.clone()) } }
+    for c in mut h.clients { if c.listens { c.say(event) } }
 }
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {
     let last = server.Detached { reason: .Some(wire.DetachReason.ServerShutdown.number()), message: .Some("the server is shutting down") }
-    for c in mut h.clients { c.say(last.clone()) }
+    for c in mut h.clients { c.say(last) }
 }
 
 /// Answers one message of a client.

@@ -19,7 +19,7 @@ pub fn swap(app: str, fresh: str, dir: str, cli: Build) needs { std.sys.Fs } fai
 }
 
 priv fn swapped(app: str, fresh: str, dir: str, cli: Build) needs { std.sys.Fs } fails { std.sys.IoError } {
-    let (bundle, kept) = ("${dir}/${ASIDE}", "${phux.place.folder(app)}/${PREVIOUS}")
+    let (bundle, kept) = ("${dir}/${ASIDE}", "${place.folder(app)}/${PREVIOUS}")
     std.sys.Fs.create_dir(bundle)?
     write_new("${bundle}/phux", cli.tag(), .None)?
     std.sys.Fs.rename(app, "${bundle}/app")?
@@ -32,7 +32,7 @@ priv fn swapped(app: str, fresh: str, dir: str, cli: Build) needs { std.sys.Fs }
 /// After the program went back: the app that was used with it, without a network. Nothing when it did not change since.
 pub fn app_back(here: Here, p: Plan) -> Option<Desktop> needs { std.sys.Fs } {
     let .Some(app) = here.desktop.clone() else { return .None }
-    let place = phux.place.folder(app)
+    let place = place.folder(app)
     if !kept_under("${place}/${PREVIOUS}", p.installed) { return .None }
     .Some(try { back(app, place, p.target)?; Desktop.WentBack } catch { no => Desktop.Failed(no.message) })
 }

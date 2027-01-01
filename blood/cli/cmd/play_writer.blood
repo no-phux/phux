@@ -9,14 +9,14 @@ pub fn Play.write(c: Play, mut out: phux.Out) -> u8 needs { phux.Io } {
     let cast = match try c.load(c.file) { .Ok(cast) => cast, .Err(no) => { out.error(no.message); return 1 } }
     as_it_is()
     if !c.no_fit && cast.header.cols > 0 && cast.header.rows > 0 { fit(mut out, cast.header.cols, cast.header.rows) }
-    title(mut out, "phux play ${phux.place.leaf(c.file)}")
+    title(mut out, "phux play ${place.leaf(c.file)}")
     let left = c.passes()
     loop {
         c.pass(mut out, cast.events)
         if left is .Some(n) { if n <= 1 { break }; left = .Some(n - 1) }
         out.write(AGAIN)
     }
-    title(mut out, "phux play ${phux.place.leaf(c.file)} (ended)")
+    title(mut out, "phux play ${place.leaf(c.file)} (ended)")
     // The last picture stays until somebody takes the pane away.
     while !c.close { std.sys.Clock.sleep(std.time.nanos(3600 * phux.SECOND)) }
     0

@@ -130,8 +130,8 @@ priv const ELSEWHERE: str = "this process is not running in it: it left the pane
 priv fn greeting(mut out: phux.Out) -> str needs { phux.Io } {
     let claimed = std.sys.Env.var_non_empty("PHUX_TERMINAL_ID") ?? ""
     let of = std.sys.Env.var("PHUX_TERMINAL_SERVER") ?? std.sys.Env.var("PHUX_SOCKET") ?? ""
-    let here = phux.place.socket()
-    if claimed.is_empty() || !of.is_empty() && !phux.place.same(of, here) { return "phux is installed, but this agent is not inside a phux pane." }
+    let here = place.socket()
+    if claimed.is_empty() || !of.is_empty() && !place.same(of, here) { return "phux is installed, but this agent is not inside a phux pane." }
     let id = std.text.parse_u64(claimed.strip_prefix("@") ?? claimed) ?? 0
     let not_in = "phux is installed, but this agent is not inside a phux pane: ${NAMES}"
     if id == 0 || id > 4294967295 { return "${not_in} ${claimed}, but that is not a pane id." }

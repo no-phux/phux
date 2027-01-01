@@ -63,7 +63,7 @@ priv fn place(shell: Shell) -> Place needs { phux.Io } fails { phux.Refusal } {
         },
         .Zsh => {
             let (dir, _) = first("zsh", [("XDG_DATA_HOME", "/zsh/site-functions"), ("HOME", "/.local/share/zsh/site-functions")])?
-            Place { path: "${dir}/_phux", next: once(NO_FPATH, "$${ZDOTDIR:-$$HOME}/.zshrc", "fpath+=(${quoted(dir)})\nautoload -Uz compinit && compinit") }
+            Place { path: "${dir}/_phux", next: once(NO_FPATH, "$${ZDOTDIR:-$$HOME}/.zshrc", "fpath+=(${phux.shell_quoted(dir)})\nautoload -Uz compinit && compinit") }
         },
         .Fish => {
             let (dir, _) = first("fish", [("XDG_CONFIG_HOME", "/fish/completions"), ("HOME", "/.config/fish/completions")])?
@@ -73,7 +73,7 @@ priv fn place(shell: Shell) -> Place needs { phux.Io } fails { phux.Refusal } {
             let (dir, _) = first("elvish", [("XDG_CONFIG_HOME", "/elvish/completions"), ("HOME", "/.config/elvish/completions")])?
             let path = "${dir}/phux.elv"
             Place { path, next: once("Elvish argument completers are registered by evaluating configuration, so its rc.elv must evaluate the generated file.",
-                "${phux.place.folder(dir)}/rc.elv", "eval (slurp <${doubled(path)})") }
+                "${place.folder(dir)}/rc.elv", "eval (slurp <${doubled(path)})") }
         },
         .Nu => {
             let home = if std.os.macos() { "/Library/Application Support/nushell/completions" } else { "/.config/nushell/completions" }
@@ -81,7 +81,7 @@ priv fn place(shell: Shell) -> Place needs { phux.Io } fails { phux.Refusal } {
             let path = "${dir}/phux.nu"
             let next = if from == "NU_VENDOR_AUTOLOAD_DIR" {
                 "a config.nu that assigns $$env.config wholesale after autoload replaces the completer this script chained onto.\n"
-            } else { once("nushell autoloads only from a vendor autoload directory. Set NU_VENDOR_AUTOLOAD_DIR and install again to skip this step.", "$$nu.config-path", "source ${quoted(path)}") }
+            } else { once("nushell autoloads only from a vendor autoload directory. Set NU_VENDOR_AUTOLOAD_DIR and install again to skip this step.", "$$nu.config-path", "source ${phux.shell_quoted(path)}") }
             Place { path, next }
         },
         .PowerShell => {
@@ -112,12 +112,11 @@ priv fn first_entry(list: str) -> str {
     ""
 }
 
-priv fn quoted(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
 priv fn doubled(text: str) -> str { "'${text.replace("'", "''")}'" }
 
 /// Writes it whole or not at all. What somebody wrote by hand stays, without `--force`.
 priv fn written(path: str, script: str, force: bool) -> str needs { phux.Io } fails { phux.Refusal } {
-    let dir = phux.place.folder(path)
+    let dir = place.folder(path)
     std.sys.Fs.make_dir_all(dir) ?? { fail failed("creating", dir) }
     let did = "installed"
     if std.sys.Fs.exists(path) ?? false {

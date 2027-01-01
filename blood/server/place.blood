@@ -59,7 +59,7 @@ priv fn is_installed(dir: str) -> bool needs { std.sys.Env } {
 }
 
 /// The folder of the socket, made if it is not there. Nobody else may be able to put another socket in it.
-priv fn private_folder(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.os.Libc } fails { Refused } {
+priv fn private_folder(dir: str) -> str needs { std.sys.Fs, std.os.Libc } fails { Refused } {
     let said = "could not prepare the socket folder ${dir}"
     let was = std.sys.Fs.exists(dir) ?? false
     if !was {

@@ -98,7 +98,7 @@ pub fn asset(build: Build, target: str) -> Asset {
 /// What is published beside `cli` under a name that starts with `prefix` instead of `phux-`.
 pub fn beside(cli: Asset, prefix: str) -> Asset {
     let name = renamed(cli.name, prefix)
-    Asset { stem: renamed(cli.stem, prefix), name: name.clone(), url: "${phux.place.folder(cli.url)}/${name}" }
+    Asset { stem: renamed(cli.stem, prefix), name: name.clone(), url: "${place.folder(cli.url)}/${name}" }
 }
 
 priv fn renamed(name: str, prefix: str) -> str { "${prefix}${name.strip_prefix("phux-") ?? name}" }

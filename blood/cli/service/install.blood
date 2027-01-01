@@ -142,8 +142,8 @@ priv fn tell_installed(m: Manager, p: Plan, path: str, mut out: phux.Out) needs 
     }
     tell_profile(p, mut out)
     // One file for each client that ever ran. Nobody removes them without being asked.
-    let old = phux.logs.client_logs(phux.place.state_dir()) ?? []
-    if old.len() > MANY_LOGS { out.line("\n${old.len()} stale client logs in ${phux.place.folder(p.log)}.\nClear them with `phux service prune-logs`.") }
+    let old = phux.logs.client_logs(place.state_dir()) ?? []
+    if old.len() > MANY_LOGS { out.line("\n${old.len()} stale client logs in ${place.folder(p.log)}.\nClear them with `phux service prune-logs`.") }
     if m is .Systemd { linger(mut out) }
 }
 
@@ -168,4 +168,4 @@ pub fn uninstall(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal
     0
 }
 
-pub fn wrapper() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${phux.place.state_dir()}/service-wrapper.sh" }
+pub fn wrapper() -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { "${place.state_dir()}/service-wrapper.sh" }

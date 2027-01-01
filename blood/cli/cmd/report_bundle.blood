@@ -65,7 +65,7 @@ pub fn write_in(root: str, state: str, draft: Draft) -> Written needs { phux.Io 
     let session: Option<str> = match s.session { .Some(name) if !name.trim().is_empty() => .Some(name.clone()), _ => .None }
     let millis = "${1000 + rest / 1000000}"
     let meta = Meta {
-        id: id.clone(), captured_at: "${secs}.${millis[1..]}Z", version: phux.VERSION, profile: phux.place.profile(), pid, os: system(), arch: machine(),
+        id: id.clone(), captured_at: "${secs}.${millis[1..]}Z", version: phux.VERSION, profile: place.profile(), pid, os: system(), arch: machine(),
         session, pane: s.pane.clone(), window: s.window, viewport: if s.viewport is .Some((cols, rows)) { .Some(Cells { cols, rows }) } else { .None },
         alt_screen: s.alt_screen, mouse_tracking: s.mouse_tracking, note: draft.note.clone(), server_log, client_log,
     }
@@ -145,7 +145,7 @@ pub fn latest(root: str) -> Option<Written> needs { std.sys.Fs } {
     let pointer = "${root}/${LATEST}"
     let to = std.sys.Fs.read_link(pointer) ?? std.sys.Fs.read_text(pointer) ?? { return .None }
     let dir = if to.starts_with("/") { to } else { "${root}/${to}" }
-    if is_folder(dir) { .Some(Written { id: phux.place.leaf(dir), dir }) } else { .None }
+    if is_folder(dir) { .Some(Written { id: place.leaf(dir), dir }) } else { .None }
 }
 
-priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { match try phux.place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
+priv fn is_folder(path: str) -> bool needs { std.sys.Fs } { match try place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }

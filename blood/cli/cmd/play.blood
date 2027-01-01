@@ -104,7 +104,7 @@ pub fn run(c: Play, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     // The pane does not run in this folder.
     let path = try { let _ = std.sys.Fs.stat(c.file)?; std.sys.Fs.resolve(c.file)? } catch { why => { out.error("play: cannot read ${c.file}: ${phux.line.in_words(why)}"); return 1 } }
     let cast = match try c.load(path) { .Ok(cast) => cast, .Err(no) => { out.error(no.message); return 1 } }
-    let socket = if out.socket.is_empty() { phux.place.socket() } else { out.socket.clone() }
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
     let (l, target) = phux.link.of(mut out, c.target ?? "")?
     let at: wire.PlaceAt = if c.target is .Some(_) { phux.layout.beside(l.block(target)?.block.block, c.split, c.ratio)? }
     else if l.own()? is .Some(own) { phux.layout.beside(own.block.block, c.split, c.ratio)? }
@@ -118,7 +118,7 @@ pub fn run(c: Play, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
         speed: c.speed.n, idle_limit: cast.header.idle, duration_ms: ms, passes: c.passes(),
     }
     if out.json { out.line(std.json.encode(playing)); return 0 }
-    out.line("playing ${phux.place.leaf(path)} in terminal @${pane} (${cast.events.len()} events, ${phux.cast.tenths(ms, 1000)}s at ${plain(c.speed.n)}x)")
+    out.line("playing ${place.leaf(path)} in terminal @${pane} (${cast.events.len()} events, ${phux.cast.tenths(ms, 1000)}s at ${plain(c.speed.n)}x)")
     0
 }
 

@@ -101,7 +101,7 @@ priv fn export(output: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } f
 }
 
 priv fn written(path: str, text: str) needs { phux.Io } fails { std.sys.IoError } {
-    let dir = phux.place.folder(path)
+    let dir = place.folder(path)
     if !dir.is_empty() { std.sys.Fs.make_dir_all(dir)? }
     std.sys.Fs.write(path, std.bytes.of_str(text))?
 }

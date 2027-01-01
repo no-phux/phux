@@ -51,7 +51,7 @@ priv fn not_opened(why: str, remedy: str) -> phux.Refusal { phux.refused("not_an
 priv fn unopened(why: str, link: phux.web.Link) -> phux.Refusal needs { phux.Io } {
     let remedy = "open it yourself: ${link.text}"
     if link.port_there() is .Some(port) {
-        remedy.push("\nto reach port ${port} on ${phux.place.host()} from your machine, run `phux forward -L ${port} --remote ${phux.place.host()}` there first")
+        remedy.push("\nto reach port ${port} on ${place.host()} from your machine, run `phux forward -L ${port} --remote ${place.host()}` there first")
     }
     not_opened(why, remedy)
 }

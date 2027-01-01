@@ -59,7 +59,7 @@ pub fn is_ours(n: Named, read: Option<Read>, words: Vec<str>) -> bool {
 /// Answers with the program of the 1.x server that is meant, and becomes it. `.None` when none of this user listens there.
 /// `is_stop` is for `phux server stop`, which released versions of 1.x have by another name.
 pub fn answered(w: Words, n: Named, is_stop: Option<bool>, is_mcp: bool, mut out: phux.Out) -> Option<u8> needs { phux.Io, Stdin } {
-    let socket = if n.socket.is_empty() { phux.place.socket() } else { n.socket.clone() }
+    let socket = if n.socket.is_empty() { place.socket() } else { n.socket.clone() }
     let .Other(pid) = phux.upgrade.runs_at(socket) else { return .None }
     let done = try over(w, socket, pid, is_stop, is_mcp, mut out)
     .Some(match done { .Ok(code) => code, .Err(no) => out.refuse(no) })
@@ -109,8 +109,8 @@ priv fn of_server(socket: str) -> std.sys.EnvMap needs { phux.Io } {
 priv fn is_in_a_pane_of(socket: str) -> bool needs { phux.Io } {
     // A pane of 1.x has only the other name.
     let of = std.sys.Env.var("PHUX_TERMINAL_SERVER") ?? std.sys.Env.var("PHUX_SOCKET") ?? ""
-    let .Ok(a) = try phux.place.at_end(of) else { return false }
-    let .Ok(b) = try phux.place.at_end(socket) else { return false }
+    let .Ok(a) = try place.at_end(of) else { return false }
+    let .Ok(b) = try place.at_end(socket) else { return false }
     a.dev == b.dev && a.inode == b.inode
 }
 
@@ -123,7 +123,7 @@ pub struct Beside {
 }
 
 pub fn beside(socket: str) -> Option<Beside> needs { phux.Io } {
-    let old = "${phux.place.folder(socket)}/${phux.place.LINE_ONE}"
+    let old = "${place.folder(socket)}/${place.LINE_ONE}"
     let pid = phux.upgrade.server_pid(old)?
     let is_reached = match try kept_by(old, pid) { .Ok(kept) => { kept.close(); true }, .Err(_) => false }
     .Some(Beside { socket: old, pid, is_reached })
@@ -149,7 +149,7 @@ pub fn say(socket: str, mut out: phux.Out) needs { phux.Io } {
 /// What a build says after it was installed.
 pub fn Beside.after_update(b: Beside, two: str) -> str needs { phux.Io } {
     let goes_on = if b.is_reached { "\nTo go on with them:     ${phux.place.typed(b.socket, "attach")}" } else { "" }
-    let opens = if std.sys.Fs.exists("${phux.place.store(two)}/v2.sqlite3") ?? false { "opens the 2.0 server that you have, with all that is in it" } else { "starts a new server with your sessions, their tabs and folders" }
+    let opens = if std.sys.Fs.exists("${place.store(two)}/v2.sqlite3") ?? false { "opens the 2.0 server that you have, with all that is in it" } else { "starts a new server with your sessions, their tabs and folders" }
     "\nThis is phux 2.0. In a new terminal `phux` ${opens}.\nNothing was ended: ${b.words()}.${goes_on}\nTo go back to phux 1.x: ${BACK} (your 1.x sessions are as you left them, and what you make in 2.0 stays in 2.0)"
 }
 
@@ -242,11 +242,11 @@ priv fn kept_version(pid: i32) -> Kept needs { phux.Io } fails { No } {
 }
 
 /// Whoever names the socket of something else must not start that.
-priv fn is_phux(path: str) -> bool { phux.place.leaf(path.strip_suffix(" (deleted)") ?? path) == "phux" }
+priv fn is_phux(path: str) -> bool { place.leaf(path.strip_suffix(" (deleted)") ?? path) == "phux" }
 
 priv fn Kept.is_trusted(k: Kept) -> bool needs { phux.Io } {
     let met = std.sys.Fs.stat_fd(k.file) ?? { return false }
-    let this = phux.place.at_end(std.sys.Process.self_path() ?? "") ?? { return false }
+    let this = place.at_end(std.sys.Process.self_path() ?? "") ?? { return false }
     let uid = std.sys.stat_uid(k.file.fstat() ?? { return false })
     met.kind is .File && !(met.dev == this.dev && met.inode == this.inode) && (uid == 0 || std.os.current_euid() == .Some(uid))
 }
@@ -264,7 +264,7 @@ priv fn Kept.asks_here(k: Kept) -> bool needs { phux.Io } {
 /// The words as they came, and the rest. `phux mcp` closes it after that, and may stop the program that it started: that
 /// has to be this process. The file has no name when something is in it.
 priv fn all_on_stdin(w: Words) needs { phux.Io, Stdin } fails { std.sys.IoError, std.os.Errno } {
-    let path = "${phux.place.runtime_dir()}/.words-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
+    let path = "${place.runtime_dir()}/.words-${std.sys.Process.pid()}-${std.sys.Clock.wall().ns}"
     let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600)?
     defer std.sys.Fs.close_quiet(move fd)
     let from = try { std.sys.Fs.open(path, .Read)? } catch { e => { std.sys.Fs.remove(path) ?? {}; fail e } }

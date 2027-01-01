@@ -37,7 +37,7 @@ priv struct All { schema_version: u32 = 1, servers: Vec<ServedRow> }
 
 pub fn run(c: Upgrade, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.all { return all(mut out) }
-    let socket = if out.socket.is_empty() { phux.place.socket() } else { out.socket.clone() }
+    let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
     if runs_at(socket) is .Other(_) {
         if out.json { out.answer(Untouched { result: Went.LeftAlone.name(), socket }) } else { out.line(LEFT_IN_ONE) }
         return 0

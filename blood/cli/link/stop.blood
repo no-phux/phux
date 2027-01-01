@@ -6,7 +6,7 @@ priv const ENDS_WITHIN: u64 = 10
 /// Ends it, and waits until it is gone: who starts the next one needs its socket.
 pub fn stopped(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     let socket = phux.place.chosen(out)
-    if phux.place.not_a_socket(socket) is .Some(what) { fail phux.refused("cli_error", "${what}; ${phux.met.ANOTHER_PATH}", "", 1) }
+    if place.not_a_socket(socket) is .Some(what) { fail phux.refused("cli_error", "${what}; ${phux.met.ANOTHER_PATH}", "", 1) }
     match phux.probe.look(socket) {
         .Absent => { out.info("no server running at ${socket}"); return 0 },
         .Stale => {

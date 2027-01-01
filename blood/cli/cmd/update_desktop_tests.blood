@@ -3,10 +3,10 @@ namespace phux.update
 /// The commit of the published app, which is not that of the program.
 priv const APP_SHA: str = "dddddddddddddddddddddddddddddddddddddddd"
 
-pub fn seed_app(place: str, marker: str, build: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
-    let app = "${place}/${layout().name}"
+pub fn seed_app(dir: str, marker: str, build: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let app = "${dir}/${layout().name}"
     for (file, text) in [(layout().program, marker.clone()), (layout().build, build.clone())] {
-        std.sys.Fs.make_dir_all(phux.place.folder("${app}/${file}"))?
+        std.sys.Fs.make_dir_all(place.folder("${app}/${file}"))?
         put_file("${app}/${file}", "${text}\n", 0o644)?
     }
     app

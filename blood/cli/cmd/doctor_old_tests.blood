@@ -4,7 +4,7 @@ priv struct Home { at: str }
 
 priv fn Home.has(h: Home, file: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     let path = "${h.at}/${file}"
-    std.sys.Fs.make_dir_all(phux.place.folder(path))?
+    std.sys.Fs.make_dir_all(place.folder(path))?
     std.sys.write_text(path, text)?
 }
 

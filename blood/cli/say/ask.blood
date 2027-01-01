@@ -16,7 +16,7 @@ pub fn Out.confirm(mut o: Out, yes: bool, action: str) needs { std.sys.Stdio, st
 priv fn unconfirmed(message: str) -> Refusal { refused("confirmation_required", message, "nothing was sent; pass --yes to confirm", 2) }
 
 /// One line from stdin.
-priv fn answer() -> str needs { std.os.Libc } {
+pub fn answer() -> str needs { std.os.Libc } {
     let line: Vec<u8> = []
     let one: [u8; 1] = [0]
     while line.len() < 64 && one[0] != 10 {

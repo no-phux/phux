@@ -139,7 +139,7 @@ priv fn key_of(source: phux.source.Source, content: Content) -> str needs { phux
         .Address(_) => "address",
         .Content(given) => if given.format == phux.opener.HTML { "network" } else if given.format == phux.opener.HTML_ALONE { "html" } else { "document" },
     }
-    let digest = std.crypto.sha256(std.bytes.of_str("${phux.place.host()}\0${flavor}\0${what}"))
+    let digest = std.crypto.sha256(std.bytes.of_str("${place.host()}\0${flavor}\0${what}"))
     "show.${std.enc.hex_str(digest[0..16])}"
 }
 

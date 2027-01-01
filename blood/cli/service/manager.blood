@@ -11,7 +11,7 @@ pub fn Manager.name(m: Manager) -> str { match m { .Launchd => "launchd", .Syste
 
 /// The profile, unless it is the usual one. Every other has a unit of its own, so that none replaces that one.
 pub fn profile() -> Option<str> needs { std.sys.Env, std.sys.Process } {
-    let p = phux.place.profile()
+    let p = place.profile()
     if p == "default" { .None } else { .Some(p) }
 }
 
@@ -41,7 +41,7 @@ pub fn unit_path(m: Manager) -> Result<str, str> needs { std.sys.Env, std.sys.Pr
 /// The same for who writes, loads or removes it: a phux that was just built stays away from the one in use.
 pub fn writable_unit(m: Manager) -> Result<str, str> needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     let path = match unit_path(m) { .Ok(p) => p, .Err(why) => return .Err(why) }
-    if phux.guard.forbidden(path) is .Some(why) { .Err(why) } else { .Ok(path) }
+    if place.guard.forbidden(path) is .Some(why) { .Err(why) } else { .Ok(path) }
 }
 
 /// What stands in the unit of this profile.

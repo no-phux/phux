@@ -71,7 +71,7 @@ pub fn run(root: phux.Node, mut out: phux.Out) -> u8 needs { phux.Io } {
 /// The `phux-mcp` beside this program.
 priv fn older_mcp() -> Option<str> needs { phux.Io } {
     let own = std.sys.Process.self_path() ?? { return .None }
-    let path = "${own[..own.len() - phux.place.leaf(own).len()]}phux-mcp"
+    let path = "${own[..own.len() - place.leaf(own).len()]}phux-mcp"
     if phux.place.is_program(path) { .Some(path) } else { .None }
 }
 
@@ -101,7 +101,7 @@ priv fn kinds() -> Kinds needs { phux.Io } {
 }
 
 priv fn declared() -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.Refusal } {
-    let l = phux.link.quick(phux.place.socket(), SAYS_WITHIN)?
+    let l = phux.link.quick(place.socket(), SAYS_WITHIN)?
     l.creators()?
 }
 

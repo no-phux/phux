@@ -30,9 +30,9 @@ pub fn own_bin() -> str needs { phux.Io } {
 /// What became of each. The first is the one that `phux` finds by itself or that was named, and is left out when it is
 /// not running and another one is.
 pub fn Asking.go(a: Asking, which: Which) -> Vec<Served> needs { phux.Io } {
-    let first = if a.named.is_empty() { phux.place.socket() } else { a.named.clone() }
+    let first = if a.named.is_empty() { place.socket() } else { a.named.clone() }
     let sockets: Vec<str> = [first.clone()]
-    for s in kept_sockets() { if !phux.place.same(s, first) { sockets.push(s.clone()) } }
+    for s in kept_sockets() { if !place.same(s, first) { sockets.push(s.clone()) } }
     let all: Vec<Served> = []
     for socket in sockets {
         let is_usual = a.named.is_empty() && socket == first
@@ -48,7 +48,7 @@ priv fn Asking.ask(a: Asking, socket: str, is_usual: bool, which: Which) -> Went
         return if which is .Every { upgraded(socket, a.quiet) } else { .NoServer }
     }
     if runs_at(socket) is .Other(_) { return .LeftAlone }
-    let wanted = is_usual || !a.named.is_empty() && phux.place.same(a.named, socket)
+    let wanted = is_usual || !a.named.is_empty() && place.same(a.named, socket)
     match program_of(pid) {
         .Some(program) if !a.bin.is_empty() => if !is_from(program, a.bin, phux.update.server_root()) { return .Elsewhere(.Some(program)) },
         // Before there were others it was asked, whatever it runs.
@@ -88,11 +88,11 @@ pub enum Runs {
 /// Of the two usual names each belongs to one kind. On any other socket the one who listens is asked, and whoever does
 /// not say that it is a 2.0 server is none.
 pub fn runs_at(socket: str) -> Runs needs { phux.Io } {
-    if phux.place.leaf(phux.update.real(socket)) == phux.place.LINE_TWO { return .Two }
+    if place.leaf(phux.update.real(socket)) == place.LINE_TWO { return .Two }
     let until = std.sys.Clock.now() + 5 * phux.SECOND
     loop {
         let .Some(pid) = server_pid(socket) else { return .Nothing }
-        if phux.place.is_line_one(socket) { return .Other(pid) }
+        if place.is_line_one(socket) { return .Other(pid) }
         let now = std.sys.Clock.now()
         if now >= until { return .Other(pid) }
         match try phux.line.to(socket, "", until - now) {
@@ -111,10 +111,10 @@ pub fn version_of(socket: str) -> Option<str> needs { phux.Io } {
 
 /// The sockets that there are in the folders of each profile.
 priv fn kept_sockets() -> Vec<str> needs { phux.Io } {
-    let own = phux.place.runtime_dir()
-    let base = phux.place.folder(own)
-    let profile = phux.place.profile()
-    let leaf = phux.place.leaf(own)
+    let own = place.runtime_dir()
+    let base = place.folder(own)
+    let profile = place.profile()
+    let leaf = place.leaf(own)
     let stem = if profile == "default" { leaf } else { leaf.strip_suffix("-${profile}") ?? leaf }
     let me = std.os.current_euid()
     let all: Vec<str> = []
@@ -122,7 +122,7 @@ priv fn kept_sockets() -> Vec<str> needs { phux.Io } {
         if entry.name != stem && !entry.name.starts_with("${stem}-") { continue }
         let dir = "${base}/${entry.name}"
         if !is_own_dir(dir, me) { continue }
-        for name in [phux.place.LINE_ONE, phux.place.LINE_TWO] { if phux.update.there("${dir}/${name}") { all.push("${dir}/${name}") } }
+        for name in [place.LINE_ONE, place.LINE_TWO] { if phux.update.there("${dir}/${name}") { all.push("${dir}/${name}") } }
     }
     all
 }
@@ -152,7 +152,7 @@ pub fn program_of(pid: i32) -> Option<str> needs { phux.Io } {
 /// Whether `program` is one of those in `bin`, one that an update keeps there, or in the server that a Mac has for them.
 /// Links may lead to each. What else is below `bin` is not: that may be a home folder.
 pub fn is_from(program: str, bin: str, app: Option<str>) -> bool needs { std.sys.Fs } {
-    let (as_said, as_is) = (real(phux.place.folder(program)), phux.place.folder(real(program)))
+    let (as_said, as_is) = (real(place.folder(program)), place.folder(real(program)))
     for dir in [real(bin), real("${bin}/${phux.update.BACKUP}")] { if as_said == dir || real(as_is) == dir { return true } }
     let .Some(root) = app else { return false }
     phux.update.is_under(program, root) || phux.update.is_under(real(program), real(root))

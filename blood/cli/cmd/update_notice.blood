@@ -14,14 +14,14 @@ pub struct Newer { pub version: str, pub command: str }
 
 /// Nobody asked, so nothing is said of a failure.
 priv fn say_notice(mut out: phux.Out) -> u8 needs { phux.Io } {
-    if may_look() && news("${phux.place.state_dir()}/update-check.json", std.sys.Clock.wall().ns.to_u64() / phux.SECOND, look) is .Some(line) { out.line(line) }
+    if may_look() && news("${place.state_dir()}/update-check.json", std.sys.Clock.wall().ns.to_u64() / phux.SECOND, look) is .Some(line) { out.line(line) }
     0
 }
 
 /// `[update] check` of the settings and the policy of this computer may say no. This program reads neither yet, so where
 /// there is one of them it does not look.
 priv fn may_look() -> bool needs { phux.Io } {
-    if std.sys.Env.var_non_empty("PHUX_NO_UPDATE_CHECK") is .Some(_) || phux.place.is_dev() || there("/etc/phux/policy.toml") { return false }
+    if std.sys.Env.var_non_empty("PHUX_NO_UPDATE_CHECK") is .Some(_) || place.is_dev() || there("/etc/phux/policy.toml") { return false }
     !says_no_looking(settings())
 }
 

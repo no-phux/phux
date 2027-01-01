@@ -16,6 +16,17 @@ pub struct Refusal {
     pub cause: str = "",
     /// What is known of a change whose answer never came, as JSON.
     pub recovery: Option<std.json.Value> = .None,
+    /// It is only a sentence, so a script reads `ADVICE` where a person reads nothing more.
+    pub is_plain: bool = false,
+}
+
+pub const ADVICE: str = "fix what the message names and retry; `phux doctor` checks the install"
+
+/// A failure that says only what it is.
+pub fn failed(message: str) -> Refusal {
+    let r = refused("cli_error", message, "", 1)
+    r.is_plain = true
+    r
 }
 
 /// A line `hint: ...` in a message goes to what can be done.
@@ -67,7 +78,7 @@ pub fn Refusal.document(r: Refusal, warnings: Vec<str>) -> str {
     if !r.not_started.is_empty() { out.push(",\"auto_start_error\":${std.json.encode(r.not_started)}") }
     if r.recovery is .Some(v) { out.push(",\"recovery\":${std.json.encode(v)}") }
     if !r.cause.is_empty() { out.push(",\"cause_code\":${std.json.encode(r.cause)}") }
-    out.push("},\"remedy\":${std.json.encode(r.remedy)},\"exit_code\":${r.exit}")
+    out.push("},\"remedy\":${std.json.encode(if r.is_plain && r.remedy.is_empty() { ADVICE } else { r.remedy })},\"exit_code\":${r.exit}")
     if !warnings.is_empty() { out.push(",\"warnings\":${std.json.encode(warnings)}") }
     out.push("}")
     out

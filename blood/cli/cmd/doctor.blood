@@ -54,14 +54,14 @@ pub fn run(c: Doctor, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     }
     if c.remote.remote is .Some(typed) { return elsewhere(c, typed, mut out)? }
     let socket = phux.place.chosen(out)
-    let settings = phux.kept.read()
+    let settings = try phux.cfg.loaded()
     let heard = heard(mut out, socket)
-    let all: Vec<Check> = [settings_check(settings), environment([k.clone() for (k, _) in std.sys.Env.vars()]), instance(), state(), socket_path(socket), server(socket, heard)]
+    let all: Vec<Check> = [settings_check(), environment([k.clone() for (k, _) in std.sys.Env.vars()]), instance(), state(), socket_path(socket), server(socket, heard)]
     if supervised(socket, heard) is .Some(one) { all.push(one) }
     if others(socket) is .Some(one) { all.push(one) }
     all.append_cloned(too_old())
     all.append_cloned(privacy(mut out, heard))
-    all.append_cloned([shim(), skill(), unseen("plugins", "whether every plugin loads"), certificate(), tokens(), authority(), identities(settings), logs(), audit(socket, heard)])
+    all.append_cloned([shim(), skill(), plugins(), certificate(), tokens(), authority(), identities(settings), logs(), audit(socket, heard)])
     all.append_cloned([listeners(socket, heard), reachable(heard)])
     if replies(heard) is .Some(one) { all.push(one) }
     if chain() is .Some(one) { all.push(one) }

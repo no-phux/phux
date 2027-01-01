@@ -1,6 +1,6 @@
 /// Keeps a phux that was just built away from the files of the one that somebody works with.
 /// crates/phux-config-core/src/guard.rs is the reference.
-namespace phux.guard
+namespace place.guard
 
 /// An absolute path without links, also when its last parts are not there yet.
 pub fn real(path: str) -> str needs { std.sys.Fs } {
@@ -58,7 +58,7 @@ priv fn kept() -> Vec<str> needs { std.sys.Env, std.sys.Fs } {
 
 /// Why this program does not write at `path`, or read a secret there.
 pub fn forbidden(path: str) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if !phux.place.is_dev() { return .None }
+    if !place.is_dev() { return .None }
     for root in kept() {
         if !is_inside(path, root) { continue }
         let hints: Vec<str> = [

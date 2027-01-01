@@ -65,7 +65,7 @@ pub fn reap(socket: str) needs { phux.Io } {
         if i > 0 { pause(100 * phux.MS) }
         if !(look(socket) is .Stale) { return }
     }
-    if phux.place.not_a_socket(socket) is .None { std.sys.Fs.remove(socket) ?? {} }
+    if place.not_a_socket(socket) is .None { std.sys.Fs.remove(socket) ?? {} }
 }
 
 /// Held by who starts a server at `socket`. A program of 1.x and one in Rust take the same one, so its name stays.
@@ -73,8 +73,8 @@ pub linear struct Turn { priv fd: std.os.Fd }
 
 /// Nothing when it can not be had: a server that is one too many ends by itself.
 pub fn turn(socket: str) -> Option<Turn> needs { phux.Io } {
-    std.sys.Fs.create_dir_mode(phux.place.folder(socket), 0o700) ?? {}
-    let path = "${phux.place.folder(socket)}/${if phux.place.leaf(socket) == phux.place.LINE_ONE { "" } else { "${phux.place.leaf(socket)}." }}spawn.lock"
+    std.sys.Fs.create_dir_mode(place.folder(socket), 0o700) ?? {}
+    let path = "${place.folder(socket)}/${if place.leaf(socket) == place.LINE_ONE { "" } else { "${place.leaf(socket)}." }}spawn.lock"
     if (try std.sys.Fs.lstat(path)) is .Ok(there) { if !(there.kind is .File) { return .None } }
     let .Ok(fd) = try std.sys.Fs.open(path, .ReadWriteCreateNoFollow) else { return .None }
     let begun = std.sys.Clock.now()
