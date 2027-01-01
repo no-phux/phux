@@ -7,6 +7,12 @@ phuxd=$1 phux=$2
 unset PHUX_SOCKET PHUX_TERMINAL_ID PHUX_TERMINAL_SERVER PHUX_CREATOR_SERVER
 HOME=$(mktemp -d)
 export HOME XDG_CONFIG_HOME="$HOME/c" XDG_DATA_HOME="$HOME/d" XDG_STATE_HOME="$HOME/s" XDG_CACHE_HOME="$HOME/k"
+# A `gh` that does not come to an end, and says under which number it runs.
+mkdir "$HOME/bin" "$HOME/repo"
+printf '#!/bin/sh\necho $$ >"%s/gh"\nsleep 600\n' "$HOME" >"$HOME/bin/gh"
+chmod +x "$HOME/bin/gh"
+PATH="$HOME/bin:$PATH"
+git init -q "$HOME/repo"
 # Nobody reads what it says after the first line, which must not end it.
 mkfifo "$HOME/said"
 head -n 1 <"$HOME/said" &
@@ -37,7 +43,19 @@ until_says from-42 "$phux" snapshot one
 until_says '"evidence": "same_session"' cat "$HOME/two"
 "$phux" send-keys one 'exit' Enter
 until_says '^one  *0  *0' "$phux" ls
+# What the server runs for somebody ends with it, and before another program takes its place.
+"$phux" send-keys two "cd '$HOME/repo'" Enter
+runs_gh() {
+    rm -f "$HOME/gh"
+    "$phux" git pr two >/dev/null 2>&1 &
+    until_says '^[0-9]' cat "$HOME/gh"
+}
+runs_gh
+"$phux" upgrade
+if kill -0 "$(cat "$HOME/gh")" 2>/dev/null; then echo "gh runs on after the upgrade"; exit 1; fi
+runs_gh
 kill -TERM "$server"
 trap - EXIT
 wait "$server"
+if kill -0 "$(cat "$HOME/gh")" 2>/dev/null; then echo "gh runs on after the end"; exit 1; fi
 echo "ok: it ended by itself"

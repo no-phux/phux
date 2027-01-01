@@ -8,6 +8,8 @@ priv const CARRIES_NS: u64 = 5_000_000_000
 priv const ANSWERS_NS: u64 = 1_000_000_000
 /// So long clients have to hang up.
 priv const PARTS_NS: u64 = 500_000_000
+/// So long the programs that are ended have to be gone. One that hangs in a folder that is gone never is.
+priv const HELPERS_NS: u64 = 1_000_000_000
 /// What a client asks for meanwhile waits. More than this only a fault sends.
 priv const MOST_WITHHELD: u64 = 16384
 /// What the server in Rust says to the next program, which none that this one starts has to know.
@@ -43,6 +45,8 @@ priv enum UpgradeStep {
     Parts { until: u64 },
     /// The edge sends what it has left, and its process ends. The next program would not know it.
     Edge,
+    /// Nor would it know a `git` that still runs for somebody, or wait for that to end.
+    Helpers { until: u64 },
 }
 
 pub linear struct Upgrade {
@@ -155,7 +159,11 @@ pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs 
             up.step = .Parts { until: now + PARTS_NS }
         },
         .Parts { until } => if (now >= until || l.is_left()) && !host.has_work() { l.outside.ends_now("restarting", now); up.step = .Edge },
-        .Edge => if l.outside.is_gone() && !host.has_work() { return l.becomes(mut host, move up, now) },
+        .Edge => if l.outside.is_gone() && !host.has_work() { up.step = .Helpers { until: now + HELPERS_NS } },
+        .Helpers { until } => {
+            end_helpers()
+            if (files.is_calm() || now >= until) && !host.has_work() { return l.becomes(mut host, move up, now) }
+        },
         .Looks | .Tries => {},
     }
     l.holds(move up)
@@ -167,7 +175,7 @@ priv fn Loop.is_left(l: Loop) -> bool { !l.conns.any({ c => c.client is .Some(_)
 /// When the next step is due, whatever happens until then.
 pub fn Loop.upgrades_at(l: Loop, now: u64) -> Option<u64> {
     let .Some(up) = l.upgrade else { return .None }
-    match up.step { .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), .Edge => if l.outside.is_gone() { .Some(now) } else { .None }, _ => .None }
+    match up.step { .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), .Edge => if l.outside.is_gone() { .Some(now) } else { .None }, .Helpers { .. } => .Some(now + LOOKS_AGAIN_NS), _ => .None }
 }
 
 /// The program was tried, or can't be.

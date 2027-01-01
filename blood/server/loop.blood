@@ -68,9 +68,12 @@ priv fn interest(w: Wants) -> std.sys.Interest {
     }
 }
 
+/// So long the end waits for a piece of a file that is being written.
+priv const WRITES_NS: u64 = 2_000_000_000
+
 /// Serves who comes to `door` until a signal ends it, or nobody was there for `alone_ns`. The store has threads of its
 /// own, as it waits for the disk.
-pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>) needs { Io } fails { std.sys.IoError } {
+pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Settings, move door: std.os.Fd, signals: std.sys.SignalWatcher, alone_ns: Option<u64>, move runs: Vec<GoesOn>, edge: Vec<str>, files: Files) needs { Io } fails { std.sys.IoError } {
     let lock = kept.lock()
     let poll = match try std.sys.Poll.open() {
         .Ok(p) => p,
@@ -81,32 +84,27 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
         .Err(why) => { kept.close(); std.sys.Poll.close(mut poll) ?? {}; std.os.close_quiet(move door); fail why },
     }
     let worker = store.Worker.new(move kept, waker)
-    let files = Files.new(waker)
+    files.serves(waker)
     let socket = settings.socket.clone()
     let shells = Shells.new(Whose.Maker(0).token().raw, move settings)
     let l = Loop { poll, door, conns: [], next: 1, shut_until: .None, alone_since: .Some(std.sys.Clock.now()), ends: .None, shells, outside: Outside.new(edge), upgrade: .None, lock, socket }
     host.now = std.sys.Clock.now()
     host.after_restart(l.shells.take_up(move runs, mut host))
     let end: Result<(), std.sys.IoError> = .Ok(())
-    let around = machine.Around.here(host.home)
     scope {
         let keeps = fork { worker.keep() }
         let copies = fork { worker.make_copies() }
-        let reads = fork { files.keep() }
-        let lookers = [fork { files.looks(around) } for _ in 0..LOOKERS]
-        let turns = fork { files.in_turn(around) }
         end = try l.rounds(mut host, worker, files, signals, alone_ns)
-        worker.finish()
         files.finish()
+        // The next server could go on with the same file as soon as the store is free.
+        let _ = files.wrote(WRITES_NS)
+        worker.finish()
         keeps.join()
         copies.join()
-        reads.join()
-        for one in move lookers { one.join() }
-        turns.join()
     }
     l.close()
     worker.release()
-    files.release()
+    files.serves_nobody()
     waker.release()
     end?
 }
