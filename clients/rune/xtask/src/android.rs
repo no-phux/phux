@@ -429,6 +429,7 @@ mod tests {
         assert!(!kit.path().join("jniLibs/arm64-v8a").exists());
         for name in [
             "java/dev/phux/phone/Workspace.java",
+            "java/dev/phux/phone/ChordKey.java",
             "java/org/bloodlang/ui/BloodView.java",
             "java/dev/phux/phone/ShareActivity.java",
             "java/dev/phux/phone/PhoneActivity.java",

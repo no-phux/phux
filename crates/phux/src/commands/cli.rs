@@ -53,6 +53,8 @@ pub(crate) use self::terminfo::*;
 pub(crate) use self::web::*;
 pub(crate) use self::worktree::*;
 
+pub(crate) use phux_pairing::commands::cli::*;
+
 use usage::Subcommands;
 
 use super::chat::ChatArgs;

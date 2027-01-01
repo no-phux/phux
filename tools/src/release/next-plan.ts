@@ -18,7 +18,8 @@ const BUILDERS = [
   "packaging/setup-linux-release-userspace.sh",
   ".github/actions/blood-engine/**",
   ".config/blood-toolchain.json",
-  "blood/{client,engine,web}/**",
+  "blood/{client,engine,tui,web}/**",
+  "blood/{workspace.blood,package.lock}",
   "tools/src/dev/blood*.ts",
   // The page of `phux web` is in the program, and brings the font of the icons.
   // It is built with our patches of Blood's packages, in the workspace of the desktop app.

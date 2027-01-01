@@ -31,6 +31,8 @@ on:
       - .config/zig-toolchain.json
       - .config/blood-toolchain.json
       - blood/engine/**
+      - blood/workspace.blood
+      - blood/package.lock
       - .github/workflows/nix-package.yml
   pull_request:
     # `closed` builds nothing: it cancels the run of a merged pull request.
@@ -86,7 +88,7 @@ jobs:
           - { os: "${{ needs.plan.result != 'skipped' && needs.plan.outputs.nix != 'true' && 'macos-26' || 'none' }}" }
     # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
     concurrency:
-      group: ${{ (github.ref == 'refs/heads/main' || matrix.os != 'macos-26') && format('nix-build-{0}-{1}', github.run_id, matrix.os) || 'mac-side-2' }}
+      group: ${{ (github.ref == 'refs/heads/main' || matrix.os != 'macos-26') && format('nix-build-{0}-{1}', github.run_id, matrix.os) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
       queue: max
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90

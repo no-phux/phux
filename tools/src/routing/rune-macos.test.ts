@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { repoPath } from "../lib/repo.ts";
 import { Classifier } from "./classify.ts";
 import { classifyDetection, diffPaths, type Detection } from "./detect.ts";
 import { classifyRuneMacos, releasePush, reusedMacos, runeMacosPlan } from "./rune-macos.ts";
@@ -48,6 +51,28 @@ test.each([
   "new-product/source.xyz",
 ])("an Apple build, toolchain, action or unknown input must start: %s", (path) => {
   expect(standalone([path]).coverage).toBe("rune_ios");
+});
+
+test("what the iPhone app's Blood view is built from starts the iOS build", () => {
+  // 4637a381ec changed what the phone shows, and its run built nothing.
+  const paths = ["blood/phone/phone.blood", "blood/desktop/app/slide.blood"];
+  for (const path of paths) expect(standalone([path]).coverage).toBe("rune_ios");
+  const desk = readFileSync(repoPath("tools/src/blood/desk.ts"), "utf8");
+  const copied = [...desk.matchAll(/^ {6}"(blood\/\w+)",$/gm)].map(([, folder]) => folder);
+  expect(copied).toContain("blood/phone");
+  // Only the browser's page is made of this one.
+  for (const folder of copied.filter((each) => each !== "blood/web")) {
+    expect(standalone([`${folder}/new.blood`]).coverage).toBe("rune_ios");
+  }
+  const seen = new Set(["tools/src/blood/phone.ts"]);
+  for (const path of seen) {
+    const script = new Bun.Transpiler({ loader: "ts" });
+    for (const { path: from } of script.scanImports(readFileSync(repoPath(path), "utf8"))) {
+      if (from.startsWith(".")) seen.add(join(dirname(path), from));
+    }
+  }
+  const missed = [...seen].filter((path) => standalone([path]).coverage === "");
+  expect(missed).toEqual([]);
 });
 
 test("an empty diff starts the iOS build", () => {

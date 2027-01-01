@@ -1,0 +1,82 @@
+/// `ghostty_kitty_graphics_placement_*`: where a placement is and how large.
+namespace ghostty
+
+/// The current placement and the image it is measured with.
+priv fn measured(walk: Addr, image: Addr) -> Option<(engine.Placed, ImageInfo)> needs { std.Unsafe } {
+    let .Some(p) = current(walk) else { return .None }
+    .Some((p, load<ImageInfo>(image)))
+}
+
+priv fn cells_of(t: Addr) -> Option<engine.CellPixels> needs { std.Unsafe } {
+    let .Some(term) = take(t) else { return .None }
+    let cell = engine.cell_pixels(term[0])
+    give(t, move term)
+    .Some(cell)
+}
+
+priv fn store_pair(a: Addr, b: Addr, pair: (u32, u32)) -> i32 needs { std.Unsafe } {
+    let _ = store<u32>(a, pair.0)
+    store<u32>(b, pair.1)
+}
+
+@export("ghostty_kitty_graphics_placement_pixel_size")
+pub fn placement_pixel_size(walk: Option<Addr>, image: Option<Addr>, t: Option<Addr>, w: Option<Addr>, h: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(walk), .Some(image), .Some(t), .Some(w), .Some(h)) = (walk, image, t, w, h) else { return INVALID }
+        let .Some((p, i)) = measured(walk, image) else { return INVALID }
+        let .Some(cell) = cells_of(t) else { return INVALID }
+        store_pair(w, h, engine.pixel_size(p, i.width, i.height, cell))
+    }
+}
+
+@export("ghostty_kitty_graphics_placement_source_rect")
+pub fn placement_source_rect(walk: Option<Addr>, image: Option<Addr>, x: Option<Addr>, y: Option<Addr>, w: Option<Addr>, h: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(walk), .Some(image), .Some(x), .Some(y), .Some(w), .Some(h)) = (walk, image, x, y, w, h) else { return INVALID }
+        let .Some((p, i)) = measured(walk, image) else { return INVALID }
+        let source = engine.source_box(p, i.width, i.height)
+        let _ = store_pair(x, y, (source.x, source.y))
+        store_pair(w, h, (source.w, source.h))
+    }
+}
+
+@export("ghostty_kitty_graphics_placement_viewport_pos")
+pub fn placement_viewport_pos(walk: Option<Addr>, image: Option<Addr>, t: Option<Addr>, col: Option<Addr>, row: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(walk), .Some(image), .Some(t), .Some(col), .Some(row)) = (walk, image, t, col, row) else { return INVALID }
+        let .Some((p, i)) = measured(walk, image) else { return INVALID }
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let .Some((x, y)) = engine.visible_cell(term[0], p, i.width, i.height) else { return NO_VALUE }
+        let _ = store<i32>(col, x.to_i32())
+        store<i32>(row, y.to_i32())
+    }
+}
+
+/// `GhosttyKittyGraphicsPlacementRenderInfo` is a `size_t`, then eleven 4-byte fields, the
+/// seventh a flag. A caller may pass no less.
+priv const INFO_FIELDS: u64 = 11
+
+@export("ghostty_kitty_graphics_placement_render_info")
+pub fn placement_render_info(walk: Option<Addr>, image: Option<Addr>, t: Option<Addr>, out: Option<Addr>) -> i32 {
+    provide { std.Unsafe } {
+        let (.Some(walk), .Some(image), .Some(t), .Some(out)) = (walk, image, t, out) else { return INVALID }
+        let .Some((p, i)) = measured(walk, image) else { return INVALID }
+        let fields = out.at(std.mem.size_of<u64>())
+        if load<u64>(out) < std.mem.size_of<u64>() + INFO_FIELDS * 4 { return INVALID }
+        let .Some(term) = take(t) else { return INVALID }
+        defer { give(t, move term) }
+        let cell = engine.cell_pixels(term[0])
+        let (pixel_w, pixel_h) = engine.pixel_size(p, i.width, i.height, cell)
+        let (cols, rows) = engine.grid_size(p, i.width, i.height, cell)
+        let source = engine.source_box(p, i.width, i.height)
+        let (col, row) = engine.viewport_cell(term[0], p) ?? (0, 0)
+        let _ = store_pair(fields.at(0), fields.at(4), (pixel_w, pixel_h))
+        let _ = store_pair(fields.at(8), fields.at(12), (cols, rows))
+        let _ = store<i32>(fields.at(16), col.to_i32())
+        let _ = store<i32>(fields.at(20), row.to_i32())
+        let _ = store<bool>(fields.at(24), engine.visible_cell(term[0], p, i.width, i.height) is .Some(_))
+        let _ = store_pair(fields.at(28), fields.at(32), (source.x, source.y))
+        store_pair(fields.at(36), fields.at(40), (source.w, source.h))
+    }
+}

@@ -209,3 +209,22 @@ test "projecting an unequal split matches the live rectangles at each sidebar wi
         }
     }
 }
+
+priv fn paces(w: Window, nearby: desk.line.Pace) -> Vec<desk.line.Pace> { [x.1 for x in w.wanted_previews(nearby)] }
+
+test "a neighbor is looked at often only under a finger, and not at all while the phone is out of view" {
+    let s = held(393.0, 852.0)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    let from = s.app.windows[0].facts.focus.clone() ?? { assert false; return }
+    let near = slide_neighbors(s.app.windows[0].facts, from)
+    assert paces(s.app.windows[0], .Seldom) == [.Seldom for _ in near] && paces(s.app.windows[0], .Still) == [.Still for _ in near]
+    assert paces(s.app.windows[0], .Often) == [.Often for _ in near]
+    let msg = s.app.windows[0].swipe(200.0, 320.0, -20.0) ?? { assert false; return }
+    s.app.windows[0].begin_slide(msg, -20.0)
+    assert paces(s.app.windows[0], .Seldom)[0] is .Often
+    s.app.windows[0].slide = .None
+    s.app.windows[0].to_list()
+    assert paces(s.app.windows[0], .Seldom).is_empty()
+}

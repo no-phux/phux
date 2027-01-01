@@ -1,25 +1,14 @@
 //! What a 2.0 server refuses, and what to do instead. A command named here
 //! works when it is typed as it stands.
 
-use phux_client::blocks::LinkError;
-use phux_protocol::v2::server::Failure;
-use phux_protocol::wire::frame::ErrorCode;
-
 use crate::commands::Command;
 use crate::commands::agent::AgentAction;
 use crate::commands::agent::tree::{SurfaceAction, TreeAction};
-use crate::commands::attach::far;
 use crate::commands::json_err::{CliError, Refusal, codes};
+pub(super) use crate::commands::link_error::LIST;
+use crate::commands::link_error::START_AGAIN;
 use crate::commands::own_program::back_to_one;
-use crate::exit_codes::{EXIT_FAILURE, EXIT_UNREACHABLE, EXIT_USAGE};
-
-/// Where to find what there is.
-pub(super) const LIST: &str =
-    "`phux ls` lists the sessions, and with the name of one what is in it";
-
-/// How to go on where a program has ended.
-const START_AGAIN: &str = "`phux relaunch --help` says how to start it again, `phux restore` starts \
-                           all that a restart of the server ended, and `phux spawn` opens a new block";
+use crate::exit_codes::EXIT_USAGE;
 
 /// Does what the JSON requests of 1.x were for. Those name arrangements and
 /// activations, which 2.0 does not have.
@@ -199,73 +188,4 @@ pub(super) fn no_execution() -> Refusal {
     let instead =
         "`phux resource wait TARGET` waits for the end of a program and says how it ended";
     gone("`phux resource execution`", instead)
-}
-
-/// `--share-only` of `phux host ticket` and `phux host join`.
-pub(crate) fn no_share_only() -> Refusal {
-    let instead = "`phux pair --only SHARE` on the computer that has the share prints a link to it alone, \
-                   and `phux host add NAME --code LINK` on the other takes it";
-    gone("`--share-only`", instead)
-}
-
-impl From<LinkError> for Refusal {
-    fn from(why: LinkError) -> Self {
-        let message = why.to_string();
-        match why {
-            LinkError::Refused(failed) => {
-                let unknown = failed.outcome == Some(Failure::Unknown);
-                let code = match failed.code {
-                    _ if unknown => codes::OUTCOME_UNKNOWN,
-                    ErrorCode::NotFound => codes::NO_SUCH_TARGET,
-                    ErrorCode::PermissionDenied => codes::PERMISSION_DENIED,
-                    _ => codes::CLI_ERROR,
-                };
-                let exit = if failed.code == ErrorCode::NotFound {
-                    EXIT_FAILURE
-                } else {
-                    EXIT_USAGE
-                };
-                let reason = failed.refusal.map(|refusal| refusal.reason);
-                let remedy = match reason.as_deref() {
-                    Some("nothing_to_show") => {
-                        Some("if it has ended, `phux relaunch --help` says how to start it again")
-                    }
-                    Some("ended") => Some(START_AGAIN),
-                    Some("still_running") => {
-                        Some("`phux signal --help` says how to end what runs there")
-                    }
-                    // Said when a change named something on another computer.
-                    _ if failed.code == ErrorCode::NotFound => far::by_number().or(Some(LIST)),
-                    _ => None,
-                };
-                let error = CliError::new(code, message, remedy.unwrap_or_default());
-                Self::from_error(
-                    match reason {
-                        Some(reason) => error.with_cause_code(reason),
-                        None => error,
-                    },
-                    exit,
-                )
-            }
-            LinkError::NotOne(not_one) if not_one.candidates.is_empty() => {
-                Self::new(codes::NO_SUCH_TARGET, message, LIST, EXIT_FAILURE)
-            }
-            LinkError::NotOne(_) => Self::new(codes::AMBIGUOUS_TARGET, message, "", EXIT_USAGE),
-            LinkError::NotLetIn(_) => Self::new(codes::PERMISSION_DENIED, message, "", EXIT_USAGE),
-            LinkError::Old => super::old::there(None),
-            LinkError::Newer => Self::new(codes::UNSUPPORTED_SERVER, message, "", EXIT_FAILURE),
-            LinkError::Unreached(_)
-            | LinkError::Io(_)
-            | LinkError::Over(_)
-            | LinkError::Dismissed => {
-                let remedy = "`phux status` says whether the server still runs";
-                Self::new(codes::SERVER_DISCONNECTED, message, remedy, EXIT_FAILURE)
-            }
-            LinkError::Silent(_) => {
-                let remedy = "`phux doctor` looks for what is wrong";
-                Self::new(codes::TIMEOUT, message, remedy, EXIT_UNREACHABLE)
-            }
-            LinkError::Nonsense(_) => Self::new(codes::TRANSPORT, message, "", EXIT_FAILURE),
-        }
-    }
 }

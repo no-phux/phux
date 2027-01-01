@@ -40,6 +40,7 @@ const LAYERS = [
       "phux-client",
       "phux-client-core",
       "phux-client-runtime",
+      "phux-edge",
       "phux-old-server",
       "phux-server",
       "phux-terminal",
@@ -47,7 +48,7 @@ const LAYERS = [
   },
   {
     name: "adapters",
-    crates: ["phux-document", "phux-lua", "phux-mcp", "phux-page", "phux-window"],
+    crates: ["phux-document", "phux-lua", "phux-mcp", "phux-page", "phux-pairing", "phux-window"],
   },
   { name: "composition", crates: ["phux"] },
 ];

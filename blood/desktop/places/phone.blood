@@ -59,7 +59,7 @@ pub fn State.coded(mut s: State, f: desk.base.Facts, ok: bool, said: str, err: s
     let v = std.json.decode<std.json.Value>(said) ?? std.json.Value.Null
     let link = text_at(v, "connect_link")
     if ok && !link.is_empty() {
-        let .Some(lines) = qr(link) else { s.say("The link is too long for a code"); return }
+        let .Some(lines) = bphux.qr.lines(link) else { s.say("The link is too long for a code"); return }
         s.failed = false
         s.said = ""
         s.phones.code = .Some(Code { credential: text_at(v, "credential_id"), way: way_of(link, v.get_view("relay") is .Some(.Object { .. })), link, lines })

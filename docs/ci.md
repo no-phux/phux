@@ -107,6 +107,11 @@ Macs run on the `main` push. So who changes a Mac job, or a script it runs,
 first dispatches it on the branch, and merges by hand that very commit once the
 run is green, never with auto-merge.
 
+A push to `main` is planned from everything since the last commit on which the same
+workflow was green, not from its own changes alone
+([`last-green.ts`](../tools/src/routing/last-green.ts)). So a run that was cancelled
+or gave way to a newer one leaves no hole. A release commit runs every lane of `ci`.
+
 A red `main` blocks a release, not a merge. When a `ci` or `rune-macos` push run on
 `main` fails, [`main-red.yml`](../.github/workflows/main-red.yml) opens one
 `ci/main-red` issue listing the suspect commits and closes it once every
@@ -123,6 +128,11 @@ without signing secrets.
 Side branches have two of the five Mac runners between them: their Mac jobs wait
 for each other in the concurrency groups `mac-side-1` and `mac-side-2`, and a job
 of `main` waits for a Mac behind at most those two that already run.
+Which group a job takes depends on its commit, so that neither is full while the
+other is empty, and two jobs that start together take both.
+
+`main`'s own commits take turns on the blood channel's Mac jobs: one is built, and of
+those that wait only the newest stays. A release commit waits for nobody.
 
 All workflows share five Mac runners, and a publish must always find one. So
 a Rune run starts on two of them, and `nix-package` holds one, every six

@@ -9,6 +9,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use phux_client_runtime::release::{self as shared, Asset, Build};
@@ -161,6 +162,11 @@ fn publish(
         fs::create_dir_all(&version)?;
         fs::rename(app, version.join(APP_NAME))?;
     }
+    close_to_others(&root.join("Versions"));
+    close(root);
+    if let Some(own) = root.parent().filter(|dir| dir.ends_with("sh.phux")) {
+        close(own);
+    }
     let previous = point_current(root, release)?;
     let Ok(stands_in) = stands_in else {
         return Ok(());
@@ -174,6 +180,28 @@ fn publish(
     keep.extend(programs.filter_map(|program| version_of(root, &program)));
     prune(root, &keep);
     Ok(())
+}
+
+/// Let nobody but the owner write in `dir` and below, whatever the umask was: the
+/// server goes back to a release only then. Best effort: some may be another's.
+fn close_to_others(dir: &Path) {
+    close(dir);
+    if fs::symlink_metadata(dir).is_ok_and(|meta| meta.is_dir()) {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            close_to_others(&entry.path());
+        }
+    }
+}
+
+/// As [`close_to_others`], of one file or folder. A link stays as it is.
+fn close(path: &Path) {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    let mode = meta.permissions().mode();
+    if !meta.is_symlink() && mode & 0o022 != 0 {
+        let _ = fs::set_permissions(path, fs::Permissions::from_mode(mode & !0o022));
+    }
 }
 
 /// The entry of `root/Versions` that `program` is in.
@@ -251,6 +279,37 @@ mod tests {
         point_current(&root, "v1.1.0").unwrap();
         let exe = phux_config::server_bundle::current_executable(&root);
         assert_eq!(fs::read_to_string(exe).unwrap(), "v1.1.0");
+    }
+
+    #[test]
+    fn nobody_else_may_write_in_a_release() -> std::io::Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let home = tmp.path().join("home");
+        let root = home.join("sh.phux/Server");
+        let versions = root.join("Versions");
+        // As an earlier phux left it, with a umask that lets a group write.
+        let old = versions.join("v1.0.0");
+        let app = app_in(&old, "v1.0.0");
+        std::os::unix::fs::symlink("v1.0.0", versions.join("Current"))?;
+        let program = app.join("Contents/MacOS/phux");
+        let inside = [&program, &app, &old, &versions, &root];
+        let own = home.join("sh.phux");
+        for path in inside.into_iter().chain([&own, &home]) {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o775))?;
+        }
+        let incoming = app_in(&tmp.path().join("in"), "v1.1.0");
+        fs::set_permissions(&incoming, fs::Permissions::from_mode(0o775))?;
+
+        publish(&root, &incoming, "v1.1.0", Ok(None))?;
+
+        let mode = |path: &Path| fs::metadata(path).map(|is| is.permissions().mode() & 0o777);
+        let new = versions.join("v1.1.0").join(APP_NAME);
+        for path in inside.into_iter().chain([&own, &new]) {
+            assert_eq!(mode(path)?, 0o755, "{}", path.display());
+        }
+        // Above phux's own folders it is the person's business.
+        assert_eq!(mode(&home)?, 0o775);
+        Ok(())
     }
 
     /// What the next test runs as a server would run: from inside a version.

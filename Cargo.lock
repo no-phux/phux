@@ -3290,11 +3290,13 @@ dependencies = [
  "phux-design",
  "phux-dial",
  "phux-document",
+ "phux-edge",
  "phux-frozen",
  "phux-lua",
  "phux-mcp",
  "phux-old-server",
  "phux-page",
+ "phux-pairing",
  "phux-perf",
  "phux-plugin",
  "phux-protocol",
@@ -3309,7 +3311,6 @@ dependencies = [
  "phux-work",
  "portable-pty",
  "proptest",
- "qrcode",
  "rcgen",
  "ring",
  "rusqlite",
@@ -3329,7 +3330,6 @@ dependencies = [
  "unicode-width",
  "usage-rs",
  "uuid",
- "webpki-roots",
 ]
 
 [[package]]
@@ -3575,6 +3575,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "phux-edge"
+version = "2.0.4"
+dependencies = [
+ "aws-lc-rs",
+ "base64 0.23.1",
+ "bytes",
+ "futures-util",
+ "getrandom 0.4.3",
+ "hex",
+ "iroh",
+ "jiff",
+ "libc",
+ "nix 0.31.3",
+ "phux-agent-rules",
+ "phux-client-runtime",
+ "phux-config",
+ "phux-core",
+ "phux-dial",
+ "phux-frozen",
+ "phux-perf",
+ "phux-plugin",
+ "phux-protocol",
+ "phux-work",
+ "proptest",
+ "quinn",
+ "rcgen",
+ "ring",
+ "rustix",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2 0.11.1",
+ "subtle",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "tokio-util",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+ "webpki-roots",
+ "x509-parser",
+]
+
+[[package]]
 name = "phux-frozen"
 version = "2.0.4"
 dependencies = [
@@ -3664,6 +3711,40 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "phux-pairing"
+version = "2.0.4"
+dependencies = [
+ "anstyle",
+ "bytes",
+ "futures-util",
+ "getrandom 0.4.3",
+ "hex",
+ "jiff",
+ "phux-client",
+ "phux-client-runtime",
+ "phux-config",
+ "phux-core",
+ "phux-dial",
+ "phux-edge",
+ "phux-protocol",
+ "phux-work",
+ "qrcode",
+ "rcgen",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+ "toml",
+ "toml_edit",
+ "tracing",
+ "usage-rs",
+ "webpki-roots",
 ]
 
 [[package]]
@@ -3782,6 +3863,7 @@ dependencies = [
  "phux-core",
  "phux-creator-kit",
  "phux-dial",
+ "phux-edge",
  "phux-frozen",
  "phux-git",
  "phux-perf",

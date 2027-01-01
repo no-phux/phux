@@ -10,6 +10,7 @@ on:
       about: { type: string, required: true }
 
 permissions:
+  actions: read
   issues: write
 
 jobs:
@@ -39,6 +40,10 @@ jobs:
             [ "$RUN_ID" -lt "$last" ] || gh issue close "$number" --comment "$WHAT passes: $RUN"
             exit 0
           fi
+          # A newer commit took the place of one that still waited for a Mac. That is no fault.
+          ends=$(gh api --paginate "repos/$GH_REPO/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "failure" or (.conclusion == "cancelled" and (.steps | length) > 0) or .conclusion == "timed_out") | .name')
+          [ -n "$ends" ] || { echo "only displaced: $WHAT"; exit 0; }
           said="$WHAT does not pass: $RUN"
           if [ -z "$number" ]; then
             gh issue create --title "$TITLE" --body "$said"$'\n\n'"$ABOUT"

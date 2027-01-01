@@ -6,6 +6,10 @@ name: desk-proof
 on:
   workflow_call:
     inputs:
+      turn:
+        description: On main, runs with the same word take turns on the Macs, and of those that wait only the newest stays.
+        type: string
+        default: ""
       ref:
         description: The commit that the packages were built from.
         required: true
@@ -38,8 +42,8 @@ jobs:
         part: [install, scripts]
     # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('desk-proof-{0}-{1}', github.run_id, matrix.part) || (matrix.part == 'install' && 'mac-side-1' || 'mac-side-2') }}
-      queue: max
+      group: ${{ github.ref == 'refs/heads/main' && format('desk-proof-{0}-{1}', inputs.turn || github.run_id, matrix.part) || ((github.sha < '8') == (matrix.part == 'install') && 'mac-side-1' || 'mac-side-2') }}
+      queue: ${{ github.ref == 'refs/heads/main' && 'single' || 'max' }}
     runs-on: macos-26
     timeout-minutes: 15
     env:

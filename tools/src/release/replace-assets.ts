@@ -27,9 +27,10 @@ export interface Assets {
   pause(ms: number): void;
 }
 
+// An answer that breaks off counts too: gh then finds no end of the JSON in it.
 const refusedForNow = (error: unknown): boolean =>
   error instanceof ProcessError &&
-  /HTTP 5\d\d|HTTP 429|timeout|timed out|connection|EOF/i.test(error.stderr);
+  /HTTP 5\d\d|HTTP 429|timeout|timed out|connection|EOF|unexpected end of JSON/i.test(error.stderr);
 
 /** Runs `step` again when GitHub did not take it for now. Each step here may run twice. */
 export function again<T>(pause: (ms: number) => void, step: () => T): T {

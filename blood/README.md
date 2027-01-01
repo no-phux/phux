@@ -4,8 +4,8 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 
 | Folder | What it is | How far it is |
 |---|---|---|
-| [`engine/`](./engine/README.md) | The terminal engine, behind libghostty's C interface | In every shipped build that Blood can make a library for |
-| [`client/`](./client) | The terminal client, `bphux` | What `phux attach` runs; `just blood-tui-check` tries it |
+| [`engine/`](./engine/README.md) | The terminal engine, and in `engine/c` libghostty's C interface to it | In every shipped build that Blood can make a library for |
+| [`client/`](./client) | The terminal client | What `phux attach` runs; `just blood-tui-check` tries it. [`tui/`](./tui) is the program `bphux` with it alone |
 | [`web/`](./web) | The client in a browser: `client/` as WebAssembly, and its page | What `phux web` gives out |
 | [`phone/`](./phone) | The mobile event loop and C interface | The iOS app and Android's opt-in native workspace |
 | [`desktop/`](./desktop/README.md) | The shared graphical workspace and desktop host | [`desktop/GAPS.md`](./desktop/GAPS.md) lists what is missing |
@@ -20,8 +20,10 @@ The parts of phux that are written in [Blood](https://github.com/anomalyco/blood
 - Put shared controls in `desktop/base/` and window layout and gesture routing in `desktop/app/`.
   `phone/` connects the workspace to the native hosts in [`clients/rune/`](../clients/rune/).
   The hosts handle device input, keyboard, lifecycle and platform rendering.
-- `engine/` implements the terminal library's C interface. `client/` uses Blood's `vt` directly.
+- `engine/` is what `vt` leaves to us, and asks nothing of the system. What needs C's pointers goes in `engine/c`.
+  `client/` uses Blood's `vt` directly.
   Keep server test models in `model/` and development commands in `dev/`.
+- `workspace.blood` names the packages that are built where they are. The others have workspaces of their own.
 
 ## Work on it
 
@@ -62,7 +64,7 @@ recorded. Times are printed and stop nothing. `--save` records anew.
 
 `.config/blood-toolchain.json` pins one Blood commit for the compiler, the engine
 and the terminal client. `bun tools/main.ts roll-blood` moves it to the newest commit whose CI
-passed; then run `blood pkg lock` in `blood/engine` and in `blood/client`. The `blood` workflow also tests that newest commit. When phux's
+passed; then run `blood pkg lock` in `blood/engine`, which locks for its whole workspace. The `blood` workflow also tests that newest commit. When phux's
 tests and the terminal client's pass on it, the workflow moves the pin and both
 locks and commits the browser module it built, so none is updated by hand. The
 release a commit calls itself also builds it. While Blood has not published that

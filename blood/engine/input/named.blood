@@ -2,12 +2,12 @@
 namespace engine
 
 /// Whether Alt should prefix ESC. On a Mac, Option types its own letter unless it is Alt.
-priv fn alt_is_meta(ev: CKeyEvent, options: CKeyOptions) -> bool {
+priv fn alt_is_meta(ev: KeyEvent, options: KeyOptions) -> bool {
     !on_apple() || option_is_alt(ev.mods, options.option_as_alt)
 }
 
 /// The character a press or repeat types when the event carries no text, or 0.
-priv fn typed_scalar(ev: CKeyEvent) -> Option<u32> {
+priv fn typed_scalar(ev: KeyEvent) -> Option<u32> {
     if ev.action == RELEASE || ev.composing || (ev.mods & (CTRL | SUPER)) != 0 { return .None }
     let from_key = false
     let cp: u32 = 0
