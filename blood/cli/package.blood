@@ -25,6 +25,7 @@ Package {
         Dep { name: "share", caps: [], allow_ffi: true }
         Dep { name: "inside", caps: [.Fs, .Clock, .Env, .Process], allow_ffi: true }
         Dep { name: "shipped", caps: [] }
+        Dep { name: "window", caps: [.Fs, .Env], allow_ffi: true }
         Dep { name: "wire", caps: [] }
         Dep {
             name: "toml"

@@ -22,6 +22,8 @@ pub shareable extern service Sys {
     priv fn start_helper(argv: [u8], words: i32, hands: i32) -> i32 fails { std.os.Errno } = "phux_start_helper"
     priv fn send_hand(sock: i32, fd: i32, number: u64) -> i32 fails { std.os.Errno } = "phux_send_hand"
     priv fn recv_hand(sock: i32, mut number: u64) -> i32 fails { std.os.Errno } = "phux_recv_hand"
+    priv fn send_with(sock: i32, bytes: [u8], fd: i32) -> i64 fails { std.os.Errno } = "phux_send_with"
+    priv fn recv_with(sock: i32, mut bytes: [u8], mut fds: [i32]) -> i64 fails { std.os.Errno } = "phux_recv_with"
     priv fn ignores(signal: i32) -> i32 = "phux_ignores"
     priv fn goes_without(what: i32) = "phux_goes_without"
     priv fn kill(pid: i32, signal: i32) -> i32 fails { std.os.Errno } = "kill"
@@ -115,7 +117,8 @@ pub fn Child.start(c: Command, size: Size) -> Child needs { Tty } fails { NotSta
     Child { fd: std.os.from_raw(fd), pid, ends: watched(pid), starts: .Some(std.os.from_raw(said)) }
 }
 
-priv fn watched(pid: i32) -> Option<std.os.Fd> needs { Tty } {
+/// What can be read once that child of this program has ended, if the system has that.
+pub fn watched(pid: i32) -> Option<std.os.Fd> needs { Tty } {
     match try Sys.watch(pid) { .Ok(fd) => .Some(std.os.from_raw(fd)), .Err(_) => .None }
 }
 

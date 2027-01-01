@@ -75,12 +75,8 @@ priv struct Revoked { revoked: u64 }
 
 /// Takes back the keys of the computer that joined this one as `name`, and says how many there were.
 pub fn taken_back(name: str) -> u64 needs { phux.Io } fails { phux.Why } {
-    let argv = edge(["revoke-satellite", "--", name.clone()]) catch { no => fail phux.Why { text: no.why.clone() } }
-    let c = std.sys.argv_command(argv)
-    c.stdout = .Capture
-    let done = std.sys.Process.run_status(c) catch { e => fail phux.Why { text: phux.line.in_words(e) } }
-    let .Code { code: 0 } = done.status else { fail phux.Why { text: done.stderr.trim().clone() } }
-    (std.json.decode<Revoked>(done.stdout.trim()) ?? { fail phux.Why { text: "phux-edge did not say how many" } }).revoked
+    let said = asked(["revoke-satellite", "--", name.clone()]) catch { no => fail phux.Why { text: no.message.clone() } }
+    (std.json.decode<Revoked>(said) ?? { fail phux.Why { text: "phux-edge did not say how many" } }).revoked
 }
 
 @derive(std.Json)

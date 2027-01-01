@@ -1,0 +1,128 @@
+/// What this program says of itself, and how each of its blocks is opened.
+namespace window
+
+/// A program on a screen of its own, or such a screen without one.
+pub const APP: str = "app"
+/// The screen of whoever sits at this computer.
+pub const SCREEN: str = "screen"
+/// One window that is open already. Only a Mac shows such a one.
+pub const WINDOW: str = "window"
+/// How options, the arguments of methods and most answers are written.
+pub const FORMAT: str = "application/json"
+pub const PNG: str = "image/png"
+pub const JPEG: str = "image/jpeg"
+
+pub fn is_mac() -> bool { std.os.target() is .MacOs }
+
+/// What a picture comes as. On a Mac one that moves well, and one without loss for who can draw nothing else.
+pub fn outputs() -> Vec<(str, str)> { if is_mac() { [("picture", JPEG), ("sharp", PNG)] } else { [("picture", PNG)] } }
+
+/// Its options.
+pub struct Options {
+    /// The program and its arguments. Without one the screen is empty, for what others start on it.
+    pub argv: Vec<str> = [],
+    /// Where it runs.
+    pub cwd: Option<str> = .None,
+    /// What it finds in its environment beside what phux gives it.
+    pub env: Vec<(str, str)> = [],
+}
+
+pub fn Options.read(given: wire.Opaque) -> Options fails { tile.NotRun } {
+    let v = tile.fields(given, ["argv", "cwd", "env"])?
+    let o = Options {}
+    if v.get_view("argv") is .Some(all) {
+        let why = "`argv` has to be a list of texts"
+        if !all.encode().starts_with("[") { fail tile.NotRun { why } }
+        for i in 0..all.len() { o.argv.push((all.at(i) ?? .Null).as_str() ?? { fail tile.NotRun { why } }) }
+    }
+    if v.get_view("cwd") is .Some(x) { if !x.is_null() { o.cwd = .Some(tile.text_of(v, "cwd")?) } }
+    if v.get_view("env") is .Some(all) {
+        let .Object { keys, .. } = all else { fail tile.NotRun { why: "`env` has to be an object of texts" } }
+        for i in 0..all.len() { let name = keys[i].clone(); o.env.push((name.clone(), tile.text_of(all, name)?)) }
+    }
+    o
+}
+
+/// A method: whether it only reads, and its arguments, those with a `?` at will.
+priv struct Method { name: str, reads: bool, args: str }
+
+priv const METHODS: [Method; 11] = [
+    Method { name: "look", reads: true, args: "" },
+    Method { name: "copy", reads: true, args: "" },
+    Method { name: "env", reads: true, args: "" },
+    Method { name: "tree", reads: true, args: "" },
+    Method { name: "ends_with", reads: false, args: "block:string" },
+    Method { name: "click", reads: false, args: "x?:number y?:number node?:string" },
+    Method { name: "drag", reads: false, args: "x1:number y1:number x2:number y2:number" },
+    Method { name: "type", reads: false, args: "text:string" },
+    Method { name: "paste", reads: false, args: "text:string" },
+    Method { name: "key", reads: false, args: "key:string" },
+    Method { name: "scroll", reads: false, args: "dx:number dy:number x?:number y?:number" },
+]
+
+priv const OF_APP: str = r#"{"type":"object","properties":{"argv":{"type":"array","items":{"type":"string"}},"cwd":{"type":"string"},"env":{"type":"object","additionalProperties":{"type":"string"}}},"additionalProperties":false}"#
+priv const OF_SCREEN: str = r#"{"type":"object","properties":{"of":{"type":"string"}},"additionalProperties":false}"#
+priv const OF_WINDOW: str = r#"{"type":"object","properties":{"program":{"type":"string"},"title":{"type":"string"}},"required":["program"],"additionalProperties":false}"#
+
+priv fn q(text: str) -> str { std.json.encode(text) }
+
+priv fn schema(args: str) -> str {
+    let (all, must): (Vec<str>, Vec<str>) = ([], [])
+    for one in args.split(" ") {
+        let .Ok(cut) = try one.find(":") else { continue }
+        let name = one[..cut].clone()
+        if name.ends_with("?") { name = name[..name.len() - 1].clone() } else { must.push(q(name)) }
+        all.push("${q(name)}:{\"type\":${q(one[cut + 1..])}}")
+    }
+    "{\"type\":\"object\",\"properties\":{${std.text.join(all, ",")}},\"required\":[${std.text.join(must, ",")}],\"additionalProperties\":false}"
+}
+
+/// A right to it has to name its class. One without a class shows nothing but what was started in it.
+priv fn need(verbs: str, class: str) -> str { if class.is_empty() { "{\"verbs\":[$verbs]}" } else { "{\"verbs\":[$verbs],\"class\":${q(class)}}" } }
+
+/// Whoever may only watch gets the picture and nothing more. What was copied, and a tree, have what no picture shows: a
+/// password that was pasted, or text that is scrolled away. And whoever knows the way there can type there.
+priv fn Method.said(m: Method, class: str) -> str {
+    let ties = m.name == "ends_with"
+    let verbs = if m.name == "look" { "\"observe\"" } else if ties { "\"input\",\"organize\"" } else { "\"input\"" }
+    let (effect, repeat) = if m.reads { ("read", "safe") } else { ("write", "once") }
+    let names = if ties { ",\"names\":{\"arg\":\"block\",\"need\":{\"verbs\":[\"organize\"]},\"ties\":true}" } else { "" }
+    "{\"name\":${q(m.name)},\"effect\":\"$effect\",\"need\":${need(verbs, class)},\"drives\":${!m.reads},\"args_schema\":${q(schema(m.args))},\"repeat\":\"$repeat\",\"timeout_ms\":30000$names}"
+}
+
+priv fn has(flavor: str, class: str, method: str) -> bool {
+    match method { "env" | "ends_with" => class.is_empty(), "tree" => flavor != SCREEN, _ => true }
+}
+
+priv struct Flavor { name: str, title: str, class: str, options: str }
+
+priv fn Flavor.said(f: Flavor) -> str {
+    let Flavor { name, title, class, options } = f.clone()
+    // What phux started ends with its server, and may be started again.
+    let own = class.is_empty()
+    let methods = [m.said(class) for m in METHODS if has(name, class, m.name)]
+    let outs = ["{\"name\":${q(o.0)},\"delivery\":\"snapshot\",\"formats\":[${q(o.1)}],\"watch\":${need("\"observe\"", class)}}" for o in outputs()]
+    // What is found under the name of a window later may be another one, which nobody chose to show.
+    let facts = "{\"placeable\":true,\"needs_binding\":false,\"can_be_bound_to\":$own,\"can_run_again\":${name != WINDOW},\"controllable\":true,\"ends_with\":\"creator\",\"holds_server\":$own,\"converses\":false}"
+    "{\"name\":${q(name)},\"title\":${q(title)},\"open_need\":${need("\"create\"", class)},\"options_schema\":${q(options)},\"options_format\":${q(FORMAT)},\"outputs\":[${std.text.join(outs, ",")}],\"input\":[\"terminal.event/1\"],\"input_need\":${need("\"input\"", class)},\"size\":\"pixels\",\"uses_ssh_keys\":$own,\"methods\":[${std.text.join(methods, ",")}],\"facts\":$facts}"
+}
+
+/// A private screen shows what was started on it, and a program there can do what one in a terminal can. So it takes the
+/// same rights as a terminal. The screen of a person shows what phux did not start, and takes a right that names it. A Mac
+/// has no private screens: what runs there is on the person's own.
+pub fn declaration() -> str {
+    let all: Vec<str> = [
+        Flavor { name: APP, title: "Program with windows", class: if is_mac() { "window" } else { "" }, options: OF_APP }.said(),
+        Flavor { name: WINDOW, title: "Window of this computer", class: "window", options: OF_WINDOW }.said(),
+        Flavor { name: SCREEN, title: "Screen of this computer", class: "display", options: OF_SCREEN }.said(),
+    ]
+    "{\"name\":\"sh.phux.window\",\"version\":\"1\",\"contract\":1,\"flavors\":[${std.text.join(all, ",")}]}"
+}
+
+/// What starts from `saved`. Everyone in the session reads the program's name and its folder, and nothing else of it.
+pub fn summary(saved: wire.Opaque) -> wire.StartSummary {
+    let .Ok(o) = try Options.read(saved) else { return wire.StartSummary { argv: [] } }
+    let lines = ["sets ${tile.one_word("$k=$v")}" for (k, v) in o.env]
+    if o.argv.is_empty() { lines.insert(0, "an empty screen, for what others start on it") ?? {} }
+    wire.StartSummary { argv: o.argv, directory: o.cwd, env_names: [k.clone() for (k, _) in o.env], whole: if lines.is_empty() { .None } else { .Some(std.text.join(lines, "\n")) } }
+}

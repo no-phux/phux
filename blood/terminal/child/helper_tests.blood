@@ -94,3 +94,19 @@ test "it is the same where the system makes no thread, or can't close them all a
         }
     }
 }
+
+test "bytes bring the descriptors that came with them" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let (here, there) = std.os.unix_pair()?
+        defer { std.os.close_quiet(move here); std.os.close_quiet(move there) }
+        let (out, input) = pipe()?
+        defer { std.os.close_quiet(move out); std.os.close_quiet(move input) }
+        assert send_with(here, std.bytes.of_str("one"), input.borrow().raw_fd())? == 3
+        assert send_with(here, std.bytes.of_str("two"), -1)? == 3
+        let (heard, count) = (std.bytes.Bytes.new(), 0u64)
+        while heard.len() < 6 { for fd in move receive_with(there, mut heard)? { let _ = std.os.Libc.write(fd.borrow().raw_fd(), [7]) ?? 0; count += 1; std.os.close_quiet(move fd) } }
+        assert std.text.from_utf8_lossy(heard.view_of()) == "onetwo" && count == 1
+        let said = std.bytes.Bytes.new()
+        assert said.read_from_fd_upto(out, 9)? == 1
+    }
+}
