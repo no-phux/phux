@@ -58,6 +58,19 @@ test "a click on a name finds the middle of what is called so" {
     assert when == 5000007
 }
 
+test "a name that is not there yet is pressed when it comes" {
+    let s = Script.new(steps_of("click New pane"))
+    let seen = "  New pane, button @ 10,20 40x10\n"
+    let when = if s.next("", 0) is .Later { ns } { ns } else { 0 }
+    assert when == 10000000
+    assert s.next(seen, when) is .Later { .. }
+    assert done(s.next(seen, when)) == (ui.engine.EV_MOVE, 0, 30 * 16, 25 * 16)
+    let t = Script.new(steps_of("click New pane"))
+    assert t.next("", 0) is .Later { .. }
+    assert t.next("", 5000000000) is .Over
+    assert t.failed == "nothing is called New pane"
+}
+
 test "two clicks at one place come at once, and what is not a click waits for the picture" {
     let s = Script.new(steps_of("click cell 1 1\nclick cell 1 1\nmove 5 5\ntype a"))
     let g = Grid { x: 0.0, y: 0.0, cell_w: 10.0, cell_h: 20.0 }
