@@ -1,0 +1,309 @@
+/// Who has the programs beside the server: those of plugins that last as long as it does, those that run because
+/// something happened, and those that make blocks. What one of them does is no reason for the server to wait or to end.
+namespace phuxd
+
+/// What the keeper is told.
+pub enum Tell {
+    /// Somebody asked for the settings to be read again.
+    Asked,
+    /// These are the settings now.
+    Follow(config.Config),
+    /// They can't be read, and nothing changes.
+    Unread(str),
+    Heard(Heard),
+    /// Which of these programs this shell would run.
+    LookFor(str, Vec<str>),
+    /// A creator is needed, or is no use as it is.
+    Start(wire.CreatorName),
+    End(wire.CreatorName),
+    /// The process before this one started it, which was this one too.
+    Had(wire.CreatorName, i32),
+    /// It started this one too, and nobody goes on with it.
+    Left(i32),
+    /// Somebody looks at a conversation, wants something of its agent, took what was said of it, or looks no more.
+    TalkBegins(Reads),
+    TalkWants(u64, agents.TalkWish),
+    TalkTook(u64),
+    TalkEnds(u64),
+    /// A terminal has begun, and gets its place.
+    Scope(wire.ProcIdentity),
+    /// Another server takes over: everything ends that the next one starts again.
+    Pause,
+    /// It does not.
+    Resume,
+    /// The server ends.
+    Stop,
+}
+
+/// What it says.
+pub enum Say {
+    /// What phux brings along is in place, or can't be. Until then nothing that it is told is heard.
+    Begins,
+    /// Who can be started, in the order of whom a link or a file goes to first, and whether somebody wants to hear of
+    /// what happens.
+    Offers(Vec<Offer>, bool),
+    /// Nobody can say who can be started, as the settings are wrong.
+    NoOffers,
+    /// A creator was started, or goes on, and this is its process.
+    Began(wire.CreatorName, wire.ProcIdentity),
+    /// A creator that was started has ended, or could not be started and why.
+    Ended(wire.CreatorName, Option<str>),
+    /// Everything has ended that had to. These go on.
+    Rests(Vec<(wire.CreatorName, i32)>),
+    Note(str),
+    /// Who reads conversations now.
+    Talkers(Vec<Talker>),
+    TalkSays(u64, Vec<agents.TalkNews>),
+    /// Nothing more comes of it.
+    TalkOver(u64),
+    /// The programs that were looked for and are there. None: the shell did not say.
+    Found(Option<Vec<str>>),
+}
+
+/// What a keeper knows of its server.
+pub struct Around {
+    pub server: wire.InstanceId,
+    pub socket: str,
+    /// The folder of the server, and the one that all servers of this phux have.
+    pub store: str,
+    pub profile: str,
+    pub config: str,
+    pub phux: str,
+    /// What phux is itself. Those of plugins are in the plan.
+    pub own: Vec<Offer> = [],
+    /// What a program is given that is no terminal's.
+    pub env: std.sys.EnvMap,
+}
+
+/// So long what ends with the server has for it, when it ends and when another one waits to take over.
+priv const PAUSES_NS: u64 = 1_000_000_000
+
+@derive(Copy, Eq)
+priv enum Mode { Goes, Pauses, Rests, Stops }
+
+pub linear struct Keeper {
+    runs: Runs,
+    a: Around,
+    report: Report,
+    plan: Plan = Plan {},
+    slots: Vec<Slot> = [],
+    retired: Vec<Lasting> = [],
+    /// Said once that they are over the limit.
+    told: Vec<Lasting> = [],
+    hooks: Vec<HookRun> = [],
+    heard: Vec<(Hook, Heard)> = [],
+    creators: Vec<(wire.CreatorName, u64)> = [],
+    /// Those that were needed once the next server had been told who goes along. It starts them itself.
+    late: Vec<wire.CreatorName> = [],
+    searches: Vec<Searching> = [],
+    readings: Vec<TalkRun> = [],
+    scopes: Vec<Scope> = [],
+    unscoped: Vec<wire.ProcIdentity> = [],
+    /// The name that the person logs in with, once it was asked for.
+    asked_login: Option<u64> = .None,
+    login: Option<str> = .None,
+    orphans: Orphans = Orphans {},
+    has_orphans: bool = true,
+    mode: Mode = .Goes,
+    /// The request that the plan is from, until what it ended is gone.
+    settles: Option<u64> = .Some(0),
+    reports_at: u64 = 0,
+    rotates_at: u64 = 0,
+    rotates_every: u64 = 0,
+    says: Vec<Say> = [],
+}
+
+pub bundle Keeps = { terminal.Runs, std.sys.Poll, std.sys.Clock, std.sys.Fs, std.sys.Env, std.sys.Process, Bsd, plugin.Carried }
+
+pub fn Keeper.new(move runs: Runs, a: Around) -> Keeper needs { Keeps } {
+    let orphans = Orphans.find(a.store, std.sys.Clock.now())
+    Keeper { runs, report: Report.new(a.store, a.server, a.socket), a: a.clone(), orphans }
+}
+
+/// What phux brings along is there before anything of it runs.
+pub fn bring_own(profile: str) needs { Keeps } fails { Refused } {
+    let root = plugin.own_root() ?? { return }
+    if place.guard.kept_from(root) is .Some(used) { fail refused("$used is the phux that you use") }
+    let _ = plugin.bring_to(root, VERSION, profile) catch { no => fail refused("what phux brings along can't be put in place: ${no.text()}") }
+}
+
+pub fn Keeper.take_says(mut k: Keeper) -> Vec<Say> { std.mem.take(mut k.says) }
+pub fn Keeper.note(mut k: Keeper, text: str) { k.says.push(.Note(text.clone())) }
+/// Whether nothing is left of what ends with the server.
+pub fn Keeper.is_over(k: Keeper) -> bool { k.mode is .Stops && !k.is_ending() && k.hooks.is_empty() && k.searches.is_empty() && k.scopes.is_empty() }
+
+pub fn Keeper.told(mut k: Keeper, move what: Tell) needs { Keeps } {
+    let now = std.sys.Clock.now()
+    match move what {
+        .Asked => { k.report.requested += 1; k.reports_at = now },
+        .Follow(c) => k.follow(c, now),
+        .Unread(why) => k.refuse(why, now),
+        .Heard(e) => if k.mode is .Goes { k.hear(e) },
+        .LookFor(shell, names) => k.look_for(shell, names),
+        .Start(name) => match k.mode { .Goes | .Pauses => k.start_creator(name), .Rests => k.late.push(name.clone()), .Stops => k.says.push(.Ended(name.clone(), .Some("the server ends"))) },
+        .End(name) => if k.creators.find({ c => c.0 == name }) is .Some(c) { k.runs.stop(c.1, ENDS_NS, now) },
+        .Had(name, pid) => if k.runs.take_up(pid) is .Some(n) { k.has_creator(name, n, pid) } else { k.says.push(.Ended(name, .None)) },
+        // Once it has ended it is waited for, and nobody is told.
+        .Left(pid) => { let _ = k.runs.take_up(pid) },
+        .TalkBegins(what) => if k.mode is .Goes { k.begin_talk(what, now) } else { k.says.push(.TalkOver(what.number)) },
+        .TalkWants(number, wish) => k.talk_wants(number, wish),
+        .TalkTook(number) => k.talk_was_taken(number),
+        .TalkEnds(number) => k.end_talk(number, .None, now),
+        .Scope(proc) => k.scope(proc),
+        .Pause => if k.mode is .Goes { k.mode = .Pauses; k.end_all(PAUSES_NS, now) },
+        .Resume => if !(k.mode is .Stops) { k.mode = .Goes; k.reports_at = now; for name in std.mem.take(mut k.late) { k.start_creator(name) } },
+        .Stop => if !(k.mode is .Stops) { k.mode = .Stops; k.end_all(ENDS_NS, now) },
+    }
+}
+
+priv fn Keeper.refuse(mut k: Keeper, why: str, now: u64) {
+    k.report.rejected = .Some((k.report.requested, why.clone()))
+    k.note("plugins: $why")
+    k.says.push(.NoOffers)
+    k.reports_at = now
+}
+
+/// Another plan. What is no longer in it ends, and what is new begins once that is gone.
+priv fn Keeper.follow(mut k: Keeper, c: config.Config, now: u64) needs { Keeps } {
+    let plan = match try Plan.of(c, k.a.config, VERSION) { .Ok(p) => p, .Err(no) => return k.refuse(no.why, now) }
+    for one in plan.skipped { if !k.told.contains(one) { k.write_down(one, "skipped: cap") } }
+    k.told = plan.skipped.clone()
+    k.retired = []
+    for i in 0..k.slots.len() {
+        if plan.lasting.contains(k.slots[i].what) { continue }
+        if !plan.lasting.any({ w => w.is_called_like(k.slots[i].what) }) { k.retired.push(k.slots[i].what.clone()) }
+        k.end_slot(i, ENDS_NS, now)
+    }
+    // What ran for the old ones is not waited for.
+    k.heard = []
+    for i in 0..k.hooks.len() { k.hooks[i].is_retired = true; k.runs.stop(k.hooks[i].n, 0, now) }
+    k.plan = plan
+    k.report.follows(k.plan.source)
+    k.settles = .Some(k.report.requested)
+    k.says.push(.Offers(k.plan.offers.clone(), !k.plan.hooks.is_empty()))
+    k.keep_talkers(now)
+    k.reports_at = now
+}
+
+priv fn Keeper.end_all(mut k: Keeper, within: u64, now: u64) needs { Keeps } {
+    for i in 0..k.slots.len() { k.end_slot(i, within, now) }
+    k.end_talks(now)
+    k.heard = []
+    for h in k.hooks { k.runs.stop(h.n, 0, now) }
+    for s in k.searches { k.runs.stop(s.n, 0, now) }
+    for s in k.scopes { k.runs.stop(s.n, 0, now) }
+    for i in 0..k.hooks.len() { k.hooks[i].is_retired = true }
+    k.reports_at = now
+}
+
+/// Does what is due.
+pub fn Keeper.step(mut k: Keeper) needs { Keeps } {
+    for one in move k.runs.look() { k.is_over_with(move one) }
+    let now = std.sys.Clock.now()
+    if k.has_orphans && k.orphans.are_gone(now) { k.has_orphans = false }
+    k.slots.retain { s => !s.ends || s.run is .Some(_) }
+    if k.mode is .Goes && !k.has_orphans { k.start_lasting(now) }
+    k.run_hooks()
+    k.step_talks(now)
+    k.hurry_searches(now)
+    k.run_scopes()
+    if k.mode is .Pauses && !k.is_ending() && k.hooks.is_empty() && k.searches.is_empty() && k.scopes.is_empty() { k.rests() }
+    if !k.is_ending() { if std.mem.take(mut k.settles) is .Some(n) { k.report.reconciled = n; k.reports_at = now } }
+    if now >= k.rotates_at { k.rotate(now) }
+    if now >= k.reports_at { k.write_report(now) }
+}
+
+priv fn Keeper.rests(mut k: Keeper) {
+    k.mode = .Rests
+    let all: Vec<(wire.CreatorName, i32)> = []
+    for (name, n) in k.creators { if k.runs.pid(n) is .Some(pid) { all.push((name.clone(), pid)) } }
+    k.says.push(.Rests(all))
+}
+
+priv fn Keeper.is_over_with(mut k: Keeper, move one: Over) needs { Keeps } {
+    if k.slots.find_index({ s => s.run == Option.Some(one.n) }) is .Some(i) { return k.slot_over(i, one) }
+    if k.hooks.find_index({ h => h.n == one.n }) is .Some(i) { return k.hook_over(i, move one) }
+    if k.searches.find_index({ s => s.n == one.n }) is .Some(i) { return k.searched(i, one) }
+    if k.talker_over(one, std.sys.Clock.now()) { return }
+    if k.scopes.find_index({ s => s.n == one.n }) is .Some(i) { return k.scoped(i, one) }
+    if k.creators.find_index({ c => c.1 == one.n }) is .Some(i) {
+        let (name, _) = k.creators.remove(i) ?? { return }
+        k.says.push(.Ended(name.clone(), if one.how is .Err(no) { .Some("${name.text()} can't be started: ${reason_not(no)}") } else { .None }))
+    }
+}
+
+/// When something is due next.
+pub fn Keeper.until(k: Keeper, now: u64) -> u64 {
+    let at = std.num.min(k.reports_at, k.talks_until())
+    if k.has_orphans { at = std.num.min(at, now + PEEKS_NS) }
+    for s in k.searches { at = std.num.min(at, std.num.max(s.until, now + PEEKS_NS)) }
+    for s in k.scopes { at = std.num.min(at, std.num.max(s.until, now + PEEKS_NS)) }
+    for s in k.slots { if s.run is .Some(_) { at = std.num.min(at, k.rotates_at) }; if s.rests_until is .Some(t) { at = std.num.min(at, t) } }
+    at
+}
+
+pub fn reason_not(no: terminal.NotStarted) -> str {
+    let why = std.os.Errno { code: no.errno }.message()
+    if no.stage == "cwd" { "its folder: $why" } else { why }
+}
+
+pub fn Keeper.close(move k: Keeper) needs { Keeps } {
+    let Keeper { runs, readings, .. } = move k
+    for r in move readings { (move r).close(mut runs) }
+    (move runs).close()
+}
+
+// ---- What a program is given ----
+
+/// A program of a plugin runs in the plugin's folder and has one to keep things in.
+pub fn Keeper.errand(k: Keeper, owner: Option<Owner>, argv: Vec<str>, more: Vec<(str, str)>) -> terminal.Errand needs { std.sys.Fs } fails { Refused } {
+    let all: Vec<(str, str)> = [("PHUX_SOCKET", k.a.socket.clone())]
+    if owner is .Some(o) {
+        let keeps = plugin.state_of(k.a.profile, o.id)
+        plugin.private_folder(keeps) catch { no => fail refused(no.text()) }
+        all.append_move([("PHUX_PLUGIN_ID", o.id.clone()), ("PHUX_PLUGIN_NAME", o.name.clone()), ("PHUX_PLUGIN_VERSION", o.version.clone()), ("PHUX_PLUGIN_ROOT", o.root.clone()), ("PHUX_PLUGIN_STATE", keeps.clone()), ("PHUX_PLUGIN_STATE_ROOT", keeps)])
+    }
+    for one in more { all.push(one.clone()) }
+    let env = k.a.env.clone()
+    for (name, value) in all { env = (move env).set(name, value) catch { _ => fail refused("$name can't have that value") } }
+    let words = argv.clone()
+    if words.len() > 0 && words[0] == "phux" { words[0] = k.a.phux.clone() }
+    terminal.Errand { argv: words, env, folder: if owner is .Some(o) { o.root.clone() } else { "" }, is_bound: true }
+}
+
+/// What says which block, event or plugin a program is of, and is not for one that another program starts.
+priv const NOT_OURS: [str; 25] = [
+    "PHUX_TERMINAL_ID", "PHUX_TERMINAL_SERVER", "PHUX_CREATOR_SERVER", "PHUX_PANE", "PHUX_SESSION", "PHUX_WINDOW", "PHUX_EVENT", "PHUX_EXIT_CODE",
+    "PHUX_CLIENT_ID", "PHUX_PLUGIN_EVENT_ID", "PHUX_AGENT_KIND", "PHUX_AGENT_NAME", "PHUX_FROM", "PHUX_TO", "PHUX_BRANCH", "PHUX_REPO",
+    "PHUX_WORKTREE", "PHUX_FOCUS", "PHUX_PLUGIN_ID", "PHUX_PLUGIN_NAME", "PHUX_PLUGIN_VERSION", "PHUX_PLUGIN_ROOT", "PHUX_PLUGIN_STATE",
+    "PHUX_PLUGIN_STATE_ROOT", "OSC7577_TOKEN",
+]
+
+pub fn without_ours(env: std.sys.EnvMap) -> std.sys.EnvMap {
+    let out = env.clone()
+    for name in NOT_OURS { out = (move out).unset(name) }
+    out
+}
+
+// ---- Creators ----
+
+/// Phux's own and those of plugins. It stays when the server is replaced, so it is not bound to this one.
+priv fn Keeper.start_creator(mut k: Keeper, name: wire.CreatorName) needs { Keeps } {
+    if k.creators.any({ c => c.0 == name }) { return }
+    let offer = k.plan.offers.find({ o => o.name == name }) ?? k.a.own.find({ o => o.name == name }) ?? { return k.says.push(.Ended(name.clone(), .Some("nothing starts ${name.text()} here"))) }
+    match try k.began_creator(offer) { .Ok((n, pid)) => k.has_creator(name, n, pid), .Err(no) => k.says.push(.Ended(name.clone(), .Some("${name.text()} can't be started: ${no.why}"))) }
+}
+
+/// Nobody has waited for it yet, so its number is still its own.
+priv fn Keeper.has_creator(mut k: Keeper, name: wire.CreatorName, n: u64, pid: i32) needs { Keeps } {
+    k.creators.push((name.clone(), n))
+    if identity_of(pid) is .Some(proc) { k.says.push(.Began(name.clone(), proc)) }
+}
+
+priv fn Keeper.began_creator(mut k: Keeper, offer: Offer) -> (u64, i32) needs { Keeps } fails { Refused } {
+    let errand = k.errand(offer.owner, offer.argv, [("PHUX_CREATOR_SERVER", k.a.socket.clone())])?
+    errand.is_bound = false
+    let (n, pid) = k.runs.start(errand, .Nowhere, false) catch { no => fail refused(reason_not(no)) }
+    k.runs.goes(n)
+    (n, pid)
+}

@@ -1,0 +1,80 @@
+namespace phuxd
+
+priv const ACME: str = """
+schema_version = 1
+id = "acme"
+display_name = "Acme"
+kind = "terminal-agent"
+
+[session_identity]
+mode = "native-or-phux"
+native_env = "PHUX_ACME_SESSION_ID"
+restore = "external-cli"
+resume_args = ["--resume", "$${PHUX_AGENT_SESSION_ID}"]
+
+[agent_identity]
+name = "acme"
+kind = "acme"
+
+[launch]
+command = ["/bin/sh", "$${PHUX_PLUGIN_ROOT}/agent.sh"]
+working_directory = "workspace"
+"""
+
+/// A home whose settings name a plugin with one agent.
+priv fn has_acme(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for one in ["plugin/integrations", "config/phux"] { std.sys.Fs.make_dir_all("$dir/$one")? }
+    std.sys.Fs.write("$dir/plugin/phux-plugin.toml", std.bytes.of_str("id = 'test.acme'\nname = 'Acme'\nversion = '0.1.0'\nmin_phux_version = '0.0.2'\n"))?
+    std.sys.Fs.write("$dir/plugin/integrations/acme.toml", std.bytes.of_str(ACME))?
+    std.sys.Fs.write("$dir/config/phux/config.toml", std.bytes.of_str("[[plugins]]\nmanifest = '$dir/plugin/phux-plugin.toml'\n"))?
+}
+
+priv fn had(provider: str, id: str) -> Saved { Saved { conversation: .Some(agents.Conversation { provider: provider.clone(), native_id: id.clone() }) } }
+priv fn reported_as(argv: [str]) -> Saved { Saved { program: .Some(terminal.ProgramRun { argv: argv.to_vec(), pid: 7, started: 1, uid: 1, time: 1, trusted: false }) } }
+priv fn given(plugin: str) -> Option<Vec<u8>> { .Some(std.bytes.of_str("{\"plugin_id\":\"$plugin\",\"integration_id\":\"acme\",\"native_id\":\"one\"}")) }
+
+test "an agent goes on with the conversation it had, as its integration does that now" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        let dir = std.r#test.TempDir.with_prefix("talks")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = std.r#test.TempDir.path(dir)
+        has_acme(at)?
+        std.sys.Env.Test.set("HOME", at)
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "$at/config")
+        let agent = "$at/plugin/agent.sh"
+        let all = installed_agents({ => })
+        let was = terminal.Launch { argv: ["/bin/sh", agent.clone(), "a question"], cwd: .Some(at.clone()) }
+        let goes = talk_again(all, was, had("acme", "one"), false).get()?
+        assert goes.argv == ["/bin/sh", agent.clone(), "--resume", "one"].to_vec() && goes.cwd == Option.Some(at.clone()) && goes.env == [("PHUX_ACME_SESSION_ID", "one")].to_vec()
+        // What goes on is no other way to go on with the next one.
+        assert talk_again(all, goes, had("acme", "two"), false).get()?.argv == ["/bin/sh", agent, "--resume", "two"].to_vec()
+        // Another agent, none at all, a name that is an option, and a folder that is gone.
+        assert talk_again(all, was, had("other", "one"), true) is .None && talk_again(all, was, Saved {}, true) is .None
+        assert talk_again(all, was, had("acme", "a\nb"), false) is .None
+        assert talk_again(all, terminal.Launch { cwd: .Some("$at/gone"), ..was.clone() }, had("acme", "one"), false) is .None
+        assert starts_agent(all, was.argv) && !starts_agent(all, ["/bin/sh", "$at/other.sh"]) && !starts_agent(all, ["/bin/sh"])
+        // What `phux launch` gave it is only for the plugin that it was of, and for what was started with nothing more.
+        let launched = terminal.Launch { restore: given("test.acme"), ..was.clone() }
+        assert talk_again(all, launched, Saved {}, false).get()?.argv[3] == "one"
+        assert talk_again(all, terminal.Launch { restore: given("other"), ..was.clone() }, Saved {}, false) is .None
+        assert talk_again(all, terminal.Launch { env: [("A", "b")], ..launched.clone() }, Saved {}, false) is .None
+    }
+}
+
+test "of what an agent reported only its conversation counts" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        let dir = std.r#test.TempDir.with_prefix("talks")?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let at = std.r#test.TempDir.path(dir)
+        has_acme(at)?
+        std.sys.Env.Test.set("HOME", at)
+        std.sys.Env.Test.set("XDG_CONFIG_HOME", "$at/config")
+        let all = installed_agents({ => })
+        let was = terminal.Launch { argv: ["acme"], cwd: .Some(at.clone()) }
+        let goes = talk_again(all, was, reported_as(["/elsewhere/acme", "--resume", "one", "--more"]), true).get()?
+        assert goes.argv == ["/bin/sh", "$at/plugin/agent.sh", "--resume", "one"].to_vec()
+        assert talk_again(all, was, reported_as(["/elsewhere/acme", "--other", "one"]), true) is .None
+        // Where nobody wants to hear such reports, none counts.
+        assert talk_again(all, was, reported_as(["/elsewhere/acme", "--resume", "one"]), false) is .None
+    }
+}

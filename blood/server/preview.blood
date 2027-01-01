@@ -1,0 +1,141 @@
+/// `phux preview-upgrade`: what the first start of 2.0 would do with what phux 1.x keeps here. The 1.x server is not asked
+/// and its files are only read: all is worked out from copies in a private folder.
+namespace phuxd
+
+/// Whose records were looked at.
+@derive(std.Json, std.JsonSchema, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum WhoseRecords { Running, Stopped, Copy }
+
+/// Whether a person has to look at something.
+@derive(std.Json, std.JsonSchema, Copy, Eq, Show)
+@std.Json(rename_all: "snake_case")
+pub enum Verdict { Clear, Look }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Preview {
+    pub schema_version: u32 = 1,
+    pub outcome: Verdict,
+    pub server: WhoseRecords,
+    /// What only a running server knows.
+    pub unknown: Vec<str>,
+    /// What stays behind, whatever there is.
+    pub stays: str = STAYS_THERE,
+    /// What there is besides the records of the server.
+    pub rest: Vec<RestItem>,
+    /// What would become of the records.
+    pub report: OldReport,
+}
+
+/// Why nothing can be said. Nothing was changed.
+@derive(Copy, Eq, Show)
+pub enum NoPreviewKind { NoStore, NotACopy, Full, Changes, System, Damaged, TooNew }
+pub struct NoPreview { pub kind: NoPreviewKind, pub why: str }
+
+priv const NEXT_NUMBER: str = "which number the next pane would get"
+priv const CLOSED_JUST_NOW: str = "whether you closed something a moment ago that can still be brought back; it would come along"
+/// Only the usual server begins with the records of 1.x (`came.blood`).
+priv const NOT_USUAL: str = "These are the records of a server on a socket of its own. Only those of the usual one come along by themselves"
+
+/// What is to be looked at.
+pub struct PreviewAsk {
+    /// A copy that somebody made, or the places of a 1.x server.
+    from: Option<str>, at: OldPlaces, is_usual: bool, temp: str, standing: Vec<(str, Vec<str>)>,
+}
+
+/// Reads the settings and the environment for it. `socket` may be that of a 2.0 server: the 1.x one is beside it.
+pub fn PreviewAsk.of(socket: str, from: Option<str>) -> PreviewAsk needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    let old = if place.leaf(socket) == place.LINE_TWO { "${place.folder(socket)}/${place.LINE_ONE}" } else { socket.clone() }
+    PreviewAsk { from: from.clone(), at: old_places(old), is_usual: place.same(old, "${place.runtime_dir()}/${place.LINE_ONE}"), temp: std.sys.temp_dir(), standing: standing() }
+}
+
+pub bundle Previews = { PreviewFolders, store.Io, std.sys.Signals, std.sys.Process, std.tasks.Tasks, Bsd }
+
+/// How often it is looked whether it is done, or somebody wants it to end.
+priv const PREVIEW_LOOKS_NS: u64 = 10_000_000
+
+/// Looks at it. A signal ends this process, and no copy is left: reading may hang, so that is done on another thread.
+pub fn PreviewAsk.look(a: PreviewAsk) -> Preview needs { Previews } fails { NoPreview } {
+    let signals = std.sys.Signals.open([.Int, .Term, .Hup]) catch { why => fail NoPreview { kind: .System, why: "watching for Ctrl-C: $why" } }
+    let made = try PreviewFolder.in_temp(a.temp)
+    let folder = match move made { .Ok(f) => f, .Err(no) => { std.sys.Signals.close(move signals) ?? {}; fail NoPreview { kind: .System, why: no.why } } }
+    let (done, dir): (std.sync.Channel<Result<Preview, NoPreview>>, str) = (std.sync.Channel.unbounded(), folder.path.clone())
+    let got: Option<Result<Preview, NoPreview>> = .None
+    scope {
+        let work = fork { let _ = done.send(try a.look_in(dir)) }
+        while got is .None {
+            if done.try_recv() is .Ok(said) { got = .Some(said); break }
+            if (std.sys.Signals.wait(signals, .Some(PREVIEW_LOOKS_NS)) ?? .None) is .Some(why) {
+                // The thread can't be stopped and has nothing left to do.
+                folder.clear()
+                std.sys.Process.exit(match why { .Int => 130, .Hup => 129, _ => 143 })
+            }
+        }
+        work.join()
+    }
+    done.release()
+    (move folder).remove()
+    std.sys.Signals.close(move signals) ?? {}
+    (got ?? .Err(NoPreview { kind: .System, why: "it ended without a word" }))?
+}
+
+priv fn no_store(at: str) -> NoPreview { NoPreview { kind: .NoStore, why: "there are no 1.x records in ${std.json.encode(at)}" } }
+
+priv fn from_unread(no: store.Unread) -> NoPreview {
+    NoPreview { kind: match no.kind { .Damaged => .Damaged, .TooNew => .TooNew, .Full => .Full, .Changes => .Changes, .System => .System }, why: no.why.clone() }
+}
+
+priv fn PreviewAsk.look_in(a: PreviewAsk, dir: str) -> Preview needs { store.Io, std.sys.Fs, Bsd } fails { NoPreview } {
+    let (path, files) = if a.from is .Some(copy) { (copy.clone(), copy.clone()) } else { (a.at.store.clone(), place.folder(a.at.store)) }
+    if a.from is .Some(copy) { if store.is_no_copy(copy) { fail NoPreview { kind: .NotACopy, why: "this is a 1.x store itself and not a snapshot of one; what was done last may be in another file" } } }
+    let to = "$dir/files"
+    std.os.mkdir_bytes(std.bytes.of_str(to), 0o700) catch { why => fail NoPreview { kind: .System, why: "making a private folder: $why" } }
+    let (read, in_use) = store.read_old_store_in(path, to) catch { no => fail from_unread(no) }
+    let .Some(old) = read else { fail no_store(files) }
+    let report = compared(old, files, a.standing) catch { no => fail NoPreview { kind: .Damaged, why: no.why } }
+    if a.from is .None && !a.is_usual { report.tells("not_usual", .Look, NOT_USUAL) }
+    let server: WhoseRecords = if a.from is .Some(_) { .Copy } else if in_use { .Running } else { .Stopped }
+    let rest = if server is .Copy { [] } else { rest_of(a.at, "$dir/work") }
+    let unknown: Vec<str> = [NEXT_NUMBER.clone()]
+    if !(server is .Stopped) { unknown.push(CLOSED_JUST_NOW.clone()) }
+    Preview { outcome: if report.needs_a_look() || rest.any({ one => one.fault is .Some(_) }) { .Look } else { .Clear }, server, unknown, rest, report }
+}
+
+priv const RUNS_ON: str = "Programs are not moved: they run on in the 1.x server until they end. In 2.0 each shell begins anew in its folder, and anything else waits until you start it there."
+
+priv fn padded(text: str, wide: u64, right: bool) -> str {
+    let gap = ""
+    for _ in text.len()..std.num.max(wide, text.len()) { gap.push(" ") }
+    if right { "$gap$text" } else { "$text$gap" }
+}
+
+priv fn table_line(what: str, before: str, after: str) -> str { "${padded(what, 18, false)}${padded(before, 7, true)}${padded(after, 7, true)}" }
+
+/// It as a person reads it.
+pub fn Preview.text(p: Preview) -> str {
+    let (r, out): (OldReport, Vec<str>) = (p.report.clone(), ["What moving to phux 2.0 would do with your things. Nothing was moved or changed."])
+    let files = std.json.encode(r.files)
+    out.push(match p.server {
+        .Running => "Your 1.x files are in $files. Your server is running and was left alone.\n",
+        .Stopped => "Your 1.x files are in $files. No server is running on them.\n",
+        .Copy => "This is what is in the copy $files.\n",
+    })
+    out.push(table_line("", "before", "after"))
+    for (what, was, now) in [
+        ("sessions", r.before.sessions, r.after.sessions), ("tabs", r.before.tabs, r.after.tabs), ("blocks here", r.before.blocks, r.after.blocks),
+        ("  in no tab", r.before.in_no_tab, r.after.in_no_tab), ("on other hosts", r.before.remote, r.after.remote),
+    ] { out.push(table_line(what, "$was", "$now")) }
+    if !r.needs_a_look() { out.push("\nThese sessions, tabs and blocks all come over fine, with nothing to do afterwards.") }
+    for (part, title) in [(NotePart.Look, "Please look at these"), (NotePart.Gone, "No longer there"), (NotePart.Changed, "Changed")] {
+        let some = ["- ${one.text}." for one in r.notes if one.part == part]
+        if !some.is_empty() { out.push("\n$title"); out.append_move(some) }
+    }
+    out.push("\n$RUNS_ON")
+    out.push("These stay behind: ${p.stays}.")
+    out.push("\nOnly a running server knows")
+    for one in p.unknown { out.push("- $one") }
+    if p.server is .Copy { out.push("\nMail, claims, devices, keys and saved scrollback are in other files, and were not looked at.") }
+    if !p.rest.is_empty() { out.push("\nBesides these") }
+    for one in p.rest { out.push("- ${one.text()}") }
+    std.text.join(out, "\n")
+}

@@ -1,0 +1,68 @@
+/// What the session of an agent says, told to the block that the agent runs in, of whatever kind that is.
+///
+/// The server tells it and not whoever adds the records: so it is right as well when they are killed in between, when a
+/// session ends by itself, and in the next server process.
+namespace phuxd
+
+priv const REPORT: str = "report"
+
+/// What a run of a block was told. One that has no session is not in here.
+@derive(Copy)
+pub struct ToldAgent { run: wire.RunId, does: wire.Activity }
+
+priv fn is_session(row: wire.Block) -> bool { row.made_by.creator.text() == SESSIONS && row.made_by.flavor.text() == SESSION }
+
+/// The block that the agent of this session runs in.
+priv fn host_of(m: state.Model, session: wire.BlockKey) -> Option<wire.BlockKey> {
+    let row = m.blocks.get_cloned(session)?
+    if is_session(row) { row.bound_to } else { .None }
+}
+
+/// A session says something else, or a block may have to be told once more.
+pub fn Host.tell_host(mut h: Host, block: wire.BlockKey) { h.tell_agent(host_of(h.m, block) ?? block) }
+
+/// A session may have come, gone, or be bound to another block, and a program may have started where one is.
+pub fn Host.tell_hosts(mut h: Host, done: state.Done) {
+    for delta in done.deltas {
+        let block = match delta { .PutBlock(row) => row.key, .DropBlock(key) => key, _ => { continue } }
+        if host_of(done.before, block) is .Some(host) { h.tell_agent(host) }
+        h.tell_host(block)
+    }
+}
+
+priv fn Host.tell_agent(mut h: Host, host: wire.BlockKey) {
+    let newest = h.newest_session(host)
+    let says: Option<wire.Activity> = if newest is .Some(one) { one.1 } else { .None }
+    h.newest_told.push((host, if newest is .Some(one) { .Some(one.0) } else { .None }))
+    let was = h.agents_told.get_cloned(host)
+    if says is .None && was is .None { return }
+    let row = h.m.blocks.get_cloned(host) ?? { let _ = h.agents_told.remove(host); return }
+    let run = row.run ?? { let _ = h.agents_told.remove(host); return }
+    if was is .Some(told) { if told.run == run.id && says == Option.Some(told.does) { return } }
+    // One that shows no agents is not told, nor one that is not there yet: that is once it says something.
+    let flavor = h.flavor_of(host) ?? { return }
+    if !(flavor.methods.any { m => m.name == REPORT }) { return }
+    let i = h.maker_of(row) ?? { return }
+    let generation = h.makers[i].generation ?? { return }
+    let args = wire.Opaque { format: "terminal.report/1", bytes: std.bytes.of_str("{\"activity\":${wire.as_json(says ?? .Unknown)},\"session\":${says is .Some(_)}}") }
+    let operation = h.fresh_operation()
+    // Nobody waits for what it answers.
+    h.makers[i].told.push(.MethodCall(creator.MethodCall { request_id: 0, generation, block: .Some(host), run: .Some(run.id), method: REPORT, args, by: state.Caller.server().attribution(), operation }))
+    if says is .Some(does) { h.agents_told.insert(host, ToldAgent { run: run.id, does }) } else { let _ = h.agents_told.remove(host) }
+}
+
+/// The newest session in a block, and what it says that its agent does. While it asks something, its agent waits. One whose
+/// agent is over says nothing any more, and one that has no conversation yet nothing so far.
+priv fn Host.newest_session(h: Host, host: wire.BlockKey) -> Option<(wire.BlockKey, Option<wire.Activity>)> {
+    let newest: Option<(u32, wire.BlockKey, Option<wire.Activity>)> = .None
+    for key in h.m.children_of(host) {
+        let row = h.m.blocks.get_cloned(key) ?? { continue }
+        if !is_session(row) { continue }
+        let status = (h.live.blocks.get_cloned(key) ?? { continue }).status ?? { continue }
+        let .Some(says) = agents.says_in(status) else { continue }
+        if newest is .Some(had) { if had.0 > row.alias.n { continue } }
+        newest = .Some((row.alias.n, key, if status.activity == .Known(.NeedsYou) && says is .Some(_) { .Some(.NeedsYou) } else { says }))
+    }
+    let one = newest?
+    .Some((one.1, one.2))
+}

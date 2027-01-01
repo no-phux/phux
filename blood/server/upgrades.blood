@@ -1,0 +1,355 @@
+/// This process becomes the program that is installed now, and what runs in it goes on. Until the last step any fault
+/// leaves everything as it was.
+namespace phuxd
+
+/// So long its programs have to read what was typed.
+priv const CARRIES_NS: u64 = 5_000_000_000
+/// So long everybody is told what became of what they asked for.
+priv const ANSWERS_NS: u64 = 1_000_000_000
+/// So long clients have to hang up.
+priv const PARTS_NS: u64 = 500_000_000
+/// So long the programs that are ended have to be gone. One that hangs in a folder that is gone never is.
+priv const HELPERS_NS: u64 = 5_000_000_000
+/// What a client asks for meanwhile waits. More than this only a fault sends.
+priv const MOST_WITHHELD: u64 = 16384
+priv const MOST_WITHHELD_BYTES: u64 = 64 * 1024 * 1024
+/// What the server in Rust says to the next program, which none that this one starts has to know.
+pub const SAID: [str; 5] = ["PHUX_UPGRADE_STORE_LOCK", "PHUX_UPGRADE_SOURCE_EXE", "PHUX_UPGRADE_SNAPSHOT_DIR", "PHUX_UPGRADE_LOG_LEVEL", "PHUX_UPGRADE_PRIVACY_AT_START"]
+
+/// A request for an upgrade, and the call that waits for the answer.
+pub struct UpgradeAsked { pub call: u32, pub may_end: Vec<wire.BlockKey> }
+
+priv struct Withheld { client: u32, ask: wire.FromClient, typed: Option<TypedInput> }
+
+/// What the host knows of one.
+pub struct Upgrading {
+    /// The loop takes it out.
+    pub asked: Option<UpgradeAsked> = .None,
+    /// Nobody is heard now.
+    pub withholds: bool = false,
+    priv withheld: Vec<Withheld> = [],
+    /// Why the last one failed at its end. Whoever asked for it is not connected then, and asks for this.
+    priv failed: Option<str> = .None,
+    /// So long is what waits.
+    priv weighs: u64 = 0,
+}
+
+@derive(Copy, Eq)
+priv enum UpgradeStep {
+    /// The program that is installed is looked at.
+    Looks,
+    /// What was asked for before is done.
+    Calms,
+    /// The terminals stop being typed into.
+    Leaves { until: u64 },
+    /// The program reads what it would go on with.
+    Tries,
+    /// Everybody gets their answers.
+    Answers { until: u64 },
+    /// The clients hang up.
+    Parts { until: u64 },
+    /// The edge sends what it has left, and its process ends. The next program would not know it.
+    Edge,
+    /// Nor would it know a `git` that still runs for somebody, or wait for that to end.
+    Helpers { until: u64 },
+}
+
+pub linear struct Upgrade {
+    priv call: u32,
+    priv may_end: Vec<wire.BlockKey>,
+    priv step: UpgradeStep = .Looks,
+    priv program: str,
+    /// The file as it was when it was looked at.
+    priv seen: Option<str> = .None,
+    /// That very file, so that no other is started in its place. macOS starts no open file.
+    priv image: Option<std.os.Fd> = .None,
+    /// The next one gets a picture of each terminal, as it can't read the engines of this one.
+    priv drawn: bool = false,
+    priv tried_at: u64 = 0,
+    priv file: Option<std.os.Fd> = .None,
+    priv written: u64 = 0,
+    /// This program itself, which the next one becomes again if it can't go on.
+    priv own: Option<Own> = .None,
+}
+
+@derive(std.Json)
+priv struct UpgradeArgs { may_end: Vec<str> = [] }
+@derive(std.Json)
+priv struct WouldEnd { block: str, name: str, why: str }
+@derive(std.Json)
+priv struct UpgradeAnswer { began: bool, ends: Vec<WouldEnd> = [], no_way_back: Option<str> = .None }
+
+/// `host.upgrade`.
+pub fn Host.upgrade(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    let args = asked_in<UpgradeArgs>(ask)?
+    if h.upgrading.asked is .Some(_) || h.is_upgraded { fail misasked("another upgrade is on its way") }
+    if h.beside is .Some(path) { fail misasked("this server has its records in $path, as it could not use its own, and no other goes on with that. Stop it and start one, and that has its own again") }
+    let may_end = [key for text in args.may_end if (try wire.BlockKey.from_text(text)) is .Ok(key)]
+    h.is_upgraded = true
+    h.upgrading.failed = .None
+    h.upgrading.asked = .Some(UpgradeAsked { call: h.waits_for(i, ask, h.method_of(ask.to, ask.method)?), may_end })
+}
+
+pub fn Host.why_no_upgrade(mut h: Host, i: u64, ask: Use) { h.say_json(i, ask, if h.upgrading.failed is .Some(why) { std.json.encode(why) } else { "null" }) }
+
+/// Everybody was parted for it, and it is not to be.
+pub fn Host.upgrade_failed(mut h: Host, why: str) {
+    h.notes.push("the upgrade failed at its end, and this server goes on: $why")
+    h.upgrading.failed = .Some(why.clone())
+}
+
+/// So much came from a client.
+pub fn Host.weighs(mut h: Host, bytes: u64) { if h.upgrading.withholds { h.upgrading.weighs += bytes } }
+
+/// Whether this waits until it is known which server answers it.
+pub fn Host.withholds(mut h: Host, client: u32, ask: wire.FromClient) -> bool {
+    if !h.upgrading.withholds { return false }
+    if h.upgrading.withheld.len() >= MOST_WITHHELD || h.upgrading.weighs > MOST_WITHHELD_BYTES {
+        if h.at(client) is .Some(i) { h.clients[i].go(.ProtocolError, "too much was sent while the server is replaced") }
+        return true
+    }
+    let typed: Option<TypedInput> = .None
+    if ask is .Input(m) { if h.views.all.get_cloned(At { client, stream: m.stream }) is .Some(v) {
+        let n = m.format.to_u64()
+        if n < v.input.len() { typed = .Some(TypedInput { block: v.block, act: m.act, format: v.input[n].clone(), bytes: m.bytes.clone() }) }
+    } }
+    // What is for no view does not go along, so its client hears that it did not come.
+    if typed is .Some(_) { if h.at(client) is .Some(i) { h.counts(i, ask) } }
+    h.upgrading.withheld.push(Withheld { client, ask: ask.clone(), typed })
+    true
+}
+
+/// This server goes on: what waited is done now.
+pub fn Host.hears_withheld(mut h: Host) {
+    h.upgrading.withholds = false
+    h.tries_what_is_left()
+    h.upgrading.weighs = 0
+    h.is_upgraded = false
+    for one in std.mem.take(mut h.upgrading.withheld) {
+        if h.at(one.client) is .Some(i) { if one.typed is .Some(_) { h.counts_no_more(i, one.ask) }; h.later(.Asks(one.client, one.ask.clone())) } else if one.typed is .Some(t) { h.types_again([t.clone()]) }
+    }
+}
+
+priv fn Host.upgrade_answered(mut h: Host, call: u32, answer: UpgradeAnswer) { h.answered(call, .Ok(json_of(std.json.encode(answer)))) }
+
+pub fn Upgrade.close(move up: Upgrade) needs { std.os.Libc } {
+    let Upgrade { file, own, image, .. } = move up
+    if move file is .Some(fd) { std.os.close_quiet(move fd) }
+    if move image is .Some(fd) { std.os.close_quiet(move fd) }
+    if move own is .Some(o) { (move o).close() }
+}
+
+// ---- The steps ----
+
+/// The file at the end of all links.
+pub fn seen(path: str) -> Option<std.sys.Stat> needs { std.os.Libc } {
+    .Some(std.sys.stat_meta(std.os.stat_bytes(std.bytes.of_str(path)) ?? { return .None }))
+}
+
+priv fn Loop.holds(mut l: Loop, move up: Upgrade) needs { std.os.Libc } {
+    if move std.mem.replace(mut l.upgrade, .Some(move up)) is .Some(old) { (move old).close() }
+}
+
+/// Does what is due of an upgrade.
+pub fn Loop.upgrades(mut l: Loop, mut host: Host, files: Files, now: u64) needs { Io } {
+    // Nobody would be heard while the programs beside the server can't be told to rest.
+    if l.begins { if std.mem.take(mut host.upgrading.asked) is .Some(asked) {
+        let program = host.program.clone()
+        let up = Upgrade { call: asked.call, may_end: asked.may_end, seen: built(program), image: image_of(program), program: program.clone() }
+        // The next one would not start there, and everything that runs would be lost.
+        if shared_folder(l.socket) is .Some(why) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, why)), now) }
+        // Nobody is disconnected for what can't be.
+        if files.hangs_at(now) is .Some(place) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, hangs(place))), now) }
+        files.give(.Try(Next { program, at: up.image_path() }))
+        l.holds(move up)
+    } }
+    let up = std.mem.take(mut l.upgrade) ?? { return }
+    if l.ends is .Some(_) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "the server is ending")), now) }
+    match up.step {
+        // An agent that is asked about now would be forgotten.
+        .Calms => if host.is_done() && !l.shells.talks.has_any() {
+            l.shells.leaves(now)
+            l.shares.leave()
+            // With nothing typed that waits, nothing else would wake the loop.
+            if l.shells.can_all_go() && l.shares.can_go() { return l.carries(mut host, move up, files, now) }
+            up.step = .Leaves { until: now + CARRIES_NS }
+        },
+        .Leaves { until } => if host.is_done() && (now >= until || l.shells.can_all_go() && l.shares.can_go()) { return l.carries(mut host, move up, files, now) },
+        .Answers { until } => if now >= until || host.owes_nothing() {
+            // An answer that still waits for the log goes out, as the next server would not know of it.
+            if host.log.is_waited_for() { host.log.holds_nobody() }
+            host.returns = .Some(now)
+            host.parts()
+            l.say_all(mut host, now)
+            for i in 0..l.conns.len() { if l.conns[i].client is .Some(_) { l.conns[i].keeps = true; l.conns[i].leaves(now) } }
+            host.starts.tells.push(.Pause)
+            up.step = .Parts { until: now + PARTS_NS }
+        },
+        .Parts { until } => if (now >= until || l.is_left()) && host.is_done() { l.outside.ends_now("restarting", now); up.step = .Edge },
+        .Edge => if l.outside.is_gone() && l.rests && host.is_done() {
+            // Behind all that the edge saw. What it does not get to goes to the next one.
+            l.logs.ends_now(host, now)
+            if l.logs.is_gone() { files.rest(true); up.step = .Helpers { until: now + HELPERS_NS } }
+        },
+        .Helpers { until } => {
+            end_helpers()
+            if files.is_calm() && host.is_done() {
+                l.becomes(mut host, move up, now)
+                // It is still there, so it goes on.
+                return files.rest(false)
+            }
+            // The system waits for each thread before another program takes the place of this one, and nothing ends one
+            // that hangs in a folder that is gone. So there would be no server until that folder is back.
+            if now >= until {
+                files.rest(false)
+                host.upgrade_failed(hangs(files.hangs_at(now, true) ?? "a file or folder"))
+                return l.goes_on(mut host, move up, .None, now)
+            }
+        },
+        .Looks | .Tries => {},
+    }
+    l.holds(move up)
+}
+
+priv fn hangs(place: str) -> str { "$place has not answered yet, and the next server can't start before it does. Wait a little and upgrade again: a large folder takes its time. If it never answers, its disk or computer is gone: unmount it" }
+
+/// Whether every client has hung up.
+priv fn Loop.is_left(l: Loop) -> bool { !l.conns.any({ c => c.client is .Some(_) }) }
+
+/// When the next step is due, whatever happens until then.
+pub fn Loop.upgrades_at(l: Loop, now: u64) -> Option<u64> {
+    let .Some(up) = l.upgrade else { return .None }
+    match up.step { .Leaves { until } | .Answers { until } => .Some(until), .Parts { until } => .Some(if l.is_left() { now } else { until }), .Edge => if l.outside.is_gone() && l.rests && l.logs.has_ended() { .Some(now) } else { .None }, .Helpers { .. } => .Some(now + CALMS_AGAIN_NS), _ => .None }
+}
+
+/// The program was tried, or can't be.
+pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u64) needs { Io } {
+    let up = std.mem.take(mut l.upgrade) ?? { return }
+    if said is .Err(why) {
+        // Its engine may be another one, and any engine can draw. One that did not answer in time is not asked again.
+        if up.step is .Tries && !up.drawn && now - up.tried_at < CARRIES_NS {
+            host.notes.push("the terminals are handed over as pictures: $why")
+            up.drawn = true
+            l.shells.stays()
+            up.step = .Calms
+            return l.holds(move up)
+        }
+        let told = if up.step is .Looks { why } else { "$why. $STAYS" }
+        return l.goes_on(mut host, move up, .Some(failed_as(.Refused, told)), now)
+    }
+    if up.step is .Looks {
+        host.upgrading.withholds = true
+        host.leaves_for_next()
+        host.asks_how_chats_began()
+        l.shuts_door()
+        l.outside.tell(.Hold(true))
+        up.step = .Calms
+    } else {
+        let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {}
+        let own = Own.now(host.began_as, l.socket)
+        let no_way_back: Option<str> = if own is .None { .Some(NO_WAY_BACK.clone()) } else { .None }
+        if move std.mem.replace(mut up.own, move own) is .Some(old) { (move old).close() }
+        if no_way_back is .Some(why) { host.notes.push(why.clone()) }
+        host.upgrade_answered(up.call, UpgradeAnswer { began: true, no_way_back })
+        up.step = .Answers { until: now + ANSWERS_NS }
+    }
+    l.holds(move up)
+}
+
+priv fn Loop.shuts_door(mut l: Loop) needs { Io } {
+    if l.shut_until is .None { l.shuts_doors() ?? {} }
+    l.shut_until = .Some(NEVER)
+}
+
+/// Writes down what runs, unless something would end that nobody agreed to.
+priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files, now: u64) needs { Io } {
+    // The server in Rust does not look itself up to 2.0.3, and nobody could go on without the store.
+    if up.drawn { let could = try { has_room(store_at(l.socket)?)? }; if could is .Err(no) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, no.why)), now) } }
+    let (runs, stays) = l.shells.carry(now, up.drawn)
+    runs.append_move(l.sessions.carry())
+    let (folders, hang) = l.shares.carry()
+    runs.append_move(folders)
+    stays.append_move(hang)
+    let (chats, lost) = host.chats_go()
+    // Only the server in Rust has to be told of a chat. To one in Blood its program says so itself.
+    if up.drawn { stays.append_move(lost) }
+    let ends: Vec<WouldEnd> = []
+    for one in stays {
+        let row = host.m.blocks.get_cloned(one.0) ?? { continue }
+        ends.push(WouldEnd { block: one.0.text(), name: row.name ?? "@${row.alias.n}", why: one.1.clone() })
+    }
+    if stays.any({ one => !up.may_end.contains(one.0) }) {
+        host.upgrade_answered(up.call, UpgradeAnswer { began: false, ends })
+        return l.goes_on(mut host, move up, .None, now)
+    }
+    for i in 0..runs.len() { if host.begun.get_cloned(runs[i].block) is .Some(begun) { if begun.0 == runs[i].run { runs[i].start = .Some(begun.1.clone()) } } }
+    runs.append_move(chats)
+    let blob = written_for_next(l.doors.phux.borrow().raw_fd(), l.lock, runs, up.drawn)
+    up.written = blob.len()
+    // What it is given at the end is of this shape, and a server in Rust that could not read that would lose everything.
+    blob.push_str(host.memory([]))
+    let path = "${l.socket}.upgrade"
+    let _ = std.sys.Fs.remove(path) ?? {}
+    let made = match try made_for_us(path) { .Ok(fd) => fd, .Err(why) => return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "no room for the upgrade: ${why}")), now) }
+    let wrote = try std.sys.Fs.write_at(made, 0, blob.view_of())
+    if move std.mem.replace(mut up.file, .Some(move made)) is .Some(old) { std.os.close_quiet(move old) }
+    if wrote is .Err(why) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "no room for the upgrade: ${why}")), now) }
+    up.step = .Tries
+    up.tried_at = now
+    files.give(.Try(Next { program: up.program.clone(), left: path, at: up.image_path(), socket: l.socket.clone(), lock: true }))
+    l.holds(move up)
+}
+
+/// This server stays. Who asked hears why, if they did not yet.
+priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<edge.No>, now: u64) needs { Io } {
+    let Upgrade { call, file, step, own, image, .. } = move up
+    if move own is .Some(o) { (move o).close() }
+    if move image is .Some(fd) { std.os.close_quiet(move fd) }
+    if move file is .Some(fd) { std.os.close_quiet(move fd); let _ = std.sys.Fs.remove("${l.socket}.upgrade") ?? {} }
+    l.shells.stays()
+    l.shares.stay()
+    if step is .Parts { .. } || step is .Edge || step is .Helpers { .. } { l.rests = false; host.starts.tells.push(.Resume) }
+    l.outside.stays(now)
+    l.logs.stays(now)
+    l.outside.tell(.Hold(false))
+    if no is .Some(why) { host.answered(call, .Err(why.clone())) }
+    host.hears_withheld()
+    if l.shut_until == Option.Some(NEVER) { l.shut_until = .Some(now) }
+}
+
+/// The last step. It only comes back when it failed.
+priv fn Loop.becomes(mut l: Loop, mut host: Host, move up: Upgrade, now: u64) needs { Io } {
+    for i in 0..l.conns.len() { if l.conns[i].keeps { l.conns[i].last_words(mut host) } }
+    let typed = [t.clone() for one in std.mem.take(mut host.upgrading.withheld) if one.typed is .Some(t)]
+    // The next one decides for itself, and would not know of it.
+    l.inhibitor.lets_go()
+    let why = l.exec(up, host.memory(typed, if up.own is .Some(o) { o.json(up.program) } else { "null" }))
+    host.decides_awake()
+    host.upgrade_failed(why)
+    host.types_again(typed)
+    l.goes_on(mut host, move up, .None, now)
+}
+
+/// Whether the program is still the one that was looked at. Somebody may have written into the open one.
+pub fn Upgrade.is_as_seen(up: Upgrade) -> bool needs { std.os.Libc, std.sys.Process } {
+    built(up.program) == up.seen && (up.image is .None || built(up.image_path()) == up.seen)
+}
+
+priv fn Loop.exec(l: Loop, up: Upgrade, memory: str) -> str needs { Io } {
+    let .Some(file) = up.file else { return "its file is gone" }
+    if !up.is_as_seen() { return "another program was installed meanwhile" }
+    std.sys.Fs.truncate(file, up.written) catch { why => return "$why" }
+    let _ = std.sys.Fs.write_at(file, up.written, std.bytes.of_str(memory)) catch { why => return "$why" }
+    let fd = file.borrow().raw_fd()
+    let passed: Vec<i32> = [fd, l.doors.phux.borrow().raw_fd(), l.lock]
+    if up.own is .Some(o) { if o.fd is .Some(open) { passed.push(open.borrow().raw_fd()) } }
+    let args: Vec<str> = [up.program.clone()]
+    args.append_move(again_args(std.os.args(), l.socket, fd))
+    // So a server in Rust finds the lock and its name.
+    let env = std.sys.Env.snapshot().unset(SAID[2])
+    for (name, value) in [(SAID[0], "${l.lock}"), (SAID[1], up.program.clone())] { env = (move env).set(name, value) catch { why => return "$why" } }
+    let failed = exec_with(passed, if up.image is .Some(_) { up.image_path() } else { up.program.clone() }, args, env)
+    // Whatever failed, no program that is started later has them.
+    for one in passed { let _ = std.os.Libc.fcntl(one, std.os.F_SETFD, std.os.FD_CLOEXEC) ?? 0 }
+    failed
+}

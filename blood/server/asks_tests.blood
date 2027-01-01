@@ -1,0 +1,170 @@
+/// Every message that a client can send, and who may.
+namespace phuxd
+
+priv fn proc(pid: i32, start: u64) -> wire.ProcIdentity { wire.ProcIdentity { pid, pgid: pid, start_raw: start, boot_id: [9; 16] } }
+
+/// A host with one terminal that runs as the process 70.
+pub fn host_with_block() -> (Host, wire.BlockRef) needs { std.sys.Random } fails { std.os.Errno, wire.Fault } {
+    let h = bare_host()?
+    let (name, generation) = (wire.CreatorName.new(terminal.NAME)?, wire.CreatorGeneration { n: 1 })
+    h.is_up(Maker { id: 1, name: name.clone(), declaration: declaration()?, generation: .Some(generation), line: [0; 32] })
+    let flavor = h.makers[0].declaration.flavors[0].clone()
+    let key = wire.BlockKey { hi: 1, lo: 1 }
+    h.m.blocks.insert(key, wire.Block {
+        key, alias: wire.Alias { n: 1 }, session: h.m.intake, home: .Here, facts: flavor.facts.clone(), made_by: wire.FlavorRef { creator: name, flavor: flavor.name.clone() },
+        started_by: state.Caller { actor: store.Actor { principal: .Owner }, evidence: .Issued }.attribution(), acts_for: .Known(.Unknown), reach: .Granted,
+        created: wire.Stamp { n: 1 }, on_end: .Keep, revision: wire.Revision { n: 1 },
+        run: .Some(wire.Run { id: wire.RunId { n: 1 }, server: h.server, generation, state: .Running, started: wire.Stamp { n: 1 }, proc: .Some(proc(70, 5)) }),
+    })
+    let at = wire.BlockRef { host: h.m.host, block: key }
+    (h, at)
+}
+
+test "a program asks from a block only as the process that runs there, and not as a later one with its number" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        assert h.led_by([proc(70, 5)]) == Option.Some(at) && h.led_by([proc(71, 5), proc(70, 5)]) == Option.Some(at)
+        let other_boot = wire.ProcIdentity { boot_id: [8; 16], ..proc(70, 5) }
+        for stranger in [proc(70, 6), proc(71, 5), other_boot, wire.ProcIdentity { pgid: 69, ..proc(70, 5) }] { assert h.led_by([stranger.clone()]) is .None }
+        let id = h.join(client.Hello.new("one"), Peer { leaders: [proc(70, 6)] })
+        assert h.clients[h.at(id) ?? 9].caller.block is .None
+    }
+}
+
+/// One of each, about a block and its session, from `caller` for somebody else.
+pub fn every_message(it: wire.BlockRef, session: wire.SessionKey, caller: Option<u32>) -> Vec<wire.FromClient> fails { wire.Fault } {
+    let (request_id, operation) = (1u32, wire.OperationId { hi: 3, lo: 4 })
+    let (stream, nothing) = (wire.StreamId { n: 1 }, wire.Opaque { format: "text/plain", bytes: [] })
+    let seen = wire.Looked { blocks: [wire.LookedAt { block: it, up_to: wire.Stamp { n: 1 } }] }
+    let size = wire.Size { width: 80, height: 24, unit: .Known(.Cells) }
+    [
+        .Hello(client.Hello.new("again")),
+        .Detach(client.Detach {}),
+        .Apply(client.Apply { request_id, caller, operation, op: .SessionRename(wire.OpSessionRename { session, name: "mine" }) }),
+        .ReceiptRead(client.ReceiptRead { request_id, caller, operation: wire.OperationId { hi: 5, lo: 5 } }),
+        .HostRead(client.HostRead { request_id, caller }),
+        .SessionRead(client.SessionRead { request_id, caller, session }),
+        .Resolve(client.Resolve { request_id, caller, words: "^${it.block.text()}" }),
+        .FlavorsRead(client.FlavorsRead { request_id, caller }),
+        .CreatorsRead(client.CreatorsRead { request_id, caller }),
+        .Subscribe(client.Subscribe { request_id, caller, to: wire.Subscription { host: true, every_session: false, sessions: [], blocks: [] } }),
+        .ViewOpen(client.ViewOpen { request_id, caller, block: it, output: "", formats: [terminal.OUTPUT] }),
+        .ViewClose(client.ViewClose { stream }),
+        .Input(client.Input { stream, seq: 1, act: .Typed, format: 0, bytes: [13] }),
+        .Resize(client.Resize { stream, size }),
+        .ViewUp(client.ViewUp { stream, bytes: [] }),
+        .SendInput(client.SendInput { request_id, caller, operation: wire.OperationId { hi: 3, lo: 5 }, block: it, act: .Typed, input: nothing.clone() }),
+        .SizeClaim(client.SizeClaim { request_id, caller, block: it, claim: .Take }),
+        .LeaseClaim(client.LeaseClaim { request_id, caller, block: it, claim: .Take }),
+        .Showing(client.Showing {}),
+        .Show(client.Show { request_id, caller, client: 1, block: it }),
+        .BlockRead(client.BlockRead { request_id, caller, to: .Host, method: "host.computers", args: wire.Opaque { format: JSON, bytes: std.bytes.of_str("{}") } }),
+        .BlockCall(client.BlockCall { request_id, caller, to: .Host, method: "host.returns", args: wire.Opaque { format: JSON, bytes: std.bytes.of_str("{}") }, operation: wire.OperationId { hi: 3, lo: 6 } }),
+        .AskAnswer(client.AskAnswer { request_id, caller, block: it, ask: wire.AskId.new("1")?, revision: 1, operation: wire.OperationId { hi: 3, lo: 7 }, reply: .Known(.Confirm(true)) }),
+        .CallerAttach(client.CallerAttach { request_id, token: wire.Secret { bytes: [1; 32] } }),
+        .CallerDetach(client.CallerDetach { request_id, caller: 1 }),
+        .AgentRegister(client.AgentRegister { request_id, conversation: wire.ExternalId.new("one")?, agent: "one" }),
+        .DataRead(client.DataRead { request_id, caller, at: .Session(session), key: "acme.note" }),
+        .DataWrite(client.DataWrite { request_id, caller, at: .Session(session), key: "acme.note", value: .Some([1]) }),
+        .Seen(client.Seen { request_id, caller, looked: seen }),
+        .DetachClients(client.DetachClients { request_id, caller }),
+        .ViewShown(client.ViewShown { stream, cut: 1 }),
+        .To(client.To { request_id, computer: "box" }),
+        .Ping(client.Ping { nonce: 1 }),
+    ]
+}
+
+priv fn names(all: Vec<wire.FromClient>) -> u64 {
+    let out = std.BTreeMap.new<str, u32>()
+    for one in all { out.insert(one.name(), 1) }
+    out.len()
+}
+
+/// Why a client is refused, or an empty text.
+pub fn reason_for(mut h: Host, i: u64, ask: wire.FromClient) -> str { refused_as(mut h, i, ask).0 }
+
+/// The reason, and what it is told.
+pub fn refused_as(mut h: Host, i: u64, ask: wire.FromClient) -> (str, str) {
+    h.clients[i].out = Out.new()
+    h.ask(h.clients[i].id, ask.clone())
+    let all = std.bytes.Bytes.new()
+    h.clients[i].out.take(mut all, 0)
+    while !all.is_empty() {
+        if (first(mut all) ?? { return ("what it says can't be read", "") }) is .Failed(no) { return (if no.refusal is .Some(r) { r.reason.clone() } else { "no reason" }, no.message.clone()) }
+    }
+    ("", "")
+}
+
+test "no message of one client is done as if another had asked" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let i = greets(mut h, "")
+        let other = greets(mut h, "")
+        h.clients[other].shown = client.Showing { session: .Some(h.m.intake) }
+        let all = every_message(at, h.m.intake, .Some(7))?
+        assert names(all) == 33 && all.len() == 33
+        for ask in all {
+            // These have neither field. Everything else is refused, whoever sends it.
+            let has_none = ask is .Hello(_) || ask is .Detach(_) || ask is .Ping(_) || ask is .ViewClose(_) || ask is .ViewUp(_) || ask is .ViewShown(_) || ask is .Input(_) || ask is .Resize(_) || ask is .Showing(_) || ask is .To(_)
+            if !has_none { std.test.assert_eq(ask.name(), reason_for(mut h, i, ask), "not_yet") }
+        }
+        assert !h.clients[other].has_to_go
+    }
+}
+
+/// What the server in Rust answers to a client that only looks. Nothing else is refused.
+priv const LOOKING: [(str, str); 12] = [
+    ("APPLY", "not_allowed"), ("RECEIPT_READ", "no_such_operation"), ("SEND_INPUT", "not_allowed"), ("SIZE_CLAIM", "not_allowed"), ("LEASE_CLAIM", "not_allowed"),
+    ("SHOW", "not_allowed"), ("BLOCK_READ", "not_allowed"), ("BLOCK_CALL", "not_allowed"), ("ASK_ANSWER", "not_allowed"), ("DATA_WRITE", "not_allowed"),
+    ("SEEN", "not_allowed"), ("DETACH_CLIENTS", "not_allowed"),
+]
+
+test "a client that only looks is refused what the server in Rust refuses it" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let i = greets(mut h, "", .None, .Some(true))
+        let other = greets(mut h, "")
+        h.clients[other].shown = client.Showing { session: .Some(h.m.intake) }
+        for ask in every_message(at, h.m.intake, .None)? {
+            let expected = if ask is .CallerAttach(_) || ask is .CallerDetach(_) || ask is .AgentRegister(_) { "not_yet" } else { "" }
+            for (name, why) in LOOKING { if name == ask.name() { expected = why.clone() } }
+            // That one ends the connection before it is judged.
+            if ask is .To(_) { continue }
+            std.test.assert_eq(ask.name(), reason_for(mut h, i, ask), expected)
+        }
+        assert !h.clients[other].has_to_go
+    }
+}
+
+test "no program is started for who may not have what it makes" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let nothing = wire.Opaque { format: "text/plain", bytes: [] }
+        let new = wire.NewBlock {
+            made_by: wire.FlavorRef { creator: wire.CreatorName.new("sh.phux.document")?, flavor: wire.FlavorName.new("document")? },
+            options_digest: wire.Digest { bytes: std.crypto.sha256([]) }, on_end: .Keep, reach: .Granted, borrow: false, start: .Yes,
+        }
+        let opens = client.Apply {
+            request_id: 1, operation: wire.OperationId { hi: 3, lo: 4 }, options: .Some([nothing]),
+            op: .Open(wire.OpOpen { block: new, at: .Detached(wire.PlaceAtDetached { session: h.m.intake, why: .NotPlaced }) }),
+        }
+        let looks = greets(mut h, "", .None, .Some(true))
+        std.test.assert_eq("who only looks", reason_for(mut h, looks, .Apply(opens.clone())), "not_allowed")
+        // Nor for a request that is wrong anyway.
+        let owner = greets(mut h, "")
+        std.test.assert_eq("without its options", reason_for(mut h, owner, .Apply(client.Apply { options: .None, ..opens.clone() })), "wrong_options")
+        assert told_now(mut h).is_empty() && h.clients[looks].calls == 0 && h.clients[owner].calls == 0
+        std.test.assert_eq("the owner waits", reason_for(mut h, owner, .Apply(opens)), "")
+        assert told_now(mut h) == ["start sh.phux.document"] && h.clients[owner].calls == 1 && !h.is_busy()
+        // The same for one that ran before.
+        let row = h.m.blocks.get_cloned(at.block) ?? { fail wire.Fault.Short("the block") }
+        let ended = wire.Run { state: .Ended, ..row.run ?? { fail wire.Fault.Short("its run") } }
+        let made_by = wire.FlavorRef { creator: wire.CreatorName.new("sh.phux.window")?, flavor: wire.FlavorName.new("window")? }
+        h.m.blocks.insert(at.block, wire.Block { made_by, run: .Some(ended), ..row.clone() })
+        let again = client.Apply { request_id: 2, operation: wire.OperationId { hi: 3, lo: 9 }, op: .RunAgain(wire.OpRunAgain { block: at.block, expected: row.revision }) }
+        std.test.assert_eq("who only looks runs it again", reason_for(mut h, looks, .Apply(again.clone())), "not_allowed")
+        assert told_now(mut h).is_empty()
+        std.test.assert_eq("the owner runs it again", reason_for(mut h, owner, .Apply(again)), "")
+        assert told_now(mut h) == ["start sh.phux.window"]
+    }
+}

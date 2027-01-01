@@ -1,0 +1,145 @@
+/// `host.search`: text in what blocks still hold, of whatever kind they are. A creator that has text to look in declares
+/// the method `text`, and is asked for a part of it at a time, so that whoever types meanwhile is not held up.
+namespace phuxd
+
+priv const TEXT: str = "text"
+priv const MS_NS: u64 = 1_000_000
+/// So long an answer is looked for, or so long if it is the first one and something was found.
+priv const PAGE_NS: u64 = 100 * MS_NS
+priv const FIRST_NS: u64 = 20 * MS_NS
+/// So long a creator has for a part.
+priv const PART_MS: u64 = 50
+priv const MOST_SEARCHED: u64 = 1024
+priv const LONGEST_WORD: u64 = 512
+priv const MOST_HITS: u64 = 500
+
+/// Where a search goes on. `rows` is the number that the last row had.
+@derive(std.Json, Copy, Eq, Show)
+priv struct SearchAt { pane: u64 = 0, up: u64 = 0, rows: u64 = 0, hits: u64 = 0 }
+@derive(std.Json)
+priv struct SearchAsked { text: str, exact: bool, each: u16, limit: u16, after: Option<SearchAt> }
+@derive(std.Json)
+priv struct Skip { pane: u64, why: str }
+@derive(std.Json)
+priv struct SearchPage { hits: Vec<Hit> = [], rows: u64 = 0, next: Option<SearchAt> = .None, skipped: Vec<Skip> = [] }
+
+priv struct Search {
+    /// The call that waits for the answer.
+    number: u32, client: u32, blocks: Vec<wire.BlockRef>, asked: SearchAsked, word: str, began: u64,
+    at: SearchAt, page: SearchPage = SearchPage {}, until: u64 = 0,
+}
+
+pub struct Searches {
+    /// The one that has waited longest is the first.
+    priv all: Vec<Search> = [],
+    /// A creator is asked for a part, and nobody else meanwhile.
+    priv is_asked: bool = false,
+}
+
+pub fn Host.search(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    let asked = asked_in<SearchAsked>(ask)?
+    let said = std.json.Value.parse(std.text.from_utf8_lossy(ask.args.bytes)) ?? { fail misasked("its arguments can't be read") }
+    let blocks = [wire.part_from<wire.BlockRef>(one.encode()) ?? { fail misasked("its arguments can't be read") } for one in entries(said, if said.get_view("panes") is .Some(_) { "panes" } else { "blocks" })]
+    let at = asked.after ?? SearchAt {}
+    let is_past = asked.after is .Some(_) && at.pane >= blocks.len()
+    if asked.text.is_empty() || asked.text.len() > LONGEST_WORD || asked.text.contains("\n") || blocks.len() > MOST_SEARCHED || is_past { fail misasked("a search is for a short text on one line") }
+    let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+    h.searches.all.push(Search { number, client: h.clients[i].id, blocks, word: folded(asked.text, asked.exact), asked, began: h.now, at })
+    if !h.searches.is_asked { h.search_on() }
+}
+
+/// Takes the one out that has waited longest.
+priv fn Searches.first(mut all: Searches) -> Option<Search> { .Some(all.all.remove(0) ?? { return .None }) }
+
+/// Goes on with the first search, and with the others when it is done, until a creator has to answer.
+priv fn Host.search_on(mut h: Host) {
+    while h.searches.first() is .Some(one) {
+        let s = one
+        // Who asked for it went away.
+        if !h.calls.has(s.number) { continue }
+        match h.next_part(mut s) {
+            .Some(waits) => { h.searches.is_asked = true; h.searches.all.push(waits); return },
+            .None => h.searched(move s),
+        }
+    }
+}
+
+/// Asks for the next part that there is, or leaves the search as one that can be answered.
+priv fn Host.next_part(mut h: Host, mut s: Search) -> Option<Search> {
+    while s.at.pane < s.blocks.len() {
+        let long = if s.asked.after is .None && !s.page.hits.is_empty() { FIRST_NS } else { PAGE_NS }
+        if s.page.hits.len() >= s.limit() || h.now - s.began >= long { s.page.next = .Some(s.at); return .None }
+        if s.left() == 0 { s.goes_on(); continue }
+        match h.searchable(s, s.at.pane) {
+            .Yes => if h.asks_text(s) { s.until = h.now + PART_MS * MS_NS; return .Some(s.clone()) } else { s.skips("no_text") },
+            .NoText => s.skips("no_text"),
+            .No => s.goes_on(),
+        }
+    }
+    .None
+}
+
+priv fn Search.limit(s: Search) -> u64 { std.num.max(1, std.num.min(s.asked.limit.to_u64(), MOST_HITS)) }
+priv fn Search.left(s: Search) -> u64 { std.num.max(1, s.asked.each.to_u64()).saturating_sub(s.at.hits) }
+priv fn Search.goes_on(mut s: Search) { s.at = SearchAt { pane: s.at.pane + 1 } }
+priv fn Search.skips(mut s: Search, why: str) { s.page.skipped.push(Skip { pane: s.at.pane, why: why.clone() }); s.goes_on() }
+
+@derive(Copy, Eq)
+priv enum Searchable { Yes, NoText, No }
+
+/// Whether this client may look in there, if there is anything.
+priv fn Host.searchable(h: Host, s: Search, n: u64) -> Searchable {
+    let i = h.at(s.client) ?? { return .No }
+    let row = h.seen_block(i, s.blocks[n]) ?? { return .No }
+    let flavor = h.flavor_of(row.key) ?? { return .NoText }
+    // Looking changes nothing, whatever a creator calls by this name.
+    let spec = flavor.methods.find({ m => m.name == TEXT && m.effect == .Known(.Read) }) ?? { return .NoText }
+    if h.lacks(i, spec.need, row.key, "search it") is .Some(_) { .No } else { .Yes }
+}
+
+priv fn Host.asks_text(mut h: Host, s: Search) -> bool {
+    let (maker, block, run) = h.asked_of(.Block(s.blocks[s.at.pane])) ?? { return false }
+    let generation = h.makers[maker].generation ?? { return false }
+    let by = h.clients[h.at(s.client) ?? { return false }].caller.attribution()
+    let number = h.waits(.Text(s.number), PART_MS)
+    h.asks_of(number, h.makers[maker].id)
+    h.makers[maker].told.push(.MethodRead(creator.MethodRead {
+        request_id: number, generation, block, run, method: TEXT, args: json_of("{\"up\":${s.at.up},\"then\":${s.at.rows}}"), by, within_ms: .Some(PART_MS.to_u32()),
+    }))
+    true
+}
+
+/// A creator answered, or did not.
+pub fn Host.text_came(mut h: Host, number: u32, said: Result<wire.Opaque, edge.No>) {
+    h.searches.is_asked = false
+    let n = h.searches.all.find_index({ s => s.number == number }) ?? { return }
+    let s = h.searches.all.remove(n) ?? { return }
+    match part_of_text(said, s.at.up) {
+        .Some(part) => if part.starts.is_empty() { s.goes_on() } else { s.look_in_part(part) },
+        .None => s.skips(if said is .Err(_) && h.now >= s.until { "silent" } else { "no_text" }),
+    }
+    h.searches.all.push(move s)
+    h.search_on()
+}
+
+/// One that goes back would never end.
+priv fn part_of_text(said: Result<wire.Opaque, edge.No>, up: u64) -> Option<TextBlock> {
+    let .Ok(result) = said else { return .None }
+    let part = std.json.decode_bytes<TextBlock>(result.bytes) ?? { return .None }
+    let is_whole = part.starts.all { start => start <= part.text.len() }
+    if is_whole && (part.starts.is_empty() || part.up >= up) { .Some(part) } else { .None }
+}
+
+priv fn Search.look_in_part(mut s: Search, part: TextBlock) {
+    let before = s.page.hits.len()
+    let rows = look_in(part, Sought { word: s.word.clone(), exact: s.asked.exact, pane: s.at.pane, room: std.num.min(s.left(), s.limit() - before) }, mut s.page.hits)
+    s.page.rows += rows
+    s.at = SearchAt { pane: s.at.pane, up: part.up.saturating_add(rows), rows: part.last, hits: s.at.hits + s.page.hits.len() - before }
+}
+
+/// Answers it with what was found in blocks that the client may still look in.
+priv fn Host.searched(mut h: Host, move s: Search) {
+    let hits = std.mem.take(mut s.page.hits)
+    s.page.hits = [hit.clone() for hit in hits if h.searchable(s, hit.pane) == .Yes]
+    h.answered(s.number, .Ok(json_of(std.json.encode(s.page))))
+}

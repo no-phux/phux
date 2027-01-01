@@ -1,0 +1,87 @@
+/// Whether the program that is to take the place of this one can: it is asked before anything here ends.
+namespace phuxd
+
+/// It has `--version`, and says there whether it can go on with what it reads.
+priv const TRY: str = "\"$$1\" --version </dev/null >/dev/null || exit $$?; PHUX_PROBE_BUILD_KIND=1 exec \"$$1\" --version </dev/null"
+priv const TRY_WITH: str = "PHUX_PROBE_UPGRADE_BLOB=\"$$3\" exec \"$$1\" --version <\"$$2\""
+pub const CAN_GO_ON: str = "upgrade-blob-readable"
+/// A build without it takes a server at any other name than `phux2.sock` for that of a 1.x, and would end all there.
+pub const ANY_NAME: str = "upgrade-any-socket-name"
+/// A server in Rust without it waits for the lock of the store, which its own process has, and then all there ends.
+pub const TAKES_LOCK: str = "upgrade-store-lock-taken-over"
+/// So long a program has to answer.
+pub const TRIES_NS: u64 = 30_000_000_000
+priv const MOST_TRIED: u64 = 64 * 1024
+
+/// What only looks like a no: the file is still being written, or it is new at its place and a Mac ended it at its first
+/// start, before it said anything.
+priv fn is_too_early(out: machine.Ran, is_mac: bool) -> bool {
+    std.text.ascii_lower_str(out.err).contains("text file busy") || is_mac && !out.is_cut && out.out.is_empty() && (out.code == .Some(KILLED_IN_SHELL) || out.code is .None && out.err.is_empty())
+}
+
+priv const KILLED: i32 = 9
+/// What a shell ends with when the program that it ran was killed, after it said so itself.
+priv const KILLED_IN_SHELL: u8 = 128 + 9
+
+/// Why it is no answer: what it says itself, or else how it ended.
+priv fn no_from(out: machine.Ran) -> str {
+    let said = std.text.trim(out.err)
+    if !said.is_empty() { said.clone() } else if out.code is .Some(code) { "it ended with $code and says nothing" } else if out.signal == Option.Some(KILLED) { "something killed it, which the system does when memory runs out" } else if out.signal is .Some(number) { "it ended with signal $number" } else { "the system ended it" }
+}
+
+/// With this it ends when it says no itself.
+priv const SAYS_NO: u8 = 1
+
+/// Where it was when it crashed, if it said so. A fault in Blood ends a program with a code, and no signal.
+priv fn crashed_at(out: machine.Ran) -> Option<u64> {
+    if out.code == Option.Some(SAYS_NO) { return .None }
+    let last: Option<u64> = .None
+    for line in std.text.from_utf8_lossy(out.out).split("\n") { if line.starts_with(AT) { last = .Some(std.num.parse_u64(line[AT.len()..]) ?? { continue }) } }
+    last
+}
+
+/// Why it could not be asked.
+priv fn not_asked(program: str, why: std.sys.IoError, within: u64) -> Refused {
+    Refused { why: if why.kind is .TimedOut { "$program did not answer within ${within / 1_000_000} ms" } else { "$program can't be run: ${why}" }, cut: why.kind is .TimedOut }
+}
+
+/// It is asked again for so long at most, if it was too early.
+priv const EARLY_NS: u64 = 1_000_000_000
+
+/// A program that is to take this place, and go on with what is in the file `left`, if one is named, at `socket`. It is
+/// started from `at`, if that is another name for the same file. With `copy`, it does all that it would do with
+/// that copy of the store, and nothing else. What else `copy` may say is in `rehearses`.
+/// `lock`: it gets the one of the store, open.
+pub struct Next { pub program: str, pub left: str = "", pub at: str = "", pub socket: str = "", pub lock: bool = false, pub copy: str = "" }
+
+/// Whether it could.
+pub fn tried(next: Next, within: u64 = TRIES_NS) needs { std.sys.Process, std.sys.Clock, std.sys.Fs, machine.Helpers } fails { Refused } {
+    let (program, left) = (next.program.clone(), next.left.clone())
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", if left.is_empty() { TRY.clone() } else { TRY_WITH.clone() }, "sh", if next.at.is_empty() { program.clone() } else { next.at.clone() }, left.clone(), if next.copy.is_empty() { "1" } else { next.copy.clone() }]
+    c.timeout_ns = within
+    let (since, rest) = (std.sys.Clock.now(), 1_000_000u64)
+    let out = machine.run_helper(c, MOST_TRIED) catch { why => fail not_asked(program, why, within) }
+    while is_too_early(out, std.os.target() is .MacOs) && std.sys.Clock.now() - since < EARLY_NS {
+        std.sys.Clock.sleep(std.time.nanos(rest))
+        rest *= 2
+        out = machine.run_helper(c, MOST_TRIED) catch { why => fail not_asked(program, why, within) }
+    }
+    if !out.ok { fail Refused { why: "$program can't take over: ${no_from(out)}", cut: out.signal == Option.Some(KILLED), at: crashed_at(out) } }
+    let says = std.text.from_utf8_lossy(out.out)
+    if !left.is_empty() && !says.contains(CAN_GO_ON) { fail Refused { why: "$program does not say that it can take over" } }
+    let is_named = !next.socket.is_empty() && !place.is_line_two(next.socket)
+    if is_named && !says.contains(ANY_NAME) { fail Refused { why: "$program serves no socket but one called `${place.LINE_TWO}`, and this server is on ${next.socket}" } }
+    if next.lock && !says.contains(TAKES_LOCK) { fail Refused { why: "$program is too old to have the records of this server" } }
+    // It said so beside its kind.
+    if left.is_empty() && out.err.contains(IN_USE) { fail Refused { why: "$program can't take over: ${no_from(out)}" } }
+    if left.is_empty() { if place.build_kind().refuses(place.BuildKind.of(says)) is .Some(why) { fail Refused { why: "$why: $program. To switch deliberately, stop this server and start the other build" } } }
+}
+
+/// A program that may not start where the server that asks is does not take it over either. None of that is for the way
+/// back, which starts the program of before without asking.
+pub fn stays_away() needs { std.sys.Env, std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
+    let asked = asked_of_parent()? ?? { return }
+    let root = place.guard.kept_from(place.state_dir(), absolute(named_in(asked))) ?? { return }
+    fail refused("${root} $IN_USE, and this program is in no release, so the server of before goes on. Put that phux back with `phux update --rollback`, or try this one beside it with PHUX_PROFILE=dev")
+}

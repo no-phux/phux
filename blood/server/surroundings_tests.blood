@@ -1,0 +1,27 @@
+namespace phuxd
+
+test "as many files may be open as the system allows" {
+    provide { std.sys.Host, phuxd.Limits } {
+        let (now, most) = open_limit() ?? { fail Refused { why: "nobody knows the limit" } }
+        if most <= 256 { return }
+        assert set_open_limit(256, most)
+        raises_open_limit()
+        let raised = open_limit() ?? (0, 0)
+        assert set_open_limit(now, most) && raised.0 > 256 && raised.1 == most
+    }
+}
+
+priv fn only_path(path: str) -> std.sys.EnvMap { std.sys.EnvMap.empty().set("PATH", path) ?? { std.sys.EnvMap.empty() } }
+
+test "terminals find the phux of this server, unless the person has one" {
+    provide { std.sys.Host } {
+        let root = std.r#test.TempDir.with_prefix("phux-path")?
+        let theirs = root.path().clone()
+        // As Homebrew leaves it.
+        let wrote = try { std.sys.Fs.write("$theirs/phux", [])?; std.sys.Fs.create_dir("$theirs/bin")?; std.sys.Fs.symlink("$theirs/phux", "$theirs/bin/phux")? }
+        let paths = [with_phux(only_path(path), "/opt/a phux/phuxd").get("PATH") ?? "" for path in ["/none:/gone", "/none:$theirs", "$theirs/bin", ""]]
+        root.close()?
+        wrote?
+        assert paths == ["/none:/gone:/opt/a phux", "/none:$theirs", "$theirs/bin", "/opt/a phux"]
+    }
+}

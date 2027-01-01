@@ -1,0 +1,37 @@
+/// Whom each thing belongs to that the loop waits for.
+namespace phuxd
+
+/// Whose a descriptor in the poll is, or what woke it.
+@derive(Copy, Eq, Show)
+pub enum Whose {
+    Door,
+    /// Where programs come that speak another protocol.
+    Aloud,
+    Signal,
+    /// The words of the edge.
+    Edge,
+    /// Those of who writes the signed log.
+    Log,
+    /// A task has finished something that would have held up the loop, such as a write of the store.
+    Work,
+    /// The connection with this number.
+    Conn(u64),
+    /// A descriptor that the creators watch, such as a terminal, by the number that they gave it.
+    Maker(u64),
+    /// A forwarded connection, or a listener for some, with this number.
+    Port(u64),
+    /// A program that asks for ssh keys. 0 is where they come in.
+    Key(u64),
+}
+
+pub const KIND_BITS: u64 = 56
+
+pub fn Whose.token(w: Whose) -> std.sys.Token {
+    let (kind, n): (u64, u64) = match w { .Door => (0, 0), .Signal => (1, 0), .Work => (2, 0), .Conn(n) => (3, n), .Maker(n) => (4, n), .Edge => (5, 0), .Log => (6, 0), .Aloud => (7, 0), .Port(n) => (8, n), .Key(n) => (9, n) }
+    std.sys.Token { raw: (kind << KIND_BITS) | n }
+}
+
+pub fn Whose.of(t: std.sys.Token) -> Whose {
+    let n = t.raw & ((1 << KIND_BITS) - 1)
+    match t.raw >> KIND_BITS { 0 => .Door, 1 => .Signal, 2 => .Work, 3 => .Conn(n), 5 => .Edge, 6 => .Log, 7 => .Aloud, 8 => .Port(n), 9 => .Key(n), _ => .Maker(n) }
+}

@@ -1,0 +1,147 @@
+/// What the settings say about the programs in terminals: their shell, what it is given, and how much is kept of each.
+namespace phuxd
+
+/// What terminals of this server meet from now on. What was read when the server started stays.
+pub fn Rules.panes(r: Rules, mut s: terminal.Settings) needs { std.sys.Fs, std.sys.Env } {
+    let d = r.now.defaults
+    s.shell = shell_of(d.shell)
+    s.term = place.terminfo.term(d.term, place.terminfo.installed() is .Some(_))
+    s.notes = r.now.notifications.from_programs == .Notes
+    s.kept = terminal.Kept { lines: d.history_limit.to_u64(), bytes: d.history_bytes.to_u64() }
+}
+
+/// The one of the settings, else that of the login, else what the server itself was given.
+pub fn shell_of(said: Option<str>) -> str needs { std.sys.Fs, std.sys.Env } {
+    let named = (said ?? "").trim().clone()
+    if !named.is_empty() { return named }
+    login_shell() ?? (std.sys.Env.var_non_empty("SHELL") ?? "/bin/sh")
+}
+
+/// A Mac has its people elsewhere than in this file, and gives every program `SHELL`.
+priv fn login_shell() -> Option<str> needs { std.sys.Fs } {
+    let me = "${std.os.current_euid()?}"
+    for line in (std.sys.Fs.read_text("/etc/passwd") ?? { return .None }).split("\n") {
+        let parts = line.split(":")
+        if parts.len() < 7 || parts[2] != me { continue }
+        let shell = parts[6].trim()
+        let is = place.at_end(shell) ?? { return .None }
+        let logs_in = !["nologin", "false"].any({ n => n == place.leaf(shell) })
+        return if shell.starts_with("/") && logs_in && is.mode & 0o111 != 0 { .Some(shell.clone()) } else { .None }
+    }
+    .None
+}
+
+/// What is read once: variables, the marks of shells, and the browser that stands in where there is no screen.
+pub fn Rules.panes_at_start(r: Rules, mut s: terminal.Settings, phux: str, mut notes: Vec<str>) needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let (d, dir) = (r.boot.defaults.clone(), place.state_dir())
+    if d.shell_integration {
+        let at = "$dir/shell-integration"
+        match try write_marks(at) { .Ok(_) => s.marks = .Some(at), .Err(no) => notes.push("shells do not mark their commands: ${no.text()}") }
+    }
+    if std.os.target() is .Linux { for (name, value) in system_env(std.sys.Fs.read_text("/etc/environment") ?? "") { if s.env.get(name) is .None { s.adds.push((name.clone(), value.clone())) } } }
+    if d.browser_shim ?? has_no_screen(s.env) {
+        match try stand_in(dir, phux, s.env.get("PATH")) { .Ok(adds) => s.adds.append_move(adds), .Err(no) => notes.push("no browser stands in: ${no.text()}") }
+    }
+    for (name, value) in d.env.all { s.adds.push((name.clone(), value.clone())) }
+}
+
+/// Nothing that a terminal opens here reaches a screen.
+pub fn has_no_screen(env: std.sys.EnvMap) -> bool {
+    !(std.os.target() is .MacOs) && !["DISPLAY", "WAYLAND_DISPLAY", "BROWSER"].any({ name => !(env.get(name) ?? "").is_empty() })
+}
+
+/// What a login gets from the system: `NAME=value`, with one pair of quotes around the value at most. Nothing in it is
+/// a command.
+pub fn system_env(text: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for whole in text.split("\n") {
+        let line = whole.trim().clone()
+        if line.starts_with("export ") { line = line[7..].clone() }
+        let at = line.find("=") ?? { continue }
+        let name = line[..at].clone()
+        let is_name = name.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '_' }) == name.len()
+        if name.is_empty() || !is_name || name.byte(0) >= '0' && name.byte(0) <= '9' { continue }
+        let (start, end) = (at + 1, line.len())
+        let is_quoted = ["\"", "'"].any { quote => end > start + 1 && line[start..].starts_with(quote) && line.ends_with(quote) }
+        if is_quoted { start += 1; end -= 1 }
+        out.push((name, line[start..end].clone()))
+    }
+    out
+}
+
+priv fn script(path: str, text: str) needs { std.sys.Fs } fails { config.Trouble } {
+    plugin.write_whole(path, text)?
+    plugin.with_mode(path, 0o755)
+}
+
+/// It asks the person at the terminal to open the link where they are. Else the link is on their clipboard and in the
+/// terminal. Gives the variables that lead there.
+priv fn stand_in(dir: str, phux: str, path: Option<str>) -> Vec<(str, str)> needs { std.sys.Fs } fails { config.Trouble } {
+    let quoted = "'${phux.replace("'", "'\\''")}'"
+    let text = "#!/bin/sh\n$quoted open-url -- \"$$1\" </dev/null >/dev/null 2>&1 && exit 0\n${STAND_IN}"
+    let bin = "$dir/browser-shim"
+    plugin.private_folder(bin)?
+    script("$dir/phux-browser", text)?
+    script("$bin/xdg-open", text)?
+    let out: Vec<(str, str)> = [("BROWSER", "$dir/phux-browser")]
+    if path is .Some(all) { out.push(("PATH", "${std.text.join([p.clone() for p in all.split(":") if p != bin], ":")}:$bin")) }
+    out
+}
+
+priv const STAND_IN: str = r#"printf '\033]52;c;%s\a' "$(printf %s "$1" | base64 | tr -d '\n')" > /dev/tty
+printf 'Open this on your own machine (copied to your clipboard):\n%s\n' "$1" > /dev/tty
+"#
+
+// ---- Marks ----
+
+/// What zsh and fish read before the person's own files. bash needs none.
+priv fn write_marks(dir: str) needs { std.sys.Fs } fails { config.Trouble } {
+    let fish = "$dir/fish/fish/vendor_conf.d"
+    plugin.private_folder("$dir/zsh")?
+    plugin.private_folder(fish)?
+    plugin.write_whole("$dir/zsh/.zshenv", "$ZSH_FIRST$ZSH")?
+    plugin.write_whole("$fish/phux.fish", FISH)?
+}
+
+/// zsh takes the rest of its files from where the person has them.
+priv const ZSH_FIRST: str = r#"if [[ -n ${PHUX_ZDOTDIR+x} ]]; then
+  export ZDOTDIR=$PHUX_ZDOTDIR
+  unset PHUX_ZDOTDIR
+else
+  unset ZDOTDIR
+fi
+[[ -r ${ZDOTDIR:-$HOME}/.zshenv ]] && source ${ZDOTDIR:-$HOME}/.zshenv
+"#
+
+priv const ZSH: str = r#"if [[ -o interactive && -z $_phux_marks ]]; then
+  _phux_marks=1
+  _phux_precmd() {
+    local code=$?
+    [[ -n $_phux_ran ]] && print -n "\e]133;D;$code\a"
+    _phux_ran=
+    print -n '\e]133;A\a'
+  }
+  _phux_preexec() {
+    _phux_ran=1
+    print -n '\e]133;C\a'
+  }
+  autoload -Uz add-zsh-hook
+  add-zsh-hook precmd _phux_precmd
+  add-zsh-hook preexec _phux_preexec
+fi
+"#
+
+/// From 4.0 on fish does this by itself.
+priv const FISH: str = r#"if status is-interactive; and not set -q _phux_marks
+    set -g _phux_marks 1
+    function _phux_prompt --on-event fish_prompt
+        printf '\e]133;A\a'
+    end
+    function _phux_preexec --on-event fish_preexec
+        printf '\e]133;C\a'
+    end
+    function _phux_postexec --on-event fish_postexec
+        printf '\e]133;D;%s\a' $status
+    end
+end
+"#

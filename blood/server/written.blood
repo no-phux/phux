@@ -1,0 +1,201 @@
+/// What a program that makes blocks is told: a line of JSON for each message (docs/creators.md).
+namespace phuxd
+
+/// How dense the display is stands with its size.
+priv fn put_size(mut l: wire.Line, size: wire.Size, scale: Option<u16>) {
+    l.inner("size", { o =>
+        o.field("width", size.width)
+        o.field("height", size.height)
+        o.field("unit", size.unit)
+        o.maybe("cell", size.cell)
+        o.maybe("scale", scale)
+    })
+}
+
+/// What it says when it is refused. Nothing comes after it.
+pub fn turned_away(code: str, why: [str]) -> std.bytes.Bytes {
+    let l = wire.Line.new("creator_refused")
+    l.field("code", code)
+    l.field("why", why.to_vec())
+    (move l).done()
+}
+
+pub fn unsupported(what: str) -> std.bytes.Bytes { let l = wire.Line.new("unsupported"); l.field("what", what); (move l).done() }
+
+pub fn refused_line(why: str) -> std.bytes.Bytes {
+    let l = wire.Line.new("refused")
+    l.field("what", "")
+    l.field("why", why)
+    (move l).done()
+}
+
+/// What the line does not get from the message itself.
+pub struct Beyond { pub host: wire.HostKey, pub alias: Option<u64>, pub named: Option<(wire.BlockKey, wire.Alias)>, pub socket: str, pub keys: Option<str> = .None }
+
+pub fn Speaker.line(mut s: Speaker, m: wire.ToCreator, x: Beyond) -> std.bytes.Bytes {
+    match m {
+        .Ready(r) => { s.generation = r.generation; ready(r) },
+        .Start(r) => start_line(r, x),
+        .Announcement(r) => s.announcement(r),
+        .BlockInput(r) => input(r),
+        .BlockResize(r) => { let l = wire.Line.new("block_resize"); l.at(r.block, r.run, r.generation); put_size(mut l, r.size, r.scale); (move l).done() },
+        .MethodRead(r) => asked("block_read", r, .None, x),
+        .MethodCall(r) => asked("block_call", creator.MethodRead { request_id: r.request_id, generation: r.generation, block: r.block, run: r.run, method: r.method.clone(), args: r.args.clone(), by: r.by.clone(), within_ms: r.within_ms }, .Some(r.operation), x),
+        .View(r) => s.view(r),
+        .Credit(r) => { let l = wire.Line.new("credit"); l.field("bytes", r.bytes); (move l).done() },
+        .AnswerGiven(r) => answer(r),
+        .Save(r) => { let l = wire.Line.new("block_save"); l.field("request", r.request_id); l.at(r.block, r.run, r.generation); (move l).done() },
+        .Stop(r) => { let l = wire.Line.new("block_stop"); l.at(r.block, r.run, r.generation); put_how(mut l, "how", r.within_ms); (move l).done() },
+        .Review(r) => review(r),
+        .ClosedHere(r) => closed(r),
+        .NotTaken(r) => s.not_taken(r),
+        .Replaced(_) => (move wire.Line.new("creator_replaced")).done(),
+        .RunAnswered(r) => { let l = wire.Line.new("run_answered"); l.at(r.block, r.run, r.generation); l.field("answer", r.answer); (move l).done() },
+        .Released(r) => { let l = wire.Line.new("block_released"); l.field("block", r.block); l.field("run", r.run); l.field("external", r.external); (move l).done() },
+        .OutputWatched(r) => { let l = wire.Line.new("block_watched"); l.at(r.block, r.run, r.generation); l.field("output", r.output); l.field("watched", r.watched); (move l).done() },
+    }
+}
+
+/// How it is to end: `"now"`, or `{"ask": {"within_ms": …}}`.
+priv fn put_how(mut l: wire.Line, key: str, within_ms: Option<u32>) {
+    if within_ms == Option.Some(0) { l.field(key, "now") } else { l.inner(key, { o => o.inner("ask", { a => a.field("within_ms", within_ms ?? GRACE_MS) }) }) }
+}
+
+priv const GRACE_MS: u32 = 1000
+
+priv fn ready(r: creator.Ready) -> std.bytes.Bytes {
+    let l = wire.Line.new("creator_ready")
+    l.field("generation", r.generation)
+    l.bytes("proof", r.proof.bytes)
+    l.field("host", r.standing.host)
+    l.field("server", r.standing.server)
+    let limits = r.standing.limits.clone()
+    l.inner("limits", { o =>
+        o.field("line", LONGEST_LINE)
+        o.field("record", limits.record)
+        o.field("snapshot", limits.snapshot)
+        o.field("event", limits.event)
+        o.field("asks", limits.asks)
+        o.field("blocks", limits.blocks)
+        o.field("credit", limits.credit)
+    })
+    l.field("runs", r.standing.runs)
+    (move l).done()
+}
+
+priv fn start_line(r: creator.Start, x: Beyond) -> std.bytes.Bytes {
+    let l = wire.Line.new("block_start")
+    l.field("generation", r.generation)
+    l.inner("start", { o =>
+        o.field("block", wire.BlockRef { host: x.host, block: r.block })
+        o.maybe("alias", x.alias)
+        o.field("run", r.run)
+        o.field("flavor", r.flavor)
+        o.maybe("contributed", r.contributed)
+        o.opaque("options", r.options)
+        if r.saved is .Some(saved) { o.opaque("saved", saved) }
+        if r.size is .Some(size) { put_size(mut o, size, r.scale) }
+        // Where it was opened. Nobody says that yet, and a program may look in here all the same.
+        o.inner("hints", { h => h.field("directory", r.directory); if r.colors is .Some(colors) { h.opaque("colors", colors) } else { h.field("colors", Option<str>.None) } })
+        o.inner("access", { a => a.field("socket", x.socket) })
+        o.maybe("ssh_keys", x.keys)
+    })
+    (move l).done()
+}
+
+priv fn input(r: creator.BlockInput) -> std.bytes.Bytes {
+    let l = wire.Line.new("block_input")
+    l.at(r.block, r.run, r.generation)
+    l.inner("input", { o =>
+        o.field("format", r.format)
+        o.bytes("body", r.bytes)
+        o.field("act", match r.act { .Pasted => "pasted", .Pointer => "pointer", .Focus => "focus", .Program => "program", _ => "typed" })
+        o.maybe("operation", r.operation)
+        o.maybe("quiet_ms", r.quiet_ms)
+        o.maybe("for_reader", r.for_reader)
+    })
+    (move l).done()
+}
+
+priv fn asked(what: str, r: creator.MethodRead, operation: Option<wire.OperationId>, x: Beyond) -> std.bytes.Bytes {
+    let l = wire.Line.new(what)
+    l.field("request", r.request_id)
+    if r.block is .Some(block) { if r.run is .Some(run) { l.inner("of", { o => o.at(block, run, r.generation) }) } }
+    l.inner("call", { o =>
+        o.field("method", r.method)
+        o.opaque("args", r.args)
+        if x.named is .Some(one) { o.inner("names", { n => n.field("block", one.0); n.field("alias", one.1) }) }
+        o.field("from", r.by)
+        o.field("operation", operation)
+        o.field("within_ms", r.within_ms ?? 30_000)
+    })
+    (move l).done()
+}
+
+priv fn Speaker.view(mut s: Speaker, r: creator.View) -> std.bytes.Bytes {
+    // Of more than these, nobody waits for the first any more.
+    if s.drew.len() > 1000 { s.drew = std.BTreeMap.new() }
+    s.drew.insert(r.request_id, (r.block, r.run, r.output.clone()))
+    let l = wire.Line.new("block_view")
+    l.field("request", r.request_id)
+    l.at(r.block, r.run, r.generation)
+    l.inner("view", { o =>
+        o.field("output", r.output)
+        o.field("formats", r.formats)
+        o.maybe("size", r.size)
+    })
+    (move l).done()
+}
+
+priv fn answer(r: creator.AnswerGiven) -> std.bytes.Bytes {
+    let l = wire.Line.new("block_answer")
+    l.at(r.block, r.run, r.generation)
+    l.inner("answer", { o =>
+        o.field("ask", r.ask)
+        o.field("revision", r.revision)
+        o.field("operation", r.operation)
+        o.field("by", r.by)
+        o.field("reply", r.reply)
+    })
+    (move l).done()
+}
+
+priv fn review(r: creator.Review) -> std.bytes.Bytes {
+    let l = wire.Line.new("review_start")
+    l.field("request", r.request_id)
+    l.field("flavor", r.flavor)
+    l.opaque("saved", r.options)
+    if r.saved is .Some(saved) { l.opaque("kept", saved) }
+    (move l).done()
+}
+
+priv fn closed(r: creator.ClosedHere) -> std.bytes.Bytes {
+    let l = wire.Line.new("block_closed")
+    l.at(r.block, r.run, r.generation)
+    l.inner("gone", { o => o.field("why", r.why); put_how(mut o, "how", r.within_ms) })
+    (move l).done()
+}
+
+priv fn Speaker.announcement(mut s: Speaker, r: creator.Announcement) -> std.bytes.Bytes {
+    let l = wire.Line.new("block_announced")
+    if s.announced.remove(r.request_id) is .Some(external) { l.field("external", external) }
+    l.inner("answer", { o => o.field("ok", r.answer) })
+    (move l).done()
+}
+
+priv fn Speaker.not_taken(mut s: Speaker, r: creator.NotTaken) -> std.bytes.Bytes {
+    if r.what == "block_announce" { if r.request_id is .Some(n) { if s.announced.remove(n) is .Some(external) {
+        let l = wire.Line.new("block_announced")
+        l.field("external", external)
+        l.inner("answer", { o => o.inner("failed", { f => f.field("why", r.why) }) })
+        return (move l).done()
+    } } }
+    let l = wire.Line.new("refused")
+    l.field("what", r.what)
+    l.field("why", r.why)
+    l.field("block", r.block)
+    l.field("run", r.run)
+    l.field("external", r.external)
+    l.field("request", r.request_id)
+    (move l).done()
+}

@@ -1,0 +1,246 @@
+/// What is so now and nobody stores: what blocks say of themselves, who types, what nobody has looked at yet.
+namespace edge
+
+pub struct Now {
+    run: Option<wire.RunId> = .None,
+    /// What it says that it does, whatever it asks.
+    says: Option<wire.Status> = .None,
+    /// It asked something after it last said to do something else.
+    asked_last: bool = false,
+    pub down: Option<wire.Down> = .None,
+    pub status: Option<wire.Status> = .None,
+    pub size: Option<wire.SizeOwner> = .None,
+    pub lease: Option<wire.InputLease> = .None,
+    pub asks: Vec<wire.Ask> = [],
+    /// The last revision of each question that was answered or taken back, the newest last.
+    settled: Vec<(wire.AskId, u64)> = [],
+    pub unseen: Option<wire.Unseen> = .None,
+    pub finished: Option<wire.Stamp> = .None,
+}
+
+pub fn Now.is_at(n: Now, activity: wire.Activity) -> bool { if n.status is .Some(s) { s.activity == .Known(activity) } else { false } }
+pub fn Now.waits(n: Now) -> bool { n.is_at(.NeedsYou) || !n.asks.is_empty() }
+pub fn Now.works(n: Now) -> bool { n.is_at(.Working) }
+/// Something more than output that nobody has seen.
+pub fn Now.calls(n: Now) -> bool { if n.unseen is .Some(u) { u.what != .Known(.Output) } else { false } }
+
+/// All of it, for who sees the block from now on.
+pub fn Now.all(n: Now, block: wire.BlockKey) -> Vec<wire.Change> {
+    let out: Vec<wire.Change> = []
+    if n.down is .Some(_) { out.push(.Down(wire.ChangeDown { block, down: n.down.clone() })) }
+    if n.status is .Some(status) { out.push(.Status(wire.ChangeStatus { block, status: status.clone() })) }
+    if n.size is .Some(size) { out.push(.Size(wire.ChangeSize { block, size: size.clone() })) }
+    if n.lease is .Some(_) { out.push(.Lease(wire.ChangeLease { block, lease: n.lease.clone() })) }
+    for ask in n.asks { out.push(.Ask(wire.ChangeAsk { block, ask: ask.clone() })) }
+    if n.unseen is .Some(_) { out.push(.Unseen(wire.ChangeUnseen { block, unseen: n.unseen.clone() })) }
+    if n.finished is .Some(at) { out.push(.Finished(wire.ChangeFinished { block, at })) }
+    out
+}
+
+/// What one run asked and said of itself does not outlive it.
+pub fn Now.follow(mut n: Now, block: wire.BlockKey, run: Option<wire.Run>) -> Vec<wire.Change> {
+    let out: Vec<wire.Change> = []
+    let id: Option<wire.RunId> = if run is .Some(r) { .Some(r.id) } else { .None }
+    let is_over = if run is .Some(r) { r.state == .Ended || r.state == .Failed } else { true }
+    if is_over || n.run != id {
+        for ask in n.asks { out.push(.AskOver(wire.ChangeAskOver { block, ask: ask.id.clone() })) }
+        n.asks = []
+        n.asked_last = false
+    }
+    let blank = wire.Status {}
+    if n.run != id && n.status is .Some(status) {
+        if status != blank { out.push(.Status(wire.ChangeStatus { block, status: blank.clone() })); n.status = .Some(blank) }
+        n.says = .None
+    }
+    n.run = id
+    if why_of(run) is .Some(why) { n.notes(block, why, mut out) }
+    out
+}
+
+/// Why it does not run, if its record says so.
+pub fn why_of(run: Option<wire.Run>) -> Option<str> { if run is .Some(r) { r.why.clone() } else { .None } }
+
+/// What could not be started has no program that says anything of itself. Its record does, also after a restart.
+pub fn Now.notes(mut n: Now, block: wire.BlockKey, why: str, mut out: Vec<wire.Change>) {
+    let status = wire.Status { note: .Some(why.clone()), ..n.status.clone() ?? wire.Status {} }
+    if n.status == Option.Some(status.clone()) { return }
+    n.status = .Some(status.clone())
+    out.push(.Status(wire.ChangeStatus { block, status }))
+}
+
+/// Settled questions of one block that are remembered, so that none of them is asked again.
+priv const MOST_SETTLED: u64 = 256
+
+/// Why this can not be asked now. Whoever answers names the revision that they read, so another text needs another one.
+pub fn Now.why_not(n: Now, ask: wire.Ask) -> Option<str> {
+    if n.settled.any({ one => one.0 == ask.id && ask.revision <= one.1 }) { return .Some("asks ${ask.id.text()} again after it was settled") }
+    let old = n.asks.find({ had => had.id == ask.id })?
+    if old != ask && ask.revision <= old.revision { .Some("changed ${ask.id.text()} without raising its revision") } else { .None }
+}
+
+priv fn Now.settle(mut n: Now, ask: wire.Ask) {
+    n.settled.retain { one => one.0 != ask.id }
+    n.settled.push((ask.id.clone(), ask.revision))
+    if n.settled.len() > MOST_SETTLED { n.settled = n.settled[1..].to_vec() }
+}
+
+pub fn Now.ask(mut n: Now, block: wire.BlockKey, ask: wire.Ask, mut out: Vec<wire.Change>) {
+    if n.asks.find_index({ had => had.id == ask.id }) is .Some(at) {
+        if n.asks[at] == ask { return }
+        n.asks[at] = ask.clone()
+    } else { n.asks.push(ask.clone()); n.asked_last = true }
+    out.push(.Ask(wire.ChangeAsk { block, ask: ask.clone() }))
+}
+
+/// What it does now: it waits for a person while a question is open that came after what it says. True if it finished.
+pub fn Now.tells(mut n: Now, block: wire.BlockKey, at: wire.Stamp, mut out: Vec<wire.Change>) -> bool {
+    let does_wait = n.asked_last && !n.asks.is_empty()
+    if n.says is .None && n.status is .None && !does_wait { return false }
+    let status = n.says.clone() ?? wire.Status {}
+    if does_wait { status.activity = .Known(.NeedsYou) }
+    if n.status == Option.Some(status.clone()) { return false }
+    let finished = (n.works() || n.is_at(.NeedsYou)) && status.activity == .Known(.Done)
+    n.status = .Some(status.clone())
+    out.push(.Status(wire.ChangeStatus { block, status }))
+    if finished { n.finished = .Some(at); out.push(.Finished(wire.ChangeFinished { block, at })) }
+    finished
+}
+
+priv fn strength(what: wire.UnseenWhat) -> u8 { match what { .Output => 0, .Bell => 1, .Finished => 2 } }
+
+pub fn Now.mark(mut n: Now, block: wire.BlockKey, what: wire.UnseenWhat, at: wire.Stamp, mut out: Vec<wire.Change>) {
+    if n.unseen is .Some(had) {
+        match had.what { .Known(old) => if strength(what) < strength(old) { return }, .Unknown(_) => return }
+    }
+    n.look(block, .Some(wire.Unseen { what: .Known(what), since: at }), mut out)
+}
+
+pub fn Now.look(mut n: Now, block: wire.BlockKey, unseen: Option<wire.Unseen>, mut out: Vec<wire.Change>) {
+    if n.unseen == unseen { return }
+    n.unseen = unseen.clone()
+    out.push(.Unseen(wire.ChangeUnseen { block, unseen: unseen.clone() }))
+}
+
+/// Changes one block's own, and tells the lists of sessions if it counts there.
+pub fn Live.change(mut l: Live, m: state.Model, key: wire.BlockKey, mut g: Gathered, edit: (mut Now, mut Vec<wire.Change>) -> ()) {
+    let .Some(block) = m.blocks.get_view(key) else { return }
+    let now = l.blocks.remove(key) ?? Now { run: if block.run is .Some(run) { .Some(run.id) } else { .None } }
+    let counted = (now.waits(), now.calls())
+    let changes: Vec<wire.Change> = []
+    edit(mut now, mut changes)
+    g.add(block.session, key, changes, counted != (now.waits(), now.calls()))
+    l.blocks.insert(key, now)
+}
+
+pub fn Live.change_one(mut l: Live, m: state.Model, key: wire.BlockKey, edit: (mut Now, mut Vec<wire.Change>) -> ()) -> News {
+    let g = Gathered.new()
+    l.change(m, key, mut g, edit)
+    l.publish(g)
+}
+
+pub fn Live.status(mut l: Live, m: state.Model, block: wire.BlockKey, status: wire.Status, at: wire.Stamp) -> News {
+    l.says(m, block, at, { now, _out =>
+        let did = now.says.clone() ?? wire.Status {}
+        if did.activity != status.activity { now.asked_last = false }
+        now.says = .Some(status.clone())
+    })
+}
+
+/// Changes what a block says or asks, and what it does by that.
+priv fn Live.says(mut l: Live, m: state.Model, block: wire.BlockKey, at: wire.Stamp, edit: (mut Now, mut Vec<wire.Change>) -> ()) -> News {
+    let g = Gathered.new()
+    let finished = false
+    l.change(m, block, mut g, { now, out => edit(mut now, mut out); finished = now.tells(block, at, mut out) })
+    let whole = whole_of(m, block)
+    if finished && !l.is_shown(whole) { l.change(m, whole, mut g, { now, out => now.mark(whole, .Finished, at, mut out) }) }
+    l.publish(g)
+}
+
+/// A block put something out. Most of the time nothing changes by it, so this is asked first and costs little.
+pub fn Live.put_out(mut l: Live, m: state.Model, block: wire.BlockKey, at: wire.Stamp) -> Option<News> {
+    let whole = whole_of(m, block)
+    if l.blocks.get_view(whole) is .Some(now) { if now.unseen is .Some(_) { return .None } }
+    if l.is_shown(whole) { return .None }
+    .Some(l.change_one(m, whole, { now, out => now.mark(whole, .Output, at, mut out) }))
+}
+
+pub fn Live.happened(mut l: Live, m: state.Model, block: wire.BlockKey, what: wire.UnseenWhat, at: wire.Stamp) -> News {
+    let whole = whole_of(m, block)
+    if l.is_shown(whole) { return News.none() }
+    l.change_one(m, whole, { now, out => now.mark(whole, what, at, mut out) })
+}
+
+pub fn Live.ask(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.Ask, at: wire.Stamp) -> News {
+    l.may_end(ask.until)
+    l.says(m, block, at, { now, out => now.ask(block, ask, mut out) })
+}
+
+priv fn Live.may_end(mut l: Live, until: Option<wire.Stamp>) { if until is .Some(at) { l.asks_end = .Some(wire.Stamp { n: std.num.min((l.asks_end ?? at).n, at.n) }) } }
+
+/// Takes back every question whose time is over. Whoever asked it knows that time, or may be gone.
+pub fn Live.end_asks(mut l: Live, m: state.Model, at: wire.Stamp) -> Vec<News> {
+    if l.asks_end is .Some(first) { if first.n > at.n { return [] } } else { return [] }
+    l.asks_end = .None
+    let (over, later): (Vec<(wire.BlockKey, wire.AskId)>, Vec<wire.Stamp>) = ([], [])
+    l.blocks.for_each { block, now => for ask in now.asks { if ask.until is .Some(until) { if until.n <= at.n { over.push((block, ask.id.clone())) } else { later.push(until) } } } }
+    for one in later { l.may_end(.Some(one)) }
+    [l.ask_over(m, one.0, one.1, at) for one in over]
+}
+
+pub fn Live.ask_over(mut l: Live, m: state.Model, block: wire.BlockKey, ask: wire.AskId, at: wire.Stamp) -> News {
+    l.says(m, block, at, { now, out =>
+        let Option.Some(at) = now.asks.find_index({ had => had.id == ask }) else { return }
+        now.settle(now.asks[at].clone())
+        now.asks.retain { had => had.id != ask }
+        out.push(.AskOver(wire.ChangeAskOver { block, ask: ask.clone() }))
+    })
+}
+
+pub fn Live.size(mut l: Live, m: state.Model, block: wire.BlockKey, size: wire.SizeOwner) -> News {
+    l.change_one(m, block, { now, out =>
+        if now.size != Option.Some(size.clone()) { now.size = .Some(size.clone()); out.push(.Size(wire.ChangeSize { block, size: size.clone() })) }
+    })
+}
+
+pub fn Live.lease(mut l: Live, m: state.Model, block: wire.BlockKey, lease: Option<wire.InputLease>) -> News {
+    l.change_one(m, block, { now, out => if now.lease != lease { now.lease = lease.clone(); out.push(.Lease(wire.ChangeLease { block, lease: lease.clone() })) } })
+}
+
+/// Why blocks do not answer now, or that they do again.
+pub fn Live.down(mut l: Live, m: state.Model, blocks: Vec<wire.BlockKey>, down: Option<wire.Down>) -> News {
+    let g = Gathered.new()
+    for block in blocks {
+        l.change(m, block, mut g, { now, out => if now.down != down { now.down = down.clone(); out.push(.Down(wire.ChangeDown { block, down: down.clone() })) } })
+    }
+    l.publish(g)
+}
+
+/// What a client has on its screen now. A person sees what is there.
+pub fn Live.showing(mut l: Live, m: state.Model, client: u32, is_person: bool, visible: Vec<wire.BlockKey>) -> News {
+    if !is_person { return News.none() }
+    let all = std.BTreeSet.new<wire.BlockKey>()
+    for key in visible { all.insert(key); all.insert(whole_of(m, key)) }
+    let g = Gathered.new()
+    for key in all.to_vec_cloned() { if l.blocks.contains(key) { l.change(m, key, mut g, { now, out => now.look(key, .None, mut out) }) } }
+    l.shown.insert(client, all)
+    l.publish(g)
+}
+
+/// A person says that they have looked at these.
+pub fn Live.seen(mut l: Live, m: state.Model, is_person: bool, looked: wire.Looked, at: wire.Stamp) -> News {
+    if !is_person { return News.none() }
+    let g = Gathered.new()
+    for one in looked.blocks {
+        let key = whole_of(m, one.block.block)
+        if one.block.host != m.host || !l.blocks.contains(key) { continue }
+        let up_to = std.num.min(one.up_to.n, at.n)
+        l.change(m, key, mut g, { now, out => if now.unseen is .Some(had) { if had.since.n <= up_to { now.look(key, .None, mut out) } } })
+    }
+    l.publish(g)
+}
+
+pub fn Live.is_shown(l: Live, block: wire.BlockKey) -> bool {
+    let found = false
+    l.shown.for_each { _k, all => if all.contains(block) { found = true } }
+    found
+}

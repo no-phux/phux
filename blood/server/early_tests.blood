@@ -1,0 +1,61 @@
+/// What is asked while the server has only just begun.
+namespace phuxd
+
+priv fn Bench.asks_who_opens(mut b: Bench, client: u32) { let (_, request_id) = b.next(); b.asks(client, .CreatorsRead(client.CreatorsRead { request_id })) }
+
+priv fn web() -> Offer fails { wire.Fault } { Offer { name: wire.CreatorName.new("t.web")?, argv: ["web"], opens: [wire.Opens { flavor: wire.FlavorName.new("page")?, schemes: ["http"] }] } }
+
+test "who asks what opens an address waits until the plugins are in place" {
+    let b = new_bench()?
+    b.h.starts.was_told = false
+    let owner = b.owner()
+    b.asks_who_opens(owner)
+    b.asks(owner, .HostRead(client.HostRead { request_id: 9 }))
+    assert b.heard(owner)?.openers.is_empty()
+    // Nor are the settings read again before, as a plugin that is new would be missing in them.
+    b.h.rereads = true
+    assert b.h.rereads_now() is .None
+    b.h.took_offers([web()?])
+    b.settle()
+    std.test.assert_eq("then", b.heard(owner)?.openers, [["sh.phux.document", "t.web"]])
+    assert b.h.rereads_now() is .Some(_)
+    b.asks_who_opens(owner)
+    assert b.heard(owner)?.openers.len() == 1
+    assert b.h.clients[0].calls == 0
+}
+
+test "nobody waits for plugins for ever, nor for settings that are wrong" {
+    for is_late in [true, false] {
+        let b = new_bench()?
+        b.h.starts.was_told = false
+        let owner = b.owner()
+        b.asks_who_opens(owner)
+        if is_late { b.h.now += 10_000_000_000; b.h.step() } else { b.h.knows_openers() }
+        b.settle()
+        std.test.assert_eq("without them", b.heard(owner)?.openers, [["sh.phux.document"]])
+    }
+}
+
+test "whether the log is written is said once its writer has tried" {
+    for how in ["it writes", "it can not", "it is silent", "it could not before anybody came", "the last one was told to end"] {
+        let b = new_bench()?
+        b.h.log.has_writer = true
+        if how == "it could not before anybody came" { b.h.log.begins_again() }
+        if how == "the last one was told to end" { b.h.log.begins_again(true) }
+        let owner = b.owner()
+        let _ = b.heard(owner)?
+        b.asks(owner, .BlockRead(client.BlockRead { request_id: 9, to: .Host, method: "host.audit", args: json_of("{}") }))
+        if how == "it could not before anybody came" {
+            std.test.assert_eq(how, b.heard(owner)?.results, ["{\"failures\":1}"])
+            continue
+        }
+        assert b.heard(owner)?.results.is_empty()
+        if how == "it writes" || how == "the last one was told to end" { b.h.log.wrote(1); b.h.knows_unlogged() }
+        if how == "it can not" { b.h.log.begins_again(); b.h.knows_unlogged() }
+        if how == "it is silent" { b.h.now += 3_000_000_000; b.h.step() }
+        b.settle()
+        // The connection, and the question itself.
+        let missing: u64 = if how == "it can not" { 2 } else { 0 }
+        std.test.assert_eq(how, b.heard(owner)?.results, ["{\"failures\":$missing}"])
+    }
+}

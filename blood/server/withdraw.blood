@@ -1,0 +1,62 @@
+/// What a client had open and may not have any more, because a block went where its grant does not reach.
+namespace phuxd
+
+/// The records changed. Nobody but the owner can lose something by that.
+pub fn Host.withdraw_after(mut h: Host, done: state.Done) {
+    let touches = false
+    for delta in done.deltas {
+        match delta {
+            .PutBlock(now) => {
+                touches = true
+                let went = if done.before.blocks.get_view(now.key) is .Some(was) { was.session != now.session || was.reach != now.reach } else { false }
+                if went { h.end_lease_of_who_left(now.key) }
+            },
+            .DropBlock(_) => touches = true,
+            _ => {},
+        }
+    }
+    if !touches { return }
+    for i in 0..h.clients.len() {
+        if h.clients[i].viewer.sees_all() { continue }
+        // Blocks that were granted by themselves may be in another session now.
+        let sees_others = h.clients[i].viewer.rights.follow(h.m)
+        h.withdraw(h.clients[i].id)
+        if sees_others { h.read_again(i) }
+    }
+}
+
+/// Ends what this client has open and may not have. Also for after a step for which it had more than it has now.
+pub fn Host.withdraw(mut h: Host, client: u32) {
+    let .Some(i) = h.at(client) else { return }
+    for at in h.views.of_client(client) { h.withdraw_view(i, at) }
+    for block in h.leases.of_client(client) { if h.may_type(i, block) is .Some(_) { h.end_lease(block) } }
+}
+
+priv fn Host.withdraw_view(mut h: Host, i: u64, at: At) {
+    let .Some(v) = h.views.all.get_cloned(at) else { return }
+    // The view of one that is gone is ended with it.
+    let .Some(row) = h.m.blocks.get_cloned(v.block) else { return }
+    // Here or elsewhere: for this client there is no such block.
+    if !h.clients[i].viewer.sees_row(row) { return h.end_view(at, .BlockGone, .None) }
+    let .Some(flavor) = h.flavor_of(v.block) else { return }
+    let .Some(output) = (flavor.outputs.find { o => o.name == v.output }) else { return }
+    if h.may_watch(i, v.block, output) is .Some(_) { return h.end_view(at, .NotAllowed, .None) }
+    if h.lacks(i, needs(.Bind), v.block) is .Some(_) { h.unsized_by(v.block, at) }
+}
+
+/// Why a client may not see an output: it lacks what that takes on its block, or on the one that this is a part of.
+pub fn Host.may_watch(h: Host, i: u64, key: wire.BlockKey, output: wire.OutputSpec) -> Option<edge.No> {
+    for block in [key, edge.whole_of(h.m, key)] { if h.lacks(i, output.watch, block, "look at ${output.name} here") is .Some(no) { return .Some(no) } }
+    .None
+}
+
+/// Has a client read again all that it listens to: it sees something else now, and no change to the records says what.
+priv fn Host.read_again(mut h: Host, i: u64) {
+    let all = std.BTreeSet.new<wire.SessionKey>()
+    for key in h.m.sessions.keys_cloned() { if h.clients[i].viewer.sees_session(key) { all.insert(key) } }
+    // What it asked for by name, whether that is there for it or not.
+    for on in h.clients[i].wants.sessions { all.insert(on.session) }
+    let missed: Vec<server.EventSent> = [server.EventSent { host: h.m.host, session: .None, event: wire.Event { change: .Known(.Missed) } }]
+    for key in all.to_vec_cloned() { missed.push(server.EventSent { host: h.m.host, session: .Some(key), event: wire.Event { change: .Known(.Missed) } }) }
+    h.clients[i].tell(missed)
+}

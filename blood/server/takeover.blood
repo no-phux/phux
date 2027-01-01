@@ -1,0 +1,359 @@
+/// The start of this program in the place of an older one, whose terminals all end if this process does. So until the
+/// store is opened for good every fault, and every wait without an end, leads back to the program of before
+/// (FROM-1X.md says what comes when). That one tried the same with `tries` before it gave this process away.
+namespace phuxd
+
+/// So long it may be until the next thing is done. All of it may take longer, if there is much.
+priv const GOES_ON_NS: u64 = 20_000_000_000
+/// So long the edge has to say that it is there.
+priv const GREETS_NS: u64 = 5_000_000_000
+/// So long it has to be gone.
+priv const LEAVES_NS: u64 = 2_000_000_000
+/// Where `phux update` keeps the program that it replaced.
+priv const UPDATED_FROM: str = ".phux-update-backup/phux"
+priv const F_DUPFD: i32 = 0
+priv const F_GETFD: i32 = 1
+/// The argument with which this program starts when no other can have the terminals.
+pub const ANYHOW: str = "--anyhow"
+
+/// What the thread hears that watches over it.
+priv enum News {
+    /// These stay open for whoever goes on.
+    Open(Vec<i32>),
+    /// This program can have it all again.
+    Back(Back),
+    Edge(i32),
+    /// Something more is done.
+    Went,
+    /// What comes next ends by itself after so many nanoseconds, and nothing is heard until then.
+    Waits(u64),
+    /// The store can be read.
+    Reads,
+    Failed(str),
+    Done,
+}
+
+/// Where the process goes if it can't go on here.
+priv struct Way { own: str, args: Vec<str>, env: std.sys.EnvMap, open: Vec<i32> = [], back: Option<Back> = .None, edge: Option<i32> = .None, reads: bool = false, tried: str = "", named: str = "" }
+
+pub fn own_name() -> wire.CreatorName fails { Refused } { wire.CreatorName.new(terminal.NAME) ?? { fail refused("what makes terminals here has a name that none can have") } }
+
+// ---- On a copy ----
+
+/// Starts with a copy of the store, as it is done with the store itself afterwards, and looks whether it knows all that
+/// goes on.
+pub fn starts_with(copy: str, of: str, own: Vec<Offer>, runs: [GoesOn], memory: std.json.Value) needs { Io, std.sys.Random } fails { Refused } {
+    let (kept, host) = open_at(copy, .None, own, of)?
+    let done = try {
+        host.registers(mut kept)?
+        for one in runs { if !host.has_run(one.block, one.run) { fail refused("the store does not know what runs in ${one.block.text()}") } }
+        host.knows_again(memory)
+    }
+    kept.close()
+    done?
+}
+
+priv fn Host.has_run(h: Host, block: wire.BlockKey, id: wire.RunId) -> bool {
+    let row = h.m.blocks.get_cloned(block) ?? { return false }
+    row.run is .Some(run) && run.id == id
+}
+
+/// Whether this program could go on with all that is in there. Who asks is a server, which still runs and started this
+/// process.
+pub fn tries(left: [u8], own: Vec<Offer>) needs { Io, std.sys.Random } fails { Refused } {
+    stays_away()?
+    let before = can_go_on(left)?
+    // It would go on with less than what the person wants, so first they mend the file.
+    let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
+    if rules.is_unknown { fail refused("the settings can't be read: ${rules.unread ?? ""}") }
+    let asked = asked_of_parent()? ?? { return }
+    hung_here(absolute(named_in(asked)))?
+    if inside.edge_hash() is .Some(_) { could_keep_edge(absolute(named_in(asked)))? } else { has_edge(asked)? }
+    let path = store_at(absolute(named_in(asked)))?
+    has_room(path)?
+    let trial = store.try_in_use(path) catch { why => fail refused(why.text()) }
+    let done = try starts_with(trial.path, path, own, before.runs, before.memory)
+    trial.done()
+    done?
+}
+
+/// Nobody could connect from outside without the edge. This program may be a copy that is alone in its folder, and then
+/// the edge has to be where the server was started from.
+priv fn has_edge(asked: Asked) needs { inside.Program, std.sys.Env, std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
+    let own = proc_of(std.sys.Process.pid().to_i32())
+    let theirs = if own is .Some(p) { (started_with(p.up) ?? ("", [])).0 } else { "" }
+    if (try edge_words("${place.folder(own_program())}/$EDGE", "", asked, "")) is .Ok(_) { return }
+    let _ = edge_words("${place.folder(theirs)}/$EDGE", "", asked, "")?
+}
+
+/// The arguments of the server that started this process. None if that is no server. If the system does not say them,
+/// nobody knows which store and which ports this would have.
+pub fn asked_of_parent() -> Option<Asked> needs { std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
+    let own = proc_of(std.sys.Process.pid().to_i32()) ?? { fail refused("the system does not say who asks") }
+    let (_, words) = started_with(own.up) ?? { fail refused("the system does not say how the server was started") }
+    if words.len() < 2 || !words.contains("server") { return .None }
+    .Some(Asked.of(words[1..])?)
+}
+
+// ---- In its place ----
+
+/// The store of this socket's server and the host in it, at a start with nothing that runs. If another program had it
+/// last, all is tried on a copy first, and a copy is kept.
+pub fn open(socket: str, own: Vec<Offer>, seed: Option<store.Seed> = .None) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
+    let path = store_at(socket)?
+    let name = own_name()?
+    if !store.is_from_another(path, name) {
+        let opened = open_at(path, .None, own, "", seed)?
+        store.clears_trials(path)
+        clears_asked(socket)
+        return opened
+    }
+    let lock = store.Lock.take(path) catch { why => fail refused(why.text()) }
+    clears_asked(socket)
+    let trial = match try store.try_alone(path, name) { .Ok(t) => t, .Err(why) => { lock.release(); fail refused(why.text()) } }
+    let tried = try {
+        stops_at("copied", socket)?
+        starts_with(trial.path, path, own, [], .Null)?
+        trial.keeps() catch { why => fail refused(why.text()) }
+        stops_at("tried", socket)?
+    }
+    if tried is .Err(no) { trial.failed(); lock.release(); fail no }
+    let opened = open_at(path, .Some(lock.leave()), own)?
+    stops_at("store", socket) catch { no => { let (kept, _) = move opened; kept.close(); fail no } }
+    trial.taken()
+    opened
+}
+
+/// Takes over what the program of before left in the open file `fd`, or what it can of that if `asked.anyhow`. When this
+/// fails, no program could have it.
+pub fn goes_on(fd: i32, asked: Asked) -> Begun needs { Io, std.sys.Random } fails { Refused } {
+    // Before this program starts any.
+    let children = children_of(std.sys.Process.pid().to_i32())
+    let told = std.sync.Channel.unbounded<News>()
+    // Another thread has no way to ask for these.
+    let way = Way { own: own_program(), args: std.os.args(), env: std.sys.Env.snapshot(), open: [fd], tried: asked.anyhow.clone(), named: absolute(named_in(asked)) }
+    let got = scope {
+        let watch = fork { provide { std.sys.Env.Snapshot } { leads_back(told, way) } }
+        let begun = try { if asked.anyhow.is_empty() { steps(fd, asked, told)? } else { (steps_anyhow(fd, asked, told)?, Option<i32>.None) } }
+        // The other thread says whether there was time enough, and if not it never comes back.
+        let _ = told.send(if begun is .Err(no) { News.Failed(no.why.clone()) } else { .Done })
+        watch.join()
+        move begun
+    }
+    told.release()
+    let (begun, lock) = move got?
+    // Only now: the other thread would have left with them.
+    std.os.close_quiet(std.os.from_raw(fd))
+    if lock is .Some(n) { std.os.close_quiet(std.os.from_raw(n)) }
+    if begun.before is .Some(b) { if back_open(b.memory) is .Some(n) { if is_open(n) { std.os.close_quiet(std.os.from_raw(n)) } } }
+    for n in begun.left_out { std.os.close_quiet(std.os.from_raw(n)) }
+    if begun.before is .Some(b) { for pid in b.left_over(children) { begun.host.starts.tells.push(.Left(pid)) } }
+    begun
+}
+
+/// Those of `children` that no terminal goes on with, and that are no creator: the ssh to another computer, and whatever a
+/// thread of the program of before waited for. This process stays their parent, and they stay until it has waited for them.
+pub fn Before.left_over(b: Before, children: Vec<i32>) -> Vec<i32> {
+    let known: Vec<i32> = [pid for one in b.runs if one.carried.child() is .Some(pid)]
+    known.append_cloned([pid for (_, pid) in makers_in(b.memory)])
+    children.filter { pid => !known.contains(pid) }
+}
+
+pub fn is_open(n: i32) -> bool needs { std.os.Libc } { (try std.os.Libc.fcntl(n, F_GETFD, 0)) is .Ok(_) }
+
+/// The open lock of the store, if the program of before left it. Another open file under its number is none.
+pub fn lock_left(before: Before, fd: i32) -> Option<i32> needs { std.os.Libc, std.sys.Env } {
+    for one in [before.lock, said_lock()] {
+        let .Some(n) = one else { continue }
+        if n > 2 && n != fd && n != before.listener && !before.runs.any({ run => run.fd == one }) && is_open(n) { return one }
+    }
+    .None
+}
+
+/// All that it left open.
+pub fn open_left(before: Before, fd: i32, lock: Option<i32>) -> Vec<i32> needs { std.os.Libc } {
+    let open: Vec<i32> = [fd, before.listener]
+    if lock is .Some(n) { open.push(n) }
+    if back_open(before.memory) is .Some(n) { if is_open(n) { open.push(n) } }
+    for one in before.runs { if one.fd is .Some(n) { open.push(n) } }
+    open
+}
+
+/// Whether another of what was left has the number of this run too, so it was closed and is something else now. Whoever
+/// closes one of them would take it from the other.
+pub fn is_another(before: Before, fd: i32, run: GoesOn) -> bool {
+    if run.fd is .None { return false }
+    let same = before.runs.filter { one => one.fd == run.fd }
+    let others: Vec<Option<i32>> = [.Some(fd), .Some(before.listener), before.lock, back_open(before.memory)]
+    same.len() > 1 || others.any({ one => one == run.fd })
+}
+
+priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Option<i32>) needs { Io, std.sys.Random } fails { Refused } {
+    let before = read_before(left_in(fd)?)?
+    let named = absolute(named_in(asked))
+    if before.lock is .Some(n) { if stops("lock closed", named) { std.os.close_quiet(std.os.from_raw(n)) } }
+    let lock = lock_left(before, fd)
+    let open = open_left(before, fd, lock)
+    let _ = told.send(.Open(open.clone()))
+    // Nothing that is started meanwhile has them.
+    for n in open { std.sys.close_on_exec(n) catch { _ => fail refused("$n is no open file") } }
+    let _ = told.send(.Waits(TRIES_NS))
+    let back = if is_from_phuxd(before.memory) { back_left(before.memory) } else { program_before(named, fd, lock is .Some(_)) }
+    let can_leave = back is .Some(_)
+    let _ = told.send(if back is .Some(one) { .Back(one) } else { .Went })
+    // Who asked first was perhaps no program of this build.
+    if can_leave { hung_here(named)? }
+    let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
+    stops_at("read", named)?
+    for one in before.runs { if is_another(before, fd, one) { fail refused("what ran in ${one.block.text()} was not left open") } }
+    stops_at("built", named)?
+    let path = store_at(named)?
+    let name = own_name()?
+    let trial = store.try_alone(path, name) catch { why => fail refused(why.text()) }
+    let rest = try {
+        stops_at("copied", named)?
+        let _ = told.send(.Waits(TRIES_NS))
+        if (try rehearsed(named, fd, trial.path, can_leave)) is .Err(no) {
+            if can_leave || !no.cut { fail no }
+            // Nobody else could go on, and being slow is no reason to give up the store.
+            say_line("warning", "server: ${no.why}. No program of before is here, so this one goes on by itself")
+            for one in before.runs { let _ = told.send(.Went); one.builds()? }
+            let _ = told.send(.Went)
+            starts_with(trial.path, path, asked.own, before.runs, before.memory)?
+        }
+        trial.keeps() catch { why => fail refused(why.text()) }
+        let _ = told.send(.Reads)
+        stops_at("tried", named)?
+        Address.claim(named)?
+    }
+    let address = match move rest { .Ok(a) => a, .Err(no) => { trial.failed(); fail no } }
+    let words = match try edge_words(own_edge(named), named, asked, phux_beside(installed(started_as()))) { .Ok(w) => w, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
+    words = match try keeps_edge(named, words) { .Ok(w) => w, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
+    let helper = match move (try greeted_edge(words, named, told)) { .Ok(h) => h, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
+    match move (try opens(path, lock, named, asked.policy, asked.own)) {
+        .Ok((kept, host)) => {
+            host.rules = rules
+            trial.taken()
+            let begun = Begun { address, door: std.os.from_raw(before.listener), kept, host, edge: words, runs_edge: move helper, before: .Some(move before) }
+            (begun, lock)
+        },
+        .Err(no) => {
+            if move helper is .Some(h) { let _ = (move h).close() }
+            trial.failed()
+            address.lets_go()
+            fail no
+        },
+    }
+}
+
+/// Opens the store itself. It gets the lock under another number, so that the one that the program of before knows is
+/// open until all is done.
+priv fn opens(path: str, lock: Option<i32>, named: str, policy: Policy, own: Vec<Offer>) -> (store.Store, Host) needs { Io, std.sys.Random } fails { Refused } {
+    stops_at("store", named)?
+    let held: Option<i32> = if lock is .Some(n) { .Some(std.os.Libc.fcntl(n, F_DUPFD, 3) catch { why => fail refused(why.message()) }) } else { .None }
+    let (kept, host) = open_at(path, held, own)?
+    let noted = try {
+        host.registers(mut kept, policy)?
+        stops_at("opened", named)?
+    }
+    if noted is .Err(no) { kept.close(); fail no }
+    (kept, host)
+}
+
+/// Starts the edge, and waits until it says that it is there.
+priv fn greeted_edge(words: Vec<str>, named: str, told: std.sync.Channel<News>) -> Option<terminal.Helper> needs { Io } fails { Refused } {
+    if words.is_empty() { return .None }
+    let helper = terminal.Helper.start(place.in_profile(words)) catch { why => fail refused("the edge can't be started (${why.errno})") }
+    let _ = told.send(.Edge(helper.pid))
+    let said = try {
+        stops_at("edge", named)?
+        // Its first line stays there for the loop.
+        if !says_something(helper.words, GREETS_NS) { fail refused("the edge does not say that it is there") }
+        if terminal.is_over(helper.pid) { let _ = told.send(.Edge(0)); fail refused("the edge ended at once") }
+    }
+    if said is .Ok(_) { return .Some(helper) }
+    let _ = (move helper).close()
+    let _ = said?
+    .None
+}
+
+/// Whether there is something to read before the time is over, be it the end.
+priv fn says_something(fd: std.os.Fd, within: u64) -> bool needs { std.sys.Poll } {
+    let poll = std.sys.Poll.open() ?? { return false }
+    defer std.sys.Poll.close(mut poll) ?? {}
+    std.sys.Poll.register_fd(mut poll, fd.borrow(), Whose.Edge.token(), std.sys.Interest.of(.Readable)) ?? { return false }
+    let ready: Vec<std.sys.PollEvent> = []
+    (std.sys.Poll.wait(mut poll, mut ready, .Some(within)) ?? 0) > 0
+}
+
+/// The program in Rust of before, if it is still there and can go on with what it left. With much history that takes it a while.
+/// One that does not answer in time is no way back, and no reason to give up what goes well here.
+priv fn program_before(named: str, fd: i32, lock: bool) -> Option<Back> needs { Io } {
+    let installed = std.sys.Env.var_non_empty("PHUX_UPGRADE_SOURCE_EXE") ?? installed(started_as())
+    let program = "${installed[..installed.rfind("/") ?? 0]}/$UPDATED_FROM"
+    if !(std.sys.Fs.exists(program) ?? false) { return .None }
+    if (try asks_with(named, fd, Next { program: program.clone(), socket: named.clone(), lock })) is .Err(no) { say_line("warning", "server: there is no way back from here: ${no.why}"); return .None }
+    .Some(Back { program: program.clone(), name: program })
+}
+
+// ---- The way back ----
+
+priv bundle Ways = { std.sys.Fs, std.sys.Env, std.os.Libc, std.sys.Clock, std.sys.Stdio, std.sys.ProcSys, terminal.Tty, Bsd }
+
+/// The thread that leads back when something failed, or when it took too long. It returns when all went well, or if no
+/// program at all can be started.
+priv fn leads_back(told: std.sync.Channel<News>, from: Way) needs { Ways } {
+    let way = from.clone()
+    let until = std.sys.Clock.now() + GOES_ON_NS
+    loop {
+        let said = told.recv_timeout(until.saturating_sub(std.sys.Clock.now()))
+        if said is .Ok(_) { until = std.sys.Clock.now() + GOES_ON_NS }
+        match said {
+            .Ok(.Went) => {},
+            .Ok(.Waits(ns)) => until = until + ns,
+            .Ok(.Open(all)) => way.open = all.clone(),
+            .Ok(.Back(program)) => way.back = .Some(program.clone()),
+            .Ok(.Edge(pid)) => way.edge = .Some(pid),
+            .Ok(.Reads) => way.reads = true,
+            .Ok(.Failed(why)) => return way.leaves(why),
+            .Ok(.Done) => return,
+            .Err(_) => { notes_hang(way.named); return way.leaves("it did not go on for ${GOES_ON_NS / 1_000_000_000} s") },
+        }
+    }
+}
+
+/// What this program tries next with what it was left, each time with less of what may have failed.
+priv fn Way.next(w: Way) -> Option<str> {
+    if w.tried.is_empty() { return .Some(if w.reads { COPY } else { NEW }) }
+    if w.tried == COPY { .Some(NEW) } else if w.tried == NEW { .Some(ELSEWHERE) } else { .None }
+}
+
+priv fn Way.leaves(from: Way, why: str) needs { Ways } {
+    let w = from.clone()
+    // With a number that is none, the program could not be started at all. It says itself what it can't do without.
+    w.open.retain { n => is_open(n) }
+    say_line("error", "server: this program can't take over: $why")
+    if w.edge is .Some(pid) { ends_edge(pid) }
+    if w.back is .Some(back) {
+        let Back { program, name, .. } = back
+        say_line("info", "server: ${if back.fd is .Some(_) { "the phux of before" } else { program }} goes on with everything")
+        let words: Vec<str> = [name.clone()]
+        words.append_move(w.args.clone())
+        say_line("error", "server: it can't be started: ${exec_with(w.open, program, words, w.env)}")
+    }
+    let next = w.next() ?? { return }
+    say_line("warning", "server: no program of before is here, so this one goes on with what it can")
+    let words: Vec<str> = [w.own.clone()]
+    // What was tried before stands at the end.
+    words.append_move(w.args[..w.args.len() - if w.tried.is_empty() { 0 } else { 2 }].to_vec())
+    words.append_move([ANYHOW, next])
+    say_line("error", "server: it can't be started: ${exec_with(w.open, w.own, words, w.env)}")
+}
+
+/// The next one has to find its ports free.
+priv fn ends_edge(pid: i32) needs { Ways } {
+    if pid <= 1 { return }
+    terminal.kill_helper(pid)
+    let until = std.sys.Clock.now() + LEAVES_NS
+    while !terminal.is_over(pid) && std.sys.Clock.now() < until { std.sys.Clock.sleep(std.time.nanos(LOOKS_NS)) }
+}

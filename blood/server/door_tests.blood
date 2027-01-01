@@ -1,0 +1,70 @@
+/// The lines of a program that makes blocks.
+namespace phuxd
+
+priv const DECLARED: str = "{\"name\":\"acme.notes\",\"version\":\"1\",\"contract\":1,\"flavors\":[]}"
+
+test "what is no message says why and is not heard" {
+    let s = Speaker.new()
+    for line in ["", "{", "[]", "{\"type\":3}"] { assert(s.hear(std.bytes.of_str(line)) is .Bad(_)) }
+    let bytes: [u8; 2] = [0xff, 0xfe]
+    assert(s.hear(bytes) is .Bad(_))
+}
+
+test "the first line of a program registers it" {
+    let s = Speaker.new()
+    let said = s.hear(std.bytes.of_str("{\"type\":\"creator_register\",\"declaration\":$DECLARED}"))
+    assert(said is .Registers { .. })
+}
+
+test "a declaration without a name is refused" {
+    assert((try read_declaration("{\"version\":\"1\"}")).is_err())
+    assert((try read_declaration("3")).is_err())
+    assert((try read_declaration(DECLARED)).is_ok())
+}
+
+test "a program hears how dense the display is" {
+    let s = Speaker.new()
+    let x = Beyond { host: wire.HostKey { hi: 1, lo: 2 }, alias: .None, named: .None, socket: "s" }
+    let (block, run, generation) = (wire.BlockKey { hi: 1, lo: 1 }, wire.RunId { n: 1 }, wire.CreatorGeneration { n: 1 })
+    let size = wire.Size { width: 800, height: 600, unit: .Known(.Pixels) }
+    let scale: Option<u16> = .Some(200)
+    let start = creator.Start { generation, block, run, flavor: wire.FlavorName.new("page")?, options: json_of("{}"), size: .Some(size.clone()), scale }
+    for m in [wire.ToCreator.BlockResize(creator.BlockResize { generation, block, run, size: size.clone(), scale }), .Start(start)] {
+        let said = std.json.Value.parse(std.text.from_utf8_lossy(s.line(m, x).view_of()))?
+        let at = if said.get_view("start") is .Some(inner) { inner.get_view("size") } else { said.get_view("size") }
+        std.test.assert_eq("its size", (at ?? std.json.Value.Null).encode(), "{\"width\":800,\"height\":600,\"unit\":\"pixels\",\"scale\":200}")
+    }
+    let none = s.line(.BlockResize(creator.BlockResize { generation, block, run, size }), x)
+    assert !std.text.from_utf8_lossy(none.view_of()).contains("scale")
+}
+
+test "why something did not start is one short line" {
+    std.test.assert_eq("one line", status_line("no\n such\u{1b} thing") ?? "", "no such thing")
+    assert status_line("\n") is .None
+    let long = status_line("é".repeat(300)) ?? ""
+    assert long.len() == 256 && long == "é".repeat(128)
+}
+
+/// What `start` says under that name.
+priv fn told(line: std.bytes.Bytes, key: str) -> Option<str> {
+    let said = std.json.Value.parse(std.text.from_utf8_lossy(line.view_of())) ?? { return .None }
+    .Some((said.get_view("start")?.get_view(key)?).encode())
+}
+
+test "only what says that it uses the ssh keys people lend hears where they are" {
+    let (s, b) = (Speaker.new(), new_bench()?)
+    let made_by = b.h.makers[0].name.clone()
+    for (uses, is_lent, hears) in [(true, true, Option.Some("\"/run/keys\"")), (false, true, .None), (true, false, .None)] {
+        b.h.makers[0].declaration.flavors[0].uses_ssh_keys = uses
+        b.h.lends.at = if is_lent { .Some("/run/keys") } else { .None }
+        let block = b.ended()?
+        let row = b.h.m.blocks.get_cloned(block) ?? { assert false; return }
+        assert row.made_by.creator == made_by
+        let run = row.run ?? { assert false; return }
+        let what = wire.ToCreator.Start(creator.Start { generation: run.generation, block, run: run.id, flavor: base_of(row.made_by), options: json_of("{}") })
+        let line = s.line(what, b.h.beyond(what))
+        assert told(line, "ssh_keys") == hears
+        // A program may look in here, whatever is known.
+        assert told(line, "hints") == Option.Some("{\"directory\":null,\"colors\":null}")
+    }
+}

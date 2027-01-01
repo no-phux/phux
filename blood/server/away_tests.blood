@@ -1,0 +1,130 @@
+/// What a phone hears while its app is closed.
+namespace phuxd
+
+priv const PUSH_KEY: str = "0123456789abcdef"
+
+priv fn good_grant(host: str) -> str { "{\"gateway\":\"https://push.example/live\",\"grant\":\"$PUSH_KEY\",\"host\":\"$host\"}" }
+
+priv fn record_of(id: str, may: str) -> Guest fails { Misread } { Guest.paired(std.json.Value.parse("{\"id\":\"$id\",\"kind\":\"human\",\"for\":null,\"may\":[\"$may\"]}") ?? { fail Misread { why: "no JSON" } })? }
+
+priv fn phone_bench() -> Bench fails { wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    b.says_paired(.Some([]))
+    b.h.edge.is_there = true
+    b
+}
+
+priv fn Bench.comes(mut b: Bench, one: Guest) -> u32 { b.joins("phone", Peer { guest: .Some(one.clone()) }) }
+
+/// The device says it, the edge says `why` it is of no use, and the store keeps it. What the device hears.
+priv fn Bench.leaves(mut b: Bench, client: u32, device: str, to: Option<str>, why: Option<str> = .None) -> str fails { wire.Fault } {
+    let (operation, request_id) = b.next()
+    let args = if to is .Some(grant) { "{\"device\":\"$device\",\"to\":$grant}" } else { "{\"device\":\"$device\"}" }
+    b.h.ask(client, .BlockCall(client.BlockCall { request_id, to: .Host, method: "host.away", args: json_of(args), operation }))
+    for (number, what) in std.mem.take(mut b.h.edge.asks) { if what is .Grant(_) { b.h.grant_is(number, why) } }
+    b.settle()
+    let heard = b.heard(client)?
+    if heard.fails.is_empty() { heard.results[0].clone() } else { heard.fails[0].message.clone() }
+}
+
+/// The next comparison, and to whom something is posted then. The edge says who is paired.
+priv fn Bench.ticks(mut b: Bench, tailnet_owner: Option<bool> = .None) -> Vec<str> {
+    b.h.now += TICK_NS
+    b.h.step()
+    for (number, _) in std.mem.take(mut b.h.edge.asks) { b.h.everybody_is(number, WhoIsPaired { all: if b.h.paired is .Some(all) { .Some(Everybody { paired: all.clone() }) } else { .None }, tailnet_owner }) }
+    b.settle()
+    [ToEdge.Push { to: one.0.clone(), counts: one.1 }.line() for one in std.mem.take(mut b.h.edge.posts)]
+}
+
+priv fn posted(host: str, waiting: u64) -> Vec<str> { ["{\"push\":{\"to\":{\"gateway\":\"https://push.example/live\",\"grant\":\"$PUSH_KEY\",\"host\":\"$host\",\"finished\":false},\"waiting\":$waiting,\"working\":0}}"] }
+
+test "a phone that is away hears counts until its record goes" {
+    let b = phone_bench()?
+    let owners = record_of("sha256:1", "*@global")?
+    b.says_paired(.Some([owners.clone()]))
+    let phone = b.comes(owners)
+    for device in ["a b", "", "a/b"] { assert b.leaves(phone, device, .Some(good_grant("mini")))?.contains("is named by 1 to 64") }
+    std.test.assert_eq("the edge's own word", b.leaves(phone, "phone", .Some(good_grant("mini")), .Some("push gateway must be an https:// URL"))?, "push gateway must be an https:// URL")
+    assert b.h.phones.left.is_empty()
+    std.test.assert_eq("kept", b.leaves(phone, "phone", .Some(good_grant("mini")))?, "null")
+    assert b.ticks().is_empty()
+    b.h.leave(phone)
+    assert b.ticks() == posted("mini", 0)
+    assert b.ticks().is_empty()
+
+    let guest = b.guest([everywhere([.Inventory, .Observe], [.Terminate])])
+    assert b.leaves(guest, "guest", .Some(good_grant("theirs")))?.contains("you may not")
+    b.changes(guest, closes(.Block(b.block(b.ours)?)))
+    assert b.waiting().len() == 1
+    assert b.ticks() == posted("mini", 1)
+    // While that can't be read nothing is sent, and nothing forgotten.
+    b.says_paired(.None)
+    b.h.phones.shows = []
+    assert b.ticks().is_empty() && b.h.phones.left.len() == 1
+    b.says_paired(.Some([record_of("sha256:1", "observe@global")?]))
+    assert b.ticks().is_empty()
+    assert b.h.phones.left.is_empty()
+    // And then nothing is compared any more.
+    assert b.ticks().is_empty() && !b.h.timers.any({ one => one.due is .Counts })
+}
+
+test "the owner's device by its name on the tailnet hears them while it is let in" {
+    let b = phone_bench()?
+    let owner = b.comes(record_of("tailnet:me@example.com", "*@global")?)
+    std.test.assert_eq("kept", b.leaves(owner, "mine", .Some(good_grant("mini")))?, "null")
+    b.h.leave(owner)
+    assert b.ticks(.None).is_empty()
+    assert b.ticks(.Some(true)) == posted("mini", 0)
+    assert b.ticks(.Some(false)).is_empty()
+    assert b.h.phones.left.is_empty()
+}
+
+test "the owner of this computer needs no record, and takes it back" {
+    let b = phone_bench()?
+    b.says_paired(.None)
+    let owner = b.owner()
+    std.test.assert_eq("kept", b.leaves(owner, "desk", .Some(good_grant("mini")))?, "null")
+    b.h.leave(owner)
+    assert b.ticks() == posted("mini", 0)
+    std.test.assert_eq("taken back", b.leaves(b.owner(), "desk", .None)?, "null")
+    assert b.h.phones.left.is_empty() && b.ticks().is_empty()
+}
+
+test "a phone that closes before the edge answered is heard of all the same" {
+    let b = phone_bench()?
+    let owner = b.owner()
+    let (operation, request_id) = b.next()
+    b.h.ask(owner, .BlockCall(client.BlockCall { request_id, to: .Host, method: "host.away", args: json_of("{\"device\":\"phone\",\"to\":${good_grant("mini")}}"), operation }))
+    b.h.leave(owner)
+    for (number, _) in std.mem.take(mut b.h.edge.asks) { b.h.grant_is(number, .None) }
+    b.settle()
+    assert b.ticks() == posted("mini", 0)
+}
+
+test "what a phone left is as the other server keeps it, and its secret is in no note" {
+    let b = phone_bench()?
+    let owner = b.owner()
+    let (operation, request_id) = b.next()
+    b.h.ask(owner, .BlockCall(client.BlockCall { request_id, to: .Host, method: "host.away", args: json_of("{\"device\":\"phone\",\"to\":${good_grant("mini")}}"), operation }))
+    for (number, _) in std.mem.take(mut b.h.edge.asks) { b.h.grant_is(number, .None) }
+    let kept: Vec<(str, Vec<u8>)> = []
+    for one in b.h.take_jobs() {
+        if one.job is .PutAbsent { device, left } { kept.push((device.clone(), (left ?? []).clone())) }
+        b.h.stored(one.number, .Failed(.Full("no room")))
+    }
+    assert kept.len() == 1
+    std.test.assert_eq("kept", std.text.from_utf8_lossy(kept[0].1), "{\"by\":\"owner\",\"to\":{\"gateway\":\"https://push.example/live\",\"grant\":\"$PUSH_KEY\",\"host\":\"mini\",\"finished\":false}}")
+    let heard = b.heard(owner)?
+    assert heard.fails.len() == 1 && !heard.fails[0].message.contains(PUSH_KEY)
+
+    // The next server has it again, but not what it can't read.
+    let next = phone_bench()?
+    kept.push(("broken", std.bytes.of_str("{\"by\":\"owner\",\"to\":{\"grant\":\"$PUSH_KEY\"}}")))
+    kept.push(("other", std.bytes.of_str("{\"by\":{\"credential\":\"sha256:1\"},\"to\":${good_grant("mini")}}")))
+    next.h.had_word(kept)
+    next.settle()
+    assert next.h.phones.left.len() == 2
+    assert next.ticks() == posted("mini", 0)
+    assert next.h.phones.left.len() == 1
+    for h in [b.h, next.h] { for note in h.notes { assert !note.contains(PUSH_KEY) } }
+}

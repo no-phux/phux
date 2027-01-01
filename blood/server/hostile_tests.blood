@@ -1,0 +1,95 @@
+/// Clients and programs that mean harm, or are broken.
+namespace phuxd
+
+test "who was turned away for a line without an end is read on, so that it wakes nobody" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let c = Conn.new(1, move ours, Peer {}, 1)
+        c.rx.push_bytes(std.bytes.of_str("{"))
+        c.rx.push_bytes(Vec.zeroed_u8(LONGEST_LINE + 1))
+        c.hear(mut host, 1)
+        let (leaves, sent) = (c.stage is .Leaves { .. }, try std.os.send(theirs, [1, 2, 3]))
+        c.read(1)
+        let left = c.rx.len()
+        c.close()
+        std.os.close_quiet(move theirs)
+        assert leaves && sent is .Ok(3) && left == 0
+    }
+}
+
+test "who was too slow with its first line may still say something" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let c = Conn.new(1, move ours, Peer {}, 1)
+        c.rx.push_bytes(std.bytes.of_str("{\"type\""))
+        c.hear(mut host, 1)
+        let (late, sent) = (c.is_late(1 + HELLO_NS), try std.os.send(theirs, [1, 2, 3]))
+        c.read(1 + HELLO_NS)
+        let has_line = c.has_unheard()
+        c.close()
+        std.os.close_quiet(move theirs)
+        assert !late && sent is .Ok(3) && !has_line
+    }
+}
+
+test "a client has no more views than can be looked through" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let id = h.join(client.Hello.new("one"), Peer {})
+        for n in 0..MOST_VIEWS + 5 { h.ask(id, .ViewOpen(client.ViewOpen { request_id: n.to_u32(), block: at, output: "", formats: [terminal.OUTPUT] })) }
+        assert h.views.of_client(id).len() == MOST_VIEWS
+        h.leave(id)
+        assert h.views.all.is_empty()
+    }
+}
+
+test "who sends on while another program takes over, or while the disk is busy, waits with it" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let c = Conn.new(1, move ours, Peer {}, 1)
+        c.stage = .In
+        c.keeps = true
+        c.leaves(1)
+        c.rx.push_bytes(Vec.zeroed_u8(wire.MAX_FRAME_LEN + 1))
+        let (had, sent) = (c.rx.len(), try std.os.send(theirs, [1, 2, 3]))
+        c.read(1)
+        let (still, wants) = (c.rx.len(), c.wants())
+        // Nothing of it is a message.
+        c.last_words(mut host)
+        c.close()
+        std.os.close_quiet(move theirs)
+        assert sent is .Ok(3) && still == had && wants == .Rests
+    }
+}
+
+test "what a client sends while another program takes over is counted" {
+    provide { std.sys.Host } {
+        let (h, _) = host_with_block()?
+        let id = h.join(client.Hello.new("one"), Peer {})
+        h.upgrading.withholds = true
+        for _ in 0..4 { h.weighs(16 * 1024 * 1024); assert h.withholds(id, .Ping(client.Ping { nonce: 1 })) && !h.clients[0].has_to_go }
+        h.weighs(1)
+        assert h.withholds(id, .Ping(client.Ping { nonce: 1 })) && h.clients[0].has_to_go
+    }
+}
+
+test "a browser that says too much is turned away, and one whose answer is still to come wakes nobody" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let host = bare_host()?
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let c = Conn.new(1, move ours, Peer {}, 1)
+        c.words = .Browser
+        c.rx.push_bytes(Vec.zeroed_u8(LONGEST_REQUEST + 1))
+        let waits = c.wants()
+        c.hear_ask(mut host, 1)
+        let (leaves, sent) = (c.stage is .Leaves { .. }, try std.os.send(theirs, [1, 2, 3]))
+        c.read(1)
+        let (left, wants) = (c.rx.len(), c.wants())
+        c.close()
+        std.os.close_quiet(move theirs)
+        assert waits == .Rests && leaves && sent is .Ok(3) && left == 0 && wants == .Read
+    }
+}
