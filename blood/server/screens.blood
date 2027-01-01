@@ -57,18 +57,20 @@ pub fn Shells.signal(mut s: Shells, i: u64, method: str, args: wire.Opaque, now:
 
 // ---- Running one again ----
 
-priv fn is_shell(argv: Vec<str>, usual: str) -> bool {
-    if argv.is_empty() { return true }
-    if argv[1..].to_vec().any({ flag => flag != "-l" && flag != "--login" && flag != "-i" }) { return false }
-    argv[0] == usual || usual.ends_with("/${argv[0]}")
-}
+priv const ANEW: str = "Its conversation can't be taken up, so it would begin a new one."
 
-pub fn Shells.review(mut s: Shells, m: creator.Review) {
+pub fn Shells.review(mut s: Shells, m: creator.Review) needs { Shelled } {
     let launch = terminal.read_options(m.options.bytes) ?? { return s.failed(.Some(m.request_id), m.generation, .Refused, "its options can't be read") }
-    // A shell by itself does nothing. Anything else somebody typed once, and only a person may have it run again.
-    let needs_owner = !is_shell(launch.argv, s.settings.shell) || (!launch.argv.is_empty() && !launch.env.is_empty())
-    let whole: Option<str> = if launch.argv.is_empty() { .Some("your shell, ${s.settings.shell}") } else { .None }
-    let directory = either(saved_folder(m.saved), launch.cwd)
-    let summary = wire.StartSummary { argv: launch.argv.clone(), directory, env_names: [one.0.clone() for one in launch.env], whole }
-    s.says.push(.Reviewed(creator.Reviewed { request_id: m.request_id, generation: m.generation, options: m.options.clone(), summary, needs_owner }))
+    let saved = saved_from(m.saved)
+    let (next, needs_owner, options) = match s.settings.next(launch, saved.program, saved.token) {
+        .Same => (launch.clone(), false, m.options.clone()),
+        .This(other) => (other.clone(), false, wire.Opaque { format: terminal.OPTIONS, bytes: std.bytes.of_str(terminal.options_of(other)) }),
+        .Asks => (launch.clone(), true, m.options.clone()),
+    }
+    let is_agent = launch.restore is .Some(_) || saved.conversation is .Some(_) || (!launch.argv.is_empty() && s.book.kind_in(launch.argv) is .Some(_))
+    let again = terminal.tried(next)
+    let whole: Option<str> = if next.argv.is_empty() { .Some("your shell, ${s.settings.shell}") } else if again is .Some(_) { .Some("and then your shell, ${s.settings.shell}") } else { .None }
+    let directory = if again is .Some(_) { next.cwd.clone() } else { either(saved.directory, either(next.last_cwd, next.cwd)) }
+    let summary = wire.StartSummary { argv: next.argv.clone(), directory, env_names: [one.0.clone() for one in next.env], note: if needs_owner && is_agent { .Some(ANEW) } else { .None }, whole }
+    s.says.push(.Reviewed(creator.Reviewed { request_id: m.request_id, generation: m.generation, options, summary, needs_owner }))
 }

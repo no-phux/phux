@@ -93,7 +93,7 @@ pub fn identity_of(pid: i32) -> Option<wire.ProcIdentity> needs { std.sys.Fs, Bs
 }
 
 /// A variable that a process was started with.
-priv fn var_of(pid: i32, name: str) -> Option<str> needs { std.sys.Fs, Bsd } {
+pub fn var_of(pid: i32, name: str) -> Option<str> needs { std.sys.Fs, Bsd } {
     let all = if std.os.target() is .MacOs { mac_vars(mac_says([1, 49, pid])?) } else { std.sys.Fs.read_text("/proc/$pid/environ") ?? { return .None } }
     for one in all.split("\0") { if one.starts_with("$name=") { return .Some(one[name.len() + 1..].clone()) } }
     .None
@@ -212,4 +212,48 @@ priv fn children_of(pid: i32) -> Vec<i32> needs { std.sys.Fs, Bsd } {
     let all: Vec<i32> = []
     for word in text.split_whitespace() { all.push(std.num.parse_i32(word) ?? { continue }) }
     all
+}
+
+// ---- Who a program is ----
+
+pub fn parent_of(pid: i32) -> Option<i32> needs { std.sys.Fs, Bsd } { .Some(proc_of(pid)?.up) }
+
+/// Who runs it, if it is one user in every way.
+pub fn uid_of(pid: i32) -> Option<u32> needs { std.sys.Fs, Bsd } {
+    if std.os.target() is .MacOs { return mac_uid(pid) }
+    let text = std.sys.Fs.read_text("/proc/$pid/status") ?? { return .None }
+    for line in text.split("\n") {
+        if !line.starts_with("Uid:") { continue }
+        let all = line[4..].split_whitespace()
+        if all.len() != 4 || all.any({ one => one != all[0] }) { return .None }
+        return .Some(std.num.parse_u32(all[0]) ?? { return .None })
+    }
+    .None
+}
+
+priv fn mac_uid(pid: i32) -> Option<u32> needs { Bsd } {
+    if !(std.os.target() is .MacOs) { return .None }
+    let short: [u8; 64] = [0; 64]
+    if Bsd.proc_pidinfo(pid, 13, 0, mut short, 64) < 64 { return .None }
+    // Its effective, real and saved user.
+    let uid = std.bytes.load_u32_le(short, 36)
+    if uid == std.bytes.load_u32_le(short, 44) && uid == std.bytes.load_u32_le(short, 52) { .Some(uid) } else { .None }
+}
+
+/// The folder that it is in. macOS is not asked yet.
+pub fn folder_in_use(pid: i32) -> Option<str> needs { std.sys.Fs } {
+    let at = std.sys.Fs.resolve("/proc/$pid/cwd") ?? { return .None }
+    if at.starts_with("/proc/") { .None } else { .Some(at) }
+}
+
+priv const SHELLS: [str; 12] = ["ash", "bash", "csh", "dash", "elvish", "fish", "ksh", "nu", "pwsh", "sh", "tcsh", "zsh"]
+
+/// Whether it is a shell, or can't be looked at.
+pub fn is_any_shell(pid: i32) -> bool needs { std.sys.Fs, Bsd } {
+    let argv = argv_of(pid)
+    if argv.is_empty() { return true }
+    let name = terminal.base_name(argv[0])
+    // A login shell has a sign in front.
+    if name.starts_with("-") { name = name[1..].clone() }
+    SHELLS.any { one => one == name }
 }

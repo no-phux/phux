@@ -48,13 +48,21 @@ priv fn ms_from(env: std.sys.EnvMap, name: str) -> Option<u64> { .Some((std.num.
 
 /// Looks at each terminal where it is time.
 pub fn Shells.look(mut s: Shells) needs { Shelled } {
-    for i in 0..s.all.len() { if !s.all[i].is_over && s.all[i].looks_at <= s.clock.ns { s.look_at(i) } }
+    for i in 0..s.all.len() {
+        if s.all[i].is_over { continue }
+        if s.all[i].looks_at <= s.clock.ns { s.look_at(i) }
+        if s.all[i].leaves.until() is .Some(t) { if t <= s.clock.ns { s.look_at_leaves(i) } }
+    }
 }
 
 /// When the next look is due.
 pub fn Shells.looks_next(s: Shells) -> Option<u64> {
     let next: Option<u64> = .None
-    for one in s.all { if !one.is_over { next = .Some(std.num.min(next ?? one.looks_at, one.looks_at)) } }
+    for one in s.all {
+        if one.is_over { continue }
+        let at = std.num.min(one.looks_at, one.leaves.until() ?? one.looks_at)
+        next = .Some(std.num.min(next ?? at, at))
+    }
     next
 }
 

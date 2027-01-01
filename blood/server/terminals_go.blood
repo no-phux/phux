@@ -4,7 +4,9 @@ namespace phuxd
 priv const COMMANDS: str = "detail"
 priv const PLACE: str = "status"
 priv const QUESTION: str = "question"
-priv const CONVERSATION: str = "conversation"
+/// What the next run will know, and the secret of its programs.
+priv const LAST: str = "last"
+priv const SECRET: str = "secret"
 
 @derive(std.Json)
 priv struct WasAt { directory: Option<str> = .None, title: Option<str> = .None }
@@ -38,8 +40,7 @@ pub fn Shells.carry(mut s: Shells, now: u64) -> (Vec<GoesOn>, Vec<(wire.BlockKey
 }
 
 priv fn Shells.notes_down(mut s: Shells, one: Shell) {
-    let notes = [(COMMANDS, std.json.encode(WasRun { commands: one.seat.commands() })), (PLACE, std.json.encode(WasAt { directory: one.folder.clone(), title: one.title.clone() })), (QUESTION, one.seat.question.written())].to_vec()
-    if one.conversation is .Some(said) { notes.push((CONVERSATION, std.json.encode(said))) }
+    let notes = [(COMMANDS, std.json.encode(WasRun { commands: one.seat.commands() })), (PLACE, std.json.encode(WasAt { directory: one.folder.clone(), title: one.title.clone() })), (QUESTION, one.seat.question.written()), (LAST, std.json.encode(one.leaves.now)), (SECRET, std.json.encode(one.leaves.secret))]
     for (name, text) in notes {
         s.ts.set_note(one.n, name, std.json.Value.parse(text) ?? { continue })
     }
@@ -52,9 +53,11 @@ pub fn Shells.goes_on(mut s: Shells, n: u64, block: wire.BlockKey, run: wire.Run
     if s.ts.note(n, COMMANDS) is .Some(was) { commands = (std.json.decode<WasRun>(was.encode()) ?? WasRun {}).commands }
     let question = agents.question_from(s.ts.note(n, QUESTION) ?? std.json.Value.Null, s.clock.at)
     let seat = agents.Seat.goes_on(move question, commands, about.title, s.pace, s.clock)
-    let one = Shell { n, block, run, generation, size: about.size, folder: .None, is_over: s.ts.note(n, PLACE) is .None, seat }
+    let last = if s.ts.note(n, LAST) is .Some(had) { std.json.decode<Saved>(had.encode()) ?? Saved {} } else { Saved {} }
+    let secret = if s.ts.note(n, SECRET) is .Some(had) { std.json.decode<str>(had.encode()) ?? "" } else { "" }
+    let leaves = Leaves.goes_on(last, secret, s.clock.at.n / 1000)
+    let one = Shell { n, block, run, generation, size: about.size, folder: .None, leaves, is_over: s.ts.note(n, PLACE) is .None, seat }
     if s.ts.note(n, PLACE) is .Some(text) { let was = std.json.decode<WasAt>(text.encode()) ?? WasAt {}; one.folder = was.directory; one.title = was.title }
-    if s.ts.note(n, CONVERSATION) is .Some(said) { if (try std.json.decode<agents.Conversation>(said.encode())) is .Ok(had) { one.conversation = .Some(had) } }
     // Everybody hears of it anew, as the question of a run is in no record.
     if one.seat.question.open is .Some(ask) { one.seat.tells.push(.Ask(ask.clone())) }
     s.all.push(one)

@@ -8,7 +8,6 @@ priv const COMMAND_STARTED: str = "command_started"
 priv const COMMAND_FINISHED: str = "command_finished"
 priv const NOTIFY_BODY: str = "terminal.notify/1"
 priv const COMMAND_BODY: str = "terminal.command/1"
-priv const SAVED: str = "terminal.saved/1"
 /// The version of what creators and the server say to each other.
 pub const CONTRACT: u16 = 1
 /// What it puts out is passed on in pieces that fit in any message.
@@ -64,6 +63,8 @@ priv struct Shell {
     size: terminal.Size,
     is_watched: bool = false,
     folder: Option<str>,
+    /// What the next run of it will know.
+    leaves: Leaves,
     is_over: bool = false,
     /// The agent in it, and what is asked there.
     seat: agents.Seat,
@@ -72,8 +73,6 @@ priv struct Shell {
     is_new: bool = true,
     was_looked_at: bool = false,
     title: Option<str> = .None,
-    /// What its agent said that it goes on with.
-    conversation: Option<agents.Conversation> = .None,
     /// It can go to the next server, or why not. None while that is not known.
     goes: Option<Result<(), str>> = .None,
 }
@@ -149,21 +148,14 @@ priv fn cells(size: wire.Size) -> terminal.Size {
 /// The first, if there is one.
 pub fn either<T: std.Clone>(one: Option<T>, other: Option<T>) -> Option<T> { if one is .Some(_) { one.clone() } else { other.clone() } }
 
-/// What an earlier run of it left for the next.
-@derive(std.Json)
-priv struct Saved { directory: Option<str> = .None }
-
-priv fn saved_folder(saved: Option<wire.Opaque>) -> Option<str> {
-    let kept = saved?
-    if kept.format != SAVED { return .None }
-    (std.json.decode_bytes<Saved>(kept.bytes) ?? { return .None }).directory
-}
-
 pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u64) needs { Shelled } {
     let size = if m.size is .Some(size) { cells(size) } else { terminal.UNSEEN }
     let env: Vec<(str, str)> = []
     if alias is .Some(n) { env = [("PHUX_TERMINAL_ID", "$n"), ("PHUX_TERMINAL_SERVER", s.settings.socket.clone())] }
-    let last = either(saved_folder(m.saved), m.directory)
+    let saved = saved_from(m.saved)
+    let secret = secret_of(s.settings, m.block, m.run)
+    if secret != "" { env.push(("OSC7577_TOKEN", secret.clone())) }
+    let last = either(saved.directory, m.directory)
     let start = terminal.Start { flavor: m.flavor.text(), options: terminal.owned(m.options.bytes), size, last: last.clone(), env }
     let folder = either(last, either(folder_in(m.options), s.settings.env.get("HOME")))
     let no = creator.StartFailed { generation: m.generation, block: m.block, run: m.run, stage: "options", message: "" }
@@ -171,7 +163,7 @@ pub fn Shells.start(mut s: Shells, m: creator.Start, alias: Option<u64>, now: u6
         terminal.Refused { why } => { s.says.push(.StartFailed(creator.StartFailed { message: why, ..no })); return },
         terminal.NotStarted { stage, errno } => { s.says.push(.StartFailed(creator.StartFailed { stage, errno: .Some(errno), message: "its program can not be started", ..no })); return },
     }
-    s.all.push(Shell { n: made, block: m.block, run: m.run, generation: m.generation, size, folder, seat: agents.Seat.new(s.pace, s.clock) })
+    s.all.push(Shell { n: made, block: m.block, run: m.run, generation: m.generation, size, folder, leaves: Leaves.of(saved, secret), seat: agents.Seat.new(s.pace, s.clock) })
 }
 
 pub fn Shells.resize(mut s: Shells, i: u64, size: wire.Size) needs { Shelled } {
@@ -282,6 +274,8 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             s.event(i, COMMAND_STARTED, COMMAND_BODY, "")
             s.looks_soon(i)
         },
+        .Resumes { body } => s.hears_resume(i, body),
+        .Token(token) => s.hears_token(i, token),
         .Ran { code } => {
             let commands = s.all[i].seat.ran(code)
             s.event(i, COMMAND_FINISHED, COMMAND_BODY, std.json.encode(commands))
@@ -291,6 +285,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             s.all[i].seat.end()
             s.tells(i)
             s.cut(i, .None, .Some(.Final))
+            s.keep(i, true)
             s.all[i].is_over = true
             s.says.push(.Ended(creator.Ended { generation, block, run, outcome: .Known(outcome_of(how)) }))
         },
@@ -317,19 +312,10 @@ pub fn folder_of(said: [u8]) -> Option<str> {
 
 pub fn Shells.status(mut s: Shells, i: u64) {
     let .Some(about) = s.ts.about(s.all[i].n) else { return }
-    if folder_of(about.folder.view_of()) is .Some(now) { s.all[i].folder = .Some(now) }
+    if folder_of(about.folder.view_of()) is .Some(now) { s.all[i].folder = .Some(now.clone()); s.all[i].leaves.now.directory = .Some(now) }
     // What is a question is told of by itself, and the work keeps its name meanwhile.
     if !about.title.starts_with("phux-ask") { s.all[i].title = if about.title.is_empty() { .None } else { agents.as_line(about.title) } }
     let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
     let status = wire.Status { title: s.all[i].title.clone(), directory: s.all[i].folder.clone(), ..s.all[i].seat.status() }
     s.says.push(.StatusChanged(creator.StatusChanged { generation, block, run, status }))
-}
-
-/// The folder that it is in is where it begins when it runs again.
-pub fn Shells.keep(mut s: Shells, i: u64) {
-    let one = s.all[i].clone()
-    let .Some(about) = s.ts.about(one.n) else { return }
-    if folder_of(about.folder.view_of()) is .None { return }
-    let kept = wire.Opaque { format: SAVED, bytes: std.bytes.of_str(std.json.encode(Saved { directory: one.folder.clone() })) }
-    s.says.push(.Keep(creator.Keep { generation: one.generation, block: one.block, run: one.run, state: kept }))
 }

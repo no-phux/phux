@@ -195,6 +195,7 @@ priv fn told_to_end(signals: std.sys.SignalWatcher) -> bool needs { Io } fails {
 /// Nobody else comes in, and everybody hears why it ends.
 priv fn Loop.part_all(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { std.sys.IoError } {
     l.ends = .Some(now + LAST_NS)
+    l.shells.keep_all()
     if l.shut_until is .None { std.sys.Poll.deregister_fd(mut l.poll, l.door.borrow())? }
     l.shut_until = .None
     host.parts()

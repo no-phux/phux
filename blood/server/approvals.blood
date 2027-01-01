@@ -7,10 +7,7 @@
 namespace phuxd
 
 /// How long it waits, and how much waits of one client and of all.
-priv const WAITS_NS: u64 = 120_000_000_000
-priv const WAITS_MS: u64 = 120_000
-priv const MOST_OF_ONE: u64 = 64
-priv const MOST_OF_ALL: u64 = 256
+pub struct Patience { pub waits_ms: u64 = 120_000, pub of_one: u64 = 64, pub of_all: u64 = 1024 }
 /// A person can't look through more.
 priv const MOST_KEPT: u64 = 65536
 priv const MOST_SENT: u64 = 4096
@@ -43,7 +40,7 @@ priv struct Asking { id: wire.OperationId, client: u32, ask: wire.FromClient, he
 @derive(Copy)
 priv struct Listener { client: u32, request: u32, number: u32 }
 
-pub struct Approvals { priv all: Vec<Asking> = [], priv times: u64 = 0, priv listeners: Vec<Listener> = [], priv last: u32 = 0 }
+pub struct Approvals { pub patience: Patience = Patience {}, priv all: Vec<Asking> = [], priv times: u64 = 0, priv listeners: Vec<Listener> = [], priv last: u32 = 0 }
 
 @derive(Copy, std.Json)
 priv struct ApprovalsAsked { seen: Option<u64> = .None }
@@ -77,8 +74,8 @@ priv fn Host.has_place(h: Host, client: u32, ask: wire.FromClient, head: Head) f
     if bytes.len() > MOST_KEPT { fail too_many_wait("that is too much for the owner to look through") }
     let theirs = h.approvals.all.filter { one => one.client == client }
     if head.operation is .Some(id) { if theirs.any({ one => one.head.operation == Option.Some(id) }) { fail denied("waits", "the owner was asked for that already") } }
-    if theirs.len() >= MOST_OF_ONE { fail too_many_wait("too much of this client waits for the owner") }
-    if h.approvals.all.len() >= MOST_OF_ALL { fail too_many_wait("too much waits for the owner") }
+    if theirs.len() >= h.approvals.patience.of_one { fail too_many_wait("too much of this client waits for the owner") }
+    if h.approvals.all.len() >= h.approvals.patience.of_all { fail too_many_wait("too much waits for the owner") }
 }
 
 /// Keeps what a client asked until the owner decided. It hears nothing before that.
@@ -93,10 +90,10 @@ pub fn Host.hold(mut h: Host, i: u64, ask: wire.FromClient, runs: Option<Reading
     let id = h.fresh_operation()
     let shown = Approval {
         id: id_text(id), requester: Requester { client, client_name: h.clients[i].name.clone() }, method: if ask is .BlockCall(m) { m.method.clone() } else { ask.name() },
-        subjects: subjects(would.reach), says: would.says.clone(), sent: would.sent.clone(), requested_at_ms: h.at.n, expires_at_ms: h.at.n + WAITS_MS,
+        subjects: subjects(would.reach), says: would.says.clone(), sent: would.sent.clone(), requested_at_ms: h.at.n, expires_at_ms: h.at.n + h.approvals.patience.waits_ms,
     }
     h.approvals.all.push(Asking { id, client, ask: ask.clone(), head, reach: would.reach.clone(), runs: runs.clone(), shown })
-    h.timer(WAITS_NS, .Approval(id))
+    h.timer(h.approvals.patience.waits_ms * 1_000_000, .Approval(id))
     h.approvals_changed()
 }
 
