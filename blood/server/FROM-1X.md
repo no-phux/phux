@@ -89,7 +89,8 @@ An old store is only read, or worked on as a copy, until the step called *for go
 - Before it goes back, `phuxd` ends the edge that it started and waits until it is gone, so its ports are free. What it
   opened itself closes with `exec`; only the file, the lock of the store, the socket and the terminals stay open.
 - The old program is where `phux update` keeps it for `--rollback`: `.phux-update-backup/phux`, and on a Mac the release
-  before in `Versions`. It is asked first whether it can go on with the file.
+  that ran, in `Versions`, whose name the new one learns while it is tried. If that one is gone it is another one there,
+  the newest first. Each is asked first whether it can go on with the file.
   If it is not there, or can't, `phuxd` goes on with every terminal that it can have and a
   store beside the old one. That has the same limit, and three ways, each with less of what may have failed: with a copy
   of the store, with a new one beside it, with a new one beside the socket. To end is the one thing that it never does.
