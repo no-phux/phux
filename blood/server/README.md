@@ -35,4 +35,4 @@ What is known of agents in general is in [`blood/agents`](../agents), and which 
 A new kind of block is a creator. No file but its own asks what kind a block is.
 
 `just server-judge` runs phux's own end-to-end tests with the Rust command line and this server. Those in
-`tools/src/blood/server-judge.toml` have to pass.
+`tools/src/blood/server-judge.toml` and `server-judge-agents.toml` have to pass.

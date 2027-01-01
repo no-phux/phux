@@ -14,7 +14,7 @@ const LISTS = [LIST, "tools/src/blood/server-judge-agents.toml"];
 export function readJudges(): readonly string[] {
   return LISTS.flatMap((list) =>
     strings(table(Bun.TOML.parse(readFileSync(repoPath(list), "utf8")))["judges"]),
-  );
+  ).toSorted();
 }
 
 /** A server that is none: whatever passes with it says nothing about a server. */
