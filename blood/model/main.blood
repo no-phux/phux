@@ -1,0 +1,13 @@
+namespace models
+
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let drawn = match if args.len() > 0 { args[0] } else { "" } {
+            "views" => graph(views.Views {}),
+            "beside" => graph(beside.Beside {}),
+            _ => "one of views and beside\n",
+        }
+        std.sys.Stdio.write_out(drawn)?
+    }
+}
