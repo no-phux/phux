@@ -3,7 +3,7 @@
 namespace phuxd
 
 /// Of macOS, which has no /proc.
-extern service Bsd {
+pub extern service Bsd {
     @target(os: "macos")
     fn proc_pidinfo(pid: i32, what: i32, about: u64, @ptr mut out: [u8], size: i32) -> i32 = "proc_pidinfo"
     @target(os: "macos")
