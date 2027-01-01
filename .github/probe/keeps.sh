@@ -1,8 +1,8 @@
 # What a published phux hands over at `phux upgrade`, with made-up sessions, in a home of its own: keeps.sh PHUX FILE
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-# A socket's name is short on a Mac.
-own=$(mktemp -d /tmp/keeps.XXXXXX)
+# A socket's name is short on a Mac, and a folder below /tmp can't be shared there.
+own=$(mktemp -d "$HOME/.keeps.XXXXXX")
 mkdir -p "$own/bin" "$own/home/notes" "$own/run" "$own/tmp"
 chmod 700 "$own/run"
 echo "made up" >"$own/home/notes/one.txt"
