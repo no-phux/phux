@@ -9,18 +9,18 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
-use phux_server::workload::tickets::{self, Claim};
+use phux_edge::workload::tickets::{self, Claim};
 
 /// The answer must land before the server stops holding the claim.
 const ANSWER_WINDOW: i64 = tickets::CONFIRM_WAIT.as_secs().cast_signed() - 5;
 
 fn tickets_path() -> PathBuf {
-    tickets::tickets_path(&phux_server::workload::WorkloadPaths::from_env().registry)
+    tickets::tickets_path(&phux_edge::workload::WorkloadPaths::from_env().registry)
 }
 
 /// Hold `bearer` and mark `ticket` as needing the person's approval.
 pub(super) fn hold(tokens: &Path, ticket: &str, bearer: &str) -> Result<(), String> {
-    phux_server::auth::hold_credential(tokens, bearer, true).map_err(|err| err.to_string())?;
+    phux_edge::auth::hold_credential(tokens, bearer, true).map_err(|err| err.to_string())?;
     tickets::require_confirmation(&tickets_path(), ticket, bearer).map_err(|err| err.to_string())
 }
 
@@ -30,7 +30,7 @@ pub(super) fn hold(tokens: &Path, ticket: &str, bearer: &str) -> Result<(), Stri
 fn answer(tokens: &Path, claim: &Claim, approve: bool) -> Result<bool, String> {
     let bearer = &claim.bearer;
     if approve {
-        phux_server::auth::hold_credential(tokens, bearer, false).map_err(|err| err.to_string())?;
+        phux_edge::auth::hold_credential(tokens, bearer, false).map_err(|err| err.to_string())?;
     }
     let path = tickets_path();
     let answered =
@@ -48,7 +48,7 @@ fn answer(tokens: &Path, claim: &Claim, approve: bool) -> Result<bool, String> {
             != Some(true)
     };
     if refused {
-        phux_server::auth::revoke_credential(tokens, bearer).map_err(|err| err.to_string())?;
+        phux_edge::auth::revoke_credential(tokens, bearer).map_err(|err| err.to_string())?;
     }
     Ok(answered)
 }

@@ -47,8 +47,8 @@ pub(super) struct LinkOutput<'a> {
 /// Print or file a listener mint. `--json` is the only path that writes the
 /// bearer to stdout; camera and secret-file mints keep it out of the text.
 pub(super) fn present_listener_credential(
-    minted: &phux_server::auth::MintedCredential,
-    ticket: Option<&phux_server::workload::tickets::MintedTicket>,
+    minted: &phux_edge::auth::MintedCredential,
+    ticket: Option<&phux_edge::workload::tickets::MintedTicket>,
     tokens: &Path,
     certificate: &CertificatePaths,
     addresses: &PairAddresses,
@@ -153,7 +153,7 @@ pub(super) fn pair_document(
 pub(super) fn add_pins_to_document(
     document: &mut serde_json::Value,
     authority: Option<&str>,
-    ticket: Option<&phux_server::workload::tickets::MintedTicket>,
+    ticket: Option<&phux_edge::workload::tickets::MintedTicket>,
     output: LinkOutput<'_>,
 ) {
     document["ca_fingerprint"] = serde_json::json!(authority);

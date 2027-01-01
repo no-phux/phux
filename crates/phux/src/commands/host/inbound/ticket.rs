@@ -1,8 +1,8 @@
 //! Minting a host join ticket: full or mail-only.
 
 use phux_config::UplinkLink;
-use phux_server::uplink::JoinCode;
-use phux_server::workload::tickets;
+use phux_edge::uplink::JoinCode;
+use phux_edge::workload::tickets;
 
 use super::{
     HubFiles, Minted, inbound_entry_enabled, live_hub_endpoint, pinned_authority, reject,
@@ -56,13 +56,13 @@ pub(super) fn mint_in(
         return Err(why.clone());
     }
     let name = satellite_registry::registry_name(name).map_err(reject)?;
-    phux_server::workload::validate_satellite_name(&name).map_err(|err| reject(err.to_string()))?;
+    phux_edge::workload::validate_satellite_name(&name).map_err(|err| reject(err.to_string()))?;
     require_paired(&files.config)?;
     let hub = match hub {
         Some(hub) => hub.to_owned(),
         None => live_hub_endpoint()?,
     };
-    phux_server::uplink::validate_hub_endpoint(&hub).map_err(|err| {
+    phux_edge::uplink::validate_hub_endpoint(&hub).map_err(|err| {
         CliError::new(
             codes::USAGE_ERROR,
             format!("the hub endpoint cannot go in a join code: {err}"),
@@ -73,7 +73,7 @@ pub(super) fn mint_in(
     let enabled = inbound_entry_enabled(&files.config, &name, adopt_inbound)?;
     let entry = satellite_registry::NewSatellite::new(
         &name,
-        phux_server::hub::INBOUND_ENDPOINT,
+        phux_edge::hub::INBOUND_ENDPOINT,
         enabled,
         None,
         None,
@@ -155,18 +155,16 @@ mod tests {
         .unwrap();
         let files = HubFiles {
             config,
-            workload: phux_server::workload::WorkloadPaths::with_overrides(
+            workload: phux_edge::workload::WorkloadPaths::with_overrides(
                 Some(dir.path().join("workload-ca.pem")),
                 Some(dir.path().join("workload-ca.key")),
                 Some(dir.path().join("workload-keys")),
             ),
             cert: dir.path().join("remote-cert.pem"),
         };
-        let issued = phux_server::workload::issue_server_identity(
-            &files.workload,
-            &["localhost".to_owned()],
-        )
-        .unwrap();
+        let issued =
+            phux_edge::workload::issue_server_identity(&files.workload, &["localhost".to_owned()])
+                .unwrap();
         std::fs::write(&files.cert, issued.chain_pem()).unwrap();
         mint_in(
             "box",

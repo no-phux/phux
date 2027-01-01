@@ -16,8 +16,8 @@ use std::process::ExitCode;
 
 use phux_config::UplinkLink;
 use phux_config::loader as config_loader;
-use phux_server::uplink::{JoinCode, Joined};
-use phux_server::workload::{WorkloadPaths, tickets};
+use phux_edge::uplink::{JoinCode, Joined};
+use phux_edge::workload::{WorkloadPaths, tickets};
 use toml_edit::{TableLike, value};
 
 use super::super::json_err::{self, CliError, codes};
@@ -62,10 +62,8 @@ pub(super) struct HubFiles {
 
 impl HubFiles {
     pub(super) fn from_env() -> Self {
-        let cert = std::env::var_os("PHUX_WS_TLS_CERT").map_or_else(
-            phux_server::transport::tls::default_cert_path,
-            PathBuf::from,
-        );
+        let cert = std::env::var_os("PHUX_WS_TLS_CERT")
+            .map_or_else(phux_edge::transport::tls::default_cert_path, PathBuf::from);
         Self {
             config: config_loader::config_path(),
             workload: WorkloadPaths::from_env(),
@@ -102,20 +100,18 @@ fn inbound_entry_enabled(config: &Path, name: &str, adopt_inbound: bool) -> Resu
         .find(|entry| entry.name == name);
     match existing {
         None => Ok(true),
-        Some(entry) if phux_server::hub::is_inbound_endpoint(&entry.endpoint) && adopt_inbound => {
+        Some(entry) if phux_edge::hub::is_inbound_endpoint(&entry.endpoint) && adopt_inbound => {
             Ok(entry.enabled)
         }
-        Some(entry) if phux_server::hub::is_inbound_endpoint(&entry.endpoint) => {
-            Err(CliError::new(
-                codes::REGISTRY,
-                format!(
-                    "satellite {name} is already registered as inbound://, and this mint will \
+        Some(entry) if phux_edge::hub::is_inbound_endpoint(&entry.endpoint) => Err(CliError::new(
+            codes::REGISTRY,
+            format!(
+                "satellite {name} is already registered as inbound://, and this mint will \
                      not adopt it",
-                    name = crate::output::quoted(name)
-                ),
-                "pick another name",
-            ))
-        }
+                name = crate::output::quoted(name)
+            ),
+            "pick another name",
+        )),
         Some(entry) => Err(CliError::new(
             codes::REGISTRY,
             format!(
@@ -131,7 +127,7 @@ fn inbound_entry_enabled(config: &Path, name: &str, adopt_inbound: bool) -> Resu
 
 /// The workload CA fingerprint `cert` chains to.
 fn pinned_authority(cert: &Path) -> Result<String, CliError> {
-    phux_server::transport::tls::presented_authority(cert)
+    phux_edge::transport::tls::presented_authority(cert)
         .ok()
         .flatten()
         .ok_or_else(|| {
@@ -258,7 +254,7 @@ fn report_ticket(minted: &Minted, json: bool) -> ExitCode {
 /// The workload registry could not be read or written. The error is the
 /// caller's to surface.
 pub(super) fn revoke_satellite(name: &str) -> Result<usize, String> {
-    phux_server::workload::WorkloadRegistry::revoke_satellite(
+    phux_edge::workload::WorkloadRegistry::revoke_satellite(
         &WorkloadPaths::from_env().registry,
         name,
     )
@@ -305,7 +301,7 @@ pub(super) fn run_join(code: &str, mail_only: bool, share_only: bool, json: bool
     };
     let dir = phux_config::instance::state_dir().join("uplinks");
     let joined = match super::super::cli_runtime() {
-        Ok(rt) => rt.block_on(phux_server::uplink::join(&code, &dir)),
+        Ok(rt) => rt.block_on(phux_edge::uplink::join(&code, &dir)),
         Err(exit) => return exit,
     };
     let mut joined = match joined {
@@ -404,7 +400,7 @@ fn record_uplink(joined: &Joined, dir: &Path) -> Result<(), String> {
     if let Some(old) = replaced.filter(|old| old.client_key != entry.client_key) {
         for path in [&old.client_key, &old.client_cert] {
             if path.starts_with(dir) {
-                phux_server::workload::remove_owned_file(path);
+                phux_edge::workload::remove_owned_file(path);
             }
         }
     }

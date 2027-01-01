@@ -6,10 +6,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
+use phux_edge::workload::{self, WorkloadCredential, WorkloadPaths, WorkloadRegistry};
 use phux_protocol::kinds::Verb;
 use phux_protocol::scope::{ScopeGrant, Selector};
 use phux_protocol::wire::frame::ControlClass;
-use phux_server::workload::{self, WorkloadCredential, WorkloadPaths, WorkloadRegistry};
 use serde_json::json;
 
 use super::{Report, cli_error, timestamp};
@@ -99,8 +99,8 @@ fn server_pair_paths() -> (Option<PathBuf>, Option<PathBuf>) {
         return (None, None);
     }
     (
-        Some(phux_server::transport::tls::default_cert_path()),
-        Some(phux_server::transport::tls::default_key_path()),
+        Some(phux_edge::transport::tls::default_cert_path()),
+        Some(phux_edge::transport::tls::default_key_path()),
     )
 }
 

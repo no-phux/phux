@@ -11,7 +11,7 @@ use std::io::{self, Read as _, Seek as _, Write as _};
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 
-use phux_server::workload::{is_canonical_credential_id, stored_leaf_pem};
+use phux_edge::workload::{is_canonical_credential_id, stored_leaf_pem};
 
 use super::events::{EnrollEvent, Retired};
 use super::flow::FarHost;
