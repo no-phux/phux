@@ -30,12 +30,16 @@ pub fn Rows.of(text: str) -> Rows {
     Rows { text: std.text.from_utf8_lossy(out.view_of()), starts }
 }
 
+pub fn Rows.len(r: Rows) -> u64 { r.starts.len() }
+
 /// Those that end `up` rows above the last one. A line is whole unless it is longer than a part.
-pub fn Rows.part(r: Rows, up: u32) -> wire.Opaque {
-    let last = r.starts.len()
-    let end = last.saturating_sub(up.to_u64())
+pub fn Rows.part(r: Rows, up: u32) -> wire.Opaque { r.part_of(up.to_u64(), up, r.len()) }
+
+/// The same where these are only some of `last` rows: those that end `above` the last one here.
+pub fn Rows.part_of(r: Rows, above: u64, up: u32, last: u64) -> wire.Opaque {
+    let end = r.len().saturating_sub(above)
     if end == 0 { return Part { text: "", starts: [], up, last }.said() }
-    let ends = if end < last { r.starts[end] } else { r.text.len() }
+    let ends = if end < r.len() { r.starts[end] } else { r.text.len() }
     let first = end - 1
     while first > 0 && ends - r.starts[first - 1] <= PART { first -= 1 }
     let whole = first
