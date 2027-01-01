@@ -12,6 +12,7 @@ use phux_config::socket::default_socket_path;
 use phux_usage::{MAX_DOCUMENT_BYTES, Plan, REFRESH_KEY, Snapshot, USAGE_KEY};
 
 use crate::commands::json_err::{self, CliError, codes};
+use crate::commands::no_server;
 use crate::commands::published::{self, NotKept};
 
 /// Rewrite an unchanged document this often, so `observed_at_ms` keeps
@@ -65,7 +66,7 @@ pub(crate) fn run_usage(
     let published = if publish {
         match rt.block_on(read_published(&socket)) {
             Ok(published) => published,
-            Err(err) => return json_err::report_no_server(json, &err, &socket, "usage"),
+            Err(err) => return no_server::report_no_server(json, &err, &socket, "usage"),
         }
     } else {
         Published::default()
@@ -90,7 +91,7 @@ pub(crate) fn run_usage(
                 return json_err::emit(json, &err, 1);
             }
             Err(NotKept::Unreachable(err)) => {
-                return json_err::report_no_server(json, &err, &socket, "usage");
+                return no_server::report_no_server(json, &err, &socket, "usage");
             }
         }
     }
