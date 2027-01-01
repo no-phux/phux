@@ -67,6 +67,8 @@ descriptor that is closed too early.
 The script downloads a checksum-pinned Android JSON jar for the JVM test
 only. Set `ANDROID_JSON_JAR` to a local copy for offline use. Where there is none
 yet, the jar is put there.
+With the directory of a kit as its argument, the script compiles and tests the Java in that kit, as CI does. That
+fails when the kit misses a class.
 
 ## Build
 
