@@ -13,9 +13,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        try: [pair, all]
+        try: [near1, near2, all1, all2]
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 25
     env:
       GH_TOKEN: ${{ github.token }}
       FROM: "53119235015"
@@ -47,22 +47,26 @@ jobs:
           log="$RUNNER_TEMP/proof/said" sys="$RUNNER_TEMP/proof/system"
           : >"$log"
           perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' .github/watch-mac.sh </dev/null >/dev/null 2>&1 &
-          if [ "$TRY" = pair ]; then
-            list=()
-            for _ in 1 2 3 4 5 6 7 8; do list+=(blood/desktop/scripts/{ended,drop-far,early-commands}.desk); done
-          else
-            list=(blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk)
-          fi
-          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" "${list[@]}" >"$log" 2>&1 &
+          near=(blood/desktop/scripts/{drag-tabs,drag,drop-far,early-commands,ended,find-agent,find-elsewhere,find-far,find-long,find,finder,first,folds,glass}.desk)
+          every=(blood/desktop/scripts/*.desk blood/desktop/scripts/packaged/*.desk)
+          (
+            code=0
+            case "$TRY" in near*) times=12 list=("${near[@]}") ;; *) times=3 list=("${every[@]}") ;; esac
+            for time in $(seq "$times"); do
+              echo "$time" >"$RUNNER_TEMP/proof/time"
+              bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/scripts" "${list[@]}" || code=1
+            done
+            exit "$code"
+          ) >"$log" 2>&1 &
           pid=$!
           # A Mac that stands still keeps no log, so what it did last is said outside of it.
-          for turn in $(seq 48); do
+          for turn in $(seq 100); do
             kill -0 "$pid" 2>/dev/null || break
             { date -u +%T; uptime; memory_pressure -Q; ps -Ao pid,ppid,etime,%cpu,rss,comm -r | head -15; } >>"$sys" 2>&1
             sleep 12
           done
           if kill -0 "$pid" 2>/dev/null; then
-            echo "still running after 10 minutes"
+            echo "still running after 20 minutes"
             ps -Ao pid,ppid,etime,stat,args | tail -n +2 | grep -v ' /System\| /usr/libexec' | tail -60
             for one in $(pgrep -P "$pid") $(pgrep -f 'phux-blood'); do sample "$one" 2 -file "$RUNNER_TEMP/proof/sample-$one" || true; done
             kill "$pid"
