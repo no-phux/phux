@@ -6,6 +6,7 @@ use pair::PairAction;
 mod cli;
 mod diagnostics;
 mod quote;
+pub(crate) mod no_server;
 mod runtime;
 mod targets;
 
@@ -59,6 +60,7 @@ pub(crate) mod completion;
 pub(crate) mod config;
 pub(crate) mod config_action;
 pub(crate) mod confirm;
+mod consent;
 pub(crate) mod coord;
 pub(crate) mod cp;
 pub(crate) mod creator;
