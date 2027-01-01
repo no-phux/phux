@@ -1,0 +1,101 @@
+/// The slots of `[theme]`.
+namespace config
+
+pub const SLOTS: [Slot; 24] = [
+    Slot {
+        name: "accent", summary: "Focus: titles, query caret, active tab",
+        detail: "The one focus hue (the house look's accent.accent_text): modal titles, the palette's query caret, the active window tab, and the focused pane's frame and label. Never a status colour.",
+    },
+    Slot {
+        name: "chord", summary: "Keybinding chords in help and which-key",
+        detail: "Body text drawn bold, so the keys you press never borrow a status hue (agent_working used to share it).",
+    },
+    Slot {
+        name: "action", summary: "Action labels on the host background",
+        detail: "Labels drawn on the terminal's own background. Tracks accent.",
+    },
+    Slot {
+        name: "dim", summary: "Sub-lines, affordances, inactive tabs",
+        detail: "The recessive text register (text.dim): branch sub-lines, affordances, empty-state placeholders, inactive window tabs. Recessive still clears 4.5:1 against surface.",
+    },
+    Slot {
+        name: "border", summary: "Modal borders and the sidebar rule",
+        detail: "Rules and modal borders (text.faint) read as structure, never content, and still clear 4.5:1 against surface. divider tracks it so every rule in the chrome is one material.",
+    },
+    Slot {
+        name: "title", summary: "Titles that diverge from body text",
+        detail: "Alias slot for window and section titles when a theme wants them to differ from text. Tracks text by default.",
+    },
+    Slot {
+        name: "section_header", summary: "Section headings inside help and pickers",
+        detail: "The dim category headers of grouped discovery surfaces, legible as headings without competing with accent. Tracks dim.",
+    },
+    Slot {
+        name: "error", summary: "Error and alarm text",
+        detail: "The failed status tone, solved to 4.5:1 on surface rather than ANSI Red, which maps to wildly different hues across terminal palettes. agent_failed tracks it.",
+    },
+    Slot {
+        name: "text", summary: "Body copy on a filled surface panel",
+        detail: "Modal body text (text.text). A panel supplies its own background (surface), so its copy must supply its own foreground or it inverts on a light terminal.",
+    },
+    Slot {
+        name: "surface", summary: "Modal interior background",
+        detail: "The panel fill (layer.sidebar) that makes an overlay read as a surface floating over the panes. Set reset for a transparent modal.",
+    },
+    Slot {
+        name: "shadow", summary: "Modal drop shadow",
+        detail: "The one-cell band below and right of a floating modal. Shipped as reset (no shadow). Set a dark colour to opt in.",
+    },
+    Slot {
+        name: "selection_fg", summary: "Selected row foreground",
+        detail: "Foreground of a selected list row and the copy-mode strip (selection.fg), 4.5:1 on selection_bg.",
+    },
+    Slot {
+        name: "selection_bg", summary: "Selected row background",
+        detail: "Background of a selected list row and the copy-mode strip (selection.bg). Without colour, reverse video marks the selection instead.",
+    },
+    Slot {
+        name: "attention", summary: "Needs-you chrome",
+        detail: "The needs-you tone (status.needs_you): the status-bar mark and count, the asked marker, and the hot rows of the fleet dashboard. agent_blocked tracks it.",
+    },
+    Slot {
+        name: "sidebar_section", summary: "Sidebar zone headers and quiet marks",
+        detail: "The needs-you, here, and spaces zone headers of the sidebar, its affordance glyphs, and the unknown and ended marks (text.faint). Tracks border.",
+    },
+    Slot {
+        name: "agent_idle", summary: "Sidebar agent row while idle",
+        detail: "An agent that is waiting for nothing and doing nothing (status.idle).",
+    },
+    Slot {
+        name: "agent_working", summary: "Sidebar agent row while working",
+        detail: "An agent mid-task (status.working). Distinct from chord, so working never reads as a key to press.",
+    },
+    Slot {
+        name: "agent_blocked", summary: "Sidebar agent row while it needs you",
+        detail: "An agent waiting on you (status.needs_you). Tracks attention: a blocked agent and an attention marker are one fact seen from two places.",
+    },
+    Slot {
+        name: "agent_done", summary: "Sidebar agent row when done",
+        detail: "An agent that finished its task (status.done). No longer the accent, so done never reads as focus.",
+    },
+    Slot {
+        name: "agent_failed", summary: "A pane that failed",
+        detail: "A pane that exited nonzero, crashed, or lost its host (status.failed): the cross mark and its exit code. Tracks error.",
+    },
+    Slot {
+        name: "divider", summary: "Pane rules off the focused frame",
+        detail: "The recessive structural tone of the pane grid (text.faint). Tracks border.",
+    },
+    Slot {
+        name: "divider_focus", summary: "The focused pane's own rules",
+        detail: "The focused pane's frame, also bold. Tracks accent.",
+    },
+    Slot {
+        name: "pane_title", summary: "An unfocused pane's rail label",
+        detail: "The label inset into an unfocused pane's top rule. Tracks dim.",
+    },
+    Slot {
+        name: "pane_title_focus", summary: "The focused pane's rail label",
+        detail: "The focused pane's label, also bold. Tracks accent.",
+    },
+]

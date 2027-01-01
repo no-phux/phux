@@ -1,0 +1,141 @@
+/// Whether a value fits its shape, and the first place where it does not.
+namespace config
+
+pub enum Step { Key(str), Item(u64) }
+
+pub struct Misfit { pub path: Vec<Step>, pub is_unknown: bool = false, pub message: str }
+
+/// `remote[0].name`, as a person finds it in the file.
+pub fn path_text(path: Vec<Step>) -> str {
+    let out = ""
+    for step in path {
+        match step {
+            .Key(key) => { if !out.is_empty() { out.push(".") }; out.push(key) },
+            .Item(i) => out.push("[${i}]"),
+        }
+    }
+    out
+}
+
+priv fn below(path: Vec<Step>, step: Step) -> Vec<Step> {
+    let out = path.clone()
+    out.push(step.clone())
+    out
+}
+
+priv fn misfit(path: Vec<Step>, message: str) -> Option<Misfit> { .Some(Misfit { path: path.clone(), message: message.clone() }) }
+
+/// The first thing that is wrong with `value`, in the order of its keys.
+pub fn first_misfit(value: toml.Value, shape: Shape, path: Vec<Step>) -> Option<Misfit> {
+    match shape {
+        .Anything => .None,
+        .Switch => if value is .Bool(_) { .None } else { misfit(path, "must be true or false, not ${told(value)}") },
+        // A date without quotes is read as the text that it is.
+        .Text => if value is .Str(_) || value is .DateTime { .. } { .None } else { misfit(path, "must be text in quotes, not ${told(value)}") },
+        .Number => if value is .Float(_) || value is .Int(_) { .None } else { misfit(path, "must be a number, not ${told(value)}") },
+        .Whole { high, .. } => whole_misfit(value, high, path),
+        .Maybe { of } => first_misfit(value, of[0], path),
+        .Many { of } => items_misfit(value, of[0], path),
+        .Named { of } => entries_misfit(value, of[0], path),
+        .Table { table } => table_misfit(value, table, path),
+        .Word { words, .. } => word_misfit(value, words, path),
+        .Either { name, of, .. } => {
+            for one in of { if first_misfit(value, one.shape, path) is .None { return .None } }
+            misfit(path, "data did not match any variant of untagged enum ${name}")
+        },
+    }
+}
+
+/// How a message names what stands in the file.
+priv fn told(value: toml.Value) -> str {
+    match value {
+        .Str(text) => escaped(text),
+        .Int(n) => "${n}",
+        .Float(n) => float_text(n),
+        .Bool(on) => if on { "true" } else { "false" },
+        .Array(_) => "a list",
+        _ => "a table",
+    }
+}
+
+pub fn float_text(n: f64) -> str {
+    let out = "${n}"
+    if out.contains(".") || out.contains("e") || out.contains("n") { out } else { "${out}.0" }
+}
+
+priv fn whole_misfit(value: toml.Value, high: u64, path: Vec<Step>) -> Option<Misfit> {
+    let .Int(n) = value else { return misfit(path, "must be a whole number, not ${told(value)}") }
+    if n >= 0 && n.to_u64() <= high { return .None }
+    misfit(path, "must be ${if high == std.u64.MAX { "0 or more" } else { "a whole number from 0 to ${high}" }}, not ${n}")
+}
+
+priv fn items_misfit(value: toml.Value, of: Shape, path: Vec<Step>) -> Option<Misfit> {
+    let .Array(items) = value else { return misfit(path, "must be a list, not ${told(value)}") }
+    for i in 0..items.len() {
+        let wrong = first_misfit(items[i], of, below(path, .Item(i)))
+        if wrong is .Some(_) { return wrong }
+    }
+    .None
+}
+
+priv fn entries_misfit(value: toml.Value, of: Shape, path: Vec<Step>) -> Option<Misfit> {
+    let .Table(entries) = value else { return misfit(path, "must be a table, not ${told(value)}") }
+    for e in entries {
+        let wrong = first_misfit(e.value, of, below(path, .Key(e.key.clone())))
+        if wrong is .Some(_) { return wrong }
+    }
+    .None
+}
+
+priv fn word_misfit(value: toml.Value, words: Vec<Word>, path: Vec<Step>) -> Option<Misfit> {
+    let said = match value {
+        .Str(word) => word.clone(),
+        .Table(entries) => if entries.len() == 1 { entries[0].key.clone() } else { return misfit(path, "must be map with a single key, not a table") },
+        _ => { return misfit(path, "must be string only, not unit variant") },
+    }
+    if value is .Str(_) { for w in words { if w.word == said { return .None } } }
+    misfit(path, "unknown variant `${said}`, ${expected([w.word.clone() for w in words])}")
+}
+
+/// `expected one of ...`, or `or` between two.
+priv fn expected(names: Vec<str>) -> str {
+    let all: Vec<str> = ["`${name}`" for name in names]
+    match all.len() {
+        0 => "there are no fields",
+        1 => "expected ${all[0]}",
+        2 => "expected ${all[0]} or ${all[1]}",
+        _ => "expected one of ${std.text.join(all, ", ")}",
+    }
+}
+
+/// A key that the table has no name for: of a person's own, of 1.x, or wrong.
+priv fn other_misfit(e: toml.Entry, table: Table, path: Vec<Step>, to: Vec<Step>) -> Option<Misfit> {
+    if !table.others.is_empty() { return first_misfit(e.value, table.others[0], if table.name == "RuneKeys" { path.clone() } else { to.clone() }) }
+    if holds_retired(path_text(to)) { return .None }
+    .Some(Misfit { path: to.clone(), is_unknown: true, message: "unknown field `${e.key}`, ${expected([k.name.clone() for k in table.keys])}" })
+}
+
+priv fn table_misfit(value: toml.Value, table: Table, path: Vec<Step>) -> Option<Misfit> {
+    let .Table(entries) = value else { return misfit(path, "must be a table, not ${told(value)}") }
+    for e in entries {
+        let to = below(path, .Key(e.key.clone()))
+        if is_retired(path_text([if step is .Item(_) { .Item(0) } else { step.clone() } for step in to])) { continue }
+        let wrong = match table.key(e.key) {
+            .Some(key) => {
+                let bad = first_misfit(e.value, key.shape, to)
+                if bad is .None { own_rule(table.name, e.key, e.value, to) } else { bad }
+            },
+            .None => other_misfit(e, table, path, to),
+        }
+        if wrong is .Some(_) { return wrong }
+    }
+    for key in table.keys {
+        if key.needed && value.get(key.name) is .None && !stands_in(table.name, value) { return misfit(path, "missing field `${key.name}`") }
+    }
+    whole_rule(table.name, value, path)
+}
+
+pub fn Table.key(t: Table, name: str) -> Option<Key> {
+    for key in t.keys { if key.name == name { return .Some(key.clone()) } }
+    .None
+}

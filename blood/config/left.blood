@@ -1,0 +1,26 @@
+/// Settings on their way to the server process that takes over, which may find a file that can't be read.
+namespace config
+
+/// All of them as JSON, whatever files they came from.
+pub fn Config.left(c: Config) -> str { Setting.write(c).encode() }
+
+pub fn from_left(text: str) -> Config fails { Trouble } {
+    let value = in_toml(std.json.Value.parse(text) catch { _ => fail Trouble { path: "", message: "the settings of the server before are no JSON" } })
+    if first_misfit(value, Setting.shape<Config>(), []) is .Some(wrong) { fail Trouble { path: path_text(wrong.path), message: wrong.message } }
+    Setting.read<Config>(value)
+}
+
+/// What nobody said is left out, as TOML has nothing for it.
+pub fn in_toml(value: std.json.Value) -> toml.Value {
+    match value {
+        .Object { keys, values } => .Table([toml.Entry { key: keys[i].clone(), value: in_toml(values[i]) } for i in 0..keys.len() if !(values[i] is .Null)]),
+        .List { items } => .Array([in_toml(items[i]) for i in 0..items.len()]),
+        .Str { value: text } => .Str(text.clone()),
+        .Bool { value: on } => .Bool(on),
+        _ => {
+            let text = value.encode()
+            let whole: Option<i64> = try std.num.parse_i64(text)
+            if whole is .Some(n) { .Int(n) } else { .Float(std.num.parse_f64(text) ?? 0.0) }
+        },
+    }
+}
