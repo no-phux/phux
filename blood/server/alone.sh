@@ -2,9 +2,18 @@
 # What has to hold before this server takes the place of the one in Rust: sh alone.sh PHUX. The one file, alone in a folder,
 # on a PATH where nothing is, so that no other phux can answer for it, opens each kind of tile once. What waits for a part
 # that is still to come is named and no failure, but `sh alone.sh --all PHUX` takes it for one.
+# `--no-page` is for where there is no browser.
 set -u
-all=
-if [ "$1" = --all ]; then all=1; shift; fi
+all=""
+no_page=""
+while :; do
+    case $1 in
+        --all) all=1 ;;
+        --no-page) no_page=1 ;;
+        *) break ;;
+    esac
+    shift
+done
 here=$(mktemp -d)
 mkdir -p "$here/home/.config/phux" "$here/bin" "$here/nothing" "$here/run"
 chmod 700 "$here/run"
@@ -55,7 +64,11 @@ shown() {
     return 1
 }
 page() { phux show --session one http://127.0.0.1:9/; }
-window() { phux spawn --json --app /bin/sh -- -c 'sleep 60'; }
+# Linux needs sway for it, which is no part of phux: then it says so.
+window() {
+    said=$(phux spawn --json --app /bin/sh -- -c 'sleep 60' 2>&1) && return
+    case $said in *"needs sway"*) ;; *) echo "$said"; return 1 ;; esac
+}
 
 env -i PATH="$here/nothing" HOME="$here/home" SHELL=/bin/sh TERM=xterm-256color PHUX_PROFILE=alone \
     XDG_RUNTIME_DIR="$here/run" TMPDIR="$here" ${CHROME:+CHROME="$CHROME"} "$here/bin/phux" server 2>"$here/log" &
@@ -65,7 +78,7 @@ if until_true phux ls; then echo "ok: the server answers"; else echo "NOT: the s
 if grep "nobody knows yet" "$here/log"; then echo "NOT: the edge is asked"; failed=1; fi
 tile terminal "" terminal
 tile document "" document
-tile page "" page
-tile window port/creators window
+[ -n "$no_page" ] || tile page "" page
+tile window "" window
 if [ "$failed" != 0 ]; then echo "--- the log"; tail -n 20 "$here/log"; exit 1; fi
 if [ -n "$waits" ]; then echo "the rest went well; still to come:$waits"; else echo "all went well"; fi
