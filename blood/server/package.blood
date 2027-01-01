@@ -1,9 +1,9 @@
-/// `phuxd`: phux's server, written in Blood. It takes the arguments of `phux server`.
+/// The server of phux, which the program `phux` (../cli) is for `phux server`.
 Package {
     name: "phuxd"
     version: "0.1.0"
-    entry: "phuxd.main"
     deps: [
+        Dep { name: "inside", caps: [.Fs, .Clock, .Env, .Process], allow_ffi: true }
         Dep { name: "wire", caps: [] }
         Dep { name: "words", caps: [] }
         Dep { name: "agents", caps: [] }

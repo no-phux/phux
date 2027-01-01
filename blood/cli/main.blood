@@ -7,7 +7,7 @@ pub const VERSION: str = "2.0.0" // x-release-please-version
 /// What a command may use.
 pub bundle Io = {
     std.sys.Stdio, std.sys.Env, std.sys.Fs, std.sys.Clock, std.sys.Unix, std.sys.Net, std.sys.Poll, std.sys.Process,
-    std.sys.Random, std.sys.Tty, std.sys.FsSys, std.sys.Signals, std.os.Libc, std.os.UnameSys
+    std.sys.Random, std.sys.Tty, std.sys.FsSys, std.sys.Signals, std.os.Libc, std.os.UnameSys, inside.Program
 }
 
 /// For what shows a session: it puts the terminal back when the client can't.
@@ -36,17 +36,22 @@ priv fn typed() -> phux.old.Words needs { Io } {
     phux.old.Words { all: said, on_stdin: true, rest: held }
 }
 
-pub fn main() -> u8 needs { Io } {
-    let words = std.os.args()
-    if words.len() > 0 && words[0] == phux.tui.CLIENT {
-        return provide { std.os.ExitCleanup, std.sys.ProcSys, bphux.net.ResizeSym, bphux.net.ParentSym, bphux.net.ModeSym } { bphux.attach_command(words[1..]) }
-    }
-    // Another server asks so whether it can become this program.
-    let is_asked = std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_some()
-    let (code, serves) = if is_asked { (0u8, Option<Vec<str>>.None) } else { provide { phux.old.Stdin, plugin.Carried, bphux.net.ModeSym, lua.Library } { answered() } }
-    if !is_asked && serves is .None { return code }
-    provide { std.sys.Host, std.os.Libc, store.Sqlite, store.Disk, plugin.Carried, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, std.sys.ProcSys, machine.Libproc, machine.OneList, phuxd.Bsd } {
-        if is_asked { phuxd.says_version() } else { phuxd.command(serves ?? []) }
+/// One program for all of it: the terminal client, the server and the command line. `phux server` is read as a command, and
+/// then this process goes on as that.
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, std.sys.ProcSys, plugin.Carried, bphux.net.ModeSym, inside.Place, inside.Own } {
+        let words = std.os.args()
+        if words.len() > 0 && words[0] == phux.tui.CLIENT {
+            return provide { std.os.ExitCleanup, bphux.net.ResizeSym, bphux.net.ParentSym } { bphux.attach_command(words[1..]) }
+        }
+        // Another server asks both before it becomes this program.
+        if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() { std.sys.Stdio.write_out("${phux.update.build_kind()}\n") ?? { return 1 }; return 0 }
+        let is_asked = std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_some()
+        let (code, serves) = if is_asked { (0u8, Option<Vec<str>>.None) } else { provide { phux.old.Stdin, lua.Library } { answered() } }
+        if !is_asked && serves is .None { return code }
+        provide { store.Sqlite, store.Disk, std.tasks.PoolTasks, terminal.Sys, phuxd.Session, phuxd.Limits, machine.Libproc, machine.OneList, phuxd.Bsd } {
+            if is_asked { phuxd.says_version() } else { phuxd.command(serves ?? []) }
+        }
     }
 }
 

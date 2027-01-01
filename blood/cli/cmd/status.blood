@@ -33,6 +33,8 @@ pub struct Running {
     /// What keeps the computer awake, as the server says it.
     pub keep_awake: Option<std.json.Value>,
     pub remote_listeners: Vec<std.json.Value>,
+    /// Why this server can have none.
+    pub remote_unavailable: Option<str> = .None,
     /// A 1.x server beside this one. How much is in it is not known yet.
     pub old_server: Option<std.json.Value> = .None,
     pub came_along: Option<std.json.Value> = .None,
@@ -44,7 +46,11 @@ pub struct Row { pub name: str, pub windows: u64, pub blocks: u32, pub attached_
 
 /// Where the server listens for other computers.
 @derive(std.Json)
-priv struct Listeners { listeners: Vec<std.json.Value> = [] }
+priv struct Listeners {
+    listeners: Vec<std.json.Value> = [],
+    /// Why there can be none.
+    unavailable: str = "",
+}
 
 @derive(std.Json)
 priv struct Listener {
@@ -80,15 +86,15 @@ pub fn run(c: Status, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     let host = l.host()?
     let awake = told(l.read_host_json("host.awake")?)
     let listeners = match l.read_host_json("host.listeners")? {
-        .Ok(text) => (std.json.decode<Listeners>(text) ?? { fail phux.refused("transport", "the server does not make sense: its listeners can't be read", "", 1) }).listeners,
-        .Err(_) => [],
+        .Ok(text) => (std.json.decode<Listeners>(text) ?? { fail phux.refused("transport", "the server does not make sense: its listeners can't be read", "", 1) }),
+        .Err(_) => Listeners {},
     }
     let attached: Vec<u32> = [k.client.id for k in host.clients if k.session is .Some(_)]
     let all = [row(s, host) for s in phux.ls.in_order(host)]
     if out.json {
         out.answer(Running {
             pid: l.pid(), socket: l.socket.clone(), host: host.name.clone(), protocol: phux.version.theirs(l), client_protocol: phux.version.ours(),
-            server_version: l.version(), client_version: phux.update.own_label(), clients: attached.len(), sessions: all, keep_awake: awake, remote_listeners: listeners,
+            server_version: l.version(), client_version: phux.update.own_label(), clients: attached.len(), sessions: all, keep_awake: awake, remote_listeners: listeners.listeners, remote_unavailable: if listeners.unavailable.is_empty() { .None } else { .Some(listeners.unavailable.clone()) },
             old_server: if phux.old.beside(l.socket) is .Some(b) { .Some(b.document()) } else { .None },
             pane_problem: problem,
         })
@@ -101,7 +107,7 @@ pub fn run(c: Status, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         ("Socket", l.socket.clone()),
         ("Protocol", phux.version.theirs(l).text()),
         ("Version", beside_ours(l)),
-        ("Remote", remote(listeners)),
+        ("Remote", if listeners.unavailable.is_empty() { remote(listeners.listeners) } else { "local socket only: ${listeners.unavailable}" }),
         ("Clients", "${attached.len()} attached"),
         ("Sessions", "${made.len()}"),
     ]

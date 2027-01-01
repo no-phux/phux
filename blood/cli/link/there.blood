@@ -39,7 +39,7 @@ pub fn by_way(computer: str, way: i32, wait: u64, name: str = "phux") -> phux.li
 
 /// Starts the way to `computer`. It ends when this end of it is closed, so also with this program.
 pub fn opened(computer: str, starts: bool) -> i32 needs { phux.Io } fails { phux.line.Trouble } {
-    let edge = phux.place.edge() ?? { fail .Away("lost phux-edge, which reaches other computers, is not beside phux") }
+    let edge = phux.place.edge() catch { no => fail .Away("lost ${no.why}") }
     let argv: Vec<str> = if starts { [edge, "pipe", "--start", computer.clone()] } else { [edge, "pipe", computer.clone()] }
     try { phux.spawned.with_socket(argv)? } catch { e => fail .Away("lost ${phux.line.in_words(e)}") }
 }

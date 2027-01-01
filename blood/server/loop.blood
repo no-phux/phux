@@ -38,7 +38,7 @@ priv const DOOR_AGAIN_NS: u64 = 100000000
 /// The door stays shut until somebody opens it.
 pub const NEVER: u64 = 0xffff_ffff_ffff_ffff
 
-bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Env, terminal.Runs, machine.Libproc, machine.Helpers, store.Io, std.tasks.Tasks, Bsd, plugin.Carried }
+bundle Io = { std.os.Libc, std.sys.Poll, std.sys.Signals, std.sys.Clock, std.sys.Stdio, std.sys.Fs, std.sys.Process, std.sys.ProcSys, std.sys.Env, terminal.Runs, machine.Libproc, machine.Helpers, store.Io, std.tasks.Tasks, Bsd, plugin.Carried, inside.Program }
 
 priv linear struct Loop {
     poll: std.sys.Poller,

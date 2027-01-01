@@ -66,7 +66,7 @@ pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
     let rules = Rules.first(config.config_path(), .Some(before.memory.clone()))?
     if rules.is_unknown { fail refused("the settings can't be read: ${rules.unread ?? ""}") }
     let asked = asked_of_parent()? ?? { return }
-    has_edge(asked)?
+    if inside.edge_hash() is .Some(_) { could_keep_edge(absolute(named_in(asked)))? } else { has_edge(asked)? }
     let path = store_at(absolute(named_in(asked)))?
     let trial = store.try_in_use(path) catch { why => fail refused(why.text()) }
     let done = try starts_with(trial.path, path, before.runs, before.memory)
@@ -76,7 +76,7 @@ pub fn tries(left: [u8]) needs { Io, std.sys.Random } fails { Refused } {
 
 /// Nobody could connect from outside without the edge. This program may be a copy that is alone in its folder, and then
 /// the edge has to be where the server was started from.
-priv fn has_edge(asked: Asked) needs { std.sys.Env, std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
+priv fn has_edge(asked: Asked) needs { inside.Program, std.sys.Env, std.sys.Fs, std.sys.Process, Bsd } fails { Refused } {
     let own = proc_of(std.sys.Process.pid().to_i32())
     let theirs = if own is .Some(p) { (started_with(p.up) ?? ("", [])).0 } else { "" }
     if (try edge_words("${place.folder(own_program())}/$EDGE", "", asked, "")) is .Ok(_) { return }
@@ -187,7 +187,8 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
         Address.claim(named)?
     }
     let address = match move rest { .Ok(a) => a, .Err(no) => { trial.failed(); fail no } }
-    let words = match try edge_words(own_edge(named), named, asked, phux_beside(installed(started_as()))) { .Ok(w) => keeps_edge(named, w), .Err(no) => { trial.failed(); address.lets_go(); fail no } }
+    let words = match try edge_words(own_edge(named), named, asked, phux_beside(installed(started_as()))) { .Ok(w) => w, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
+    words = match try keeps_edge(named, words) { .Ok(w) => w, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
     let helper = match move (try greeted_edge(words, named, told)) { .Ok(h) => h, .Err(no) => { trial.failed(); address.lets_go(); fail no } }
     match move (try opens(path, lock, named)) {
         .Ok((kept, host)) => {

@@ -45,6 +45,11 @@ pub fn own_build() -> Build fails { phux.Refusal } {
     if name.sha.is_empty() { .Numbered(version) } else { built_for().build(version, name.sha) }
 }
 
+/// A server of a release goes on only as another release. Packaging puts the edge into one, and nobody else does.
+pub fn build_kind() -> str needs { inside.Program, std.sys.Process } {
+    if place.is_dev() { "dev" } else if inside.edge_hash() is .Some(_) { "release" } else { "local" }
+}
+
 /// The version with the build, as a server says it.
 pub fn own_label() -> str {
     let .Some(version) = version_of(phux.VERSION) else { return phux.VERSION }
