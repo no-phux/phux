@@ -167,7 +167,9 @@ priv fn Reader.word(mut r: Reader, root: Node, word: str) fails { Misuse } {
     let here = root.at(r.line.path)
     if !r.any && !r.plain {
         if here.child(word) is .Some(i) {
+            let mixes = here.spec.said.unmixed && r.line.given[r.line.path.len()].slots.any({ s => s.times > 0 })
             r.line.path.push(i)
+            if mixes { fail .Mixed(root.at(r.line.path).name()) }
             r.line.given.push(Given.of(root.at(r.line.path).spec))
             r.filled = 0
             return

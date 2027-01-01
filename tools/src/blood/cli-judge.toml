@@ -30,7 +30,6 @@ rust = [
   "migrate",
   "mission",
   "omarchy",
-  "pair",
   "policy",
   "preview-upgrade",
   "relay",

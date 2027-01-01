@@ -2,16 +2,16 @@
 namespace phux.later
 
 /// What an administrator turned off (docs/machine-policy.md) is for the command to refuse, not for the server:
-/// - `pair` alone, `pair rotate` and `pair confirm` ask for `allow-pairing` before anything else, and `relay` for
-///   `allow-relay`. Exit 2, code `permission_denied`, the words of `MachinePolicy::refusal` in crates/phux-config, with
-///   its `REMEDY`. A policy that can't be trusted, or that needs a newer phux, locks all of it.
+/// - `relay` asks for `allow-relay` before anything else, as `pair` does for `allow-pairing`. Exit 2, code
+///   `permission_denied`, the words of `MachinePolicy::refusal` in crates/phux-config, with its `REMEDY`. A policy that
+///   can't be trusted, or that needs a newer phux, locks all of it.
 /// - `forward` and every other way out ask `MachinePolicy::transport`. `phux-edge` does so for `--remote` and `box/@1`.
 ///
 /// The same as `rust` in tools/src/blood/cli-judge.toml, without those that only phux itself runs.
-pub const NAMES: [str; 21] = [
+pub const NAMES: [str; 20] = [
     "bootstrap", "claim", "forward",
     "host add", "host discover", "host join", "host minimal", "host renew", "host ticket", "host upgrade",
-    "mail", "migrate", "mission", "omarchy", "pair", "policy", "preview-upgrade", "relay", "share", "web",
+    "mail", "migrate", "mission", "omarchy", "policy", "preview-upgrade", "relay", "share", "web",
     "workload",
 ]
 

@@ -32,7 +32,7 @@ pub fn Plan.settle(p: Plan, mut out: phux.Out) -> bool needs { phux.Io } fails {
 }
 
 /// A paired server does not start on a state folder that others may look into.
-priv fn tightened(dir: str) needs { phux.Io } fails { phux.Why } {
+pub fn tightened(dir: str) needs { phux.Io } fails { phux.Why } {
     let .Ok(s) = try std.sys.Fs.lstat(dir) else { return }
     if !(s.kind is .Dir) || s.mode & 0o077 == 0 { return }
     phux.files.with_mode(dir, (s.mode & 0o700).to_u32()) catch { e => fail phux.Why { text: "could not make ${dir} owner-only: ${e.text}" } }
