@@ -7,7 +7,10 @@ namespace phux.host
 /// the machines a hub links and dials for its users (`[[satellites]]`).
 @derive(phux.Family)
 @phux.Family(name: "host", also: "machine", heading: "Machines", order: 80, examples: "phux host add me@mini\nphux host ls\nphux host rm mini")
-pub enum Host { Add(Add), Attach(Attach), Color(Colors), Disable(Disable), Discover(Discover), Enable(Enable), Ls(Ls), Rename(Rename), Rm(Rm), Show(Show), Upgrade(Upgrade) }
+pub enum Host {
+    Add(Add), Attach(Attach), Color(Colors), Disable(Disable), Discover(Discover), Enable(Enable), Join(Join), Ls(Ls), Rename(Rename), Renew(Renew), Rm(Rm), Show(Show),
+    Ticket(Ticket), Upgrade(Upgrade),
+}
 
 /// Attach to a registered remote host (same as `phux attach NAME`)
 @derive(phux.Verb)
@@ -142,6 +145,9 @@ pub fn run(c: Host, mut out: phux.Out) -> u8 needs { phux.Shows } fails { phux.R
         .Disable(one) => turn(one.name, false, mut out)?,
         .Discover(one) => discover(one, mut out)?,
         .Upgrade(one) => upgrade(one.name, mut out)?,
+        .Join(one) => join(one, mut out)?,
+        .Renew(one) => renew(one, mut out)?,
+        .Ticket(one) => ticket(one, mut out)?,
         .Enable(one) => turn(one.name, true, mut out)?,
         .Ls(one) => list(one.role, mut out)?,
         .Rename(one) => rename(one, mut out)?,

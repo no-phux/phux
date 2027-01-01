@@ -164,7 +164,12 @@ priv fn identities(k: Result<config.Loaded, config.Trouble>) -> Check needs { ph
         let why = if k is .Err(e) { e.text() } else { "" }
         return warn("client-certs", "could not read the remote registry (${why})", "fix the config (`phux config check`), then rerun `phux doctor`")
     }
-    identities_of(l.config.remote)
+    let here = identities_of(l.config.remote)
+    let left = phux.host.unfinished()
+    if left.is_empty() { return here }
+    let (wrong, fixes): (Vec<str>, Vec<str>) = ([why.clone() for (why, _) in left], ["run `${std.text.join([fix.clone() for (_, fix) in left], "`, `")}`, which takes it back"])
+    if here.status == "warn" { wrong.push(here.detail.clone()); if here.hint is .Some(hint) { fixes.push(hint.clone()) } }
+    warn("client-certs", std.text.join(wrong, "; "), std.text.join(fixes, "; "))
 }
 
 /// Until when each is good, or what is to be done. Only the certificates are read.
