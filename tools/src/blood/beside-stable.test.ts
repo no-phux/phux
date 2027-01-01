@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { differences, lost } from "./beside-stable.ts";
+import { differences, lost, unexpected } from "./beside-stable.ts";
 
 const stable = { both: null, icon: null, old: "no", neither: "no" };
 const next = { both: null, icon: "no icon", old: null, neither: "no" };
@@ -7,6 +7,14 @@ const next = { both: null, icon: "no icon", old: null, neither: "no" };
 test("only what the phux that is out does is asked of the next", () => {
   expect(lost(stable, next)).toEqual(["icon"]);
   expect(lost(stable, {})).toEqual(["both", "icon"]);
+});
+
+test("the phux that is out fails only what it is known to fail", () => {
+  expect(unexpected({ both: null }, {})).toEqual([]);
+  expect(unexpected(stable, {})).toEqual(["old", "neither"]);
+  expect(unexpected(stable, { old: "why", neither: "why" })).toEqual([]);
+  expect(unexpected(stable, { old: "why", neither: "why", both: "why" })).toEqual(["both"]);
+  expect(unexpected({}, { gone: "why" })).toEqual(["gone"]);
 });
 
 test("the table names what fails with either", () => {
