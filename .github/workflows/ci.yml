@@ -311,6 +311,32 @@ jobs:
       # Only just from the pinned nixpkgs; Node, npm and Bun stay the ones above.
       - run: jdix x --no-build .#just -- just agent-integrations-check
 
+  # What `native` tries Neovim with, built while it compiles phux.
+  engine:
+    name: engine and terminal client
+    needs: plan
+    if: needs.plan.outputs.native == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+          compiler: "false"
+      - run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
+      # blood-engine looks for it under this name.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-x86_64-unknown-linux-gnu
+          path: ${{ env.GHOSTTY_DIR }}
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
   # A clean contributor machine: rustup, the pinned Zig, no Nix, no cache.
   native:
     name: native setup
@@ -346,12 +372,12 @@ jobs:
           tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
       # As in blood-rest.yml: a phux built from source holds no terminal client, so the test is
-      # given one.
+      # given one. `engine` is long done by now. When it is not, both are built here.
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
           compiler: "false"
-      - run: bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
+      - run: '[ -x "$GHOSTTY_DIR/bin/bphux" ] || bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"'
       - run: cargo build --locked -p phux --bin phux
       - name: Standalone Neovim and two real TUI clients
         run: |
@@ -370,7 +396,7 @@ jobs:
     # Fresh drafts leave ci absent. This cannot revoke older same-SHA checks:
     # automated arming must first pass pr-ready-ci (docs/ci.md).
     name: ${{ github.event.pull_request.draft && 'ci (draft)' || 'ci' }}
-    needs: [plan, guards, lint, test-build, tests, e2e, icount, integrations, native, rune]
+    needs: [plan, guards, lint, test-build, tests, e2e, icount, integrations, engine, native, rune]
     if: always() && github.event.action != 'closed'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
