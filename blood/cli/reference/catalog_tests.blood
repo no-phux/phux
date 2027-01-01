@@ -1,35 +1,6 @@
-/// The tools beside those of the Rust program, whose catalog is checked in until the switch. What they take and say
-/// of themselves is the same. What they answer may differ only as written here.
+/// The tools beside the checked-in catalog, from which the integrations have their types, and a plugin's manifest beside
+/// the schema that editors read.
 namespace phux.reference
-
-/// Of mail and claims.
-priv const WHO: str = "the command prints it, and the schema in Rust doesn't say so"
-
-/// What an answer has no longer (`-`) or only now (`+`), and why. Rust's schemas are mostly of what a 1.x server
-/// answers. Those here say what phux 2.0 has answered all along: crates/phux/tests/server/answers.rs holds both to it.
-priv const ANSWERS: [(str, str, str); 18] = [
-    ("phux_ls", "-hosts -hosts_complete -resources -terminals -unreachable -sessions.exec -sessions.keep_empty -sessions.panes -sessions.project -sessions.touched", "version 4, of a 1.x server"),
-    ("phux_ls", "+blocks +computers +sessions.needs_you +sessions.unseen", "version 5, of a 2.0 server"),
-    ("phux_new", "+block +replayed +satellite +started_server", "what was made, as `phux ls` has it"),
-    ("phux_spawn", "+block +session +started_server", "what was made, as `phux ls` has it"),
-    ("phux_resource_wait", "-cursor -evidence_lost -exit.exited_at_ms -exit.reason -retained +block", "2.0 says how it ended, and nothing of a journal"),
-    ("phux_ask", "-surface +answer", "a 2.0 server keeps the answer, and no surface"),
-    ("phux_insert_pane", "-direction -ratio -session_id", "a 2.0 server numbers no sessions, and only says what was put where"),
-    ("phux_insert_pane", "+new_block +target_block", "the key of a block lasts, its number does not"),
-    ("phux_move_pane", "-cross_session -direction -ratio -session_id -source_session_id", "a 2.0 server numbers no sessions, and only says what was put where"),
-    ("phux_move_pane", "+source_block +target_block", "the key of a block lasts, its number does not"),
-    ("phux_swap_pane", "-session_id", "a 2.0 server numbers no sessions, and only says what was put where"),
-    ("phux_swap_pane", "+first_block +second_block", "the key of a block lasts, its number does not"),
-    ("phux_mail_read", "+identity_note +schema_version", WHO),
-    ("phux_mail_ack", "+identity_note +schema_version", WHO),
-    ("phux_claim_take", "+identity_note +schema_version", WHO),
-    ("phux_claim_renew", "+identity_note +schema_version", WHO),
-    ("phux_claim_release", "+identity_note +schema_version", WHO),
-    ("phux_claim_list", "+schema_version", WHO),
-]
-
-/// Any answer may have these, which tell what it is about: `with_place` in mcp/added.blood.
-priv const ANYWHERE: [str; 2] = ["+computer", "+resource_id"]
 
 /// The ways that a value may be, but for the receipt of a call in the background.
 priv fn ways(v: std.json.Value, defs: std.json.Value) -> Vec<std.json.Value> {
@@ -94,26 +65,13 @@ priv fn parsed(text: str) -> Vec<std.json.Value> { [phux.values.of(l) for l in t
 
 priv fn name_of(tool: std.json.Value) -> str { phux.values.text(tool, "name") ?? "" }
 
-test "the tools differ from the checked-in ones only as written down" {
+test "the tools are the checked-in ones" {
     let was = provide { std.sys.Host } { parsed(phux.tool.repo_text("crates/phux-mcp/tests/golden/catalog.json")) }
     let now = parsed(catalog())
-    let wrong: Vec<str> = []
     let (old, new) = ([name_of(t) for t in was], [name_of(t) for t in now])
     std.test.assert_eq("the tools and their order:\n${std.text.join(old, " ")}\n${std.text.join(new, " ")}", old == new, true)
-    for t in now {
-        let name = name_of(t)
-        let Some(before) = was.find({ o => name_of(o) == name }) else { continue }
-        if !phux.values.same(phux.values.without(t, "outputSchema"), phux.values.without(before, "outputSchema")) { wrong.push("${name}: what it takes or says of itself") }
-        // Rust says of most tools nothing about what they answer.
-        if !phux.values.has(before, "outputSchema") { continue }
-        let found: Vec<str> = []
-        apart(said(before), said(t), "", mut found)
-        found.retain({ f => !ANYWHERE.any({ a => a == f }) })
-        let meant: Vec<str> = []
-        for (tool, which, _) in ANSWERS { if tool == name { meant.append_move(which.split(" ")) } }
-        for f in found { if !meant.contains(f) { wrong.push("${name}: ${f} is not written down") } }
-        for f in meant { if !found.contains(f) { wrong.push("${name}: ${f} no longer holds") } }
-    }
+    let wrong: Vec<str> = []
+    for i in 0..now.len() { if !phux.values.same(now[i], was[i]) { wrong.push("${name_of(now[i])}: write the catalog anew") } }
     expect_none(wrong)
 }
 
