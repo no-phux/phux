@@ -5,14 +5,7 @@ name: release-rehearsal
 on:
   workflow_dispatch:
   push:
-    branches: [main]
-    paths:
-      - .github/workflows/release.yml
-      - .github/workflows/release-*.yml
-      - .github/workflows/build-cli.yml
-      - .github/workflows/desk-build.yml
-      - packaging/*.sh
-      - packaging/blood-desktop/*.sh
+    branches: [trial/rehearsal]
 
 permissions:
   actions: read
