@@ -101,6 +101,34 @@ test "that a computer does not answer is taken back when it does" {
     assert l.note() == "Something else."
 }
 
+/// The server's greeting: so many keys had come on the connection before.
+priv fn greeting(came: u64) -> std.bytes.Bytes {
+    let key = bphux.server.Key { lo: 7 }.bytes()
+    let body = std.bytes.Bytes.new()
+    for id in [5u64, 10, 12] { bphux.put_field(mut body, id, key) }
+    bphux.put_field(mut body, 11, bphux.be(came, 8))
+    bphux.put_field(mut body, 13, bphux.be(4, 4))
+    let out = std.bytes.Bytes.new()
+    bphux.put_frame(mut out, bphux.HELLO_OK, body)
+    out
+}
+
+test "who comes back reads that keys did not arrive only when the server had fewer" {
+    for (came, said) in [(0u64, true), (1u64, false)] {
+        let l = Line.with(1, "box", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
+        l.server.typing.greets()
+        let (keys, here) = (std.bytes.Bytes.new(), shows([1]))
+        keys.push_bytes(here.typed())
+        l.server.typing.leaves(mut keys, true, 1)
+        l.server.typing.lost()
+        l.server.rx.push_bytes(greeting(came))
+        l.server.frames(mut l.core)?
+        l.tell_lost()
+        assert l.note().contains("didn't reach the pane") == said
+        assert l.note().is_empty() != said
+    }
+}
+
 test "a line without a connection does not wake to pack" {
     let l = Line.with(1, "", "", .Last, bphux.state.Core.new(80, 24, [1, 2]))
     l.server.retry_ns = 9
