@@ -24,6 +24,8 @@ pub enum Fault {
     Store { message: str },
     /// No keeper could be asked, or it did not answer. This is never sent.
     Keeper { message: str },
+    /// The hub was not reached or turned this computer away, before it was asked for anything. This is never sent.
+    NotAsked { message: str },
 }
 
 pub fn Fault.text(f: Fault) -> str {
@@ -40,6 +42,7 @@ pub fn Fault.text(f: Fault) -> str {
         .BadRequest { message, .. } => "work keeper: $message",
         .Store { message } => message.clone(),
         .Keeper { message } => "work keeper: $message",
+        .NotAsked { message } => message.clone(),
     }
 }
 

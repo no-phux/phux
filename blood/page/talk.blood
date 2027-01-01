@@ -13,6 +13,8 @@ pub struct Browser {
     pub session: Option<str> = .None,
     /// When it was told something and has said nothing since.
     pub silent: Option<u64> = .None,
+    /// It was asked whether it is there, and has said nothing since.
+    pub is_doubted: bool = false,
     pub now: u64 = 0,
 }
 
@@ -76,6 +78,7 @@ pub fn Browser.hears(mut b: Browser, bytes: [u8]) -> Vec<Said> {
         b.looked = end
         if end == b.rx.len() { return out }
         b.silent = .None
+        b.is_doubted = false
         if (try std.json.Value.parse_bytes(b.rx.view_of()[..end])) is .Ok(v) { if understood(v) is .Some(said) { out.push(said) } }
         b.rx.consume(end + 1)
         b.looked = 0

@@ -52,6 +52,13 @@ priv fn way_out(what: What) -> str {
     }
 }
 
+/// The channel's file is not there.
+pub fn away(channel: Channel) -> phux.Refusal {
+    let r = refusal(.Fetch, "the ${channel.name()} channel can't be read just now; nothing was changed")
+    r.remedy = "run `phux update` again in a minute"
+    r
+}
+
 /// The channel serves files that do not belong together yet.
 pub fn publishing(channel: Channel) -> phux.Refusal {
     let r = refusal(.Fetch, "the ${channel.name()} channel is being published just now; nothing was changed")

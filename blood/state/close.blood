@@ -15,7 +15,8 @@ pub fn Work.close(mut w: Work, op: wire.OpClose) fails { Refusal } {
             if !only_unshown(block, op.target) && may_be_running(block) { fail .StillRunning(key) }
         }
     }
-    if op.undo_for_ms == 0 {
+    // A session that ends when it is empty does so at once, so this is not held for that.
+    if op.undo_for_ms == 0 || w.empties_ephemeral(blocks) {
         w.landed.push(w.operation)
         return w.land(op.target, op.force, w.operation)?
     }
@@ -29,6 +30,15 @@ pub fn Work.close(mut w: Work, op: wire.OpClose) fails { Refusal } {
     let until = wire.Stamp { n: w.given.now.n.saturating_add(op.undo_for_ms.to_u64()) }
     w.reply.closing = .Some(wire.Closing { close: w.operation, until })
     w.put_close(wire.PendingClose { close: w.operation, by: w.caller.attribution(), target: op.target, asked: w.given.now, until, force: op.force })
+}
+
+/// Whether nothing that keeps it is left in a session that ends when it is empty.
+priv fn Work.empties_ephemeral(w: Work, blocks: Vec<wire.BlockKey>) -> bool {
+    blocks.any { gone =>
+        let .Some(block) = w.m.blocks.get_view(gone) else { return false }
+        let ends = if w.m.sessions.get_view(block.session) is .Some(row) { row.lifetime == .Ephemeral } else { false }
+        ends && w.m.blocks_where({ b => b.session == block.session && b.bound_to is .None && !blocks.contains(b.key) }).is_empty()
+    }
 }
 
 pub fn Work.taken_by(w: Work, target: wire.CloseTarget) -> Vec<wire.BlockKey> fails { Refusal } {
