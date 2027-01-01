@@ -149,19 +149,20 @@ pub fn Host.always_for(h: Host, i: u64) -> Option<str> {
 
 priv const USUAL_NAME: str = "default"
 
-/// The name of a session that nobody named. The same request gets the same one each time it is sent.
-pub fn Rules.name_for(r: Rules, folder: str, chance: u64) -> str {
-    let name = r.always() ?? config.session_name(r.now.defaults.session_name_template, folder, [], chance)
+/// The name of a session that nobody named. Who may not hear of the one in the settings gets another. The same request gets the same one each time it is sent.
+pub fn Rules.name_for(r: Rules, folder: str, chance: u64, hears: bool = true) -> str {
+    let always: Option<str> = if hears { r.always() } else { .None }
+    let name = always ?? config.session_name(r.now.defaults.session_name_template, folder, [], chance)
     if state.means_something_else(name) { USUAL_NAME } else { name }
 }
 
 /// A session that was asked for without a name gets one, and the shell in it runs what the settings say.
-pub fn Host.choose(h: Host, mut asked: edge.Asked, operation: wire.OperationId) {
+pub fn Host.choose(h: Host, i: u64, mut asked: edge.Asked, operation: wire.OperationId) {
     let .SessionEnsure(op) = asked.op else { return }
     if !op.name.is_empty() { return }
     let folder = h.home.clone()
     if asked.options.len() == 1 { if folder_in(asked.options[0]) is .Some(dir) { folder = dir } }
-    asked.op = .SessionEnsure(wire.OpSessionEnsure { name: h.rules.name_for(folder, operation.lo), ..op.clone() })
+    asked.op = .SessionEnsure(wire.OpSessionEnsure { name: h.rules.name_for(folder, operation.lo, h.always_for(i) is .Some(_)), ..op.clone() })
     let text = h.rules.now.defaults.spawn_on_attach.clone() ?? { return }
     if runs_instead(asked, [h.shell.clone(), "-c", text.clone()]) is .Some(now) { asked = now }
 }
