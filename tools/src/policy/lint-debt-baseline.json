@@ -84,7 +84,7 @@
     "sleep": 0
   },
   "phux-edge": {
-    "allow": 18,
+    "allow": 10,
     "unwrap": 831,
     "expect": 123,
     "sleep": 10
