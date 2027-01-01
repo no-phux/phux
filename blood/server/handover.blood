@@ -32,10 +32,12 @@ priv fn GoesOn.line(g: GoesOn) -> str {
     "{\"creator\":${std.json.encode(g.creator)},\"start\":$start,\"format\":${std.json.encode(g.carried.format)},\"bytes\":${g.carried.bytes.len()},\"fds\":$fds}"
 }
 
-/// The file without its end, which is the memory.
-pub fn written_for_next(listener: i32, lock: i32, runs: [GoesOn]) -> std.bytes.Bytes {
+/// The file without its end, which is the memory. `drawn`: there is a picture of each terminal, and no engine.
+pub fn written_for_next(listener: i32, lock: i32, runs: [GoesOn], drawn: bool = false) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
-    out.push_str(PICTURES)
+    out.push_str(if drawn { PICTURES } else { ENGINES })
+    // All engines are with their runs.
+    if !drawn { out.push_u64_le(ENGINES.len() + 8) }
     out.push_str("{\"listener\":$listener,\"store_lock\":$lock,\"runs\":[${std.text.join([g.line() for g in runs], ",")}],\"tries\":[]}\n")
     for g in runs { out.push_bytes(g.carried.bytes.view_of()) }
     out
@@ -147,7 +149,7 @@ priv fn typed_of(one: std.json.Value) -> Option<TypedInput> {
 pub fn Host.memory(h: Host, typed: [TypedInput], back: str = "null") -> str {
     let sizes: Vec<str> = []
     h.sizes.each_kept({ block, drawn => sizes.push("[${text_of(block)},${text_of(drawn.size)},${std.json.encode(drawn.scale)}]") })
-    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"settings\":${h.rules.left()},\"allowed\":${std.json.encode(h.allowed)},\"back\":$back}"
+    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"settings\":${h.rules.left()},\"awake\":${h.awake.for_next()},\"allowed\":${std.json.encode(h.allowed)},\"back\":$back}"
 }
 
 /// The programs that the process before this one started. Nobody starts another one beside them.
@@ -172,6 +174,7 @@ pub fn Host.knows_again(mut h: Host, memory: std.json.Value) {
         let scale = std.json.decode<Option<u16>>(items[2].encode()) ?? { continue }
         if fits(size, scale, size.unit) { h.sizes.goes_back(block, Drawn { size, scale }) }
     }
+    if word(memory, "awake") is .Some(name) { h.awake_as(name) }
     if word(memory, "allowed") is .Some(said) { h.allowed = machine.known_words(said) }
     h.types_again([t for one in entries(memory, "typed") if typed_of(one) is .Some(t)])
 }

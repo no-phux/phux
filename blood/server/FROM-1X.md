@@ -186,6 +186,11 @@ neither program changes.
   that it starts in `builds/` beside its store, in a folder of its own build (`builds.blood`): a link where the disk
   has links, or else a copy. It starts the edge from there also when that ends after `phux update`. The folders of other
   builds go once a server has really taken over (`who_goes_back_has_its_own_edge`).
+- From phuxd to phuxd. A program that can't read the terminals as they are is asked once more, with a picture of each
+  (`a_program_with_another_engine_gets_pictures`). A release only becomes another release, and no server but one in
+  development becomes a development build. Packaging says it in the finished program: `bun tools/main.ts build-release
+  PHUX`. **Without that no release goes to phuxd**, as the Rust server asks the same. On Linux the file that was tried is
+  the one that starts, also if another was put in its place. macOS starts no open file, so there it is only compared.
 - **Cold**: Rust opens the store that `phuxd` wrote. Tested by writing with one and reading with the other, every kind of
   record. If a later `phuxd` ever writes what Rust can't read, it raises `min_reader`, and Rust refuses and changes nothing.
 - If both fail: `phux server restore --from …before-phuxd-…` brings back the state of before. It says that what was

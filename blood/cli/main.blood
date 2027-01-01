@@ -45,7 +45,7 @@ pub fn main() -> u8 {
             return provide { std.os.ExitCleanup, bphux.net.ResizeSym, bphux.net.ParentSym } { bphux.attach_command(words[1..]) }
         }
         // Another server asks both before it becomes this program.
-        if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() { std.sys.Stdio.write_out("${phux.update.build_kind()}\n") ?? { return 1 }; return 0 }
+        if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() { std.sys.Stdio.write_out("${place.build_kind().text()}\n") ?? { return 1 }; return 0 }
         let is_asked = std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB").is_some()
         let (code, serves) = if is_asked { (0u8, Option<Vec<str>>.None) } else { provide { phux.old.Stdin, lua.Library } { answered() } }
         if !is_asked && serves is .None { return code }

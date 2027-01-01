@@ -14,7 +14,7 @@ pub enum Chore {
     /// For the call with this number.
     Read(u32, Piece),
     /// Whether this program can be run, and go on with what is in that file, if one is named.
-    Try { program: str, left: str },
+    Try { program: str, left: str, at: str },
     /// Reads the settings of this file again.
     Reread(str),
     /// Reads what the server of phux 1.x with this store had.
@@ -108,7 +108,7 @@ priv fn Files.does(f: Files, from: std.sync.Channel<Chore>) needs { Chores } {
         let rests = f.rests.load(.Acquire)
         match chore {
             .Read(number, piece) => { let _ = f.read.send(.Piece(number, if rests { .Err(failed_as(.Failed, NOT_NOW)) } else { f.at(piece.path, READ_NS, { => try piece_of(piece) }) })) },
-            .Try { program, left } => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { tried(program, left) })) },
+            .Try { program, left, at } => { let _ = f.read.send(.Tried(if rests { .Err(NOT_NOW) } else { tried(program, left, at) })) },
             .Old(at) => { let _ = f.read.send(.Old(try read_arrived(at))) },
             .Reread(path) => { let _ = f.read.send(.Settings(f.at(path, READ_NS, { => try read_rules(path) }))) },
         }
@@ -265,20 +265,22 @@ priv fn digest_of(fd: std.os.Fd) -> [u8; 32] needs { std.sys.Fs } fails { edge.N
 }
 
 /// It has `--version`, and says there whether it can go on with what it reads.
-priv const TRY: str = "exec \"$$1\" --version </dev/null"
+priv const TRY: str = "\"$$1\" --version </dev/null >/dev/null || exit $$?; PHUX_PROBE_BUILD_KIND=1 exec \"$$1\" --version </dev/null"
 priv const TRY_WITH: str = "PHUX_PROBE_UPGRADE_BLOB=1 exec \"$$1\" --version <\"$$2\""
 pub const CAN_GO_ON: str = "upgrade-blob-readable"
 /// So long a program has to answer.
 pub const TRIES_NS: u64 = 30_000_000_000
 priv const MOST_TRIED: u64 = 64 * 1024
 
-priv fn tried(program: str, left: str) -> Result<(), str> needs { std.sys.Process, machine.Helpers } {
+/// Whether `program` could take over. It is started from `at`, if that is another name for the same file.
+priv fn tried(program: str, left: str, at: str = "") -> Result<(), str> needs { std.sys.Process, machine.Helpers } {
     let c = std.sys.command("/bin/sh")
-    c.args = ["-c", if left.is_empty() { TRY.clone() } else { TRY_WITH.clone() }, "sh", program.clone(), left.clone()]
+    c.args = ["-c", if left.is_empty() { TRY.clone() } else { TRY_WITH.clone() }, "sh", if at.is_empty() { program.clone() } else { at.clone() }, left.clone()]
     c.timeout_ns = TRIES_NS
     let out = machine.run_helper(c, MOST_TRIED) catch { why => return .Err("$program can't be run: ${why}") }
     if !out.ok { return .Err("$program can't take over: ${std.text.trim(out.err)}") }
     if !left.is_empty() && !std.text.from_utf8_lossy(out.out).contains(CAN_GO_ON) { return .Err("$program does not say that it can take over") }
+    if left.is_empty() { if place.build_kind().refuses(place.BuildKind.of(std.text.from_utf8_lossy(out.out))) is .Some(why) { return .Err("$why: $program. To switch deliberately, stop this server and start the other build") } }
     .Ok(())
 }
 

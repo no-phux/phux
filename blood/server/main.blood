@@ -28,6 +28,7 @@ pub fn command(given: Vec<str>) -> u8 needs { Io, std.sys.Random, phuxd.Session,
             if asked.resume is .None { std.sys.Stdio.eprintln("  hint: ${REMEDY}"); return 1 }
         },
     }
+    if asked.resume is .Some(_) { takes_name(started_as()) }
     if asked.daemonize { let _ = phuxd.Session.setsid() }
     raises_open_limit()
     beside(asked)
