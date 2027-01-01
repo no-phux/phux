@@ -46,7 +46,8 @@ export function parsePin(source: Source, text: string): Pin {
   const root = table(JSON.parse(text));
   const url = str(root["url"]) ?? "";
   const digest = str(root["sha256"]) ?? "";
-  if (!source.from.test(url)) throw new Failure(`${source.pin}: url must be a release of its makers`);
+  if (!source.from.test(url))
+    throw new Failure(`${source.pin}: url must be a release of its makers`);
   if (!/^[0-9a-f]{64}$/.test(digest))
     throw new Failure(`${source.pin}: sha256 must be a whole checksum`);
   return { url, sha256: digest };
@@ -69,7 +70,12 @@ export function sources(all: readonly Source[] = SOURCES): void {
   }
 }
 
-function fetchSource(source: Source, { url, sha256: digest }: Pin, name: string, kept: string): void {
+function fetchSource(
+  source: Source,
+  { url, sha256: digest }: Pin,
+  name: string,
+  kept: string,
+): void {
   status("info", `fetching ${name}`);
   mkdirSync(cacheDirectory(), { recursive: true });
   const stage = mkdtempSync(`${kept}.`);
