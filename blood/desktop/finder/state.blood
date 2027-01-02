@@ -133,6 +133,7 @@ priv fn activate(mut s: State, move go: Go, o: desk.base.Over, put: desk.base.Pu
         .Show { place } => { out.asks.push(.Close); out.asks.push(.Show { place, put }) },
         .Read { place, text } => { out.asks.push(.Close); out.asks.push(.Read { place, text }) },
         .Visit { computer, session } => { out.asks.push(.Close); out.asks.push(.Visit { computer, session, put }) },
+        .Make { computer, session, cwd } => { out.asks.push(.Close); out.asks.push(.Make { computer, session, cwd, argv: [], put }) },
     }
 }
 
@@ -165,6 +166,8 @@ pub enum Go {
     /// Shows that text in the history of the pane.
     Read { place: desk.base.Place, text: str },
     Visit { computer: str, session: str },
+    /// Makes that session, with a shell in the folder.
+    Make { computer: str, session: str, cwd: str },
 }
 
 /// The heading right over a row, which comes into view with it, or the row itself.
@@ -372,6 +375,7 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     if !(mode is .Commands) && addressed(f, query) is .Some(row) { out.insert(0, row.clone()) ?? {} }
     if !(mode is .All) {
         if out.is_empty() { out.push(Row { title: "Nothing matches", why: "none", go: .None }) }
+        if mode is .Places && fresh_row(f, query, rows) is .Some(row) { out.push(row.clone()) }
         return out
     }
     let past = history(f, query)
@@ -383,6 +387,7 @@ priv fn found(s: State, f: desk.base.Facts) -> Vec<Row> {
     if !past.is_empty() { out.push(head(if full { "In panes, the first ${past.len()}" } else { "In panes" })) }
     if !refused.is_empty() { out.push(Row { title: refused, why: "none", go: .None }) }
     for h in past { out.push(h.clone()) }
+    if is_searched(f, query) && fresh_row(f, query, rows) is .Some(row) { out.push(row.clone()) }
     out
 }
 
