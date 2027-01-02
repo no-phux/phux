@@ -40,6 +40,12 @@ contexts = ["workspace"]
 command = ["phux", "creator", "mission", "--", "add"]
 
 [[actions]]
+id = "auto"
+title = "Let the board start the next open task by itself: auto HOW [--with INTEGRATION]"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "auto"]
+
+[[actions]]
 id = "board"
 title = "Open the board as a tile, with buttons: board [--with INTEGRATION]"
 contexts = ["workspace"]

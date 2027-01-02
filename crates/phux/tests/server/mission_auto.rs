@@ -341,6 +341,7 @@ fn a_guest_starts_nothing_by_it() -> Tested {
     let was = fs::read_to_string(&config)?;
     fs::write(&config, was + &plugin_in(here.home.path()))?;
     turn_on(here.home.path());
+    here.does(&["config", "reload"])?;
     here.does(&["mission", "new", "Ship it", "-s", "work"])?;
     here.does(&["mission", "add", "the owner's"])?;
     here.does(&["mission", "drop", "1"])?;

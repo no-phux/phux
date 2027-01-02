@@ -6,11 +6,6 @@ The switch goes out when the list is empty.
 
 It has two steps, each on its own word of the owner: `next` alone first, then `stable`.
 
-## To be built
-
-- Before `stable`: the next task of a mission by itself, in the plugin Missions. It is off by default and uses only what any
-  plugin can. The tests of `server::mission` and `mission_board` hold the rest of it; `mission_auto` is to hold this.
-
 ## To be seen
 
 - Every change to the server, the edge or the command line in Rust that came to main after this port was cut has its

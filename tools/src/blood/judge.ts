@@ -180,7 +180,7 @@ export interface CliList {
   readonly rust: readonly string[];
   /** Each test that does not pass yet, as `binary::module::test`, and why. */
   readonly fails: ReadonlyMap<string, string>;
-  /** Each that is red when no Rust phux helps, and why: those, and a few more. */
+  /** Those of them that are red with the server in Blood too. */
   readonly alone: ReadonlyMap<string, string>;
 }
 
@@ -190,8 +190,8 @@ export function readCliList(): CliList {
     Object.entries(table(document[name])).map(([test, cause]) => [test, str(cause) ?? ""]);
   return {
     rust: strings(document["rust"]),
-    fails: new Map(causes("fails")),
-    alone: new Map([...causes("fails"), ...causes("switch")]),
+    fails: new Map([...causes("fails"), ...causes("over_rust")]),
+    alone: new Map(causes("fails")),
   };
 }
 

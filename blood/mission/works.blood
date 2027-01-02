@@ -12,6 +12,8 @@ priv const SECOND: u64 = 1_000_000_000
 /// How often it looks while somebody sees the board, and while nobody does. Whoever reads it once gets what was drawn last.
 priv const LOOK_AGAIN: u64 = 2 * SECOND
 priv const NOBODY_LOOKS: u64 = 15 * SECOND
+/// The same while tasks start by themselves.
+priv const NEXT_WAITS: u64 = 5 * SECOND
 
 priv struct Works {
     p: Phux,
@@ -21,6 +23,12 @@ priv struct Works {
     with: Option<str>,
     folder: Option<str>,
     brief: Option<u64> = .None,
+    /// Whether the next task starts by itself, and the process of the server that it was turned on at. An upgrade keeps that
+    /// one, and a restart does not.
+    auto: Option<Auto> = .None,
+    server: Option<u64> = .None,
+    /// The words of each task, by session and number, when the owner opened its brief here last.
+    read: Vec<(str, str)> = [],
     watched: bool = false,
     shown: str = "",
 }
@@ -35,7 +43,7 @@ pub fn works(words: Vec<str>) -> u8 needs { Waits } {
     let (ready, held, looks_at): (Vec<std.sys.PollEvent>, std.bytes.Bytes, u64) = ([], std.bytes.Bytes.new(), 0)
     loop {
         let now = std.sys.Clock.now()
-        if now >= looks_at { w.draws(); looks_at = std.sys.Clock.now() + if w.watched { LOOK_AGAIN } else { NOBODY_LOOKS } }
+        if now >= looks_at { looks_at = if w.draws() { 0 } else { std.sys.Clock.now() + w.rests() } }
         let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(looks_at.saturating_sub(std.sys.Clock.now()))) ?? 0
         if ready.is_empty() { continue }
         if (std.sys.Stdio.read_in(mut held) ?? 0) == 0 { break }
@@ -52,13 +60,24 @@ pub fn works(words: Vec<str>) -> u8 needs { Waits } {
 
 priv fn says(v: std.json.Value) needs { std.sys.Stdio } { Out { json: true, ink: false, ink_err: false }.line(std.json.encode(v)) }
 
-/// Who can't be asked now is asked again.
-priv fn Works.draws(mut w: Works) needs { Io } {
-    let page = w.page() ?? { return }
-    if page == w.shown { return }
-    says(record([("page", word(page))]))
-    w.shown = page
+priv fn Works.rests(w: Works) -> u64 {
+    if w.watched { return LOOK_AGAIN }
+    if w.auto is .Some(a) { if a.stopped is .None { return NEXT_WAITS } }
+    NOBODY_LOOKS
 }
+
+/// Whether it started a task, so that there is more to see. Who can't be asked now is asked again.
+priv fn Works.draws(mut w: Works) -> bool needs { Io } {
+    if w.auto is .Some(_) { if (w.server_now() ?? { return false }) != w.server { w.auto = .None } }
+    let (world, m) = w.looks() ?? { return false }
+    let (page, next) = w.page(world, m)
+    if page != w.shown { says(record([("page", word(page))])); w.shown = page }
+    let (.Some(m), .Some(next)) = (m, next) else { return false }
+    w.starts_next(world, m, next)
+    true
+}
+
+priv fn Works.server_now(w: Works) -> Option<u64> needs { Io } fails { No } { count(w.p.ask(["status", "--json"])?, "pid") }
 
 /// What is there, and the mission of its session.
 priv fn Works.looks(w: Works) -> (World, Option<Mission>) needs { Io } fails { No } {
@@ -70,18 +89,31 @@ priv fn Works.looks(w: Works) -> (World, Option<Mission>) needs { Io } fails { N
     (move world, m)
 }
 
-priv fn Works.page(w: Works) -> str needs { Io } fails { No } {
-    let (world, m) = w.looks()?
-    let .Some(m) = m else { return NO_MISSION.clone() }
-    w.p.board(world, m).of_its_session().page(Shows { starts: w.with.is_some(), brief: w.brief }, now())
+/// The page, and the task to start now.
+priv fn Works.page(mut w: Works, world: World, m: Option<Mission>) -> (str, Option<Words>) needs { Io } {
+    let .Some(m) = m else { w.auto = .None; return (NO_MISSION.clone(), .None) }
+    let (b, next): (Board, Option<Words>) = (w.p.board(world, m).of_its_session(), .None)
+    let l = b.look()
+    if std.mem.take(mut w.auto) is .Some(a) {
+        // It was for the session that the board was in then.
+        if a.session == l.session { next = a.next(l, now()); w.auto = .Some(a) }
+    }
+    (b.page(Shows { starts: w.with.is_some(), brief: w.brief }, now(), switch_line(w.auto, l, w.with.is_some(), w.changed(l))), next)
 }
+
+/// Those that nobody has begun and that are others than the owner read.
+priv fn Works.changed(w: Works, l: Look) -> Vec<u64> {
+    [s.task for s in l.tasks if s.is_open() && w.read.any({ one => one.0 == page_of(l.session, s.task) && one.1 != s.print })]
+}
+
+/// Tasks of other sessions have the same numbers.
+priv fn page_of(session: str, n: u64) -> str { "$session $n" }
 
 priv fn Works.hears(mut w: Works, said: std.json.Value) needs { Io } {
     if has(said, "watched") { w.watched = is_set(said, "watched"); return }
     let n = count(said, "call") ?? { return }
     let out = record([("answer", number(n))])
-    if (try w.acts(said)) is .Err(why) { out = with(out, if why.code == FAILED { "failed" } else { "refused" }, word(why.message)) }
-    says(out)
+    says(match try w.acts(said) { .Ok(value) => with(out, "value", value), .Err(why) => with(out, if why.code == FAILED { "failed" } else { "refused" }, word(why.message)) })
 }
 
 /// It was tried. Everything else is refused, and nothing happened.
@@ -95,25 +127,85 @@ priv fn task_in(args: std.json.Value) -> u64 fails { No } {
     std.text.parse_u64(text(args, "task") ?? "") ?? { fail bad("say which task: {\"task\": \"3\"}") }
 }
 
-/// What a button does, for whoever pressed it.
-priv fn Works.acts(mut w: Works, said: std.json.Value) needs { Io } fails { No } {
-    let (method, n) = (text(said, "method") ?? "", task_in(at(said, "args"))?)
+/// What a button does, for whoever pressed it, and what it answers.
+priv fn Works.acts(mut w: Works, said: std.json.Value) -> std.json.Value needs { Io } fails { No } {
+    let method = text(said, "method") ?? ""
+    // Whoever turns it on elsewhere goes on from what it was.
+    if method == AUTO_OFF { return if std.mem.take(mut w.auto) is .Some(was) { record([("was", std.json.Value.parse(std.json.encode(was)) ?? .Null)]) } else { record([]) } }
     let (world, m) = w.looks()?
     let .Some(m) = m else { fail bad("this session has no mission") }
+    let (args, is_owner) = (at(said, "args"), is_set(at(said, "who"), "owner"))
+    if method == AUTO || method == AUTO_ADD {
+        if !is_owner { fail bad("only the owner lets tasks start by themselves, on the computer of this board") }
+        if method == AUTO { w.turns_on(world, m, args)? } else { w.takes_in(m, task_in(args)?, text(args, "print") ?? "") }
+        return record([])
+    }
+    let n = task_in(args)?
     match method {
-        "brief" => w.brief = if w.brief == .Some(n) { .None } else { .Some(n) },
-        "start" => w.starts(world, m, n)?,
+        "brief" => w.turns_page(m, n, is_owner),
+        "start" => w.starts(world, m, n, .None) catch { why => fail no(FAILED, why.message) },
         "take" | "done" | "reopen" => {
             let _ = w.p.change(m, n, pressed(method, asker(world, at(said, "who"))?))?
         },
         _ => fail bad("no method $method"),
     }
+    record([])
 }
 
-/// As `phux mission start` does it.
-priv fn Works.starts(w: Works, world: World, m: Mission, n: u64) needs { Io } fails { No } {
-    let with = w.with ?? { fail bad("this board was opened without an integration to start") }
-    let _ = w.p.start(world, m, Start { task: n, integration: .Some(with.clone()), folder: w.folder.clone(), extra: [], seen: .None }) catch { why => fail no(FAILED, why.message) }
+/// Show the brief of a task, or no longer. The owner has read it then; that anybody else opened it says nothing of the owner.
+priv fn Works.turns_page(mut w: Works, m: Mission, n: u64, is_owner: bool) {
+    w.brief = if w.brief == .Some(n) { .None } else { .Some(n) }
+    if w.brief is .None || !is_owner { return }
+    let t = m.task(n) ?? { return }
+    let page = page_of(m.at, n)
+    w.read.retain { one => one.0 != page }
+    w.read.push((page, t.print()))
+}
+
+priv fn Works.takes_in(mut w: Works, m: Mission, n: u64, print: str) {
+    if std.mem.take(mut w.auto) is .Some(a) { if a.session == m.at { a.add(n, print) }; w.auto = .Some(a) }
+}
+
+/// For the tasks that the caller saw.
+priv fn Works.turns_on(mut w: Works, world: World, m: Mission, args: std.json.Value) needs { Io } fails { No } {
+    let starts = w.starter()?
+    if text(args, "with") is .Some(asked) { if asked != starts { fail bad("this board starts $starts") } }
+    let most = how_many(text(args, "most") ?? "")?
+    let l = w.p.board(world, m).look()
+    if text(args, "print") != .Some(l.print()) { fail bad("the open tasks are others than you saw: look again") }
+    w.server = w.server_now()?
+    // One switch for each mission: it moves here.
+    let (next, before) = (Auto.of(l, most), w.auto.clone())
+    for b in world.boards_of(m.at) {
+        let id = text(b, "id") ?? ""
+        if id == w.block { continue }
+        let said = w.p.press(id, AUTO_OFF, record([])) catch { why => if why.code == "no_such_target" { continue } else { fail why } }
+        if before is .None && has(said, "was") { before = .Some(std.json.decode<Auto>(std.json.encode(at(said, "was"))) ?? { continue }) }
+    }
+    if before is .Some(was) { if was.session == m.at { next.after(was, l, now()) } }
+    w.auto = .Some(next)
+}
+
+priv fn Works.starter(w: Works) -> str fails { No } { w.with.clone() ?? { fail bad("this board was opened without an integration to start") } }
+
+/// Start the task that is next, and stop if that fails.
+priv fn Works.starts_next(mut w: Works, world: World, m: Mission, next: Words) needs { Io } {
+    // Who may write tasks may choose the session's name, too.
+    let by_key = m.clone()
+    by_key.session = "^${m.at}"
+    let (.Err(why)) = try w.starts(world, by_key, next.task, .Some(next.print.clone())) else { return }
+    let .Some(a) = std.mem.take(mut w.auto) else { return }
+    match why.code {
+        "mission_already_started" | "mission_not_startable" => a.forget(next.task),
+        "mission_task_changed" => a.stop(why.message),
+        _ => a.stop("task ${next.task} did not start: ${why.message}"),
+    }
+    w.auto = .Some(a)
+}
+
+/// As `phux mission start` does it, or only as the owner has `seen` it.
+priv fn Works.starts(w: Works, world: World, m: Mission, n: u64, seen: Option<str>) needs { Io } fails { No } {
+    let _ = w.p.start(world, m, Start { task: n, integration: .Some(w.starter()?), folder: w.folder.clone(), extra: [], seen: seen.clone() })?
 }
 
 /// Who pressed: a program in this block, or a person.

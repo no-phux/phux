@@ -20,13 +20,18 @@ priv fn Phux.place(p: Phux, w: World, m: Mission) -> (str, str) fails { No } {
     fail no("no_such_target", "the session ${quoted(m.session)} has nothing that a board can stand beside", "run `phux mission board` there")
 }
 
-priv fn open_board(p: Phux, w: World, m: Mission, named: Option<str>, out: Out) -> u8 needs { Io } fails { No } {
+/// A new board, and what its buttons start.
+pub fn Phux.make_board(p: Phux, w: World, m: Mission, named: Option<str>) -> (std.json.Value, Option<str>) needs { Io } fails { No } {
     let with = p.starter(named)?
     let options = record([])
     if with is .Some(one) { options = mission.with(options, "with", word(one)) }
     if p.there.is_empty() { options = mission.with(options, "folder", word(p.folder)) }
     let (flag, of) = p.place(w, m)?
-    let made = p.ask(["resource", "open", KIND.clone(), "--json", "--options", std.json.encode(options), flag, of])?
+    (p.ask(["resource", "open", KIND.clone(), "--json", "--options", std.json.encode(options), flag, of])?, with)
+}
+
+priv fn open_board(p: Phux, w: World, m: Mission, named: Option<str>, out: Out) -> u8 needs { Io } fails { No } {
+    let (made, with) = p.make_board(w, m, named)?
     if out.json { out.answer(made); return 0 }
     out.line("@${count(made, "terminal_id") ?? 0}")
     if with is .None { out.hint("`--with INTEGRATION` gives it a button that starts an agent") }

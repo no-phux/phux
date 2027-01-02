@@ -1,0 +1,185 @@
+/// One test for each thing that can become of a task.
+namespace mission
+
+priv const MINUTE: u64 = 60_000
+
+priv fn seen(task: u64, state: State) -> Seen {
+    let is_begun = !(state is .Open || state is .Taken)
+    Seen { task, state, at: if is_begun { .Some("@$task") } else { .None }, is_begun, print: "words of $task" }
+}
+
+priv fn look(all: Vec<State>) -> Look { Look { session: "s", tasks: [seen(i + 1, all[i]) for i in 0..all.len()] } }
+
+/// Three that wait, after the first.
+priv fn after(first: State) -> Look { look([first, .Open, .Open, .Open]) }
+
+/// Task 1 of four is started at 0.
+priv fn begun(most: u64 = 2) -> Auto {
+    let l = after(.Open)
+    let a = Auto.of(l, most)
+    let _ = a.next(l, 0)
+    a
+}
+
+priv fn nth(mut a: Auto, l: Look, now: u64) -> u64 { if a.next(l, now) is .Some(w) { w.task } else { 0 } }
+
+test "the next one waits for a sign of work" {
+    let (a, b, c, d) = (begun(), begun(), begun(), begun())
+    assert a.trying == .Some(1)
+    assert nth(mut a, after(.Working), MINUTE) == 0 && nth(mut a, after(.Working), 2 * MINUTE) == 2
+    let said = after(.Working)
+    said.tasks[0].said = .Some(5)
+    assert nth(mut b, said, 10) == 2 && nth(mut c, after(.Done), 10) == 2
+    // It rests now.
+    said.tasks[0].state = .Idle
+    assert nth(mut d, said, 10) == 2
+}
+
+test "never more at once than was allowed" {
+    let all: Vec<State> = [.Running, .AsksYou, .Idle, .Starting, .Away]
+    // Whoever started them, and whatever they wait for.
+    for s in all {
+        let l = look([s, .Working, .Open])
+        let (two, three) = (Auto.of(l, 2), Auto.of(l, 3))
+        assert nth(mut two, l, 0) == 0 && nth(mut three, l, 0) == 3
+    }
+    // A person who does one needs no agent.
+    let l = look([.Taken, .Working, .Open])
+    let a = Auto.of(l, 2)
+    assert nth(mut a, l, 0) == 3
+}
+
+test "the first that ends without work stops it" {
+    let all: Vec<(State, u64, str)> = [(.Stopped, 1, "task 1 ended and is not done (@1)"), (.Starting, 2 * MINUTE, "task 1 did not start (@1)"), (.Open, 2 * MINUTE, "task 1 did not start")]
+    for (s, now, why) in all {
+        let a = begun()
+        assert nth(mut a, after(s), now) == 0 && (a.stopped ?? "") == why
+        assert nth(mut a, after(.Done), now) == 0
+    }
+    let (gone, a) = (after(.Open), begun())
+    gone.tasks[0].is_begun = true
+    assert nth(mut a, gone, 1) == 0 && a.stopped == .Some("task 1 ended and is not done")
+}
+
+/// A person did that, so it is no failure, whether it is undone or not.
+test "a killed one leaves its place to the next" {
+    let killed = begun(1)
+    assert nth(mut killed, after(.Closing), 1) == 2
+    let undone = killed.clone()
+    assert nth(mut undone, look([.Working, .Working, .Open, .Open]), 2) == 0
+    let _ = undone.next(look([.Stopped, .Working, .Open, .Open]), 3)
+    assert undone.stopped == .Some("task 1 ended and is not done (@1)")
+    let (gone, again) = (look([.Open, .Working, .Open, .Open]), look([.Starting, .Working, .Open, .Open]))
+    gone.tasks[0].is_begun = true
+    again.tasks[0].at = .Some("@9")
+    for later in [gone, again] {
+        let a = killed.clone()
+        let _ = a.next(later, 5 * MINUTE)
+        assert a.stopped is .None
+    }
+}
+
+/// Quiet is what its agent says, however long it takes.
+test "an agent that works is never quiet" {
+    let (works, rests): (Vec<State>, Vec<State>) = ([.Working, .Running, .AsksYou], [.Idle, .SaysDone])
+    for s in works {
+        let a = begun(1)
+        for n in 1..600u64 { let _ = a.next(after(s), n * MINUTE) }
+        assert a.stopped is .None
+    }
+    for s in rests {
+        let a = begun(1)
+        for (one, now) in [(State.Working, 10 * MINUTE), (s, 11 * MINUTE), (State.Working, 12 * MINUTE), (s, 20 * MINUTE), (s, 22 * MINUTE - 1)] { let _ = a.next(after(one), now) }
+        assert a.stopped is .None
+        let _ = a.next(after(s), 22 * MINUTE)
+        assert a.stopped == .Some("task 1 went quiet and is not done (@1)")
+    }
+}
+
+/// Who may write to the session can add a task, change one, or open one again.
+test "only what the owner saw is started" {
+    let (l, other) = (look([.Open, .Open]), look([.Open, .Open, .Open]))
+    let a = Auto.of(l, 8)
+    other.tasks[0].print = "other words"
+    assert l.print() != other.print() && nth(mut a, other, 0) == 2
+    other.tasks[1] = seen(2, .Done)
+    assert nth(mut a, other, 1) == 0
+    // What was begun or finished is not new, even if its record says so.
+    other.tasks[1] = seen(2, .Open)
+    assert nth(mut a, other, 2) == 0
+    a.add(3, "words of 4")
+    assert nth(mut a, other, 3) == 0
+    a.add(3, "words of 3")
+    assert nth(mut a, other, 4) == 3 && a.stopped is .None
+}
+
+test "another board gets all of it" {
+    let again = std.json.decode<Auto>(std.json.encode(begun()))?
+    assert again.trying == .Some(1) && nth(mut again, after(.Done), 1) == 2
+}
+
+/// Nobody is there to notice it, so its agent reads nothing.
+test "a task that is changed once it started stops it" {
+    let (a, changed) = (begun(), after(.Working))
+    changed.tasks[0].print = "other words"
+    assert nth(mut a, changed, 1) == 0 && a.stopped == .Some("task 1 was changed since you saw it (@1)")
+    // Go on says yes to it as it is now.
+    let again = Auto.of(changed, 1)
+    again.after(a, changed, 2)
+    assert nth(mut again, changed, 3) == 0 && again.stopped is .None
+    changed.tasks[0].state = .Stopped
+    let _ = again.next(changed, 4)
+    assert again.stopped.is_some()
+}
+
+/// Another number, Go on, or the switch on another board.
+test "turned on again it still looks after what it started" {
+    let (before, l) = (begun(), after(.Working))
+    let _ = before.next(l, 1)
+    let again = Auto.of(l, 3)
+    again.after(before, l, 2)
+    // The first has still to show it.
+    assert nth(mut again, l, 3) == 0 && nth(mut again, after(.Stopped), 4) == 0 && again.stopped.is_some()
+    // What it stopped for is not looked at twice.
+    let ended = after(.Stopped)
+    let third = Auto.of(ended, 3)
+    third.after(again, ended, 5)
+    assert nth(mut third, ended, 6) == 2 && third.stopped is .None
+    // The one that is about to start is no news.
+    assert !third.is_new(ended.tasks[1]) && !third.is_new(ended.tasks[2])
+}
+
+/// Somebody was faster: that is no failure.
+test "a task that another started is left to them" {
+    let a = begun()
+    a.forget(1)
+    assert nth(mut a, after(.Working), 1) == 2 && nth(mut a, after(.Stopped), 2) == 0 && a.stopped is .None
+}
+
+test "what was quiet once and works again is still looked after" {
+    let a = begun()
+    assert nth(mut a, look([.Working, .Open, .Open]), 2 * MINUTE) == 2
+    // 2 ends while 1 happens to be idle for a moment.
+    assert nth(mut a, look([.Idle, .Stopped, .Open]), 3 * MINUTE) == 0 && a.stopped.is_some()
+    // Ten minutes later 1 works, and the owner presses Go on.
+    let now = look([.Working, .Stopped, .Open])
+    let again = Auto.of(now, 1)
+    again.after(a, now, 13 * MINUTE)
+    assert nth(mut again, now, 13 * MINUTE) == 0
+    // Then 1 ends without its work.
+    let _ = again.next(look([.Stopped, .Stopped, .Open]), 14 * MINUTE)
+    assert again.stopped.is_some()
+}
+
+test "go on after one went quiet goes on" {
+    let (a, now) = (begun(1), after(.Idle))
+    let _ = a.next(now, MINUTE)
+    let _ = a.next(now, 4 * MINUTE)
+    assert a.stopped.is_some()
+    let again = Auto.of(now, 1)
+    again.after(a, now, 5 * MINUTE)
+    assert nth(mut again, now, 5 * MINUTE) == 2
+    // If it works again it is one like the others.
+    assert nth(mut again, look([.Working, .Done, .Open]), 6 * MINUTE) == 0
+    assert nth(mut again, look([.Stopped, .Done, .Open]), 7 * MINUTE) == 0 && again.stopped.is_some()
+}
