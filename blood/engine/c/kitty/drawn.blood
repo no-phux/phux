@@ -212,11 +212,11 @@ pub fn start_render_images(state: Addr, out: Addr) -> i32 needs { std.Unsafe } {
 @export("ghostty_render_state_image_iterator_new")
 pub fn render_image_iterator_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
     let .Some(out) = out else { return INVALID }
-    provide { std.Unsafe } { provide { Heap, Call } { handle_new<DrawnWalk>(allocator, out, DrawnWalk { frame: null(), at: -1 }) } }
+    provide { std.Unsafe } { provide { Heap } { handle_new<DrawnWalk>(allocator, out, DrawnWalk { frame: null(), at: -1 }) } }
 }
 
 @export("ghostty_render_state_image_iterator_free")
-pub fn render_image_iterator_free(walk: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(walk) } } }
+pub fn render_image_iterator_free(walk: Option<Addr>) { provide { std.Unsafe } { provide { Heap } { handle_free(walk) } } }
 
 @export("ghostty_render_state_image_iterator_next")
 pub fn render_image_iterator_next(walk: Option<Addr>) -> bool {

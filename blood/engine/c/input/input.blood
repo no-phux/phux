@@ -6,7 +6,7 @@ namespace ghostty
 @repr(C) @derive(Copy)
 priv struct Owner { allocator: CAllocator, len: u64, reserved: u64 }
 
-pub fn handle_new<T: std.Copy>(allocator: Option<Addr>, out: Addr, move value: T) -> i32 needs { std.Unsafe, Heap, Call } {
+pub fn handle_new<T: std.Copy>(allocator: Option<Addr>, out: Addr, move value: T) -> i32 needs { std.Unsafe, Heap } {
     let head = std.mem.size_of<Owner>()
     let len = head + std.mem.size_of<T>()
     let .Some(block) = c_alloc(allocator, len) else { return OUT_OF_MEMORY }
@@ -16,7 +16,7 @@ pub fn handle_new<T: std.Copy>(allocator: Option<Addr>, out: Addr, move value: T
     store<Slot>(out, block.at(head).slot())
 }
 
-pub fn handle_free(handle: Option<Addr>) needs { std.Unsafe, Heap, Call } {
+pub fn handle_free(handle: Option<Addr>) needs { std.Unsafe, Heap } {
     let .Some(handle) = handle else { return }
     let block = address(handle.raw() - std.mem.size_of<Owner>())
     let owner = load<Owner>(block)
@@ -39,11 +39,11 @@ priv struct CKeyEvent {
 @export("ghostty_key_event_new")
 pub fn key_event_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
     let .Some(out) = out else { return INVALID }
-    provide { std.Unsafe } { provide { Heap, Call } { handle_new<CKeyEvent>(allocator, out, blank_key()) } }
+    provide { std.Unsafe } { provide { Heap } { handle_new<CKeyEvent>(allocator, out, blank_key()) } }
 }
 
 @export("ghostty_key_event_free")
-pub fn key_event_free(event: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(event) } } }
+pub fn key_event_free(event: Option<Addr>) { provide { std.Unsafe } { provide { Heap } { handle_free(event) } } }
 
 priv fn blank_key() -> CKeyEvent {
     CKeyEvent {
@@ -136,10 +136,10 @@ priv fn default_keys() -> engine.KeyOptions {
 @export("ghostty_key_encoder_new")
 pub fn key_encoder_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
     let .Some(out) = out else { return INVALID }
-    provide { std.Unsafe } { provide { Heap, Call } { handle_new<engine.KeyOptions>(allocator, out, default_keys()) } }
+    provide { std.Unsafe } { provide { Heap } { handle_new<engine.KeyOptions>(allocator, out, default_keys()) } }
 }
 @export("ghostty_key_encoder_free")
-pub fn key_encoder_free(encoder: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(encoder) } } }
+pub fn key_encoder_free(encoder: Option<Addr>) { provide { std.Unsafe } { provide { Heap } { handle_free(encoder) } } }
 
 @export("ghostty_key_encoder_set")
 pub fn key_encoder_set(encoder: Option<Addr>, option: i32, value: Option<Addr>) -> i32 {
@@ -225,10 +225,10 @@ pub fn key_encoder_encode(encoder: Option<Addr>, event: Option<Addr>, buf: Optio
 pub fn mouse_event_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
     let .Some(out) = out else { return INVALID }
     let blank = engine.MouseEvent { action: 0, button: engine.NO_BUTTON, mods: 0, at: engine.Position { x: 0.0, y: 0.0 } }
-    provide { std.Unsafe } { provide { Heap, Call } { handle_new<engine.MouseEvent>(allocator, out, blank) } }
+    provide { std.Unsafe } { provide { Heap } { handle_new<engine.MouseEvent>(allocator, out, blank) } }
 }
 @export("ghostty_mouse_event_free")
-pub fn mouse_event_free(event: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(event) } } }
+pub fn mouse_event_free(event: Option<Addr>) { provide { std.Unsafe } { provide { Heap } { handle_free(event) } } }
 
 @export("ghostty_mouse_event_set_action")
 pub fn mouse_event_set_action(event: Option<Addr>, action: i32) -> i32 {

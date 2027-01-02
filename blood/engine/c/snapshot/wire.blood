@@ -21,7 +21,7 @@ pub struct Source {
 priv const READ_CHUNK: u64 = 65_536
 
 /// Appends exactly `n` bytes to `out`.
-priv fn pull(mut s: Source, n: u64) -> std.bytes.Bytes needs { std.Unsafe, Heap, Call } fails { engine.Error } {
+priv fn pull(mut s: Source, n: u64) -> std.bytes.Bytes needs { std.Unsafe, Heap } fails { engine.Error } {
     let out = std.bytes.Bytes.new()
     if s.reader.call.is_null() {
         if n > s.len - s.offset { fail engine.Error.Corrupt }
@@ -36,10 +36,11 @@ priv fn pull(mut s: Source, n: u64) -> std.bytes.Bytes needs { std.Unsafe, Heap,
     let .Some(buf) = c_malloc(cap + 16) else { fail engine.Error.NoMemory }
     defer c_release(buf.slot())
     let got = buf.at((cap + 7) / 8 * 8)
+    let f = std.ffi.CFn.from_raw<fn(Option<Addr>, Addr, std.ffi.CSize, Addr) -> bool>(s.reader.call.raw())
     while left > 0 {
         let want = std.num.min(left, cap)
         let _ = store<u64>(got, 0)
-        if !Call.read(s.reader.call.raw(), s.reader.user.get(), buf, size(want), got) { fail engine.Error.Io }
+        if !f(s.reader.user.get(), buf, size(want), got) { fail engine.Error.Io }
         let count = load<u64>(got)
         if count == 0 || count > want { fail engine.Error.Corrupt }
         out.push_bytes(copy_in(buf, count))

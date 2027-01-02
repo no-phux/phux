@@ -62,7 +62,7 @@ priv fn output_of(formatter: Addr) -> Option<std.bytes.Bytes> needs { std.Unsafe
 
 @export("ghostty_formatter_terminal_new")
 pub fn formatter_terminal_new(allocator: Option<Addr>, out: Option<Addr>, terminal: Option<Addr>) -> i32 {
-    provide { std.Unsafe } { provide { Heap, Call } {
+    provide { std.Unsafe } { provide { Heap } {
         let (.Some(out), .Some(terminal)) = (out, terminal) else { return INVALID }
         let _ = store<Slot>(out, null())
         let none = CGridRef { node: null(), x: 0, y: 0 }
@@ -74,7 +74,7 @@ pub fn formatter_terminal_new(allocator: Option<Addr>, out: Option<Addr>, termin
 }
 
 @export("ghostty_formatter_free")
-pub fn formatter_free(formatter: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(formatter) } } }
+pub fn formatter_free(formatter: Option<Addr>) { provide { std.Unsafe } { provide { Heap } { handle_free(formatter) } } }
 
 @export("ghostty_formatter_set")
 pub fn formatter_set(formatter: Option<Addr>, option: i32, value: Option<Addr>) -> i32 {
@@ -100,11 +100,12 @@ pub fn formatter_set(formatter: Option<Addr>, option: i32, value: Option<Addr>) 
 priv const WRITE_CHUNK: u64 = 4096
 
 /// Hands `data` to the host's writer piece by piece.
-pub fn write_all(to: CReader, data: [u8]) -> i32 needs { std.Unsafe, Call } {
+pub fn write_all(to: CReader, data: [u8]) -> i32 needs { std.Unsafe } {
+    let f = std.ffi.CFn.from_raw<fn(Option<Addr>, [u8]) -> bool>(to.call.raw())
     let at: u64 = 0
     while at < data.len() {
         let end = std.num.min(at + WRITE_CHUNK, data.len())
-        if !Call.write(to.call.raw(), to.user.get(), data[at..end]) { return IO_ERROR }
+        if !f(to.user.get(), data[at..end]) { return IO_ERROR }
         at = end
     }
     OK
@@ -121,7 +122,7 @@ pub fn formatter_format_buf(formatter: Option<Addr>, buf: Option<Addr>, cap: std
 
 @export("ghostty_formatter_format_alloc")
 pub fn formatter_format_alloc(formatter: Option<Addr>, allocator: Option<Addr>, out_ptr: Option<Addr>, out_len: Option<Addr>) -> i32 {
-    provide { std.Unsafe } { provide { Heap, Call } {
+    provide { std.Unsafe } { provide { Heap } {
         let (.Some(formatter), .Some(out_ptr), .Some(out_len)) = (formatter, out_ptr, out_len) else { return INVALID }
         let .Some(bytes) = output_of(formatter) else { return INVALID }
         if bytes.len() == 0 { let _ = store<Slot>(out_ptr, null()); return store<u64>(out_len, 0) }

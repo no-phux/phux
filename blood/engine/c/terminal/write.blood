@@ -2,7 +2,7 @@
 /// terminal, so the terminal is back in its box before one runs.
 namespace ghostty
 
-pub fn write(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } {
+pub fn write(t: Addr, data: [u8]) needs { std.Unsafe, Heap, std.os.Libc, Media } {
     let .Some(term) = take(t) else { return }
     // libghostty answers a settings query that is cancelled as one it does not know.
     let cancelled = data.len() > 0 && (data[0] == 0x18u8 || data[0] == 0x1Au8)
@@ -19,7 +19,7 @@ pub fn write(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, M
     run(t, joined.view_of())
 }
 
-priv fn run(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Media } {
+priv fn run(t: Addr, data: [u8]) needs { std.Unsafe, Heap, std.os.Libc, Media } {
     let at: u64 = 0
     while at < data.len() {
         let .Some(term) = take(t) else { return }
@@ -36,7 +36,7 @@ priv fn run(t: Addr, data: [u8]) needs { std.Unsafe, Heap, Call, std.os.Libc, Me
 }
 
 /// Sends replies and bells. Blood's other events are repeated in more detail by `perform`.
-pub fn deliver(t: Addr, move events: Vec<vt.Event>) needs { std.Unsafe, Heap, Call } {
+pub fn deliver(t: Addr, move events: Vec<vt.Event>) needs { std.Unsafe, Heap } {
     for e in move events {
         match e {
             .Reply(bytes) => reply(t, bytes.view_of()),
@@ -47,17 +47,23 @@ pub fn deliver(t: Addr, move events: Vec<vt.Event>) needs { std.Unsafe, Heap, Ca
     }
 }
 
-pub fn reply(t: Addr, bytes: [u8]) needs { std.Unsafe, Call } {
+pub fn reply(t: Addr, bytes: [u8]) needs { std.Unsafe } {
     let fp = hook(t, OPT_WRITE_PTY)
-    if fp != 0 { Call.bytes(fp, t, user(t), bytes) }
+    if fp != 0 {
+        let f = std.ffi.CFn.from_raw<fn(Addr, Option<Addr>, [u8])>(fp)
+        f(t, user(t), bytes)
+    }
 }
 
-pub fn notify(t: Addr, option: u64) needs { std.Unsafe, Call } {
+pub fn notify(t: Addr, option: u64) needs { std.Unsafe } {
     let fp = hook(t, option)
-    if fp != 0 { Call.event(fp, t, user(t)) }
+    if fp != 0 {
+        let f = std.ffi.CFn.from_raw<fn(Addr, Option<Addr>)>(fp)
+        f(t, user(t))
+    }
 }
 
-priv fn perform(t: Addr, data: [u8], move step: engine.Step) needs { std.Unsafe, Heap, Call } {
+priv fn perform(t: Addr, data: [u8], move step: engine.Step) needs { std.Unsafe, Heap } {
     match move step {
         .Plain | .DefaultCursor | .Instead { .. } | .EraseOpen(_) | .Screen | .Wiped { .. } | .Transfer(_) | .Decode => {},
         .StatusQuery(end) => if hook(t, OPT_PROGRAM_STATUS) != 0 {
@@ -74,24 +80,28 @@ priv fn perform(t: Addr, data: [u8], move step: engine.Step) needs { std.Unsafe,
 }
 
 /// Tells the host to stop or resume drawing around synchronized output.
-pub fn render_hold(t: Addr, held: bool) needs { std.Unsafe, Call } {
+pub fn render_hold(t: Addr, held: bool) needs { std.Unsafe } {
     let fp = hook(t, OPT_RENDER_HOLD)
-    if fp != 0 { Call.hold(fp, t, user(t), held) }
+    if fp != 0 {
+        let f = std.ffi.CFn.from_raw<fn(Addr, Option<Addr>, bool)>(fp)
+        f(t, user(t), held)
+    }
 }
 
-priv fn report_size(t: Addr, kind: u64) needs { std.Unsafe, Heap, Call } {
+priv fn report_size(t: Addr, kind: u64) needs { std.Unsafe, Heap } {
     let fp = hook(t, OPT_SIZE)
     if fp == 0 { return }
     let out = c_memory(16)
     defer c_release(out.slot())
     let _ = store<engine.SizeReport>(out, engine.SizeReport { rows: 0, cols: 0, cell_w: 0, cell_h: 0 })
-    if !Call.fill(fp, t, user(t), out) { return }
+    let f = std.ffi.CFn.from_raw<fn(Addr, Option<Addr>, Addr) -> bool>(fp)
+    if !f(t, user(t), out) { return }
     let s = load<engine.SizeReport>(out)
     let text = engine.size_report(match kind { 14 => 1, 16 => 2, 18 => 3, _ => 4 }, s)
     reply(t, std.bytes.of_str(text))
 }
 
-priv fn report_title(t: Addr) needs { std.Unsafe, Call } {
+priv fn report_title(t: Addr) needs { std.Unsafe } {
     let .Some(term) = take(t) else { return }
     let on = term[0].title_report
     let text = "\x1b]l${term[0].vt.title()}\x1b\\"
@@ -99,12 +109,13 @@ priv fn report_title(t: Addr) needs { std.Unsafe, Call } {
     if on { reply(t, std.bytes.of_str(text)) }
 }
 
-priv fn report_scheme(t: Addr) needs { std.Unsafe, Heap, Call } {
+priv fn report_scheme(t: Addr) needs { std.Unsafe, Heap } {
     let fp = hook(t, OPT_COLOR_SCHEME)
     if fp == 0 { return }
     let out = c_memory(4)
     defer c_release(out.slot())
     let _ = store<i32>(out, 0)
-    if !Call.fill(fp, t, user(t), out) { return }
+    let f = std.ffi.CFn.from_raw<fn(Addr, Option<Addr>, Addr) -> bool>(fp)
+    if !f(t, user(t), out) { return }
     reply(t, std.bytes.of_str(if load<i32>(out) == 1 { "\x1b[?997;1n" } else { "\x1b[?997;2n" }))
 }

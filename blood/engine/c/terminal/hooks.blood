@@ -35,15 +35,16 @@ priv fn lend(mut l: Lent, bytes: [u8]) -> CStrView needs { std.Unsafe, Heap } {
 }
 
 /// Calls `option`'s callback with a record of type `T`, then frees everything lent for it.
-priv fn call_with<T: std.Copy>(t: Addr, option: u64, move l: Lent, move value: T) needs { std.Unsafe, Heap, Call } {
+priv fn call_with<T: std.Copy>(t: Addr, option: u64, move l: Lent, move value: T) needs { std.Unsafe, Heap } {
     let out = c_memory(std.mem.size_of<T>())
     let _ = store<T>(out, move value)
-    Call.record(hook(t, option), t, user(t), out)
+    let f = std.ffi.CFn.from_raw<fn(Addr, Option<Addr>, Addr)>(hook(t, option))
+    f(t, user(t), out)
     c_release(out.slot())
     for b in l.blocks { c_release(b) }
 }
 
-pub fn osc(t: Addr, body: [u8]) needs { std.Unsafe, Heap, Call } {
+pub fn osc(t: Addr, body: [u8]) needs { std.Unsafe, Heap } {
     let .Some((command, at)) = engine.command_of(body) else { return }
     let rest = body[at..body.len()]
     match command {
@@ -59,7 +60,7 @@ pub fn osc(t: Addr, body: [u8]) needs { std.Unsafe, Heap, Call } {
 }
 
 /// `OSC 9` is a notification, except for ConEmu's numbered commands, of which 4 is progress.
-priv fn osc9(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
+priv fn osc9(t: Addr, rest: [u8]) needs { std.Unsafe, Heap } {
     if rest.len() >= 2 && rest[0] == '4' && rest[1] == ';' {
         if progress(t, rest[2..rest.len()]) { return }
     }
@@ -71,7 +72,7 @@ priv fn osc9(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
     call_with<CNotification>(t, OPT_DESKTOP_NOTIFICATION, move l, CNotification { title, body })
 }
 
-priv fn progress(t: Addr, rest: [u8]) -> bool needs { std.Unsafe, Heap, Call } {
+priv fn progress(t: Addr, rest: [u8]) -> bool needs { std.Unsafe, Heap } {
     let semi = std.bytes.find_byte(rest, 0, rest.len(), 0x3Bu8)
     if semi != 1 || rest[0] < '0' || rest[0] > '4' { return false }
     let state = (rest[0] - '0').to_i32()
@@ -87,7 +88,7 @@ priv fn progress(t: Addr, rest: [u8]) -> bool needs { std.Unsafe, Heap, Call } {
 }
 
 /// `OSC 777 ; notify ; title ; body`.
-priv fn notification777(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
+priv fn notification777(t: Addr, rest: [u8]) needs { std.Unsafe, Heap } {
     if hook(t, OPT_DESKTOP_NOTIFICATION) == 0 { return }
     let verb = std.bytes.find_byte(rest, 0, rest.len(), 0x3Bu8)
     if !engine.is_text(rest[0..verb], "notify") || verb == rest.len() { return }
@@ -99,7 +100,7 @@ priv fn notification777(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
     call_with<CNotification>(t, OPT_DESKTOP_NOTIFICATION, move l, CNotification { title, body })
 }
 
-priv fn prompt(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
+priv fn prompt(t: Addr, rest: [u8]) needs { std.Unsafe, Heap } {
     if hook(t, OPT_SEMANTIC_PROMPT) == 0 || rest.len() == 0 { return }
     if rest.len() > 1 && rest[1] != ';' { return }
     let options = if rest.len() > 2 { rest[2..rest.len()] } else { rest[0..0] }
@@ -131,7 +132,7 @@ priv fn prompt(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
     call_with<CPrompt>(t, OPT_SEMANTIC_PROMPT, move l, p)
 }
 
-priv fn iterm(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
+priv fn iterm(t: Addr, rest: [u8]) needs { std.Unsafe, Heap } {
     if std.bytes.starts_with(rest, std.bytes.of_str("CurrentDir=")) { notify(t, OPT_PWD_CHANGED); return }
     if std.bytes.starts_with(rest, std.bytes.of_str("Copy=")) {
         let colon = std.bytes.find_byte(rest, 5, rest.len(), 0x3Au8)
@@ -140,7 +141,7 @@ priv fn iterm(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
 }
 
 /// `OSC 52 ; targets ; base64`. A `?` asks to read, which this build never allows.
-priv fn clipboard(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
+priv fn clipboard(t: Addr, rest: [u8]) needs { std.Unsafe, Heap } {
     let semi = std.bytes.find_byte(rest, 0, rest.len(), 0x3Bu8)
     if semi == rest.len() { return }
     let data = rest[semi + 1..rest.len()]
@@ -149,7 +150,7 @@ priv fn clipboard(t: Addr, rest: [u8]) needs { std.Unsafe, Heap, Call } {
     offer_clipboard(t, location, data)
 }
 
-priv fn offer_clipboard(t: Addr, location: i32, encoded: [u8]) needs { std.Unsafe, Heap, Call } {
+priv fn offer_clipboard(t: Addr, location: i32, encoded: [u8]) needs { std.Unsafe, Heap } {
     if hook(t, OPT_CLIPBOARD_WRITE) == 0 { return }
     let decoded = try { std.enc.base64_decode_vec(encoded, .Standard)? } catch { std.Malformed { .. } => return }
     // Emptying the clipboard offers nothing, as in Ghostty: it is not a copy of no text.
@@ -173,7 +174,7 @@ priv fn offer_clipboard(t: Addr, location: i32, encoded: [u8]) needs { std.Unsaf
     })
 }
 
-pub fn program_status(t: Addr, status: vt.ProgramStatus) needs { std.Unsafe, Heap, Call } {
+pub fn program_status(t: Addr, status: vt.ProgramStatus) needs { std.Unsafe, Heap } {
     if hook(t, OPT_PROGRAM_STATUS) == 0 { return }
     let .Report { state, fields } = status else { return }
     let code: i32 = match state { .Idle => 0, .Working => 1, .Done => 2, .Waiting => 3, .Failed => 4, .Clear => 5 }
@@ -192,12 +193,12 @@ pub fn program_status(t: Addr, status: vt.ProgramStatus) needs { std.Unsafe, Hea
     call_with<CStatus>(t, OPT_PROGRAM_STATUS, move l, CStatus { state: code, kind, progress, id, app, title, message })
 }
 
-pub fn clear_progress(t: Addr) needs { std.Unsafe, Heap, Call } {
+pub fn clear_progress(t: Addr) needs { std.Unsafe, Heap } {
     if hook(t, OPT_PROGRESS_REPORT) == 0 { return }
     call_with<CProgress>(t, OPT_PROGRESS_REPORT, Lent { blocks: [] }, CProgress { state: 0, progress: -1 })
 }
 
-pub fn clear_program_status(t: Addr) needs { std.Unsafe, Heap, Call } {
+pub fn clear_program_status(t: Addr) needs { std.Unsafe, Heap } {
     if hook(t, OPT_PROGRAM_STATUS) == 0 { return }
     let l = Lent { blocks: [] }
     let empty = lend(mut l, [])

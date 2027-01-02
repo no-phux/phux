@@ -190,12 +190,12 @@ pub fn free_terminal(t: Addr) needs { std.Unsafe, Heap } {
 @export("ghostty_terminal_vt_write")
 pub fn terminal_vt_write(t: Option<Addr>, data: [u8]) {
     let .Some(t) = t else { return }
-    provide { std.Unsafe } { provide { Heap, Call, Media, std.os.Libc } { write(t, data) } }
+    provide { std.Unsafe } { provide { Heap, Media, std.os.Libc } { write(t, data) } }
 }
 
 @export("ghostty_terminal_resize")
 pub fn terminal_resize(t: Option<Addr>, cols: u16, rows: u16, cell_w: u32, cell_h: u32) -> i32 {
-    provide { std.Unsafe } { provide { Heap, Call } {
+    provide { std.Unsafe } { provide { Heap } {
         let .Some(t) = t else { return INVALID }
         if cols == 0 || rows == 0 { return INVALID }
         let .Some(term) = take(t) else { return INVALID }

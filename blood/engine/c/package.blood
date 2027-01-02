@@ -6,5 +6,5 @@ Package {
         Dep { name: "engine", source: .Path { path: ".." }, caps: [.Env] }
         Dep { name: "vt", source: .Git { url: "https://github.com/anomalyco/blood.git", rev: "0a00f37dae09dcbaa4d9b5da6c14d6d806f13b55", path: "pkg/vt" }, caps: [.Env] }
     ]
-    ffi: Ffi { symbols: ["ghostty_*", "malloc", "free", "memcpy", "memset", "shm_open", "shm_unlink", "mmap", "munmap", "readlink", "@indirect"] }
+    ffi: Ffi { symbols: ["ghostty_*", "malloc", "free", "memcpy", "memset", "shm_open", "shm_unlink", "mmap", "munmap", "readlink"] }
 }

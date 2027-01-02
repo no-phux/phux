@@ -109,7 +109,7 @@ priv fn kitty_image_data(i: ImageInfo, data: i32, out: Addr) -> i32 needs { std.
 
 @export("ghostty_kitty_graphics_image_iterator_new")
 pub fn kitty_image_iterator_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
-    provide { std.Unsafe } { provide { Heap, Call } {
+    provide { std.Unsafe } { provide { Heap } {
         let .Some(out) = out else { return INVALID }
         handle_new<ImageWalk>(allocator, out, ImageWalk { items: null(), count: 0, at: -1 })
     } }
@@ -117,7 +117,7 @@ pub fn kitty_image_iterator_new(allocator: Option<Addr>, out: Option<Addr>) -> i
 
 @export("ghostty_kitty_graphics_image_iterator_free")
 pub fn kitty_image_iterator_free(walk: Option<Addr>) {
-    provide { std.Unsafe } { provide { Heap, Call } {
+    provide { std.Unsafe } { provide { Heap } {
         let .Some(walk) = walk else { return }
         c_release(load<ImageWalk>(walk).items)
         handle_free(.Some(walk))

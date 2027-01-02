@@ -11,10 +11,10 @@ pub fn mouse_encoder_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
     let blank = engine.MouseEncoder {
         event: 0, format: 0, grid: unit_grid(), pressed: false, track: false, has_last: false, last_x: 0, last_y: 0,
     }
-    provide { std.Unsafe } { provide { Heap, Call } { handle_new<engine.MouseEncoder>(allocator, out, blank) } }
+    provide { std.Unsafe } { provide { Heap } { handle_new<engine.MouseEncoder>(allocator, out, blank) } }
 }
 @export("ghostty_mouse_encoder_free")
-pub fn mouse_encoder_free(encoder: Option<Addr>) { provide { std.Unsafe } { provide { Heap, Call } { handle_free(encoder) } } }
+pub fn mouse_encoder_free(encoder: Option<Addr>) { provide { std.Unsafe } { provide { Heap } { handle_free(encoder) } } }
 
 /// Bytes ahead of the grid in `GhosttyMouseEncoderSize`.
 priv fn grid_at(value: Addr) -> Addr needs { std.Unsafe } { value.at(std.mem.size_of<u64>()) }
