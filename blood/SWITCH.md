@@ -8,8 +8,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## To be built
 
-- Before `stable`: missions as a plugin that is off by default and uses only what any plugin can. The tests of `server::mission`,
-  `mission_board` and `mission_auto` hold it then.
+- Before `stable`: the board of missions and the next task by itself, in the plugin Missions. It is off by default and uses only
+  what any plugin can. The tests of `server::mission` hold its commands; `mission_board` and `mission_auto` are to hold these.
 
 ## To be seen
 
@@ -66,7 +66,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
   computer, which asks its own `phux plugin list`. A phone has none, and one for another computer names only the plugins of this one.
 - The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
   the whole plugin for them, unless it says `manifest = 2`.
-- `phux skill` no longer tells every agent to keep a mission.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
 

@@ -1,6 +1,7 @@
 //! `phux mission`: who does what for one goal, and what is proved.
 
 use std::fs;
+use std::path::Path;
 use std::process::Command;
 
 use phux_protocol::v2::{DataAt, SessionKey};
@@ -12,7 +13,22 @@ use crate::client::Client;
 use crate::creators::{announce, block_id, list_done, register};
 use crate::data::write_at;
 use crate::door::Door;
+use crate::person::configure;
 use crate::server::{Server, built, until};
+
+/// Missions are a plugin, and off until the config says so. The phux in Rust has
+/// them in itself, and passes over this.
+pub fn turn_on(home: &Path) {
+    let config = home.join(".config/phux/config.toml");
+    let was = fs::read_to_string(config).unwrap_or_default();
+    configure(home, &(was + "\n[builtin-plugins]\nmission = true\n")).unwrap();
+}
+
+pub fn with_missions() -> Server {
+    let home = tempfile::tempdir().unwrap();
+    turn_on(home.path());
+    Server::at(home)
+}
 
 /// A session `work` with a goal.
 fn mission(server: &Server) -> String {
@@ -40,7 +56,7 @@ fn is(server: &Server, task: usize, state: &str) {
 
 #[test]
 fn a_task_is_done_only_when_its_check_passes() {
-    let server = Server::new();
+    let server = with_missions();
     let none = phux(&server, &["mission", "--json"]).refusal();
     assert_eq!(none.0, "mission_not_found");
     mission(&server);
@@ -99,7 +115,7 @@ fn a_task_is_done_only_when_its_check_passes() {
 /// The commit and whether the files were those of it.
 #[test]
 fn a_proof_names_the_commit() {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server);
     let repo = server.home.path().join("repo");
     fs::create_dir(&repo).unwrap();
@@ -128,7 +144,7 @@ fn a_proof_names_the_commit() {
 /// Where only one can be meant, nobody has to name it.
 #[test]
 fn the_only_one_is_meant() {
-    let server = Server::new();
+    let server = with_missions();
     let new = ["mission", "new", "Ship it", "--json"];
     assert_eq!(phux(&server, &new).refusal().0, "ambiguous_target");
     with(&server, "work", &["cat"]);
@@ -175,7 +191,7 @@ fn the_only_one_is_meant() {
 
 #[test]
 fn many_add_at_once_and_none_is_lost() {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server);
     let mut numbers = std::thread::scope(|scope| {
         let adds = [(); 20].map(|()| scope.spawn(|| add(&server, "a").as_u64().unwrap()));
@@ -189,7 +205,7 @@ fn many_add_at_once_and_none_is_lost() {
 /// It is told where to read, and no shell sees the brief.
 #[test]
 fn an_agent_is_started_on_a_task_and_outlives_the_server() {
-    let mut server = Server::new();
+    let mut server = with_missions();
     plugin(&server);
     let template = server.home.path().join("plugin/integrations/fake.toml");
     let was = fs::read_to_string(&template).unwrap();
@@ -220,7 +236,7 @@ fn an_agent_is_started_on_a_task_and_outlives_the_server() {
 /// Typed in a block, it means the task of that block.
 #[test]
 fn a_block_speaks_of_its_own_task() {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server);
     add(&server, "a");
     add(&server, "b");
@@ -239,7 +255,7 @@ fn a_block_speaks_of_its_own_task() {
 /// A terminal is only one kind of block.
 #[test]
 fn a_block_of_any_creator_does_a_task() {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server);
     add(&server, "a");
     let mut door = Door::open(&server.socket());
@@ -265,7 +281,7 @@ fn a_block_of_any_creator_does_a_task() {
 /// The tasks go with their session, so it is said before.
 #[test]
 fn a_kill_names_the_open_tasks() {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server);
     add(&server, "the login page");
     let asked = phux(&server, &["kill", "work"]);
@@ -276,7 +292,7 @@ fn a_kill_names_the_open_tasks() {
 /// What a later phux wrote otherwise hides no other task, and keeps no session.
 #[test]
 fn a_task_that_cannot_be_read_stops_nothing() {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server);
     add(&server, "the login page");
     with(&server, "other", &["cat"]);
@@ -311,7 +327,7 @@ fn a_task_that_cannot_be_read_stops_nothing() {
 /// What phux 1.x kept comes once, and its file stays as it is.
 #[test]
 fn old_tasks_are_brought_once_and_kept() {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server);
     let import = ["mission", "import", "--json"];
     assert_eq!(phux(&server, &import).code, Some(0), "there is no store");
@@ -354,7 +370,7 @@ fn old_store(server: &Server, tasks: &str) -> std::path::PathBuf {
 /// Two that import at the same moment, and one that was cut off before.
 #[test]
 fn no_old_task_comes_twice() {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server);
     old_store(
         &server,

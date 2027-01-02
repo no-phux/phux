@@ -19,6 +19,7 @@ Actions:
   done -- CHECK            Say that a task is done, and prove it
   drop N                   Take a task off the list without doing it
   reopen N                 Open a task again that was done or dropped
+  import [REPO]            Bring the tasks that phux 1.x kept on this computer
   help ACTION              Say more of one of these
 
 Flags:
@@ -38,7 +39,7 @@ Examples:
     $ phux mission start 1 claude-code
     $ phux mission done -- just test"#
 
-priv const EACH: [(str, str); 10] = [
+priv const EACH: [(str, str); 11] = [
     ("new", r#"Give a session a goal
 
 Usage: phux mission new [-s SESSION] GOAL
@@ -93,6 +94,14 @@ a command it is done and not checked.
   -m, --note <TEXT>   One line about it"#),
     ("drop", "Take a task off the list without doing it\n\nUsage: phux mission drop N"),
     ("reopen", "Open a task again that was done or dropped\n\nUsage: phux mission reopen N"),
+    ("import", r#"Bring the tasks that phux 1.x kept on this computer
+
+Usage: phux mission import [REPO]
+
+Each comes once, however often this is said. What phux 1.x kept stays where it
+is, unchanged.
+
+  REPO   Only those of this repository, as phux 1.x named it: github.com/acme/web"#),
     ("list", "Show the mission of this session, or all there are\n\nUsage: phux mission [-s SESSION] [-w]"),
 ]
 

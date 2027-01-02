@@ -2,7 +2,7 @@
 namespace phux.creator
 
 /// What they need beside the rest.
-pub bundle Starts = { terminal.Sys, tile.Session, std.tasks.Tasks, window.Mac }
+pub bundle Starts = { terminal.Sys, tile.Session, std.tasks.Tasks, window.Mac, store.Sqlite }
 
 /// Run a creator as a program of its own
 @derive(phux.Family)

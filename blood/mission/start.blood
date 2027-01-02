@@ -68,7 +68,11 @@ pub fn Phux.start(p: Phux, w: World, m: Mission, s: Start) -> str needs { Io } f
     let made = p.ask(argv) catch {
         why => {
             // Of one that may have begun the name is kept, for the next try.
-            if why.code != "outcome_unknown" && why.code != "server_disconnected" && why.code != "timeout" { let _ = try p.change(m, n, .NotBegun { operation: operation.clone() }) }
+            if why.code != "outcome_unknown" && why.code != "server_disconnected" && why.code != "timeout" {
+                let _ = p.change(m, n, .NotBegun { operation: operation.clone() }) catch {
+                    also => fail no(why.code, "${why.message}. And task $n still says that it is starting: ${also.message}", why.remedy, why.exit),
+                }
+            }
             fail why
         },
     }
@@ -87,9 +91,9 @@ priv fn Phux.clear(p: Phux, b: Board, n: u64) needs { Io } {
         let Option.Some(row) = b.doer(t) else { continue }
         let id = "^${t.block() ?? ""}"
         // Undoing that kill would give the task a second agent.
-        if one == n && row_state(row) is .Closing { let _ = try p.run(["kill", "--yes", id.clone()]) }
+        if one == n && row_state(row) is .Closing { let _ = p.run(["kill", "--yes", id.clone()]) ?? "" }
         // A block that somebody took the task with is theirs.
         let is_ours = text(at(t.v, "opened"), "block") == t.block()
-        if (one == n || !t.is_open()) && is_ours && row_state(row) is .Stopped { let _ = try p.run(["rm", "--yes", id.clone()]) }
+        if (one == n || !t.is_open()) && is_ours && row_state(row) is .Stopped { let _ = p.run(["rm", "--yes", id.clone()]) ?? "" }
     }
 }

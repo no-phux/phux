@@ -77,6 +77,12 @@ contexts = ["workspace"]
 command = ["phux", "creator", "mission", "--", "reopen"]
 
 [[actions]]
+id = "import"
+title = "Bring the tasks that phux 1.x kept on this computer: import [REPO]"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "import"]
+
+[[actions]]
 id = "help"
 title = "Say more of one of these: help ACTION"
 contexts = ["workspace"]

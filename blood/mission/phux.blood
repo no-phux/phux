@@ -1,7 +1,7 @@
 /// Each thing that is asked of phux is one call of its command line, as a script would make it.
 namespace mission
 
-bundle Io = { std.os.Libc, std.sys.Fs, std.sys.FsSys, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random }
+bundle Io = { std.os.Libc, std.sys.Fs, std.sys.FsSys, std.sys.Stdio, std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Random, store.Sqlite }
 
 pub struct Phux {
     /// The one that runs this.

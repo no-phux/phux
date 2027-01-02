@@ -17,8 +17,8 @@ pub struct RestItem {
 
 pub fn RestItem.text(i: RestItem) -> str { if i.fault is .Some(why) { "${i.found}: could not be read, please look at it: $why" } else { "${i.found}: ${i.fate}" } }
 
-/// The store of mail and claims is the same file in 2.0. Its missions are not read: a phux that has them can still bring the tasks.
-priv const WORK_FATE: str = "2.0 goes on with the same mail and claims. It has no missions: the tasks stay where they are"
+/// The store of mail and claims is the same file in 2.0. Its missions stay in it, and the plugin of that name can bring the tasks.
+priv const WORK_FATE: str = "2.0 goes on with the same mail and claims. The tasks stay where they are: `phux plugin enable mission`, then `phux mission import` in a session brings them"
 /// 2.0 reads the same files.
 priv const DEVICES_FATE: str = "2.0 lets them in as before"
 priv const SCROLLBACK_FATE: str = "stays where it is, and 2.0 does not show it"

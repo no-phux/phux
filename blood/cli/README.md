@@ -9,7 +9,7 @@ program, which is the one that ships.
    is a short one.
 2. Add one line to the enum of its heading (`cmd/sessions.blood`, `panes.blood`, `maintain.blood`, `scripting.blood`) and
    one to the `match` below it. A heading of your own is a new enum and a line in `cmd/all.blood`.
-3. Take it out of `rust` in `tools/src/blood/cli-judge.toml` and out of `verb/later.blood`, and run `just cli-judge`: every
+3. Take it out of `rust` in `tools/src/blood/cli-judge.toml`, and run `just cli-judge`: every
    end-to-end test has to pass but those that the file names, each with its cause.
 4. Test the help: the pages and the tools made from it are held to those in `docs/reference` and to
    `crates/phux-mcp/tests/golden/catalog.json`. A line that is meant to differ stands in `reference/differs.txt`, or in

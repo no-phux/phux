@@ -46,7 +46,7 @@ pub fn main() -> u8 {
         }
         if words.len() > 0 && words[0] == phux.keeper.WORD { return provide { store.Sqlite, store.Disk } { phux.keeper.run(words) } }
         if words.len() > 0 && words[0] == phux.again.THEN_SHELL { return phux.again.then_shell(words) }
-        let (code, args) = match of_server(words) { .Some(args) => (0u8, Option.Some(args)), .None => provide { phux.old.Stdin, phux.words.Turns, lua.Library, terminal.Sys, tile.Session, window.Mac, std.tasks.Tasks.Live, phux.forward.Resets } { answered() } }
+        let (code, args) = match of_server(words) { .Some(args) => (0u8, Option.Some(args)), .None => provide { phux.old.Stdin, phux.words.Turns, lua.Library, terminal.Sys, tile.Session, window.Mac, store.Sqlite, std.tasks.Tasks.Live, phux.forward.Resets } { answered() } }
         let .Some(given) = args else { return code }
         provide { store.Sqlite, store.Disk, std.tasks.Tasks.Live, terminal.Sys, phuxd.Session, phuxd.Limits, machine.Libproc, machine.OneList, share.Renames, phuxd.Bsd } {
             if given[0] == phux.preview.LOOKS { phux.preview.looks(given) } else { phuxd.command(given, phux.update.own_label(), phux.creator.offers()) }

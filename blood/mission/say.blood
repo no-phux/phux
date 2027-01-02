@@ -5,6 +5,7 @@ pub struct No { pub code: str, pub message: str, pub remedy: str = "", pub exit:
 
 pub fn no(code: str, message: str, remedy: str = "", exit: u8 = 1) -> No { No { code: code.clone(), message: message.clone(), remedy: remedy.clone(), exit } }
 
+@derive(Copy)
 pub struct Out { pub json: bool, pub ink: bool, pub ink_err: bool }
 
 /// `--json` and `--color` count wherever they stand before a `--`.
@@ -34,7 +35,7 @@ priv fn has_ink(fd: i32) -> bool needs { std.sys.Stdio, std.sys.Env } {
 /// A reader who has gone away is no failure.
 pub fn Out.line(o: Out, text: str) needs { std.sys.Stdio } {
     let _ = o
-    let _ = try std.sys.Stdio.write_out_or_broken_pipe("$text\n")
+    let _ = std.sys.Stdio.write_out_or_broken_pipe("$text\n") ?? false
 }
 
 pub fn Out.answer(o: Out, v: std.json.Value) needs { std.sys.Stdio } { o.line(std.json.encode_pretty(v)) }

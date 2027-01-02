@@ -5,7 +5,7 @@ namespace mission
 priv const SCHEMA: u64 = 2
 /// It leaves room for what is said and proved.
 priv const LONGEST_BRIEF: u64 = 49_152
-priv const ACTIONS: [str; 10] = ["new", "add", "show", "start", "take", "say", "done", "drop", "reopen", "help"]
+priv const ACTIONS: [str; 11] = ["new", "add", "show", "start", "take", "say", "done", "drop", "reopen", "import", "help"]
 
 pub fn run(words: Vec<str>) -> u8 needs { Io } {
     let out = Out.of(words)
@@ -140,6 +140,7 @@ priv fn takes(command: str) -> Takes {
         "take" => Takes { words: ["N"], least: 1, options: [("", "--block")] },
         "say" => Takes { words: ["TEXT"], least: 1, options: [("-t", "--task")] },
         "done" => Takes { words: [], options: [("-t", "--task"), ("-m", "--note")], ends: true },
+        "import" => Takes { words: ["REPO"] },
         _ => Takes { words: ["N"], least: 1 },
     }
 }
@@ -160,6 +161,12 @@ priv fn on_mission(command: str, words: Vec<str>, out: Out) -> u8 needs { Io } f
             let n = w.task(m, t.task(command)?)?
             let _ = p.change(m, n, .Say { by: w.me.at(), text: said })?
             p.tell(m, n, "noted", out)?
+        },
+        "import" => {
+            let came = p.import(m, t.word(0))?
+            if out.json { let now = p.mission_at(m.at, m.session)? ?? { fail no_task(0) }; out.answer(document([p.board(w, now)])); return 0 }
+            out.line(if came == 0 { "No task of phux 1.x is left to bring." } else { "Brought $came ${if came == 1 { "task" } else { "tasks" }} of phux 1.x." })
+            0
         },
         "done" => finish(p, w, m, t, out)?,
         _ => {

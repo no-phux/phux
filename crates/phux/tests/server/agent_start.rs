@@ -5,14 +5,14 @@ use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 
 use crate::cli::{Said, claude_in, phux, shows, with};
+use crate::person::configure;
 use crate::server::{Server, until};
 
 /// A template that starts what phux knows as `claude`, and says so.
 pub fn plugin(server: &Server) {
     let home = server.home.path();
-    let config = home.join(".config/phux");
-    fs::create_dir_all(&config).unwrap();
-    fs::write(config.join("config.toml"), plugin_in(home)).unwrap();
+    let was = fs::read_to_string(home.join(".config/phux/config.toml")).unwrap_or_default();
+    configure(home, &(was + &plugin_in(home))).unwrap();
 }
 
 /// The same in that home. Says what the config has to say of it.

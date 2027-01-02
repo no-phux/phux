@@ -1,6 +1,7 @@
 /// The board: each task with what its block does at this moment.
 namespace mission
 
+@derive(Copy)
 pub enum State { Open, Taken, Starting, Running, Working, AsksYou, Idle, SaysDone, Stopped, Closing, Away, Done, Dropped }
 
 pub fn State.word(s: State) -> str {

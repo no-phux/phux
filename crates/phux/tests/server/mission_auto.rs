@@ -13,6 +13,7 @@ use crate::agent_start::{plugin, plugin_in};
 use crate::cli::phux;
 use crate::client::{Client, rand_bytes, same};
 use crate::data::{read_at, write_at};
+use crate::mission::{turn_on, with_missions};
 use crate::mission_board::{Board, mission, task};
 use crate::page::guest::Host;
 use crate::server::{Server, until};
@@ -21,7 +22,7 @@ type Tested<T = ()> = Result<T, Box<dyn Error>>;
 
 /// A mission with these tasks, and a board that can start the agent `fake`.
 fn begin(tasks: &[&str]) -> Tested<(Server, Board)> {
-    let server = Server::new();
+    let server = with_missions();
     plugin(&server);
     mission(&server, tasks);
     let board = Board::open(&server, &["--with", "fake"])?;
@@ -309,7 +310,7 @@ fn a_start_takes_only_the_words_that_were_seen() -> Tested {
 /// Not the first board there is, but one that can.
 #[test]
 fn a_board_that_starts_an_agent_is_found() -> Tested {
-    let server = Server::new();
+    let server = with_missions();
     mission(&server, &["a"]);
     let blocks = || phux(&server, &["ls"]).out;
     let before = blocks();
@@ -339,6 +340,7 @@ fn a_guest_starts_nothing_by_it() -> Tested {
     let config = here.home.path().join(".config/phux/config.toml");
     let was = fs::read_to_string(&config)?;
     fs::write(&config, was + &plugin_in(here.home.path()))?;
+    turn_on(here.home.path());
     here.does(&["mission", "new", "Ship it", "-s", "work"])?;
     here.does(&["mission", "add", "the owner's"])?;
     here.does(&["mission", "drop", "1"])?;

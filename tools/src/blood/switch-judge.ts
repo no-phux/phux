@@ -199,7 +199,7 @@ function offLines(off: Unlike): readonly string[] {
 }
 
 /** What only these still ask for may be red when phux changes over: nothing of them is in phux itself. */
-const MISSIONS = "asks for mission";
+const MISSIONS: ReadonlySet<string> = new Set(["asks for mission auto", "asks for mission board"]);
 
 /** The parts of one run together, with what was green before. */
 export function added(parts: readonly Count[], before: Iterable<string>): Count {
@@ -238,7 +238,7 @@ export function countVerdict(
   const has: Help = new Map(Object.entries(all.green).map(([test, what]) => [test, new Set(what)]));
   const why: Help = new Map(Object.entries(all.red).map(([test, what]) => [test, new Set(what)]));
   const helped = green.filter((test) => (has.get(test)?.size ?? 0) > 0);
-  const missions = red.filter((test) => [...(why.get(test) ?? [])].every((w) => w === MISSIONS));
+  const missions = red.filter((test) => [...(why.get(test) ?? [])].every((w) => MISSIONS.has(w)));
   const lost = [...(before ?? [])].filter((test) => Object.hasOwn(all.red, test));
   const gone = [...(before ?? [])].filter(
     (t) => !Object.hasOwn(all.green, t) && !Object.hasOwn(all.red, t),

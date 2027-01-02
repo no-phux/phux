@@ -12,6 +12,7 @@ use crate::box_there::Any;
 use crate::client::Client;
 use crate::line::Computer;
 use crate::looks::{dismissed, not_allowed};
+use crate::mission::turn_on;
 use crate::server::{built, until};
 
 /// A server that has linked another.
@@ -131,6 +132,9 @@ fn an_answer_about_a_block_there_names_the_computer() {
 #[test]
 fn a_mission_there_names_the_computer_of_its_blocks() {
     let (near, far) = pair();
+    for one in [&near, &far] {
+        turn_on(one.home());
+    }
     far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
     far.does(&["mission", "new", "Ship it", "-s", "work"]);
     for title in ["a", "b"] {

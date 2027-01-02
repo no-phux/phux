@@ -79,7 +79,7 @@ pub fn Mission.task(m: Mission, n: u64) -> Task fails { No } {
 pub fn Mission.open(m: Mission) -> u64 { [1u8 for (_, t) in m.tasks if t.is_open()].len() }
 
 /// All count on from the last one, so who gets the number has seen every task there is.
-priv fn Mission.next(m: Mission) -> u64 {
+pub fn Mission.next(m: Mission) -> u64 {
     let last: u64 = 0
     for (n, _) in m.tasks { last = std.num.max(last, n) }
     for n in m.unread { last = std.num.max(last, n) }
@@ -151,7 +151,7 @@ pub fn line_of(m: Mission) -> Option<str> {
     .Some("${open.len()} open ${if open.len() == 1 { "task" } else { "tasks" }}: ${std.text.join(open, ", ")}")
 }
 
-priv fn Phux.say_line(p: Phux, session: str) needs { Io } fails { No } {
+pub fn Phux.say_line(p: Phux, session: str) needs { Io } fails { No } {
     loop {
         let .Some(m) = p.mission_at(session, "")? else { return }
         let (had, revision): (Option<str>, u64) = if m.line is .Some(row) { (row.value.clone(), row.revision) } else { (.None, 0) }

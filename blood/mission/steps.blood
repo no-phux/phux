@@ -29,9 +29,9 @@ pub fn Task.takes(mut t: Task, n: u64, step: Step) needs { std.sys.Clock } fails
             t.is_as_seen(n, seen)?
             t.set("starting", record([("operation", word(operation)), ("at", number(at))]))
         },
-        .Began { operation, block } => if t.starts_as() == .Some(operation.clone()) { t.is_done_by(block); t.set("opened", block.clone()) },
+        .Began { operation, block } => if t.starts_as() == .Some(operation.clone()) { t.is_done_by(block); t.set("opened", block) },
         .NotBegun { operation } => if t.starts_as() == .Some(operation.clone()) { t.set("starting", .Null) },
-        .Finish { done } => { t.is_to_do(n)?; t.set("done", done.clone()) },
+        .Finish { done } => { t.is_to_do(n)?; t.set("done", done) },
         .Drop => { t.is_to_do(n)?; t.set("dropped", number(now())) },
         .Reopen { by } => t.reopen(by),
     }
