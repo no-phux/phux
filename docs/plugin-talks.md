@@ -7,7 +7,8 @@ publish: false
 phux shows what you and an agent said in place of the agent's terminal. A
 [plugin](./plugins.md) brings the program that knows where the agent keeps it, or how
 to ask the agent. The one for [OpenCode](../plugins/opencode-talk/README.md) comes with
-phux and is on. Yours can do all that it does.
+phux after 2.2 and is on, and yours can do all that it does. phux 2.2 and older ask
+OpenCode themselves.
 
 ```toml
 [[talks]]
@@ -19,7 +20,7 @@ env = ["ACME_HOME"]
 
 - `provider` is the agent, by the name in `phux agent session open --provider`.
   When two plugins name the same agent, the first one counts, and yours come before
-  those of phux.
+  those of phux. In phux 2.2 and older `opencode` is taken.
 - `command` runs in the plugin's folder and speaks the [Agent Client
   Protocol](https://agentclientprotocol.com) on its input and output. `phux` as its
   first word is the phux that the server is.

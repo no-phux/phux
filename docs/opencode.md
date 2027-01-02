@@ -80,7 +80,7 @@ There is no **Chat** button when phux can't show it, and the command says why:
 | The plugin is missing | [Add it](#install), then start OpenCode again. |
 | OpenCode has no model yet | Choose one with `/models`. |
 | OpenCode has a server of its own (`--standalone` or `--server`) | Start it without. |
-| The plugin `opencode-talk` is off | `phux plugin enable opencode-talk` |
+| After phux 2.2: the plugin `opencode-talk` is off | `phux plugin enable opencode-talk` |
 | OpenCode 1.x, or a phux from before | Update it. |
 
 phux asks OpenCode itself for the conversation and keeps no copy.
