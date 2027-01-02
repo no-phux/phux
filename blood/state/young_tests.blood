@@ -32,3 +32,19 @@ test "a clock that went back lets nobody wait for longer than two hours, nor for
         assert young.waits_until(me, rename, wire.Stamp { n: now + store.YOUNG_MS }) is .None
     }
 }
+
+test "over the most that are kept, the oldest receipts leave the server's memory once they are two hours old" {
+    let m = Model.new(wire.HostKey { hi: 1, lo: 1 }, wire.SessionKey { hi: 1, lo: 1 }, wire.Stamp { n: 1 })
+    let now = 100 * store.YOUNG_MS
+    // So many are old, and twenty of them are more than are kept.
+    for n in 0..30 { m.receipts.insert(row(n, 0).operation, row(n, now - store.YOUNG_MS - 30 + n)) }
+    for n in 30..store.RECEIPT_CAP + 20 { m.receipts.insert(row(n, 0).operation, row(n, now - 1)) }
+    m.prune(wire.Stamp { n: now })
+    assert m.receipts.len() == store.RECEIPT_CAP && !m.receipts.contains(row(19, 0).operation) && m.receipts.contains(row(20, 0).operation)
+    // None that is young goes, however many there are, and none stays for more than a day.
+    for n in 0..50 { m.receipts.insert(row(20_000 + n, 0).operation, row(20_000 + n, now - 1)) }
+    m.prune(wire.Stamp { n: now })
+    assert m.receipts.len() == store.RECEIPT_CAP + 40
+    m.prune(wire.Stamp { n: now + store.RECEIPT_HORIZON_MS })
+    assert m.receipts.is_empty()
+}
