@@ -26,7 +26,9 @@ pub(crate) fn page() -> Page {
          sessions, or logs. The profile is `$PHUX_PROFILE` when \
          set; otherwise `dev` for a binary that is not an installed release \
          (a debug build, or one under a Cargo `target/` directory); \
-         otherwise `default`.\n\n\
+         otherwise `default`. A local build that somebody installed is \
+         theirs and behaves like a release: only a development build keeps \
+         away from the files of the installed phux.\n\n\
          The `default` profile is unsuffixed — `phux` — so paths created by \
          earlier releases stay valid. Any other profile suffixes the \
          directory name: `phux-dev`, `phux-<name>`. Below, `<profile-dir>` \
