@@ -22,6 +22,8 @@ priv linear struct Loop {
     alone_since: Option<u64>,
     /// Set while the server ends: nobody else comes in, and everybody hears why.
     ends: Option<u64>,
+    /// The programs of the terminals were told to end then.
+    has_hung_up: bool = false,
     shells: Shells,
     sessions: Sessions,
     shares: Shares,
@@ -96,8 +98,9 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         l.writes_log(mut host, now)
         l.settle(mut host, now)?
         l.keeps(host, files)
+        if l.end_at(alone_ns) is .Some(t) { if now >= t && !l.goes_on_ending(mut host, now)? { return } }
+        if l.ends is .Some(_) && !host.is_left() && !l.has_hung_up { l.hangs_up(now) }
         let end = l.end_at(alone_ns)
-        if end is .Some(t) { if now >= t { return } }
         if l.ends is .Some(_) && !host.is_left() { for i in 0..l.conns.len() { l.conns[i].leaves(now) } }
         if l.ends is .Some(_) && l.conns.is_empty() {
             // The edge still sends what it has of them.
@@ -106,7 +109,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
             if l.outside.is_gone() {
                 l.logs.ends_now(host, now)
                 l.writes_log(mut host, now)
-                if l.logs.is_gone() { return }
+                if l.logs.is_gone() && !l.shells.ts.is_closing() { return }
             }
         }
         let _ = std.sys.Poll.wait(mut l.poll, mut ready, l.wait(host, now, if files.rules_late_at() is .Some(t) { .Some(std.num.min(end ?? t, t)) } else { end }))?
@@ -254,6 +257,22 @@ priv fn Loop.part_all(mut l: Loop, mut host: Host, now: u64) needs { Io } fails 
     l.say_all(mut host, now)
     // Programs stay until what ends with the server has ended.
     for i in 0..l.conns.len() { if l.conns[i].door is .None { l.conns[i].leaves(now) } }
+}
+
+/// Its time is over. False once it has done all that it can.
+priv fn Loop.goes_on_ending(mut l: Loop, mut host: Host, now: u64) -> bool needs { Io } fails { std.sys.IoError } {
+    if l.ends is .None { l.part_all(mut host, now)?; return true }
+    if l.has_hung_up { return false }
+    l.hangs_up(now)
+    true
+}
+
+/// The programs of the terminals hear that it is over, and one that stays is killed before the server goes: nobody could
+/// see it or end it any more.
+priv fn Loop.hangs_up(mut l: Loop, now: u64) needs { Io } {
+    l.has_hung_up = true
+    l.shells.ts.hang_up(now)
+    l.ends = .Some(now + LAST_NS)
 }
 
 /// Writes what there is, drops who is gone, and tells the poll what each waits for.

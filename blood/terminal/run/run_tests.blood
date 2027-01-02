@@ -140,6 +140,27 @@ test "a server that ends does not tell what the system ended just before" {
     }
 }
 
+test "a server that ends leaves no program behind, and tells nobody how they ended" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let _ = b.sh("trap '' HUP; echo me $$$$ ; while :; do sleep 0.02; done")?
+        let stays = b.number("me ")?
+        let _ = b.sh("trap 'echo saved; exit 0' HUP; echo up; while :; do sleep 0.02; done")?
+        b.sees("up\r\n")?
+        assert(!b.ts.is_closing())
+        let before = std.sys.Clock.now()
+        b.ts.hang_up(before)
+        assert(b.ts.is_closing() && exists(stays))
+        b.sees("saved\r\n")?
+        while b.ts.is_closing() && std.sys.Clock.now() < before + 5 * S { b.round()? }
+        let took = std.sys.Clock.now() - before
+        assert(!b.ts.is_closing() && !exists(stays) && took >= GRACE_NS)
+        for _ in 0..20 { b.round()? }
+        assert(!b.news.any { news => news.what is .Ended { .. } })
+    }
+}
+
 test "a flood in one terminal holds up no other" {
     provide { std.sys.Host, std.os.Libc, Sys } {
         let b = Bench.new()?
