@@ -123,13 +123,16 @@ priv fn SignIn.close(mut s: SignIn) needs { std.os.Libc } {
 }
 
 /// Where this program is. Its arguments do not say so. One that an update has replaced since is at the same place.
+/// On a Mac the app can have got its other name since, and `ps` says the one that it was started by.
 pub fn own_path() -> str needs { std.sys.Process } {
     let c = std.sys.command("/bin/sh")
-    for a in ["-c", "readlink /proc/$$PPID/exe 2>/dev/null || ps -o comm= -p $$PPID"] { std.sys.arg(mut c, a) }
+    for a in ["-c", OWN.clone()] { std.sys.arg(mut c, a) }
     let ran: Option<std.sys.Output> = try std.sys.Process.run(c)
     let said = if ran is .Some(o) { std.text.from_utf8_lossy(o.stdout).trim().clone() } else { "" }
     if said.ends_with(" (deleted)") { said[..said.len() - 10].clone() } else { said }
 }
+
+priv const OWN: str = "readlink /proc/$$PPID/exe 2>/dev/null && exit; p=\"$$(ps -o comm= -p $$PPID)\"; [ -e \"$$p\" ] || case $$p in *'/Phux Blood.app/'*) p=\"$${p%%/Phux Blood.app/*}/Phux.app/$${p##*/Phux Blood.app/}\" ;; */Phux.app/*) p=\"$${p%%/Phux.app/*}/Phux Blood.app/$${p##*/Phux.app/}\" ;; esac; echo \"$$p\""
 
 /// What ssh started this program for, when it did: to ask the app that is open. The answer goes to standard
 /// output, where ssh reads it.

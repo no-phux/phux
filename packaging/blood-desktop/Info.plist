@@ -32,7 +32,7 @@
 		</dict>
 	</array>
 	<key>CFBundleDisplayName</key>
-	<string>Phux Blood</string>
+	<string>Phux</string>
 	<key>CFBundleExecutable</key>
 	<string>phux-blood</string>
 	<key>CFBundleIconFile</key>
@@ -42,7 +42,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>Phux Blood</string>
+	<string>Phux</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -116,12 +116,12 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>New Phux Blood Tab at Folder</string>
+				<string>New Phux Tab at Folder</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>phuxService</string>
 			<key>NSPortName</key>
-			<string>Phux Blood</string>
+			<string>Phux</string>
 			<key>NSRequiredContext</key>
 			<dict/>
 			<key>NSSendFileTypes</key>
@@ -135,12 +135,12 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>New Phux Blood Session at Folder</string>
+				<string>New Phux Session at Folder</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>phuxService</string>
 			<key>NSPortName</key>
-			<string>Phux Blood</string>
+			<string>Phux</string>
 			<key>NSRequiredContext</key>
 			<dict/>
 			<key>NSSendFileTypes</key>
