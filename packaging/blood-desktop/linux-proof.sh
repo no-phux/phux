@@ -61,7 +61,7 @@ helpers+=($!)
 sleep 2
 DISPLAY=:77 use x11 x_look x_type x_shown "$@"
 
-# PROGRAM ARGUMENT...: prints the names of the apps on the accessibility bus until Phux Blood is there.
+# PROGRAM ARGUMENT...: prints the names of the apps on the accessibility bus until Phux is there.
 # shellcheck disable=SC2016
 reader='
 ask() { gdbus call "$@" 2>/dev/null; }
@@ -74,16 +74,16 @@ for n in $(seq 100); do
   for name in $(ask --address "$bus" --dest org.a11y.atspi.Registry --object-path /org/a11y/atspi/accessible/root --method org.a11y.atspi.Accessible.GetChildren | grep -o ":[0-9.]*"); do
     said="$(ask --address "$bus" --dest "$name" --object-path /org/a11y/atspi/accessible/root --method org.freedesktop.DBus.Properties.Get org.a11y.atspi.Accessible Name)"
     echo "$name $said"
-    case "$said" in *"Phux Blood"*) kill "$app"; exit 0 ;; esac
+    case "$said" in *"<"?Phux?">"*) kill "$app"; exit 0 ;; esac
   done
   sleep 0.1
 done
 kill "$app" || { wait "$app"; echo "it ended by itself with $?: $(tail -n 2 "$APP_LOG")"; }
 exit 1'
 if DISPLAY=:77 APP_LOG="$out/reader-app.log" timeout 60 dbus-run-session -- sh -c "$reader" sh "$program" "$@" >"$out/reader.txt" 2>&1; then
-  say "ok    reader: it is called Phux Blood"
+  say "ok    reader: it is called Phux"
 else
-  say "FAIL  reader: not called Phux Blood: $(tail -2 "$out/reader.txt" | tr '\n' ' ')"
+  say "FAIL  reader: not called Phux: $(tail -2 "$out/reader.txt" | tr '\n' ' ')"
 fi
 
 w_look() { timeout 30 grim "$1"; }

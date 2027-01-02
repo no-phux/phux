@@ -7,7 +7,7 @@ export const DESKTOP_FAMILIES = ["phux-desktop-"];
 
 /**
  * The assets of `channel` among `names`, of `families`, that belong to no commit in `keep`. Those of the desktop app
- * before Phux Blood are called `phux-desktop-next.` too, for other targets. They are not ours to drop.
+ * before this app are called `phux-desktop-next.` too, for other targets. They are not ours to drop.
  */
 export function staleAssets(
   channel: CommitChannel,
