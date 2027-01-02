@@ -28,7 +28,7 @@ main commits ──► Release Please draft PR ──► ready + pr-ready-ci
 | `@phux/pi`, `@phux/opencode`, `@phux/omp` on npm; Claude and Grok plugins | `<component>-vX.Y.Z` | `agent-integration-release.yml` |
 | `phux-protocol` on crates.io | `vX.Y.Z` | `just publish-protocol`, by hand |
 | The desktop app (code name Rune) and its feed `rune.json` | `rune-vX.Y.Z` | built from `main` |
-| Phux Blood, the desktop app | `vX.Y.Z`, beside `phux` | `release.yml` → `desk-build.yml` |
+| Phux, the desktop app | `vX.Y.Z`, beside `phux` | `release.yml` → `desk-build.yml` |
 | `next` prerelease | moving `next` tag | `blood.yml` |
 | channel manifests `stable.json`, `next.json`, `lts.json` (each `.minisig`) | the `channels` release | `bun tools/main.ts release-manifest` |
 
