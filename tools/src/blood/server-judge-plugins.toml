@@ -43,6 +43,7 @@ judges = [
   "server::care::a_config_that_is_read_again_counts_for_what_starts_next",
   "server::care::doctor_finds_a_server_that_answers",
   "server::care::doctor_names_what_knows_only_the_old_phux",
+  "server::care::settings_that_the_edge_refuses_change_nothing_either",
   "server::care::what_only_counts_at_the_start_is_named",
   "server::care::who_is_attached_hears_that_the_config_was_read_again",
   "server::creators::reads::a_yes_starts_what_was_read_though_its_program_is_another_one_now",
