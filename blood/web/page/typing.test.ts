@@ -312,7 +312,8 @@ describe("on Android", () => {
     if (!fire("beforeinput", { inputType: "insertText", data })) return;
     field.value += data;
     for (const part of data.split(/(\n)/))
-      if (part !== "") fire("input", { inputType: "insertText", data: part === "\n" ? null : part });
+      if (part !== "")
+        fire("input", { inputType: "insertText", data: part === "\n" ? null : part });
   };
 
   test("a clip of several lines is a paste, and what is typed around it stays typed", async () => {
