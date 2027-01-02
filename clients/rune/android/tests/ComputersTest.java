@@ -289,10 +289,10 @@ public final class ComputersTest implements Computers.Vault {
             {KeyEvent.KEYCODE_FORWARD_DEL, 0xf728}, {KeyEvent.KEYCODE_INSERT, 0xf727},
             {KeyEvent.KEYCODE_F1, 0xf704}, {KeyEvent.KEYCODE_F12, 0xf70f},
             {KeyEvent.KEYCODE_DEL, 127}, {KeyEvent.KEYCODE_DPAD_RIGHT, 0xf703}};
-        for (int[] key : keys) assert Workspace.namedKey(key[0]) == key[1] : "key code " + key[0];
+        for (int[] key : keys) assert ChordKey.namedKey(key[0]) == key[1] : "key code " + key[0];
         // These write text: a colon with Shift is what the layout says.
         for (int code : new int[]{KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.KEYCODE_A})
-            assert Workspace.namedKey(code) == 0 : code;
+            assert ChordKey.namedKey(code) == 0 : code;
         assert ChordKey.packed(0xf701, false, false, false, false, true) == 0x10f701 : "a held arrow repeats";
         assert ChordKey.packed('c', false, true, false, false, false) == 0x80063 : "Control-C";
         assert ChordKey.packed('k', true, false, false, false, false) == 0x1006b : "Command-K, from Meta";

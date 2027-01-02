@@ -85,7 +85,23 @@ public final class TypingTest {
         compose(typing, "one");
         typing.commitText("one\ntwo", 1);
         check("one\ntwo");
+        // A finger that lands ends what is composed: it is typed then, and not again when the keyboard app ends it.
+        typing = open();
+        compose(typing, "하", "한");
+        done();
+        check("한");
+        typing.finishComposingText();
+        done();
+        check("한");
         System.out.println("A composed word goes to the shell once and leaves the cursor");
+    }
+
+    private static void done() throws Exception {
+        java.lang.reflect.Method done = editor.getClass().getDeclaredMethod("done");
+        done.setAccessible(true);
+        try { done.invoke(editor); }
+        // It ends where it tells the keyboard app to begin anew, which android.jar cannot.
+        catch (java.lang.reflect.InvocationTargetException stub) { assert "Stub!".equals(stub.getCause().getMessage()) : stub.getCause(); }
     }
 
     private static InputConnection open() throws Exception {
