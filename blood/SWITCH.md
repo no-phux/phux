@@ -62,6 +62,11 @@ What 2.2.2 does and this phux does not yet:
 - `phux mcp` describes what the tools for mail and claims answer.
 - `phux forward -R` with a port that is taken says so without the number of the error, and `-L '*:PORT'` has other words.
 
+What this phux is to do better, whatever 2.2.2 does:
+
+- When the line to OpenCode breaks while it asks and nobody looks at the chat, the question is gone from the list, though OpenCode
+  still waits. It is to be looked for again, with an end for when OpenCode is really gone.
+
 ## Goes in with the switch itself
 
 - `blood.yml` tries the way back to the `stable` that people get at that moment, before it gives out a build.
