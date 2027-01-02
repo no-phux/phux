@@ -233,62 +233,12 @@ priv fn close_settings(f: desk.base.Facts, mut out: desk.base.Out) {
     }
 }
 
-priv fn index_open(s: State, f: desk.base.Facts, o: desk.base.Over) -> bool {
-    f.hand is .Some(_) && o.what == "sheet" && s.query.trim().is_empty()
-}
-
-priv fn index_key(mut s: State, f: desk.base.Facts, msg: Msg, mut out: desk.base.Out) -> bool {
-    let rows = sheet(f.mac, f.hand)
-    let first = bounds(rows, s.at).0
-    if msg is .Take { open_section(mut s, f, first, mut out); return true }
-    if msg is .Step { by } {
-        let starts = sections(rows)
-        let at = starts.find_index({ i => i == first }) ?? 0
-        s.at = starts[step_of(at, starts.len(), by)]
-        return true
-    }
-    msg is .Nudge { .. } | .Turn { .. }
-}
-
-priv fn move_by(mut s: State, f: desk.base.Facts, what: str, by: i64) {
-    if page(s, what) is .Some((_, n)) {
-        s.pick = step_of(s.pick, n, by)
-        s.scroll.follow(n, fit(f, what), s.pick)
-        return
-    }
-    let rows = rows_of(s, f.mac, f.hand)
-    if rows.is_empty() { return }
-    s.at = step_of(s.at, rows.len(), by)
-    if is_group(rows[s.at]) { s.at = step_of(s.at, rows.len(), by) }
-    let (start, stop) = visible_rows(rows, s.at)
-    s.scroll.follow(stop, sheet_fit(f, rows, start), s.at)
-}
-
-priv fn wheel(mut s: State, f: desk.base.Facts, what: str, dy: f32) {
-    if page(s, what) is .Some((_, n)) {
-        s.pick = s.scroll.turn(dy, f.row_high(), n, fit(f, what), s.pick)
-        return
-    }
-    let rows = rows_of(s, f.mac, f.hand)
-    if s.at >= rows.len() { return }
-    // Only the visible section scrolls. Keep the stored indices in sheet coordinates.
-    let (start, stop) = visible_rows(rows, s.at)
-    s.scroll.top = s.scroll.top.saturating_sub(start)
-    s.at = start + s.scroll.turn(dy, setting_high(f), stop - start, sheet_fit(f, rows, start), s.at.saturating_sub(start))
-    s.scroll.top += start
-}
-
-priv fn step_of(from: u64, n: u64, by: i64) -> u64 {
-    if n == 0 { return 0 }
-    if by < 0 { (from + n - 1) % n } else { (from + 1) % n }
-}
-
 priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.base.Out) {
     if o.what == "themes" { keep_theme(mut s, f, mut out); return }
     if o.what == "old" { return }
     if o.what == "cursors" { keep_cursor(mut s, f, mut out); return }
     if o.what == "fonts" { keep_font(mut s, f, mut out); return }
-    let rows = rows_of(s, f.mac, f.hand)
+    let rows = rows_of(s, f.mac, f.hand, f.plugins)
     if s.at >= rows.len() { return }
     activate_setting(mut s, f, rows[s.at], mut out)
 }

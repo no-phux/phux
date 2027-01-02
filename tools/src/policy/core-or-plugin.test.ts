@@ -46,6 +46,7 @@ const SETTINGS = [
   "plugin-host-stats",
   "plugin-mission",
   "plugin-omarchy",
+  "plugin-opencode-talk",
   "plugin-teleport",
   "plugin-usage",
   "quick",

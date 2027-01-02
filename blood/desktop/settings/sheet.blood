@@ -64,7 +64,7 @@ priv fn mobile_setting_available(name: str) -> bool {
     }
 }
 
-priv const LABELS: [(str, str, str); 41] = [
+priv const LABELS: [(str, str, str); 42] = [
     ("theme", "Theme", "Colors for the window and terminal"),
     ("pane-material", "Pane material", "Solid or frosted backgrounds"),
     ("interface-style", "Corner style", "Rounded or angular controls"),
@@ -104,6 +104,7 @@ priv const LABELS: [(str, str, str); 41] = [
     ("plugin-host-stats", "Host Stats", "Sample host load, memory, swap, and disk history"),
     ("plugin-usage", "Plan Usage", "Check vendor plan limits using local sign-ins"),
     ("plugin-omarchy", "Omarchy", "Fit Phux into an Omarchy Linux desktop"),
+    ("plugin-opencode-talk", "OpenCode Chat", "Chat with OpenCode in place of its terminal"),
     ("manage-plugins", "Installed plugins & permissions", "Review custom plugins, Lua scripts, and granted permissions"),
     ("old", "From the old app", "Review imported preferences"),
 ]

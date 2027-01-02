@@ -231,8 +231,8 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     let open = a.windows[w].facts.over.any({ o => o.area == "plugins" && o.what == "ask" })
     let shows = ask is .Some(_)
     let card = a.plugins.shown()
-    // Only the page shows it.
-    let infos: Vec<desk.base.PluginInfo> = if a.windows[w].facts.over.any({ o => o.area == "plugins" }) { a.plugin_infos() } else { [] }
+    // Only the page shows them, and the settings have a switch for what is among them.
+    let infos: Vec<desk.base.PluginInfo> = if a.windows[w].facts.over.any({ o => o.area == "plugins" || o.area == "settings" }) { a.plugin_infos() } else { [] }
     let news = card != a.plugins.drawn || infos != a.windows[w].facts.plugins
     a.plugins.drawn = card.clone()
     a.windows[w].facts.plugin_card = move card

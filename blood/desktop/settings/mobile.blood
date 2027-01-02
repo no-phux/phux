@@ -10,7 +10,7 @@ priv fn mobile(s: State, f: desk.base.Facts, hand: desk.base.Hand, o: desk.base.
     let paper = ui.Style { bg: .Some(f.look.ground), pad: hand.safe, blocks_input: true, clip_children: true }
     v.col("place", ui.Box { w: .Fill, h: .Fill, align: .Center, style: v.style(paper) }) { mut v =>
         v.col("keys", ui.Box { w: .Fixed { pt: width }, h: .Fill }) { mut v =>
-            let rows = rows_of(s, f.mac, f.hand)
+            let rows = rows_of(s, f.mac, f.hand, f.plugins)
             let group = current_group(rows, visible_rows(rows, s.at).0)
             let selector = page(s, o.what)
             let title = if selector is .Some((name, _)) { name.clone() } else if o.what == "section" { group_title(group) } else { "Settings" }

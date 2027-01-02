@@ -13,7 +13,7 @@ priv fn set_material(mut s: State, f: desk.base.Facts, glass: bool, mut out: des
 }
 
 priv fn nudge(mut s: State, f: desk.base.Facts, by: i64, mut out: desk.base.Out) {
-    let rows = rows_of(s, f.mac, f.hand)
+    let rows = rows_of(s, f.mac, f.hand, f.plugins)
     if s.at >= rows.len() { return }
     match rows[s.at] {
         "meta" => write_config(mut s, f, [set_string("rune.option-as-meta", meta_beside(read_now(s).manner.meta, by))], mut out),

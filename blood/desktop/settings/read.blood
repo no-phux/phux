@@ -48,10 +48,10 @@ pub struct Read {
     pub fault: str = "",
 }
 
-/// Whether built-in plugin `name` is enabled (only `browser` defaults to on).
+/// Whether built-in plugin `name` is enabled (only `browser` and `opencode-talk` default to on).
 pub fn Read.builtin_on(r: Read, name: str) -> bool {
     for x in r.builtins { if x.0 == name { return x.1 } }
-    name == "browser"
+    name == "browser" || name == "opencode-talk"
 }
 
 /// Whether built-in plugin `name` is managed by an explicit `[[plugins]]` entry in config.

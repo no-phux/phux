@@ -1,9 +1,12 @@
 /// Which rows the sheet has now, and what each of them says.
 namespace desk.settings
 
-/// The rows now: who had the old app has one more, at the end of General.
-priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Vec<str> {
+/// The rows now: who had the old app has one more, at the end of General. `told` are the plugins that phux has.
+priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None, told: [desk.base.PluginInfo] = []) -> Vec<str> {
     let rows = sheet(mac, hand)
+    if hand is .None && knows_opencode(s, told) {
+        if rows.find_index({ r => r == "plugin-browser" }) is .Some(at) { rows.insert(at + 1, "plugin-opencode-talk") ?? {} }
+    }
     if !came(s).is_empty() {
         if rows.find_index({ r => r == "group-plugins" }) is .Some(at) {
             rows.insert(at, "old") ?? {}
@@ -16,7 +19,13 @@ priv fn rows_of(s: State, mac: bool, hand: Option<desk.base.Hand> = .None) -> Ve
     rows
 }
 
-priv const SEARCH_TERMS: [(str, str); 28] = [
+/// Whether this phux has the plugin for OpenCode, which 2.2 and older don't. It is on unless somebody turned it off, and
+/// then the config says so.
+priv fn knows_opencode(s: State, told: [desk.base.PluginInfo]) -> bool {
+    told.any({ p => p.id == "com.phux.opencode-talk" }) || read_now(s).builtins.any({ b => b.0 == "opencode-talk" })
+}
+
+priv const SEARCH_TERMS: [(str, str); 29] = [
     ("pane-material", "classic glass translucent"),
     ("repeat", "key repeat keyboard press and hold accent menu"),
     ("motion", "animations smoothness reduce motion"),
@@ -44,6 +53,7 @@ priv const SEARCH_TERMS: [(str, str); 28] = [
     ("plugin-host-stats", "builtin plugin feature flag cpu load memory swap disk"),
     ("plugin-usage", "builtin plugin feature flag plan limits quota vendor"),
     ("plugin-omarchy", "builtin plugin feature flag hyprland linux desktop"),
+    ("plugin-opencode-talk", "builtin plugin feature flag chat conversation agent"),
     ("manage-plugins", "plugins extensions lua permissions custom installed"),
 ]
 

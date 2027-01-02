@@ -79,7 +79,7 @@ priv fn sheet_fit(f: desk.base.Facts, rows: [str], start: u64) -> u64 {
 }
 
 priv fn preferences(s: State, f: desk.base.Facts, mut v: ui.View<Msg>) {
-    let rows = rows_of(s, f.mac)
+    let rows = rows_of(s, f.mac, .None, f.plugins)
     let at = std.num.min(at_of(s), rows.len().saturating_sub(1))
     let (start, stop) = visible_rows(rows, at)
     let group = current_group(rows, start)
