@@ -25,6 +25,11 @@ use super::{
     admit_upgrade, anonymous_ws_upgrade, select_ws_protocol, tls_handshake, unauthorized_response,
 };
 
+/// The system takes megabytes for a slow line, and a letter waits behind them.
+/// So much it may have beyond what it has sent. QUIC keeps to the same.
+#[cfg(target_os = "linux")]
+const UNSENT: u32 = 16 * 1024;
+
 /// TLS, then the upgrade and its token gate, each under
 /// [`HANDSHAKE_DEADLINE`]; owned inputs so it runs beside other admissions.
 pub(super) async fn ws_admit(
@@ -42,6 +47,10 @@ pub(super) async fn ws_admit(
     // ACK. Failure only costs latency.
     if let Err(err) = tcp.set_nodelay(true) {
         tracing::debug!(error = %err, "could not disable Nagle on accepted WebSocket TCP stream");
+    }
+    #[cfg(target_os = "linux")]
+    if let Err(err) = socket2::SockRef::from(&tcp).set_tcp_notsent_lowat(UNSENT) {
+        tracing::debug!(error = %err, "could not limit what waits in the system");
     }
 
     // TLS first, so the token in the upgrade request is encrypted.

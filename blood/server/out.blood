@@ -20,6 +20,9 @@ priv const OF_ONE: u64 = 4096
 pub enum About {
     /// Perhaps any view, as an answer or a change of the tree.
     Any,
+    /// The connection alone, and so nothing that a view shows. A client asks how it is while somebody types, and the
+    /// letters would wait for the answer.
+    Link,
     /// How this block is, whatever its views show.
     Block(wire.BlockKey),
     /// It is for this view, of this block.
@@ -44,6 +47,8 @@ priv struct Queued {
     is_picture: bool,
     /// The block that it is about, if it is for no view and about one alone.
     block: Option<wire.BlockKey> = .None,
+    /// Whether it may be about what a view shows.
+    is_of_views: bool = true,
     /// The number of the line that has to be in the log before, if it is for no view.
     after: u64 = 0,
     /// The view that exists for the client from here on.
@@ -90,6 +95,7 @@ pub fn Out.say<M: wire.Message>(mut o: Out, message: M, about: About = .Any, is_
     match about {
         .View(view, block) => o.line_up(view, block, move one),
         .Block(block) => { one.block = .Some(block); one.after = o.logged; o.others.push_back(one) },
+        .Link => { one.is_of_views = false; one.after = o.logged; o.others.push_back(one) },
         .Any => { one.after = o.logged; o.others.push_back(one) },
     }
     if o.total() > MOST_WAITS { o.is_lost = true }
@@ -233,7 +239,7 @@ priv fn Out.ends_turn(mut o: Out, at: u64) {
 
 priv fn Queue.begins_with_picture(line: Queue) -> bool { if line.all.front() is .Some(one) { one.is_picture } else { false } }
 priv fn Queue.oldest(line: Queue) -> u64 { if line.all.front() is .Some(one) { one.nth } else { std.u64.MAX } }
-priv fn is_about(one: Queued, line: Queue) -> bool { one.block is .None || one.block == Option.Some(line.block) }
+priv fn is_about(one: Queued, line: Queue) -> bool { one.is_of_views && (one.block is .None || one.block == Option.Some(line.block)) }
 
 /// Whether the first of a line waits for nothing that was said before it.
 priv fn Out.may_go(o: Out, line: Queue, passed: u64) -> bool { line.oldest() < o.held_from(line, passed) }

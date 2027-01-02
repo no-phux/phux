@@ -103,7 +103,7 @@ pub fn Host.carry_out_ask(mut h: Host, i: u64, ask: wire.FromClient) fails { edg
 
 priv fn Host.carry_out_allowed(mut h: Host, i: u64, client: u32, ask: wire.FromClient) fails { edge.No } {
     match ask {
-        .Ping(m) => h.say(client, server.Pong { nonce: m.nonce }),
+        .Ping(m) => h.clients[i].out.say(server.Pong { nonce: m.nonce }, .Link),
         .Apply(m) => h.apply(i, m)?,
         .ReceiptRead(m) => h.receipt_read(i, m)?,
         .HostRead(m) => { let all = h.view_of_host(i); h.say(client, server.HostViewed { request_id: m.request_id, r#view: all }) },

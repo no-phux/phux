@@ -61,6 +61,10 @@ quinn.workspace = true
 iroh.workspace = true
 rustix = { version = "1.1", default-features = false, features = ["std", "event", "fs", "net", "process", "stdio"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# What the system may hold unsent for a slow line.
+socket2 = { version = "0.6", features = ["all"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 nix = { version = "0.31", default-features = false, features = ["socket"] }

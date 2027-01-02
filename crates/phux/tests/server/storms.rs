@@ -3,6 +3,7 @@
 
 use phux_client_core::blocks::{OpenTab, Request};
 use phux_core::block::{BlockKey, CloseTarget, OnEnd};
+use phux_protocol::v2::client as ask;
 
 use crate::client::Client;
 use crate::life::{command, made, session, sh};
@@ -179,6 +180,8 @@ fn a_letter_waits_for_little_of_what_another_block_prints() {
         // It reads nothing until there is more than it can be sent.
         let enough = near.read + 2_000_000;
         near.until("much of it", |near| near.read > enough);
+        // As a client at another computer does, to hear whether it is there.
+        slow.send(ask::Ping { nonce: 1 });
         slow.type_in(view, &letter);
         near.shows(seen, &letter);
         let before = slow.read;
