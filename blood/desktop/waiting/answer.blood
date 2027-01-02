@@ -119,7 +119,7 @@ pub fn replied(mut s: State, f: desk.base.Facts, id: str, reply: desk.base.Reply
     settle(mut s, f.waiting)
     if s.held.find_index({ h => h.id == id }) is .Some(i) {
         let .Chose { at } = reply else { return }
-        let answers = approval_notice(s.held[i], with_names(f, s.held[i].computer, s.held[i].title)).answers
+        let answers = approval_notice(s.held[i], with_names(s, f, s.held[i], s.held[i].title)).answers
         // What was read in the notice is what is decided, whatever else has come since.
         if at >= answers.len() { return }
         // Nothing else would say it where the notice was.

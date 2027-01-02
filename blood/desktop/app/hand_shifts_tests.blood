@@ -138,3 +138,31 @@ test "a computer has no keyboard that could close, so an answer counts there at 
     let _ = s.turn(5)?
     assert s.says_yes(s.id_of("Delete everything?")) == [3]
 }
+
+priv fn Desk.asked(d: Desk) -> str { desk.waiting.cards(d.app.windows[0].areas.waiting, d.app.windows[0].facts)[0].text.clone() }
+
+test "the buttons of two approvals stay where they are when the name of the pane grows to several lines" {
+    let s = held(393.0, 852.0)?
+    s.app.lines[0].core.approvals = [bphux.input.ApprovalRow { id: id.clone(), title: "Close pane @2", who: "" } for id in ["aa", "bb"]]
+    s.app.lines[0].core.approvals_due = true
+    s.did = true
+    let _ = s.turn(2)?
+    s.app.command("waiting")
+    s.did = true
+    let _ = s.turn(3)?
+    let d = desk_of(move s.app)
+    d.waits(1000)
+    let before = [d.middle(id, "decide/Approve") for id in ["aa", "bb"]]
+    let said = d.asked()
+    assert said.ends_with("(@2)")
+    for p in mut d.app.lines[0].core.client.panes { p.title = "a long title ".repeat(12) }
+    let _ = d.app.settle()
+    d.follows()
+    // The list of panes has the new name.
+    assert d.app.windows[0].facts.computers.any({ c => c.sessions.any({ x => x.tabs.any({ t => t.panes.any({ p => p.name.contains("a long title a long") }) }) }) })
+    std.test.assert_eq("name", d.asked(), said)
+    assert [d.middle(id, "decide/Approve") for id in ["aa", "bb"]] == before
+    d.put(.Down { x: before[1].0, y: before[1].1 })
+    d.put(.Up { x: before[1].0, y: before[1].1 })
+    assert [w.id.clone() for w in d.app.windows[0].areas.waiting.deciding] == ["bb"]
+}
