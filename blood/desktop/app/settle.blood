@@ -32,9 +32,12 @@ pub fn App.settle(mut a: App) -> bool {
     // They need room now, and nothing else may happen for long. A command that waited for its pane finds it from now on.
     let due = a.finds_pane()
     if cards || due { let _ = a.settle_once() }
+    for w in mut a.windows { w.choose() }
     let previews = a.tend_previews()
     changed || cards || due || previews
 }
+
+priv fn Window.choose(mut w: Window) { w.areas.choose(w.facts) }
 
 priv fn App.settle_once(mut a: App) -> bool {
     a.tend_quick()
@@ -105,6 +108,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     if asked != a.asked_sign { changed = true }
     let sections = sections_of(a.plugins.all, computers)
     let says = a.widgets.says()
+    let can_drop = a.plugins.drop_handler() is .Some(_)
     let (quick, now) = (a.quick, a.now)
     let undo: Option<str> = if a.undo.is_empty() { .None } else { .Some(a.undo[a.undo.len() - 1].said()) }
     for w in mut a.windows {
@@ -129,6 +133,7 @@ priv fn App.settle_once(mut a: App) -> bool {
         w.facts.widgets = says.clone()
         w.facts.plugin_ask = .None
         w.facts.plugin_card = .None
+        w.facts.can_drop_session = can_drop
         w.facts.selection = selection_in(a.panes, w)
     }
     if !a.windows.is_empty() {
@@ -159,11 +164,16 @@ priv fn App.settle_once(mut a: App) -> bool {
     changed
 }
 
+priv fn Window.watch_waiting(mut w: Window, mut out: desk.base.Out) { desk.waiting.watch(mut w.areas.waiting, w.facts, mut out) }
+
 /// Closes a waiting list that the person has finished. While it is open the keyboard stays in it, whatever
 /// comes and goes there.
 priv fn App.tend_waiting(mut a: App) -> bool {
     let any = false
     for w in 0..a.windows.len() {
+        let later = desk.base.Out {}
+        a.windows[w].watch_waiting(mut later)
+        a.carry_out(w, mut later)
         let .Some(o) = a.windows[w].top() else { continue }
         if o.area != "waiting" { continue }
         let facts = a.windows[w].facts.clone()

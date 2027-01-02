@@ -266,6 +266,8 @@ pub struct Client {
     pub unseen: Vec<Unseen> = [],
     /// The plugins that are on, in the config's order.
     pub plugins: Vec<Plugin> = [],
+    /// What all plugins may keep with a session.
+    pub keepers: Vec<Keeper> = [],
     pub sections: Vec<SideSection> = [],
     /// What each of the bar's commands last printed, in the order the bar names them.
     pub outputs: Vec<str> = [],

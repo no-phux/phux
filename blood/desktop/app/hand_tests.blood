@@ -34,7 +34,8 @@ test "a compact phone has the list or one pane, and a split gives the pane all o
         assert t.at.x >= 0.0 && t.at.right() <= size.0 && t.at.w > size.0 - 24.0
         let bottom = size.1 - 34.0
         assert t.at.y >= 59.0 + desk.base.TOUCH && t.at.bottom() <= bottom
-        assert bottom - t.at.bottom() < 32.0
+        // The dock of icons has its room, and no more is lost.
+        assert bottom - DOCK_LIFT - DOCK_H - t.at.bottom() < 32.0
     }
 }
 

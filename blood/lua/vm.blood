@@ -14,14 +14,21 @@ pub shareable extern service Library {
     fn file(which: u32, mut to: [u8]) -> u64 = "phux_lua_file";
 }
 
-/// What `phux lua types` prints: an editor knows `rex` by it.
-pub fn types() -> str needs { Library } { carried(0) }
+/// A file that phux carries for others.
+@derive(Copy, Eq)
+pub enum File {
+    /// What `phux lua types` prints: an editor knows `rex` by it.
+    Types,
+    /// The command `rex` of Rex as a script of the shell that runs phux. Its line `COMMAND_RUNS` says which.
+    Command,
+    /// What that runs, a script for phux that lies beside it as `command.lua`.
+    Program,
+}
 
-/// The command `rex` of Rex as a script of the shell that runs phux. Its line `COMMAND_RUNS` says which.
-pub fn command() -> str needs { Library } { carried(1) }
 pub const COMMAND_RUNS: str = "PHUX=$${PHUX:-phux}"
 
-priv fn carried(which: u32) -> str needs { Library } {
+pub fn carried(file: File) -> str needs { Library } {
+    let which: u32 = match file { .Types => 0, .Command => 1, .Program => 2 }
     let none: [u8; 0] = []
     let all = Vec.zeroed_u8(Library.file(which, mut none))
     let _ = Library.file(which, mut all)

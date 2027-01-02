@@ -6,7 +6,7 @@ pub struct Code { pub code: str, pub meaning: str }
 
 pub fn all() -> Vec<Code> { [Code { code: c.0.clone(), meaning: c.1.clone() } for c in CODES] }
 
-priv const CODES: [(str, str); 107] = [
+priv const CODES: [(str, str); 109] = [
     ("agent_cwd_mismatch", "The integration working directory differs from the pane's directory."),
     ("agent_departed", "The agent went away mid-wait: the record was deleted, or its state withdrew to `unknown`. Neither a completion nor a timeout. Exit 1."),
     ("agent_detection_unavailable", "No detection manifests are available, so readiness is unenforceable."),
@@ -28,6 +28,7 @@ priv const CODES: [(str, str); 107] = [
     ("claim_not_found", "Renewal named an expired, foreign or superseded lease. Exit 1."),
     ("cli_error", "A verb failed with no more specific code; `message` says why and the exit code is the verb's own."),
     ("confirmation_required", "A dangerous verb was not confirmed: no `--yes`, and no terminal to ask, or the answer was no. Nothing was sent. Exit 2."),
+    ("data_changed", "`phux data` was given a revision, and the value is another by now. Nothing was written. Exit 3: read it again and retry."),
     ("delivery_unknown", "PTY delivery is indeterminate; retrying under a new id risks a duplicate."),
     ("fork_unsupported", "`phux agent fork` found no stored provider session on the pane, or its integration declares no `fork_args`. Nothing was spawned. Exit 2."),
     ("format_unsupported", "`snapshot --format html|vt` got an `Ok` reply with no rendered capture: either the server predates `--format` (its `GET_SCREEN` decoder silently drops the trailing byte, D9) or a D9-or-later server's render failed on its own engine. Exit 2."),
@@ -67,6 +68,7 @@ priv const CODES: [(str, str); 107] = [
     ("parent_kind_mismatch", "`agent session open` named a parent that is not a Terminal-kind resource (an `AgentSession` cannot parent another). Exit 2."),
     ("parent_not_found", "`agent session open` named a parent Terminal the server does not hold. Exit 1."),
     ("permission_denied", "The authenticated peer is not allowed to perform the operation."),
+    ("plugin_off", "What the command does is a plugin's now, and that plugin is off or not there yet. Nothing was changed. Exit 2."),
     ("prompt_empty", "A wait was asked for on a target set nothing in this build can ever satisfy, so it is refused up front instead of timing out. Exit 2. A prompt or answer contained no text."),
     ("prompt_multiline", "Prompt text contained a raw newline, whose submission count cannot be known without observing the pane's private bracketed-paste mode."),
     ("record_invalid", "An emitted record is not a valid `AgentEventsJsonlV1` record: an unknown `type`, a `data` that is not a JSON object, or a record over the per-record byte ceiling. Refused before any byte is sent when the client can tell. Exit 2."),

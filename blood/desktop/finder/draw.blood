@@ -18,9 +18,9 @@ priv fn search_height(f: desk.base.Facts) -> f32 { f.room_for(if showing(f, "all
 /// What this area has open over the window.
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let all = rows(s, f, o)
-    let at = picked(all, s.at)
+    let at = s.chosen(all)
     let room = room(f)
-    let first = s.scroll.first(all.len(), room, at)
+    let first = s.scroll.first(all.len(), room, s.near(all))
     let end = std.num.min(first + room, all.len())
     if o.what is "menu" | "sessions" { menu(s, f, o, all, first, end, at, mut v) }
     else {
@@ -88,7 +88,7 @@ priv fn list(f: desk.base.Facts, all: [Row], first: u64, end: u64, at: u64, mut 
     let slide = picked && !showing(f, "all")
     desk.base.rows_at_height(f, first, end, if slide { .Some(at) } else { .None }, height(f), mut v) { i, mut v =>
         if i > first && separator(f, all[i - 1], all[i]) {
-            v.stack_at("group", i, ui.Box { w: .Fill, h: .Fixed { pt: height(f) } }) { mut v =>
+            v.stack("group ${row_key(all[i], i)}", ui.Box { w: .Fill, h: .Fixed { pt: height(f) } }) { mut v =>
                 desk.base.rule(f, "line", mut v)
                 row(f, all[i], i, picked && i == at, mut v)
             }
@@ -178,7 +178,7 @@ priv fn foot(s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row], below:
         return
     }
     let switching = o.what == "all" && s.query.trim().is_empty()
-    let keys = shortcuts(f, o, all, picked(all, s.at), switching)
+    let keys = shortcuts(f, o, all, s.chosen(all), switching)
     if o.what == "all" {
         finder_hint(f, switching, below, move keys, mut v)
         return
@@ -260,8 +260,8 @@ priv fn row(f: desk.base.Facts, r: Row, i: u64, picked: bool, mut v: ui.View<Msg
     let lit = finder && picked
     let (ink, quiet) = row_ink(f, r, lit)
     let ground = row_face(f, r, lit)
-    v.row("row${i}", ui.Box { w: .Fill, h: .Fixed { pt: height(f) }, gap: desk.base.PAD, align: .Center, style: v.style(ground) }) { mut v =>
-        if can { v.on_click(.Take { row: .Some(i) }) }
+    v.row(row_key(r, i), ui.Box { w: .Fill, h: .Fixed { pt: height(f) }, gap: desk.base.PAD, align: .Center, style: v.style(ground) }) { mut v =>
+        if can { v.on_click(.Take { row: .Some(r.name.clone()) }) }
         // One name for a screen reader, which would read each marked piece of the title by itself.
         v.describe(if picked { ui.SELECTED } else if !can { ui.DISABLED } else { 0 }, "")
         v.describe_label(spoken(f, r))

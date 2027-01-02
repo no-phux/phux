@@ -6,10 +6,10 @@ Subject: [PATCH] fix(ui): give a Linux app every key it is bound to
 Ctrl+Q and the full screen keys, where the app taps the window.
 
 diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
-index a499ff2786d601ca4c6b0c648a4ccac460f37299..d3525c681905f2fa2f3aa9a3bc69ab802a0df75d 100644
+index fe601de75285aa4dd484864381b6ae014722c327..06400b11db60acccae498c8f22f235588560abc1 100644
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -924,11 +924,12 @@ UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint
+@@ -925,11 +925,12 @@ UI_LINUX_INTERNAL void key_down_sym_repeat(LinuxShell *s, xkb_keysym_t sym, uint
      if (compose_key(s, sym, mods, is_repeat, ts)) return;
      int32_t named = named_key_code(sym);
      // The chords the shell owns, as the Mac's menu bar owns Quit and Enter Full Screen, run here

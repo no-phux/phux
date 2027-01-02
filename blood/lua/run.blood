@@ -78,6 +78,8 @@ pub linear struct Runtime {
     priv schemas: Vec<(str, std.json.Value)> = [],
     priv waits: Option<Wait> = .None,
     priv events: std.VecDeque<std.json.Value>,
+    /// No server is there any more that could tell it something.
+    priv is_alone: bool = false,
     priv heard: Vec<Output> = [],
     /// What loads a file also ends the programs that it waits for.
     priv late: Option<u64> = .None,
@@ -152,6 +154,8 @@ pub fn Runtime.schema(rt: Runtime, action: str) -> Option<std.json.Value> { for 
 
 /// Something happened that a script may hear: { name, session_id, block_id, fields }.
 pub fn Runtime.tell(mut rt: Runtime, event: std.json.Value) { rt.events.push_back(event.clone()) }
+/// The server is gone for good: whoever waits for news hears so.
+pub fn Runtime.loses_server(mut rt: Runtime) { rt.is_alone = true }
 
 pub fn Runtime.answer(mut rt: Runtime, ok: std.json.Value) needs { Library } { rt.go(object([("ok", ok.clone())])) }
 pub fn Runtime.refuse(mut rt: Runtime, code: str, message: str) needs { Library } { rt.go(object([("error", object([("code", text(code)), ("message", text(message))]))])) }
@@ -221,7 +225,7 @@ priv fn Runtime.hears_key(mut rt: Runtime, said: str) needs { Library } {
 priv fn Runtime.denied(rt: Runtime, asked: std.json.Value) -> Option<Denied> needs { Io } {
     let may = rt.options.may
     let checked = try {
-        if text_in(asked, "call") is .Some(name) { may.may_call(name, part(asked, "args"))? }
+        if text_in(asked, "call") is .Some(name) { may.may_perform(name, part(asked, "args"))? }
         if text_in(asked, "read") is .Some(path) { may.may_read(path)? }
         if text_in(asked, "write") is .Some(path) { may.may_write(path)? }
         if text_in(asked, "native") is .Some(what) { may.may_be_native(what)? }
@@ -246,7 +250,8 @@ priv fn Runtime.passes_on(rt: Runtime, op: str, asked: std.json.Value) -> (Ask, 
     let checked = try {
         match ask {
             .Call { server, method, args } => { if server is .Some(name) { may.may_connect("rex.server(${config.escaped(name)})")? }; may.may_call(method, args)? },
-            .Perform { action, args, .. } | .Invoke { action, args, .. } => may.may_call(action, args)?,
+            .Perform { action, args, .. } => may.may_perform(action, args)?,
+            .Invoke { action, .. } => may.may_invoke(action)?,
             .Server(name) => may.may_connect("rex.server(${config.escaped(name)})")?,
             _ => {},
         }

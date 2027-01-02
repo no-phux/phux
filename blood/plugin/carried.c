@@ -177,15 +177,36 @@ static const uint8_t f56[] = {
 #embed "../../plugins/omarchy/theme-hook" suffix(END) if_empty(0)
 };
 static const uint8_t f57[] = {
-#embed "../../plugins/usage/README.md" suffix(END) if_empty(0)
+#embed "../../plugins/teleport/README.md" suffix(END) if_empty(0)
 };
 static const uint8_t f58[] = {
-#embed "../../plugins/usage/phux-plugin.toml" suffix(END) if_empty(0)
+#embed "../../plugins/teleport/phux-plugin.toml" suffix(END) if_empty(0)
 };
 static const uint8_t f59[] = {
-#embed "../../plugins/usage/scripts/publish.sh" suffix(END) if_empty(0)
+#embed "../../plugins/teleport/scripts/adapters.py" suffix(END) if_empty(0)
 };
 static const uint8_t f60[] = {
+#embed "../../plugins/teleport/scripts/engine.py" suffix(END) if_empty(0)
+};
+static const uint8_t f61[] = {
+#embed "../../plugins/teleport/scripts/hosts.py" suffix(END) if_empty(0)
+};
+static const uint8_t f62[] = {
+#embed "../../plugins/teleport/scripts/run.sh" suffix(END) if_empty(0)
+};
+static const uint8_t f63[] = {
+#embed "../../plugins/teleport/scripts/teleport.py" suffix(END) if_empty(0)
+};
+static const uint8_t f64[] = {
+#embed "../../plugins/usage/README.md" suffix(END) if_empty(0)
+};
+static const uint8_t f65[] = {
+#embed "../../plugins/usage/phux-plugin.toml" suffix(END) if_empty(0)
+};
+static const uint8_t f66[] = {
+#embed "../../plugins/usage/scripts/publish.sh" suffix(END) if_empty(0)
+};
+static const uint8_t f67[] = {
 #embed "../../plugins/usage/scripts/show.sh" suffix(END) if_empty(0)
 };
 
@@ -247,10 +268,17 @@ static const struct { const char *name; const uint8_t *text; size_t size; } file
     {"plugins/omarchy/phux-plugin.toml", f54, sizeof f54 - 1},
     {"plugins/omarchy/scripts/omarchy.sh", f55, sizeof f55 - 1},
     {"plugins/omarchy/theme-hook", f56, sizeof f56 - 1},
-    {"plugins/usage/README.md", f57, sizeof f57 - 1},
-    {"plugins/usage/phux-plugin.toml", f58, sizeof f58 - 1},
-    {"plugins/usage/scripts/publish.sh", f59, sizeof f59 - 1},
-    {"plugins/usage/scripts/show.sh", f60, sizeof f60 - 1},
+    {"plugins/teleport/README.md", f57, sizeof f57 - 1},
+    {"plugins/teleport/phux-plugin.toml", f58, sizeof f58 - 1},
+    {"plugins/teleport/scripts/adapters.py", f59, sizeof f59 - 1},
+    {"plugins/teleport/scripts/engine.py", f60, sizeof f60 - 1},
+    {"plugins/teleport/scripts/hosts.py", f61, sizeof f61 - 1},
+    {"plugins/teleport/scripts/run.sh", f62, sizeof f62 - 1},
+    {"plugins/teleport/scripts/teleport.py", f63, sizeof f63 - 1},
+    {"plugins/usage/README.md", f64, sizeof f64 - 1},
+    {"plugins/usage/phux-plugin.toml", f65, sizeof f65 - 1},
+    {"plugins/usage/scripts/publish.sh", f66, sizeof f66 - 1},
+    {"plugins/usage/scripts/show.sh", f67, sizeof f67 - 1},
 };
 
 /* The name (0) or the text (1) of a file, if it fits in `to`, and how long it is. There is no file after the last. */

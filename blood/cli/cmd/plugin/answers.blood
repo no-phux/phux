@@ -78,10 +78,17 @@ pub struct Runs {
 @derive(std.Json, std.JsonSchema)
 pub struct LogOne { pub plugin_id: str, pub startup_id: str, pub path: str, pub tail: str }
 
+/// A value that a plugin keeps with a session, on or off.
+@derive(std.Json, std.JsonSchema)
+pub struct Kept { pub plugin: str, pub key: str, pub title: str, pub line: Option<str> }
+
 @derive(std.Json, std.JsonSchema)
 pub struct Listed {
     pub schema_version: u32 = 1,
     pub plugins: Vec<std.json.Value>,
+    /// What would be missed with a session, for the question before one ends.
+    @std.Json(omit_empty: true)
+    pub keeps: Vec<Kept>,
     /// What is known of each, and from whom.
     pub health: std.json.Value,
     pub package_observer: Observer,

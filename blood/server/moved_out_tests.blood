@@ -1,0 +1,38 @@
+/// A block whose creator was part of phux and is not any more.
+namespace phuxd
+
+priv const TASKS_KEPT: str = "Missions come back as a plugin. Your tasks are kept."
+
+/// The board of a mission, as an earlier phux left it: nobody here makes one.
+priv fn left_board() -> (Programs, wire.BlockKey) fails { Misread, wire.Fault, state.Refusal } {
+    let t = acme_and_other()?
+    let i = t.at(t.acme)
+    t.b.h.makers[i].name = wire.CreatorName.new("phux.mission")?
+    let _ = t.announces(t.acme, "board")?
+    let block = t.has(t.acme, "board")
+    t.b.h.makers.retain { m => m.id != 21 }
+    (t, block)
+}
+
+test "who looks at the board of a mission, or wants one, reads that the tasks are kept" {
+    let (t, board) = left_board()?
+    let owner = t.b.owner()
+    let down = t.b.h.down_of(t.row(board)?).get()?
+    assert down.why == .Known(.CreatorAway) && down.note == .Some(TASKS_KEPT)
+    let (_, request_id) = t.b.next()
+    t.b.asks(owner, .ViewOpen(client.ViewOpen { request_id, block: t.b.here(board), output: "", formats: ["text/markdown"] }))
+    let heard = t.b.heard(owner)?
+    assert heard.fails.len() == 1 && heard.fails[0].message == TASKS_KEPT
+    // With "nothing_to_show" a client says in its own words that nothing was kept.
+    assert heard.fails[0].refusal.clone().get()?.reason == "creator_away"
+    assert state.Refusal.CreatorAway(wire.CreatorName.new("phux.mission")?).text() == TASKS_KEPT
+}
+
+test "of any other creator that is not here it says so" {
+    let t = acme_and_other()?
+    let _ = t.announces(t.acme, "one")?
+    let block = t.has(t.acme, "one")
+    t.b.h.makers.retain { m => m.id != 21 }
+    assert t.b.h.down_of(t.row(block)?).get()?.note == .Some("it has not connected yet")
+    assert t.b.h.nothing_of(block).refusal.reason == "nothing_to_show"
+}

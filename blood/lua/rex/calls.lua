@@ -18,6 +18,23 @@ local function fill(args, method, has_block)
   end
 end
 
+-- Plugins start the `rex` that is in Rex's app. From phux that is phux's own, or they would talk to another program.
+local function own_rex(words)
+  local dir = S.options and S.options.rex_bin
+  if not dir or type(words) ~= "table" then return end
+  for i, word in ipairs(words) do
+    if type(word) == "string" and (i == 1 and word == "rex" or find(word, "/com%.superlogical%.rex/.*/rex$") or find(word, "/Rex%.app/.*/rex$")) then
+      words[i] = dir .. "/rex"
+    end
+  end
+end
+
+local function own_rex_in(layout)
+  if type(layout) ~= "table" then return end
+  if type(layout.block) == "table" and type(layout.block.options) == "table" then own_rex(layout.block.options.command) end
+  if type(layout.split) == "table" then own_rex_in(layout.split.before) own_rex_in(layout.split.after) end
+end
+
 local function call(server, method, args, has_block)
   if S.loading and S.kind == "config" then
     local message = method .. ": the configuration file can't call the server while it loads"
@@ -25,7 +42,12 @@ local function call(server, method, args, has_block)
     return nil, message
   end
   args = args_of(args)
-  if not server then fill(args, method, has_block) end
+  if not server then
+    fill(args, method, has_block)
+    own_rex_in({ block = args })
+    own_rex_in(args.layout)
+    for _, one in ipairs(type(args.initial_windows) == "table" and args.initial_windows or {}) do own_rex_in(type(one) == "table" and one.layout) end
+  end
   local answer = host({ op = "call", server = server, method = method, args = args })
   if answer.error then return nil, failure(answer) end
   if S.kind == "script" and type(args.session_id) == "string" then follow(method, args.session_id) end

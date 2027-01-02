@@ -34,6 +34,7 @@ pub fn App.computers(a: App) -> Vec<desk.base.Computer> {
                 out[at].sessions.push(desk.base.Session { name: s.name.clone(), id: s.id, line: l.id, intake: intake == .Some(s.name.clone()), key: desk.base.if_any(l.core.order_key(s.id)), place: s.place })
                 out[at].sessions.len() - 1
             }
+            if out[at].sessions[i].missed.is_empty() { out[at].sessions[i].missed = l.core.missed_with(s.id) }
             if out[at].sessions[i].key is .None { out[at].sessions[i].key = desk.base.if_any(l.core.order_key(s.id)); out[at].sessions[i].place = s.place }
             if !out[at].sessions[i].tabs.is_empty() || !l.core.looks_everywhere() { continue }
             out[at].sessions[i].known = l.core.knows_elsewhere(s.id)

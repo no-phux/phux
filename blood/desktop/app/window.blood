@@ -78,8 +78,9 @@ priv fn room_of(w: ui.WindowInfo, list: Option<f32>) -> f32 {
 /// What a column has beside its panes: its edges, and a cell and the room of a line between two panes.
 priv fn rest_of(panes: u64, cell: f32) -> f32 { 2.0 * EDGE + (std.num.max(panes, 1) - 1).to_f32() * (cell + ROOM) }
 
-/// The whole window: the list, `held` beside it, and the changes. `size` is that of the text.
-priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
+/// The whole window: the list, `held` beside it, and the changes. `size` is that of the text. `docks`: the dock of icons
+/// has room below the panes.
+priv fn plan_of(w: Window, size: f32, held: [Held], docks: bool = false) -> Plan {
     if w.covers_panes() && w.facts.hand is .Some(h) { return sessions_plan(w, h) }
     let room = w.room()
     room.h = std.num.max(room.h - w.low(), 0.0)
@@ -88,7 +89,7 @@ priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
     if w.facts.hand is .Some(h) {
         room.w = std.num.max(0.0, room.w - h.safe.left - h.safe.right)
         room.h = std.num.max(0.0, room.h - h.safe.top - h.safe.bottom - w.facts.keys_high())
-        less = arrows_take(w, room.h)
+        less = foot_room(w, room.h, docks)
         corner = Corner { h: desk.base.TOUCH, lower: desk.base.TOUCH }
     }
     let opener = if w.facts.hand is .Some(_) { desk.base.TOUCH + 2.0 * EDGE } else { size * SHOW }
@@ -98,9 +99,11 @@ priv fn plan_of(w: Window, size: f32, held: [Held]) -> Plan {
     out
 }
 
-/// What the panes leave to the open arrows, beside what the cards took. Nothing where too little would stay to read.
-priv fn arrows_take(w: Window, high: f32) -> f32 {
-    let take = std.num.max(desk.pane.pad_take(w.areas.pane, w.facts) - w.low(), 0.0)
+/// What the panes leave to the open arrows or to the dock, which are never there together, beside what the cards took.
+/// Nothing where too little would stay to read.
+priv fn foot_room(w: Window, high: f32, docks: bool) -> f32 {
+    let over = if docks { DOCK_LIFT + DOCK_H } else { desk.pane.pad_take(w.areas.pane, w.facts) }
+    let take = std.num.max(over - w.low(), 0.0)
     if high - take < 3.0 * desk.base.TOUCH { 0.0 } else { take }
 }
 

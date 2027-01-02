@@ -62,7 +62,7 @@ pub fn Link.is_back(mut l: Link) -> bool needs { phux.Io } {
     let (until, pause) = l.patient(.None)
     if end > 0 { until = std.num.min(until, end) }
     while std.sys.Clock.now() < until {
-        if end > 0 { l.line.patience = patience; let _ = l.hurry(.Some(until)) }
+        if end > 0 { l.line.patience = patience; l.answers_by(until) }
         match move (try l.dialed()) {
             .Ok(line) => {
                 l.goes_on(line)

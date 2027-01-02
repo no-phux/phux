@@ -72,6 +72,7 @@ agent-tools = false
 browser = true
 continuum = false
 host-stats = false
+teleport = false
 usage = false
 
 # What a plugin wants to know from you, in a table named by the plugin's id.

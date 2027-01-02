@@ -1,0 +1,74 @@
+/// What people look at. A session has no focus of its own in phux, each client has one. So a script asks every client that
+/// shows the session.
+namespace phux.calls
+
+priv fn needs_client(why: str) -> Wrong { Wrong { code: "needs_client", message: why.clone() } }
+
+/// Asks them all, each for the block that `which` has for it. One that is gone by now, or is somewhere else, is no mistake
+/// as long as another one does it.
+pub fn Calls.goes_to(mut c: Calls, session: wire.SessionKey, which: |wire.ClientLine| -> Option<wire.BlockKey>) -> std.json.Value needs { Io } fails { Wrong } {
+    let host = c.host()?
+    let (asked, last): (u64, Option<Wrong>) = (0, .None)
+    for one in host.clients {
+        if one.session != .Some(session) { continue }
+        let block = which(one) ?? { continue }
+        let went = try c.links[0].asks_to_show(one.client.id, wire.BlockRef { host: host.host, block })
+        match try c.settle(move went) { .Ok(_) => { asked += 1 }, .Err(no) => { last = .Some(no) } }
+        c.connect()?
+    }
+    if asked == 0 { fail last ?? needs_client("no client shows that session") }
+    lua.object([("revision", std.json.Value.from_u64(c.whole()?.view.r#view))])
+}
+
+pub fn Calls.focus_block(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    // Rex plugins and older phux scripts ask with no more than the block.
+    let id = optional(args, "block_id")? ?? { fail needs_client("session.focus_block without a block needs a phux client") }
+    let session = c.watch_block(id)?
+    let block = c.block(id)?.block.key
+    c.goes_to(session, { _ => Option.Some(block) })?
+}
+
+pub fn Calls.focus_window(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let w = c.whole()?
+    let block = w.focused(c.tab(required(args, "window_id")?)?)
+    c.goes_to(session, { _ => Option.Some(block) })?
+}
+
+/// The next window of each client, or the one before. After the last comes the first.
+pub fn Calls.focus_next_window(mut c: Calls, args: std.json.Value, back: bool) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let w = c.whole()?
+    let tabs = phux.link.tabs_of(w.view)
+    c.goes_to(session, { one =>
+        let at = tabs.find_index({ t => one.tab == .Some(t.key) })?
+        .Some(w.focused(tabs[turned(at, tabs.len(), back)]))
+    })?
+}
+
+pub fn Calls.focus_next_pane(mut c: Calls, args: std.json.Value, back: bool) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let w = c.whole()?
+    c.goes_to(session, { one =>
+        let all = [phux.link.front_of(s) for s in phux.link.stacks(w.tab(one.tab?)?.layout)]
+        let at = all.find_index({ key => if one.block is .Some(b) { b.block == key } else { false } })?
+        .Some(all[turned(at, all.len(), back)])
+    })?
+}
+
+/// The nearest pane on that side of the one with the keyboard. At the edge nothing happens, or with `wrap` it is the
+/// one at the other edge.
+pub fn Calls.focus_direction(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let (way, wraps, w) = (required(args, "direction")?, flag(args, "wrap")?, c.whole()?)
+    if !WAYS.any({ one => one == way }) { fail bad("direction must be left, right, up or down") }
+    c.goes_to(session, { one =>
+        let (all, from) = (areas(w.tab(one.tab?)?), one.block?.block)
+        .Some(toward(all, from, way, wraps) ?? from)
+    })?
+}
+
+priv const WAYS: [str; 4] = ["left", "right", "up", "down"]
+
+/// `at` is below `count`.
+pub fn turned(at: u64, count: u64, back: bool) -> u64 { if back { (at + count - 1) % count } else { (at + 1) % count } }

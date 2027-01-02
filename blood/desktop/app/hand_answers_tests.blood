@@ -19,7 +19,7 @@ priv fn answers_sent(mut c: bphux.state.Core) -> Vec<u64> {
 }
 
 /// Presses Yes on the card of that question in the open list, and says which revisions an answer went out for.
-priv fn Fake.says_yes(mut s: Fake, id: str) -> Vec<u64> {
+pub fn Fake.says_yes(mut s: Fake, id: str) -> Vec<u64> {
     assert s.app.windows[0].top() is .Some(_)
     let _ = answers_sent(mut s.app.lines[0].core)
     s.app.told(0, .Waiting(.Choice { id: id.clone(), text: "Yes" }))
@@ -90,9 +90,9 @@ priv fn rests(live: u64, move d: Desk, block: bphux.server.Key, at: (f32, f32), 
 
 /// What becomes of the first question while a finger is down.
 @derive(Copy, Eq, Show)
-priv enum Then { Stands, Anew, Reworded, Gone, Answerless, Offers }
+pub enum Then { Stands, Anew, Reworded, Gone, Answerless, Offers }
 
-priv fn Fake.becomes(mut s: Fake, then: Then) fails { std.Malformed } {
+pub fn Fake.becomes(mut s: Fake, then: Then) fails { std.Malformed } {
     if then is .Anew | .Gone { s.tell("{\"ask_over\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":\"q\"}}")? }
     if then is .Anew { s.tell(asks_of(BLOCKS[0], 3, "Delete everything?").replace("\"id\":\"q\"", "\"id\":\"other\""))? }
     if then is .Reworded { s.tell(asks_of(BLOCKS[0], 3, "Delete everything?"))? }
@@ -114,10 +114,16 @@ priv fn list_open(hand: bool, two: bool, focus: bool) -> Fake fails { std.Malfor
     let _ = s.turn(2)?
     if !focus { s.tell(confirms(2, "Delete the cache?"))?; let _ = s.turn(3)? }
     if two { s.tell(asks_of(BLOCKS[1], 7, "Drop the database?"))?; let _ = s.turn(4)? }
+    s.app.quiet_for(1000)
     s
 }
 
-priv fn Fake.id_of(s: Fake, text: str) -> str {
+/// So long after the last change of the list.
+pub fn App.quiet_for(mut a: App, ms: u64) {
+    for e in std.mem.take(mut a.effects) { if e is .After { to, ms: after } && to.area == "waiting" && after <= ms { a.heard(0, to, .Due { what: to.what.clone() }) } }
+}
+
+pub fn Fake.id_of(s: Fake, text: str) -> str {
     for w in s.app.windows[0].facts.waiting { if (w.text ?? "") == text { return w.id.clone() ?? "" } }
     ""
 }
@@ -141,6 +147,8 @@ test "an answer that is held down goes to its own question or to none, whatever 
                 let s = Fake { app: move d.app, live }
                 s.becomes(then)?
                 let _ = s.turn(5)?
+                // The finger rests for longer than the list needs.
+                s.app.quiet_for(1000)
                 d = Desk { app: move s.app, scene: move d.scene, shell: move d.shell }
                 d.scene.invalidate()
                 d.shows()

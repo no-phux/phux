@@ -11,8 +11,11 @@ public class BloodView extends android.view.View {
     public List<String> boxes;
     public int backs;
     public boolean gone;
+    public boolean darkIcons;
 
     public BloodView(android.content.Context context) { super(context); }
+
+    public void setDarkStatusBarIcons(boolean dark) { darkIcons = dark; }
 
     public void clear() { shell = box = ""; boxes = new ArrayList<>(); }
 
@@ -23,6 +26,7 @@ public class BloodView extends android.view.View {
             case 5: box = new String(data, UTF_8); boxes.add(box); break;
             case 6: shell += "<" + data[0] + ">"; break;
             case 7: backs++; break;
+            case 8: shell += "[" + new String(data, UTF_8) + "]"; break;
             default: throw new AssertionError("event " + code);
         }
         return true;

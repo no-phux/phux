@@ -393,13 +393,18 @@ static const uint8_t TYPES[] = {
 #embed "../../crates/phux/lua/rex.d.lua"
 };
 static const uint8_t COMMAND[] = {
-#embed "../../crates/phux-lua/src/rex.sh"
+#embed "command.sh"
+};
+static const uint8_t PROGRAM[] = {
+#embed "command_keys.lua"
+    , '\n',
+#embed "command.lua"
 };
 
-/* A file that phux writes for others: what an editor knows `rex` by, and the command `rex`. */
+/* A file that phux writes for others: what an editor knows `rex` by, the command `rex`, and what that runs. */
 uint64_t phux_lua_file(uint32_t which, uint8_t *to, uint64_t room) {
-  const uint8_t *from = which ? COMMAND : TYPES;
-  uint64_t n = which ? sizeof COMMAND : sizeof TYPES;
+  const uint8_t *from = which == 2 ? PROGRAM : which ? COMMAND : TYPES;
+  uint64_t n = which == 2 ? sizeof PROGRAM : which ? sizeof COMMAND : sizeof TYPES;
   memcpy(to, from, n < room ? n : room);
   return n;
 }

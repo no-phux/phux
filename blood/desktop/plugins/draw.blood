@@ -9,25 +9,26 @@ priv fn fit(f: desk.base.Facts) -> u64 { std.num.max(f.low() * 0.5 / f.row_high(
 pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>) {
     let page = is_page(o.what)
     let q = if page { desk.base.PluginAsk { title: page_title(f, o.what), hint: page_words(s, f, o.what) } } else if f.plugin_ask is .Some(q) { q.clone() } else { return }
-    let all: Vec<(u64, desk.base.PluginRow)> = if page { [(0u64, r.clone()) for r in page_rows(f, o.what)] } else { rows(s, f) }
+    let all = if page { page_rows(f, o.what) } else { listed(s, f) }
+    let (at, near) = (s.chosen(all), s.near(all))
     let hint = if !q.hint.is_empty() { q.hint.clone() } else if q.text is .Some(_) { "Type an answer" } else { "Type to find one" }
     desk.base.dialog(f, q.title, .High, WIDE, desk.base.AROUND, 0.0, mut v, |mut v: ui.View<Msg>| {
         desk.base.list_title(f, q.title, mut v)
         if page { words(mut v, "typed", hint, f.text_size(desk.base.SMALL), f.look.quiet) } else { desk.base.typed_line(f, s.typed, hint, mut v, |move e| pressed(f, e)) { move text => .Typed { text } } }
         if q.text is .None {
             let fit = fit(f)
-            let first = s.scroll.first(all.len(), fit, s.at)
+            let first = s.scroll.first(all.len(), fit, near)
             let end = std.num.min(first + fit, all.len())
-            desk.base.rows(f, first, end, .Some(s.at), mut v) { i, mut v =>
-                let r: view desk.base.PluginRow = all[i].1
+            desk.base.rows(f, first, end, .Some(at), mut v) { i, mut v =>
+                let r: view desk.base.PluginRow = all[i]
                 let ticked = if page { r.ticked } else { s.ticked.contains(r.id) }
-                desk.base.row(f, i, if ticked { "\u{2713} ${r.label}" } else { r.label.clone() }, [(r.detail.clone(), f.look.quiet)], Msg.Take { row: .Some(i) }, mut v)
+                desk.base.row(f, r.name, if ticked { "\u{2713} ${r.label}" } else { r.label.clone() }, [(r.detail.clone(), f.look.quiet)], Msg.Take { row: .Some(r.name.clone()) }, mut v)
             }
             if all.is_empty() && !page { words(mut v, "none", if q.other { "Enter takes what you typed" } else { "Nothing matches" }, f.text_size(desk.base.BODY), f.look.quiet) }
         }
         let keys: Vec<(str, str)> = if q.several { [(desk.base.sign(f, .Tab), "tick")] } else { [] }
-        if s.at < all.len() || q.text is .Some(_) || q.other { keys.push((desk.base.sign(f, .Enter), if page { "choose" } else { "answer" })) }
-        desk.base.hint(f, if q.text is .None { desk.base.more_below(all.len().saturating_sub(s.scroll.first(all.len(), fit(f), s.at) + fit(f))) } else { "" }, keys, mut v)
+        if at < all.len() || q.text is .Some(_) || q.other { keys.push((desk.base.sign(f, .Enter), if page { "choose" } else { "answer" })) }
+        desk.base.hint(f, if q.text is .None { desk.base.more_below(all.len().saturating_sub(s.scroll.first(all.len(), fit(f), near) + fit(f))) } else { "" }, keys, mut v)
     }) { mut v => v.on_input { move e => pressed(f, e) } }
 }
 

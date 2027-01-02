@@ -137,8 +137,12 @@ write access, and `os.rename` needs write access to both paths. On denial,
 
 Even with all grants, `io.popen` and `os.execute` raise; use `rex.exec`. A
 `shell` path in launch options must pass the `exec` check, including in nested
-layouts. `pane.send_key` and `com.superlogical.terminal.write` require
-`exec = true`.
+layouts. What types into a terminal, or does what only someone who may type
+there can do, requires `exec = true`: `pane.send_key`, `block.event`, and
+`write`, `clear`, `reset`, `resize` and `program_resume_records` of
+`com.superlogical.terminal`. With phux in Blood, its `list_dir` requires
+`read = true`; `block.call`, `block.method`, `server.config_reload` and
+actions of your own Lua file require all four grants.
 
 ### Lua process options
 
@@ -384,8 +388,15 @@ the starter [distro](./distros.md) enables some of them.
 [Built-in plugins](./builtin-plugins.md) ship inside phux and are switched
 on and off by name under `[builtin-plugins]`: `agent-stats` (work per
 agent), `agent-tools`, `browser` (web pages, on by default), `continuum`, `host-stats` (this host's load, memory,
-swap, disk and agents over the last day, sampled by a startup sidecar), and
+swap, disk and agents over the last day, sampled by a startup sidecar), `teleport`
+(move sessions, git state, and agent conversations between hosts), and
 `usage` (vendor plan limits).
+
+An `[[actions]]` entry that includes `"session-drop"` in its `contexts` runs
+when you drag a session header onto another reachable computer in the desktop
+app's sidebar. Its `PHUX_ACTION_CONTEXT` `input` carries `event`
+(`"session-drop"`), `source_host`, `source_local`, `source_session`,
+`source_session_key`, `target_host`, and `target_local`.
 
 ## Debugging
 

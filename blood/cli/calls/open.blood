@@ -162,7 +162,7 @@ pub fn Calls.new_block(mut c: Calls, args: std.json.Value) -> std.json.Value nee
     lua.object([("block_id", lua.text(block_id(made.alias))), ("revision", revision(done, session))])
 }
 
-priv fn Calls.open(mut c: Calls, new: New, at: wire.PlaceAt) -> (wire.Made, wire.Applied) needs { Io } fails { Wrong } {
+pub fn Calls.open(mut c: Calls, new: New, at: wire.PlaceAt) -> (wire.Made, wire.Applied) needs { Io } fails { Wrong } {
     let done = c.change(.Open(wire.OpOpen { block: new.opening.block.clone(), at: at.clone() }), [new.opening.options.clone()])?
     if done.blocks.is_empty() { fail nothing_made() }
     if new.typed is .Some(said) { c.type_text(done.blocks[0].block, said)? }
@@ -174,18 +174,24 @@ priv fn Calls.open(mut c: Calls, new: New, at: wire.PlaceAt) -> (wire.Made, wire
 pub fn Calls.new_split(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
     let session = c.watch(args)?
     let s = spec(args)?
-    let named = optional(args, "anchor_id")?
-    let anchor = if named is .Some(id) {
-        if id.starts_with("split:") { fail unsupported("anchoring a new split on a split") }
-        c.block(id)?.block.key
-    } else { c.focused(optional(args, "window_id")?)? }
-    let (first, _) = c.open(s.all[s.layout.first()], beside(args, anchor)?)?
+    let (anchor, at) = c.anchor(args)?
+    let (first, _) = c.open(s.all[s.layout.first()], at)?
     let (blocks, borders): (Vec<std.json.Value>, Vec<(wire.BlockKey, wire.BlockKey)>) = ([], [(anchor, first.block.block)])
     c.fill(s, s.layout, first, mut blocks, mut borders)?
     c.read_again(session)?
     let w = c.whole()?
     let splits = [if w.between(a, b) is .Some(one) { lua.text(one.id) } else { std.json.Value.Null } for (a, b) in borders]
-    lua.object([("anchor_id", w.id(anchor)), ("block_ids", lua.list(blocks)), ("split_ids", lua.list(splits)), ("revision", std.json.Value.from_u64(w.view.r#view))])
+    lua.object([("anchor_id", if optional(args, "anchor_id")? is .Some(id) { lua.text(id) } else { w.id(anchor) }), ("block_ids", lua.list(blocks)), ("split_ids", lua.list(splits)), ("revision", std.json.Value.from_u64(w.view.r#view))])
+}
+
+/// A block there, and where the new ones go: beside it, or with the split of a whole window, along a side of all that is in it.
+priv fn Calls.anchor(c: Calls, args: std.json.Value) -> (wire.BlockKey, wire.PlaceAt) fails { Wrong } {
+    let named = optional(args, "anchor_id")?
+    let .Some(id) = named else { let block = c.focused(optional(args, "window_id")?)?; return (block, beside(args, block)?) }
+    if !id.starts_with("split:") { let block = c.block(id)?.block.key; return (block, beside(args, block)?) }
+    let (session, tab) = parse_root_split(id) ?? { fail unsupported("anchoring a new split on a split within another") }
+    let t = c.tab(window_id(session, tab))?
+    (phux.link.front_of(phux.link.stacks(t.layout)[0]), .Edge(wire.PlaceAtEdge { tab, side: side(args)?, share: .Some(share(args)?) }))
 }
 
 /// `made` stands where all of `n` belongs, and is its first block.
