@@ -11,8 +11,11 @@ public class BloodView extends android.view.View {
     public List<String> boxes;
     public int backs;
     public boolean gone;
+    public boolean darkIcons;
 
     public BloodView(android.content.Context context) { super(context); }
+
+    public void setDarkStatusBarIcons(boolean dark) { darkIcons = dark; }
 
     public void clear() { shell = box = ""; boxes = new ArrayList<>(); }
 
