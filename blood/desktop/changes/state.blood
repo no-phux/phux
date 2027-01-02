@@ -45,6 +45,8 @@ pub struct State {
     pub open: bool = false,
     /// The pane whose checkout it is.
     pub on: Option<desk.base.PaneRef> = .None,
+    /// The folder that pane was in when it was asked. The question names it, and the server tells of a `cd` a moment late.
+    pub folder: str = "",
     /// Counts the questions. An answer to another one than those that are out comes too late.
     pub turn: u64 = 0,
     pub reads: Option<u64> = .None,

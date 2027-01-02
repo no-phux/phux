@@ -84,6 +84,30 @@ test "it reads the pane that has the keyboard, and again when that changes or so
     assert asked(mut out).starts_with("status#") && s.reads is .Some(_)
 }
 
+/// The pane with the keyboard is in view, and in this folder.
+priv fn in_folder(cwd: str) -> desk.base.Facts {
+    let f = facts()
+    f.frames.push(desk.base.Frame { line: pane(1).line, tiles: [desk.base.Tile { pane: pane(1), at: ui.Rect.new(0.0, 0.0, 500.0, 600.0), cwd: cwd.clone() }] })
+    f
+}
+
+test "a pane that goes into another folder is asked about that one, and not only when the wait for the one it left ends" {
+    let (s, f, out) = (State { open: true }, in_folder("/home"), desk.base.Out {})
+    look(mut s, f, mut out)
+    heard(mut s, f, .Checkout { turn: 1, answer: .Refused { why: "no checkout" } }, mut out)
+    heard(mut s, f, .Checkout { turn: 2, answer: .Stamp("x") }, mut out)
+    assert asked(mut out) == "status#1 wait #2 wait x#3 " && s.why == "no checkout"
+    // `cd repo`: the server tells of it a moment after the command, and the changes may be open by then.
+    f = in_folder("/home/repo")
+    look(mut s, f, mut out)
+    look(mut s, f, mut out)
+    assert asked(mut out) == "status#4 wait #5 "
+    heard(mut s, f, .Checkout { turn: 4, answer: status(["a"]) }, mut out)
+    // A pane that is out of view tells no folder, and that is no other one.
+    look(mut s, facts(), mut out)
+    assert asked(mut out) == "a#6 " && s.why.is_empty() && summary(s) == "main: 1 file +2 −1"
+}
+
 test "running through the files asks for one diff at a time, and shows the one that is picked" {
     let (s, f, out) = (State { open: true }, facts(), desk.base.Out {})
     look(mut s, f, mut out)
