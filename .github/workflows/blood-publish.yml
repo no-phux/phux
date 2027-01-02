@@ -1,14 +1,18 @@
-# Signs and publishes what the calling run built and tried, on the next channel: `phux`, or the desktop `app`
-# beside the phux that the channel has. None goes back to an older commit. blood.yml calls it, one at a time.
+# Signs and publishes what the calling run built and tried, on the next channel: phux, the desktop app, or both in
+# one write. None goes back to an older commit. blood.yml calls it, one at a time.
 name: blood-publish
 
 on:
   workflow_call:
     inputs:
-      what:
-        description: phux or app.
-        required: true
-        type: string
+      phux:
+        description: The run has a phux.
+        type: boolean
+        default: false
+      app:
+        description: The run has a desktop app.
+        type: boolean
+        default: false
       built:
         description: The run that built phux, when it was another.
         type: string
@@ -23,7 +27,7 @@ permissions:
 
 jobs:
   publish:
-    name: ${{ inputs.what }}
+    name: ${{ inputs.phux && inputs.app && 'both' || inputs.phux && 'phux' || 'app' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
@@ -44,27 +48,33 @@ jobs:
       - uses: ./.github/actions/setup-bun
       # Another run may have published more.
       - id: plan
-        if: inputs.what == 'phux'
+        if: inputs.phux
         run: bun tools/main.ts next-plan next "$GITHUB_SHA"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: inputs.what == 'app' || steps.plan.outputs.phux == 'true'
+        if: steps.plan.outputs.phux == 'true'
         with:
-          pattern: ${{ inputs.what == 'app' && 'desk-*' || 'cli-*' }}
+          pattern: cli-*
           path: dist
           merge-multiple: true
-      - name: Sign the checksums and publish phux
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.app
+        with:
+          pattern: desk-*
+          path: dist
+          merge-multiple: true
+      - name: Sign the checksums and publish phux, with the app if there is one
         if: steps.plan.outputs.phux == 'true'
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
           # Off again, the switch takes back an app that was published.
-          APP: ${{ vars.BLOOD_DESKTOP != 'on' && '--no-desktop' || '' }}
+          APP: ${{ vars.BLOOD_DESKTOP != 'on' && '--no-desktop' || inputs.app && '--desktop' || '' }}
           BUILT: ${{ inputs.built || github.run_id }}
         run: |
           bash packaging/tried-first.sh "next.$GITHUB_SHA" dist
           bash packaging/sign-release.sh dist/phux-*.sha256
           bun tools/main.ts release-manifest next --sha "$GITHUB_SHA" --dist dist --built-by "$BUILT" ${APP:+"$APP"}
       - name: Sign the checksums and publish the app
-        if: inputs.what == 'app'
+        if: inputs.app && steps.plan.outputs.phux != 'true'
         env:
           PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
         run: |
