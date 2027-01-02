@@ -1,0 +1,162 @@
+/// The keyboard of a phone. Its own app brings it and puts it away by two answers from here: whether a finger landed
+/// on a pane (`phux_native_pane_at`), and what gets the letters once it has lifted (`phux_native_writes`).
+namespace phone
+
+/// What the phone's own app does with its keyboard after a tap or a key, as `HandKeyboard.swift` and Android's `view.c`
+/// have it. A field has the keyboard while it takes the letters, and there is none while nothing takes them, as under a
+/// menu. A pane gets it by a tap that landed on it. Else it is left: as the person had it for the panes on the iPhone,
+/// and as it is on Android.
+priv fn keyboard_after(on_pane: bool, to: u32) -> str {
+    if to == 2 { "comes for a field" } else if to == 0 { "none under a menu" } else if on_pane { "comes" } else { "as it was" }
+}
+
+/// The turn that the phone's app asks for after each of its calls, without the servers, the fonts and the pixels.
+priv fn turned(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    defer std.hot.box_put<Held>(handle, move h)
+    // What the phone's app ran by name, as `Held.deliver` gives it to the app.
+    let all = std.mem.take(mut h.came)
+    for e in mut all {
+        ui.dispatch_with(mut h.surface.window, mut h.app, std.mem.replace(mut e, .Woke),
+            |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v),
+            |mut a: desk.app.App, move e: desk.app.Event, move c: ui.Cmds<desk.app.Event>| update(mut a, move e, move c))
+    }
+    let changed = h.fit()
+    for l in mut h.app.lines { l.core.settle(); if std.mem.take(mut l.core.touched) { changed = true } }
+    if h.app.tick() { changed = true }
+    let _ = h.app.catch_up(changed)
+    h.surface.window.invalidate()
+    for _ in 0..8u64 {
+        if !h.surface.window.wants_frame_now() { break }
+        let _ = h.surface.window.step_with(h.app, mut h.view, ui.OutlineText {}, |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v))
+    }
+}
+
+/// The middle of the button that a screen reader calls `name`, as the view shows it now.
+priv fn button(handle: u64, name: str) -> Option<(f32, f32)> {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return .None }
+    defer std.hot.box_put<Held>(handle, move h)
+    let a: view ui.engine.Access = h.surface.window.a11y
+    for p in desk.edge.outline(a) {
+        let n = a.curr.nodes[p.at]
+        if a.speak(n.id) == "${name}, button" { return .Some((p.x + n.bounds.w / 2.0, p.y + n.bounds.h / 2.0)) }
+    }
+    .None
+}
+
+/// The middle of the pane in view, where nothing lies over it, and that of its first word.
+priv fn in_pane(handle: u64) -> ((f32, f32), (f32, f32)) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return ((0.0, 0.0), (0.0, 0.0)) }
+    defer std.hot.box_put<Held>(handle, move h)
+    let f: view desk.base.Facts = h.app.windows[0].facts
+    let t: view desk.base.Tile = f.frames[0].tiles[0]
+    ((t.at.x + t.at.w / 2.0, t.at.y + t.at.h / 2.0), (t.at.x + 2.5 * t.at.w / t.cols.to_f32(), t.at.y + 0.5 * t.at.h / t.rows.to_f32()))
+}
+
+priv fn fields(all: Vec<(u64, Vec<u8>)>) -> std.bytes.Bytes {
+    let b = std.bytes.Bytes.new()
+    for f in all { bphux.put_field(mut b, f.0, f.1) }
+    b
+}
+
+priv fn wide(n: u64, width: u64) -> Vec<u8> { bphux.be(n, width).view_of().to_vec() }
+
+/// The server gives pane 1 its first picture, with a few words. All is at once where it goes.
+priv fn pictured(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    h.surface.window.prefer(.Instant)
+    let size = std.bytes.Bytes.new()
+    for n in [40u32, 11, 0] { size.push_u32_be(n) }
+    size.push_str("cells")
+    h.app.lines[0].core.apply(bphux.server.CUT_BEGIN, fields([(2, wide(101, 8)), (4, wide(0, 4)), (5, wide(0, 8)), (6, size.view_of().to_vec())])) ?? { assert false }
+    h.app.lines[0].core.apply(bphux.server.CUT_CHUNK, fields([(2, wide(101, 8)), (4, wide(0, 4)), (5, wide(0, 4)), (6, b"alpha beta gamma".to_vec())])) ?? { assert false }
+    h.app.lines[0].core.apply(bphux.server.CUT_READY, fields([(2, wide(101, 8)), (4, wide(0, 4))])) ?? { assert false }
+    std.hot.box_put<Held>(handle, move h)
+}
+
+/// The server says that pane 1 is out of sight, and pane 2 has the tab alone.
+priv fn one_left(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    h.app.lines[0].core.has_panes("work", [[2]], [1])
+    std.hot.box_put<Held>(handle, move h)
+}
+
+test "a button over a pane leaves the keyboard as it was: Copy, Paste and Select All of what is selected, and Undo" {
+    provide { std.sys.Host } {
+        // What a finger does, and the keyboard after it. Each menu lies over the pane that was tapped before it.
+        let steps: Vec<(str, str)> = [
+            ("tap the pane", "comes"),
+            ("rest on a word", ""), ("tap Select All", "as it was"), ("tap Copy", "as it was"),
+            ("rest on a word", ""), ("tap Paste", "as it was"),
+            ("tap More", "none under a menu"), ("tap Pane Options", "none under a menu"), ("tap Close Pane", "as it was"),
+            ("the server closes it", ""), ("tap Undo", "as it was"),
+            // The name of a pane and what is looked for are typed in a field, which has the keyboard until it is done.
+            ("tap More", "none under a menu"), ("tap Pane Options", "none under a menu"), ("tap Rename Pane", "comes for a field"), ("key Enter", "as it was"),
+            ("tap More", "none under a menu"), ("tap Find", "comes for a field"), ("key Escape", "as it was"),
+            ("tap the pane", "comes"),
+        ]
+        let wrong: Vec<str> = []
+        for (phone, keys) in [("the iPhone", false), ("the iPhone", true), ("Android", false), ("Android", true)] {
+            let none: [u8] = []
+            let handle = if phone == "Android" { open_at(true, none, "/tmp/none") } else { open(true, true, none) }
+            with_pane(handle)
+            pictured(handle)
+            // The bars of the system, and the keyboard where it is up.
+            hand(handle, 59.0, 0.0, if keys { 336.0 } else { 34.0 }, 0.0, keys)
+            turned(handle)
+            let n: u64 = 0
+            for (what, keyboard) in steps {
+                // Two taps at the same time would be a double click.
+                n += 1
+                let time = n * 1_000_000_000
+                let now = ""
+                if what == "the server closes it" { one_left(handle) }
+                else if what == "rest on a word" {
+                    let (x, y) = in_pane(handle).1
+                    let (a, b) = ((x * 16.0).round().to_i32(), (y * 16.0).round().to_i32())
+                    event(handle, ui.engine.EV_MOVE, 0, a, b, time)
+                    event(handle, ui.engine.EV_DOWN, 0, a, b, time)
+                    turned(handle)
+                    hold(handle, x, y)
+                    turned(handle)
+                    event(handle, ui.engine.EV_UP, 0, a, b, time)
+                } else if what.starts_with("key ") {
+                    event(handle, ui.engine.EV_KEY, 0, if what == "key Enter" { ui.engine.HOST_KEY_ENTER } else { ui.engine.HOST_KEY_ESCAPE }, 0, time)
+                    turned(handle)
+                    now = keyboard_after(false, writes(handle))
+                } else {
+                    let at: Option<(f32, f32)> = if what == "tap the pane" { .Some(in_pane(handle).0) } else { button(handle, what[4..]) }
+                    if at is .Some((x, y)) {
+                        let (a, b) = ((x * 16.0).round().to_i32(), (y * 16.0).round().to_i32())
+                        // The phone's app asks where the finger is as it lands, and takes a turn after it has landed and lifted.
+                        let on_pane = pane_at(handle, x, y)
+                        event(handle, ui.engine.EV_MOVE, 0, a, b, time)
+                        event(handle, ui.engine.EV_DOWN, 0, a, b, time)
+                        turned(handle)
+                        event(handle, ui.engine.EV_UP, 0, a, b, time)
+                        turned(handle)
+                        now = keyboard_after(on_pane, writes(handle))
+                    } else { now = "is not there" }
+                }
+                turned(handle)
+                if now != keyboard { wrong.push("${phone} with the keyboard ${if keys { "up" } else { "away" }}, ${what}: ${now}") }
+            }
+            std.hot.box_drop<Held>(handle)
+        }
+        std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+    }
+}
+
+test "the line of a conversation is its pane's, and a tap on it brings the keyboard" {
+    provide { std.sys.Host } {
+        for android in [false, true] {
+            let none: [u8] = []
+            let handle = if android { open_at(true, none, "/tmp/none") } else { open(true, true, none) }
+            with_talk(handle)
+            while drawn(handle) is .Some(_) {}
+            let (x, y) = beside(handle, "", "")
+            assert pane_at(handle, x.to_f32() / 16.0, y.to_f32() / 16.0) && writes(handle) == 1
+            std.hot.box_drop<Held>(handle)
+        }
+    }
+}
