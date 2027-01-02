@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/install.sh --app: Phux Blood goes beside an installed Phux, with the channel's CLI, and what
+# scripts/install.sh --app: the desktop app is installed with the channel's CLI, which names it, and what
 # must be refused is, on next and blood and from a numbered release. The network is a fake curl serving $SERVED by basename; HOME
 # is a temp directory. The archives are packed by packaging/blood-desktop/bundle.sh.
 set -euo pipefail
@@ -55,7 +55,8 @@ sha() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 
 commit="$(jq -r .products.phux.sha "$ROOT/packaging/release-manifest/$channel.json")"
 app_commit="$(jq -r '.products["phux-blood"].sha' "$ROOT/packaging/release-manifest/$channel.json")"
 mkdir -p "$TMP/build"
-printf '#!/bin/sh\n# blood\n' > "$TMP/build/phux"
+# It puts nothing aside itself, and says so as a real one does (`on_linux_one_entry_of_the_menu_is_phux`).
+printf '#!/bin/sh\n# blood\n[ "$*" != "update --after" ] || echo "desktop:  the older one went"\n' > "$TMP/build/phux"
 chmod 755 "$TMP/build/"*
 bash "$ROOT/packaging/pack-release.sh" --id "$channel.$commit" --target "$TARGET" --bin-dir "$TMP/build" \
   --out-dir "$SERVED" >/dev/null 2>&1
@@ -78,16 +79,16 @@ serve() {
 }
 app="$XDG_DATA_HOME/phux-blood"
 
-# Phux, the other app, with its menu entry.
+# The app before this one, with its menu entry.
 echo rust > "$XDG_DATA_HOME/phux-rune/phux-rune"
 echo rust > "$XDG_DATA_HOME/applications/sh.phux.rune.desktop"
 
 # Until the channel has the app, nothing changes, the CLI included.
 cp "$SERVED/$channel.json" "$TMP/channel.json"
 jq --indent 2 'del(.products["phux-blood"])' "$TMP/channel.json" > "$SERVED/$channel.json"
-refused "the $channel channel has no Phux Blood yet; nothing was installed"
+refused "the $channel channel has no desktop app yet; nothing was installed"
 cp "$TMP/channel.json" "$SERVED/$channel.json"
-refused "the $channel channel has no Phux Blood for $TARGET yet; nothing was installed"
+refused "the $channel channel has no desktop app for $TARGET yet; nothing was installed"
 [[ ! -e $TMP/cli/phux && ! -e $app ]] || fail "a refused install left something"
 
 serve first
@@ -104,20 +105,20 @@ installer >"$TMP/out" 2>"$TMP/err" || fail "install: $(cat "$TMP/err")"
 grep -q first "$app/phux-blood" && [[ -f $app/lib/libwgpu_native.so ]] || fail "the app is not whole"
 grep -q blood "$TMP/cli/phux" || fail "no CLI of the channel"
 [[ "$(cat "$TMP/cli/.phux-channel")" == "$channel" ]] || fail "the CLI does not follow the channel"
-grep -Fq 'Phux Blood is installed. Open Phux Blood from your apps' "$TMP/out" || fail "last line: $(cat "$TMP/out")"
+grep -Fq 'Phux is installed. Open Phux from your apps' "$TMP/out" || fail "last line: $(cat "$TMP/out")"
 # The SHA-256 alone is said, in one line, and not when minisign checked the signature too.
 if ! PATH="$TMP/bin:/usr/bin:/bin" command -v minisign >/dev/null; then
   [[ "$(tail -n 1 "$TMP/out")" == 'minisign is not installed, so the downloads were checked by their SHA-256'* ]] || fail "did not say what was not checked: $(cat "$TMP/out")"
 fi
 entry="$XDG_DATA_HOME/applications/sh.phux.blood.desktop"
-grep -Fxq 'Name=Phux Blood' "$entry" || fail "menu entry: $(cat "$entry")"
+grep -Fxq 'Name=Phux' "$entry" || fail "menu entry: $(cat "$entry")"
 grep -Fxq "Exec=\"$(cd "$app" && pwd -P)/phux-blood\" %U" "$entry" || fail "menu entry: $(cat "$entry")"
 [[ "$(cat "$TMP/cli/.phux-blood-app")" == "$(cd "$XDG_DATA_HOME" && pwd -P)" ]] || fail "phux update cannot find the app"
-# Phux keeps its files, its entry and the phux:// links.
+grep -Fq 'the older one went' "$TMP/err" || fail "what the CLI did is not said: $(cat "$TMP/err")"
+# The installer itself leaves the files of the older app alone.
 [[ "$(cat "$XDG_DATA_HOME/phux-rune/phux-rune" "$XDG_DATA_HOME/applications/sh.phux.rune.desktop")" == $'rust\nrust' ]] \
-  || fail "the installed Phux changed"
+  || fail "the older app changed"
 grep -Fxq 'MimeType=x-scheme-handler/phux;' "$entry" || fail "menu entry: $(cat "$entry")"
-[[ "$("$TMP/bin/xdg-mime" query)" == sh.phux.rune.desktop ]] || fail "took the links from Phux"
 
 serve second
 installer >/dev/null 2>"$TMP/err" || fail "reinstall: $(cat "$TMP/err")"
@@ -181,4 +182,4 @@ pack_stable "$release"
 stable || fail "stable install: $(cat "$TMP/err")"
 [[ "$(cat "$XDG_DATA_HOME/phux-blood/phux-build")" == "$release" ]] || fail "not the release's app"
 [[ -x "$TMP/stable cli/phux" && -f "$TMP/stable cli/.phux-blood-app" ]] || fail "phux update cannot find the stable app"
-echo "Phux Blood install test passed"
+echo "desktop app install test passed"
