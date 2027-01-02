@@ -23,9 +23,19 @@ pub struct Launch {
     /// Use the integration's declared ACP agent, never terminal input.
     @phux.Verb(flag: "--acp")
     pub acp: bool,
-    /// Existing session that owns a native agent and its guardian.
-    @phux.Verb(flag: "--session", names: true, value: "SESSION")
+    /// Open a new tab in this existing local session.
+    @phux.Verb(flag: "--session", names: true, value: "SESSION", conflicts: "--target")
     pub session: Option<str>,
+    /// Call the new tab NAME.
+    @phux.Verb(flag: "--name", value: "NAME", conflicts: "--list, --print, --acp, --target")
+    pub name: Option<str>,
+    /// Keep the pane inspectable after the agent exits, as in `phux spawn`.
+    @phux.Verb(flag: "--retain", value: "DURATION", bare: "0", conflicts: "--list, --print, --acp")
+    pub retain: Option<phux.spawn.Keep>,
+    /// Make the launch safe to retry: a repeat with the same key (32 hex digits) and the same request answers the first
+    /// pane instead of starting another agent.
+    @phux.Verb(flag: "--idempotency-key", value: "HEX32", conflicts: "--list, --print, --acp")
+    pub idempotency_key: Option<str>,
     @phux.Verb(with: true)
     pub json: phux.Json<phux.Either<Launched, Listed>>,
     /// Existing local pane beside which to place the launched pane.
@@ -92,7 +102,7 @@ pub fn run(c: Launch, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         list(offers, mut out)
         return 0
     }
-    if c.session is .Some(_) && !c.acp { fail phux.refused("usage_error", "--session works only with --acp", "to start it beside a pane instead: `phux launch INTEGRATION --target SESSION`", 2) }
+    let operation = phux.link.keyed(c.idempotency_key)?
     let integration = c.integration.clone() ?? { fail phux.refused("usage_error", "launch requires an INTEGRATION name (or --list)", "`phux launch --list` names the integrations enabled plugins provide", 2) }
     let here = c.cwd.clone() ?? (std.sys.cwd() ?? { fail phux.refused("io", "launch could not read the current directory", "pass `-c DIR`, or run from a directory that still exists", 1) })
     let found = try { plugin.launch_of(all()?, plugin.LaunchAsk { integration, extra: c.extra.clone(), cwd: here, mode })? } catch { why => fail refusal(why) }
@@ -100,20 +110,28 @@ pub fn run(c: Launch, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
         if c.print { print(found, found.argv, mut out); return 0 }
         fail phux.only_in_one("`--acp`", "leave it out: the agent gets a terminal")
     }
-    let talk = talk_for(found) catch { why => fail phux.failed("could not prepare agent session: ${why.message}") }
+    let talk = talk_for(found, operation) catch { why => fail phux.failed("could not prepare agent session: ${why.message}") }
     let argv = if talk is .Some(t) { t.argv.clone() } else { found.argv.clone() }
     if c.print { print(found, argv, mut out); return 0 }
 
     let l = phux.link.here(mut out, false)?
-    let at: wire.PlaceAt = if c.target is .Some(_) { phux.layout.beside(l.block(c.target ?? "")?.block.block, c.split, c.ratio)? } else { .NewTab(wire.PlaceAtNewTab { session: l.for_a_new_one(.None)? }) }
+    let at = try where_to(mut l, c)
     let env: Vec<phux.Assignment> = if talk is .Some(t) { [t.variable.clone()] } else { [] }
     let record: Option<str> = if talk is .Some(t) { .Some(t.record.clone()) } else { .None }
-    let made = l.put(phux.link.terminal(argv, .Some(found.cwd.clone()), env, record)?, .None, .Ok(at))?
+    let o = phux.link.terminal(argv, .Some(found.cwd.clone()), env, record)?
+    if c.retain is .Some(_) { o.block.on_end = .Keep }
+    let made = l.put(o, operation, at)?
     let id = made.number()?
     if out.json { out.answer(Launched { terminal_id: id, integration: found.integration.clone(), plugin: found.plugin.clone(), argv }); return 0 }
     let name = made.at()
     out.created(name, "Launched ${found.integration} in pane ${name}. Next: `phux agent show ${name}`.")
     0
+}
+
+/// Beside a block, or in a new tab.
+priv fn where_to(mut l: phux.link.Link, c: Launch) -> wire.PlaceAt needs { phux.Io } fails { phux.Refusal } {
+    if c.target is .Some(target) { return phux.layout.beside(l.block(target)?.block.block, c.split, c.ratio)? }
+    .NewTab(wire.PlaceAtNewTab { session: l.for_a_new_one(c.session)?, name: c.name.clone() })
 }
 
 /// The block of an agent for somebody who makes it together with others.

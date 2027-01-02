@@ -154,6 +154,50 @@ async function keeps(p: Person): Promise<void> {
   await p.does("plugin", "unlink", "example.keeps");
 }
 
+/** An agent in a tab of its own that is there when it has ended, and that asking twice starts once. */
+async function launches(p: Person): Promise<void> {
+  const acme = plugin(p, "example.acme", "acme");
+  p.write(
+    "example.acme/integrations/acme.toml",
+    `schema_version = 1
+id = "acme"
+display_name = "Acme"
+kind = "terminal-agent"
+[session_identity]
+mode = "native-or-phux"
+native_env = "PHUX_ACME_SESSION_ID"
+restore = "external-cli"
+fresh_args = ["--session-id", "\${PHUX_AGENT_SESSION_ID}"]
+resume_args = ["--resume", "\${PHUX_AGENT_SESSION_ID}"]
+[agent_identity]
+name = "acme"
+kind = "acme"
+[launch]
+command = ["/bin/sh", "\${PHUX_PLUGIN_ROOT}/agent.sh"]
+working_directory = "workspace"
+`,
+  );
+  p.write("example.acme/agent.sh", 'echo ran >> "$HOME/acme.ran"\n');
+  await p.does("plugin", "link", acme);
+  await p.does("new", "--json", "-s", "agents", "--", "sleep", "600");
+  const key = "0123456789abcdef0123456789abcdef";
+  const args = ["launch", "acme", "--session", "agents", "--name", "the task", "--retain"];
+  const start = async (): Promise<unknown> =>
+    table(JSON.parse((await p.does(...args, "--idempotency-key", key, "--json")).out))[
+      "terminal_id"
+    ];
+  const first = await start();
+  await until(
+    () => existsSync(p.at("acme.ran")),
+    () => "the agent",
+  );
+  same("asked again under its key", await start(), first);
+  same("how often the agent ran", p.text("acme.ran"), "ran\n");
+  await p.does("kill", "--yes", "agents:the task");
+  await p.does("kill", "--yes", "agents");
+  await p.does("plugin", "unlink", "example.acme");
+}
+
 /** A program in a block may do no more through a plugin than by itself. */
 async function agent(p: Person): Promise<void> {
   const socket = p.at("run/phux2.sock");
@@ -169,6 +213,7 @@ async function agent(p: Person): Promise<void> {
       () => "the server",
     );
     await keeps(p);
+    await launches(p);
     const ended = (await p.does("spawn", "--retain", "--", "true")).out.trim();
     const said: string[] = [];
     for (const [name, typed] of [
