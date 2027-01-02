@@ -1,0 +1,133 @@
+/// How the installed app is called. On a Mac it was `Phux Blood.app` up to 2.1.0. It is `Phux.app` now, which the app
+/// before it had, and that one is put aside. On Linux only the two entries of the menu meet.
+///
+/// A bundle id says whose an app is, never its name. Nothing is deleted.
+namespace phux.update
+
+/// What was done for a name.
+pub struct Done {
+    /// For the person, a line each.
+    pub said: Vec<str> = [],
+    pub renamed: bool = false,
+    pub older_went: bool = false,
+}
+
+priv const OURS: str = "sh.phux.blood"
+/// The desktop app before this one, which goes on with no phux 2.0.
+priv const OLDER: str = "sh.phux.rune"
+/// What the older app is called when it is put aside. No name there ends in `.app`, so that a Mac never opens it. A phux
+/// without these words in it looks for the app by its former name only.
+priv const OLDER_ASIDE: str = ".phux-older-app"
+/// The system learns of the new name from this before the app is opened.
+priv const LSREGISTER: str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+/// A text in the `Info.plist` of a Mac's app, which is XML in ours.
+pub fn plist_text(info: str, key: str) -> Option<str> needs { std.sys.Fs } {
+    let all = std.sys.Fs.read_text(info) ?? { return .None }
+    let after = all.split("<key>${key}</key>")
+    if after.len() != 2 { return .None }
+    let parts = after[1].split("<string>")
+    if parts.len() < 2 { .None } else { .Some(parts[1].split("</string>")[0].clone()) }
+}
+
+/// Gives the installed app the name that it has now, and says what was done for it. A build of this repository leaves the
+/// person's app alone.
+pub fn named(bin: str) -> Vec<str> needs { phux.Io } {
+    let done = Done {}
+    if place.is_dev() { return done.said }
+    for dir in places(bin) { take_name(layout(), dir, mut done) }
+    let app = app_of(bin) ?? { return done.said }
+    if !is_mac() { for data in usual_places(account_home(), account_home()) { tidy_menu("${data}/applications", mut done) } }
+    if done.renamed { let _ = std.sys.Process.run_status(reading([LSREGISTER.clone(), "-f", app.clone()])) ?? { return done.said } }
+    // `phux://` links opened that one.
+    if done.older_went { let _ = std.sys.Process.run_status(reading(["${app}/${layout().program}", "--open-links"])) ?? { return done.said } }
+    done.said
+}
+
+/// Gives the app in `dir` its name.
+pub fn take_name(l: Layout, dir: str, mut done: Done) needs { std.sys.Fs, std.os.Libc } {
+    if !l.has_id || l.find(dir) is .None { return }
+    for name in ["Phux.app", "Phux Rune.app"] { if is_older("${dir}/${name}") { put_older_aside("${dir}/${name}", dir, mut done) } }
+    let (named, former) = ("${dir}/${l.name}", "${dir}/${l.packed}")
+    if !l.is_app(former) { return }
+    done.said.push(if l.is_app(named) {
+        match put_aside(former, dir) {
+            .Ok(to) => "a second copy, ${former}, is put aside as ${to}; delete it when you like",
+            .Err(why) => "could not put the second copy ${former} aside: ${why}",
+        }
+    } else if !is_free(named) {
+        "${named} is not ours and stays, so the app stays ${former}; move the other one away and run `phux update` again"
+    } else {
+        back_in_its_folder(l, former)
+        match try std.sys.Fs.rename(former, named) {
+            .Ok(_) => { done.renamed = true; "the app is ${named} now; if it is open, quit it and open it again" },
+            .Err(e) => "could not rename ${former} to ${l.name}: ${said(e)}",
+        }
+    })
+}
+
+priv fn put_older_aside(app: str, dir: str, mut done: Done) needs { std.sys.Fs } {
+    done.said.push(match put_aside(app, dir) {
+        .Ok(to) => { done.older_went = true; "the older app ${app} does not work with phux 2.0 and is put aside as ${to}; delete it when you like" },
+        .Err(why) => "could not put the older app ${app} aside: ${why}",
+    })
+}
+
+/// After another phux was put at `program`: one that knows only the former name finds the app by it again.
+pub fn give_back(l: Layout, dir: str, program: str) -> Option<str> needs { std.sys.Fs } {
+    let (named, former) = ("${dir}/${l.name}", "${dir}/${l.packed}")
+    if !l.has_id || !l.is_app(named) || knows_the_name(program) { return .None }
+    let why = if !is_free(former) { "something else is ${former}" } else {
+        match try std.sys.Fs.rename(named, former) { .Ok(_) => return .Some("this phux knows the app as ${former}, so it has that name again"), .Err(e) => said(e) }
+    }
+    .Some("this phux can't update the app, which it looks for as ${former}: ${why}")
+}
+
+/// Whether the phux at `program` finds `Phux.app`. One that can't be read is taken for a new one: nothing is renamed.
+priv fn knows_the_name(program: str) -> bool needs { std.sys.Fs } {
+    let all = std.sys.Fs.read(program) ?? { return true }
+    std.bytes.find(all, 0, all.len(), std.bytes.of_str(OLDER_ASIDE)) < all.len()
+}
+
+/// The older app, of whoever runs this, and no link to one.
+priv fn is_older(app: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    is_own_dir(app) && is_mine(app) && plist_text("${app}/Contents/Info.plist", "CFBundleIdentifier") == .Some(OLDER.clone())
+}
+
+priv fn is_mine(path: str) -> bool needs { std.os.Libc } {
+    let met = match try std.os.lstat_bytes(std.bytes.of_str(path)) { .Ok(s) => s, .Err(_) => return false }
+    std.os.current_euid() == .Some(std.sys.stat_uid(met))
+}
+
+/// Nothing has the name, no link either. False when nobody can tell.
+priv fn is_free(path: str) -> bool needs { std.sys.Fs } { !(std.sys.Fs.exists(path) ?? true) }
+
+priv fn put_aside(path: str, dir: str) -> Result<str, str> needs { std.sys.Fs } {
+    for n in 1..100 {
+        let to = "${dir}/${OLDER_ASIDE}${if n == 1 { "" } else { "-${n}" }}"
+        if !is_free(to) { continue }
+        return match try std.sys.Fs.rename(path, to) { .Ok(_) => .Ok(to), .Err(e) => .Err(said(e)) }
+    }
+    .Err("too many are there already")
+}
+
+/// On Linux both apps would be Phux in the menu. In `entries` ours gets that name, and the older one is put aside.
+pub fn tidy_menu(entries: str, mut done: Done) needs { std.sys.Fs, std.os.Libc } {
+    let ours = "${entries}/${OURS}.desktop"
+    let entry = std.sys.Fs.read_text(ours) ?? { return }
+    let named = entry.replace("\nName=Phux Blood\n", "\nName=Phux\n")
+    if named != entry && is_mine(ours) { rewrite(ours, named, "${entries}/.phux-blood-entry") ?? {} }
+    let older = "${entries}/${OLDER}.desktop"
+    let met: Option<std.sys.Stat> = try std.sys.Fs.lstat(older)
+    let is_entry = met is .Some(s) && s.kind is .File
+    if !is_entry || !is_mine(older) { return }
+    done.said.push(match put_aside(older, entries) {
+        .Ok(to) => { done.older_went = true; "the menu entry of the older app is put aside as ${to}; its program stays where it is" },
+        .Err(why) => "could not put the menu entry ${older} aside: ${why}",
+    })
+}
+
+priv fn rewrite(path: str, text: str, next: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    write_new(next, text, .Some(0o644))?
+    std.sys.Fs.rename(next, path)?
+}

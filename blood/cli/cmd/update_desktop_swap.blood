@@ -6,6 +6,8 @@ namespace phux.update
 pub const PREVIOUS: str = ".phux-blood-previous"
 /// Where the present app waits while it is replaced.
 priv const ASIDE: str = "kept"
+/// Beside `app`: the present app is still in the folder that it was in before.
+priv const STAYED: str = "stayed"
 
 /// Whether `kept` has an app that was replaced under the phux `build`.
 priv fn kept_under(kept: str, build: Build) -> bool needs { std.sys.Fs } {
@@ -22,12 +24,35 @@ priv fn swapped(app: str, fresh: str, dir: str, cli: Build) needs { std.sys.Fs }
     let (bundle, kept) = ("${dir}/${ASIDE}", "${place.folder(app)}/${PREVIOUS}")
     std.sys.Fs.create_dir(bundle)?
     write_new("${bundle}/phux", cli.tag(), .None)?
-    std.sys.Fs.rename(app, "${bundle}/app")?
-    try { std.sys.Fs.rename(fresh, app)? } catch { e => { std.sys.Fs.rename("${bundle}/app", app)?; fail e } }
+    // All that is in a Mac's app is in one folder.
+    if layout().has_id && exchanged("${fresh}/Contents", "${app}/Contents") {
+        write_new("${bundle}/${STAYED}", "", .None)?
+        std.sys.Fs.rename(fresh, "${bundle}/app")?
+    } else {
+        std.sys.Fs.rename(app, "${bundle}/app")?
+        try { std.sys.Fs.rename(fresh, app)? } catch { e => { std.sys.Fs.rename("${bundle}/app", app)?; fail e } }
+    }
     if kept_under(kept, cli) { return }
     std.sys.Fs.remove_tree(kept)?
     std.sys.Fs.rename(bundle, kept)?
 }
+
+/// The Dock and the login items know a Mac's app by its path, and when nothing is there by its folder. Up to 2.1.0 an update
+/// put a new folder in its place, and kept the one they know beside it with the app of before in it. Before `app` gets
+/// another name it goes back into that one. There is a whole app at every moment.
+pub fn back_in_its_folder(l: Layout, app: str) needs { std.sys.Fs } {
+    let kept = "${place.folder(app)}/${PREVIOUS}"
+    let before = "${kept}/app"
+    if !l.is_app(before) || there("${kept}/${STAYED}") { return }
+    // First, for after a cut between the two that follow the app is in the right one.
+    write_new("${kept}/${STAYED}", "", .None) ?? { return }
+    if !exchanged(app, before) { return }
+    // A Mac may let nobody change what is in an app. Then the new one keeps its own folder.
+    if !exchanged("${app}/Contents", "${before}/Contents") { let _ = exchanged(app, before) }
+}
+
+/// Each gets the place of the other, in one step. False when that can't be done here.
+priv fn exchanged(one: str, other: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.exchange(one, other)) is .Ok(_) }
 
 /// After the program went back: the app that was used with it, without a network. Nothing when it did not change since.
 pub fn app_back(here: Here, p: Plan) -> Option<Desktop> needs { std.sys.Fs } {
@@ -43,23 +68,25 @@ priv fn back(app: str, place: str, cli: Build) needs { std.sys.Fs } fails { phux
     swap(app, "${place}/${PREVIOUS}/app", dir, cli)?
 }
 
-/// Puts back an app that waited aside when the power went, wherever one is looked for.
-pub fn mend_app(bin: str, w: Wish) needs { phux.Io } {
-    if !w.changes() { return }
+/// Puts back an app that waited aside when the power went, wherever one is looked for. Then it gets its name, and what was
+/// done for that is said. Not on the way back to a phux that may know another one.
+pub fn mend_app(bin: str, w: Wish) -> Vec<str> needs { phux.Io } {
+    if !w.changes() { return [] }
     for place in places(bin) { let _ = app_put_back(place) }
+    if w.rollback { [] } else { named(bin) }
 }
 
 /// Two names change in a swap, and what ended it between them left no app in `place`. The newest of several comes back.
 pub fn app_put_back(place: str) -> Option<str> needs { std.sys.Fs } {
-    let app = "${place}/${layout().name}"
+    // Every phux finds it by this name.
+    let app = "${place}/${layout().packed}"
     // Not where one is, nor where nobody can tell.
-    let is_there = std.sys.Fs.exists(app) ?? true
-    if is_there { return .None }
+    if find(place) is .Some(_) || !is_free(app) { return .None }
     let (from, newest): (str, i64) = ("", -1)
     for entry in std.sys.Fs.list(place) ?? [] {
         let dir = "${place}/${entry.name}"
         let aside = "${dir}/${ASIDE}/app"
-        if !entry.name.starts_with(STAGING) || !is_own_dir(dir) || !is_own_dir("${dir}/${ASIDE}") || !is_app(aside) { continue }
+        if !entry.name.starts_with(STAGING) || !is_own_dir(dir) || !is_own_dir("${dir}/${ASIDE}") || !layout().is_app(aside) { continue }
         let at = built_at(aside) ?? 0
         if from.is_empty() || at >= newest { from = dir; newest = at }
     }

@@ -3,8 +3,8 @@ namespace phux.update
 
 /// Download and install a phux release
 ///
-/// Updates phux on the selected channel, and on `blood` the Phux Blood app that was installed with it. No other desktop
-/// app is touched. Downloads the release archive for this platform, verifies its published checksum, replaces the binaries
+/// Updates phux on the selected channel, and the desktop app that was installed with it. The desktop app before that one is
+/// put aside. Downloads the release archive for this platform, verifies its published checksum, replaces the binaries
 /// atomically, and asks a running server to re-exec so live panes survive. Use `phux version` to compare the client and
 /// running server. Their protocol majors must match; their package versions can differ.
 ///
@@ -76,7 +76,7 @@ pub fn go(w: Wish, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     // Before anything is asked of the network. Only a look may always tell.
     if !w.check && left_to_others(install) is .Some(no) { fail no }
     let (bin, in_work) = (install.bin(), place.is_dev())
-    if !in_work { mend_app(bin, w) }
+    let notes: Vec<str> = if in_work { [] } else { mend_app(bin, w) }
     let desktop: Option<str> = if in_work { .None } else { app_of(bin) }
     let other: Option<Desktop> = if desktop is .None { app_of_another(bin) } else { .None }
     let here = Here { install, keys: release_keys(), server_root: if in_work { .None } else { server_root() }, desktop }
@@ -85,7 +85,10 @@ pub fn go(w: Wish, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     way.shown = shown
     let result = provide { Net(way) } { try execute(w, here) }
     if shown { paint("") }
+    if result is .Err(_) && !out.json { for note in notes { std.sys.Stdio.eprintln(about_the_app(note)) } }
     let done = result?
+    notes.append_cloned(done.app_notes)
+    done.app_notes = notes
     if done.desktop is .None { done.desktop = other }
     let shadow = before_ours(here.install)
     if out.json { out.answer(done.report(shadow)) } else {
