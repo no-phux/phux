@@ -89,8 +89,12 @@ fn walk(in_json: bool, which: Panes) {
     let far = Any::start(2);
     near.links(&far);
     far.does(&["new", "--json", "-s", "work", "--", "/bin/cat"]);
-    far.does(&["mission", "new", "Ship it", "-s", "work"]);
-    far.does(&["mission", "add", "a"]);
+    // Phux in Blood has none.
+    let has_missions = std::env::var_os("PHUX_TEST_NO_RUST").is_none();
+    if has_missions {
+        far.does(&["mission", "new", "Ship it", "-s", "work"]);
+        far.does(&["mission", "add", "a"]);
+    }
     near.does(&["new", "--json", "-s", "here", "--", "/bin/cat"]);
     let here = match which {
         Panes::There | Panes::Gone => None,
@@ -99,6 +103,7 @@ fn walk(in_json: bool, which: Panes) {
     };
     let lines = include_str!("../../src/tests/far_verbs.txt").lines();
     let lines = lines.filter(|line| !line.starts_with('#'));
+    let lines = lines.filter(|line| has_missions || !line.starts_with("mission "));
     let mut wrong = Vec::new();
     for line in lines.filter(|line| here.is_none() || line.split(' ').any(|word| word == "B")) {
         // The numbers that a hint gives as an example are small.
