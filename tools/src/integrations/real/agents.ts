@@ -171,7 +171,10 @@ const opencode: Agent = {
       autoupdate: false,
       model: "here/m",
       small_model: "here/m",
-      permission: { bash: { "*": "allow", "sh /tmp/work/asked": "ask", "rm *": "ask" }, edit: "ask" },
+      permission: {
+        bash: { "*": "allow", "sh /tmp/work/asked": "ask", "rm *": "ask" },
+        edit: "ask",
+      },
       provider: {
         here: {
           npm: "@ai-sdk/openai-compatible",
