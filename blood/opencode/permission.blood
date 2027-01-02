@@ -57,7 +57,7 @@ priv fn is_shell(called: str) -> bool { called == "shell" || called == "bash" }
 pub fn Permission.is_shell(p: Permission) -> bool { is_shell(p.action) }
 
 /// What says no to it.
-pub fn Permission.rejection(p: Permission) -> Sent { sent(p.session, "permission", p.id, decides(REJECT)) }
+pub fn Permission.rejection(p: Permission) -> Sent { Desk { session: p.session.clone(), kind: "permission", id: p.id.clone() }.takes(decides(REJECT)) }
 
 /// It as a question. `child` when one asks that the agent started.
 pub fn Permission.question(p: Permission, around: Around, child: bool) -> Option<Question> {

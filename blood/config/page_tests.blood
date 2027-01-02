@@ -24,7 +24,8 @@ priv fn rows_of(page: str) -> Vec<str> {
     let is_gone = false
     for line in page.split("\n") {
         if line.starts_with("## ") { is_gone = line.starts_with("## What a 2.0") }
-        if (is_gone || !is_old_row(line)) && !line.starts_with("The base layer embedded") { out.push(line.clone()) }
+        // The Rust program has no plugin for OpenCode: it talks with that itself.
+        if (is_gone || !is_old_row(line)) && !line.starts_with("The base layer embedded") && line != "opencode-talk = true" { out.push(line.clone()) }
     }
     out.sort_by { (a: str, b: str) -> std.Ordering => a.cmp(b) }
     out

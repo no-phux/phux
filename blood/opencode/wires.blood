@@ -31,18 +31,18 @@ priv struct Body { is_chunked: bool, decoder: http.ChunkedDecoder }
 
 pub layer Live(file: str): Far needs { Io } {
     fn ask(mut w: Wires, how: str, path: str, body: str, until: u64) -> str fails { Failed } {
-        let fd = dialled(file, how, path, body)?
+        let fd = dialled(file, Request { how: how.clone(), path: path.clone(), body: body.clone() })?
         let answer = try answered(mut w, fd, until)
         hang_up(fd)
         answer?
     }
     fn listens(mut w: Wires, until: u64) fails { Failed } {
-        let fd = dialled(file, "GET", "/event", "")?
+        let fd = dialled(file, Request { how: "GET", path: "/event" })?
         w.stream = .Some(Stream { fd, parser: http.SseParser { max_line: MOST_EVENT, max_data: MOST_EVENT }, at: millis() })
     }
     fn hangs_up(mut w: Wires) { w.drops() }
     fn wait(mut w: Wires, until: u64) { let _ = waited(mut w, NO_FD, until) }
-    fn says(mut w: Wires, line: str) { std.sys.Stdio.write_out(std.bytes.of_str("$line\n")) catch { _ => { w.is_over = true } } }
+    fn says(mut w: Wires, line: str) { if (try std.sys.Stdio.write_out(std.bytes.of_str("$line\n"))) is .Err(_) { w.is_over = true } }
     fn now() -> u64 { millis() }
 }
 
@@ -57,14 +57,17 @@ pub fn Wires.drops(mut w: Wires) needs { std.os.Libc } {
 
 // ---- A request ----
 
+/// `path` is below `/api`.
+priv struct Request { how: str, path: str, body: str = "" }
+
 /// Sends it over a connection of its own, and gives that.
-priv fn dialled(file: str, how: str, path: str, body: str) -> i32 needs { Io } fails { Failed } {
+priv fn dialled(file: str, asked: Request) -> i32 needs { Io } fails { Failed } {
     let at = found(file)?
-    let url = http.parse_url("http://${at.host}/api$path") catch { _ => fail .Unreadable }
-    let method: http.Method = match how { "POST" => .Post, "DELETE" => .Delete, _ => .Get }
-    let text = http.request_text_accept(method, url, "application/json, text/event-stream", "content-type: application/json\r\n${at.lets_in}", body) catch { _ => fail .Unreadable }
+    let url = http.parse_url("http://${at.host}/api${asked.path}") catch { _ => fail .Unreadable }
+    let method: http.Method = match asked.how { "POST" => .Post, "DELETE" => .Delete, _ => .Get }
+    let text = http.request_text_accept(method, url, "application/json, text/event-stream", "content-type: application/json\r\n${at.lets_in}", asked.body) catch { _ => fail .Unreadable }
     for address in at.addresses {
-        let fd = std.sys.Net.connect(address, .Some(std.os.Timespec { sec: CONNECTS_WITHIN, nsec: 0 })) catch { _ => continue }
+        let .Ok(fd) = try std.sys.Net.connect(address, .Some(std.os.Timespec { sec: CONNECTS_WITHIN, nsec: 0 })) else { continue }
         let went = try std.sys.Net.send(fd, std.bytes.of_str(text))
         let raw = std.os.into_raw(move fd)
         if went is .Ok(_) { return raw }

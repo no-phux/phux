@@ -52,6 +52,7 @@ pub fn Talk.may_be_missing(t: Talk) -> bool { if t.begins is .Some(b) { !b.was_t
 // ---- Trying ----
 
 /// How long something is tried, and whether anybody knows that it did nothing so far.
+@derive(Copy)
 priv struct Tries { until: u64, is_known: bool = true }
 
 /// Tries it until it is done or refused, or it is too late. It has to be something that is done once however often it is
@@ -113,8 +114,8 @@ pub fn Talk.tell(mut t: Talk, operation: str, text: str, at: u64) -> str needs {
     match try t.says_it(mut tries, "{\"id\":${quoted(id)},\"text\":${quoted(text)}}") {
         .Ok(answer) => { t.begun({ mut b => b.is_bare = false }); is_told(answer, id, text)? },
         .Err(no) => {
-            // What is refused leaves nothing behind.
-            if no.is_final() { let _ = try t.undo(tries.until) }
+            // What is refused leaves nothing behind, if OpenCode still answers.
+            if no.is_final() { t.undo(tries.until) ?? {} }
             fail No { why: no.why(), is_unknown: !no.is_final() && !tries.is_known }
         },
     }

@@ -21,14 +21,16 @@ its tools printed, also from before the pane was there. So:
 - Before each message phux looks again: the pane has to show that very conversation, and
   OpenCode has to be the program in front. A shell is never sent one.
 
-OpenCode's server has a password that is full control of it. phux reads it from the file
-that OpenCode keeps for its user, uses it on this machine alone, and puts it in no
-message, log or audit record. The audit log has that something
+OpenCode's server has a password that is full control of it. The
+[plugin for it](../plugins/opencode-talk/README.md), which comes with phux and is on,
+reads it from the file that OpenCode keeps for its user, uses it on this machine alone,
+and tells it to nobody, phux included. `phux plugin disable opencode-talk` ends all of
+this. The audit log has that something
 was said and how long it was, not what. phux stores no conversation.
 
 For another agent, a [plugin can bring a program](./plugin-talks.md) that reads what was
-said. phux brings none that is on by itself. Reading needs the same `observe` and `input`,
-and nobody can write or stop there.
+said. phux brings none that is on by itself. Reading and writing need the same as above,
+and nobody can write or stop where the plugin doesn't say that its program can.
 
 - **The server starts the program**, as its own user, when somebody with those rights looks.
   Which one it is stands in the manifest of a plugin that you turned on. No client can name

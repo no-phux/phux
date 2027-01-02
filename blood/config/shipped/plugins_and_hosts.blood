@@ -72,6 +72,7 @@ agent-tools = false
 browser = true
 continuum = false
 host-stats = false
+opencode-talk = true
 teleport = false
 usage = false
 

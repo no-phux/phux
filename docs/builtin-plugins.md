@@ -22,5 +22,6 @@ Reopen the palette to see the new actions. In the desktop app, you can also flip
 built-in plugins on or off directly under **Settings › Plugins**.
 
 Choose a [built-in plugin](../plugins/README.md) and check `phux plugin list`.
-Built-ins default to off, but for `browser`, which shows web pages in tiles. If a distro or `[[plugins]]` entry already supplies
+Built-ins default to off, but for `browser`, which shows web pages in tiles, and
+`opencode-talk`, which lets you chat with OpenCode. If a distro or `[[plugins]]` entry already supplies
 the same ID, phux uses that copy. `phux config check` warns about unknown names.

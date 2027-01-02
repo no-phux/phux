@@ -1,0 +1,20 @@
+# phux 2.2 and older talk with OpenCode themselves and refuse this one.
+manifest = 2
+id = "com.phux.opencode-talk"
+name = "phux OpenCode Conversations"
+version = "0.1.0"
+min_phux_version = "2.1.0"
+description = "Chat with OpenCode in phux in place of its terminal. It asks the OpenCode that runs on this computer."
+platforms = ["linux", "macos"]
+
+[[talks]]
+provider = "opencode"
+command = ["phux", "creator", "opencode"]
+only_reads = false
+can = ["tell", "stop", "answer"]
+# It loads only a session that OpenCode's own service knows.
+asks_agent = true
+# The service of such an OpenCode is not the one that the program finds.
+own_server = ["--standalone", "--server"]
+# Where OpenCode says how its service is reached: $XDG_STATE_HOME/opencode/service.json.
+env = ["HOME", "XDG_STATE_HOME"]
