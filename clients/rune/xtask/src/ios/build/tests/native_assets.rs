@@ -180,10 +180,9 @@ fn notices_are_resolved_from_native_bridge_not_desktop() {
     assert!(
         script.contains("renderNotices(crates, read, 'Phux') + identityNotices() + engineNotice()")
     );
-    assert_eq!(
-        fs::read_to_string(app.join("THIRD-PARTY-NOTICES.txt")).unwrap(),
-        "native notices\n"
-    );
+    let notices = fs::read_to_string(app.join("THIRD-PARTY-NOTICES.txt")).unwrap();
+    assert!(notices.starts_with("native notices\n\nScrawlKit "));
+    assert!(notices.contains("Copyright (c) 2026 Kit Langton"));
     assert!(fonts.iter().any(|font| font == "Inter.ttf"));
     assert!(app.join("LICENSE").is_file() && app.join("Inter.ttf").is_file());
     assert!(app.join("PhuxMarks.ttf").is_file());

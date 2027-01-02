@@ -238,10 +238,7 @@ fn assert_evidence(host: &Fake, swift: &[String], out: &Path, app: &Path) {
     assert!(info.contains_key("CFBundleIcons"));
     let notices = fs::read_to_string(app.join("THIRD-PARTY-NOTICES.txt")).unwrap();
     let kit = "ScrawlKit (github.com/kitlangton/scrawl)\n\nMIT\n";
-    assert_eq!(
-        notices,
-        format!("bridge notices\n\n{kit}\nSDK notices")
-    );
+    assert_eq!(notices, format!("bridge notices\n\n{kit}\nSDK notices"));
 }
 
 #[test]
