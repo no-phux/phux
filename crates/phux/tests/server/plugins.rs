@@ -90,6 +90,47 @@ fn a_hook_of_a_server_that_was_started_in_another_phux_is_still_known() -> Teste
     Ok(())
 }
 
+/// What a server finds as it starts, and the pane that it opens first, are no
+/// news. So each hook runs once for what happens while the server is there.
+#[test]
+fn a_hook_hears_nothing_of_how_a_server_begins_and_ends() -> Tested {
+    let home = tempfile::tempdir()?;
+    configure(home.path(), &hooks())?;
+    let with_a_pane = home.path().join("with-a-pane");
+    let phux_is = crate::server::built("phux");
+    let script = format!(
+        "#!/bin/sh\nexec {} \"$1\" \"$2\" server --session work\n",
+        phux_is.display()
+    );
+    std::fs::write(&with_a_pane, script)?;
+    std::fs::set_permissions(&with_a_pane, std::fs::Permissions::from_mode(0o700))?;
+    let mut server = Server::run_by(home, &with_a_pane);
+    let mut all = Vec::new();
+    for _ in 0..2 {
+        until("the first pane runs", || {
+            let listed = phux(&server, &["ls", "--json", "work"]).json();
+            (listed["blocks"][0]["run"]["state"] == "running").then_some(())
+        });
+        let short = with(&server, "work", &["sh", "-c", "read go; exit 3"]);
+        phux(&server, &["send-keys", &short, "Enter"]).ok();
+        let number = short.trim_start_matches('@');
+        for line in [
+            format!("after-new-pane,{number},work,"),
+            format!("pane-exit,{number},,3"),
+        ] {
+            hears(server.home.path(), &line);
+            all.push(line);
+        }
+        server.restart();
+    }
+    let heard = std::fs::read_to_string(server.home.path().join("heard"))?;
+    let mut heard: Vec<_> = heard.lines().collect();
+    heard.sort_unstable();
+    all.sort_unstable();
+    assert_eq!(heard, all);
+    Ok(())
+}
+
 #[test]
 fn a_hook_hears_what_it_did_on_1x() -> Tested {
     let home = tempfile::tempdir()?;

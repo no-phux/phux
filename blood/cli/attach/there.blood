@@ -47,7 +47,7 @@ pub fn there(typed: str, session: Option<str>) -> There needs { phux.Io } fails 
     }
     let c = phux.cfg.in_use()?
     let .Some(entry) = meant(c.remote, place) else {
-        fail phux.refused("cli_error", "${name} is not a registered host", "add it with `phux host add ${phux.shell_word(name)}`, which uses ssh, or with a link from `phux pair` there: `phux host add NAME --code LINK`")
+        fail phux.refused("cli_error", "${name} is not a registered host", "with a link from `phux pair` there: `phux attach --remote ${phux.shell_word(name)} --code LINK`, or over ssh: `phux host add ${phux.shell_word(name)}`")
     }
     if entry.paused { fail phux.refused("cli_error", "${entry.name} is paused", "run `phux host enable ${entry.name}` to use it again") }
     let computer = if place.port is .Some(port) { "${entry.name}:${port}" } else { entry.name.clone() }

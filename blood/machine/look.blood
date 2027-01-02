@@ -13,7 +13,7 @@ pub enum Look {
     /// What works here.
     Checklist(Phux),
     /// What macOS allows the program with this path, and did when the server began.
-    Permissions(Phux, str, Option<str>),
+    Permissions(Phux, str, Option<str>, Option<str>),
     /// The same for the server itself, when it begins.
     Allowed(Phux),
     /// A piece of a file from somebody.
@@ -40,7 +40,7 @@ pub fn Look.rules(l: Look) -> Rules {
         .Checkout(_, _) => Rules { kind: 2, at_once: 8, within_ms: 90_000 },
         .Stamp(_, _) => Rules { kind: 3, at_once: 2, within_ms: 25_000 },
         .Checklist(_) => Rules { kind: 4, at_once: 4, within_ms: 31_000 },
-        .Permissions(_, _, _) => Rules { kind: 5, at_once: 1, within_ms: 3_000 },
+        .Permissions(_, _, _, _) => Rules { kind: 5, at_once: 1, within_ms: 3_000 },
         .Allowed(_) => Rules { kind: 6, at_once: 1, within_ms: 3_000 },
         .Put(_, _) => Rules { kind: PUT, at_once: 16, within_ms: 99_000 },
         .Ports(_) => Rules { kind: 8, at_once: 4, within_ms: 9_000 },
@@ -59,7 +59,7 @@ pub fn Look.place(l: Look) -> str {
         .Folder(at) | .Checkout(at, _) | .Stamp(at, _) | .Branch(at) => at.clone(),
         .Paths(root, _, _) => root.clone(),
         .Put(_, _) => "the folder for uploads",
-        .Checklist(phux) | .Permissions(phux, _, _) | .Allowed(phux) => phux.program.clone(),
+        .Checklist(phux) | .Permissions(phux, _, _, _) | .Allowed(phux) => phux.program.clone(),
         .Ports(_) => "/proc",
     }
 }
@@ -81,7 +81,7 @@ pub fn Look.find(l: Look, around: Around, known: Known) -> Said needs { Sight } 
         .Checkout(folder, wanted) => said_answer(answer_of(folder, wanted, around)),
         .Stamp(folder, path) => said_stamp(stamp_of(folder, path, around)),
         .Checklist(phux) => in_json(phux.checklist(around) catch { no => fail unsaid(no.message) }),
-        .Permissions(phux, program, at_start) => in_json(permissions(program, phux.allowed(around), at_start)),
+        .Permissions(phux, program, charged, at_start) => in_json(permissions(program, charged, phux.allowed(around), at_start)),
         .Allowed(phux) => in_json(phux.allowed(around)),
         .Put(whose, piece) => said_landed(try { around.uploads()?.take(whose, piece)? }),
         .Ports(pid) => said_ports(ports_of(pid) ?? { fail unsaid(NO_PORTS) }),
@@ -99,7 +99,7 @@ pub fn Look.unfound(l: Look, why: Unfound) -> Said fails { Unsaid } {
         .Put(_, _) => if why == .Busy { said_landed(.Err(trouble(FULL, "file upload worker budget exhausted; retry this chunk"))) } else { fail unsaid("writing it took too long") },
         .Ports(_) => fail unsaid(if why == .Busy { "too many look for ports now; retry" } else { NO_PORTS }),
         .Branch(_) => said_branch(.None),
-        .Permissions(_, _, _) | .Allowed(_) => fail unsaid(if why == .Busy { "an earlier privacy check is still running; retry later" } else { "the privacy check did not answer in time" }),
+        .Permissions(_, _, _, _) | .Allowed(_) => fail unsaid(if why == .Busy { "an earlier privacy check is still running; retry later" } else { "the privacy check did not answer in time" }),
     }
 }
 

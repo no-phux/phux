@@ -140,6 +140,7 @@ pub fn Host.register_own(mut h: Host, mut kept: store.Store, id: u64, made: wire
 
 /// What ran when an earlier server ended can't be reached by this one, except for what goes on here.
 pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) needs { std.sys.Fs, std.sys.Clock, Bsd } {
+    h.ears.begins = true
     h.begins_copies()
     h.timer(OPENS_NS, .Opens)
     h.who.starts = true
@@ -148,6 +149,7 @@ pub fn Host.after_restart(mut h: Host, goes_on: [(wire.BlockKey, wire.RunId)]) n
     h.came_along = goes_on.to_vec()
     h.begins_what_ended()
     h.settle_runs(goes_on)
+    h.later(.HasBegun)
     let all = h.m.blocks_where { _ => true }
     h.says_who_is_away(all)
     h.waits_for_old_programs()

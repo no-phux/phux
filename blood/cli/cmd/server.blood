@@ -190,7 +190,7 @@ pub struct Stop {
     pub json: phux.Json<phux.Lines>,
 }
 
-pub fn run(c: Servers, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+pub fn run(c: Servers, mut out: phux.Out) -> u8 needs { phux.Io, window.Mac } fails { phux.Refusal } {
     match c {
         .Serve(s) => if s.ensure { ensure(!s.no_seed, mut out)? } else { serve(s, mut out)? },
         .Permissions(p) => phux.grants.run(p.itself, p.open, mut out)?,

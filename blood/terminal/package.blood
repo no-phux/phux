@@ -11,6 +11,6 @@ Package {
     ]
     ffi: Ffi {
         symbols: ["phux_*", "kill", "tcgetpgrp", "memset", "prctl"]
-        common: Link { c_sources: ["child/child.c", "child/pass.c"], c_flags: ["-std=gnu11", "-Wall", "-Wextra"] }
+        common: Link { c_sources: ["child/charged.c", "child/child.c", "child/pass.c"], c_flags: ["-std=gnu11", "-Wall", "-Wextra"] }
     }
 }

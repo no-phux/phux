@@ -54,11 +54,9 @@ pub fn app() -> Option<str> needs { std.sys.Env, std.sys.Fs } {
     if std.sys.Fs.exists("${app}/Contents/MacOS/phux") ?? false { .Some(app) } else { .None }
 }
 
-pub fn run(itself: bool, open: Option<Privacy>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+pub fn run(itself: bool, open: Option<Privacy>, mut out: phux.Out) -> u8 needs { phux.Io, window.Mac } fails { phux.Refusal } {
     if itself {
-        // Asking macOS needs its own libraries, which only the server has.
-        if std.os.target() is .MacOs { fail phux.not_here("asking macOS what this process may do") }
-        out.line("unknown,unknown,unknown")
+        out.line(std.text.join(window.allowed(), ","))
         return 0
     }
     if open is .Some(which) { return pane(which, mut out)? }
