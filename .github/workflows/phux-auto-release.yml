@@ -6,6 +6,7 @@
 # never rerun. An armed PR that can no longer merge goes back to draft so
 # Release Please rebuilds it: at once when main's lockfiles moved under it, and
 # after three hours of refusals, with a failed run to report those.
+# It also waits while the last release is a draft that its own runs may still make public.
 # The label `hold` keeps one release PR a draft, for whatever it still waits for.
 # PHUX_AUTO_RELEASE=false stops the press; hand merging still works.
 #
@@ -94,6 +95,20 @@ jobs:
           # rust icount runs on no ordinary PR: v0.191.0 merged onto a main
           # that had been red for hours and never published. This prints the
           # newest finished push run of main unless it is green.
+          # The newest draft of phux, while the runs of its commit may still make it public. One
+          # that is red never goes out, and after three hours something else is wrong.
+          under_way() {
+            tag=$(gh release list --limit 50 --json tagName,isDraft,createdAt --jq "
+              [.[] | select(.tagName | test(\"^v[0-9]+\\\\.[0-9]+\\\\.[0-9]+\$\"))][0]
+              | select(. != null and .isDraft and (now - (.createdAt | fromdate) < $STALE_SECONDS)).tagName")
+            [ -n "$tag" ] || return 0
+            sha=$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)
+            gh run list --commit "$sha" --event push --limit 50 --json workflowName,status,conclusion \
+              --jq '
+              [.[] | select(.workflowName | IN("ci", "blood", "rune-macos", "release-build"))
+                | select(.status == "completed" and .conclusion != "success")]
+              | if length == 0 then "'"$tag"'" else empty end'
+          }
           main_red() {
             gh run list --workflow ci.yml --branch main --event push --status completed --limit 20 \
               --json conclusion,url --jq '
@@ -121,6 +136,11 @@ jobs:
               exit 0
             fi
             if [ "$EVENT" != workflow_dispatch ]; then
+              under_way=$(under_way)
+              if [ -n "$under_way" ]; then
+                echo "$under_way is not public yet; release PR #$pr waits"
+                exit 0
+              fi
               last=$(gh release list --exclude-drafts --limit 50 --json tagName,publishedAt \
                 --jq '[.[] | select(.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))][0].publishedAt // empty')
               if [ -n "$last" ]; then

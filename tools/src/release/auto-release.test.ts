@@ -31,6 +31,9 @@ interface Fixture {
   moved?: string;
   armedAt?: string;
   mainRuns?: { conclusion: string; url: string }[];
+  /** The newest releases, and the push runs of the first one's commit. */
+  releases?: { tagName: string; isDraft: boolean; createdAt: string }[];
+  ownRuns?: { workflowName: string; status: string; conclusion: string }[];
 }
 
 // Functions of the press's own shell, as programs would take longer to start than the rest of
@@ -44,10 +47,15 @@ gh() {
     "pr list") says list "$PR_LIST" ;;
     "pr view") says view "$PR_VIEW" ;;
     "pr ready" | "pr merge") ;;
-    "run list")
+    "run list" | "release list")
+      answer="$MAIN_RUNS"
+      case "$*" in
+        *--exclude-drafts*) printf '%s\n' "$LAST_RELEASE"; return ;;
+        "release list"*) answer="$RELEASES" ;;
+        *--commit*) answer="$OWN_RUNS" ;;
+      esac
       while [ "$1" != --jq ]; do shift; done
-      jq -r "$2" <<<"$MAIN_RUNS" ;;
-    "release list") printf '%s\n' "$LAST_RELEASE" ;;
+      jq -r "$2" <<<"$answer" ;;
     "api "*/timeline) printf '%s\n' "$ARMED_AT" ;;
     "api "*) says compare "$MOVED" ;;
     *) echo "unexpected gh command $*" >&2; return 1 ;;
@@ -91,6 +99,8 @@ function execute(
         ),
         MAIN_RUNS: JSON.stringify(fixture.mainRuns ?? [{ conclusion: "success", url: "green" }]),
         LAST_RELEASE: fixture.last ?? "",
+        RELEASES: JSON.stringify(fixture.releases ?? []),
+        OWN_RUNS: JSON.stringify(fixture.ownRuns ?? []),
         ARMED_AT: fixture.armedAt ?? "",
         MOVED: fixture.moved ?? "",
         RELEASE_EPOCH: String(fixture.releaseEpoch ?? ""),
@@ -334,6 +344,35 @@ test("the schedule respects cadence; dispatch bypasses it, not the CI guard", ()
   expect(mutations(dispatch.calls)).toEqual([["gh", "pr", "ready", "42"]]);
   expect(dispatch.calls.some((args) => args[1] === "release")).toBe(false);
   expect(mutations(execute({ guard: 1 }).calls)).toEqual([]);
+});
+
+test("the timer arms nothing while the last release may still come out, dispatch does", () => {
+  const old = new Date(Date.now() - 4 * 3_600_000).toISOString().replace(/\.\d+/, "");
+  const now = new Date().toISOString().replace(/\.\d+/, "");
+  const draft = { tagName: "v2.2.1", isDraft: true, createdAt: now };
+  const plugin = { ...draft, tagName: "claude-plugin-v0.10.1" };
+  const going = { workflowName: "blood", status: "in_progress", conclusion: "" };
+  const green = { workflowName: "ci", status: "completed", conclusion: "success" };
+  const red = { ...green, workflowName: "blood", conclusion: "failure" };
+  const pr = { ...READY, isDraft: true };
+  const arms = (fixture: Fixture, event = "schedule"): boolean =>
+    mutations(execute({ pr, ...fixture }, { EVENT: event }).calls).length > 0;
+  const waiting = execute(
+    { pr, releases: [plugin, draft], ownRuns: [going, green] },
+    { EVENT: "schedule" },
+  );
+  expect(mutations(waiting.calls)).toEqual([]);
+  expect(waiting.stdout).toContain("v2.2.1 is not public yet; release PR #42 waits");
+  // All green: it is being published.
+  expect(arms({ releases: [draft], ownRuns: [green] })).toBe(false);
+  expect(arms({ releases: [draft], ownRuns: [going, green] }, "workflow_dispatch")).toBe(true);
+  // A red one never goes out, and the runs of other things say nothing of it.
+  expect(arms({ releases: [draft], ownRuns: [green, red] })).toBe(true);
+  expect(arms({ releases: [draft], ownRuns: [going, { ...red, workflowName: "port" }] })).toBe(
+    false,
+  );
+  expect(arms({ releases: [{ ...draft, createdAt: old }], ownRuns: [going] })).toBe(true);
+  expect(arms({ releases: [{ ...draft, isDraft: false }], ownRuns: [] })).toBe(true);
 });
 
 test("Release Please and the press take turns changing the same release PR", () => {

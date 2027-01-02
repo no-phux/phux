@@ -64,7 +64,8 @@ a successful upload to one does not establish availability on the other.
    PR for the CLI and integrations: one commit with the version bump,
    changelogs, and every lockfile entry the bump moves.
 2. `phux-auto-release.yml` marks it ready two hours after the last stable
-   release (dispatch skips the wait), which runs `ci`. A later run enables
+   release (dispatch skips the wait), which runs `ci`. It waits too while the
+   last release is a draft that its own runs may still make public. A later run enables
    squash auto-merge only when
    `bun tools/main.ts pr-ready-ci PR_NUMBER EXPECTED_FULL_SHA` passes
    ([drafts and arming](./ci.md#drafts-and-automated-arming)) and the newest
