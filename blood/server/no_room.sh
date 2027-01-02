@@ -139,8 +139,8 @@ if [ "$how" = full ]; then
     grep "what happens is not kept" "$here/log"
     hold "an upgrade is refused meanwhile" no_upgrade
     cat "$here/up"
-    # It comes before the one that there is no room for a copy of the store.
-    hold "because of what waits for the store" grep -q "the store can't take what happened here" "$here/up"
+    # There is no room to try the next server on a copy of the store, which says what helps. What waits comes second.
+    hold "because the disk is full" grep -q "upgrade refused: .* is full; free some space" "$here/up"
     hold "the server and its terminals go on" all_go_on
     sleep 5
     hold "the end is not on record yet" stands "state: running"
