@@ -19,8 +19,6 @@ rust = ["mission auto", "mission board"]
 "mcp::discovery::schema_matches_the_catalog_golden" = "until the switch, when this phux writes the catalog. blood/cli/reference/catalog_tests.blood says what differs"
 "server::goes_on::pages::a_page_comes_back_with_the_next_server" = "here: needs a browser that may make its sandbox"
 "server::mcp::tiles::a_page_is_used_by_its_tools" = "here: needs a browser that may make its sandbox"
-"server::mission_auto::a_board_that_starts_an_agent_is_found" = "the board of missions: the one in Rust does not hear of a task that the plugin adds"
-"server::mission_auto::the_next_task_starts_when_one_is_done" = "the board of missions: the one in Rust does not hear of a task that the plugin adds"
 "server::page::a_page_goes_where_it_is_told" = "here: needs a browser that may make its sandbox"
 "server::page::a_page_is_a_tile_like_any_other" = "here: needs a browser that may make its sandbox"
 "server::page::ends::a_page_starts_where_its_owner_read" = "here: needs a browser that may make its sandbox"
@@ -57,20 +55,7 @@ rust = ["mission auto", "mission board"]
 "server::window::typing_across_keymaps_keeps_every_character" = "here: needs a browser that may make its sandbox"
 "server::window::what_is_in_a_window_is_read_and_pressed_by_name" = "here: needs a browser that may make its sandbox"
 
-# What is red besides in `switch-judge`, where no Rust phux does it: the next task of a mission by itself, which phux in Blood does not have.
-# Nobody takes a name from here because its test is gone or has another name: CI fails then, as it does when one of
-# these passes or any other test is red.
-[switch]
-"server::mission_auto::a_block_that_took_the_task_is_left_alone" = "the next task by itself"
-"server::mission_auto::a_board_that_starts_an_agent_is_found" = "the next task by itself"
-"server::mission_auto::a_brief_that_changed_since_it_was_read_is_said" = "the next task by itself"
-"server::mission_auto::a_guest_starts_nothing_by_it" = "the next task by itself"
-"server::mission_auto::a_killed_agent_frees_its_task_and_an_undo_brings_no_second" = "the next task by itself"
-"server::mission_auto::a_start_takes_only_the_words_that_were_seen" = "the next task by itself"
-"server::mission_auto::an_agent_that_ends_says_how_and_stays_until_the_next" = "the next task by itself"
-"server::mission_auto::it_goes_on_after_an_upgrade_and_not_after_a_restart" = "the next task by itself"
-"server::mission_auto::its_agent_reads_what_the_owner_saw_or_nothing" = "the next task by itself"
-"server::mission_auto::one_of_two_boards_does_it" = "the next task by itself"
-"server::mission_auto::the_end_of_a_long_title_can_be_seen" = "the next task by itself"
-"server::mission_auto::the_first_agent_that_fails_stops_it" = "the next task by itself"
-"server::mission_auto::the_next_task_starts_when_one_is_done" = "the next task by itself"
+# What is red only over the Rust server, and passes in `switch-judge`. The two are no pair that anybody gets.
+[over_rust]
+"server::mission_auto::a_board_that_starts_an_agent_is_found" = "the board in the Rust server does not hear of a task that the plugin adds"
+"server::mission_auto::the_next_task_starts_when_one_is_done" = "the board in the Rust server does not hear of a task that the plugin adds"

@@ -7,7 +7,7 @@ priv const SCHEMA: u64 = 2
 priv const LONGEST_BRIEF: u64 = 49_152
 /// What phux names as its server to an action that nobody typed.
 priv const NO_SERVER: str = "/dev/null/phux-action.sock"
-priv const ACTIONS: [str; 12] = ["new", "add", "board", "show", "start", "take", "say", "done", "drop", "reopen", "import", "help"]
+priv const ACTIONS: [str; 13] = ["new", "add", "auto", "board", "show", "start", "take", "say", "done", "drop", "reopen", "import", "help"]
 
 pub fn run(words: Vec<str>) -> u8 needs { Io } {
     let out = Out.of(words)
@@ -140,6 +140,7 @@ priv fn takes(command: str) -> Takes {
     match command {
         "add" => Takes { words: ["TITLE"], least: 1, options: [("-m", "--brief")] },
         "board" => Takes { words: [], options: [("", "--with")] },
+        "auto" => Takes { words: ["HOW"], least: 1, options: [("", "--with")] },
         "show" => Takes { words: ["N"], options: [("", "--seen")] },
         "start" => Takes { words: ["N", "INTEGRATION"], least: 1, options: [("-c", "--cwd"), ("", "--seen")], passes: true },
         "take" => Takes { words: ["N"], least: 1, options: [("", "--block")] },
@@ -158,7 +159,8 @@ priv fn on_mission(command: str, words: Vec<str>, out: Out) -> u8 needs { Io } f
     let w = p.look()?
     let m = p.meant(w, named)?
     match command {
-        "add" => add(p, m, t, out)?,
+        "add" => add(p, w, m, t, out)?,
+        "auto" => by_itself(p, w, m, t, out)?,
         "board" => open_board(p, w, m, t.of("--with"), out)?,
         "show" => show(p, w, m, t, out)?,
         "say" => {
@@ -200,7 +202,7 @@ priv fn Phux.taker(p: Phux, w: World, named: Option<str>) -> std.json.Value need
     p.as_here(at(p.ask(["resource", "show", p.target(target), "--json"])?, "block"), "at")
 }
 
-priv fn add(p: Phux, m: Mission, t: Typed, out: Out) -> u8 needs { Io } fails { No } {
+priv fn add(p: Phux, w: World, m: Mission, t: Typed, out: Out) -> u8 needs { Io } fails { No } {
     let title = one_line("the title", t.words[0])?
     let brief = t.of("--brief") ?? ""
     if brief == "-" {
@@ -210,6 +212,7 @@ priv fn add(p: Phux, m: Mission, t: Typed, out: Out) -> u8 needs { Io } fails { 
     if brief.len() > LONGEST_BRIEF { fail too_long() }
     let task = Task.new(title, brief)
     let n = p.add_task(m, mut task)?
+    p.let_start(w, m, n, task)
     if out.json { return p.tell(m, n, "", out)? }
     out.line("$n")
     if std.sys.Stdio.is_tty(1) { out.hint("`phux mission start $n INTEGRATION` starts an agent on it") }

@@ -169,11 +169,13 @@ priv fn without_row(b: Board) -> Vec<u64> {
     [n for (_, n) in done.slice(0, done.len().saturating_sub(DONE_ROWS))]
 }
 
-pub fn Board.page(b: Board, shows: Shows, now: u64) -> str {
+/// `switch` is the line of the next task by itself.
+pub fn Board.page(b: Board, shows: Shows, now: u64, switch: str = "") -> str {
     let m = b.mission
     let out = "# ${words(m.goal)}\n\n"
-    if m.tasks.is_empty() { return "${out}No task yet. `phux mission add TITLE` adds one.\n" }
+    if m.tasks.is_empty() { return "${out}No task yet. `phux mission add TITLE` adds one.\n${if switch.is_empty() { "" } else { "\n$switch\n" }}" }
     out.push("${counts(b)}\n\n")
+    if !switch.is_empty() { out.push("$switch\n\n") }
     let older = without_row(b)
     // By number, so that no row moves under the pointer when a button is pressed.
     let rows = [row_of(b, n, t, shows.starts, now) for (n, t) in m.tasks if !(b.state(t) is .Dropped) && !older.contains(n)]

@@ -198,9 +198,6 @@ function offLines(off: Unlike): readonly string[] {
   );
 }
 
-/** What only these still ask for may be red when phux changes over: nothing of them is in phux itself. */
-const MISSIONS: ReadonlySet<string> = new Set(["asks for mission auto", "asks for mission board"]);
-
 /** The parts of one run together, with what was green before. */
 export function added(parts: readonly Count[], before: Iterable<string>): Count {
   const green = Object.assign({}, ...parts.map((part) => part.green)) as Count["green"];
@@ -227,7 +224,7 @@ export function absent({ parts }: Count): readonly string[] {
 
 /**
  * What to say, in Markdown, and the exit status: nothing that was green once may be red, and what is red has to be just
- * what `may` names. Without `before` it is for good, and nothing but missions may be.
+ * what `may` names. Without `before` it is for good, and nothing may be.
  */
 export function countVerdict(
   all: Count,
@@ -238,7 +235,6 @@ export function countVerdict(
   const has: Help = new Map(Object.entries(all.green).map(([test, what]) => [test, new Set(what)]));
   const why: Help = new Map(Object.entries(all.red).map(([test, what]) => [test, new Set(what)]));
   const helped = green.filter((test) => (has.get(test)?.size ?? 0) > 0);
-  const missions = red.filter((test) => [...(why.get(test) ?? [])].every((w) => MISSIONS.has(w)));
   const lost = [...(before ?? [])].filter((test) => Object.hasOwn(all.red, test));
   const gone = [...(before ?? [])].filter(
     (t) => !Object.hasOwn(all.green, t) && !Object.hasOwn(all.red, t),
@@ -270,7 +266,6 @@ export function countVerdict(
     `| green, with Rust or an old phux in the test on purpose | ${helped.length} |`,
     `| green together | ${green.length} of ${green.length + red.length} |`,
     `| red | ${red.length} |`,
-    `| red, and only missions are missing | ${missions.length} |`,
     "",
     `Of the green ones ${all.idle.length} run no phux at all, and ${all.left.length} left a program behind.${before === undefined ? "" : ` ${before.size} were green before.`}`,
     ...(lacks.length > 0 ? ["", `**No count came from ${lacks.join(", ")}.**`] : []),
@@ -284,7 +279,7 @@ export function countVerdict(
     ...groups("What the green ones have of Rust", helped, has),
     ...groups("What the red ones ask for", red, why),
   ];
-  const wrong = before === undefined ? red.length - missions.length : lost.length;
+  const wrong = before === undefined ? red.length : lost.length;
   const ok = wrong + lacks.length + hollow(all.idle).length === 0 && isAsListed(off);
   return { lines, code: ok ? 0 : 1 };
 }

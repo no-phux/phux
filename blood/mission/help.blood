@@ -12,6 +12,7 @@ Usage: phux mission [-s SESSION] [-w] [ACTION] [ARGUMENT]...
 Actions:
   new GOAL                 Give a session a goal
   add TITLE                Add a task and print its number
+  auto HOW                 Let the board start the next open task by itself
   board                    Open the board as a tile, with buttons
   show [N]                 Show a task: its brief, what was said, and its proof
   start N [INTEGRATION]    Start an agent in a new tab and give it a task
@@ -40,7 +41,7 @@ Examples:
     $ phux mission start 1 claude-code
     $ phux mission done -- just test"#
 
-priv const EACH: [(str, str); 12] = [
+priv const EACH: [(str, str); 13] = [
     ("new", r#"Give a session a goal
 
 Usage: phux mission new [-s SESSION] GOAL
@@ -54,6 +55,24 @@ Usage: phux mission add [-m BRIEF] TITLE
   TITLE                One line that names it
   -m, --brief <TEXT>   The brief: all that whoever does it has to know. `-`
                        reads it from stdin"#),
+    ("auto", r#"Let the board start the next open task by itself
+
+It starts the lowest open task, as `start` does, while fewer than HOW blocks do
+tasks. It starts the tasks that are open now, and those that you add: read what
+others wrote (`show N`) before you turn it on. One that somebody else adds or
+changes waits, and the board says so. An agent that starts so gets the title and
+the brief as they were then, or nothing.
+
+It stops at the first agent that ends, does not start, or is idle for two
+minutes with its task open, and says why. Others go on. An upgrade of the server
+keeps it on, and a restart does not. Only you turn it on, or a program in a
+block of yours. It opens a board if there is none; closing that ends it.
+
+Usage: phux mission auto [--with INTEGRATION] HOW
+
+  HOW                    Agents at once, or `off`, which ends no agent
+  --with <INTEGRATION>   What it launches. Default: that of the open board, else
+                         the only one there is"#),
     ("board", r#"Open the board as a tile, with buttons
 
 Usage: phux mission board [--with INTEGRATION]

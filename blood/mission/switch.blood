@@ -1,0 +1,50 @@
+/// The line of the switch that starts the next task by itself, as the board shows it.
+namespace mission
+
+pub const AUTO: str = "auto"
+pub const AUTO_OFF: str = "auto_off"
+pub const AUTO_ADD: str = "auto_add"
+/// Agents at once, at the most.
+priv const MOST_AT_ONCE: u64 = 32
+
+/// Agents at once, as they are asked for.
+pub fn how_many(said: str) -> u64 fails { No } {
+    let most = std.text.parse_u64(said) ?? 0
+    if most == 0 || most > MOST_AT_ONCE { fail no("usage_error", "say how many at once, 1 to $MOST_AT_ONCE, or `off`", "`phux mission auto 1` starts one after another", 2) }
+    most
+}
+
+pub fn numbers(all: Vec<u64>) -> str { std.text.join(["$n" for n in all], ", ") }
+
+/// A task that takes a place, and its block.
+priv fn place_taker(s: Seen) -> str { if s.at is .Some(at) { "${s.task} (${block_link(at)})" } else { "${s.task}" } }
+
+/// The owner read these, and their button says yes to other words.
+priv fn since_read(changed: Vec<u64>) -> str {
+    match changed.len() { 0 => "", 1 => " ${changed[0]} changed since you read it.", _ => " ${numbers(changed)} changed since you read them." }
+}
+
+priv fn turn_on_link(label: str, l: Look, most: u64) -> str { "[$label](phux:do/$AUTO?most=$most&print=${l.print()})" }
+
+/// Off, on, or stopped and why. Nothing when there is nothing to start. `changed` are the tasks that are others than the
+/// owner read.
+pub fn switch_line(auto: Option<Auto>, l: Look, starts: bool, changed: Vec<u64>) -> str {
+    let .Some(a) = auto else {
+        if !starts || !l.tasks.any({ s => s.is_open() }) { return "" }
+        return "${turn_on_link("Start the next by itself", l, 1)}${since_read(changed)}"
+    }
+    if a.stopped is .Some(why) { return "[Stopped](phux:as/bad): ${words(why)}. ${turn_on_link("Go on", l, a.most)} [Turn off](phux:do/$AUTO_OFF)${since_read(changed)}" }
+    let seen = [s.task for s in l.tasks if s.is_open() && a.may_start(s)]
+    let fresh = [s.task for s in l.tasks if s.is_open() && a.is_new(s)]
+    let line = "[Starts by itself](phux:as/busy), ${a.most} at once: ${if seen.is_empty() { "no task waits" } else { "next ${numbers(seen)}" }}.${waits_for(a, l, !seen.is_empty())} [Stop](phux:do/$AUTO_OFF)"
+    if fresh.is_empty() { return line }
+    // The others start as they were when the owner said yes.
+    "$line\n\nNew or changed, and not in it: ${numbers(fresh)}. ${turn_on_link("Take them in", l, a.most)}${since_read([n for n in changed if fresh.contains(n)])}"
+}
+
+/// Else nobody knows why nothing starts.
+priv fn waits_for(a: Auto, l: Look, is_waiting: bool) -> str {
+    let full = a.full(l) ?? { return "" }
+    let quiet = [place_taker(s) for s in full if s.is_quiet()]
+    if !is_waiting || quiet.is_empty() { "" } else { " Waits for ${std.text.join(quiet, ", ")}." }
+}

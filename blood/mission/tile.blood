@@ -6,6 +6,7 @@ namespace mission
 
 /// What it is called on the command line of phux.
 pub const KIND: str = "sh.phux.mission/board"
+pub const CREATOR: str = "sh.phux.mission"
 priv const PAGE: str = "page"
 /// All words in it are its own or were made plain, so its buttons work.
 priv const OWN: str = "text/markdown;by=creator"
@@ -19,18 +20,19 @@ priv const DECLARATION: str = r#"{"name":"sh.phux.mission","version":"1","contra
 "options_schema":"{\"type\":\"object\",\"properties\":{\"with\":{\"type\":\"string\"},\"folder\":{\"type\":\"string\"}},\"required\":[],\"additionalProperties\":false}",
 "outputs":[{"name":"page","delivery":"snapshot","formats":["text/markdown;by=creator","text/markdown"],"watch":{"verbs":["observe"]}}],
 "methods":[METHODS],
-"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":false,"can_run_again":true,"controllable":false,"ends_with":"server","holds_server":false,"converses":false}}]}"#
+"facts":{"placeable":true,"needs_binding":false,"can_be_bound_to":false,"can_run_again":true,"controllable":false,"ends_with":"creator","holds_server":false,"converses":false}}]}"#
 
-/// Each takes the number of a task, as a text, as a button says every value.
-priv const ARGS: str = r#"{\"type\":\"object\",\"properties\":{\"task\":{\"type\":\"string\"}},\"required\":[\"task\"]}"#
-
-priv fn method(name: str, needs: str) -> str {
-    "{\"name\":\"$name\",\"effect\":\"write\",\"need\":{\"verbs\":[$needs]},\"on_session\":true,\"args_schema\":\"$ARGS\",\"repeat\":\"once\",\"timeout_ms\":30000}"
+/// All are texts, as a button says every value.
+priv fn method(name: str, needs: str, args: Vec<str>) -> str {
+    let (each, must) = (std.text.join(["\\\"$a\\\":{\\\"type\\\":\\\"string\\\"}" for a in args], ","), std.text.join(["\\\"$a\\\"" for a in args if a != "with"], ","))
+    let schema = "{\\\"type\\\":\\\"object\\\",\\\"properties\\\":{$each},\\\"required\\\":[$must]}"
+    "{\"name\":\"$name\",\"effect\":\"write\",\"need\":{\"verbs\":[$needs]},\"on_session\":true,\"args_schema\":\"$schema\",\"repeat\":\"once\",\"timeout_ms\":30000}"
 }
 
 priv fn declared() -> str {
-    let all: Vec<str> = [method("start", "\"create\",\"organize\"")]
-    for name in ["take", "done", "reopen", "brief"] { all.push(method(name, "\"organize\"")) }
+    let (starts, writes) = ("\"create\",\"organize\"", "\"organize\"")
+    let all: Vec<str> = [method("start", starts, ["task"]), method(AUTO, starts, ["most", "print", "with"]), method(AUTO_ADD, starts, ["task", "print"]), method(AUTO_OFF, writes, [])]
+    for name in ["take", "done", "reopen", "brief"] { all.push(method(name, writes, ["task"])) }
     std.text.join(DECLARATION.split("\n"), "").replace("METHODS", std.text.join(all, ","))
 }
 
@@ -118,7 +120,19 @@ priv fn asker_of(from: Option<wire.Attribution>) -> std.json.Value {
         .Some(.Block(b)) => record([("block", word(b.block.text()))]),
         _ => record([]),
     }
+    if is_the_owner(a) { who = with(who, "owner", flag(true)) }
     if a.label is .Some(label) { with(who, "label", word(label)) } else { who }
+}
+
+/// Whether the owner says this, here: a guest and a paired device come with a credential, and could lose their right while
+/// the board goes on.
+pub fn is_the_owner(a: wire.Attribution) -> bool {
+    let .Some(how) = a.evidence.known() else { return false }
+    match a.party.known() {
+        .Some(.Principal(p)) => how is .Issued && p.known() is .Some(.Owner),
+        .Some(.Block(_)) => how is .Issued || how is .SameSession,
+        _ => false,
+    }
 }
 
 priv fn BoardTile.pressed(mut b: BoardTile, asked: u64, call: tile.Call) {
@@ -136,7 +150,7 @@ priv fn BoardTile.pressed(mut b: BoardTile, asked: u64, call: tile.Call) {
 priv fn answer_in(said: std.json.Value) -> Result<wire.Opaque, tile.No> {
     if text(said, "refused") is .Some(why) { return tile.refused(why) }
     if text(said, "failed") is .Some(why) { return tile.failed(why) }
-    .Ok(tile.answer("{}"))
+    .Ok(tile.answer(if has(said, "value") { std.json.encode(at(said, "value")) } else { "{}" }))
 }
 
 priv fn BoardTile.heard(mut b: BoardTile, said: std.json.Value) {

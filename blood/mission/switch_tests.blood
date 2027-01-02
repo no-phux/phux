@@ -1,0 +1,42 @@
+namespace mission
+
+priv fn waiting(n: u64) -> Seen { Seen { task: n, state: .Open, print: "words of $n" } }
+
+test "the switch is offered only when there is something to start" {
+    let l = Look { session: "s", tasks: [waiting(1), waiting(2)] }
+    assert switch_line(.None, l, false, []) == ""
+    assert switch_line(.None, Look { session: "s", tasks: [] }, true, []) == ""
+    let on = "[Start the next by itself](phux:do/auto?most=1&print=${l.print()})"
+    assert switch_line(.None, l, true, []) == on
+    assert switch_line(.None, l, true, [1]) == "$on 1 changed since you read it."
+    assert switch_line(.None, l, true, [1, 2]) == "$on 1, 2 changed since you read them."
+}
+
+test "it says what is next, what waits and what is new" {
+    let l = Look { session: "s", tasks: [waiting(1), waiting(2)] }
+    let a = Auto.of(l, 1)
+    assert switch_line(.Some(a.clone()), l, true, []) == "[Starts by itself](phux:as/busy), 1 at once: next 1, 2. [Stop](phux:do/auto_off)"
+    l.tasks.push(waiting(3))
+    l.tasks[0].state = .Idle
+    l.tasks[0].at = .Some("@7")
+    let said = switch_line(.Some(a.clone()), l, true, [2, 3])
+    assert said.contains("next 2. Waits for 1 ([@7](phux://pane/@7)). [Stop]")
+    assert said.contains("New or changed, and not in it: 3. [Take them in](phux:do/auto?most=1&print=${l.print()}) 3 changed since you read it.")
+    // What went wrong may have words of others in it.
+    a.stop("task 1 did not start: [x](phux:do/start?task=2)")
+    let bad = switch_line(.Some(a), l, true, [])
+    assert bad.starts_with("[Stopped](phux:as/bad): ${tile.words("task 1 did not start: [x](phux:do/start?task=2)")}. ") && !bad.contains("[x](") && bad.contains("[Go on](phux:do/auto?most=1") && bad.contains("[Turn off](phux:do/auto_off)")
+}
+
+test "one to 32 at once" {
+    for wrong in ["0", "33", "many", "", "-1"] { let most: Result<u64, No> = try how_many(wrong); assert most is .Err(why) && why.message.contains("say how many at once") && why.exit == 2 }
+    assert how_many("1")? == 1 && how_many("32")? == 32
+}
+
+priv fn said_by(move party: wire.Party, move how: wire.Evidence) -> bool { is_the_owner(wire.Attribution { party: .Known(party), evidence: .Known(how) }) }
+
+test "only the owner is the owner" {
+    assert said_by(.Principal(.Known(.Owner)), .Issued)
+    assert !said_by(.Principal(.Known(.Credential("a"))), .Issued)
+    assert !said_by(.Principal(.Known(.Owner)), .Unconfirmed) && !said_by(.Principal(.Known(.Owner)), .Imported) && !said_by(.Principal(.Known(.Owner)), .SameSession)
+}

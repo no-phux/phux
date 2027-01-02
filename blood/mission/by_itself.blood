@@ -1,0 +1,54 @@
+/// `phux mission auto`: let the board start the next task by itself.
+namespace mission
+
+/// The boards that show this mission, as `phux ls` has them.
+pub fn World.boards_of(w: World, session: str) -> Vec<std.json.Value> {
+    [b.clone() for b in w.blocks if text(b, "session") == .Some(session.clone()) && text(b, "creator") == .Some(CREATOR.clone()) && !(row_state(b) is .Stopped)]
+}
+
+/// Uses a method of a board, and says what it answered.
+pub fn Phux.press(p: Phux, board: str, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { No } {
+    at(p.ask(["resource", "call", p.target("^$board"), method.clone(), std.json.encode(args), "--json"])?, "result")
+}
+
+/// On the first board that can: one starts nothing, or another agent than is wanted. A new one if there is none, or none for
+/// the agent that was named.
+priv fn Phux.turn_on(p: Phux, w: World, m: Mission, args: std.json.Value, with: Option<str>) needs { Io } fails { No } {
+    let refused: Option<No> = .None
+    for b in w.boards_of(m.at) {
+        match try p.press(text(b, "id") ?? "", AUTO, args) { .Ok(_) => return, .Err(why) => refused = .Some(why) }
+    }
+    if with is .None { if refused is .Some(why) { fail why } }
+    let (made, _) = p.make_board(w, m, with)?
+    let _ = p.press(text(at(made, "block"), "id") ?? "", AUTO, args)?
+}
+
+/// A task that the owner adds is one that they have seen. The board of anybody else keeps it apart, and says so.
+pub fn Phux.let_start(p: Phux, w: World, m: Mission, n: u64, t: Task) needs { Io } {
+    let args = record([("task", word("$n")), ("print", word(t.print()))])
+    for b in w.boards_of(m.at) { let _ = p.press(text(b, "id") ?? "", AUTO_ADD, args) ?? .Null }
+}
+
+pub fn by_itself(p: Phux, w: World, m: Mission, t: Typed, out: Out) -> u8 needs { Io } fails { No } {
+    if t.words[0] == "off" {
+        for b in w.boards_of(m.at) { let _ = p.press(text(b, "id") ?? "", AUTO_OFF, record([]))? }
+        if out.json { out.answer(said_of(.None, [], [])) } else { out.line("no task starts by itself; what runs goes on") }
+        return 0
+    }
+    let most = how_many(t.words[0])?
+    let l = p.board(w, m).look()
+    let args = record([("most", word("$most")), ("print", word(l.print()))])
+    let with = t.of("--with")
+    if with is .Some(one) { args = mission.with(args, "with", word(one)) }
+    p.turn_on(w, m, args, with)?
+    let open = [s.task for s in l.tasks if s.is_open()]
+    let briefs = [n for (n, one) in m.tasks if open.contains(n) && !one.brief().is_empty()]
+    if out.json { out.answer(said_of(.Some(most), open, briefs)); return 0 }
+    out.line("starts by itself, $most at once: ${if open.is_empty() { "none yet" } else { numbers(open) }}. `phux mission auto off` stops it")
+    if !briefs.is_empty() { out.line("with a brief: ${numbers(briefs)}. `phux mission show ${briefs[0]}` shows it") }
+    0
+}
+
+priv fn said_of(most: Option<u64>, tasks: Vec<u64>, briefs: Vec<u64>) -> std.json.Value {
+    record([("schema_version", number(SCHEMA)), ("auto", record([("most", if most is .Some(n) { number(n) } else { .Null }), ("tasks", list([number(n) for n in tasks])), ("briefs", list([number(n) for n in briefs]))]))])
+}

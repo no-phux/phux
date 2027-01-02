@@ -112,7 +112,7 @@ export const judges: Record<string, Command> = {
   "switch-count": {
     summary: "Add the counts of switch-judge, and hold them against earlier commits",
     usage: "FOLDER [--earlier]",
-    help: "FOLDER has what the parts of one run wrote with `switch-judge --count`. Prints the whole, also into the summary of a run of GitHub's, and leaves it there as switch-count.json. With --earlier it takes the counts that GitHub kept of the runs of earlier commits, and a test that was green in one of them and is red now is an error; without, every red test that asks for more than missions is one. So is a part that gave no count.",
+    help: "FOLDER has what the parts of one run wrote with `switch-judge --count`. Prints the whole, also into the summary of a run of GitHub's, and leaves it there as switch-count.json. With --earlier it takes the counts that GitHub kept of the runs of earlier commits, and a test that was green in one of them and is red now is an error; without, every red test is one. So is a part that gave no count.",
     run(args) {
       const { values, positionals } = parseArgs({
         args,

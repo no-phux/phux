@@ -1,0 +1,196 @@
+/// The next task by itself: the rules, without a server.
+///
+/// A board that was told to starts the lowest open task while fewer blocks work than its owner allowed. It starts only tasks
+/// as the owner has seen them: who may write to the session may add one, and the agent works as the owner.
+namespace mission
+
+/// An agent that is idle or says that it finished for so long, with its task open, went quiet. After as long a start has
+/// shown that it works.
+priv const PATIENCE_MS: u64 = 120_000
+/// Quiet since then, when the owner went on without it: that is never too long.
+priv const GONE_ON: u64 = 0xffff_ffff_ffff_ffff
+
+/// The switch of one mission. It is the board's own: a value of the session could be written by who may not start anything.
+@derive(std.Json)
+pub struct Auto {
+    pub session: str,
+    /// Blocks at once, whoever started them.
+    pub most: u64,
+    /// Why it starts no more.
+    pub stopped: Option<str> = .None,
+    /// The tasks that it may still start, as the owner saw them.
+    priv seen: Vec<Words> = [],
+    /// Those that it started and that are not done.
+    priv mine: Vec<Mine> = [],
+    /// The last one, until it shows that it works.
+    priv trying: Option<u64> = .None,
+}
+
+@derive(std.Json)
+pub struct Words { pub task: u64, pub print: str }
+
+@derive(std.Json)
+pub struct Mine {
+    priv task: u64,
+    priv at: u64,
+    /// Since when it is quiet.
+    priv quiet: Option<u64> = .None,
+    /// The words that it was started with.
+    priv print: str,
+    /// The block that a person killed, while that can be undone.
+    priv killed: Option<str> = .None,
+}
+
+/// All that the rules know of a mission.
+pub struct Look { pub session: str, pub tasks: Vec<Seen> }
+
+/// A task as it is now.
+pub struct Seen {
+    pub task: u64,
+    pub state: State,
+    /// The block that does it, as `@7`.
+    pub at: Option<str> = .None,
+    /// A block did it once, even if that has gone.
+    pub is_begun: bool = false,
+    /// When something was said of it last.
+    pub said: Option<u64> = .None,
+    pub print: str,
+}
+
+pub fn Board.look(b: Board) -> Look {
+    let m = b.mission
+    let tasks: Vec<Seen> = []
+    for (n, t) in m.tasks {
+        let all = t.said()
+        tasks.push(Seen {
+            task: n, state: b.state(t), at: if b.doer(t) is .Some(row) { text(row, "at") } else { .None }, is_begun: t.block() is .Some(_),
+            said: if all.is_empty() { .None } else { count(all[all.len() - 1], "at") }, print: t.print(),
+        })
+    }
+    Look { session: m.at.clone(), tasks }
+}
+
+/// Nobody has begun it.
+pub fn Seen.is_open(s: Seen) -> bool { s.state is .Open && !s.is_begun }
+
+/// It has a block that may still do something.
+priv fn Seen.is_at_work(s: Seen) -> bool { match s.state { .Open | .Taken | .Stopped | .Closing | .Done | .Dropped => false, _ => true } }
+
+pub fn Seen.is_quiet(s: Seen) -> bool { s.state is .Idle || s.state is .SaysDone }
+
+/// Names all that nobody has begun, so that who says yes to them says it to no other.
+pub fn Look.print(l: Look) -> str {
+    let each = std.text.join(["${s.task} ${s.print}\n" for s in l.tasks if s.is_open()], "")
+    std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(each)).to_vec())
+}
+
+priv fn is_over(since: u64, now: u64) -> bool { now.saturating_sub(since) >= PATIENCE_MS }
+
+/// Keep in mind since when it is quiet.
+priv fn Mine.note(mut m: Mine, s: Seen, now: u64) { m.quiet = if s.is_quiet() { .Some(m.quiet ?? now) } else { .None } }
+
+/// The owner goes on, and has seen how it stands. Whether it is still to be looked after.
+priv fn Mine.goes_on(mut m: Mine, s: Seen, now: u64) -> bool {
+    m.note(s, now)
+    m.print = s.print.clone()
+    if s.is_quiet() && m.trouble(s, now).is_some() { m.quiet = .Some(GONE_ON) }
+    m.trouble(s, now).is_none()
+}
+
+/// What went wrong with it, if anything did.
+priv fn Mine.trouble(m: Mine, s: Seen, now: u64) -> Option<str> {
+    if s.print != m.print { return .Some("was changed since you saw it") }
+    // Its block goes with its program, unless that is kept.
+    if s.is_begun && (s.state is .Stopped || s.state is .Open) { return .Some("ended and is not done") }
+    if (s.state is .Open || s.state is .Starting) && is_over(m.at, now) { return .Some("did not start") }
+    if m.quiet is .Some(since) { if is_over(since, now) { return .Some("went quiet and is not done") } }
+    .None
+}
+
+/// What it said counts even if it rests when the board looks.
+priv fn Mine.has_shown_work(m: Mine, s: Seen, now: u64) -> bool {
+    let has_said = if s.said is .Some(at) { at >= m.at } else { false }
+    m.quiet == .Some(GONE_ON) || s.is_at_work() && (has_said || !s.is_quiet() && is_over(m.at, now))
+}
+
+/// The owner says yes to all that is open there.
+pub fn Auto.of(l: Look, most: u64) -> Auto { Auto { session: l.session.clone(), most, seen: [Words { task: s.task, print: s.print.clone() } for s in l.tasks if s.is_open()] } }
+
+/// The owner added this task, with these words.
+pub fn Auto.add(mut a: Auto, task: u64, print: str) {
+    a.seen.retain { w => w.task != task }
+    a.seen.push(Words { task, print: print.clone() })
+}
+
+/// Start no more. The first reason stays.
+pub fn Auto.stop(mut a: Auto, why: str) { if a.stopped is .None { a.stopped = .Some(why.clone()) } }
+
+/// Go on from the switch that was there, on this board or another: what that started and what has not ended is still looked
+/// after.
+pub fn Auto.after(mut a: Auto, before: Auto, l: Look, now: u64) {
+    a.mine = []
+    for m in before.mine {
+        let .Some(s) = l.tasks.find({ s => s.task == m.task }) else { continue }
+        let one = m.clone()
+        if one.goes_on(s, now) { a.mine.push(one) }
+    }
+    a.trying = before.trying
+    if before.trying is .Some(task) { if !a.mine.any({ m => m.task == task }) { a.trying = .None } }
+}
+
+/// Whether the owner has not seen it so.
+pub fn Auto.is_new(a: Auto, s: Seen) -> bool { !a.may_start(s) && !a.mine.any({ m => m.task == s.task }) }
+
+/// Whether the owner saw it with these words.
+pub fn Auto.may_start(a: Auto, s: Seen) -> bool { a.seen.any({ w => w.task == s.task && w.print == s.print }) }
+
+/// Those that take a place, if they take all.
+pub fn Auto.full(a: Auto, l: Look) -> Option<Vec<Seen>> {
+    let all = [s.clone() for s in l.tasks if s.is_at_work() && !a.mine.any({ m => m.task == s.task && m.quiet == .Some(GONE_ON) })]
+    if all.len() < a.most { .None } else { .Some(all) }
+}
+
+/// See what became of those that it started, and say which is next. That one counts as started, and is never started again.
+pub fn Auto.next(mut a: Auto, l: Look, now: u64) -> Option<Words> {
+    if a.stopped is .None { a.judge(l, now) }
+    if a.stopped.is_some() || a.trying.is_some() || a.full(l).is_some() { return .None }
+    let next = l.tasks.find({ s => s.is_open() && a.may_start(s) })?
+    let (task, print) = (next.task, next.print.clone())
+    a.seen.retain { w => w.task != task }
+    a.mine.push(Mine { task, at: now, print: print.clone() })
+    a.trying = .Some(task)
+    .Some(Words { task, print })
+}
+
+/// It is done, or somebody else does it.
+pub fn Auto.forget(mut a: Auto, task: u64) {
+    a.mine.retain { m => m.task != task }
+    a.has_shown(task)
+}
+
+priv fn Auto.has_shown(mut a: Auto, task: u64) { if a.trying == .Some(task) { a.trying = .None } }
+
+priv fn Auto.judge(mut a: Auto, l: Look, now: u64) {
+    for s in l.tasks {
+        // What was finished or dropped waits for the owner if it is opened again.
+        if !(s.state is .Open) { a.seen.retain { w => w.task != s.task } }
+        if a.mine.find_index({ m => m.task == s.task }) is .Some(i) { a.judge_one(i, s, now) }
+    }
+}
+
+priv fn Auto.judge_one(mut a: Auto, i: u64, s: Seen, now: u64) {
+    if s.state is .Done || s.state is .Dropped || s.state is .Taken { a.forget(s.task); return }
+    a.mine[i].note(s, now)
+    if s.state is .Closing {
+        // It did not fail: the next one need not wait for it.
+        a.mine[i].killed = s.at.clone()
+        a.has_shown(s.task)
+        return
+    }
+    if std.mem.take(mut a.mine[i].killed) is .Some(at) {
+        // It is gone for good, or another does it now.
+        if s.at != .Some(at) { a.forget(s.task); return }
+    }
+    if a.mine[i].trouble(s, now) is .Some(what) { a.stop("task ${s.task} $what${if s.at is .Some(at) { " ($at)" } else { "" }}") }
+    else if a.mine[i].has_shown_work(s, now) { a.has_shown(s.task) }
+}

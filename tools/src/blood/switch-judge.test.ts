@@ -14,25 +14,23 @@ const part = (at: string, green: Count["green"], red: Count["red"] = {}): Count 
 
 const may = new Map([
   ["b::y", "until mail is there"],
-  ["b::z", "missions"],
+  ["b::z", "until chat is there"],
 ]);
 
 test("a red test is an error only if it was green once", () => {
   const first = part("1/2", { "a::x": [], "a::old": ["the Rust phux, on purpose"] });
-  const second = part("2/2", {}, { "b::y": ["asks for mail"], "b::z": ["asks for mission board"] });
+  const second = part("2/2", {}, { "b::y": ["asks for mail"], "b::z": ["asks for chat"] });
   const fresh = countVerdict(added([first, second], []), new Set(), may);
   expect(fresh.code).toBe(0);
   expect(fresh.lines).toContain("| green, Blood alone | **1** |");
   expect(fresh.lines).toContain("| green, with Rust or an old phux in the test on purpose | 1 |");
   expect(fresh.lines).toContain("| green together | 2 of 4 |");
-  expect(fresh.lines).toContain("| red, and only missions are missing | 1 |");
+  expect(fresh.lines).toContain("| red | 2 |");
 
-  // Before the change for good, all but missions has to be there.
+  // Before the change for good, all has to be there.
   expect(countVerdict(added([first, second], []), undefined, may).code).toBe(1);
-  const rest = part("2/2", {}, { "b::z": ["asks for mission board"] });
-  expect(
-    countVerdict(added([first, rest], []), undefined, new Map([["b::z", "missions"]])).code,
-  ).toBe(0);
+  const rest = part("2/2", { "b::z": [] });
+  expect(countVerdict(added([first, rest], []), undefined, new Map()).code).toBe(0);
 
   const before = new Set(["a::x", "b::y", "c::renamed"]);
   const all = added([first, second], before);
