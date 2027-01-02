@@ -296,7 +296,7 @@ pub fn Loop.settle(mut l: Loop, mut host: Host, now: u64) needs { Io } fails { s
         l.opens_doors()?
         l.shut_until = .None
     } }
-    let there = host.clients.len() > 0
+    let there = host.has_somebody()
     if there { l.alone_since = .None } else if l.alone_since is .None { l.alone_since = .Some(now) }
 }
 

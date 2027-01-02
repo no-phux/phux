@@ -85,11 +85,11 @@ priv fn shown(text: str, most: u64) -> str {
     out[..out.floor_char_boundary(std.num.min(most, out.len()))].clone()
 }
 
-priv fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7f && c < 0xa0) }
+pub fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7f && c < 0xa0) }
 /// It turns the order of what is around it.
 priv fn is_sideways(c: u32) -> bool { c == 0x61c || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) }
 /// Nobody sees that it is there.
-priv fn is_unseen(c: u32) -> bool {
+pub fn is_unseen(c: u32) -> bool {
     c == 0x61c || c == 0x200b || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff || (c >= 0xfff9 && c <= 0xfffb) || (c >= 0xe0000 && c <= 0xe007f)
 }
 

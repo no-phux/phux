@@ -30,6 +30,8 @@ test "what phux brings along is put where its contents say, once" {
         // Another phux of the same version brought fewer.
         let fewer = bring(root, [f.clone() for f in files if !f.name.starts_with("plugins/mission/")], "3", "2.1.0")?
         let all = bring(root, files, "3", "2.1.0")?
+        let other = bring(root, [File { name: f.name.clone(), text: if f.name == "plugins/mission/${FILE}" { "${f.text}\n# newer\n" } else { f.text.clone() } } for f in files], "3", "2.1.0")?
+        assert other != all && (snapshot(root)? ?? "") == other && bring(root, files, "3", "2.1.0")? == all
         assert all != fewer && std.sys.Fs.exists(own_file(all, "mission"))?
     }
 }

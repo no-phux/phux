@@ -7,7 +7,7 @@ priv const SCHEMA: u64 = 2
 priv const LONGEST_BRIEF: u64 = 49_152
 /// What phux names as its server to an action that nobody typed.
 priv const NO_SERVER: str = "/dev/null/phux-action.sock"
-priv const ACTIONS: [str; 11] = ["new", "add", "show", "start", "take", "say", "done", "drop", "reopen", "import", "help"]
+priv const ACTIONS: [str; 12] = ["new", "add", "board", "show", "start", "take", "say", "done", "drop", "reopen", "import", "help"]
 
 pub fn run(words: Vec<str>) -> u8 needs { Io } {
     let out = Out.of(words)
@@ -139,6 +139,7 @@ priv fn Phux.tell(p: Phux, m: Mission, n: u64, what: str, out: Out) -> u8 needs 
 priv fn takes(command: str) -> Takes {
     match command {
         "add" => Takes { words: ["TITLE"], least: 1, options: [("-m", "--brief")] },
+        "board" => Takes { words: [], options: [("", "--with")] },
         "show" => Takes { words: ["N"], options: [("", "--seen")] },
         "start" => Takes { words: ["N", "INTEGRATION"], least: 1, options: [("-c", "--cwd"), ("", "--seen")], passes: true },
         "take" => Takes { words: ["N"], least: 1, options: [("", "--block")] },
@@ -158,6 +159,7 @@ priv fn on_mission(command: str, words: Vec<str>, out: Out) -> u8 needs { Io } f
     let m = p.meant(w, named)?
     match command {
         "add" => add(p, m, t, out)?,
+        "board" => open_board(p, w, m, t.of("--with"), out)?,
         "show" => show(p, w, m, t, out)?,
         "say" => {
             let said = one_line("what is said", t.words[0])?

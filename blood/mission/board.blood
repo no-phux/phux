@@ -62,6 +62,17 @@ pub fn Phux.board(p: Phux, w: World, m: Mission) -> Board needs { Io } {
     b
 }
 
+/// Without what blocks of other sessions say: who may see this session may not see those.
+pub fn Board.of_its_session(b: Board) -> Board {
+    let out = Board { mission: b.mission.clone() }
+    for (id, row) in b.doers.entries() {
+        let is_here = text(row, "session") == .Some(b.mission.at.clone())
+        out.doers.insert(id.clone(), if is_here { row.clone() } else { with(row, "note", .Null) })
+        if is_here { if b.asks.get_cloned(id) is .Some(title) { out.asks.insert(id.clone(), title) } }
+    }
+    out
+}
+
 pub fn row_state(row: std.json.Value) -> State {
     match text(row, "state") ?? "" {
         "ended" | "lost" | "not_started" => return .Stopped,
@@ -127,14 +138,16 @@ pub fn Board.line(b: Board, t: Task) -> str {
     std.text.join([part.clone() for part in [ended(row) ?? "", line ?? ""] if !part.is_empty()], "; ")
 }
 
-/// How long ago something last became of it, or was said of it.
-priv fn age(t: Task, now: u64) -> str {
+/// When something last became of it, or was said of it.
+pub fn Task.last(t: Task) -> Option<u64> {
     let all = t.said()
     let said = if all.is_empty() { 0u64 } else { count(all[all.len() - 1], "at") ?? 0 }
     let taken = count(at(t.v, "taken"), "at") ?? 0
     let last = count(at(t.v, "done"), "at") ?? count(t.v, "dropped") ?? std.num.max(said, taken)
-    if last == 0 { "" } else { "${span(now.saturating_sub(last))} ago" }
+    if last == 0 { .None } else { .Some(last) }
 }
+
+priv fn age(t: Task, now: u64) -> str { if t.last() is .Some(last) { "${span(now.saturating_sub(last))} ago" } else { "" } }
 
 /// The board in lines. Dropped tasks are named below it.
 pub fn Board.lines(b: Board, ink: bool, now: u64) -> Vec<str> {

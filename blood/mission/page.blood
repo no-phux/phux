@@ -1,0 +1,186 @@
+/// The board as Markdown, for every client that shows a document. What its links do is in `docs/creator-documents.md`.
+///
+/// Titles and lines are other people's words. All of them go through `words`, so none can become a button or a heading.
+namespace mission
+
+/// Of what is done, this many of the newest have a row. All are counted.
+priv const DONE_ROWS: u64 = 20
+/// Characters of a cell. `phux mission show N` has all of it.
+priv const LONGEST: u64 = 160
+priv const HEAD: [str; 7] = ["", "task", "state", "who", "since", "", ""]
+
+/// What stands there in a session without a goal.
+pub const NO_MISSION: str = "This session has no mission. `phux mission new GOAL` gives it one.\n"
+
+/// What is shown beside the tasks.
+@derive(Copy)
+pub struct Shows {
+    /// It has buttons that start an agent.
+    pub starts: bool = false,
+    /// The task whose brief is open.
+    pub brief: Option<u64> = .None,
+}
+
+priv fn is_cut(text: str) -> bool {
+    let n: u64 = 0
+    for _ in text.chars() { n += 1; if n > LONGEST { return true } }
+    false
+}
+
+/// What somebody else wrote, as words and nothing else.
+priv fn words(text: str) -> str {
+    if !is_cut(text) { return tile.words(text) }
+    let (out, n): (std.bytes.Bytes, u64) = (std.bytes.Bytes.new(), 0)
+    for c in text.chars() { if n == LONGEST { break }; out.push_scalar(c); n += 1 }
+    "${tile.words(std.text.from_utf8_lossy(out.view_of()))}…"
+}
+
+priv fn percent(text: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(text) {
+        let n = b.to_u64()
+        let is_plain = n >= 'a' && n <= 'z' || n >= 'A' && n <= 'Z' || n >= '0' && n <= '9' || n == '-' || n == '_' || n == '.' || n == '~'
+        if is_plain { out.push(std.text.from_utf8_lossy([b])) } else { out.push("%${std.text.fmt_hex_u64(n, 2).upper()}") }
+    }
+    out
+}
+
+/// A person: who reads it sees "you" for themselves.
+priv fn person_link(name: str, principal: std.json.Value) -> str {
+    if principal.as_str() == .Some("owner") { return "[${words(name)}](phux:who/owner)" }
+    if text(principal, "credential") is .Some(id) { return "[${words(name)}](phux:who/credential/${percent(id)})" }
+    words(name)
+}
+
+/// A word in the colour of what it means.
+priv fn state_link(s: State) -> str {
+    let means = match s {
+        .Open | .Idle | .Closing | .Dropped => "quiet",
+        .Taken | .Starting | .Running | .Working => "busy",
+        .AsksYou | .SaysDone => "warn",
+        .Stopped | .Away => "bad",
+        .Done => "good",
+    }
+    "[${s.word().replace("_", " ")}](phux:as/$means)"
+}
+
+priv fn button(label: str, method: str, n: u64) -> str { "[$label](phux:do/$method?task=$n)" }
+
+/// What a person can do about a task that stands there.
+priv fn buttons(s: State, n: u64, starts: bool) -> str {
+    let (start, take) = (button("Start", "start", n), button("Take", "take", n))
+    match s {
+        .Open => if starts { "$start $take" } else { take },
+        .Stopped | .Closing => if starts { start } else { take },
+        .Taken | .Running | .Idle | .SaysDone => button("Done", "done", n),
+        .Done | .Dropped => button("Reopen", "reopen", n),
+        .Starting | .Working | .AsksYou | .Away => "",
+    }
+}
+
+/// `now`, `12m`: nothing that is another one every second.
+priv fn since(t: Task, now: u64) -> str {
+    let at = t.last() ?? { return "" }
+    let ago = now.saturating_sub(at)
+    if ago < 60_000 { "now" } else { span(ago) }
+}
+
+priv fn block_link(at: str) -> str { "[$at](phux://pane/$at)" }
+
+priv fn is_pane(by: str) -> bool { let number = by.strip_prefix("@") ?? { return false }; let n: Option<u64> = try std.text.parse_u64(number); n is .Some(_) }
+
+/// Who said that it is done.
+priv fn finisher(t: Task) -> Option<str> {
+    let done = at(t.v, "done")
+    let by = text(done, "by")?
+    .Some(if has(done, "principal") { person_link(by, at(done, "principal")) } else if is_pane(by) { block_link(by) } else { words(by) })
+}
+
+/// Who does it, else who finished it.
+priv fn doer_link(b: Board, t: Task) -> str {
+    if b.doer(t) is .Some(row) { if text(row, "at") is .Some(one) { return block_link(one) } }
+    let taken = at(t.v, "taken")
+    if text(taken, "by") is .Some(by) { return person_link(by, at(taken, "principal")) }
+    finisher(t) ?? ""
+}
+
+/// What comes next, or what proves it. Who said that it is done is named only when that is not who did it: a narrow tile has
+/// no room to say it twice.
+priv fn next_line(b: Board, t: Task) -> str {
+    let done = at(t.v, "done")
+    if done is .Null { return words(b.line(t)) }
+    let said = words(done_words(done, .None))
+    let by = finisher(t) ?? { return said }
+    if by == doer_link(b, t) { said } else if has(done, "proof") { "$said, by $by" } else { "$said, says $by" }
+}
+
+/// Whether there is more to read than the table has, before somebody begins or meanwhile.
+priv fn has_brief(t: Task) -> bool { t.is_open() && (!t.brief().is_empty() || is_cut(t.title())) }
+
+priv fn row_of(b: Board, n: u64, t: Task, starts: bool, now: u64) -> Vec<str> {
+    let is = b.state(t)
+    let press = buttons(is, n, starts)
+    if has_brief(t) { press = "$press ${button("Brief", "brief", n)}" }
+    ["$n", words(t.title()), state_link(is), doer_link(b, t), since(t, now), next_line(b, t), press.trim()]
+}
+
+/// The table, with its columns padded so that it reads as text too. A column that says nothing of any task is left out.
+priv fn table(rows: Vec<Vec<str>>) -> str {
+    let wide: Vec<u64> = []
+    for i in 0..HEAD.len() {
+        let most: u64 = 0
+        for r in rows { most = std.num.max(most, r[i].str_width()) }
+        wide.push(if most == 0 { 0 } else { std.num.max(most, std.num.max(HEAD[i].len(), 3)) })
+    }
+    let rule = ["-".repeat(w) for w in wide]
+    let all: Vec<Vec<str>> = [HEAD.to_vec(), rule]
+    all.append_cloned(rows)
+    let out = ""
+    for r in all {
+        for i in 0..wide.len() { if wide[i] > 0 { out.push("| ${r[i]}${" ".repeat(wide[i] - r[i].str_width())} ") } }
+        out.push("|\n")
+    }
+    out
+}
+
+/// `**3** of 7 done, 1 asks you, 2 working`.
+priv fn counts(b: Board) -> str {
+    let (done, all, asks, says, stopped, works): (u64, u64, u64, u64, u64, u64) = (0, 0, 0, 0, 0, 0)
+    for (_, t) in b.mission.tasks {
+        all += 1
+        match b.state(t) { .Done => done += 1, .Dropped => all -= 1, .AsksYou => asks += 1, .SaysDone => says += 1, .Stopped => stopped += 1, .Working => works += 1, _ => {} }
+    }
+    let out = "**$done** of $all done"
+    for (n, word) in [(asks, "asks you"), (says, "to be checked"), (stopped, "stopped"), (works, "working")] { if n > 0 { out.push(", $n $word") } }
+    out
+}
+
+/// All of it, so that who says yes to the task has read what its agent reads.
+priv fn brief_page(n: u64, t: Task) -> str {
+    let out = "\n## $n ${tile.words(t.title())}\n\n"
+    if !t.brief().is_empty() { for l in t.brief().trim_end().split("\n") { out.push("${tile.words(l)}  \n") } }
+    "$out\n${button("Close", "brief", n)}\n"
+}
+
+/// The tasks that are done and have no row, the oldest ones.
+priv fn without_row(b: Board) -> Vec<u64> {
+    let done = [(t.last() ?? 0, n) for (n, t) in b.mission.tasks if b.state(t) is .Done]
+    std.sort.sort_by_key(mut done, { one => one.0 })
+    [n for (_, n) in done.slice(0, done.len().saturating_sub(DONE_ROWS))]
+}
+
+pub fn Board.page(b: Board, shows: Shows, now: u64) -> str {
+    let m = b.mission
+    let out = "# ${words(m.goal)}\n\n"
+    if m.tasks.is_empty() { return "${out}No task yet. `phux mission add TITLE` adds one.\n" }
+    out.push("${counts(b)}\n\n")
+    let older = without_row(b)
+    // By number, so that no row moves under the pointer when a button is pressed.
+    let rows = [row_of(b, n, t, shows.starts, now) for (n, t) in m.tasks if !(b.state(t) is .Dropped) && !older.contains(n)]
+    if !rows.is_empty() { out.push(table(rows)) }
+    for (n, t) in m.tasks { if shows.brief == .Some(n) && has_brief(t) { out.push(brief_page(n, t)) } }
+    if !older.is_empty() { out.push("\nand ${older.len()} more that are done: `phux mission`\n") }
+    for (n, t) in m.tasks { if b.state(t) is .Dropped { out.push("\n${state_link(.Dropped)}: $n ${words(t.title())} ${button("Reopen", "reopen", n)}\n") } }
+    if !m.unread.is_empty() { out.push("\nThis phux can't read ${std.text.join(["$n" for n in m.unread], ", ")}. `phux update` gets the newest.\n") }
+    out
+}

@@ -1,8 +1,9 @@
 /// `phux mission`: who does what for one goal. A plugin that comes with phux and is off: all it does goes through the
-/// command line of `phux`, and it knows nothing else of it. `store` is only how it reads SQLite.
+/// command line of `phux`, and its board speaks the words of any creator (`tile`, `wire`). It knows nothing else of it.
+/// `store` is only how it reads SQLite.
 Package {
     name: "mission"
     version: "0.1.0"
-    deps: [Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }]
+    deps: [Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }, Dep { name: "tile", caps: [.Env, .Fs], allow_ffi: true }, Dep { name: "wire", caps: [] }]
     caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Random]
 }

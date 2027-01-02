@@ -1,0 +1,143 @@
+/// The program behind one board. It reads and writes the tasks as `phux mission` does, and keeps nothing of its own.
+///
+/// It hears lines of JSON from its tile, `{"watched":true}` and presses, and says `{"page":TEXT}` and answers.
+namespace mission
+
+pub bundle Waits = { Io, std.sys.Poll }
+
+/// The word of `phux creator mission --` that runs it.
+pub const WORKS: str = "board-works"
+
+priv const SECOND: u64 = 1_000_000_000
+/// How often it looks while somebody sees the board, and while nobody does. Whoever reads it once gets what was drawn last.
+priv const LOOK_AGAIN: u64 = 2 * SECOND
+priv const NOBODY_LOOKS: u64 = 15 * SECOND
+
+priv struct Works {
+    p: Phux,
+    /// The key of the board itself. It shows the mission of the session that it is in now.
+    block: str,
+    /// The integration that its buttons start, and the folder where that works.
+    with: Option<str>,
+    folder: Option<str>,
+    brief: Option<u64> = .None,
+    watched: bool = false,
+    shown: str = "",
+}
+
+/// `PROGRAM BLOCK OPTIONS`. Ends with its input.
+pub fn works(words: Vec<str>) -> u8 needs { Waits } {
+    if words.len() != 3 { return 2 }
+    let told = std.json.Value.parse(words[2]) ?? .Null
+    let w = Works { p: Phux.behind(words[0]), block: words[1].clone(), with: text(told, "with"), folder: text(told, "folder") }
+    let poll = std.sys.Poll.open() ?? { return 1 }
+    std.sys.Poll.register(mut poll, 0, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable)) ?? { return 1 }
+    let (ready, held, looks_at): (Vec<std.sys.PollEvent>, std.bytes.Bytes, u64) = ([], std.bytes.Bytes.new(), 0)
+    loop {
+        let now = std.sys.Clock.now()
+        if now >= looks_at { w.draws(); looks_at = std.sys.Clock.now() + if w.watched { LOOK_AGAIN } else { NOBODY_LOOKS } }
+        let _ = std.sys.Poll.wait(mut poll, mut ready, .Some(looks_at.saturating_sub(std.sys.Clock.now()))) ?? 0
+        if ready.is_empty() { continue }
+        if (std.sys.Stdio.read_in(mut held) ?? 0) == 0 { break }
+        while held.view_of().find_index({ b => b == '\n' }) is .Some(end) {
+            let line = std.text.from_utf8_lossy(held.view_of()[..end])
+            held.consume(end + 1)
+            w.hears(std.json.Value.parse(line) ?? .Null)
+            looks_at = 0
+        }
+    }
+    std.sys.Poll.close(mut poll) ?? {}
+    0
+}
+
+priv fn says(v: std.json.Value) needs { std.sys.Stdio } { Out { json: true, ink: false, ink_err: false }.line(std.json.encode(v)) }
+
+/// Who can't be asked now is asked again.
+priv fn Works.draws(mut w: Works) needs { Io } {
+    let page = w.page() ?? { return }
+    if page == w.shown { return }
+    says(record([("page", word(page))]))
+    w.shown = page
+}
+
+/// What is there, and the mission of its session.
+priv fn Works.looks(w: Works) -> (World, Option<Mission>) needs { Io } fails { No } {
+    let world = w.p.world(w.p.ask(["ls", "--json"])?, Me { block: .Null, person: .None })
+    let own = world.block(w.block) ?? { fail no("no_such_target", "the board is not there") }
+    let session = text(own, "session") ?? ""
+    let name = [name.clone() for (key, name) in world.sessions if key == session].get(0) ?? ""
+    let m = w.p.mission_at(session, name)?
+    (move world, m)
+}
+
+priv fn Works.page(w: Works) -> str needs { Io } fails { No } {
+    let (world, m) = w.looks()?
+    let .Some(m) = m else { return NO_MISSION.clone() }
+    w.p.board(world, m).of_its_session().page(Shows { starts: w.with.is_some(), brief: w.brief }, now())
+}
+
+priv fn Works.hears(mut w: Works, said: std.json.Value) needs { Io } {
+    if has(said, "watched") { w.watched = is_set(said, "watched"); return }
+    let n = count(said, "call") ?? { return }
+    let out = record([("answer", number(n))])
+    if (try w.acts(said)) is .Err(why) { out = with(out, if why.code == FAILED { "failed" } else { "refused" }, word(why.message)) }
+    says(out)
+}
+
+/// It was tried. Everything else is refused, and nothing happened.
+priv const FAILED: str = "failed"
+
+priv fn bad(why: str) -> No { no("usage_error", why) }
+
+/// A button says every value as a text.
+priv fn task_in(args: std.json.Value) -> u64 fails { No } {
+    if count(args, "task") is .Some(n) { return n }
+    std.text.parse_u64(text(args, "task") ?? "") ?? { fail bad("say which task: {\"task\": \"3\"}") }
+}
+
+/// What a button does, for whoever pressed it.
+priv fn Works.acts(mut w: Works, said: std.json.Value) needs { Io } fails { No } {
+    let (method, n) = (text(said, "method") ?? "", task_in(at(said, "args"))?)
+    let (world, m) = w.looks()?
+    let .Some(m) = m else { fail bad("this session has no mission") }
+    match method {
+        "brief" => w.brief = if w.brief == .Some(n) { .None } else { .Some(n) },
+        "start" => w.starts(world, m, n)?,
+        "take" | "done" | "reopen" => {
+            let _ = w.p.change(m, n, pressed(method, asker(world, at(said, "who"))?))?
+        },
+        _ => fail bad("no method $method"),
+    }
+}
+
+/// As `phux mission start` does it.
+priv fn Works.starts(w: Works, world: World, m: Mission, n: u64) needs { Io } fails { No } {
+    let with = w.with ?? { fail bad("this board was opened without an integration to start") }
+    let _ = w.p.start(world, m, Start { task: n, integration: .Some(with.clone()), folder: w.folder.clone(), extra: [], seen: .None }) catch { why => fail no(FAILED, why.message) }
+}
+
+/// Who pressed: a program in this block, or a person.
+priv enum Asker { Block(std.json.Value), Person { name: str, principal: std.json.Value } }
+
+priv fn asker(w: World, who: std.json.Value) -> Asker needs { std.sys.Env } fails { No } {
+    if has(who, "principal") {
+        let is_owner = at(who, "principal").as_str() == .Some("owner")
+        let name = printable(text(who, "label") ?? if is_owner { std.sys.Env.var_non_empty("USER") ?? "owner" } else { "a paired device" })
+        return .Person { name, principal: at(who, "principal") }
+    }
+    // One on another computer is not known here.
+    if text(who, "block") is .Some(id) { if w.block(id) is .Some(row) { return .Block(row) } }
+    fail no("permission_denied", "phux can't tell here who pressed this")
+}
+
+priv fn pressed(method: str, who: Asker) -> Step needs { std.sys.Clock } {
+    let (by, principal): (str, Option<std.json.Value>) = match who { .Block(row) => (text(row, "at") ?? "", .None), .Person { name, principal } => (name.clone(), .Some(principal.clone())) }
+    match method {
+        "take" => match who { .Block(row) => .Take { block: reference(row) }, .Person { name, principal } => .TakeBy { by: name.clone(), principal: principal.clone() } },
+        "done" => {
+            let done = record([("at", number(now())), ("by", word(by))])
+            .Finish { done: if principal is .Some(one) { with(done, "principal", one) } else { done } }
+        },
+        _ => .Reopen { by: .Some(by) },
+    }
+}

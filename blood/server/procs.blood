@@ -225,6 +225,7 @@ priv fn lost_its_parents(pid: i32, first: Proc, leader: Option<Proc>) -> bool {
 pub fn peer_of(pid: Option<i32>, socket: str, server: i32, mute: bool = false) -> Peer needs { std.sys.Fs, Bsd } {
     let p = Peer { is_certain: false }
     let .Some(first) = pid else { return p }
+    p.is_of_a_maker = is_of_a_maker(first, socket)
     let (at, all, sessions): (i32, Vec<i32>, Vec<i32>) = (first, [], [])
     for _ in 0..GENERATIONS {
         // 0 is a process that this server can't see.

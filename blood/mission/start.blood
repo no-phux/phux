@@ -8,9 +8,13 @@ priv fn first_words(n: u64, session: str, seen: Option<str>) -> str {
     "You do task $n of a phux mission. Read it with `phux mission show $n -s ${command_line([session.clone()])}$print`. While you work, say in one line how it goes with `phux mission say TEXT`. When it is finished, run `phux mission done -- CHECK` with the command that proves it."
 }
 
+pub fn Phux.integrations(p: Phux) -> Vec<str> needs { Io } fails { No } {
+    [text(one, "integration") ?? text(one, "id") ?? "" for one in items(at(p.ask(["launch", "--list", "--json"])?, "integrations"))]
+}
+
 /// The integration to start when none is named.
 priv fn Phux.only_agent(p: Phux) -> str needs { Io } fails { No } {
-    let ids = [text(one, "integration") ?? text(one, "id") ?? "" for one in items(at(p.ask(["launch", "--list", "--json"])?, "integrations"))]
+    let ids = p.integrations()?
     match ids.len() {
         1 => ids[0].clone(),
         0 => fail no("usage_error", "no agent integrations are enabled", "`phux config distro use starter` turns on those that come with phux", 2),

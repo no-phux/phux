@@ -8,8 +8,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 ## To be built
 
-- Before `stable`: the board of missions and the next task by itself, in the plugin Missions. It is off by default and uses only
-  what any plugin can. The tests of `server::mission` hold its commands; `mission_board` and `mission_auto` are to hold these.
+- Before `stable`: the next task of a mission by itself, in the plugin Missions. It is off by default and uses only what any
+  plugin can. The tests of `server::mission` and `mission_board` hold the rest of it; `mission_auto` is to hold this.
 
 ## To be seen
 

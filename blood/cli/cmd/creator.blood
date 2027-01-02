@@ -50,7 +50,7 @@ pub struct Window {
 
 /// Do what `phux mission` is asked, for the plugin of that name
 ///
-/// It makes nothing that stays, and does all through the command line of phux.
+/// It does all through the command line of phux. With the word `boards` it holds the boards that are tiles of the server.
 @derive(phux.Verb)
 @phux.Verb(name: "mission")
 pub struct Mission {
@@ -63,7 +63,11 @@ pub fn run(c: Creator, mut out: phux.Out) -> u8 needs { phux.Io, Starts } {
     let socket = if out.socket.is_empty() { place.socket() } else { out.socket.clone() }
     let (name, ended) = match c {
         .Run(r) => return run_program(r.program, socket),
-        .Mission(m) => return mission.run(m.words),
+        .Mission(m) => match m.words.get(0) ?? "" {
+            "boards" => ("mission", provide { Own(socket) } { try tile.run<mission.BoardTile>(socket) }),
+            "board-works" => return mission.works(m.words.slice(1, m.words.len())),
+            _ => return mission.run(m.words),
+        },
         .Chat(_) => ("chat", provide { Chats(socket) } { try tile.run<chat.Chat>(socket) }),
         .Document(_) => ("document", provide { tile.NoSetting } { try tile.run<document.Document>(socket) }),
         .Window(w) => {

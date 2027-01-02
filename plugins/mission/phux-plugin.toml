@@ -16,6 +16,11 @@ key = "mission"
 title = "a mission"
 line = "mission.line"
 
+# The board as a tile.
+[[creators]]
+name = "sh.phux.mission"
+command = ["phux", "creator", "mission", "--", "boards"]
+
 [[actions]]
 id = "list"
 title = "Show the mission of this session, or all there are"
@@ -33,6 +38,12 @@ id = "add"
 title = "Add a task and print its number: add TITLE [-m BRIEF]"
 contexts = ["workspace"]
 command = ["phux", "creator", "mission", "--", "add"]
+
+[[actions]]
+id = "board"
+title = "Open the board as a tile, with buttons: board [--with INTEGRATION]"
+contexts = ["workspace"]
+command = ["phux", "creator", "mission", "--", "board"]
 
 [[actions]]
 id = "show"

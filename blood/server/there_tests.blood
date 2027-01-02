@@ -1,0 +1,16 @@
+namespace phuxd
+
+test "a program that makes blocks is nobody who is there, unless it shows a person something" {
+    provide { std.sys.Host } {
+        let b = new_bench()?
+        let _ = b.joins("board", Peer { is_of_a_maker: true })
+        assert !b.h.has_somebody()
+        b.h.clients[0].shown.visible = .Some([])
+        assert !b.h.has_somebody()
+        b.h.clients[0].shown.visible = .Some([wire.BlockKey {}])
+        assert b.h.has_somebody()
+        b.h.clients[0].shown.visible = .None
+        let _ = b.owner()
+        assert b.h.has_somebody()
+    }
+}
