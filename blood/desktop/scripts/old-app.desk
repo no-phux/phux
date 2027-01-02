@@ -14,8 +14,9 @@ click Terminal, button
 wait 17 pt
 click Appearance, button
 wait Nord
-# Its row is the last one of General.
-click General, button
+# Its row is the last one of General, below what fits on a Mac. Its name finds it.
+click Search settings
+type old app
 wait From the old app
 click From the old app
 linux wait Ctrl+Shift+U
