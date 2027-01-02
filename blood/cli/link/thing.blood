@@ -44,8 +44,9 @@ priv fn tab_called(s: wire.SessionView, name: str) -> wire.TabKey fails { phux.R
     fail phux.refused(code, "${what} in ${s.session.name} called ${phux.quoted(name)}", "", 2)
 }
 
+/// Closes it. What runs in it is asked to end first, so that it can save what it has.
 pub fn Thing.close(t: Thing) -> wire.Op {
-    .Close(wire.OpClose { target: target_of(t), undo_for_ms: 0, only_if_empty: false, force: true })
+    .Close(wire.OpClose { target: target_of(t), undo_for_ms: 0, only_if_empty: false, force: false })
 }
 
 /// Closes it only if nothing in it runs.
