@@ -729,18 +729,3 @@ byte: when you can't write, read what phux said before you give up.
 program of its own. It cuts the connection after every message and tries what
 strangers may try. Two small ones that pass are
 [its stand-ins](../crates/phux-creator-kit/src/stand_in/).
-
-## From a script
-
-`phux resource open` opens a tile of any creator and prints its
-number. `phux resource call` uses a method of it, as its buttons do:
-
-```sh
-phux resource open --session work CREATOR/FLAVOR --options '{"some": "setting"}'
-phux resource methods @7
-phux resource call @7 METHOD '{"an": "argument"}'
-```
-
-A dangerous method asks on a terminal, and elsewhere takes `--yes`. A call is made
-once. `outcome_unknown` says that the answer did not come, and it may have been
-done.
