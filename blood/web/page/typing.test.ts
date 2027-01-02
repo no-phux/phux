@@ -350,4 +350,94 @@ describe("on Android", () => {
     composed("a\nb");
     expect(typed).toBe("a\rb");
   });
+
+  const enter = (more: object = {}) => {
+    if (!keydown("Enter", { keyCode: 13, ...more })) return;
+    if (!fire("beforeinput", { inputType: "insertLineBreak", data: null })) return;
+    field.value += "\n";
+    fire("input", { inputType: "insertLineBreak", data: null });
+  };
+
+  test("an Enter reaches the field, is typed once, and goes again after its event", async () => {
+    insert("a");
+    insert("b");
+    const moves = field.moves;
+    enter();
+    expect([field.value, field.moves, typed]).toEqual([" ab\n", moves, "ab\r"]);
+    await moment();
+    expect([field.value, field.moves]).toEqual([" ", moves + 1]);
+    word("ㅎ", "하", "한");
+    word("ㄱ", "그", "글");
+    expect(typed).toBe("ab\r한글");
+  });
+
+  test("what follows an Enter at once is typed once", async () => {
+    word("ㅎ", "하", "한");
+    for (let n = 0; n < 3; n++) enter();
+    insert("x");
+    word("ㄱ", "그", "글");
+    expect(typed).toBe("한\r\r\rx글");
+    await moment();
+    expect(field.value).toBe(" 글");
+    typed = "";
+    enter();
+    // The line break that is still in the field is not the syllable before it.
+    if (keydown("Backspace", { keyCode: 8 })) erase();
+    expect(typed).toBe("\r\x7f");
+  });
+
+  test("an Enter after a Backspace that took the kept space is typed once", async () => {
+    if (keydown("Backspace", { keyCode: 8 })) erase();
+    enter();
+    insert("a");
+    expect(typed).toBe("\x7f\ra");
+    await moment();
+    expect(field.value).toBe(" ");
+  });
+
+  test("an Enter with Shift or a held Control is a key of its own", () => {
+    enter({ shiftKey: true });
+    expect([typed, field.value]).toEqual(["\x1b[13;2u", " "]);
+    typed = "";
+    buttons[2]?.dispatchEvent(new Event("click"));
+    enter();
+    expect(typed).toBe("\x1b[13;5u");
+  });
+
+  test("a key that is no text ends what is composed, and comes after it", async () => {
+    for (const [key, said] of [
+      ["ArrowLeft", "\x1b[57350;1u"],
+      ["ArrowUp", "\x1b[57352;1u"],
+      ["Home", "\x1b[57356;1u"],
+      ["End", "\x1b[57357;1u"],
+      ["Tab", "\t"],
+      ["Enter", "\r"],
+    ] as const) {
+      start();
+      fire("compositionstart", { data: "" });
+      compose("한");
+      expect(keydown(key, { isComposing: true })).toBeFalse();
+      // Once more, as a held key does.
+      expect(keydown(key, { isComposing: true })).toBeFalse();
+      expect([typed, field.value]).toEqual([`한${said}${said}`, " 한"]);
+      await moment();
+      expect(field.value).toBe(" ");
+      // The browser may still tell of its end.
+      composed("한");
+      word("ㄱ", "그", "글");
+      expect(typed).toBe(`한${said}${said}글`);
+    }
+  });
+
+  test("a key that the input method takes, or that types nothing, leaves what is composed", async () => {
+    fire("compositionstart", { data: "" });
+    compose("한");
+    expect(keydown("ArrowLeft", { isComposing: true, keyCode: 229 })).toBeTrue();
+    expect(keydown("Shift", { isComposing: true })).toBeTrue();
+    expect(keydown("Backspace", { isComposing: true, keyCode: 8 })).toBeTrue();
+    await moment();
+    expect([typed, field.value]).toEqual(["", " 한"]);
+    composed("한");
+    expect(typed).toBe("한");
+  });
 });
