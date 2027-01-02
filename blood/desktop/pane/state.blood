@@ -75,8 +75,8 @@ pub enum Msg {
     Dropped { on: desk.base.PaneRef, text: str },
     /// A link of another program asks for a shell in that folder.
     Folder { path: str, session: str },
-    /// Whether its program may do what it wants with the clipboard.
-    Allow { on: desk.base.PaneRef, yes: bool },
+    /// Whether its program may do what it wants with the clipboard, or open a link: what the card `asked`.
+    Allow { on: desk.base.PaneRef, yes: bool, asked: str },
     /// It is to go, now that its program has ended, or a shell is to take its place.
     Shut { on: desk.base.PaneRef },
     Again { on: desk.base.PaneRef },
@@ -230,7 +230,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             s.folder = .Some((path, session))
             out.asks.push(.Open { over: desk.base.Over { area: "pane", what: "folder" } })
         },
-        .Allow { on, yes } => allow(f, on, yes, mut out),
+        .Allow { on, yes, asked } => if still_asks(f, on, asked) { allow(f, on, yes, mut out) },
         .Shut { on } => if !s.pressed { deaf(mut s, mut out); out.input(on.line, .ClosePane { pane: on.pane.clone() }) },
         .Again { on } => if !s.pressed { deaf(mut s, mut out); out.run_on("start-again", .Some(on)) },
         .Answer { on } => out.run_on("waiting", .Some(on)),

@@ -25,7 +25,8 @@ pub enum Msg {
     Tick,
     /// Takes that row, or the one that is picked, or the line.
     Take { row: Option<u64> },
-    Card { yes: bool },
+    /// An answer to the card that `asked` that.
+    Card { yes: bool, asked: str },
 }
 
 pub fn commands() -> Vec<desk.base.Command> {
@@ -44,11 +45,11 @@ pub fn commands() -> Vec<desk.base.Command> {
 
 /// Carries out one of this area's commands.
 pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Option<desk.base.PaneRef>, mut out: desk.base.Out) {
-    let _ = f
     let _ = on
+    let asked = if f.plugin_card is .Some(c) { c.asked() } else { "" }
     match act.name {
-        "allow-plugin" | "run-plugin-again" => out.asks.push(.PluginCard { yes: true }),
-        "refuse-plugin" | "close-plugin-card" => out.asks.push(.PluginCard { yes: false }),
+        "allow-plugin" | "run-plugin-again" => out.asks.push(.PluginCard { yes: true, asked }),
+        "refuse-plugin" | "close-plugin-card" => out.asks.push(.PluginCard { yes: false, asked }),
         _ => s.page_command(act, mut out),
     }
 }
@@ -80,13 +81,13 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
             .Step { by } => s.go(f, all.len(), by),
             .Turn { dy } => { s.at = s.scroll.turn(dy, f.row_high(), all.len(), fit(f), s.at) },
             .Take { row } => if (row ?? s.at) < all.len() { s.press(f, what, all[row ?? s.at].id, mut out) },
-            .Card { yes } => out.asks.push(.PluginCard { yes }),
+            .Card { yes, asked } => out.asks.push(.PluginCard { yes, asked }),
             .Typed { .. } | .Tick => {},
         }
         return
     }
     match move msg {
-        .Card { yes } => out.asks.push(.PluginCard { yes }),
+        .Card { yes, asked } => out.asks.push(.PluginCard { yes, asked }),
         .Typed { text } => { s.typed = text; s.at = 0; s.scroll = desk.base.Scroll {} },
         .Step { by } => s.go(f, rows(s, f).len(), by),
         .Turn { dy } => { s.at = s.scroll.turn(dy, f.row_high(), rows(s, f).len(), fit(f), s.at) },

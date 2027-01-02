@@ -1,15 +1,21 @@
 namespace desk.pane
 
+/// A press on the card that is shown now.
+priv fn says(f: desk.base.Facts, yes: bool) -> Msg {
+    let asked = if f.tile(on()) is .Some(t) && t.wants is .Some(w) { w.asked(on()) } else { "" }
+    .Allow { on: on(), yes, asked }
+}
+
 test "a program reads the clipboard only after a yes, and a no lets it know" {
     let s = State {}
     let t = tile_of()
     t.wants = .Some(.Read)
     let f = facts(t)
     let no = desk.base.Out {}
-    update(mut s, f, .Allow { on: on(), yes: false }, mut no)
+    update(mut s, f, says(f, false), mut no)
     assert no.asks.len() == 1 && no.asks[0] is .Input { act: .Dismiss, .. }
     let yes = desk.base.Out {}
-    update(mut s, f, .Allow { on: on(), yes: true }, mut yes)
+    update(mut s, f, says(f, true), mut yes)
     assert yes.asks.len() == 2 && yes.asks[1] is .Input { act: .ReadClipboard { .. }, .. }
 }
 
@@ -18,6 +24,20 @@ test "a copy that a program asks for goes the way it came, so that the program h
     let t = tile_of()
     t.wants = .Some(.Write { text: "hi" })
     let yes = desk.base.Out {}
-    update(mut s, facts(t), .Allow { on: on(), yes: true }, mut yes)
+    let f = facts(t)
+    update(mut s, f, says(f, true), mut yes)
     assert yes.asks.len() == 2 && yes.asks[1] is .Input { act: .CopyText { text }, .. } && text == "hi"
+}
+
+test "a link that a program asks for opens only by the button" {
+    let s = State {}
+    let t = tile_of()
+    t.wants = .Some(.Open { url: "https://a.test/x", host: "a.test", note: "", ready: true })
+    let f = facts(t)
+    let out = desk.base.Out {}
+    update(mut s, f, says(f, true), mut out)
+    update(mut s, f, says(f, false), mut out)
+    assert out.asks.len() == 2 && out.asks[0] is .Input { act: .LinkAgree, .. } && out.asks[1] is .Input { act: .LinkNo, .. }
+    command(mut s, f, desk.base.named("allow"), .Some(on()), mut out)
+    assert out.asks.len() == 3 && out.asks[2] is .Input { act: .LinkAgree, .. }
 }

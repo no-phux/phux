@@ -1,0 +1,128 @@
+/// A button of a card that is held down while what the card asks changes.
+namespace desk.app
+
+@derive(Copy, Eq, Show)
+priv enum Asks { Sign, Clip, Link, Plugin }
+
+/// What becomes of it meanwhile. Another request of `Sign` and `Plugin` has the same words as the first.
+@derive(Copy, Eq, Show)
+priv enum Turns { Stands, Anew, Reworded, Gone }
+
+/// The pane `of` asks to open that page.
+priv fn Fake.asks_page(mut s: Fake, of: bphux.state.PaneId, revision: u64, page: str) fails { std.Malformed } {
+    s.tell(asks_of(BLOCKS[of.id.to_u64() - 1], revision, "Open it?").replace("\"confirm\"", "\"open_link\",\"open_in\":\"https://a.test/${page}\""))?
+}
+
+priv fn to_sign(mut c: bphux.state.Core, id: u64) { c.agent_asked(.None, id, [1]); c.asks_signature(id, "me@here") }
+
+priv fn to_run(a: App, action: str, wants: str) -> Card {
+    .Asks { line: a.lines[0].id, run: bphux.state.PluginRun { plugin: "ex.pick", action: action.clone(), command: [], root: "", context: "" }, wants: [wants.clone()] }
+}
+
+/// The first request with `Stands`, and after that what takes its place. `panes` are the one in use and another.
+priv fn Fake.asks_for(mut s: Fake, what: Asks, then: Turns, panes: [bphux.state.PaneId]) fails { std.Malformed } {
+    if what is .Link {
+        s.app.lines[0].core.opens = true
+        if then is .Anew | .Gone { s.tell("{\"ask_over\":{\"block\":\"${BLOCKS[panes[0].id.to_u64() - 1].text()}\",\"ask\":\"q\"}}")? }
+        match then {
+            .Stands => s.asks_page(panes[0], 1, "x")?,
+            .Anew => s.asks_page(panes[1], 2, "x")?,
+            .Reworded => s.asks_page(panes[0], 2, "y")?,
+            .Gone => {},
+        }
+        return
+    }
+    let next: Option<Card> = match then {
+        .Stands => .Some(to_run(s.app, "one", "panes.read")),
+        .Anew => .Some(to_run(s.app, "two", "panes.read")),
+        .Reworded => .Some(to_run(s.app, "one", "panes.paste")),
+        .Gone => .None,
+    }
+    if what is .Plugin { s.app.plugins.card = move next; return }
+    asks_core(mut s.app.lines[0].core, what, then, panes)
+}
+
+priv fn asks_core(mut c: bphux.state.Core, what: Asks, then: Turns, panes: [bphux.state.PaneId]) {
+    match what {
+        .Sign => match then {
+            .Stands => { c.client.away = "far"; to_sign(mut c, 7) },
+            .Anew => { c.agent_replied(7, [5]); to_sign(mut c, 8) },
+            .Reworded => c.client.overlay = .Some(.Sign { ask: bphux.state.SignAsk { id: 7, text: "a process\nother@here\n", quiet_ns: 0, until_ns: 90_000_000_000 } }),
+            .Gone => c.agent_replied(7, [5]),
+        },
+        .Clip => c.client.overlay = match then {
+            .Stands => .Some(.Confirm { text: "", yes: .CopyText { text: "ls" } }),
+            .Anew => .Some(.Confirm { text: "", yes: .ReadClipboard { pane: panes[1].clone() } }),
+            .Reworded => .Some(.Confirm { text: "", yes: .CopyText { text: "rm" } }),
+            .Gone => .None,
+        },
+        .Link | .Plugin => {},
+    }
+}
+
+/// Whether the press agreed to what is asked now.
+priv fn App.agreed(mut a: App, what: Asks, then: Turns) -> bool {
+    match what {
+        .Sign => a.lines[0].core.signing.lines.any({ x => x is .Answer { yes: true, .. } }),
+        .Plugin => !a.plugins.rights.is_empty(),
+        .Link => !answers_sent(mut a.lines[0].core).is_empty(),
+        .Clip => !(then is .Gone) && a.lines[0].core.client.overlay is .None,
+    }
+}
+
+priv fn Fake.rests_until(mut s: Fake, step: u64) fails { std.Malformed } { for i in [step, step + 1] { s.did = true; let _ = s.turn(i)? } }
+
+/// The button that says yes, which is the last in the lowest row of the card.
+priv fn yes_of(a: App) -> Option<(f32, f32)> {
+    let f: view desk.base.Facts = a.windows[0].facts
+    if f.spots.len() != 1 { return .None }
+    let at = f.spots[0].at
+    .Some((at.right() - 24.0, at.bottom() - 12.0 - 0.5 * f.press_high()))
+}
+
+/// Presses there, lets that happen, and lets go. `drawn` is whether the window shows by then what is asked now.
+priv fn agrees(what: Asks, then: Turns, hand: bool, drawn: bool) -> bool fails { std.Malformed } {
+    let s = held(393.0, 852.0)?
+    if hand { s.app.windows[0].to_front() }
+    else { s.app.hand = .None; s.app.windows[0].facts.window = ui.WindowInfo { w: 1000.0, h: 700.0, scale: 2.0, focused: true } }
+    s.rests_until(2)?
+    let on = (s.app.windows[0].facts.focus ?? { assert false; return false }).pane.clone()
+    let other = bphux.state.PaneId.local(if on == bphux.state.PaneId.local(1) { 2 } else { 1 })
+    let panes = [move on, move other]
+    s.asks_for(what, .Stands, panes)?
+    s.rests_until(4)?
+    let live = s.live
+    let d = desk_of(move s.app)
+    let (x, y) = yes_of(d.app) ?? { assert false; return false }
+    let _ = answers_sent(mut d.app.lines[0].core)
+    d.put(.Down { x, y })
+    let s = Fake { app: move d.app, live }
+    if !(then is .Stands) { s.asks_for(what, then, panes)? }
+    // Long enough for a new one to take a yes.
+    s.rests_until(6)?
+    // In a hand the other pane is out of sight, and so is what it asks.
+    if then is .Reworded || then is .Anew && (!hand || what is .Sign | .Plugin) { assert yes_of(s.app) == .Some((x, y)) }
+    d = Desk { app: move s.app, scene: move d.scene, shell: move d.shell }
+    if drawn { d.scene.invalidate(); d.shows() }
+    d.put(.Up { x, y })
+    d.app.agreed(what, then)
+}
+
+test "a yes that is held down is for what its card asked, and for nothing that comes into its place" {
+    let wrong: Vec<str> = []
+    for what in [Asks.Sign, .Clip, .Link, .Plugin] { for then in [Turns.Stands, .Anew, .Reworded, .Gone] { for n in 0..4u64 {
+        let (hand, drawn) = (n % 2 == 0, n / 2 == 0)
+        if agrees(what, then, hand, drawn)? != (then is .Stands) { wrong.push("${what} ${then} hand ${hand} drawn ${drawn}") }
+    } } }
+    std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+}
+
+test "a second yes before the window knows of the first does not run what failed" {
+    let a = with_plugins()
+    a.plugins.card = .Some(to_run(a, "one", "panes.read"))
+    a.plugins.tells(.Lua { name: "Lua", how: "it failed", said: [], run: .None })
+    let _ = a.settle()
+    a.command("allow-plugin")
+    a.command("allow-plugin")
+    assert a.plugins.card is .Some(.Lua { .. })
+}
