@@ -94,7 +94,9 @@ describe("decide", () => {
     ]);
     const red = decide([rel("v0.42.0", true, "other")], greenOnly("abc"), { eventSha: "abc" });
     expect([red.publish, red.fail]).toEqual([[], undefined]);
-    expect(red.blocked).toContain("v0.42.0");
+    expect(red.blocked).toBe(
+      "v0.42.0 is left behind for good (ci.yml or blood.yml failure for other); its next version takes its place",
+    );
   });
 
   test("superseded drafts are deleted, not shipped", () => {
@@ -133,7 +135,8 @@ describe("decide", () => {
     const plan = decide(releases, ci);
     expect(plan.publish).toEqual(["pi-v0.2.0"]);
     expect(plan.blocked).toBe(
-      "still draft, ci is not green: pi-extension-v0.3.0 (ci.yml or blood.yml failure for red)",
+      "pi-extension-v0.3.0 is left behind for good (ci.yml or blood.yml failure for red); its next version takes its place, " +
+        "or its own workflow does: gh workflow run agent-integration-release.yml -f dry_run=true -f tag=pi-extension-v0.3.0",
     );
     expect(plan.fail).toBeUndefined();
   });
@@ -214,7 +217,7 @@ describe("applyRuneGate", () => {
       () => "quiet",
     );
     expect(quiet.publish).toEqual([]);
-    expect(quiet.blocked).toContain("pending");
+    expect(quiet.blocked).toBe("v0.1.0 is still a draft (rune-macos pending for quiet)");
     expect(quiet.fail).toBeUndefined();
   });
 
@@ -241,7 +244,7 @@ describe("applyRuneGate", () => {
     );
     expect(plan.publish).toEqual(["v0.1.0"]);
     expect(plan.fail).toBeUndefined();
-    expect(plan.blocked).toContain("pi-v0.2.0");
+    expect(plan.blocked).toContain("pi-v0.2.0 is left behind for good");
     expect(plan.blocked).toContain("rune-macos failure for other");
   });
 

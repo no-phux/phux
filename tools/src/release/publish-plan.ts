@@ -160,15 +160,23 @@ function eventGate(plan: Plan, candidates: readonly Row[], ciState: CiState, sha
   }
 }
 
+/** A red run is never rerun, so nothing ships this draft by itself any more. Say so, and what ends it. */
+function leftBehind(tag: string, why: string): string {
+  const own = "gh workflow run agent-integration-release.yml -f dry_run=true -f tag=";
+  const hand =
+    parseTag(tag)?.component === "phux" ? "" : `, or its own workflow does: ${own}${tag}`;
+  return `${tag} is left behind for good (${why}); its next version takes its place${hand}`;
+}
+
 function reconcile(plan: Plan, candidates: readonly Row[], ciState: CiState): Plan {
   const blocked: string[] = [];
   for (const row of candidates) {
     const state = ciState(row.sha);
     if (state === "success") plan.publish.push(row.tag);
     else if (!PENDING.has(state))
-      blocked.push(`${row.tag} (ci.yml or blood.yml ${state} for ${row.sha})`);
+      blocked.push(leftBehind(row.tag, `ci.yml or blood.yml ${state} for ${row.sha}`));
   }
-  if (blocked.length > 0) plan.blocked = `still draft, ci is not green: ${blocked.join("; ")}`;
+  plan.blocked = blocked.join("; ");
   return plan;
 }
 
@@ -277,10 +285,14 @@ export function applyRuneGate(
   for (const tag of plan.publish) {
     const rune = lookup(shaOf(tag));
     if (rune.state === "success") publish.push(tag);
-    else held.push(`${tag} (rune-macos ${rune.state} for ${rune.evidence})`);
+    else {
+      const why = `rune-macos ${rune.state} for ${rune.evidence}`;
+      held.push(
+        PENDING.has(rune.state) ? `${tag} is still a draft (${why})` : leftBehind(tag, why),
+      );
+    }
   }
-  const note = held.length === 0 ? "" : `still draft, rune-macos is not green: ${held.join("; ")}`;
-  const blocked = note === "" ? plan.blocked : plan.blocked ? `${plan.blocked}; ${note}` : note;
+  const blocked = [plan.blocked, ...held].filter((note) => note !== "").join("; ");
   return { ...plan, publish, blocked };
 }
 
