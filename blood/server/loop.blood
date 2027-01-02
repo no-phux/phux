@@ -150,7 +150,7 @@ priv fn Loop.hears_beside(mut l: Loop, mut host: Host, one: Say) {
     match one {
         .Offers(all, is_heard, off) => { host.turns_off(off); host.ears = (move host.ears).wanted(is_heard, host.m, host.live); host.took_offers(all) },
         .Keepers(all) => host.keepers = all.clone(),
-        .NoOffers => host.knows_openers(),
+        .NoOffers => host.took_no_offers(),
         .Began(name, proc) => host.program_began(name, proc),
         .Ended(name, why) => host.program_ended(name, why),
         .Begins => l.begins = true,

@@ -113,7 +113,7 @@ pub fn Host.weighed_by_edge(mut h: Host, number: u32, why: Option<str>) {
 }
 
 priv fn Host.keeps_rules(mut h: Host, why: str, calls: Vec<u32>) {
-    h.starts.tells.push(.Unread(why.clone()))
+    h.starts.asks(.Unread(why.clone()))
     if calls.is_empty() { h.notes.push("the settings stay as they were: $why") }
     for number in calls { h.answered(number, .Err(failed_as(.Refused, why))) }
 }
@@ -123,7 +123,7 @@ priv fn Host.goes_by(mut h: Host, new: config.Config, calls: Vec<u32>) {
     h.rules = Rules { now: new.clone(), unread: .None, is_unknown: false, ..h.rules.clone() }
     h.has_new_rules = true
     h.follows_rules()
-    h.starts.tells.push(.Follow(new.clone()))
+    h.starts.asks(.Follow(new.clone()))
     let said = std.json.encode(Reloaded { changed: is.changed.clone(), waiting: is.waiting.clone() })
     for number in calls { h.answered(number, .Ok(json_of(said))) }
     h.say_changed(.Host, RELOADED, .Some(h.at.n))

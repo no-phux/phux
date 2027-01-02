@@ -72,11 +72,16 @@ What this phux is to do better, whatever 2.2.2 does:
 - When the line to OpenCode breaks while it asks and nobody looks at the chat, the question is gone from the list, though OpenCode
   still waits. It is to be looked for again, with an end for when OpenCode is really gone.
 
-Seen once, and its cause isn't known:
+Seen once, and not seen again by trying:
 
 - The test `window::nothing_of_a_program_outlasts_its_tile` waited in vain for a browser that it had opened again
   (https://github.com/no-phux/phux/actions/runs/53309290217, job 165099294474). Afterwards it was red in none of 36 runs with this
   phux and in none of 36 with 2.2.2 (https://github.com/no-phux/phux/actions/runs/53316805991).
+- `examples_e2e::agent_examples_use_real_output_and_propagate_failures`: a server had no socket within 5 s and had written nothing
+  (https://github.com/no-phux/phux/actions/runs/53330289948, job 165164428197). If it comes once more, it is looked into
+  before `stable`.
+- `way_back::missions::nobodys_mission_is_lost`: a mission board was refused right after its plugin was turned on (the same job).
+  The cause is read from the code and not reproduced: what was asked while the plugins were read again did not wait. It does now.
 
 ## Goes in with the switch itself
 

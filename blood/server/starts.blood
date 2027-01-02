@@ -20,7 +20,7 @@ pub fn offers_by_name(all: Vec<Offer>) -> Vec<Offer> {
 }
 
 /// So long one has to register.
-priv const REGISTERS_NS: u64 = 10_000_000_000
+pub const REGISTERS_NS: u64 = 10_000_000_000
 /// What it says when one does not.
 priv const AWAY: str = "creator_away"
 
@@ -40,6 +40,10 @@ pub struct Starts {
     pub off: Vec<(str, str)> = [],
     /// Whoever starts them has said who they are, or that nobody can say. Until then nobody is told who opens what.
     pub was_told: bool = true,
+    /// How often whoever starts them was told of settings and has not said yet what comes of it.
+    pub asked: u64 = 0,
+    /// It took too long, and nobody waits for it any more.
+    pub is_late: bool = false,
     /// What the loop passes on to who starts them.
     pub tells: Vec<Tell> = [],
     priv running: Vec<Running> = [],
@@ -103,6 +107,7 @@ pub fn Host.took_offers(mut h: Host, offers: Vec<Offer>) {
     for name in [one.name.clone() for one in h.starts.running] { if h.offer_of(name) is .None { h.starts.tells.push(.End(name.clone())); h.starts.unnamed.push(name.clone()) } }
     for one in before { if h.offer_of(one.name) is .None { h.parts_with(one.name, "its plugin is gone") } }
     let was_known = std.mem.replace(mut h.starts.is_known, true)
+    h.starts.hears()
     h.knows_openers()
     // These wait for somebody who does not exist.
     for number in [one.number for one in h.starts.all if !one.creators.all({ name => h.is_ready(name) || h.can_start(name) })] {
@@ -171,7 +176,12 @@ priv fn Host.makers_for(h: Host, op: wire.Op) -> Vec<wire.CreatorName> {
 /// too, as they may have ended since it was asked.
 pub fn Host.waits_for_programs(mut h: Host, i: u64, op: wire.Op, ask: wire.FromClient, says_yes_to: Option<str> = .None) -> bool fails { edge.No } {
     let creators = h.makers_for(op)
-    if creators.all({ name => h.is_ready(name) }) || !creators.all({ name => h.is_ready(name) || h.can_start(name) }) { return false }
+    if creators.all({ name => h.is_ready(name) }) { return false }
+    if !creators.all({ name => h.is_ready(name) || h.can_start(name) }) {
+        // Its plugin may have been turned on just now: then it is asked again once the plugins are in place.
+        if !h.is_reading_plugins() { return false }
+        creators = []
+    }
     if h.clients[i].calls >= MOST_CALLS { fail too_many() }
     h.clients[i].calls += 1
     for name in creators { if !h.is_ready(name) { h.starts_program(name) } }
@@ -180,28 +190,6 @@ pub fn Host.waits_for_programs(mut h: Host, i: u64, op: wire.Op, ask: wire.FromC
     h.starts.all.push(Coming { number, client: h.clients[i].id, ask: ask.clone(), creators, says_yes_to: says_yes_to.clone() })
     h.timer(REGISTERS_NS, .Comes(number))
     true
-}
-
-/// Whether who asks for the creators waits until it is known who opens what. What phux brings along may still be on its
-/// way to the disk.
-pub fn Host.waits_for_openers(mut h: Host, client: u32, ask: client.CreatorsRead) -> bool {
-    if h.starts.was_told { return false }
-    let i = h.at(client) ?? { return false }
-    if h.clients[i].calls >= MOST_CALLS { return false }
-    h.clients[i].calls += 1
-    h.starts.last += 1
-    h.starts.all.push(Coming { number: h.starts.last, client, ask: .CreatorsRead(ask.clone()), creators: [], says_yes_to: .None })
-    h.timer(REGISTERS_NS, .Comes(h.starts.last))
-    true
-}
-
-/// They hear what there is now.
-pub fn Host.knows_openers(mut h: Host) {
-    h.starts.was_told = true
-    for number in [one.number for one in h.starts.all if one.creators.is_empty()] {
-        let one = h.take_coming(number) ?? { continue }
-        h.later(.Asks(one.client, one.ask.clone()))
-    }
 }
 
 /// It said all that it has: requests go on that waited for it.
@@ -214,7 +202,7 @@ pub fn Host.goes_on_with(mut h: Host, name: wire.CreatorName) {
     h.hands_over()
 }
 
-priv fn Host.take_coming(mut h: Host, number: u32) -> Option<Coming> {
+pub fn Host.take_coming(mut h: Host, number: u32) -> Option<Coming> {
     let n = h.starts.all.find_index({ one => one.number == number })?
     let one = h.starts.all.remove(n) ?? { return .None }
     if h.at(one.client) is .Some(i) { h.clients[i].calls -= 1 }
@@ -230,7 +218,7 @@ priv fn Host.fails_to_come(mut h: Host, number: u32, why: str) {
 
 pub fn Host.did_not_come(mut h: Host, number: u32) {
     let one = h.starts.all.find({ one => one.number == number }) ?? { return }
-    if one.creators.is_empty() { return h.knows_openers() }
+    if one.creators.is_empty() { h.starts.is_late = true; return h.knows_openers() }
     let name = one.creators.find({ name => !h.is_ready(name) }) ?? { let _ = h.take_coming(number); return }
     h.fails_to_come(number, "${name.text()} was started and does not answer")
     h.starts.fresh.retain { one => one != name }

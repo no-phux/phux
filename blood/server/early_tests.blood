@@ -36,6 +36,49 @@ test "nobody waits for plugins for ever, nor for settings that are wrong" {
     }
 }
 
+/// The owner opens what the plugin of `web` makes.
+priv fn Bench.opens_web(mut b: Bench, owner: u32) fails { wire.Fault } {
+    let options = json_of("{}")
+    let new = wire.NewBlock {
+        made_by: wire.FlavorRef { creator: web()?.name, flavor: wire.FlavorName.new("page")? }, options_digest: wire.Digest { bytes: std.crypto.sha256(options.bytes) },
+        on_end: .Keep, reach: .Granted, start: .Yes, borrow: false,
+    }
+    let op: wire.Op = .TabOpen(wire.OpTabOpen { session: b.ours, tab: wire.NewTab { locked: false, layout: .Leaf(wire.NewStack { blocks: [new], front: 0 }) } })
+    let (operation, request_id) = b.next()
+    b.asks(owner, .Apply(client.Apply { request_id, operation, op, options: .Some([options]) }))
+}
+
+test "what a plugin makes that was turned on just now waits until the plugins are read again" {
+    for how in ["it is on", "it is not", "the settings are wrong", "nobody says", "nobody reads"] {
+        let b = new_bench()?
+        let owner = b.owner()
+        b.opens_web(owner)?
+        std.test.assert_eq("nothing is read", b.reason(owner)?, "creator_away")
+        b.h.rereads = true
+        b.opens_web(owner)?
+        if how != "nobody reads" {
+            assert b.h.rereads_now() is .Some(_)
+            b.opens_web(owner)?
+            b.h.took_rules(if how == "the settings are wrong" { .Err(Refused { why: "no" }) } else { .Ok(config.Config {}) })
+            b.opens_web(owner)?
+            assert b.h.clients[0].calls == 3
+        }
+        b.settle()
+        std.test.assert_eq("$how, and it waits", b.reason(owner)?, "")
+        match how {
+            "it is on" => b.h.took_offers([web()?]),
+            "it is not" => b.h.took_offers([]),
+            "the settings are wrong" => b.h.took_no_offers(),
+            _ => { b.h.now += 10_000_000_000; b.h.step() },
+        }
+        b.settle()
+        std.test.assert_eq(how, b.reason(owner)?, if how == "it is on" { "" } else { "creator_away" })
+        assert b.h.starts.tells.any({ t => t is .Start(_) }) == (how == "it is on") && b.h.clients[0].calls == (if how == "it is on" { 3 } else { 0 })
+        b.opens_web(owner)?
+        std.test.assert_eq("$how, afterwards", b.reason(owner)?, if how == "it is on" { "" } else { "creator_away" })
+    }
+}
+
 test "whether the log is written is said once its writer has tried" {
     for how in ["it writes", "it can not", "it is silent", "it could not before anybody came", "the last one was told to end"] {
         let b = new_bench()?
