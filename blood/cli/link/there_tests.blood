@@ -43,3 +43,17 @@ test "a command on another computer says itself why it failed" {
     assert why_of(r#"{"code": null, "signal": 9}"#) == .Some("signal: 9")
     assert exit_for("ssh: connect to host gone port 22: No route to host") == 4 && exit_for("tic: not found") == 1
 }
+
+test "a linked computer that says nothing or hangs up is the one that is named" {
+    provide { std.sys.Host, std.os.Libc, std.os.UnameSys, std.sys.FsSys, inside.Place, inside.Own } {
+        for (why, exit) in [(phux.line.Trouble.Silent(3 * phux.SECOND), 4u8), (phux.line.Trouble.Over("the server ended the connection"), 1)] {
+            let no = phux.met.judged("/run/none/phux2.sock", "sat", 0, why)
+            assert no.message.contains("the computer 'sat'") && !no.message.contains("/run/none") && no.remedy.starts_with("`phux host ls`") && no.exit == exit
+            assert phux.met.judged("/run/none/phux2.sock", "", 0, why).message.contains("/run/none")
+        }
+        for why in ["transport connect error: dial 127.0.0.1:1: Connection refused (os error 111)", "io error: Connection reset by peer (os error 104)"] {
+            assert cut_off("sat", "'sat' is not reached: $why").exit == 4
+        }
+        assert cut_off("sat", "cannot connect to server socket").exit == 1
+    }
+}
