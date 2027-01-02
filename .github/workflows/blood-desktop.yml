@@ -136,8 +136,6 @@ jobs:
           # A skipped script fails here. One that may be skipped needs its reason: --may-skip NAME=REASON
           known=()
           if [ "$PART" = blood ]; then
-            chat="the plugin that reads the chat with OpenCode is not written yet"
-            known+=(--red "talk=$chat" --red "talk_first=$chat" --red "find-agent=$chat")
             # blood.yml runs both with the phux that has missions of its own.
             known+=(--may-skip "mission=a plugin that is off" --may-skip "mission-auto=a plugin that is off")
           fi

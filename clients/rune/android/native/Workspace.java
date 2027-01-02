@@ -223,6 +223,7 @@ final class Workspace extends ContextWrapper {
                 break;
             case "keyboard": toggle(); break;
             case "ground": surface.setDarkStatusBarIcons(text.equals("light")); break;
+            case "first": editor.copies = !text.isEmpty(); break;
             default: system(what, n, text);
         }
     }
@@ -351,6 +352,8 @@ final class Workspace extends ContextWrapper {
     private final class Editor extends View {
         /** What the keyboard app has not settled yet. */
         private String composing = "";
+        /** Control-Shift-Space is a command's, as the order `first` says. */
+        boolean copies;
         Editor() {
             super(Workspace.this);
             setFocusableInTouchMode(true);
@@ -398,7 +401,7 @@ final class Workspace extends ContextWrapper {
         }
         /** Gboard sees a key first: `ChordKey` knows which it is not to have. */
         @Override public boolean onKeyPreIme(int code, KeyEvent event) {
-            if (!ChordKey.first(code, event, composing.isEmpty())) return super.onKeyPreIme(code, event);
+            if (!ChordKey.first(code, event, composing.isEmpty(), copies)) return super.onKeyPreIme(code, event);
             done();
             return event.getAction() != KeyEvent.ACTION_DOWN || onKeyDown(code, event);
         }

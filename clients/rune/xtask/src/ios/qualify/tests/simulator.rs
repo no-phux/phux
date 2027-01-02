@@ -387,7 +387,8 @@ fn a_server_that_starts_slowly_has_the_time_of_a_step() {
 
 #[test]
 fn a_server_must_be_the_one_that_was_asked_for() {
-    let one = "phux: info: server: listening on /tmp/s (Ctrl-C to stop)\n";
+    // As 0.194.0 writes it.
+    let one = "phux: info: server listening on /tmp/s (session=s; Ctrl-C to stop)\n";
     let two = "phux: info: server: phux 2.0 (Ctrl-C to stop)\n";
     let blood = " INFO phux::commands::server::run: phux server started pid=1 version=2.1.0\n";
     let old = format!("{blood}{one}");
@@ -398,6 +399,7 @@ fn a_server_must_be_the_one_that_was_asked_for() {
         (false, two, false),
         (true, blood, true),
         (true, &old, false),
+        (false, &old, true),
         (true, "", false),
     ] {
         assert_eq!(came_up(line_two, log).is_ok(), right, "{line_two} {log}");

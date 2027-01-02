@@ -95,3 +95,36 @@ test "a text ends where its limit is, and nothing new is no news" {
     p.drop("e2")
     assert !p.has_news() && p.changes().is_empty()
 }
+
+test "a text that comes in pieces is as clean as the whole" {
+    let text = "a\u{1b}[1mb\u{1b}]0;title\u{7}c\u{9b}d\té\u{1b}"
+    let bytes = text.len()
+    for at in 1..bytes {
+        if !text.is_char_boundary(at) { continue }
+        let c = Cleaner.new()
+        let (first, second) = (c.push(text[..at]), c.push(text[at..]))
+        std.test.assert_eq("cut at $at", "$first$second", clean(text))
+    }
+}
+
+/// Entries 3 and 4, and 9 that still waits.
+priv fn a_known(is_older: bool) -> TalkPicture {
+    let p = TalkPicture.new()
+    for (id, queued) in [(3u64, false), (4, false), (9, true)] { p.put(an_entry(id, "", queued)) }
+    p.has_older(is_older)
+    p
+}
+
+priv fn newest_of(ids: Vec<u64>) -> Vec<Entry> { [an_entry(id, "", false) for id in ids] }
+
+test "the newest follow what is there" {
+    let p = a_known(false)
+    assert p.newest(newest_of([4, 9, 5])) && ids_in(p.cut()) == ["e3", "e4", "e9", "e5"]
+    // One in between, one before the first, and none that is known.
+    for ids in [newest_of([3, 7, 4]), newest_of([2, 3, 4]), newest_of([7])] { let other = a_known(false); assert !other.newest(ids) }
+    // The limits left out what was before.
+    let long = a_known(true)
+    assert long.newest(newest_of([2, 3, 4, 5])) && ids_in(long.cut()) == ["e3", "e4", "e5", "e9"]
+    let empty = TalkPicture.new()
+    assert empty.newest(newest_of([1, 2])) && !empty.is_open()
+}

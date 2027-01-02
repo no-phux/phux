@@ -1,0 +1,33 @@
+# The switches of the plugins that phux brings along write what `phux plugin` writes, and the server has it at once.
+focus
+size 1000 640
+wait $
+run settings
+click Plugins, button
+wait Browser, button, On
+wait Continuum, button, Off
+shot built-in.png
+click Continuum
+wait Continuum, button, On
+sh grep -A3 '^.builtin-plugins' "$XDG_CONFIG_HOME/phux/config.toml" | grep '^continuum = true' && phux plugin list | grep continuum
+wait ended 0
+click Continuum
+wait Continuum, button, Off
+sh grep '^continuum = false' "$XDG_CONFIG_HOME/phux/config.toml" && ! phux plugin list | grep continuum
+wait ended 0
+# What the command does shows here too.
+sh phux plugin enable agent-stats
+wait Agent Stats, button, On
+# One that is broken says why, and its switch stays.
+sh cd "$XDG_CONFIG_HOME/phux" && cp config.toml right.toml && printf 'nope = [\n' >> config.toml
+wait Fix that line in the file
+click Continuum
+wait Could not switch Continuum
+wait Continuum, button, Off
+shot built-in-fault.png
+# Once the line is right again, nothing is said of it.
+sh cd "$XDG_CONFIG_HOME/phux" && mv -f right.toml config.toml
+gone Could not switch Continuum
+gone Fix that line in the file
+click Continuum
+wait Continuum, button, On

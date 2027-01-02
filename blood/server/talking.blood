@@ -11,12 +11,18 @@ pub enum TalkFound {
     There(TalkPlace),
     /// Another program has the terminal, or nobody can say which.
     Away,
+    /// It was started with a server of its own, which the program doesn't reach.
+    OwnServer,
     /// Nothing reads the conversations of this agent.
     NoWay,
 }
 
+/// Why it can't be talked with, for a person. Nothing where it can.
+pub fn TalkFound.why_not(f: TalkFound) -> Option<str> { match f { .There(_) => .None, .Away => .Some(NOT_IN_FRONT), .OwnServer => .Some(OWN_SERVER), .NoWay => .Some(NO_WAY) } }
+
 priv const NOT_IN_FRONT: str = "the agent is not in front in its terminal"
 priv const NO_WAY: str = "phux can only show this agent in its terminal"
+priv const OWN_SERVER: str = "this agent was started with a server of its own; start it without that to chat here"
 priv const LINE_LOST: str = "the connection to the agent ended"
 
 priv struct TalkLine { number: u64, place: TalkPlace }
@@ -138,6 +144,7 @@ priv fn ask_from(one: std.json.Value, revision: u64, can_answer: bool) -> Option
 /// These are asked now, and no other.
 pub fn Sessions.asks_are(mut s: Sessions, i: u64, now: Vec<wire.Ask>) {
     let (generation, block, run) = (s.all[i].generation, s.all[i].block, s.all[i].run)
+    if !s.all[i].talking.asks.is_empty() && now.is_empty() { s.all[i].talking.used = s.clock }
     for had in std.mem.take(mut s.all[i].talking.asks) {
         if now.any({ one => one.id == had.ask.id }) { s.all[i].talking.asks.push(had.clone()); continue }
         if !had.is_answered { s.says.push(.Unasked(creator.Unasked { generation, block, run, ask: had.ask.id.clone() })) }
@@ -154,7 +161,7 @@ pub fn Sessions.asks_are(mut s: Sessions, i: u64, now: Vec<wire.Ask>) {
 }
 
 /// More questions than anybody would read are not asked here.
-priv const MOST_QUESTIONS: u64 = 16
+priv const MOST_QUESTIONS: u64 = 32
 
 pub fn Sessions.hears_asks(mut s: Sessions, i: u64, all: std.json.Value, now: wire.Stamp) {
     s.all[i].talking.asked = std.num.max(s.all[i].talking.asked, now.n)

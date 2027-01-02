@@ -3,11 +3,6 @@ namespace shipped
 
 pub fn manifests() -> Vec<str> { [AIDER, AMP, CLAUDE, CODEX, CURSOR_AGENT, FX, GEMINI, GOOSE, GROK, OMP, OPENCODE, PI] }
 
-/// Whether phux reads the talks of this one itself, so that nothing else has to.
-pub fn is_read_here(kind: str) -> bool {
-    manifests().any { text => match try agents.Manifest.read(text) { .Ok(m) => m.kind == kind && m.is_read_here, .Err(_) => false } }
-}
-
 /// Where some of them keep their account and settings, which one that starts again needs as it had them.
 /// TODO: each agent's plugin should name its own.
 pub fn variables() -> Vec<str> { ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "OPENCODE_CONFIG"] }

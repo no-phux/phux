@@ -1,0 +1,8 @@
+/// Characters that nobody sees.
+namespace wire
+
+/// It shows nothing, or only turns the order of what stands around it. Joiners are not among them, as words and pictures
+/// are made with those, and neither are control characters.
+pub fn is_unseen(c: u32) -> bool {
+    c == 0x61c || c == 0x200b || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff || (c >= 0xfff9 && c <= 0xfffb) || (c >= 0xe0000 && c <= 0xe007f)
+}
