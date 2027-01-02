@@ -24,10 +24,10 @@ priv fn tab_target(all: [Row], tall: [f32], start: u64, i: u64, y: f32) -> Optio
 priv fn tab_line(s: State, f: desk.base.Facts, all: [Row], tall: [f32], start: u64) -> Option<Landing> {
     let y = s.tab_y?
     let i = pulled_row(s, all)?
-    let to: Option<(f32, str)> = .None
+    let to: Option<DropTarget> = .None
     if tab_target(all, tall, start, i, y - tree_top(f)) is .Some(j) {
         let edge = if j > i { j + 1 } else { j }
-        to = .Some((top_of(tall, start, edge), ""))
+        to = .Some(.Reorder { y: top_of(tall, start, edge), onto: "" })
     }
     .Some(Landing { line: all[i].line, from: top_of(tall, start, i), high: tall[i], to })
 }

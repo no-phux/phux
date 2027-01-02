@@ -14,17 +14,124 @@ pub fn Calls.terminal(mut c: Calls, method: str, args: std.json.Value) -> std.js
             lua.object([("bytes_written", std.json.Value.from_u64(said.len()))])
         },
         "format" => c.format(b, args)?,
-        "process" => process(b, cwd),
+        "process" => {
+            let seen = process(b, cwd)
+            // Who may only look hears no more than what the terminal shows anyway.
+            let said = try { c.asks(b, "process", "terminal.process/1")? } catch { no => if no.code == "permission_denied" { .None } else { fail no } }
+            if said is .Some(more) { with_all_of(seen, more) } else { seen }
+        },
         "pwd" => if cwd is .Some(at) { lua.object([("pwd", lua.text(at))]) } else { lua.object([]) },
         "title" => lua.object([("title", lua.text(title ?? ""))]),
         "size" => {
             let s = c.screen(b, phux.screen.Ask {})?
-            lua.object([("columns", std.json.Value.from_u64(s.cols.to_u64())), ("rows", std.json.Value.from_u64(s.rows.to_u64()))])
+            let all: Vec<(str, std.json.Value)> = [("columns", std.json.Value.from_u64(s.cols.to_u64())), ("rows", std.json.Value.from_u64(s.rows.to_u64()))]
+            // Where nobody said how large a cell is, it is 0.
+            if c.asks(b, "modes", MODES)? is .Some(set) { for name in ["cell_width_px", "cell_height_px"] { all.push((name.clone(), lua.part(set, name))) } }
+            lua.object(all)
+        },
+        "modes" => {
+            let set = c.asks(b, "modes", MODES)? ?? { fail unsupported("${lua.TERMINAL}.modes with this server") }
+            lua.object([("screen", lua.part(set, "screen")), ("modes", lua.list(lua.items_in(set, "modes")))])
         },
         "list_dir" => list_dir(cwd, args)?,
-        "program_status" => lua.object([("records", lua.list([]))]),
+        "program_status" => c.statuses(b)?,
+        "program_resume_records" => c.resumes(b)?,
+        "ports" => c.ports(b)?,
+        "clear" | "reset" => c.redraws(b, method)?,
+        "input_mode" => {
+            let set = c.asks(b, "modes", MODES)?
+            // A server that does not say it has terminals in which they are, but for the programs that take every key.
+            let signals = if set is .Some(s) && lua.part(s, "signals") is .Bool { value } { value } else { true }
+            over(input_mode(b), [("signals", std.json.Value.Bool { value: signals })])
+        },
+        "resize" => {
+            let (cols, rows) = (cells(args, "columns")?, cells(args, "rows")?)
+            let of = c.links[0].found(c.whole()?.view, b)
+            let done = try c.links[0].sized(of, "screen", cols, rows)
+            let _ = c.settle(move done)?
+            lua.object([])
+        },
         _ => fail unsupported("${lua.TERMINAL}.${method}"),
     }
+}
+
+priv fn cells(args: std.json.Value, name: str) -> u32 fails { Wrong } {
+    let n = integer(args, name)? ?? { fail bad("${name} is required") }
+    if n < 1 || n > 65535 { fail bad("${name} must be from 1 to 65535") }
+    n.to_u32()
+}
+
+/// Whether the creator of this block has such a method. An older server has fewer.
+priv fn Calls.offers(mut c: Calls, of: phux.link.Found, method: str) -> bool needs { Io } fails { Wrong } {
+    let said = try c.links[0].declared(of)
+    let flavor = c.settle(move said)? ?? { return false }
+    flavor.methods.any({ m => m.name == method })
+}
+
+/// What only reads, as the JSON that the terminal answers. `.None` from a server that has no such method.
+priv fn Calls.asks(mut c: Calls, b: wire.BlockView, method: str, format: str) -> Option<std.json.Value> needs { Io } fails { Wrong } {
+    let of = c.links[0].found(c.whole()?.view, b)
+    if !c.offers(of, method)? { return .None }
+    let said = try c.links[0].read(of.block, method, wire.Opaque { format: format.clone(), bytes: [] })
+    .Some(std.json.Value.parse(std.text.from_utf8_lossy(c.settle(move said)?.bytes)) ?? { fail internal("${method} answered what is no JSON") })
+}
+
+priv const MODES: str = "terminal.modes/1"
+
+/// The methods of a terminal that say what its programs reported with OSC 7501.
+pub const PROGRAM_STATUS: str = "program_status"
+pub const STATUSES: str = "terminal.statuses/1"
+
+/// What programs there said of themselves, the root first and each parent before its children.
+priv fn Calls.statuses(mut c: Calls, b: wire.BlockView) -> std.json.Value needs { Io } fails { Wrong } {
+    let said = c.asks(b, PROGRAM_STATUS, STATUSES)? ?? { fail unsupported("${lua.TERMINAL}.program_status with this server") }
+    lua.object([("records", lua.list(lua.items_in(said, "records")))])
+}
+
+/// What they want to be started with again.
+priv fn Calls.resumes(mut c: Calls, b: wire.BlockView) -> std.json.Value needs { Io } fails { Wrong } {
+    let said = c.asks(b, "program_resumes", "terminal.resumes/1")? ?? { fail unsupported("${lua.TERMINAL}.program_resume_records with this server") }
+    lua.object([("records", lua.list(lua.items_in(said, "records")))])
+}
+
+/// Empties its screen, or sets the whole terminal back.
+priv fn Calls.redraws(mut c: Calls, b: wire.BlockView, method: str) -> std.json.Value needs { Io } fails { Wrong } {
+    let of = c.links[0].found(c.whole()?.view, b)
+    if !c.offers(of, method)? { fail unsupported("${lua.TERMINAL}.$method with this server") }
+    let done = try c.links[0].call(of.block, method, wire.Opaque { format: "", bytes: [] })
+    let _ = c.settle(move done)?
+    lua.object([])
+}
+
+/// The ports that programs there listen on, as Rex lists them.
+priv fn Calls.ports(mut c: Calls, b: wire.BlockView) -> std.json.Value needs { Io } fails { Wrong } {
+    let none = lua.object([("status", lua.text("unsupported")), ("ports", lua.list([])), ("processes", lua.list([]))])
+    ports_json(c.asks(b, "ports", "terminal.ports/1")? ?? { return none })
+}
+
+/// phux names one holder of each port, and nothing but its number.
+pub fn ports_json(said: std.json.Value) -> std.json.Value {
+    let (ports, holders): (Vec<std.json.Value>, Vec<i64>) = ([], [])
+    for one in lua.items_in(said, "ports") {
+        let all: Vec<(str, std.json.Value)> = [("port", lua.part(one, "port")), ("address", lua.part(one, "address")), ("protocol", lua.text("tcp"))]
+        if lua.part(one, "pid").as_i64() is .Some(pid) {
+            all.push(("pid", std.json.Value.from_i64(pid)))
+            if !holders.contains(pid) { holders.push(pid) }
+        }
+        ports.push(lua.object(all))
+    }
+    let is_cut = lua.is_true(said, "more")
+    let all: Vec<(str, std.json.Value)> = [
+        ("status", lua.text(if is_cut { "partial" } else { "ok" })), ("ports", lua.list(ports)), ("processes", lua.list([lua.object([("pid", std.json.Value.from_i64(pid))]) for pid in holders])),
+    ]
+    if is_cut { all.push(("truncated", .Bool { value: true })) }
+    lua.object(all)
+}
+
+/// How the terminal takes what is typed.
+priv fn input_mode(b: wire.BlockView) -> std.json.Value {
+    let (password, lines) = if phux.link.occupant(b) is .Some(o) { (o.password, o.line_mode || o.password) } else { (false, false) }
+    lua.object([("canonical", .Bool { value: lines }), ("echo", .Bool { value: lines && !password })])
 }
 
 /// Types it with nothing of anybody else in between. `\r` is Enter, and escape sequences are keys.
@@ -32,6 +139,10 @@ pub fn Calls.type_text(mut c: Calls, to: wire.BlockRef, said: str) needs { Io } 
     let (reader, events): (phux.events.Reader, Vec<phux.events.Event>) = (phux.events.Reader.new(), [])
     reader.feed(std.bytes.of_str(said), mut events)
     reader.end(mut events)
+    c.sends(to, events)?
+}
+
+pub fn Calls.sends(mut c: Calls, to: wire.BlockRef, events: Vec<phux.events.Event>) needs { Io } fails { Wrong } {
     let own = try { phux.link.operation()? } catch { no => fail wrong(no) }
     let sent = try c.links[0].send_input(own, to, phux.events.packed(events), .None, .None)
     c.settle(match sent { .Ok(_) => .Ok(()), .Err(why) => .Err(phux.link.refusal(why)) })?
@@ -86,6 +197,21 @@ priv fn process(b: wire.BlockView, cwd: Option<str>) -> std.json.Value needs { I
         all.push(("foreground", lua.object(named)))
     }
     if std.sys.Env.var("HOME") is .Some(home) { all.push(("home", lua.text(home))) }
+    lua.object(all)
+}
+
+/// An object with some more, or something else, in it.
+pub fn over(said: std.json.Value, more: Vec<(str, std.json.Value)>) -> std.json.Value {
+    let all = more.clone()
+    for (name, value) in lua.members(said) { if !more.any({ one => one.0 == name }) { all.push((name.clone(), value.clone())) } }
+    lua.object(all)
+}
+
+/// What the server knows of the processes, over what its status shows of them.
+priv fn with_all_of(seen: std.json.Value, said: std.json.Value) -> std.json.Value {
+    let all: Vec<(str, std.json.Value)> = []
+    for name in ["last_exit", "script", "home"] { if seen.get_view(name) is .Some(one) { all.push((name.clone(), one.to_owned())) } }
+    for name in ["child", "foreground", "ancestors"] { if said.get_view(name) is .Some(one) { all.push((name.clone(), one.to_owned())) } }
     lua.object(all)
 }
 

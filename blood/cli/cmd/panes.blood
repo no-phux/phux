@@ -26,6 +26,7 @@ pub enum Panes {
     Watch(phux.watch.Watch),
     On(phux.on.On),
     @Family(with: true) Git(phux.git.Git),
+    @Family(with: true) Data(phux.data.Data),
 }
 
 pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io, terminal.Sys } fails { Refusal } {
@@ -53,5 +54,6 @@ pub fn Panes.run(c: Panes, mut out: Out) -> u8 needs { Io, terminal.Sys } fails 
         .Watch(one) => phux.watch.run(one, mut out)?,
         .On(one) => phux.on.run(one, mut out)?,
         .Git(one) => phux.git.run(one, mut out)?,
+        .Data(one) => phux.data.run(one, mut out)?,
     }
 }

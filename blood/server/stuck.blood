@@ -1,0 +1,117 @@
+/// Changes that the store could not take for now, as on a full disk, and that nobody would say again: what creators say of
+/// their runs, and what the server does itself. They are tried again in their order. All that needs no store goes on.
+namespace phuxd
+
+priv const AGAIN_NS: u64 = 1_000_000_000
+
+/// `beside.at` is when it happened.
+pub struct Stuck { caller: state.Caller, ask: state.Ask, beside: Beside }
+
+/// What a program said behind a change of its own that waits. It may be about what comes of that.
+priv struct SaidBehind { maker: u64, what: wire.FromCreator, cost: u64, at: wire.Stamp }
+
+pub struct AllStuck {
+    priv all: std.VecDeque<Stuck>,
+    /// No more than its credit: that is given back once they are heard.
+    priv lines: std.VecDeque<SaidBehind>,
+    /// They are being done, one after the other.
+    priv goes_on: bool = false,
+    /// They are tried again after a while.
+    priv is_timed: bool = false,
+    /// What the store said the last time.
+    priv why: str = "",
+}
+
+pub fn AllStuck.new() -> AllStuck { AllStuck { all: std.VecDeque.new(), lines: std.VecDeque.new() } }
+
+/// Whether a change has to wait behind these.
+pub fn AllStuck.is_first(w: AllStuck) -> bool { !w.goes_on && !w.all.is_empty() }
+
+pub fn AllStuck.has_any(w: AllStuck) -> bool { w.goes_on || !w.all.is_empty() || !w.lines.is_empty() }
+
+/// Why they wait, if they are not being tried just now.
+pub fn AllStuck.why_not(w: AllStuck) -> Option<str> { if w.is_first() { .Some(w.why.clone()) } else { .None } }
+
+pub fn AllStuck.has_line_of(w: AllStuck, maker: u64) -> bool {
+    for n in 0..w.lines.len() { if w.lines.get(n).cloned() is .Some(one) { if one.maker == maker { return true } } }
+    false
+}
+
+/// Whether what this program says has to wait behind something of its own.
+pub fn AllStuck.holds_up(w: AllStuck, makers: Vec<Maker>, maker: u64) -> bool {
+    if w.all.is_empty() && w.lines.is_empty() { return false }
+    let .Some(m) = (makers.find { m => m.id == maker && m.has_door }) else { return false }
+    let caller = m.caller()
+    for n in 0..w.all.len() { if w.all.get(n).cloned() is .Some(one) { if one.caller.creator == caller.creator { return true } } }
+    w.has_line_of(maker)
+}
+
+pub fn AllStuck.hears_later(mut w: AllStuck, move line: SaidBehind) { w.lines.push_back(move line) }
+
+/// Of what a run leaves for the next one only the newest counts.
+priv fn Stuck.is_older(s: Stuck, than: state.Ask) -> bool {
+    let .RunSaved { block, run, .. } = than else { return false }
+    if s.ask is .RunSaved { block: b, run: r, .. } { b == block && r == run } else { false }
+}
+
+/// Behind all that waits already. What is said again happened when it was said first.
+pub fn AllStuck.add(mut w: AllStuck, move one: Stuck) {
+    for n in 0..w.all.len() { if w.all.get(n).cloned() is .Some(old) { if old.ask == one.ask { return } } }
+    for _ in 0..w.all.len() { if w.all.pop_front() is .Some(old) { if !old.is_older(one.ask) { w.all.push_back(old) } } }
+    w.all.push_back(move one)
+}
+
+/// The store could not take it. It is tried again, if that may be otherwise soon.
+pub fn Host.waits_for_store(mut h: Host, move one: Stuck, why: store.Error) {
+    if !why.may_pass() { return h.notes.push("${h.what_is_lost(one.ask)} could not be kept and is lost: ${why.text()}") }
+    if !h.kept.waits.has_any() { h.notes.push("what happens is not kept until the store works again: ${why.text()}") }
+    h.kept.waits.goes_on = false
+    h.kept.waits.why = why.text()
+    h.kept.waits.all.push_front(move one)
+    if !std.mem.replace(mut h.kept.waits.is_timed, true) { h.timer(AGAIN_NS, .Store) }
+}
+
+/// For the log.
+priv fn Host.what_is_lost(h: Host, ask: state.Ask) -> str {
+    match ask {
+        .RunEnded { block, .. } => "the end of what ran in ${h.name_of(block)}",
+        .RunStarted { block, .. } => "the start of what runs in ${h.name_of(block)}",
+        .RunSaved { block, .. } => "what ${h.name_of(block)} leaves for its next run",
+        .RunLost { block, .. } => "that nobody has what runs in ${h.name_of(block)}",
+        .RunResumed { block, .. } | .StartAgain { block, .. } | .HandOver { block, .. } => "who has what runs in ${h.name_of(block)}",
+        .Withdraw { block, .. } => "that ${h.name_of(block)} was taken back",
+        .SetFacts { block, .. } => "what is new of ${h.name_of(block)}",
+        .CloseExpired(_) | .OwedSettled { .. } => "the end of a close",
+        .ForgetIds(_) | .Op(_) => "a change of the server",
+    }
+}
+
+priv fn Host.name_of(h: Host, block: wire.BlockKey) -> str {
+    if h.m.blocks.get_view(block) is .Some(row) { row.name.clone() ?? "@${row.alias.n}" } else { "a block that is closed" }
+}
+
+/// It is time to try them.
+pub fn Host.is_time_for_store(mut h: Host) {
+    h.kept.waits.is_timed = false
+    h.tries_store()
+}
+
+/// Tries them at once.
+pub fn Host.tries_store(mut h: Host) {
+    if h.kept.waits.goes_on || !h.kept.waits.has_any() { return }
+    h.kept.waits.goes_on = true
+    h.later(.Stuck)
+}
+
+/// Does the first of them, and then the next. What was said behind them comes last.
+pub fn Host.does_stuck(mut h: Host) {
+    if !h.kept.waits.goes_on { return }
+    if h.kept.waits.all.pop_front() is .Some(one) {
+        h.next(.Stuck)
+        let Stuck { caller, ask, beside } = move one
+        return h.change_or_note(caller, ask, move beside)
+    }
+    let .Some(line) = h.kept.waits.lines.pop_front() else { h.kept.waits.goes_on = false; return }
+    h.next(.Stuck)
+    h.next(.Said { maker: line.maker, what: line.what, cost: line.cost, at: .Some(line.at) })
+}

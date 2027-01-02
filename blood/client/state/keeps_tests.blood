@@ -1,0 +1,51 @@
+namespace bphux.state
+
+priv const KEPT: str = "{\"plugins\":[],\"keeps\":[{\"plugin\":\"Board\",\"key\":\"b\",\"title\":\"a board\",\"line\":\"b.line\"},{\"plugin\":\"Notes\",\"key\":\"n\",\"title\":\"notes\",\"line\":null}]}"
+
+/// The question whether to end the other session, and the requests that it made.
+priv fn ending_other() -> (Core, Vec<(u8, Vec<u8>)>) fails { std.Malformed } {
+    let c = with_sessions()?
+    c.client.keepers = read_keepers(std.bytes.of_str(KEPT))
+    let _ = gone_out(mut c)
+    c.act(.Show { overlay: .Confirm { text: "Kill it?", yes: .KillSessionId { id: id_of_key(OTHER) } } })
+    let out = gone_out(mut c)
+    (c, out)
+}
+
+priv fn data_says(mut c: Core, asked: (u8, Vec<u8>), value: Option<str>) fails { std.Malformed } {
+    let all: Vec<(u64, Vec<u8>)> = [(1, (bphux.field(asked.1, 1) ?? b"").to_vec())]
+    if value is .Some(v) { all.push((5, std.bytes.of_str(v))) }
+    c.apply(bphux.server.DATA, frame(all))?
+}
+
+priv fn question(c: Core) -> str { if c.client.overlay is .Some(.Confirm { text, .. }) { text.clone() } else { "" } }
+
+test "the question before a session ends names what plugins keep with it, once all is known" {
+    let (c, out) = ending_other()?
+    assert out.len() == 3 && out.all({ f => f.0 == bphux.server.DATA_READ })
+    std.test.assert_eq("where", std.text.from_utf8_lossy(bphux.field(out[0].1, 4) ?? b""), "{\"session\":\"${OTHER.text()}\"}")
+    std.test.assert_eq("key", std.text.from_utf8_lossy(bphux.field(out[1].1, 5) ?? b""), "b.line")
+    data_says(mut c, out[1], .Some("3 open:\n\u{1b}[31mfix it\u{202e}"))?
+    data_says(mut c, out[0], .Some("x"))?
+    assert question(c) == "Kill it?"
+    data_says(mut c, out[2], .None)?
+    std.test.assert_eq("asks", question(c), "Kill it? The session also has a board (Board): 3 open:  [31mfix it.")
+}
+
+test "a session with nothing in it, or a server that can not say, leaves the question as it was" {
+    let (c, out) = ending_other()?
+    for f in out { c.apply(bphux.ERROR, frame([(1, (bphux.field(f.1, 1) ?? b"").to_vec()), (2, num(7, 2)), (3, std.bytes.of_str("no"))]))? }
+    assert question(c) == "Kill it?" && c.client.notices.is_empty()
+}
+
+test "an answer to an earlier question does not get into another" {
+    let (c, out) = ending_other()?
+    c.act(.Show { overlay: .Confirm { text: "And this?", yes: .KillSession } })
+    for f in out { data_says(mut c, f, .Some("old"))? }
+    assert question(c) == "And this?"
+    let now = gone_out(mut c)
+    data_says(mut c, now[0], .Some("x"))?
+    data_says(mut c, now[1], .Some("${"é".repeat(300)}"))?
+    data_says(mut c, now[2], .Some("x"))?
+    std.test.assert_eq("asks", question(c), "And this? The session also has a board (Board): ${"é".repeat(200)}… and notes (Notes).")
+}

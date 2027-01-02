@@ -31,6 +31,7 @@ pub linear struct Ui {
     priv moment: Moment = .None,
     priv jobs: Jobs,
     priv plugins: Vec<bphux.state.Plugin> = [],
+    priv keepers: Vec<bphux.state.Keeper> = [],
     /// The bar's commands, their last lines and when each is next run.
     priv commands: Vec<bphux.screen.Command> = [],
     priv outputs: Vec<str> = [],
@@ -159,6 +160,7 @@ pub fn Ui.settle(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env } {
     core.client.icons = ui.look.screen.look.icons.clone()
     core.client.recent_first = ui.look.screen.look.recent_first
     core.client.plugins = ui.all_plugins()
+    core.client.keepers = ui.keepers.clone()
     core.client.outputs = ui.outputs.clone()
     core.client.collapsed = ui.folded.clone()
     core.client.agents_shown = ui.filter.scope

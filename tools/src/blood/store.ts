@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { ROOT } from "../lib/repo.ts";
 import { anotherUser } from "./another-user.ts";
 import { compilerPath } from "./desk.ts";
+import { reported } from "./reported.ts";
 import { sources } from "./sources.ts";
 import { stopped } from "./stopped.ts";
 
@@ -23,6 +24,7 @@ function compile(args: readonly string[], cwd = STORE): number {
 export async function store(args: readonly string[]): Promise<number> {
   const phux = resolve(args[1] ?? join(ROOT, "target/blood/phux"));
   if (args[0] === "stop") return stopped(phux);
+  if (args[0] === "report") return reported(phux);
   if (args[0] === "other") return anotherUser(phux, args.slice(2));
   sources();
   if (args[0] !== "prove") return compile(args);

@@ -63,12 +63,19 @@ priv fn tree(s: State, f: desk.base.Facts, room: f32, mut v: ui.View<Msg>) {
     }
 }
 
-/// The dragged session is dimmed, and a line says where it lands.
+/// The dragged session is dimmed, and a line or box says where it lands.
 priv fn pulled_to(f: desk.base.Facts, l: Landing, room: f32, mut v: ui.View<Msg>) {
     let wide = if f.list is .Some(r) { r.w - 2.0 * PAD } else { 0.0 }
     let (top, end) = (std.num.max(l.from, 0.0), std.num.min(l.from + l.high, room))
     if end > top { desk.base.lifts(f, ui.Rect.new(0.0, top, wide, end - top), mut v) }
-    if l.to is .Some(to) && to.0 >= 0.0 && to.0 <= room { desk.base.lands(f, ui.Rect.new(0.0, to.0 - 1.0, wide, 2.0), mut v) }
+    match l.to {
+        .Some(.Reorder { y, .. }) => if y >= 0.0 && y <= room { desk.base.lands(f, ui.Rect.new(0.0, y - 1.0, wide, 2.0), mut v) },
+        .Some(.Computer { top: at, high, .. }) => {
+            let (a, b) = (std.num.max(at, 0.0), std.num.min(at + high, room))
+            if b > a { desk.base.lands(f, ui.Rect.new(0.0, a, wide, b - a), mut v) }
+        },
+        .None => {},
+    }
 }
 
 /// What a plugin says of the panes. A press shows the pane.
@@ -196,7 +203,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     v.col("place", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
         v.col("keys", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v =>
             desk.base.rows(f, 0, 2, .Some(if s.closing { 1 } else { 0 }), mut v) { i, mut v =>
-                desk.base.row(f, i, if i == 0 { "Show Session" } else { "Close Session" }, [], Msg.UseSession { close: i == 1 }, mut v)
+                desk.base.row(f, "${i}", if i == 0 { "Show Session" } else { "Close Session" }, [], Msg.UseSession { close: i == 1 }, mut v)
             }
         }
         v.on_input { move e => match e.kind {

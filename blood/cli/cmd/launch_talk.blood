@@ -15,13 +15,14 @@ pub struct Talk {
 @derive(std.Json)
 priv struct Record { plugin_id: str, integration_id: str, native_id: str }
 
-/// A new conversation, or the one that the variable of the template names. Nothing for an agent that takes no name.
-pub fn talk_for(l: plugin.Launch) -> Option<Talk> needs { phux.Io } fails { config.Trouble } {
+/// A new conversation, or the one that the variable of the template names. Nothing for an agent that takes no name. What is
+/// asked for twice under one key has one name both times, or the server would take the second for another request.
+pub fn talk_for(l: plugin.Launch, asked_as: Option<wire.OperationId> = .None) -> Option<Talk> needs { phux.Io } fails { config.Trouble } {
     let .Some(s) = l.session else { return .None }
     if !s.resumes() { return .None }
     if std.sys.Env.var(s.native_env) is .Some(id) { return .Some(named(l, s, s.with_id(l.argv, s.resume_args, id) catch { why => fail for_it(l, why) }, id)?) }
     if !s.names_new() { return .None }
-    let id = new_id()
+    let id = if asked_as is .Some(key) { id_of(key) } else { new_id() }
     .Some(named(l, s, s.with_id(l.argv, s.fresh_args, id) catch { why => fail for_it(l, why) }, id)?)
 }
 
@@ -50,10 +51,25 @@ pub fn check_name(what: str, name: str) fails { config.Trouble } {
 }
 
 /// A random UUID, of version 4.
-priv fn new_id() -> str needs { phux.Io } {
-    let (high, low) = (phux.link.chance() & 0xffffffffffff0fff | 0x4000, phux.link.chance() & 0x3fffffffffffffff | 0x8000000000000000)
+priv fn new_id() -> str needs { phux.Io } { uuid(phux.link.chance(), phux.link.chance()) }
+
+/// The UUID for what is asked for under this key, in the same form, as agents check what they are given. Others don't learn
+/// the key from it.
+priv fn id_of(key: wire.OperationId) -> str {
+    let digest = std.crypto.sha256(std.bytes.of_str("phux launch ${key.text()}"))
+    uuid(std.bytes.load_u64_be(digest, 0), std.bytes.load_u64_be(digest, 8))
+}
+
+priv fn uuid(high: u64, low: u64) -> str {
     let (a, b) = ("", "")
-    a.push_hex_u64(high, 16)
-    b.push_hex_u64(low, 16)
+    a.push_hex_u64(high & 0xffffffffffff0fff | 0x4000, 16)
+    b.push_hex_u64(low & 0x3fffffffffffffff | 0x8000000000000000, 16)
     "${a[..8]}-${a[8..12]}-${a[12..]}-${b[..4]}-${b[4..]}"
+}
+
+test "what is asked for twice under one key is one conversation" {
+    let (one, other) = (wire.OperationId { hi: 1, lo: 2 }, wire.OperationId { hi: 1, lo: 3 })
+    let id = id_of(one)
+    assert id == id_of(one) && id != id_of(other) && id.len() == 36
+    assert id.byte(14) == '4' && "89ab".contains(id[19..20])
 }

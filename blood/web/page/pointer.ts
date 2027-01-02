@@ -24,8 +24,13 @@ export function listen(to: HTMLElement, p: Pointer): () => void {
     p.type(mouseOf(kind, button, p.cellAt(e.clientX, e.clientY), e));
   let held = NONE;
   let last = "";
+  const android = /Android/.test(navigator.userAgent);
   to.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "touch") return;
+    if (e.pointerType === "touch") {
+      // A long press takes the focus from the field there, and with it the keyboard from the menu that it opens.
+      if (android) e.preventDefault();
+      return;
+    }
     to.setPointerCapture(e.pointerId);
     held = Math.min(e.button, 2);
     report("down", held, e);

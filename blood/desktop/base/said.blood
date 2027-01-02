@@ -150,10 +150,27 @@ pub fn cells_of(word: str) -> u64 {
     n
 }
 
-/// Draws the card of that kind if it has room. `key` is its own in the scope.
-pub fn card<Msg>(f: Facts, of: Says, key: u64, edge: ui.Color, words: [Words], mut v: ui.View<Msg>, answers: |mut ui.View<Msg>| -> ()) {
+/// What the card of each asks, in full. Two that are the same here may be answered for each other.
+/// The name of a pane is left out: it can change at any time, and a press would be lost.
+pub fn Sign.asked(s: Sign) -> str { "sign ${s.line} ${s.id} ${s.computer}\n${s.key}" }
+
+pub fn Wants.asked(w: Wants, on: PaneRef) -> str {
+    let what = match w { .Read => "read", .Write { text } => "write ${text}", .Open { url, host, note, .. } => "open ${url}\n${host}\n${note}" }
+    "wants ${on} ${what}"
+}
+
+pub fn PluginCard.asked(c: PluginCard) -> str {
+    match c {
+        .May { of, name, wants } => "may ${of}\n${name}\n${std.text.join(wants, "\n")}",
+        .Failed { name, how, said, again } => "failed ${name}\n${how}\n${again}\n${std.text.join(said, "\n")}",
+    }
+}
+
+/// Draws the card of that kind if it has room. It is named after what it `asked`, so that a press which begins on a
+/// button of one ends on none of another. Its messages carry that too, for a press on what is no longer asked.
+pub fn card<Msg>(f: Facts, of: Says, asked: str, edge: ui.Color, words: [Words], mut v: ui.View<Msg>, answers: |mut ui.View<Msg>| -> ()) {
     let .Some(at) = f.spot(of) else { return }
-    v.col_at("card-at", key, ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }, ..comes(f, 6.0) }))) { mut v =>
+    v.col("card ${asked}", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left: at.x, top: at.y, right: 0.0, bottom: 0.0 }, ..comes(f, 6.0) }))) { mut v =>
         v.col("room", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, justify: .End }) { mut v =>
             let look = v.style(ui.Style { pad: ui.Insets.all(INSET), border: .Some(edge), ..raised(f) })
             v.col("card", ui.Box { w: .Fill, h: .Hug, gap: CARD_GAP, style: look }) { mut v =>

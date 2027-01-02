@@ -50,7 +50,7 @@ describe("manifest", () => {
       for (const line of render(fixture(channel)).trimEnd().split("\n")) expect(line).toMatch(LINE);
     }
     expect(() => fixtures(true, mkdtempSync(join(tmpdir(), "manifest-")))).toThrow(
-      "stale: packaging/release-manifest/stable.json, packaging/release-manifest/next.json, packaging/release-manifest/blood.json, packaging/release-manifest/lts.json; run bun tools/main.ts release-manifest fixtures",
+      "stale: packaging/release-manifest/stable.json, packaging/release-manifest/next.json, packaging/release-manifest/lts.json; run bun tools/main.ts release-manifest fixtures",
     );
   });
 

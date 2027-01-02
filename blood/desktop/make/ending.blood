@@ -35,6 +35,7 @@ pub fn ask_end(mut s: State, f: desk.base.Facts, act: bphux.input.Named, mut out
     if act.args.is_empty() && f.frames[f.at].line != x.line { return }
     // Return by itself never ends work.
     s.ends = false
+    out.input(x.line, .AskMissed { id: x.id })
     s.ending = .Some(Ending { computer, session, line: x.line, id: x.id, key: x.key.clone() })
     out.asks.push(.Open { over: desk.base.Over { area: "make", what: "end-session" } })
 }
@@ -66,10 +67,11 @@ pub fn ending_text(s: State, f: desk.base.Facts) -> str {
     let runs: Vec<str> = []
     for t in had.tabs { for p in t.panes { panes += 1; add_name(p.runs, mut runs) } }
     for p in had.hidden { panes += 1; add_name(p.runs, mut runs) }
-    if panes == 0 && had.known { return "This session is empty." }
-    let count = if panes == 1 { "Its pane closes" } else if panes == 0 { "All panes close" } else { "All ${panes} panes close" }
+    let missed = if had.missed.is_empty() { "" } else { " ${desk.base.visible(had.missed)}" }
+    if panes == 0 && had.known && missed.is_empty() { return "This session is empty." }
+    let count = if panes == 1 { "Its pane closes" } else if panes == 0 && had.known { "It has no panes" } else if panes == 0 { "All panes close" } else { "All ${panes} panes close" }
     let busy = if runs.is_empty() { "" } else { ", stopping ${desk.base.visible(std.text.join(runs, ", "))}" }
-    "${count}${busy}. This cannot be undone."
+    "${count}${busy}.${missed} This cannot be undone."
 }
 
 priv fn add_name(name: Option<str>, mut to: Vec<str>) { if name is .Some(x) { if !to.contains(x) { to.push(x.clone()) } } }

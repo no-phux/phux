@@ -201,3 +201,21 @@ test "a program with another engine goes on with a picture" {
         b.sees("got on\r\n")?
     }
 }
+
+test "a terminal that can not go keeps none of the others here, however many they are" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let never = b.sh("stty raw -echo; echo deaf; sleep 1000")?
+        b.sees("deaf")?
+        let others: Vec<u64> = []
+        for i in 0..8 { others.push(b.sh("stty -echo; echo up$i; read a")?); b.sees("up$i\r\n")? }
+        b.type(never, "x".repeat(1_000_000), 1)
+        b.ts.leave(std.sys.Clock.now())
+        for n in others { let _ = b.hears(n) { w => w is .CanGo }? }
+        assert !b.news.any({ one => one.n == never && (one.what is .CanGo || one.what is .Stays { .. }) })
+        assert b.hears(never) { w => w is .CanGo || w is .Stays { .. } }? == What.Stays { why: UNREAD }
+        for n in others { let (_, fd) = b.ts.carry(n, std.sys.Clock.now())?; assert fd is .Some(_) }
+        b.ts.stay()
+    }
+}

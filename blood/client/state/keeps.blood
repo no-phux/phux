@@ -1,0 +1,99 @@
+/// What plugins keep with a session, for the question before one ends. What can not be read keeps no session alive, so
+/// the question stands without it from the start.
+namespace bphux.state
+
+/// A value of a session that would be missed, as `phux plugin list --json` has it.
+@derive(Eq, Show)
+pub struct Keeper { pub plugin: str, pub key: str, pub title: str, pub line: str = "" }
+
+/// What was asked of one keeper about a session, 0 for a question that is no longer open.
+priv struct Missed {
+    session: u32,
+    title: str,
+    is_there: bool = false,
+    line: str = "",
+    /// The requests without an answer, 0 for none.
+    priv of_key: u32,
+    priv of_line: u32 = 0,
+}
+
+priv const MOST_LINE: u64 = 200
+
+/// Those of every plugin, also of one that is off: its values are where they were.
+pub fn read_keepers(json: [u8]) -> Vec<Keeper> {
+    let out: Vec<Keeper> = []
+    let v = std.json.decode_bytes<std.json.Value>(json) ?? { return out }
+    let all = v.get_view("keeps") ?? { return out }
+    let n: u64 = 0
+    while all.at_view(n) is .Some(k) {
+        n += 1
+        out.push(Keeper { plugin: word(k, "plugin"), key: word(k, "key"), title: word(k, "title"), line: word(k, "line") })
+    }
+    out
+}
+
+/// Asks the server what the session would leave behind.
+pub fn Core.ask_missed(mut c: Core, id: u32) {
+    // An answer to an older question still has to find its place.
+    for m in mut c.missed { m.session = 0 }
+    c.missed.retain { m => m.of_key != 0 || m.of_line != 0 }
+    let session = c.key_of_session(id) ?? { return }
+    let .Some(l) = std.mem.take(mut c.link) else { return }
+    for k in c.client.keepers {
+        let m = Missed { session: id, title: "${one_line(k.title)} (${one_line(k.plugin)})", of_key: l.read_data(mut c.out, session, k.key) }
+        if !k.line.is_empty() { m.of_line = l.read_data(mut c.out, session, k.line) }
+        c.missed.push(m)
+    }
+    c.link = .Some(move l)
+}
+
+/// Takes an answer to that. With the last one an open question says what there is.
+pub fn Core.missed_said(mut c: Core, kind: u8, body: [u8]) -> bool {
+    if kind != bphux.server.DATA && kind != bphux.ERROR { return false }
+    let request = bphux.uint(body, 1).to_u32()
+    let i = c.missed.find_index({ m => request != 0 && (m.of_key == request || m.of_line == request) }) ?? { return false }
+    let value: Option<[u8]> = if kind == bphux.server.DATA { bphux.field(body, 5) } else { .None }
+    if c.missed[i].of_key == request { c.missed[i].of_key = 0; c.missed[i].is_there = value is .Some(_) }
+    else { c.missed[i].of_line = 0; c.missed[i].line = cut_line(std.text.from_utf8_lossy(value ?? b"")) }
+    let id = c.missed[i].session
+    if id != 0 { c.ask_fully(id) }
+    true
+}
+
+priv fn cut_line(text: str) -> str {
+    let plain = one_line(text)
+    let out = ""
+    let n: u64 = 0
+    for ch in plain.chars() {
+        if n == MOST_LINE { return "${out}…" }
+        out.push_char(ch)
+        n += 1
+    }
+    out
+}
+
+/// The question on this client's screen about that session.
+priv fn Core.ask_fully(mut c: Core, id: u32) {
+    let more = c.missed_with(id)
+    if more.is_empty() { return }
+    let .Some(.Confirm { text, yes }) = c.client.overlay else { return }
+    if !c.would_end(yes, id) { return }
+    let (asks, act) = (text.clone(), yes.clone())
+    c.client.overlay = .Some(.Confirm { text: "$asks $more", yes: act })
+}
+
+priv fn Core.would_end(c: Core, a: Action, id: u32) -> bool {
+    match a { .KillSession => id == c.client.session.id, .KillSessionId { id: it } => it == id, _ => false }
+}
+
+/// A sentence about what goes with a session, once all of it is known. Anybody who may write to the session may have
+/// written a line in it, so each has the name of its plugin.
+pub fn Core.missed_with(c: Core, id: u32) -> str {
+    let out: Vec<str> = []
+    for m in c.missed {
+        if m.session != id { continue }
+        if m.of_key != 0 || m.of_line != 0 { return "" }
+        if m.is_there { out.push(if m.line.is_empty() { m.title.clone() } else { "${m.title}: ${m.line}" }) }
+    }
+    if out.is_empty() { "" } else { "The session also has ${std.text.join(out, " and ")}." }
+}

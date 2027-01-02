@@ -85,6 +85,8 @@ pub fn Ui.tend(mut ui: Ui, mut core: bphux.state.Core) needs { std.sys.Env, std.
             let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(d.out)) else { ui.unlisted(mut core); continue }
             ui.plugins = move all
             core.client.plugins = ui.all_plugins()
+            ui.keepers = bphux.state.read_keepers(std.bytes.of_str(d.out))
+            core.client.keepers = ui.keepers.clone()
             ui.input.plugin_keys(ui.plugins)
             ui.look.keys(ui.input)
             ui.retheme(mut core)

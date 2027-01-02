@@ -207,7 +207,7 @@ pub fn Host.is_asked(h: Host, number: u32, maker: u64) -> bool { h.calls.all.any
 
 pub fn Host.answers_no_more(mut h: Host, maker: u64) {
     for number in [c.number for c in h.calls.all if c.maker == maker] { h.call_is_lost(number, "its creator went away") }
-    h.answers_are_lost()
+    h.answers_are_lost(maker)
 }
 
 /// Its time is over, but for one that is read, or whose answer waits here until the store has a change.

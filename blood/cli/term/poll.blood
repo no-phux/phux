@@ -56,7 +56,7 @@ pub fn within(mut l: phux.link.Link, of: phux.link.Found, ask: phux.screen.Ask, 
     l.calm(had)
     match got {
         .Ok(s) => .Some(s),
-        .Err(no) => if no.code == "timeout" && past(until) { .None } else { fail no },
+        .Err(no) => if phux.link.is_away(no) && past(until) { .None } else { fail no },
     }
 }
 

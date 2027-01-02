@@ -4,12 +4,29 @@ namespace phux.update
 /// Beside the programs, so that the next update stays on the channel that was chosen.
 pub const CHANNEL_FILE: str = ".phux-channel"
 
-pub fn channel_in(bin: str) -> Option<Channel> needs { std.sys.Fs } {
-    channel_called((std.sys.Fs.read_text("${bin}/${CHANNEL_FILE}") ?? "").trim())
-}
+pub fn channel_in(bin: str) -> Option<Channel> needs { std.sys.Fs } { if written(bin) is .Some(c) { .Some(c.follows()) } else { .None } }
+
+/// By the name that the file has for it.
+priv fn written(bin: str) -> Option<Channel> needs { std.sys.Fs } { channel_named((std.sys.Fs.read_text("${bin}/${CHANNEL_FILE}") ?? "").trim()) }
 
 /// The one that was asked for, then the one of the file, then the one that this program was built for.
-pub fn followed(asked: Option<Channel>, bin: str) -> Channel needs { std.sys.Fs } { asked ?? channel_in(bin) ?? built_for() }
+pub fn followed(asked: Option<Channel>, bin: str) -> Channel needs { std.sys.Fs } { asked ?? channel_in(bin) ?? built_for().follows() }
+
+/// The name that this install still has for its channel, when that has another one now.
+pub fn old_name(i: Install) -> Option<Channel> needs { std.sys.Fs } {
+    if !i.is_ours() { return .None }
+    let name = written(i.bin()) ?? built_for()
+    if name == name.follows() { .None } else { .Some(name) }
+}
+
+/// Writes the new name of the channel in the place of an old one, which is returned.
+pub fn rename_channel(i: Install) -> Option<Channel> needs { std.sys.Fs } {
+    let .Some(old) = old_name(i) else { return .None }
+    remember(i.bin(), old.follows()) ?? { return .None }
+    .Some(old)
+}
+
+pub fn new_name(old: Channel) -> str { "the ${old.name()} channel is called ${old.follows().name()} now, and this phux follows it" }
 
 pub fn persist(bin: str, channel: Channel) needs { std.sys.Fs } fails { phux.Refusal } {
     let path = "${bin}/${CHANNEL_FILE}"

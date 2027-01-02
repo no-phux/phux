@@ -50,10 +50,7 @@ pub fn Look.reload(mut l: Look, layers: Vec<str>, theme: Option<bphux.screen.Pal
 }
 
 /// What the which-key list and the help page say.
-pub fn Look.keys(mut l: Look, i: bphux.input.Input) {
-    l.screen.keys.clear()
-    for h in i.hints() { l.screen.keys.push(bphux.screen.KeyRow { keys: h.keys.clone(), label: h.label.clone(), group: h.group.clone() }) }
-}
+pub fn Look.keys(mut l: Look, i: bphux.input.Input) { i.list_keys(mut l.screen) }
 
 /// Takes the terminal's answer about one of its own colours.
 pub fn Look.color(mut l: Look, background: bool, c: Option<bphux.screen.Rgb>) {

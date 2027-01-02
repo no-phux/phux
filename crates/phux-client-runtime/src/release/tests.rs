@@ -5,7 +5,6 @@ use super::{
 
 const STABLE: &str = include_str!("../../../../packaging/release-manifest/stable.json");
 const NEXT: &str = include_str!("../../../../packaging/release-manifest/next.json");
-const BLOOD: &str = include_str!("../../../../packaging/release-manifest/blood.json");
 const LTS: &str = include_str!("../../../../packaging/release-manifest/lts.json");
 const LINUX: &str = "x86_64-unknown-linux-gnu";
 
@@ -162,7 +161,6 @@ fn the_golden_manifests_parse() {
     for (body, channel, assets) in [
         (STABLE, Channel::Stable, Channel::Stable),
         (NEXT, Channel::Next, Channel::Next),
-        (BLOOD, Channel::Blood, Channel::Blood),
         (LTS, Channel::Lts, Channel::Stable),
     ] {
         let phux = parse(body, channel, Product::Phux, LINUX).unwrap().unwrap();

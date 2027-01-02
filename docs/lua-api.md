@@ -93,8 +93,8 @@ from context when available. Pass IDs explicitly on remote calls.
 | `client.` (requires a client) | `undo_close` |
 | `session.` (requires a client) | `focus_block`, `focus_direction`, `focus_next_pane`, `focus_previous_pane`, `focus_window`, `focus_next_window`, `focus_previous_window`, `zoom_block`, `new_layer`, `float_block`, `close_layer`, `resize_layer`, `raise_layer`, `lower_layer`, `set_layer_state` |
 
-The client decides which view operations it implements. The terminal
-adapter's `program_status` currently returns an empty `records` list.
+The client decides which view operations it implements. `program_status`
+returns an empty `records` list, except [with the server in Blood](#with-the-server-in-blood).
 For status reporting see [OSC 7501](./program-protocol.md).
 
 Scripts reach blocks of every kind:
@@ -171,6 +171,48 @@ local event, ctx = rex.wait("terminal.title_changed", {title = "ready"}, 5)
 if not event then return ctx end  -- "timeout"
 return ctx.block_id
 ```
+
+## With the server in Blood
+
+A phux whose server and command line are in Blood has more of Rex's API. Any
+other answers these methods with `unsupported` and never sends these events.
+Results and payloads have the fields that Rex gives them.
+
+| Prefix | Method suffixes |
+| --- | --- |
+| `com.superlogical.terminal.` | `program_status`, `program_resume_records`, `ports`, `modes`, `input_mode`, `clear`, `reset`, `resize` |
+| `session.` | `move_window`, `transfer_window`, `move`, `detach_block`, `list_clients`, `attach_all`, `disown_block` |
+| `session.` layers | `new_layer`, `float_block`, `close_layer`, `resize_layer`, `raise_layer`, `lower_layer`, `set_layer_state` |
+| `session.` focus | `focus_block`, `focus_window`, `focus_direction`, `focus_next_pane`, `focus_previous_pane`, `focus_next_window`, `focus_previous_window` |
+| Others | `block.method`, `block.event` (`paste`, and a `key` with its `text`), `target.complete`, `server.whoami`, `server.config_reload`, `block_creator.list` |
+
+| Event | Payload fields |
+| --- | --- |
+| `terminal.program_status_changed` | `id` (empty for the root), `record`, `reason` |
+| `terminal.program_status_removed` | `ids`, `reason`: `clear`, `prompt`, `reset` or `child_exited` |
+| `terminal.progress_report` | `state`, `progress`, from OSC 9;4 |
+| `terminal.desktop_notification` | `title`, `body` |
+| `terminal.ports_changed` | as `ports` returns it. phux looks every two seconds while a script listens for it. |
+| `client_connected`, `client_disconnected`, `client_joined`, `client_left` | `client_id` |
+| `active_window_changed` | `window_id` |
+
+- **Focus.** Each client keeps its own. A script's focus call asks every client
+  that shows the session, and fails with `needs_client` when none does. While
+  someone types in a client, and for 1.5 seconds after, it fails with `busy`.
+- **A server that goes away.** A script stays through an upgrade, under the
+  label it set. Once no server has answered for ten seconds, `rex.wait` raises
+  `server went away`, and a script with handlers ends with code 1.
+- **Layers.** A script's layer has one block. The block runs whether or not
+  anybody looks. A client shows it alone and not drawn over the tab. What a
+  client's own `init.lua` opens with the focus stays that client's popup.
+- **Splits.** `session.new_split` takes the split of a whole tab as its
+  anchor, and puts the block along that side. A split within another is refused.
+- **Ownership.** Nobody owns a block in phux: its size follows who looks at it.
+  `session.disown_block` has nothing to do, and `session.own_block` is refused.
+
+Still missing: `session.zoom_block` and `client.undo_close` from a script,
+`client.perform`, uploads and downloads, `data.connect`, and Rex's own
+`hosts.*`, pairing and Tailscale methods. Rex's apps can't connect to phux.
 
 ## Script timers
 

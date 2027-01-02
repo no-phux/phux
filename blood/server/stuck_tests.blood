@@ -1,0 +1,156 @@
+/// What goes on while the store fails, and what of the rest is not lost.
+namespace phuxd
+
+priv fn Bench.says(mut b: Bench, what: wire.FromCreator) { b.h.heard(1, what.clone()) }
+
+pub fn Bench.ends_with(mut b: Bench, block: wire.BlockKey, code: i32) {
+    b.says(.Ended(creator.Ended { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), outcome: .Known(.Exited(wire.OutcomeExited { code })) }))
+}
+
+pub fn Bench.state(b: Bench, block: wire.BlockKey) -> Option<wire.RunState> { .Some((b.h.m.blocks.get_cloned(block)?).run?.state) }
+
+pub fn Bench.later_by(mut b: Bench, ms: u64) { b.h.now += ms * 1_000_000; b.h.step() }
+
+test "while the store fails what needs none goes on, and the rest is done once it works, in its order" {
+    let b = new_bench()?
+    let (ends, also, goes_on) = (b.block(b.ours)?, b.block(b.ours)?, b.block(b.ours)?)
+    let (owner, generation) = (b.owner(), wire.CreatorGeneration { n: 1 })
+    let _ = b.heard(owner)?
+    b.ends_with(ends, 3)
+    b.store_says(false)
+    b.ends_with(also, 4)
+    for n in 0..500u64 {
+        // The store is asked only now and then.
+        b.later_by(10)
+        b.store_says(false)
+        let (operation, request_id) = b.next()
+        b.h.ask(owner, .SendInput(client.SendInput { request_id, operation, block: b.here(goes_on), act: .Typed, input: wire.Opaque { format: "terminal.bytes/1", bytes: [13] } }))
+        b.says(.InputTaken(creator.InputTaken { generation, block: goes_on, run: b.run_of(goes_on), operation, verdict: .Taken }))
+    }
+    assert b.heard(owner)?.done == 500
+    assert b.h.kept.numbered() < 40
+    std.test.assert_eq("nobody hears of what is not kept", (b.state(ends), b.state(also)), (Option.Some(wire.RunState.Running), Option.Some(wire.RunState.Running)))
+    b.later_by(1000)
+    b.settle()
+    std.test.assert_eq("and then it is", (b.state(ends), b.state(also)), (Option.Some(wire.RunState.Ended), Option.Some(wire.RunState.Ended)))
+    // From then on all is as it was.
+    b.ends_with(goes_on, 0)
+    b.settle()
+    assert b.state(goes_on) == Option.Some(wire.RunState.Ended)
+}
+
+test "of what runs leave while the store fails the newest is kept, and who asks for something hears no at once" {
+    let b = new_bench()?
+    let (one, two, owner) = (b.block(b.ours)?, b.block(b.ours)?, b.owner())
+    for (block, text) in [(one, "a"), (two, "b"), (one, "c"), (one, "d")] {
+        b.says(.Keep(creator.Keep { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), state: json_of(text) }))
+        b.store_says(false)
+    }
+    b.h.ask(owner, .Apply(client.Apply { request_id: 9, operation: wire.OperationId { hi: 77, lo: 9 }, op: .BlockRename(wire.OpBlockRename { block: one, name: .Some("new") }) }))
+    b.store_says(false)
+    assert b.reason(owner)? == "store"
+    let kept: Vec<str> = []
+    b.later_by(1000)
+    for _ in 0..5 { for job in b.h.take_jobs() {
+        if job.job is .Commit(t) { for saved in t.saved { kept.push(std.text.from_utf8_lossy(saved.1.bytes)) } }
+        b.h.stored(job.number, .Done)
+    } }
+    std.test.assert_eq("in their order", std.text.join(kept, " "), "b d")
+    assert b.h.m.blocks.get_cloned(one) is .Some(row) && row.name is .None
+}
+
+test "what can never be kept is dropped and named once, and what waits behind it is kept" {
+    for no in [store.Error.Sqlite(store.Fault { code: 1, text: "no such column" }), store.Error.Damaged { why: "gone", backups: [] }] {
+        let b = new_bench()?
+        let (one, two) = (b.block(b.ours)?, b.block(b.ours)?)
+        b.ends_with(one, 3)
+        b.store_says(false)
+        b.ends_with(two, 4)
+        b.h.notes.clear()
+        b.later_by(1000)
+        for job in b.h.take_jobs() { b.h.stored(job.number, .Failed(no.clone())) }
+        b.settle()
+        std.test.assert_eq("what is kept", (b.state(one), b.state(two)), (Option.Some(wire.RunState.Running), Option.Some(wire.RunState.Ended)))
+        assert b.h.notes.len() == 1 && b.h.notes[0].starts_with("the end of what ran in @1 could not be kept and is lost: ")
+        b.later_by(1000)
+        assert b.h.take_jobs().is_empty() && !b.h.kept.waits.has_any()
+    }
+}
+
+priv fn Bench.ended_at(b: Bench, block: wire.BlockKey) -> u64 {
+    if b.h.m.blocks.get_cloned(block) is .Some(row) { if row.run is .Some(run) { if run.ended is .Some(at) { return at.n } } }
+    0
+}
+
+test "an end that the store could not take is down for when it happened, and not for when it was kept" {
+    let b = new_bench()?
+    let (first, behind, later) = (b.block(b.ours)?, b.block(b.ours)?, b.block(b.ours)?)
+    let (began, minute) = (b.h.at.n, 60_000u64)
+    b.ends_with(first, 3)
+    b.store_says(false)
+    b.h.at = wire.Stamp { n: began + minute }
+    b.ends_with(behind, 4)
+    // Its creator says the first one again, and that is no other end.
+    b.ends_with(first, 3)
+    for _ in 0..60 { b.h.at = wire.Stamp { n: b.h.at.n + minute }; b.later_by(1000); b.store_says(false) }
+    b.later_by(1000)
+    b.settle()
+    assert b.h.notes.len() == 1 && b.h.notes[0].starts_with("what happens is not kept until the store works again")
+    b.ends_with(later, 5)
+    b.settle()
+    std.test.assert_eq("when they ended", [b.ended_at(first), b.ended_at(behind), b.ended_at(later)], [began, began + minute, began + 61 * minute])
+}
+
+priv fn Programs.ends_now(mut t: Programs, maker: u64, block: wire.BlockKey) {
+    t.b.h.heard(maker, .Ended(creator.Ended { generation: wire.CreatorGeneration { n: maker }, block, run: t.b.run_of(block), outcome: .Known(.Exited(wire.OutcomeExited { code: 3 })) }), 100)
+}
+
+test "what a program says behind something that waits for the store is heard after it, as of when it was said" {
+    let t = acme_and_other()?
+    for id in ["a", "b"] { let _ = t.announces(t.acme, id)? }
+    let _ = t.announces(t.other, "c")?
+    let (one, two, others) = (t.has(t.acme, "a"), t.has(t.acme, "b"), t.has(t.other, "c"))
+    let (began, session, owed) = (t.b.h.at.n, t.row(one)?.session, t.b.h.makers[t.at(t.acme)].p.owed)
+    t.ends_now(t.acme, one)
+    t.b.store_says(false)
+    t.b.h.at = wire.Stamp { n: began + 1000 }
+    t.ends_now(t.acme, two)
+    t.ends_now(t.other, others)
+    // That is no more than its credit, which it gets back once it is heard.
+    assert t.b.h.kept.waits.has_line_of(t.acme) && !t.b.h.kept.waits.has_line_of(t.other)
+    assert t.b.h.makers[t.at(t.acme)].p.owed == owed + 100
+    t.b.h.at = wire.Stamp { n: began + 3_600_000 }
+    t.b.later_by(1000)
+    t.b.settle()
+    assert !t.b.h.kept.waits.has_any() && t.b.h.makers[t.at(t.acme)].p.owed == owed + 200
+    let left = [(one.block.key, one.at.n) for one in t.b.h.live.left_for(session, edge.Viewer.owner())]
+    std.test.assert_eq("when people hear that they ended", left, [(one, began), (others, began + 1000), (two, began + 1000)])
+}
+
+
+test "a program that hangs up is gone only once all that it said is heard" {
+    provide { std.sys.Host, std.os.Libc } {
+        let t = acme_and_other()?
+        for id in ["a", "b"] { let _ = t.announces(t.acme, id)? }
+        let (one, two) = (t.has(t.acme, "a"), t.has(t.acme, "b"))
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let c = Conn.new(1, move ours, Peer {}, 0)
+        defer { c.close() }
+        c.door = .Some(Door { speaker: Speaker.new(), maker: .Some(t.acme) })
+        c.take_lines(mut t.b.h, 0)
+        c.tx.clear()
+        t.ends_now(t.acme, one)
+        t.b.store_says(false)
+        t.ends_now(t.acme, two)
+        std.os.close_quiet(move theirs)
+        c.read(0)
+        c.hear_lines(mut t.b.h, 0)
+        // Nothing more comes from it, so the poll does not wake for it again and again.
+        assert c.has_ended() && !(c.stage is .Leaves { .. }) && c.wants() is .Rests
+        t.b.later_by(1000)
+        t.b.settle()
+        assert !t.b.h.m.blocks.contains(one) && !t.b.h.m.blocks.contains(two)
+        c.hear_lines(mut t.b.h, 0)
+        assert c.stage is .Leaves { .. }
+    }
+}

@@ -56,6 +56,15 @@ test("declares one marketplace-ready plugin with phux MCP and bounded lifecycle 
   assert.deepEqual(hooks.hooks.Notification.map(group => group.matcher), Object.keys(NOTIFICATION_ARMS));
 });
 
+test("Claude hooks neither report nor take mail when loaded by Grok", async () => {
+  const mail = fileURLToPath(new URL("../scripts/phux-mail.sh", import.meta.url));
+  for (const marker of [{ GROK_HOOK_EVENT: "SessionStart" }, { GROK_PLUGIN_ROOT: "/grok" }, { GROK_HOOK_EVENT: "" }]) {
+    const env = { PHUX_AGENT_REPORTING: "1", ...marker };
+    assert.deepEqual(await driven(env, [["start", "{}"]]), [[""]]);
+    assert.deepEqual(await driven(env, [["SessionStart", "{}"]], mail), [[""]]);
+  }
+});
+
 test("SDK-owned Claude, Grok and Codex workers never publish through legacy hooks", async () => {
   for (const provider of ["claude", "grok", "codex"]) {
     const hookScript = fileURLToPath(new URL(`../../${provider}/scripts/phux-hook.sh`, import.meta.url));

@@ -61,6 +61,8 @@ pub struct Core {
     /// The server is back and runs another program where the keyboard was, and whether anything typed was lost.
     pub other_program: Option<bool> = .None,
     priv looking: Option<Looking> = .None,
+    /// What the session that the person may end would leave behind.
+    priv missed: Vec<Missed> = [],
     /// A folder that was asked for, for the event loop to take.
     pub listed: Option<Folder> = .None,
     priv colors: Vec<u8> = [],

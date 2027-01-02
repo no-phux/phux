@@ -92,3 +92,8 @@ test "a line knows as it opens whether another way there would be one of its own
         assert own == [("box", true), ("old", false)]
     } } }
 }
+
+test "phux is not given a server where it reads files only" {
+    for args in [["phux", "theme", "list", "--json"], ["phux", "plugin", "list", "--json"], ["phux", "pair", "list", "--json"]] { assert is_list(args) }
+    for args in [["phux", "pair", "--json"], ["phux", "ls", "--json"]] { assert !is_list(args) }
+}
