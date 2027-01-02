@@ -5,6 +5,7 @@ priv fn there() -> (Line, std.os.Fd) needs { std.os.Libc, std.sys.Host } fails {
     let (ours, theirs) = std.os.unix_pair_nonblocking()?
     let l = Line.open(1, "box", "", .Last)
     l.server.handed = true
+    l.server.two_ways = true
     l.server.fd = std.os.into_raw(move ours)
     l.server.answers = true
     l.core.placed = true
@@ -121,7 +122,9 @@ test "a server that says nothing is dialled again at once, and one that says any
         answers(theirs, 1)
         let _ = l.turn()
         assert l.server.is_unsure() && l.server.is_open()
-        assert l.server.wake(l.core.now_ns) == .Some(l.server.typing.heard_ns + PROOF_NS)
+        assert l.server.wake(l.core.now_ns) == .Some(l.server.typing.heard_ns + BESIDE_NS) && l.server.proof_ends() == .Some(l.server.typing.heard_ns + PROOF_NS)
+        // No way beside it is asked for so soon after the last.
+        l.server.beside_ns = PROOF_NS
         l.server.typing.heard_ns = 0
         assert l.turn() && !l.server.is_open() && !l.server.is_unsure() && !l.is_up()
         assert l.server.stands is .Trying && l.server.calls is .None

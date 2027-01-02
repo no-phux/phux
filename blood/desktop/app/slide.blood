@@ -206,6 +206,15 @@ pub fn Window.release_slide(mut w: Window, commit: bool) {
     w.slide = .Some(move s)
 }
 
+/// Another connection may have taken the place of the one it began on. The panes are the same.
+pub fn Window.follow_slide(mut w: Window) {
+    let .Some(on) = w.facts.focus else { return }
+    let .Some(s) = std.mem.take(mut w.slide) else { return }
+    if s.from.line.n == on.line.n { s.from.line = on.line }
+    if s.to.pane.line.n == on.line.n { s.to.pane.line = on.line }
+    w.slide = .Some(move s)
+}
+
 pub fn Window.sliding(w: Window) -> bool { w.slide is .Some(_) }
 
 pub fn Window.same_destination(w: Window, dx: f32) -> bool {
@@ -295,6 +304,8 @@ priv fn to_dx(s: Slide) -> f32 { from_dx(s) + if s.left { slide_stride(s) } else
 priv fn slide_visible(w: Window) -> bool {
     let .Some(s) = w.slide else { return false }
     let f: view desk.base.Facts = w.facts
+    // Without either of them there, as while it connects again, nothing moves.
+    if f.focus != .Some(s.from.clone()) && f.focus != .Some(s.to.pane.clone()) { return false }
     f.over.is_empty() && !w.covers_panes() && !(f.smoothing.level is .Off) && s.at.w >= 120.0 && s.at.h >= 72.0
 }
 

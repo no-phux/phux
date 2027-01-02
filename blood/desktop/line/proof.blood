@@ -2,7 +2,7 @@
 /// stopped. The connection may have died meanwhile, and nothing says so before something is sent.
 namespace desk.line
 
-/// So long the server may say nothing at all before there is another connection. What is typed waits.
+/// So long the server may say nothing at all before it is given up, if no way beside it opens sooner. What is typed waits.
 pub const PROOF_NS: u64 = 2000000000
 /// The first number of these pings. `Typing` counts its own from 1.
 priv const FIRST: u64 = 9223372036854775808
@@ -17,8 +17,9 @@ pub enum Proof {
     Asked { since: u64 },
 }
 
-/// The person is back. A server that never answered a ping is not asked: what was typed would wait for nothing.
-pub fn Server.returned(mut s: Server) { if s.is_open() && s.answers { s.proof = .Due } }
+/// The person is back. A server that never answered a ping is not asked: what was typed would wait for nothing. Nor is
+/// this computer's own, which is not lost without a word.
+pub fn Server.returned(mut s: Server) { if !s.host.is_empty() && s.is_open() && s.answers { s.proof = .Due } }
 
 /// Nobody knows whether anything sent now would arrive.
 pub fn Server.is_unsure(s: Server) -> bool { !(s.proof is .Sure) }
@@ -32,8 +33,10 @@ priv fn Server.ping_there(mut s: Server, mut core: bphux.state.Core) {
 /// computer is ever lost without a word.
 pub fn Server.learn_answers(mut s: Server, mut core: bphux.state.Core) { if !s.answers && !s.host.is_empty() { s.ping_there(mut core) } }
 
-pub fn Server.ask_there(mut s: Server, mut core: bphux.state.Core) {
+pub fn Server.ask_there(mut s: Server, mut core: bphux.state.Core) needs { std.os.Libc } {
     if !(s.proof is .Due) { return }
+    // What a way dialled before the person left had said is no proof that it is there now.
+    s.close_beside()
     // One that has yet to show its session is waited for as it is, and so is what is typed.
     if !core.placed { s.proof = .Sure; return }
     s.ping_there(mut core)
@@ -43,7 +46,11 @@ pub fn Server.ask_there(mut s: Server, mut core: bphux.state.Core) {
 pub fn Server.heard_answer(mut s: Server, nonce: u64, mut core: bphux.state.Core) {
     s.answers = true
     // The answer to an earlier one may have come before the app was stopped, and says nothing of now.
-    if s.proof is .Asked { .. } && nonce == FIRST + s.pings { s.proof = .Sure; core.touched = true }
+    let .Asked { since } = s.proof else { return }
+    if nonce != FIRST + s.pings { return }
+    s.proof = .Sure
+    core.touched = true
+    if core.now_ns < since + BESIDE_NS { s.beside_ns = BESIDE_NS }
 }
 
 /// When it is taken for lost. One that sends other things meanwhile is there, and only slow.
@@ -88,6 +95,5 @@ pub fn Server.give_up_unsure(mut s: Server, mut core: bphux.state.Core) -> bool 
     let deadline = if s.is_unsure() { s.proof_ends() } else { s.keys_expire() }
     let at = deadline ?? { return false }
     if core.now_ns < at { return false }
-    s.wished = true
-    s.lose(mut core, s.gone())
+    s.give_up(mut core)
 }

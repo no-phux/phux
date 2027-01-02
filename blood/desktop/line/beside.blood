@@ -1,0 +1,145 @@
+/// A second way to the same server, tried beside one that went quiet while the person was away. Whichever shows first
+/// that it works is kept, and the other is closed. Nothing is said over the second before the first is given up, so
+/// the server counts no keys twice and sees no second client.
+///
+/// Its first line proves it only where the connection is its own. Over ssh the two would share one, which may be dead.
+namespace desk.line
+
+/// So long an old connection may be silent before another way is tried beside it.
+priv const BESIDE_NS: u64 = 500000000
+/// A clock that stood still for so long was that of a computer that slept.
+priv const SLEPT_NS: u64 = 5000000000
+
+/// A way that is asked for, in the words of `Server`.
+pub struct Beside {
+    priv door: i32 = -1,
+    priv door_path: str = "",
+    priv due: bool = false,
+    priv fd: i32 = -1,
+    priv rx: std.bytes.Bytes,
+    priv opened_ns: u64,
+}
+
+@derive(Copy)
+priv enum Says { Nothing, Open, Failed }
+
+priv fn Beside.close(mut b: Beside) needs { std.os.Libc } {
+    shut(mut b.door, b.door_path)
+    if b.fd >= 0 { std.os.close_quiet(std.os.from_raw(b.fd)) }
+    b.fd = -1
+    b.due = false
+}
+
+/// Lets it call, and reads its first line, which stays where it is.
+priv fn Beside.hear(mut b: Beside) -> Says needs { std.os.Libc } {
+    if b.door >= 0 {
+        let .Some(fd) = called(b.door) else { return .Nothing }
+        b.fd = fd
+        shut(mut b.door, b.door_path)
+    }
+    if b.fd < 0 { return .Nothing }
+    // One that has to wait until the first is given up can break meanwhile.
+    if read_way(b.fd, mut b.rx) { return .Failed }
+    match first_break(b.rx.view_of()) { .Some(0) => .Open, .Some(_) => .Failed, .None => .Nothing }
+}
+
+/// What wakes the window for it.
+priv fn Beside.watch(b: Beside) -> Option<i32> { if b.door >= 0 { .Some(b.door) } else if b.fd >= 0 { .Some(b.fd) } else { .None } }
+
+/// When the old one has been silent for long enough. None when it is given up before that.
+pub fn Server.beside_at(s: Server) -> Option<u64> {
+    let .Asked { since } = s.proof else { return .None }
+    if !s.two_ways || s.beside is .Some(_) || s.beside_ns >= PROOF_NS { return .None }
+    .Some(std.num.max(since, s.typing.heard_ns) + s.beside_ns)
+}
+
+/// After the old one was read, so an answer that came just in time counts. True when the second took over.
+pub fn Server.tend_beside(mut s: Server, mut core: bphux.state.Core) -> bool needs { Io } {
+    if s.more { return false }
+    if s.beside is .Some(b) && (!(s.proof is .Asked { .. }) || s.typing.heard_ns > b.opened_ns) { s.drop_beside() }
+    if s.beside_at() is .Some(at) && core.now_ns >= at { s.ask_beside(core) }
+    let .Some(b) = std.mem.take(mut s.beside) else { return false }
+    let says = b.hear()
+    s.beside = .Some(move b)
+    match says {
+        .Nothing => false,
+        .Failed => { s.drop_beside(); false },
+        // Its full time: to give it up sooner would say more often that keys may be lost, and a slow one may have them.
+        .Open => !s.has_keys(core) && s.give_up(mut core),
+    }
+}
+
+/// Keys that nobody knows the fate of when the old connection ends.
+priv fn Server.has_keys(s: Server, core: bphux.state.Core) -> bool { s.typing.sent > s.typing.sure || core.holds_typed() }
+
+/// It was for nothing, so the next one waits for longer: a slow network is not dialled again and again.
+priv fn Server.drop_beside(mut s: Server) needs { std.os.Libc } {
+    s.close_beside()
+    s.beside_ns *= 2
+}
+
+pub fn Server.close_beside(mut s: Server) needs { std.os.Libc } {
+    if std.mem.take(mut s.beside) is .Some(b) { b.close(); s.calls = .None }
+}
+
+/// It starts no server and says nothing of how it stands: the old connection may still be good.
+priv fn Server.ask_beside(mut s: Server, core: bphux.state.Core) needs { Io } {
+    let b = Beside { rx: std.bytes.Bytes.new(), opened_ns: core.now_ns }
+    if s.handed {
+        b.due = true
+        s.calls = .Some([])
+    } else {
+        b.door_path = s.door_name(core.now_ns)
+        let Ok(door) = open_at(b.door_path) else { s.beside_ns *= 2; return }
+        b.door = door
+        s.calls = .Some(["--", s.host.clone(), b.door_path.clone()])
+    }
+    s.beside = .Some(move b)
+}
+
+/// It called, and its first line says that it is there.
+priv fn Beside.is_open(b: Beside) -> bool { b.fd >= 0 && first_break(b.rx.view_of()) == .Some(0) }
+
+/// The old connection is over. The second goes on if it is open. Else the next turn asks for a fresh one: it may have
+/// been dialled before there was a network, and would be waited for in vain.
+pub fn Server.give_up(mut s: Server, mut core: bphux.state.Core) -> bool needs { std.os.Libc } {
+    let opened: Option<Beside> = if s.beside is .Some(b) && b.is_open() { std.mem.take(mut s.beside) } else { .None }
+    s.wished = true
+    // This closes one that is not open.
+    let changed = s.lose(mut core, s.gone())
+    if move opened is .Some(b) {
+        s.fd = b.fd
+        s.asking = true
+        s.rx = b.rx
+        s.opened_ns = b.opened_ns
+    }
+    changed
+}
+
+/// The second way, if it is still waited for.
+pub fn Server.take_beside(mut s: Server, fd: i32) -> bool {
+    let .Some(b) = std.mem.take(mut s.beside) else { return false }
+    let waits = b.due
+    if waits { b.due = false; b.fd = fd }
+    s.beside = .Some(move b)
+    waits
+}
+
+/// The program that `door` was for has ended, or there is no way. Of one that is not waited for any longer that says nothing.
+pub fn Server.ended_beside(mut s: Server, door: str) -> bool needs { std.os.Libc } {
+    let .Some(b) = s.beside else { return false }
+    if !(b.due || b.door >= 0) || b.door_path != door { return false }
+    s.drop_beside()
+    true
+}
+
+pub fn Server.watch_beside(s: Server) -> Option<i32> { if s.beside is .Some(b) { b.watch() } else { .None } }
+
+/// The clock of this computer stands still while it sleeps, and the time of day does not. After that the person is back.
+/// A phone says itself when that is. Android does not yet, where one dial would wait for the other.
+pub fn Server.look_for_sleep(mut s: Server, now_ns: u64) needs { std.sys.Clock } {
+    if s.handed { return }
+    let apart = std.sys.Clock.wall().ns - now_ns.to_i64()
+    let was = std.mem.replace(mut s.apart_ns, .Some(apart)) ?? { return }
+    if apart - was > SLEPT_NS.to_i64() { s.returned() }
+}

@@ -1,0 +1,317 @@
+namespace desk.line
+
+/// A way, with what was said over it so far.
+priv fn hands(mut l: Line, said: str) -> std.os.Fd needs { std.os.Libc } {
+    let .Ok((ours, theirs)) = try std.os.unix_pair_nonblocking() else { return std.os.from_raw(-1) }
+    let _ = std.os.send(theirs, std.bytes.of_str(said)) ?? 0
+    l.server.take_way(std.os.into_raw(move ours))
+    move theirs
+}
+
+/// The person is back, and the server has been silent for so long.
+priv fn quiet_for(mut l: Line, ns: u64) needs { Io } {
+    if !l.server.is_unsure() { l.server.returned(); let _ = l.turn() }
+    l.server.proof = .Asked { since: l.core.now_ns - ns }
+    l.server.typing.heard_ns = 0
+}
+
+/// The kinds of the frames that came there. None once it is closed.
+priv fn kinds(theirs: view std.os.Fd) -> Option<Vec<u8>> needs { std.os.Libc } {
+    let got = std.bytes.Bytes.new()
+    match try got.read_from_fd_upto(theirs, READ) { .Ok(n) => if n == 0 { return .None }, .Err(e) => if e.code != std.os.EAGAIN { return .None } }
+    let out: Vec<u8> = []
+    let at: u64 = 0
+    while (bphux.frame_len(got, at) ?? .None) is .Some(n) { out.push(got.view_of()[at + 4]); at += 4 + n }
+    .Some(move out)
+}
+
+/// Asks for the second way, and says whether it did.
+priv fn asks(mut l: Line, ns: u64) -> bool needs { Io } {
+    quiet_for(mut l, ns)
+    let _ = l.turn()
+    std.mem.take(mut l.server.calls) is .Some(_)
+}
+
+test "a silent server is given up as soon as another way is open, and that one is closed to nobody" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, old) = there()?
+        assert !asks(mut l, BESIDE_NS / 2) && l.server.beside_at() is .Some(at) && at > l.core.now_ns && l.server.wake(l.core.now_ns) == .Some(at)
+        let dials = l.server.dials
+        assert asks(mut l, BESIDE_NS)
+        // The old one stays meanwhile, and no second one is asked for.
+        assert l.server.is_open() && l.is_up()
+        assert !l.turn() && l.server.calls is .None
+        let new = hands(mut l, "")
+        assert !l.turn() && l.server.watch_far().len() == 1 && (kinds(new) ?? [1]).is_empty()
+        let _ = std.os.send(new, std.bytes.of_str("\n")) ?? 0
+        assert l.turn() && l.server.stands is .Trying
+        let _ = l.turn()
+        assert l.server.is_open() && l.server.dials == dials + 1 && l.server.calls is .None && l.server.beside is .None
+        let _ = kinds(old)
+        assert kinds(old) is .None
+        // It is greeted once, over the way that is kept.
+        assert (kinds(new) ?? []).len() > 0
+        let _ = l.turn()
+        assert (kinds(new) ?? [1]).is_empty()
+        l.server.close()
+        std.os.close_quiet(move old)
+        std.os.close_quiet(move new)
+    } }
+}
+
+test "an answer on the old one at the last moment keeps it, and the other is closed unheard" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, old) = there()?
+        let _ = l.turn()
+        l.server.returned()
+        let _ = l.turn()
+        let asked = pings(old)
+        assert asked.len() == 1
+        let dials = l.server.dials
+        assert asks(mut l, BESIDE_NS)
+        let new = hands(mut l, "\n")
+        // Both are there in the same turn.
+        answers(old, asked[0])
+        assert l.turn() && !l.server.is_unsure() && l.is_up()
+        assert l.server.dials == dials && l.server.beside is .None && kinds(new) is .None
+        assert kinds(old) is .Some(_)
+        // One that comes too late is closed.
+        let late = hands(mut l, "\n")
+        assert kinds(late) is .None && l.is_up()
+        l.server.close()
+        std.os.close_quiet(move old)
+        std.os.close_quiet(move new)
+        std.os.close_quiet(move late)
+    } }
+}
+
+test "a slow server is dialled beside one at a time, each time later, until it is quick again" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, old) = there()?
+        assert asks(mut l, BESIDE_NS)
+        // It is there, and only slow with its answer.
+        let heard = l.server.typing.heard_ns
+        answers(old, 1)
+        let _ = l.turn()
+        assert l.server.typing.heard_ns > heard && l.server.beside is .None && l.server.is_open()
+        assert !asks(mut l, BESIDE_NS) && asks(mut l, BESIDE_NS * 2)
+        answers(old, 1)
+        let _ = l.turn()
+        // Now it is given up before another is asked for.
+        assert l.server.beside_at() is .None && !asks(mut l, PROOF_NS - BESIDE_NS / 2)
+        let _ = pings(old)
+        l.server.returned()
+        let _ = l.turn()
+        answers(old, pings(old)[0])
+        let _ = l.turn()
+        assert !l.server.is_unsure() && asks(mut l, BESIDE_NS)
+        l.server.close()
+        std.os.close_quiet(move old)
+    } }
+}
+
+test "a second way that fails changes nothing that is seen, and asks nobody to sign in" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        for why in ["sign-in Sign in to box.\n", "refused No.\n", "lost No network.\n"] {
+            let (l, old) = there()?
+            assert asks(mut l, BESIDE_NS)
+            let new = hands(mut l, why)
+            assert !l.turn() && l.server.is_open() && l.is_up() && l.why() is .None && !(l.server.stands is .Login | .Refused)
+            assert kinds(new) is .None
+            l.server.close()
+            std.os.close_quiet(move old)
+            std.os.close_quiet(move new)
+        }
+    } }
+}
+
+test "a second way that is not open when the old one is given up makes room for a fresh one" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        // Not even a socket came yet, or one that says nothing so far. There may have been no network when it was dialled.
+        for had in [false, true] {
+            let (l, old) = there()?
+            assert asks(mut l, BESIDE_NS)
+            let first: Option<std.os.Fd> = if had { .Some(hands(mut l, "")) } else { .None }
+            quiet_for(mut l, PROOF_NS)
+            assert l.turn() && !l.is_up() && l.server.beside is .None
+            if move first is .Some(fd) { assert kinds(fd) is .None; std.os.close_quiet(move fd) }
+            let _ = l.turn()
+            assert std.mem.take(mut l.server.calls) is .Some(_)
+            let way = hands(mut l, "\n")
+            let _ = l.turn()
+            assert l.server.is_open() && (kinds(way) ?? []).len() > 0
+            l.server.close()
+            std.os.close_quiet(move old)
+            std.os.close_quiet(move way)
+        }
+    } }
+}
+
+test "a person who leaves and comes back while it is dialled gets another, and the old one its time to answer" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, old) = there()?
+        let dials = l.server.dials
+        assert asks(mut l, BESIDE_NS)
+        // What it says came before they left, or while they were away.
+        let new = hands(mut l, "\n")
+        l.server.returned()
+        let _ = l.turn()
+        let _ = l.turn()
+        assert l.server.dials == dials && l.server.is_open() && l.server.is_unsure() && kinds(new) is .None
+        // The next comes no later than the first did.
+        assert asks(mut l, BESIDE_NS)
+        l.server.close()
+        std.os.close_quiet(move old)
+        std.os.close_quiet(move new)
+    } }
+}
+
+test "no second way where it would prove nothing" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, old) = there()?
+        l.server.two_ways = false
+        assert !asks(mut l, BESIDE_NS) && l.server.beside_at() is .None && l.server.is_open()
+        // It is given up in its time all the same.
+        quiet_for(mut l, PROOF_NS)
+        assert l.turn() && !l.server.is_open()
+        std.os.close_quiet(move old)
+    } }
+}
+
+test "a connection that ends takes the second way with it" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, old) = there()?
+        assert asks(mut l, BESIDE_NS)
+        let new = hands(mut l, "\n")
+        l.server.close()
+        assert l.server.beside is .None && kinds(new) is .None
+        std.os.close_quiet(move old)
+        std.os.close_quiet(move new)
+    } }
+}
+
+test "with keys on their way the old one has its full time, so they are asked about no more often than before" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        for answered in [true, false] {
+            let (l, old) = there()?
+            l.server.typing.greeted = true
+            l.server.typing.sent = 3
+            l.server.typing.sure = 1
+            l.server.typing.probe = .Some(3)
+            assert asks(mut l, BESIDE_NS)
+            let new = hands(mut l, "\n")
+            let _ = l.turn()
+            assert !l.turn() && l.server.is_open() && l.server.beside is .Some(_) && (kinds(new) ?? [1]).is_empty()
+            if answered {
+                // Slow, but it had them all.
+                answers(old, 3)
+                let _ = l.turn()
+                assert !l.server.typing.broke_off() && l.server.typing.sure == 3 && kinds(new) is .None && l.is_up()
+            } else {
+                quiet_for(mut l, PROOF_NS)
+                let _ = l.turn()
+                let _ = l.turn()
+                assert l.server.is_open() && l.server.typing.broken && l.server.typing.before == 3 && l.server.typing.sent == 0
+                let came = kinds(new) ?? []
+                assert !came.is_empty() && !came.any({ k => k == bphux.server.INPUT })
+            }
+            l.server.close()
+            std.os.close_quiet(move old)
+            std.os.close_quiet(move new)
+        }
+    } }
+}
+
+test "what was typed and has not gone out gives the old one its full time too" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, old) = there()?
+        l.core.now_ns = std.sys.Clock.now()
+        // A new tab is on its way, and this is for it.
+        l.core.link = .Some(l.server.link())
+        l.core.open_with(bphux.server.Request { op: "open" })
+        assert l.core.type_ahead(.Paste { text: b"ls".to_vec() }) && l.core.holds_typed()
+        assert asks(mut l, BESIDE_NS)
+        let new = hands(mut l, "\n")
+        let _ = l.turn()
+        assert !l.turn() && l.server.is_open() && l.server.beside is .Some(_) && (kinds(new) ?? [1]).is_empty()
+        l.server.close()
+        std.os.close_quiet(move old)
+        std.os.close_quiet(move new)
+    } }
+}
+
+test "a second way that breaks while it has to wait is not taken" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, old) = there()?
+        l.server.typing.sent = 1
+        assert asks(mut l, BESIDE_NS)
+        let new = hands(mut l, "\n")
+        let _ = l.turn()
+        assert l.server.beside is .Some(_)
+        std.os.close_quiet(move new)
+        assert !l.turn() && l.server.beside is .None && l.server.is_open()
+        l.server.close()
+        std.os.close_quiet(move old)
+    } }
+}
+
+test "a program that dials for the second way has a door of its own, and its end is no end of the first" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, old) = there()?
+        l.server.handed = false
+        l.server.path = "/tmp/beside-${std.sys.Clock.now()}/x.sock"
+        let dir = l.server.path[..l.server.path.rfind("/") ?? 0]
+        std.sys.Fs.make_dir_all(dir) ?? {}
+        quiet_for(mut l, BESIDE_NS)
+        let _ = l.turn()
+        let words = std.mem.take(mut l.server.calls) ?? []
+        assert words.len() == 3 && words[0] == "--" && words[1] == "box"
+        // One from before has ended, and then this one.
+        l.never_called("/nowhere", "lost")
+        assert l.server.beside is .Some(_)
+        l.never_called(words[2], "lost")
+        assert l.server.beside is .None && l.is_up()
+        quiet_for(mut l, BESIDE_NS * 2)
+        let _ = l.turn()
+        let door = (std.mem.take(mut l.server.calls) ?? [])[2].clone()
+        let new = match try std.os.unix_connect(door) { .Ok(fd) => move fd, .Err(_) => std.os.from_raw(-1) }
+        let _ = std.os.send(new, std.bytes.of_str("\n")) ?? 0
+        let _ = l.turn()
+        let _ = l.turn()
+        assert l.server.is_open() && l.server.door < 0 && !(std.sys.Fs.exists(door) ?? true)
+        l.server.close()
+        std.sys.Fs.remove_tree(dir) ?? {}
+        std.os.close_quiet(move old)
+        std.os.close_quiet(move new)
+    } }
+}
+
+test "after the computer slept the server is asked, and a clock that is set back asks nothing" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        let (l, old) = there()?
+        // No program answers at a door here, and none is started.
+        l.server.handed = false
+        l.server.two_ways = false
+        let _ = l.turn()
+        assert !l.server.is_unsure() && pings(old).is_empty()
+        let apart = l.server.apart_ns ?? 0
+        l.server.apart_ns = .Some(apart + 2 * SLEPT_NS.to_i64())
+        let _ = l.turn()
+        assert !l.server.is_unsure()
+        // A phone says itself when the person is back, and this computer's own server is not lost by sleep.
+        for (handed, host) in [(true, "box"), (false, "")] {
+            l.server.handed = handed
+            l.server.host = host.clone()
+            l.server.apart_ns = .Some(apart - 2 * SLEPT_NS.to_i64())
+            let _ = l.turn()
+            assert !l.server.is_unsure() && pings(old).is_empty()
+        }
+        l.server.handed = false
+        l.server.host = "box"
+        l.server.apart_ns = .Some(apart - 2 * SLEPT_NS.to_i64())
+        let _ = l.turn()
+        assert l.server.is_unsure() && pings(old).len() == 1
+        l.server.close()
+        std.os.close_quiet(move old)
+    } }
+}
