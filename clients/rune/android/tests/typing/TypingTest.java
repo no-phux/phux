@@ -69,6 +69,22 @@ public final class TypingTest {
         typing = open();
         typing.commitText("a", 1);
         assert seen.boxes.isEmpty() : "a letter that was never composed emptied the box";
+        // Gboard gives a clip of several lines in one piece. An Enter stays one, also with the word before it.
+        for (String[] one : new String[][] {{"echo ONE\necho TWO", "[echo ONE\necho TWO]"}, {"a\r\nb\r\n", "[a\r\nb\r\n]"},
+                {"a\n\n", "[a\n\n]"}, {"\nb", "[\nb]"}, {"\n", "<13>"}, {"word\n", "word\n"}, {"word\r\n", "word\r\n"}, {"\n\n", "\n\n"}}) {
+            typing = open();
+            typing.commitText(one[0], 1);
+            check(one[1]);
+        }
+        // What was composed is no clip, whatever is in it.
+        typing = open();
+        compose(typing, "one\ntwo");
+        typing.finishComposingText();
+        check("one\ntwo");
+        typing = open();
+        compose(typing, "one");
+        typing.commitText("one\ntwo", 1);
+        check("one\ntwo");
         System.out.println("A composed word goes to the shell once and leaves the cursor");
     }
 

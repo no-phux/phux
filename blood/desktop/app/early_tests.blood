@@ -287,6 +287,21 @@ test "a paste that could run something is asked about before the keys after it g
     std.test.assert_eq("refused", left(mut a, 0), "1:b ")
 }
 
+test "a paste whose text is there already is asked about at once" {
+    let a = typing_app()
+    a.lines[0].core.client.panes[0].replica.phase = .Live
+    a.lines[0].core.client.panes[0].replica.gen.bootstrap = 1
+    tap(mut a, "a")
+    let _ = a.settle()
+    std.test.assert_eq("first", left(mut a, 0), "1:a ")
+    let _ = a.catch_up(false)
+    // Nothing else comes that would make the app look.
+    a.paste_text(0, "c\nd")
+    let _ = a.catch_up(false)
+    assert a.windows[0].top() is .Some(o) && o.what == "paste"
+    assert left(mut a, 0) == "" && !a.effects.any({ e => e is .Paste { .. } })
+}
+
 test "a key for the program alone is not to be seen, and one that brings the picture back is" {
     let a = typing_app()
     let win = a.windows[0].id
