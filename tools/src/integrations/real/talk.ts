@@ -51,7 +51,7 @@ import {
   yes,
 } from "./pane.ts";
 
-const BEGUN = "/work/asked.begun";
+const BEGUN = "/tmp/work/asked.begun";
 const PERMISSION = "ermission required";
 /** phux lets go of a conversation this long after the last one looked. */
 const LETS_GO_MS = 30_000;
@@ -356,7 +356,7 @@ function filesIn(folder: string): string[] {
 function secret(password: string): void {
   const words = [password, btoa(`opencode:${password}`).replace(/=+$/, "")];
   const isTold = (bytes: Buffer) => words.some((word) => bytes.includes(word));
-  const kept = filesIn("/work").filter((file) => file.includes("/phux"));
+  const kept = filesIn("/tmp/work").filter((file) => file.includes("/phux"));
   const audits = kept.filter((file) => file.endsWith("/audit.jsonl"));
   if (!audits.some((file) => readFileSync(file).includes("tell"))) {
     throw new Error(`no audit has what was said in the chat: ${kept.join(" ")}`);

@@ -87,7 +87,7 @@ export const COLOURS = ["Red", "Blue"];
 function callFor(words: string, tools: readonly Tool[]): Call | undefined {
   const [, verb, what = ""] = /\b(run|ask|send|change|clean) (\w+)\s*$/m.exec(words) ?? [];
   if (verb === "run") {
-    return SCRIPTS.has(what) ? shellCall(tools, `sh /work/${what}`, what) : undefined;
+    return SCRIPTS.has(what) ? shellCall(tools, `sh /tmp/work/${what}`, what) : undefined;
   }
   if (verb === "change") return writeCall(tools, what);
   if (verb === "clean") return shellCall(tools, CLEAN, what);

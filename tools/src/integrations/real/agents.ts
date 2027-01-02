@@ -5,7 +5,8 @@ import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { MODEL_PORT } from "./model.ts";
 
-export const HOME = "/work/home";
+/** Below /tmp, where a phux of no release takes no home for the one of a person, and keeps away from none. */
+export const HOME = "/tmp/work/home";
 export const PROJECT = `${HOME}/project`;
 const MODEL = `http://127.0.0.1:${MODEL_PORT}`;
 const KEY = "sk-ant-api03-for-a-model-on-this-machine-alone";
@@ -36,7 +37,7 @@ export function write(file: string, content: string | object): void {
 
 /** A program on the PATH in there, which runs `line`. */
 export function command(name: string, line: string): void {
-  const file = join("/work/bin", name);
+  const file = join("/tmp/work/bin", name);
   write(file, `#!/bin/sh\n${line}\n`);
   chmodSync(file, 0o755);
 }
@@ -69,7 +70,7 @@ const claude: Agent = {
         [PROJECT]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true },
       },
     });
-    const allow = ["Bash(sh /work/nested)"];
+    const allow = ["Bash(sh /tmp/work/nested)"];
     write(`${HOME}/.claude/settings.json`, {
       permissions: { defaultMode: "default", disableAutoMode: "disable", allow },
     });
@@ -109,7 +110,7 @@ trust_level = "trusted"
     );
     write(
       `${HOME}/.codex/rules/default.rules`,
-      'prefix_rule(pattern = ["sh", "/work/asked"], decision = "prompt")\n',
+      'prefix_rule(pattern = ["sh", "/tmp/work/asked"], decision = "prompt")\n',
     );
     run("codex", "plugin", "marketplace", "add", dirname(plugins));
     run("codex", "plugin", "add", "phux@phux");
@@ -170,7 +171,7 @@ const opencode: Agent = {
       autoupdate: false,
       model: "here/m",
       small_model: "here/m",
-      permission: { bash: { "*": "allow", "sh /work/asked": "ask", "rm *": "ask" }, edit: "ask" },
+      permission: { bash: { "*": "allow", "sh /tmp/work/asked": "ask", "rm *": "ask" }, edit: "ask" },
       provider: {
         here: {
           npm: "@ai-sdk/openai-compatible",

@@ -107,7 +107,7 @@ export async function beginsNothing(agent: Agent): Promise<void> {
   const id = `ses_${"0".repeat(26)}`;
   const nowhere = {
     id,
-    directory: "/work/gone",
+    directory: "/tmp/work/gone",
     agent: "build",
     model: { provider: "here", id: "m" },
   };
