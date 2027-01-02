@@ -13,9 +13,26 @@ pub fn rows_at_height<Msg>(f: Facts, first: u64, end: u64, at: Option<u64>, high
     }
 }
 
-/// What a row is called, and at its end what is told of it. A press takes it.
-pub fn row<Msg>(f: Facts, i: u64, title: str, tells: [(str, ui.Color)], move press: Msg, mut v: ui.View<Msg>) {
-    v.stack_at("row", i, ui.Box { h: .Fixed { pt: f.row_high() } }) { mut v =>
+/// The names of rows, each its own: the second with the same one gets a number. Such two do the same.
+pub fn told_apart(move names: Vec<str>) -> Vec<str> {
+    let seen: Map<str, u64> = Map.new()
+    for n in mut names {
+        if n.is_empty() { continue }
+        let had = seen.get(n) ?? 0
+        seen.insert(n.clone(), had + 1)
+        if had > 0 { n = "${n} #${had + 1}" }
+    }
+    names
+}
+
+/// The row that the keyboard is on: the one named `on`, wherever it is by now, or the one at `at` while none is named.
+/// `names.len()` when it is not there any more. Then Return does nothing until the person chooses again.
+pub fn row_on(names: [str], at: u64, on: str) -> u64 { if on.is_empty() { at } else { names.find_index({ n => n == on }) ?? names.len() } }
+
+/// What a row is called, and at its end what is told of it. A press takes it. `name` says what it is and does, so that a
+/// press which begins on one row cannot end on another that came to its place.
+pub fn row<Msg>(f: Facts, name: str, title: str, tells: [(str, ui.Color)], move press: Msg, mut v: ui.View<Msg>) {
+    v.stack("row ${name}", ui.Box { h: .Fixed { pt: f.row_high() } }) { mut v =>
         v.button_box("take", "", .Fill, .Fill, v.style(row_ground(f, false)), move press)
         v.describe_label(title)
         v.row("end", ui.Box { w: .Fill, h: .Fill, align: .Center, gap: AROUND, style: v.style(ui.Style { pad: ui.Insets.xy(PAD, 0.0) }) }) { mut v =>

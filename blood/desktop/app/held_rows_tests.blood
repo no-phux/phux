@@ -1,0 +1,250 @@
+/// A row that is held down, or chosen with the keyboard, while its list changes: in the finder, in Computers and in Plugins.
+namespace desk.app
+
+/// What a list shows. In the second picture another row came above, the row went, or it says something else by now.
+@derive(Copy, Eq, Show)
+priv enum Case { Lend, Pause, Paused, Remove, Lent, Off, WentOff, Right, NoRight, Close, Stop, Target, Answer }
+
+priv const CASES: [Case; 13] = [.Lend, .Pause, .Paused, .Remove, .Lent, .Off, .WentOff, .Right, .NoRight, .Close, .Stop, .Target, .Answer]
+
+/// The row that is pressed, and whether it is still there in the second picture.
+priv fn Case.row(c: Case) -> (str, bool) {
+    match c {
+        .Lend => ("Lend Your SSH Keys", true),
+        .Lent => ("Lend Your SSH Keys", false),
+        .Pause => ("Pause", true),
+        .Paused => ("Pause", false),
+        .Remove => ("Remove", true),
+        .Off => ("Turn Off", true),
+        .WentOff => ("Turn Off", false),
+        .Right => ("It may read", false),
+        .NoRight => ("It may read", false),
+        .Close => ("Close Pane", true),
+        .Target => ("Close Pane", false),
+        .Stop => ("Stop the Agent", false),
+        .Answer => ("All of it", false),
+    }
+}
+
+priv struct Lists { areas: Areas = Areas {}, f: desk.base.Facts, out: desk.base.Out = desk.base.Out {} }
+
+priv fn some_pane(id: u32) -> desk.base.PaneRef { desk.base.PaneRef { line: desk.base.LineId { n: 1, gen: 1 }, pane: bphux.state.PaneId { id } } }
+
+priv fn in_menu(name: str, title: str) -> desk.base.Command { desk.base.Command { name: name.clone(), title: title.clone(), group: .Pane, menu: true } }
+
+priv fn box_as(c: Case, later: bool) -> desk.base.Computer {
+    let (up, stands) = match c {
+        .Pause => (false, if later { desk.base.Stands.Login } else { desk.base.Stands.Lost }),
+        .Paused => (!later, if later { desk.base.Stands.Paused } else { desk.base.Stands.Here }),
+        .Lent => (true, desk.base.Stands.Here),
+        _ => (later, if later { desk.base.Stands.Here } else { desk.base.Stands.Lost }),
+    }
+    desk.base.Computer { name: "box", up, stands, lent: c is .Lent && later }
+}
+
+priv fn plugin_as(c: Case, later: bool) -> desk.base.PluginInfo {
+    let read = desk.base.PluginRight { right: "panes.read", words: "read", given: c is .Right && later }
+    let write = desk.base.PluginRight { right: "panes.paste", words: "write", given: false }
+    desk.base.PluginInfo {
+        id: "ex.pick", name: "Picker", note: "", on: if c is .WentOff && later { .Off } else { .On },
+        may: if c is .NoRight && later { [write] } else { [read, write] },
+        failed: if c is .Off && later { "it ended with 3" } else { "" },
+    }
+}
+
+/// Puts the first or the second picture of it into the facts.
+priv fn Lists.show(mut l: Lists, c: Case, later: bool) {
+    let over = desk.base.Over { area: "places", what: "computer box" }
+    match c {
+        .Lend | .Pause | .Paused | .Remove | .Lent => l.f.computers = [box_as(c, later)],
+        .Off | .WentOff | .Right | .NoRight => {
+            over = desk.base.Over { area: "plugins", what: "plugin ex.pick" }
+            l.f.plugins = [plugin_as(c, later)]
+        },
+        .Close | .Stop | .Target => {
+            over = desk.base.Over { area: "finder", what: "menu" }
+            let (stop, close) = (in_menu("stop-agent", "Stop the Agent"), in_menu("close-pane", "Close Pane"))
+            l.f.commands = if !(c is .Target) && (c is .Stop) != later { [stop, close] } else { [close] }
+            l.f.focus = .Some(some_pane(if c is .Target && later { 2 } else { 1 }))
+        },
+        .Answer => {
+            over = desk.base.Over { area: "plugins", what: "ask", keys: desk.base.TYPED.clone() }
+            let rows = [desk.base.PluginRow { id: id.clone(), label: label.clone(), detail: "" } for (id, label) in [("a", "All of it"), ("b", "Nothing")]]
+            l.f.plugin_ask = .Some(desk.base.PluginAsk { title: if later { "Delete what?" } else { "Show what?" }, rows })
+        },
+    }
+    l.f.over = [move over]
+}
+
+/// The titles of the rows that are there now.
+priv fn Lists.titles(l: Lists) -> Vec<str> {
+    let o: view desk.base.Over = l.f.over[0]
+    if o.area == "places" { return [r.title.clone() for r in desk.places.rows(l.areas.places, l.f, o.what)] }
+    if o.area == "finder" { return [r.title.clone() for r in desk.finder.rows(l.areas.finder, l.f, o)] }
+    if o.what == "ask" { return [r.1.label.clone() for r in desk.plugins.rows(l.areas.plugins, l.f)] }
+    [r.label.clone() for r in desk.plugins.page_rows(l.f, o.what)]
+}
+
+/// What was asked for, without what only opens or closes something.
+priv fn Lists.did(mut l: Lists) -> str {
+    let all: Vec<str> = []
+    for x in std.mem.take(mut l.out.asks) {
+        if x is .Run { act, on } { all.push("${act.name} ${[desk.base.argument(act, a.key) for a in act.args]} ${on}") }
+        if x is .AnswerPlugin { picked, .. } { all.push("answers ${picked}") }
+    }
+    std.text.join(all, "; ")
+}
+
+priv struct Listed { l: Lists, scene: ui.Scene<Msg>, shell: ui.Window }
+
+priv fn draw_lists(l: Lists, mut v: ui.View<Msg>) { draw_over(l.areas, l.f, l.f.over[0], mut v) }
+
+priv fn listed(c: Case, hand: bool) -> Listed {
+    let f = desk.base.Facts.new(desk.base.Look.of(.Dark, 13.0, vt.Rgb { r: 200, g: 200, b: 200 }, vt.Rgb { r: 0, g: 0, b: 0 }), false)
+    f.window = if hand { ui.WindowInfo { w: 393.0, h: 852.0, scale: 3.0, focused: true } } else { ui.WindowInfo { w: 1000.0, h: 700.0, scale: 2.0, focused: true } }
+    if hand { f.hand = .Some(desk.base.Hand { safe: BARS }) }
+    let l = Lists { f }
+    // On a phone these two are on the second page of the menu.
+    l.areas.finder.options = hand
+    l.show(c, false)
+    let d = Listed { scene: ui.Scene.open<Msg>(1024, l.f.window.w, l.f.window.h), l, shell: ui.Window.headless(.Dark) }
+    d.scene.prefer(.Instant)
+    d.draws()
+    d
+}
+
+priv fn Listed.draws(mut d: Listed) {
+    d.scene.invalidate()
+    let _ = d.scene.step_with(d.l, mut d.shell, ui.OutlineText {}, draw_lists)
+}
+
+priv fn Listed.put(mut d: Listed, input: ui.Input) {
+    d.scene.input_with(mut d.l, input, draw_lists) { mut l, move m, move cmds => {
+        l.areas.update(l.f, move m, mut l.out)
+        l.areas.choose(l.f)
+        cmds
+    } }
+}
+
+priv fn Listed.node(d: Listed, path: str) -> ui.Id {
+    let id = ui.Id.root().child("area")
+    for name in path.split("/") { id = id.child(name) }
+    id
+}
+
+/// The middle of the row with that title.
+priv fn Listed.at(d: Listed, title: str) -> (f32, f32) needs { std.test.Asserts } {
+    let all = d.l.titles()
+    let i = all.find_index({ t => t == title }) ?? { std.test.assert_eq("a row", all, [title.clone()]); return (0.0, 0.0) }
+    for path in ["place/keys/rows/all", "place/keys/options/rows/all", "place/keys/box/rows/all", "place/keys/box/rows/rows/all"] {
+        let r = d.scene.rect_of(d.node(path)) ?? { continue }
+        return (r.x + 0.5 * r.w, r.y + (i.to_f32() + 0.5) * r.h / all.len().to_f32())
+    }
+    assert false
+    (0.0, 0.0)
+}
+
+/// What a press on that row does when nothing changes.
+priv fn plain(c: Case, hand: bool) -> str needs { std.test.Asserts } {
+    let d = listed(c, hand)
+    let (x, y) = d.at(c.row().0)
+    d.put(.Down { x, y })
+    d.put(.Up { x, y })
+    d.l.did()
+}
+
+/// What it does when the list changes while the row is held down. `drawn` is whether the window shows that by then.
+priv fn held_down(c: Case, hand: bool, drawn: bool) -> str needs { std.test.Asserts } {
+    let d = listed(c, hand)
+    let (x, y) = d.at(c.row().0)
+    d.put(.Down { x, y })
+    d.l.show(c, true)
+    d.l.areas.choose(d.l.f)
+    if drawn { d.draws() }
+    d.put(.Up { x, y })
+    d.l.did()
+}
+
+/// What Return does when the list changed just before.
+priv fn with_return(c: Case, hand: bool, drawn: bool) -> str {
+    let d = listed(c, hand)
+    d.l.areas.choose(d.l.f)
+    d.put(.Focus { id: d.node(d.l.f.over[0].keys) })
+    for _ in 0..d.l.titles().find_index({ t => t == c.row().0 }) ?? 0 { d.put(.Key { key: .Down, mods: ui.Mods {} }) }
+    d.l.show(c, true)
+    d.l.areas.choose(d.l.f)
+    if drawn { d.draws() }
+    d.put(.Key { key: .Enter, mods: ui.Mods {} })
+    d.l.did()
+}
+
+/// Until the window shows the change, the finger is still on its own row.
+test "a press that is held while the list changes acts on the row that it began on, or on none" {
+    let wrong: Vec<str> = []
+    for c in CASES { for n in 0..4u64 {
+        let (hand, drawn) = (n % 2 == 0, n / 2 == 0)
+        let own = plain(c, hand)
+        assert !own.is_empty()
+        let did = held_down(c, hand, drawn)
+        if did != if c.row().1 && !drawn { own } else { "" } { wrong.push("${c} hand ${hand} drawn ${drawn}: ${did}") }
+    } }
+    std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+}
+
+test "Return takes the row that was chosen wherever it is by now, and nothing when it is not there any more" {
+    let wrong: Vec<str> = []
+    for c in CASES { for n in 0..4u64 {
+        let (hand, drawn) = (n % 2 == 0, n / 2 == 0)
+        let did = with_return(c, hand, drawn)
+        if did != if c.row().1 { plain(c, hand) } else { "" } { wrong.push("${c} hand ${hand} drawn ${drawn}: ${did}") }
+    } }
+    std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+}
+
+/// Whether that program was started since the last look.
+priv fn App.started(mut a: App, args: str) -> bool { std.mem.take(mut a.effects).any({ e => e is .Exec { args: all, .. } && std.text.join(all, " ") == args }) }
+
+test "the row that the keyboard is on when a page opens stays chosen, and an arrow begins again where one went away" {
+    let a = with_plugins()
+    a.command("plugin id=ex.pick")
+    let _ = a.settle()
+    a.plugins.fails("ex.pick", .Some(Failure { name: "Two", how: "exit code 3", said: [] }))
+    let _ = a.settle()
+    let _ = a.started("")
+    a.told(0, .Plugins(.Take { row: .None }))
+    assert a.started("phux plugin disable --json -- ex.pick")
+    let _ = a.settle()
+    a.plugins.every[0].on = .Off
+    let _ = a.settle()
+    a.told(0, .Plugins(.Take { row: .None }))
+    assert !a.effects.any({ e => e is .Exec { .. } })
+    a.told(0, .Plugins(.Step { by: 1 }))
+    a.told(0, .Plugins(.Take { row: .None }))
+    assert a.started("phux plugin enable --json -- ex.pick")
+}
+
+test "a right that the person gives with Return stays chosen, and the next Return takes it back" {
+    let l = listed(.Right, false).l
+    l.areas.plugins.at = 1
+    for gives in ["panes.read", "", "panes.read"] {
+        l.areas.choose(l.f)
+        l.areas.update(l.f, .Plugins(.Take { row: .None }), mut l.out)
+        std.test.assert_eq("gives ${gives}", l.did(), "let-plugin [ex.pick, ${gives}] Option.None")
+        // It is written down first, so the page shows it some turns later.
+        l.areas.choose(l.f)
+        l.show(.Right, !gives.is_empty())
+    }
+}
+
+test "Return right after another list took the place of the open one answers nothing, until a row is chosen" {
+    let a = with_lua()
+    for id in [1u64, 2] { hears_lua(mut a, "{\"ask\":{\"id\":${id},\"title\":\"Which?\",\"items\":[{\"id\":\"a\",\"label\":\"A\"},{\"id\":\"b\",\"label\":\"B\"}],\"seconds\":300}}") }
+    let _ = a.settle()
+    a.lua.asks.all.retain { q => q.id != 1 }
+    let _ = a.settle()
+    a.told(0, .Plugins(.Take { row: .None }))
+    std.test.assert_eq("it was for the first", tells_lua(mut a), [])
+    a.told(0, .Plugins(.Step { by: 1 }))
+    a.told(0, .Plugins(.Take { row: .None }))
+    std.test.assert_eq("the first row", tells_lua(mut a), ["{\"answer\":{\"id\":2,\"picked\":[\"a\"]}}"])
+}

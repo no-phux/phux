@@ -61,7 +61,7 @@ test "the page of a plugin turns it on and off, and lets it do a thing or no mor
     let rows = desk.plugins.page_rows(a.windows[0].facts, "plugin ex.pick")
     std.test.assert_eq("rows", [r.label.clone() for r in rows], ["Turn Off", "It may type into the pane that you run it from"])
     a.effects.clear()
-    a.told(0, .Plugins(.Take { row: .Some(0) }))
+    a.told(0, .Plugins(.Take { row: .Some(rows[0].name.clone()) }))
     assert a.effects.any({ e => e is .Exec { args, .. } && std.text.join(args, " ") == "phux plugin disable --json -- ex.pick" })
 }
 

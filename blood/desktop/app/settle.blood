@@ -32,9 +32,12 @@ pub fn App.settle(mut a: App) -> bool {
     // They need room now, and nothing else may happen for long. A command that waited for its pane finds it from now on.
     let due = a.finds_pane()
     if cards || due { let _ = a.settle_once() }
+    for w in mut a.windows { w.choose() }
     let previews = a.tend_previews()
     changed || cards || due || previews
 }
+
+priv fn Window.choose(mut w: Window) { w.areas.choose(w.facts) }
 
 priv fn App.settle_once(mut a: App) -> bool {
     a.tend_quick()
