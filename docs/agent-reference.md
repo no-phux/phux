@@ -159,7 +159,8 @@ receipt to the sender, reply in the same thread.
 
 Mail to the number of a [chat](./chat.md) is said there. What others say in a chat
 reaches the agents that were added to it as mail from that number, on the thread
-`chat`.
+`chat`. With `mail send --letter-only` a letter is stored and said
+in no chat.
 
 With their integrations enabled, pi, Oh My Pi and OpenCode start a turn when
 idle; Claude Code and Grok deliver at their next hook; Codex reads on demand
