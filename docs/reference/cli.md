@@ -8575,12 +8575,12 @@ Examples:
 ```text
 Download and install a phux release
 
-Updates phux on the selected channel, and the Phux Blood app that was installed
-with it. No other desktop app is touched. Downloads the release archive for this
-platform, verifies its published checksum, replaces the binaries atomically, and
-asks a running server to re-exec so live panes survive. Use `phux version` to
-compare the client and running server. Their protocol majors must match; their
-package versions can differ.
+Updates phux on the selected channel, and the desktop app that was installed
+with it. The desktop app before that one is put aside. Downloads the release
+archive for this platform, verifies its published checksum, replaces the
+binaries atomically, and asks a running server to re-exec so live panes survive.
+Use `phux version` to compare the client and running server. Their protocol
+majors must match; their package versions can differ.
 
 phux updates only installs it maintains: a release archive unpacked into
 $PHUX_INSTALL_DIR, ~/.local/bin, ~/bin, /usr/local/bin, or /opt/phux/bin. For a

@@ -58,7 +58,7 @@ fn a_home_that_is_not_the_accounts_reaches_no_shared_app() {
 fn an_app_that_is_left_alone_is_named_with_the_way_to_take_it_over() {
     let left = Desktop::LeftAlone(PathBuf::from("/Applications"));
     let line = left.line();
-    assert!(line.contains("Phux Blood in /Applications"), "{line}");
+    assert!(line.contains("the app in /Applications"), "{line}");
     assert!(line.contains("--applications-dir /Applications"), "{line}");
     let said = serde_json::json!({"result": "left_alone", "detail": "/Applications"});
     assert_eq!(left.document(), said);

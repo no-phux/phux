@@ -3,7 +3,7 @@
 //! ```text
 //! chord     := (modifier "-")* key
 //! modifier  := "C" | "M" | "A" | "S" | "D" // Ctrl, Meta, Alt (== Meta), Shift, Super (Cmd)
-//!            | "ctrl" | "alt" | "shift" | "cmd" // the same in words, as Phux Blood writes them
+//!            | "ctrl" | "alt" | "shift" | "cmd" // the same in words, as the desktop app writes them
 //! key       := <single ASCII char> | <named key>
 //! sequence  := chord (whitespace chord)*
 //! ```

@@ -72,6 +72,9 @@ pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome,
         Action::RolledBack => desktop::go_back(env, &outcome.plan),
         Action::UpToDate | Action::Installed => desktop::follow(env, &outcome.plan),
     };
+    if matches!(outcome.action, Action::Installed | Action::RolledBack) {
+        outcome.app_notes.extend(desktop::name_for(env));
+    }
     Ok(outcome)
 }
 
@@ -110,6 +113,7 @@ fn update_cli(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateE
         desktop: None,
         channel_was: None,
         renamed: None,
+        app_notes: Vec::new(),
     })
 }
 
@@ -231,6 +235,7 @@ fn install_release(
             desktop: None,
             channel_was: None,
             renamed: None,
+            app_notes: Vec::new(),
         });
     }
 
@@ -264,6 +269,7 @@ fn install_release(
         desktop: None,
         channel_was: None,
         renamed: None,
+        app_notes: Vec::new(),
     })
 }
 
@@ -382,6 +388,7 @@ fn rollback(
         desktop: None,
         channel_was: None,
         renamed: None,
+        app_notes: Vec::new(),
     })
 }
 
@@ -428,9 +435,11 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
             terminal.report(phase);
         }
     };
-    if !phux_config::instance::is_dev_build() {
-        desktop::mend(install.bin_dir(), opts);
-    }
+    let named = if phux_config::instance::is_dev_build() {
+        Vec::new()
+    } else {
+        desktop::mend(install.bin_dir(), opts)
+    };
     let desktop =
         desktop::installed(install.bin_dir()).filter(|_| !phux_config::instance::is_dev_build());
     let left_alone = desktop
@@ -455,6 +464,7 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
 
     let result = execute(opts, &env).map(|mut outcome| {
         outcome.desktop = outcome.desktop.or(left_alone);
+        outcome.app_notes.splice(0..0, named.iter().cloned());
         outcome
     });
     if shown {
@@ -481,7 +491,12 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
             }
             outcome.status()
         }
-        Err(err) => err.report(opts.json),
+        Err(err) => {
+            for note in named.iter().filter(|_| !opts.json) {
+                eprintln!("{}", outcome::about_the_app(note));
+            }
+            err.report(opts.json)
+        }
     }
 }
 

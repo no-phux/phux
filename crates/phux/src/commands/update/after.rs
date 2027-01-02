@@ -49,6 +49,10 @@ pub(super) fn say(install: &Install) -> ExitCode {
     if let Some(old) = channel::rename(install) {
         outln!("{}", channel::new_name(old));
     }
+    // A phux up to 2.1.0 updated the app under its former name, and could not know this one.
+    for line in super::desktop::named(install.bin_dir()) {
+        outln!("{}", super::outcome::about_the_app(&line));
+    }
     if let Some(said) = words() {
         outln!("{said}");
     }
