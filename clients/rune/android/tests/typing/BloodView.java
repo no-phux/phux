@@ -11,7 +11,8 @@ public class BloodView extends android.view.View {
     /** What the shell got, and what stands in the box at the cursor. */
     public String shell, box;
     public List<String> boxes;
-    public int backs;
+    public int backs, holds;
+    public OnTouchListener touched;
     public boolean gone;
     public boolean darkIcons;
     /** As view.c reads them. */
@@ -20,6 +21,8 @@ public class BloodView extends android.view.View {
     public BloodView(android.content.Context context) { super(context); }
 
     public void setDarkStatusBarIcons(boolean dark) { darkIcons = dark; }
+
+    @Override public void setOnTouchListener(OnTouchListener to) { touched = to; }
 
     public void clear() { shell = box = ""; boxes = new ArrayList<>(); }
 
@@ -35,6 +38,7 @@ public class BloodView extends android.view.View {
                 ByteBuffer look = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
                 looks.add((look.getInt() == 1 ? "dark " : "light ") + look.getFloat());
                 break;
+            case 10: holds++; break;
             default: throw new AssertionError("event " + code);
         }
         return true;

@@ -60,7 +60,7 @@ Clearing app data or uninstalling requires fresh pairing.
 
 Run `bash clients/rune/android/tests/computers.sh` with Java 17,
 `ANDROID_HOME` or `ANDROID_JAR` (compile SDK 35+), Bun and Clang.
-On macOS and Linux it checks swipe recognition against a recording phone ABI.
+On macOS and Linux it checks swipe and hold recognition against a recording phone ABI.
 It compiles the host and exercises real
 encrypted files with in-memory substitutes for Keystore and preferences.
 `tests/looper` stands in for Android's Looper, whose epoll set keeps a
@@ -69,6 +69,7 @@ descriptor that is closed too early.
 that a composed word goes to the shell once and leaves the cursor, and that
 several lines from the keyboard's clipboard go as a paste.
 The same BloodView hears of a new theme or text size of the phone.
+It hears of a finger that rests.
 Its WebView counts keys, to check that the page gets each Escape that ends no composed word.
 The script downloads a checksum-pinned Android JSON jar for the JVM test
 only. Set `ANDROID_JSON_JAR` to a local copy for offline use. Where there is none
@@ -136,6 +137,9 @@ switch panes. Swipe right from within 64 dp of the left edge (outside the
 system Back gesture area) to open Sessions. Swipe left to return. Open
 More and swipe right to back out. Check that vertical scrolling, short
 swipes and swipes reversed before release leave the pane unchanged.
+
+Rest a finger on a word. It is selected, with two ends and the Copy menu,
+and more with it when the finger goes on. The keyboard stays as it was.
 
 Dismiss the keyboard with Back, press Home, then reopen the app. Check
 that the pane redraws, the keyboard stays hidden and a tap brings it back.
