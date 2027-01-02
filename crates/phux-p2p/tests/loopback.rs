@@ -279,3 +279,17 @@ async fn what_was_written_arrives_after_the_writer_left() {
         .expect("read");
     assert!(all == sent, "{} bytes arrived", all.len());
 }
+
+/// phux's addresses hold a server's public key and not its id.
+#[tokio::test]
+async fn an_id_follows_from_the_public_key() {
+    let relay = relay().await;
+    let server = endpoint(&relay, 1, true, "127.0.0.1:0").await;
+    // The public key of a secret of 32 ones, by another implementation (RFC 8032).
+    let key = "8a88e3dd7409f195fd52db2d3cba5d72ca6709bf1d94121bf3748801b40f6f5c";
+    let key: Vec<u8> = (0..32)
+        .map(|i| u8::from_str_radix(&key[i * 2..i * 2 + 2], 16).expect("hex"))
+        .collect();
+    let key = key.try_into().expect("32 bytes");
+    assert_eq!(phux_p2p::id_of(&key), server.id());
+}

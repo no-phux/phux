@@ -32,6 +32,20 @@ use tokio_tungstenite::WebSocketStream;
 use crate::driver::{Command, Hold};
 pub use crate::stream::{Reset, Stream};
 
+/// The id of the computer whose Ed25519 public key is `key`. Who stored a
+/// computer's key can dial it by this.
+#[must_use]
+pub fn id_of(key: &[u8; 32]) -> [u8; 32] {
+    use sha2::Digest as _;
+    /// The name of the algorithm in blood-p2p's ids.
+    const ED25519: u8 = 1;
+    let mut hash = sha2::Sha256::new();
+    hash.update(b"blood-p2p.v2.peer-id\0");
+    hash.update([ED25519]);
+    hash.update(key);
+    hash.finalize().into()
+}
+
 /// What a WebSocket to a relay runs over.
 pub trait RelayIo: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> RelayIo for T {}
