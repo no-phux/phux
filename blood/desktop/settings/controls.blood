@@ -34,11 +34,11 @@ priv fn parent_group(group: str) -> str {
 priv fn tab_rows(f: desk.base.Facts, rows: [str], terminal: bool) -> (u64, f32) {
     let shown = navigation_rows(rows, terminal)
     let n = std.num.max(shown.len(), 1)
-    if f.hand is .None { return (n, TAB_H) }
     let widest: u64 = 0
     for first in shown { widest = std.num.max(widest, desk.base.cells_of(tab_title(rows[first - 1], terminal))) }
     let need = widest.to_f32() * 0.46 * tab_size(f) + 6.0
-    let room = f.window.w - 2.0 * (desk.base.AROUND + desk.base.PAD) - 6.0
+    let pad = if f.hand is .Some(_) { desk.base.AROUND + desk.base.PAD } else { desk.base.SECTION + desk.base.AROUND }
+    let room = std.num.min(f.window.w, WIDE) - 2.0 * pad - 6.0
     let beside = std.num.clamp((room / need).to_u64(), 1, n)
     // Two and two look better than three and one.
     if beside < n && beside * 2 > n { beside = (n + 1) / 2 }
@@ -194,7 +194,7 @@ priv fn control(f: desk.base.Facts, name: str, value: str, i: u64, mut v: ui.Vie
         v.describe_label("Increase ${label(name)}")
         return
     }
-    if switched(name) {
+    if switched(name) && (value == "On" || value == "Off") {
         toggle(f, value == "On", mut v)
         return
     }
@@ -210,6 +210,7 @@ priv fn stepper(name: str) -> bool {
 }
 
 priv fn switched(name: str) -> bool {
+    if name.starts_with("plugin-") { return true }
     match name { "copy" | "bell" | "notes" | "icon" | "rounded" | "laser" | "lightning" => true, _ => false }
 }
 

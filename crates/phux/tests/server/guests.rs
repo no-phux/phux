@@ -177,8 +177,10 @@ fn a_guest_has_one_block_and_nothing_else() -> Tested {
         assert_ne!(said.code, Some(0), "{args:?}: {said:?}");
         assert!(!said.err.contains("Usage:"), "{args:?}: {said:?}");
     }
-    let sessions = host.here.phux(&["ls", "--json"])?.out;
-    assert!(!sessions.contains("more"), "{sessions}");
+    let listed: Value = serde_json::from_str(&host.here.phux(&["ls", "--json"])?.out)?;
+    let sessions = listed["sessions"].as_array().ok_or("no sessions")?;
+    // By its name: a random key may have the same letters.
+    assert!(sessions.iter().all(|one| one["name"] != "more"), "{listed}");
 
     // The token of the link is none without what was enrolled with it.
     let home = again.home.path();

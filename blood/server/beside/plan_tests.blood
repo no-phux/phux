@@ -18,6 +18,16 @@ test "the start of a word is enough where the hook says so" {
     assert h.fits(Heard { name: "pane-exit", facts: [("session", "work")] })
     assert !h.fits(Heard { name: "pane-exit", facts: [("session", "home")] })
     assert !h.fits(Heard { name: "pane-exit", facts: [] })
+    // No word at all is the start of every word, and there has to be one.
+    let any = hook(.None, "any", [("session-startswith", "")])
+    assert any.fits(Heard { name: "pane-exit", facts: [("session", "home")] }) && !any.fits(Heard { name: "pane-exit", facts: [] })
+}
+
+test "a hook is meant to run unless it says that it does nothing" {
+    provide { std.sys.Host } {
+        let c = config.load_text("[[hooks.pane-exit]]\naction = \"detach\"\n[[hooks.pane-exit]]\naction = \"noop\"\n[[hooks.pane-exit]]\naction = { kind = \"run\", command = \"true\" }\n", "config.toml", config.Limits {})?.config
+        std.test.assert_eq("of each", [(h.argv is .Some(_), h.is_meant_to_run) for h in hooks_of(c)], [(false, true), (false, false), (true, true)])
+    }
 }
 
 priv fn slot() -> Slot { Slot { what: Lasting { owner: Owner { id: "t", name: "t", version: "1", root: "/" }, id: "s", argv: [], print: "" } } }

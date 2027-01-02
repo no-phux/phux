@@ -16,7 +16,7 @@ priv struct Awaited { number: u32, look: machine.Look, seen: str, until: u64, ne
 
 pub fn Host.checkout(mut h: Host, i: u64, ask: Use) fails { edge.No } {
     let CheckoutAsked { folder, request } = asked_in<CheckoutAsked>(ask)?
-    if !request.is_whole() { fail misasked("its arguments can't be read") }
+    if request.lacks() is .Some(what) { fail misasked(what) }
     if request.changes_it() { fail misasked("that changes the checkout, and this only reads it") }
     if !folder.starts_with("/") { fail misasked("a folder is named by its whole path") }
     if request.op != "wait" { return h.looks_for(i, ask, .Checkout(folder, request))? }

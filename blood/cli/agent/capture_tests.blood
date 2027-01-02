@@ -33,3 +33,8 @@ test "a kind is known by its name or its program" {
     assert resolved(book_of_two(), .Some("robo"))? == "robot"
     assert ((try resolved(book_of_two(), .None)).err() ?? { assert false; return }).code == "unknown_agent_kind"
 }
+
+test "a capture that is no snapshot says what is not there" {
+    let no = (try kept("{\"schema_version\":1}", .Json)).err() ?? { assert false; return }
+    assert no.message.contains("expected ") && no.message.contains("at line 1 column") && !no.message.contains("Bad {")
+}

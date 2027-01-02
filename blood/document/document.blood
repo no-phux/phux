@@ -31,6 +31,7 @@ pub struct Document {
 
 priv fn name_of(options: wire.Opaque) -> str fails { tile.NotRun } {
     let given = tile.fields(options, ["name", "network"])?
+    let _ = tile.flag_of(given, "network")?
     tile.text_of(given, "name")?
 }
 

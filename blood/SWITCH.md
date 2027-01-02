@@ -48,7 +48,14 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 What 2.2.2 does and this phux does not yet:
 
-- `phux attach --ws ws://…` hints at `phux pair`, where `wss://` is what is missing.
+- The log says when a client is dropped because it reads nothing, when a connection is not taken, when another user of this
+  computer tries to connect, and when a plugin's startup program can't be run.
+- The log says when two plugins read the conversations of one agent and the first counts, and where the
+  store is once the server is up.
+- Settings that are refused when they are read again are told twice in the log.
+- What `phux plugin` says of the plugins ends at 1,024 of them, 8,192 parts or 4 MiB.
+- `phux mcp` describes what the tools for mail and claims answer.
+- `phux forward -R` with a port that is taken says so without the number of the error, and `-L '*:PORT'` has other words.
 
 ## Goes in with the switch itself
 

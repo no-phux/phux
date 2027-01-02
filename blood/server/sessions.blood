@@ -102,7 +102,7 @@ priv fn full() -> str { "$MOST_SESSIONS agents have a session" }
 pub fn Sessions.start(mut s: Sessions, m: creator.Start) fails { terminal.Refused } {
     if s.at(m.block, m.run) is .None {
         if m.options.format != ABOUT { fail no_because("its options are $ABOUT") }
-        let about = std.json.decode_bytes<agents.SessionAbout>(m.options.bytes) ?? { fail no_because("its options can't be read") }
+        let about = std.json.decode_bytes<agents.SessionAbout>(m.options.bytes) catch { why => fail no_because("its options can't be read: ${why.format()}") }
         about.check() catch { no => fail no_because(no.why) }
         let log = agents.Log.new(about, s.most)
         // Whose it is stands in there, and may be too long.
@@ -161,7 +161,7 @@ pub fn Sessions.add(mut s: Sessions, m: creator.MethodCall, now: wire.Stamp) -> 
 pub fn Sessions.read(s: Sessions, m: creator.MethodRead) -> wire.Opaque fails { terminal.Refused } {
     if m.method != "read" { fail no_because("no method ${m.method}") }
     let i = s.asked(m.block, m.run, m.args, "agent.read/1")?
-    let which = std.json.decode_bytes<agents.LogRead>(m.args.bytes) ?? { fail no_because("its arguments can't be read") }
+    let which = std.json.decode_bytes<agents.LogRead>(m.args.bytes) catch { why => fail no_because("its arguments can't be read: ${why.format()}") }
     wire.Opaque { format: "agent.page/1", bytes: std.bytes.of_str(s.all[i].log.page(which)) }
 }
 

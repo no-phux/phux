@@ -219,3 +219,23 @@ test "DropSession with a missing from_line does not fall back to line 0" {
     a.carry_out(0, mut out)
     assert last_act(mut a) is .None && !a.lines[0].core.is_talking()
 }
+
+test "opening Plugins and a plugin detail from Settings keeps both inside Settings, while Find stays standalone" {
+    let a = with_plugins()
+    a.command("settings")
+    assert a.windows[0].top() is .Some(o0) && o0.area == "settings" && !o0.in_settings
+    a.command("plugins")
+    assert a.windows[0].top() is .Some(o1) && o1.area == "plugins" && o1.what == "plugins" && o1.in_settings
+    a.command("plugin id=ex.pick")
+    assert a.windows[0].top() is .Some(o2) && o2.area == "plugins" && o2.what == "plugin ex.pick" && o2.in_settings
+    // Closing twice returns cleanly to Plugins and then to Settings.
+    a.told(0, .Away)
+    assert a.windows[0].top() is .Some(b1) && b1.what == "plugins" && b1.in_settings
+    a.told(0, .Away)
+    assert a.windows[0].top() is .Some(b2) && b2.area == "settings"
+
+    // Outside Settings (e.g. from Find), Plugins opens as a normal standalone dialog.
+    let standalone = with_plugins()
+    standalone.command("plugins")
+    assert standalone.windows[0].top() is .Some(s1) && s1.area == "plugins" && !s1.in_settings
+}

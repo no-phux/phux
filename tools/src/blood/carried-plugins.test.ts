@@ -56,3 +56,10 @@ test("the program carries every file of phux's own plugins, each with its own na
   expect(named).toEqual(embedded);
   expect(named.map((line) => line.slice(line.indexOf(" ") + 1)).sort()).toEqual(want);
 });
+
+test("every built-in plugin has a toggle in desktop Settings", () => {
+  const sheet = readFileSync(join(ROOT, "blood/desktop/settings/sheet.blood"), "utf8");
+  for (const name of OWN) {
+    expect(sheet).toContain(`"plugin-${name}"`);
+  }
+});
