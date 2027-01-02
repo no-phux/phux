@@ -1,6 +1,27 @@
 import { expect, test } from "bun:test";
 import { appleLegs } from "./runner-labels.ts";
 
+test("includes update original shards in order and append unmatched jobs independently", () => {
+  const matrix = {
+    shard: [1, 2, 3],
+    exclude: [{ shard: 3 }],
+    include: [
+      { runner: "macos-26" },
+      { shard: 2, runner: "ubuntu-24.04" },
+      { shard: 3, runner: "xcode-27" },
+      { shard: 3, runner: "macos-26" },
+    ],
+  };
+  const legs = (runner: string) => appleLegs("build", { "runs-on": runner, strategy: { matrix } });
+  expect(legs("macos-26")).toHaveLength(4);
+  expect(legs("${{ matrix.runner }}").map((leg) => leg.runsOn)).toEqual([
+    "macos-26",
+    "xcode-27",
+    "macos-26",
+  ]);
+  expect(legs("ubuntu-24.04")).toEqual([]);
+});
+
 test("unresolved runner expressions cannot silently drop Apple shards", () => {
   const strategy = { matrix: { apple: [true, false], shard: [1, 2] } };
   for (const runner of [

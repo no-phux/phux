@@ -1,4 +1,4 @@
-import { isTable, str, table, type Table } from "../lib/value.ts";
+import { deepEqual, isTable, str, table, type Table } from "../lib/value.ts";
 
 export type AppleLeg = { job: string; leg?: string; name?: string; runsOn: string };
 
@@ -88,15 +88,36 @@ export function budgetRows(matrix: unknown): Table[] {
   const { include, exclude, ...axes } = table(matrix);
   if (typeof matrix === "string") throw new Error("Review Apple budget for dynamic matrix");
   const exclusions = explicitRows(exclude ?? []).map((item) => Object.entries(item));
-  if (include !== undefined) {
-    if (Object.keys(axes).length > 0)
-      throw new Error("Review Apple budget for mixed include and axes");
-    return explicitRows(include);
-  }
+  const additions = include === undefined ? [] : explicitRows(include);
+  if (include !== undefined && Object.keys(axes).length === 0) return additions;
   let rows: Table[] = [{}];
   for (const [key, values] of Object.entries(axes)) {
     if (!Array.isArray(values)) throw new Error(`Unknown Apple matrix axis: ${key}`);
     rows = rows.flatMap((row) => values.map((value: unknown) => ({ ...row, [key]: value })));
   }
-  return rows.filter((row) => !exclusions.some((pairs) => pairs.every(([k, v]) => row[k] === v)));
+  const original = rows.filter(
+    (row) => !exclusions.some((pairs) => pairs.every(([k, v]) => row[k] === v)),
+  );
+  if (additions.length === 0) return original;
+  if (JSON.stringify(matrix).includes("${{"))
+    throw new Error("Review Apple budget for dynamic matrix");
+  return applyIncludes(original, additions);
+}
+
+// Only original combinations are eligible. Later includes can replace fields
+// added by earlier ones, but cannot overwrite an axis or extend an appended job.
+function applyIncludes(original: Table[], additions: Table[]): Table[] {
+  const rows = original.map((row) => ({ ...row }));
+  for (const addition of additions) {
+    const fields = Object.entries(addition);
+    let matched = false;
+    for (const [index, row] of original.entries()) {
+      if (fields.some(([key, value]) => Object.hasOwn(row, key) && !deepEqual(row[key], value)))
+        continue;
+      rows[index] = { ...rows[index], ...addition };
+      matched = true;
+    }
+    if (!matched) rows.push(addition);
+  }
+  return rows;
 }

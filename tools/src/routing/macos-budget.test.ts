@@ -176,7 +176,7 @@ test("the budget counts shards on fixed and matrix-selected Apple runners", () =
   const shard = [1, 2, 3];
   expect(legs("macos-26", { shard })).toEqual(["macos-26", "macos-26", "macos-26"]);
   expect(legs("ubuntu-24.04", { shard })).toEqual([]);
-  expect(() => legs("macos-26", { shard, include: [{ shard: 4 }] })).toThrow("mixed include");
+  expect(legs("macos-26", { shard, include: [{ shard: 4 }] })).toHaveLength(4);
   expect(
     legs("${{ matrix.os }}", {
       os: ["ubuntu-24.04", "xcode-27"],
@@ -200,6 +200,7 @@ test("dynamic matrices cannot silently reduce the Apple budget", () => {
     expression,
     { include: expression },
     { include: [expression] },
+    { shard: [1, 2], include: [{ shard: expression }] },
     { shard: [1, 2], exclude: expression },
     { shard: [1, 2], exclude: [expression] },
   ]) {
