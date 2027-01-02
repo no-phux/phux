@@ -3,8 +3,8 @@ namespace phux.update
 
 /// Download and install a phux release
 ///
-/// Updates phux on the selected channel, and on `blood` the Phux Blood app that was installed with it. No other desktop
-/// app is touched. Downloads the release archive for this platform, verifies its published checksum, replaces the binaries
+/// Updates phux on the selected channel, and the Phux Blood app that was installed with it. No other desktop app is
+/// touched. Downloads the release archive for this platform, verifies its published checksum, replaces the binaries
 /// atomically, and asks a running server to re-exec so live panes survive. Use `phux version` to compare the client and
 /// running server. Their protocol majors must match; their package versions can differ.
 ///
@@ -25,12 +25,11 @@ pub struct Update {
     @phux.Verb(flag: "--dry-run", conflicts: "--rollback")
     pub dry_run: bool,
     /// Install this release tag instead of the latest one. Accepts any tag from the releases page, including an older one
-    /// (a downgrade). Stable-only: omit this when following `--channel next` or `blood`.
+    /// (a downgrade). Stable-only: omit this when following `--channel next`.
     @phux.Verb(flag: "--version", value: "TAG", conflicts: "--rollback")
     pub version: Option<str>,
     /// Follow the saved channel, or this build's channel if none is saved. `stable` (also `latest`) selects numbered
-    /// releases (`vX.Y.Z`). `next` tracks green `main` via the moving prerelease, and `blood` the same for phux on the
-    /// Blood terminal engine and UI. `lts` follows the promoted long-term-support release.
+    /// releases (`vX.Y.Z`). `next` (also `blood`) tracks green `main` via the moving prerelease. `lts` follows the promoted long-term-support release.
     @phux.Verb(flag: "--channel", value: "CHANNEL", conflicts: "--rollback")
     pub channel: Option<ChannelWord>,
     /// Restore the binaries saved by the previous `phux update`.
@@ -53,15 +52,17 @@ pub struct Update {
     pub json: phux.Json<Report>,
 }
 
-/// A channel as it is typed. `latest` is another word for stable.
+/// A channel as it is typed. `latest` is another word for stable, and `blood` for next.
 @derive(cli.Value, Copy, Eq, Show)
 pub enum ChannelWord {
     @cli.Value(alias: "latest")
     Stable,
-    Next, Blood, Lts,
+    @cli.Value(alias: "blood")
+    Next,
+    Lts,
 }
 
-pub fn ChannelWord.channel(w: ChannelWord) -> Channel { match w { .Stable => .Stable, .Next => .Next, .Blood => .Blood, .Lts => .Lts } }
+pub fn ChannelWord.channel(w: ChannelWord) -> Channel { match w { .Stable => .Stable, .Next => .Next, .Lts => .Lts } }
 
 pub fn run(c: Update, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     if c.after { return say_after(mut out) }
