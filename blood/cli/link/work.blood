@@ -97,7 +97,11 @@ priv const DIALS: u64 = 10 * phux.SECOND
 
 /// Its input stays open until there is an answer. Once it closes, the edge gives up and the hub hands out nothing.
 priv fn carried(line: str, patience: mail.Patience) -> str needs { phux.Io } fails { phux.Why } {
-    let words = phux.there.edge_to(["mail-to-hub", "--within", "${patience.reply / phux.MS}"]) catch { no => fail phux.Why { text: no.message } }
+    // A hook that says `PHUX_TIMEOUT=2` holds up its agent for as long as this takes.
+    let most = phux.link.patience() catch { no => fail phux.Why { text: no.message } }
+    let args: Vec<str> = ["mail-to-hub", "--within", "${patience.reply / phux.MS}"]
+    if most > 0 { args.append_cloned(["--dials", "${most / phux.MS}"]) }
+    let words = phux.there.edge_to(args) catch { no => fail phux.Why { text: no.message } }
     let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
     let child = std.sys.spawn_io(std.sys.argv_command(words), how) catch { why => fail phux.Why { text: phux.line.in_words(why) } }
     if (try child.write_all(std.bytes.of_str(line))) is .Err(why) { child.abort(); fail phux.Why { text: phux.line.in_words(why) } }

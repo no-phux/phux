@@ -66,7 +66,7 @@ pub fn run(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
     let (l, target) = if c.session is .Some(typed) { phux.link.of_read(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
     let of = l.block_to_read(if target.is_empty() { .None } else { .Some(target.clone()) }, mut out)?
     l.waits()
-    let called = if c.session is .Some(_) { target.clone() } else { of.at.there() }
+    let called = if c.session is .Some(typed) { typed.clone() } else { of.at.text() }
     let scope = phux.poll.Scope { tail: c.tail, output_only: c.output_only }
     if c.output_only && !phux.poll.has_marks(phux.screen.read(mut l, of, phux.screen.Ask { scrollback: c.tail, cells: true })?) {
         out.say(.Info, "wait --output-only: this pane reports no OSC-133 shell marks, so no line can be identified as your typed input; matching every line. Enable shell integration, or match on text that appears only in output.")

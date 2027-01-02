@@ -24,7 +24,7 @@ pub fn whole(move l: phux.link.Link, target: str, size: (u16, u16)) -> Source ne
 pub fn one(move l: phux.link.Link, target: Option<str>, mut out: phux.Out) -> Source needs { phux.Io } fails { phux.Refusal } {
     let found = l.block_to_read(target, mut out)?
     let output = l.writes(found)? ?? {
-        fail phux.refused("wrong_resource_kind", "${found.at.there()} is a ${found.made_by.flavor.text()}, and a recording is of what a terminal shows", "read what it shows now with `phux snapshot --out FILE`", 2)
+        fail phux.refused("wrong_resource_kind", "${found.at.text()} is a ${found.made_by.flavor.text()}, and a recording is of what a terminal shows", "read what it shows now with `phux snapshot --out FILE`", 2)
     }
     let seen = l.look(found.block, output, [phux.link.VT])?
     Source { block: [One { link: l, view: seen, of: found }] }

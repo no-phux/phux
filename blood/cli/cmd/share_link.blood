@@ -53,7 +53,7 @@ priv fn from_edge(socket: str, shows: ToShow, c: ToLink) -> FromEdge needs { phu
 priv fn to_show(mut l: phux.link.Link, name: str) -> ToShow needs { phux.Io } fails { phux.Refusal } {
     let .Some(session) = l.session_called(name)? else { return a_block(mut l, name)? }
     for m in l.called(name)? {
-        fail phux.refused("ambiguous_target", "${name} is both a session and ${l.address(m.alias).there()} in one", "give the number of the block, or `phux rename` one of them", 2)
+        fail phux.refused("ambiguous_target", "${name} is both a session and ${l.address(m.alias).text()} in one", "give the number of the block, or `phux rename` one of them", 2)
     }
     ToShow { flag: "--session", key: session.session.key.text(), warning: "${name} is a session: whoever has the link also sees what is opened or shared there later" }
 }

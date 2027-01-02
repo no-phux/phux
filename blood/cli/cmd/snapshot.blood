@@ -75,13 +75,13 @@ pub fn run(c: Snapshot, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.
     let of = l.block_to_read(if target.is_empty() { .None } else { .Some(target) }, mut out)?
     if phux.screen.without_one(mut l, of)? is .Some(flavor) {
         if c.of_a_screen() is .Some(flag) {
-            fail phux.refused("usage_error", "`${flag}` applies to a terminal only, and ${of.at.there()} is a ${flavor.name.text()}", "drop `${flag}`, or name a terminal", 2)
+            fail phux.refused("usage_error", "`${flag}` applies to a terminal only, and ${of.at.text()} is a ${flavor.name.text()}", "drop `${flag}`, or name a terminal", 2)
         }
         phux.document.read(mut l, of, flavor)?.print(c.out, mut out)?
         return 0
     }
     if c.out is .Some(_) {
-        fail phux.refused("usage_error", "`--out` writes a document's content to a file, and ${of.at.there()} is a terminal", "drop `--out`; a terminal's screen prints on stdout", 2)
+        fail phux.refused("usage_error", "`--out` writes a document's content to a file, and ${of.at.text()} is a terminal", "drop `--out`; a terminal's screen prints on stdout", 2)
     }
     let s = match try phux.screen.read(mut l, of, c.ask()) {
         .Ok(s) => s,

@@ -83,7 +83,7 @@ pub fn no(verb: str, move why: phux.Refusal) -> phux.Refusal {
 
 priv fn wrong_kind(verb: str, at: phux.address.Address, b: wire.BlockView, want: str) -> phux.Refusal {
     let is = if is_conversation(b) { "agent_session" } else { b.block.made_by.flavor.text() }
-    no(verb, phux.refused("wrong_resource_kind", "${at.there()} is a ${is} resource, not ${want}", "name a ${want} resource; ${KIND_LIST}", 2))
+    no(verb, phux.refused("wrong_resource_kind", "${at.text()} is a ${is} resource, not ${want}", "name a ${want} resource; ${KIND_LIST}", 2))
 }
 
 priv fn gone_now() -> phux.Refusal { phux.refused("no_such_target", "it has just gone", "", 1) }
@@ -97,13 +97,13 @@ pub fn its_session(mut l: phux.link.Link, verb: str, target: str) -> Its needs {
     if !is_conversation(b) {
         if !b.block.facts.can_be_bound_to { fail wrong_kind(verb, of.at, b, "agent_session") }
         let all = sessions_of(s, b.block.key)
-        let at = of.at.there()
+        let at = of.at.text()
         if all.is_empty() {
             fail no(verb, phux.refused("no_agent_session", "${at} has no live agent session",
                 "open one with `phux agent session open ${at} --provider claude`, or the name of another agent; `phux ls --json` lists every resource with its kind and parent", 2))
         }
         if all.len() > 1 {
-            let named = std.text.join([l.address(x.block.alias).there() for x in all], ", ")
+            let named = std.text.join([l.address(x.block.alias).text() for x in all], ", ")
             fail no(verb, phux.refused("agent_session_ambiguous", "${at} has ${all.len()} live agent sessions: ${named}", "address the session directly by its @N", 2))
         }
         b = all[0].clone()

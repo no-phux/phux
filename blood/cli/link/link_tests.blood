@@ -37,3 +37,15 @@ test "where a checkout came from is one address for every way to write it" {
         assert phux.checkout.address(url) == phux.checkout.address("https://github.com/no-phux/phux.git")
     }
 }
+
+test "a number that came from another computer gets its name once" {
+    for (said, is) in [
+        ("@3 may still be running", "box/@3 may still be running"),
+        ("open `x @6 y`, not '@7'", "open `x box/@6 y`, not 'box/@7'"),
+        ("`phux kill box/@3` ends it", "`phux kill box/@3` ends it"),
+        ("me@10.0.0.1, @N and @", "me@10.0.0.1, @N and @"),
+        ("kill @3 on 'box'", "kill @3 on 'box'"),
+    ] {
+        std.test.assert_eq(said, named_here(said, "box"), is.clone())
+    }
+}

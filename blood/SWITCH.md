@@ -6,10 +6,6 @@ The switch goes out when the list is empty.
 
 It has two steps, each on its own word of the owner: `next` alone first, then `stable`.
 
-## Mended on a branch, not here yet
-
-- What #4420 changed in Rust, in Blood too. `tools/src/blood/cli-judge.toml` names the tests.
-
 ## To be seen
 
 - Every change to the server, the edge or the command line in Rust that came to main after this port was cut has its

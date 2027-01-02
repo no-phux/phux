@@ -186,7 +186,7 @@ priv fn phux.link.Link.not_found(l: phux.link.Link, name: str) -> phux.Refusal {
 pub fn phux.link.Link.check_outside(mut l: phux.link.Link) needs { phux.Io } fails { phux.Refusal } {
     if !(std.sys.Env.var("PHUX_ALLOW_NESTED") ?? "").is_empty() { return }
     let .Some(own) = l.own()? else { return }
-    fail phux.refused("cli_error", "this is already in ${own.at.there()} of that server",
+    fail phux.refused("cli_error", "this is already in ${own.at.text()} of that server",
         "switch sessions with the switcher there, or run this elsewhere; PHUX_ALLOW_NESTED=1 shows it all the same", 2)
 }
 

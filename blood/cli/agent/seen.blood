@@ -106,7 +106,7 @@ priv fn one(l: phux.link.Link, s: wire.SessionView, b: wire.BlockView) -> One {
         name: b.block.name.clone(), said_again: detail.said_again ?? 0,
         record: Record { name, kind: program.clone(), state: state.clone() },
         report: Report {
-            terminal: at.there(), session: s.session.name.clone(), state: state.clone(), title: title.clone(),
+            terminal: at.text(), session: s.session.name.clone(), state: state.clone(), title: title.clone(),
             agent: Identity { label: (title ?? id).clone(), id, kind: if is_agent { family(program) } else { "unknown" } },
             confidence: if said is .Some(_) { 1.0 } else { 0.0 }, attention: attention_of(state),
             cwd: if b.status is .Some(st) { st.directory.clone() } else { .None },
@@ -183,7 +183,7 @@ priv fn session_in(l: phux.link.Link, s: wire.SessionView, host: wire.BlockKey) 
     if its.len() != 1 { return .None }
     let said = detail_of<Says>(its[0])?
     let does: Option<str> = match said.activity { "idle" | "working" | "done" => .Some(said.activity.clone()), "needs_you" => .Some("blocked"), _ => .None }
-    .Some((Conversation { resource: l.address(its[0].block.alias).there(), provider: said.provider.clone(), native_id: said.native_id.clone() }, does))
+    .Some((Conversation { resource: l.address(its[0].block.alias).text(), provider: said.provider.clone(), native_id: said.native_id.clone() }, does))
 }
 
 priv fn word(a: wire.Activity) -> Option<str> { match a { .Idle => .Some("idle"), .Working => .Some("working"), .NeedsYou => .Some("blocked"), .Done => .Some("done"), .Unknown => .None } }
