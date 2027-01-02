@@ -128,8 +128,7 @@ export function typing(
     else if (e.inputType === "insertText" && hasLines(e.data ?? "")) {
       type(pasteOf(e.data ?? ""));
       forget();
-    }
-    else return;
+    } else return;
     e.preventDefault();
   });
   field.addEventListener("input", (e) => {
