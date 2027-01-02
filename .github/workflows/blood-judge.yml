@@ -17,7 +17,7 @@ permissions:
 jobs:
   programs:
     name: phux in Blood
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - &checkout
@@ -62,7 +62,7 @@ jobs:
           - { judge: switch-judge, shard: 3/3 }
           # The terminal client, with the phux that people have beside it.
           - { judge: beside-stable }
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
       - *checkout
@@ -76,7 +76,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 5
         with:
-          pattern: "{phux-tests,blood-programs}-${{ runner.arch }}"
+          pattern: "{phux-tests,phux-edge,blood-programs}-${{ runner.arch }}"
           merge-multiple: true
           path: ${{ runner.temp }}
       # As for the unit pool: a sandbox for agents and browsers, and a screen for programs with windows.
@@ -89,7 +89,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/programs"
           tar --zstd -xf "$RUNNER_TEMP/programs.tar.zst" -C "$RUNNER_TEMP/programs"
-          tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" -C "$RUNNER_TEMP/programs" --strip-components 2 target/debug/phux-edge
+          tar --zstd -xf "$RUNNER_TEMP/phux-edge.tar.zst" -C "$RUNNER_TEMP/programs"
           # With its names it is larger than its place in phux.
           strip "$RUNNER_TEMP/programs/phux-edge"
           bun tools/main.ts blood-carried put edge "$RUNNER_TEMP/programs/phux" "$RUNNER_TEMP/programs/phux-edge"
@@ -123,7 +123,7 @@ jobs:
   stops:
     name: what it said stays
     needs: programs
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - *checkout
@@ -145,7 +145,7 @@ jobs:
     name: the count
     needs: judge
     if: ${{ !cancelled() && needs.judge.result != 'skipped' }}
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       # The whole history, to know which counts are of earlier commits.
@@ -175,7 +175,7 @@ jobs:
   claude:
     name: with Claude Code
     needs: programs
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - *checkout
@@ -187,7 +187,7 @@ jobs:
       - run: |
           npm ci --ignore-scripts --prefix integrations/claude
           install -D "$RUNNER_TEMP/programs/claude-talk" plugins/claude-talk/bin/claude-talk
-          claude="$PWD/integrations/claude/node_modules/@anthropic-ai/claude-code-linux-arm64/claude"
+          claude="$PWD/integrations/claude/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
           "$claude" --version
           echo "CLAUDE=$claude" >> "$GITHUB_ENV"
       - env:
@@ -210,7 +210,7 @@ jobs:
   alone:
     name: the single file
     needs: programs
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - *checkout

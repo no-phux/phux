@@ -1,0 +1,118 @@
+# Only for a try, and nothing of it lands: the judge of port.yml on x86_64.
+name: port
+on:
+  workflow_dispatch:
+    inputs:
+      built:
+        description: The run whose archives go there and back. Without it the judge runs.
+        type: string
+        default: ""
+permissions:
+  actions: read
+  contents: read
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+jobs:
+  engine:
+    if: inputs.built == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - run: |
+          bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
+          bun tools/main.ts web-app build "$GHOSTTY_DIR/web"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: engine-x86_64-unknown-linux-gnu
+          path: ${{ env.GHOSTTY_DIR }}
+          if-no-files-found: error
+          retention-days: 3
+          overwrite: true
+
+  tests:
+    name: test build
+    needs: engine
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - uses: ./.github/actions/test-build
+        with:
+          github-token: ${{ github.token }}
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          unit-mode: workspace
+          unit-targets: ""
+          e2e: "true"
+
+  small:
+    name: an edge that fits
+    if: inputs.built == ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          build-cache: none
+      # Else it is larger than its place in phux, as on a Mac.
+      - env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: s
+        run: |
+          nix develop -c cargo build --locked -p phux-pairing --bin phux-edge
+          tar --zstd -cf "$RUNNER_TEMP/phux-edge.tar.zst" -C target/debug phux-edge
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: phux-edge-${{ runner.arch }}
+          path: ${{ runner.temp }}/phux-edge.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
+
+  judge:
+    needs: [tests, small]
+    uses: ./.github/workflows/blood-judge.yml
+    secrets:
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+
+  # The published stable, `phux update` to what the other run built, and back, with programs and a paired device that stay.
+  there-and-back:
+    name: there and back ${{ matrix.target }}
+    if: inputs.built != ''
+    # Side branches share two of the Macs.
+    concurrency:
+      group: ${{ matrix.os == 'macos-26' && (github.sha < '8' && 'mac-side-1' || 'mac-side-2') || format('back-{0}-{1}', github.run_id, matrix.os) }}
+      queue: max
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-26, target: aarch64-apple-darwin }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist
+          run-id: ${{ inputs.built }}
+          github-token: ${{ github.token }}
+      - uses: ./.github/actions/setup-bun
+      - name: Install minisign
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet minisign; exit; fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+      - run: bash packaging/blood-desktop/there-and-back.sh dist "$(jq -r .version .config/released-phux.json)"
