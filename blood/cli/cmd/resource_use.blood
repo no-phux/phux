@@ -1,4 +1,4 @@
-/// `phux resource open` and `phux resource call`: a tile of any kind, and what it can do.
+/// `phux resource open`, `made` and `call`: a tile of any kind, and what it can do.
 namespace phux.resource
 
 /// Open a tile of any kind that a creator on this server makes
@@ -52,6 +52,19 @@ pub struct Call {
     pub method: str,
     /// Its arguments, as JSON. `-` reads them from stdin. Default: `{}`.
     pub args: Option<str>,
+}
+
+/// Show what an earlier request made, by the key that it was given
+///
+/// For a script that started something with `--idempotency-key` and never heard what came of it. With nothing under that key
+/// it exits with 1, and then nothing was made.
+@derive(phux.Verb)
+@phux.Verb(name: "made")
+pub struct Made {
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.link.Opened>,
+    /// The 32 hex digits that were given with `--idempotency-key`.
+    pub key: str,
 }
 
 @derive(std.Json, std.JsonSchema)
@@ -122,6 +135,16 @@ priv fn opened(mut l: phux.link.Link, kind: phux.link.Meant, options: str, at: w
             fail phux.refused(no.code, no.message, "nothing of it is left", no.exit)
         },
     }
+}
+
+pub fn made(c: Made, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let operation = phux.link.keyed(.Some(c.key.clone()))? ?? { fail phux.refused("usage_error", "a key has 32 hex digits", "", 2) }
+    let l = phux.link.here(mut out, false)?
+    let done = l.became(operation)? ?? { fail phux.refused("no_such_target", "nothing was made under that key", "", 1) }
+    if done.blocks.is_empty() { fail phux.refused("no_such_target", "what was asked under that key made no tile", "", 1) }
+    let it = l.opened(done)?
+    if out.json { out.answer(it) } else { out.line(it.at()) }
+    0
 }
 
 pub fn call(c: Call, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {

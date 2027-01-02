@@ -60,9 +60,24 @@ pub fn Phux.start(p: Phux, w: World, m: Mission, s: Start) -> str needs { Io } f
     let bytes = if lost is .Some(had) { key_bytes(had) } else { [] }
     if bytes.len() != 16 { bytes = std.sys.Random.bytes(16) ?? { fail no("io", "the system gives no random numbers") } }
     let operation = key_text(bytes)
-    let _ = p.change(m, n, .Begin { operation: operation.clone(), at: now(), seen: s.seen.clone(), doer, lost })?
+    let _ = p.change(m, n, .Begin { operation: operation.clone(), at: now(), seen: s.seen.clone(), doer, lost: lost.clone() })?
+    if lost is .Some(_) {
+        match p.made_as(bytes)? {
+            .Nothing => {},
+            .Gone => {
+                let _ = p.change(m, n, .NotBegun { operation })?
+                let again = p.mission_at(m.at, m.session)? ?? { fail no_task(n) }
+                return p.start(w, again, s)?
+            },
+            .There(row) => {
+                let _ = p.change(m, n, .Began { operation, block: reference(row) })?
+                p.clear(board, n)
+                return text(row, "at") ?? ""
+            },
+        }
+    }
     let folder = if s.folder is .Some(f) { f.clone() } else { p.folder.clone() }
-    let argv: Vec<str> = ["launch", agent.clone(), "--session", m.session.clone(), "--name", t.title(), "--retain", "--json", "--idempotency-key", std.enc.hex_str(bytes), "-c", folder, "--"]
+    let argv: Vec<str> = ["launch", agent.clone(), "--session", m.session.clone(), "--name=${t.title()}", "--retain", "--json", "--idempotency-key", std.enc.hex_str(bytes), "-c", folder, "--"]
     argv.append_cloned(s.extra)
     argv.push(first_words(n, m.session, s.seen))
     let made = p.ask(argv) catch {
@@ -78,10 +93,24 @@ pub fn Phux.start(p: Phux, w: World, m: Mission, s: Start) -> str needs { Io } f
     }
     let id = "@${count(made, "terminal_id") ?? 0}"
     let row = [b.clone() for b in p.look()?.blocks if text(b, "at") == .Some(id.clone())]
-    if row.is_empty() { fail no("cli_error", "$id was started for task $n and has gone", "`phux mission start $n` starts another") }
+    if row.is_empty() {
+        let _ = p.change(m, n, .NotBegun { operation: operation.clone() })?
+        fail no("cli_error", "$id was started for task $n and has gone", "`phux mission start $n` starts another")
+    }
     let _ = p.change(m, n, .Began { operation, block: reference(row[0]) })?
     p.clear(board, n)
     id
+}
+
+/// What a start of that name made, which was never answered.
+priv enum Made { Nothing, Gone, There(std.json.Value) }
+
+/// Whoever asks may be in another folder now, or name another agent.
+priv fn Phux.made_as(p: Phux, name: Vec<u8>) -> Made needs { Io } fails { No } {
+    if name.len() != 16 { return .Nothing }
+    let made = p.ask(["resource", "made", std.enc.hex_str(name), "--json"]) catch { why => if why.code == "no_such_target" { return .Nothing } else { fail why } }
+    for b in p.look()?.blocks { if text(b, "at") == .Some("@${count(made, "terminal_id") ?? 0}") { return .There(b.clone()) } }
+    .Gone
 }
 
 /// Takes away what earlier starts of this task left, and of tasks that are over. Only now, so that it is there to be read

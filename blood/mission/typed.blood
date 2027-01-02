@@ -12,6 +12,8 @@ pub struct Takes {
     pub switches: Vec<(str, str)> = [],
     /// From the first word on all of it is a command.
     pub ends: bool = false,
+    /// What stands behind `--` is for a program. Else those are words like any other, which may begin with a dash.
+    pub passes: bool = false,
 }
 
 pub struct Typed { pub words: Vec<str> = [], pub named: Map<str, str> = Map.new(), pub on: Vec<str> = [], pub rest: Vec<str> = [] }
@@ -36,7 +38,11 @@ pub fn typed(command: str, words: Vec<str>, takes: Takes) -> Typed fails { No } 
     while i < words.len() {
         let w = words[i].clone()
         i += 1
-        if w == "--" { t.rest.append_cloned(words.slice(i, words.len())); break }
+        if w == "--" {
+            let behind = words.slice(i, words.len())
+            if takes.ends || takes.passes { t.rest.append_cloned(behind) } else { t.words.append_cloned(behind) }
+            break
+        }
         if !w.starts_with("-") || w == "-" {
             if takes.ends { t.rest.push(w); t.rest.append_cloned(words.slice(i, words.len())); break }
             t.words.push(w)

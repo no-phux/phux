@@ -54,6 +54,7 @@
 + `phux data rm`
 + `phux data set`
 + `phux resource call`
++ `phux resource made`
 + `phux resource open`
 + `phux theme off`
   # Command line
@@ -139,9 +140,10 @@
 - and prints a cursor that resumes it. `methods` lists what the resource answers.
 - None of them attaches or resizes.
 + and prints a cursor that resumes it. `methods` lists what the resource answers,
-+ and `call` uses one. `open` makes a tile of any kind. None of them attaches or
-+ resizes.
++ and `call` uses one. `open` makes a tile of any kind, and `made` says what an
++ earlier request made. None of them attaches or resizes.
 +   call     Use a method of a tile, as its buttons do
++   made     Show what an earlier request made, by the key that it was given
 +   open     Open a tile of any kind that a creator on this server makes
 +     $ phux resource open phux.chat/chat
 +     $ phux resource call @7 reload

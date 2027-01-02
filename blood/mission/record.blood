@@ -123,8 +123,9 @@ pub fn Phux.mission_at(p: Phux, session: str, name: str) -> Option<Mission> need
 pub fn Phux.set_goal(p: Phux, session: str, goal: str) needs { Io } fails { No } {
     loop {
         let (had, revision): (Option<str>, u64) = (.None, 0)
-        for row in p.values(session)? { if row.key == KEY { had = row.value.clone(); revision = row.revision } }
+        for row in p.values(session)? { if row.key == KEY { had = .Some((row.value ?? "").clone()); revision = row.revision } }
         let v = if had is .Some(h) { std.json.Value.parse(h) ?? { fail unfit("the goal") } } else { record([]) }
+        if had is .Some(_) && text(v, "goal") is .None { fail unfit("the goal") }
         if p.put(session, KEY, .Some(std.json.encode(with(v, "goal", word(goal)))), revision)? { return }
     }
 }
@@ -133,7 +134,7 @@ pub fn Phux.set_goal(p: Phux, session: str, goal: str) needs { Io } fails { No }
 pub fn Phux.add_task(p: Phux, m: Mission, mut t: Task) -> u64 needs { Io } fails { No } {
     let n = m.next()
     while !p.put(m.at, key_of(n), .Some(t.fitting()), 0)? { n += 1 }
-    p.say_line(m.at)?
+    p.keeps_line(m.at)
     n
 }
 
@@ -147,7 +148,7 @@ pub fn Phux.change(p: Phux, m: Mission, n: u64, step: Step) -> Task needs { Io }
         t.takes(n, step)?
         if p.put(m.at, key, .Some(t.fitting()), rows[i].revision)? { break t }
     }
-    p.say_line(m.at)?
+    p.keeps_line(m.at)
     done
 }
 
@@ -155,8 +156,16 @@ pub fn Phux.change(p: Phux, m: Mission, n: u64, step: Step) -> Task needs { Io }
 pub fn line_of(m: Mission) -> Option<str> {
     let open = [quoted(t.title()) for (_, t) in m.tasks if t.is_open()]
     if open.is_empty() { return .None }
-    .Some("${open.len()} open ${if open.len() == 1 { "task" } else { "tasks" }}: ${std.text.join(open, ", ")}")
+    let named = std.text.join(open, ", ")
+    if named.len() > LONGEST_NAMES { named = "${named[..named.floor_char_boundary(LONGEST_NAMES)]}…" }
+    .Some("${open.len()} open ${if open.len() == 1 { "task" } else { "tasks" }}: $named")
 }
+
+/// phux shows no more than the beginning.
+priv const LONGEST_NAMES: u64 = 1000
+
+/// What was asked is done by then, so nobody is told that it failed when this can't be written. The next change writes it.
+priv fn Phux.keeps_line(p: Phux, session: str) needs { Io } { p.say_line(session) ?? {} }
 
 pub fn Phux.say_line(p: Phux, session: str) needs { Io } fails { No } {
     loop {

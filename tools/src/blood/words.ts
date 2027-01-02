@@ -252,6 +252,21 @@ async function tiles(p: Person): Promise<void> {
     );
   same("nothing is left of those", await all(), there);
 
+  const key = "5a".repeat(16);
+  same("a key of nothing", (await p.phux(["resource", "made", key])).code, 1);
+  const own = await p.does(
+    "spawn",
+    "--session",
+    "tiles",
+    "--idempotency-key",
+    key,
+    "--",
+    "sleep",
+    "9",
+  );
+  same("what a key made", (await p.does("resource", "made", key)).out, own.out);
+  await p.does("kill", "--yes", own.out.trim());
+
   const text = await p.does("resource", "call", page, "text", '{"up":0,"then":9}', "--json");
   const said = JSON.parse(text.out) as { method: string; result: { up: number } };
   same("what a tile answers", [said.method, said.result.up], ["text", 0]);

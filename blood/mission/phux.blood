@@ -19,7 +19,11 @@ pub fn Phux.of(t: Typed) -> (Phux, Option<str>) needs { Io } {
     let named = t.of("--session")
     if t.of("--remote") is .Some(there) { return (Phux.new(there, ""), named) }
     let typed = named ?? ""
-    let i = typed.rfind("/") ?? { return (Phux.new("", ""), t.of("--session")) }
+    let here = Phux.new("", "")
+    let i = typed.rfind("/") ?? { return (here, named) }
+    // A session of this computer may have a slash in its name, and goes first.
+    let all = here.ask(["ls", "--json"]) ?? .Null
+    if items(at(all, "sessions")).any({ s => text(s, "name") == named }) { return (here, named) }
     (Phux.new(typed[..i].clone(), "${typed[..i + 1]}"), .Some(typed[i + 1..].clone()))
 }
 

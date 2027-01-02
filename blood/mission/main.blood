@@ -5,10 +5,13 @@ namespace mission
 priv const SCHEMA: u64 = 2
 /// It leaves room for what is said and proved.
 priv const LONGEST_BRIEF: u64 = 49_152
+/// What phux names as its server to an action that nobody typed.
+priv const NO_SERVER: str = "/dev/null/phux-action.sock"
 priv const ACTIONS: [str; 11] = ["new", "add", "show", "start", "take", "say", "done", "drop", "reopen", "import", "help"]
 
 pub fn run(words: Vec<str>) -> u8 needs { Io } {
     let out = Out.of(words)
+    if std.sys.Env.var("PHUX_SOCKET") == .Some(NO_SERVER) { return out.refuse(no("usage_error", "an action that is picked from a list reaches no server", "type `phux mission` in a terminal", 2)) }
     match try answered(words, out) { .Ok(code) => code, .Err(why) => out.refuse(why) }
 }
 
@@ -80,11 +83,12 @@ priv const LOOKS_FAR: i64 = 5
 /// Shows it again whenever it is another, until Ctrl-C. A server that is replaced meanwhile is asked again.
 priv fn Phux.follow(p: Phux, asked: Option<str>, out: Out) -> u8 needs { Io } fails { No } {
     let is_screen = !out.json && std.sys.Stdio.is_tty(1)
-    let (named, last) = (asked.clone(), "")
+    let (named, last, many) = (asked.clone(), "", 1u64)
     loop {
         match try boards(p, named) {
             .Ok((all, is_one)) => {
                 // From now on it is this one, whatever else begins.
+                many = all.len()
                 if is_one && named is .None { named = .Some("^${all[0].mission.at}") }
                 let now = if out.json { std.json.encode(document(all)) } else { std.text.join(in_lines(all, out.ink), "\n") }
                 if now != last { draw(now, is_screen, out); last = now }
@@ -96,7 +100,8 @@ priv fn Phux.follow(p: Phux, asked: Option<str>, out: Out) -> u8 needs { Io } fa
                 if is_gone { fail no("stream_ended", "the mission has gone with its session") }
             },
         }
-        std.sys.Clock.sleep(std.time.seconds(if p.there.is_empty() { LOOKS } else { LOOKS_FAR }))
+        // Each one of them is asked for by itself.
+        std.sys.Clock.sleep(std.time.seconds(std.num.max(if p.there.is_empty() { LOOKS } else { LOOKS_FAR }, (many / 4).to_i64())))
     }
 }
 
@@ -135,7 +140,7 @@ priv fn takes(command: str) -> Takes {
     match command {
         "add" => Takes { words: ["TITLE"], least: 1, options: [("-m", "--brief")] },
         "show" => Takes { words: ["N"], options: [("", "--seen")] },
-        "start" => Takes { words: ["N", "INTEGRATION"], least: 1, options: [("-c", "--cwd"), ("", "--seen")] },
+        "start" => Takes { words: ["N", "INTEGRATION"], least: 1, options: [("-c", "--cwd"), ("", "--seen")], passes: true },
         "take" => Takes { words: ["N"], least: 1, options: [("", "--block")] },
         "say" => Takes { words: ["TEXT"], least: 1, options: [("-t", "--task")] },
         "done" => Takes { words: [], options: [("-t", "--task"), ("-m", "--note")], ends: true },
@@ -148,7 +153,6 @@ priv fn takes(command: str) -> Takes {
 priv fn on_mission(command: str, words: Vec<str>, out: Out) -> u8 needs { Io } fails { No } {
     if !is_action(command) { fail misuse("`phux mission` has no action ${quoted(command)}", "") }
     let t = typed(command, words, takes(command))?
-    if !t.rest.is_empty() && command != "start" && command != "done" { fail misuse("`phux mission $command` takes nothing after `--`", command) }
     let (p, named) = Phux.of(t)
     let w = p.look()?
     let m = p.meant(w, named)?
