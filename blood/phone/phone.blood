@@ -322,5 +322,5 @@ pub fn no_way(handle: u64, line: u32, bytes: [u8]) {
     let why = std.text.from_utf8_lossy(bytes)
     let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
     defer std.hot.box_put<Held>(handle, move h)
-    provide { std.os.Libc } { provide { std.sys.Host } { for l in mut h.app.lines { if l.id.n == line { l.never_called(why) } } } }
+    provide { std.os.Libc } { provide { std.sys.Host } { for l in mut h.app.lines { if l.id.n == line { l.never_called("", why) } } } }
 }

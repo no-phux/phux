@@ -78,3 +78,17 @@ test "a way that cannot be started is drawn as lost, though nothing else happens
         a.lines[0].server.close()
     } } }
 }
+
+test "a line knows as it opens whether another way there would be one of its own" {
+    provide { std.sys.Host } { provide { std.os.Libc } { provide { native.AppSys, native.AppHost.Memory } {
+        let e = Edge.new("", true)
+        let a = desk.app.App.new(false)
+        a.hosts_said(.Ran { what: "hosts", status: .Some(0), out: "{\"hosts\":[{\"name\":\"box\",\"endpoint\":\"quic://box:7\"},{\"name\":\"old\",\"endpoint\":\"ssh://old\"}]}", err: "" })
+        a.effects.clear()
+        for name in ["box", "old"] { let _ = a.dial(name, .Last) }
+        let _ = e.turn(mut a, 0)
+        let own = [(l.computer.clone(), l.server.two_ways) for l in a.lines]
+        Edge.close(move e)
+        assert own == [("box", true), ("old", false)]
+    } } }
+}

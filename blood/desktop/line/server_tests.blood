@@ -45,7 +45,7 @@ test "a try that is asked for while another is under way follows it at once, and
         assert l.server.stands is .Trying && l.server.wake(l.core.now_ns) == .Some(l.core.now_ns)
         let _ = l.turn()
         assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
-        l.server.never_called(mut l.core, "no server there")
+        l.never_called(l.server.door_path.clone(), "no server there")
         assert l.server.stands is .Lost
         l.server.close()
     } }
@@ -128,19 +128,19 @@ test "an older phux is asked for the way alone, at once, and each time that a pe
         l.server.starts = true
         let _ = l.turn()
         assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
-        l.server.never_called(mut l.core, "phux: error: unexpected argument '--start' found")
+        l.never_called(l.server.door_path.clone(), "phux: error: unexpected argument '--start' found")
         assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--" && l.server.stands is .Trying
-        l.server.never_called(mut l.core, "no route")
+        l.never_called(l.server.door_path.clone(), "no route")
         assert l.core.client.connection is .Lost { why, .. } && why == "no route"
         l.server.try_now()
         let _ = l.turn()
         assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
-        l.server.never_called(mut l.core, "phux: error: unexpected argument '--start' found")
+        l.never_called(l.server.door_path.clone(), "phux: error: unexpected argument '--start' found")
         assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--"
         // Also when the person asks while that try is under way.
         l.server.starts = true
         l.server.try_now()
-        l.server.never_called(mut l.core, "no route")
+        l.never_called(l.server.door_path.clone(), "no route")
         let _ = l.turn()
         assert (std.mem.take(mut l.server.calls) ?? [])[0] == "--start"
         l.server.close()
@@ -153,7 +153,7 @@ test "a server is started on another computer only for a person who goes there, 
         let _ = l.turn()
         let way = std.mem.take(mut l.server.calls) ?? []
         assert way.len() == 3 && way[0] == "--" && way[1] == "box"
-        l.server.never_called(mut l.core, "lost")
+        l.never_called(l.server.door_path.clone(), "lost")
         l.server.starts = true
         l.server.try_now()
         let _ = l.turn()

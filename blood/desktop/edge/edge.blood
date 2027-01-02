@@ -18,8 +18,8 @@ pub linear struct Edge {
     priv watched: Vec<Watched> = [],
     priv looked: u64 = 0,
     pub front: bool = false,
-    /// The programs that are the way to another computer, by tag, and the line each is for.
-    priv ways: Vec<(u64, u32)>,
+    /// The programs that are the way to another computer, by tag, the line each is for, and the door where it is to call.
+    priv ways: Vec<(u64, u32, str)>,
     /// Ports of other computers that are here, for links.
     priv ports: bphux.net.Ports<desk.app.Reach> = bphux.net.Ports.new(),
     /// The sign-in that is going on.
@@ -114,6 +114,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Dial { n, computer, target, starts } => {
                 let l = desk.line.Line.open(n, computer, e.socket, target.clone())
                 l.server.starts = starts
+                l.server.two_ways = a.has_two_ways(computer)
                 l.core.near = e.near && computer.is_empty()
                 a.lines.push(move l)
             },
@@ -163,13 +164,14 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
     for l in mut a.lines {
         let .Some(way) = std.mem.take(mut l.server.calls) else { continue }
         let argv: Vec<str> = [e.phux.clone(), "host-pipe"]
+        let door = if way.is_empty() { "" } else { way[way.len() - 1].clone() }
         argv.append_move(way)
         let tag = e.asked.len()
         let task = bphux.net.Task { tag, argv, limit_ns: LIMIT_NS, errors: true, most: MOST }
-        if !e.jobs.start(task, now_ns) { l.never_called(""); continue }
+        if !e.jobs.start(task, now_ns) { l.never_called(door, ""); continue }
         e.jobs.leave(tag)
         e.asked.push(desk.app.Asker { win: 0, area: "", what: "" })
-        e.ways.push((tag, l.id.n))
+        e.ways.push((tag, l.id.n, door))
     }
     let done = e.jobs.look(now_ns)
     if !done.is_empty() { a.behind = true }
@@ -198,12 +200,11 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             continue
         }
         if e.ways.find_index({ w => w.0 == d.tag }) is .Some(i) {
-            let n = e.ways[i].1
-            e.ways.retain { w => w.0 != d.tag }
+            let (_, n, door) = e.ways.remove(i) ?? { continue }
             // It did call, and what it said may still have to be read.
             if d.status == .Some(0) { continue }
             let said = first_line(d.err)
-            for l in mut a.lines { if l.id.n == n { l.never_called(said) } }
+            for l in mut a.lines { if l.id.n == n { l.never_called(door, said) } }
             continue
         }
         let to = e.asked[d.tag].clone()
