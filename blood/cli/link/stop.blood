@@ -16,7 +16,10 @@ pub fn stopped(mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal }
         },
         .Live => {},
     }
-    let pid = phux.link.here(mut out, false)?.pid() ?? 0
+    let link = phux.link.here(mut out, false)?
+    let pid = link.pid() ?? 0
+    // The server waits for who is still connected.
+    link.close()
     let told = pid > 0 && (try std.sys.Process.kill(pid.to_u64(), std.os.SIGTERM)) is .Ok(_)
     if !told {
         fail phux.refused("cli_error", "the server can't be ended from here: its process is not known, or another user's", "`phux status` says which process it is", 1)

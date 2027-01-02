@@ -15,7 +15,7 @@ pub fn began_at(pid: i32) -> Option<u64> needs { std.sys.Fs, Bsd } {
 /// The words that it was started with.
 priv fn words_of_proc(pid: i32) -> Vec<str> needs { std.sys.Fs, Bsd } {
     if std.os.target() is .MacOs { return mac_args(mac_says([1, 49, pid]) ?? { return [] }) }
-    let text = std.sys.Fs.read_text("/proc/$pid/cmdline") ?? { return [] }
+    let text = said_by_system("/proc/$pid/cmdline") ?? { return [] }
     let all: Vec<str> = []
     for word in text.split("\0") { all.push(word.clone()) }
     while !all.is_empty() && all[all.len() - 1].is_empty() { all.truncate(all.len() - 1) }

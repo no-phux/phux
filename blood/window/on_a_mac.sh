@@ -81,10 +81,12 @@ if [ "$throwaway" = 1 ]; then
     check "without a permission the tile says which" has "Screen & System Audio Recording" cat "$here/refused" "$here/log"
     # Only on a machine that is thrown away. Nobody is there to switch it on, and it is given to phux Server.app alone: what is
     # counted as another program stays without.
-    for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
-        sudo -n sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$service','sh.phux.server',0,2,4,1,'UNUSED',0,strftime('%s','now'))"
-        said $? "this machine gives $service to sh.phux.server"
-    done
+    allows() { sudo -n sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$1','sh.phux.server',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; }
+    allows kTCCServiceScreenCapture && allows kTCCServicePostEvent
+    said $? "this machine gives Screen Recording and keys to sh.phux.server"
+    # macOS writes its own no a moment after it was asked, so this is given until the server hears of it.
+    may_type() { allows kTCCServiceAccessibility && "$phux" server permissions | grep "^Accessibility: *granted"; }
+    check "and Accessibility, and the server that runs knows it" may_type
 fi
 
 echo "what is in this file" >"$here/notes.txt"

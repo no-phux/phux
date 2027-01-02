@@ -82,6 +82,8 @@ pub linear struct Terminal {
     pub may_have_ended: bool = false,
     /// The server ends too.
     pub server_ends: bool = false,
+    /// Its programs were told to end because of that.
+    priv ends_for_server: bool = false,
 }
 
 priv fn Terminal.new(n: u64, move screen: Screen, move child: Child) -> Terminal {
@@ -249,6 +251,17 @@ pub fn Terminal.stop(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty
     t.close(now, mut news)
 }
 
+/// The same because the server ends. It asks nobody, so nobody hears how they ended.
+pub fn Terminal.hang_up(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty } {
+    if t.stage is .Closes { .. } || t.stage is .Carried || t.is_over() { return }
+    t.server_ends = true
+    t.ends_for_server = true
+    t.close(now, mut news)
+}
+
+/// Whether its programs are told to end, and are not gone yet.
+pub fn Terminal.is_closing(t: Terminal) -> bool { t.stage is .Closes { .. } }
+
 priv fn Terminal.close(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty } {
     let groups: Vec<i32> = []
     if t.child.leader() is .Some(front) { if front != t.child.pid { groups.push(front) } }
@@ -299,7 +312,7 @@ priv fn Terminal.is_in_doubt(t: Terminal, how: Outcome, now: u64) -> bool {
     (by == std.os.SIGHUP || by == std.os.SIGTERM) && !t.was_asked(now)
 }
 
-priv fn Terminal.ends_with_server(t: Terminal, how: Outcome, now: u64) -> bool { t.server_ends && t.is_in_doubt(how, now) }
+priv fn Terminal.ends_with_server(t: Terminal, how: Outcome, now: u64) -> bool { t.ends_for_server || t.server_ends && t.is_in_doubt(how, now) }
 
 priv fn Terminal.was_asked(t: Terminal, now: u64) -> bool { match t.asked { .Some(at) => now < at + ASKED_NS, .None => false } }
 

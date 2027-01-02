@@ -215,7 +215,7 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
     }
     // The same each time, as one that was asked before has to be the same still.
     h.choose(i, mut asked, ask.operation)
-    if is_new { edge.check(asked, h.m, caller, viewer)? }
+    if is_new { edge.check(asked, h.m, caller, viewer)?; h.may_make(asked.op)? }
     let now: Then = .Client { client, request_id: ask.request_id }
     h.change_as(ask.operation, caller, viewer.rights, .Op(asked.op.clone()), Beside { options: asked.options.clone() }, now) catch { why => {
         let ready = client.Apply { op: asked.op.clone(), ..ask.clone() }

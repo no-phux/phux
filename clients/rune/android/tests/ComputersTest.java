@@ -260,7 +260,8 @@ public final class ComputersTest implements Computers.Vault {
         return field;
     }
 
-    /** Gboard kept some of the Escapes that it saw. It gets one only to end what it composes. */
+    /** Gboard kept some of the Escapes that it saw. It gets one only to end what it composes. And it wrote ㅊ for
+     *  Control-C: a letter is asked what is held with it, and no other key is. */
     private static void escapeIsTakenBeforeTheKeyboard() throws Exception {
         java.lang.reflect.Field raw = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
         raw.setAccessible(true);
@@ -270,7 +271,10 @@ public final class ComputersTest implements Computers.Vault {
         KeyEvent press = (KeyEvent) unsafe.allocateInstance(KeyEvent.class);
         field(editor, "composing").set(editor, "");
         assert taken(editor, KeyEvent.KEYCODE_ESCAPE, press) : "Escape goes to the keyboard app";
-        assert !taken(editor, KeyEvent.KEYCODE_A, press) : "a letter passes the keyboard app by";
+        for (int code : new int[] {KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_1, KeyEvent.KEYCODE_DEL})
+            assert !taken(editor, code, press) : "key " + code + " passes the keyboard app by";
+        for (int code : new int[] {KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_C, KeyEvent.KEYCODE_Z})
+            assert taken(editor, code, press) : "letter " + code + " goes to the keyboard app, whatever is held";
         field(editor, "composing").set(editor, "ni");
         assert !taken(editor, KeyEvent.KEYCODE_ESCAPE, press) : "Escape cannot end what is composed";
     }
@@ -289,10 +293,10 @@ public final class ComputersTest implements Computers.Vault {
             {KeyEvent.KEYCODE_FORWARD_DEL, 0xf728}, {KeyEvent.KEYCODE_INSERT, 0xf727},
             {KeyEvent.KEYCODE_F1, 0xf704}, {KeyEvent.KEYCODE_F12, 0xf70f},
             {KeyEvent.KEYCODE_DEL, 127}, {KeyEvent.KEYCODE_DPAD_RIGHT, 0xf703}};
-        for (int[] key : keys) assert Workspace.namedKey(key[0]) == key[1] : "key code " + key[0];
+        for (int[] key : keys) assert ChordKey.namedKey(key[0]) == key[1] : "key code " + key[0];
         // These write text: a colon with Shift is what the layout says.
         for (int code : new int[]{KeyEvent.KEYCODE_SEMICOLON, KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_LEFT_BRACKET, KeyEvent.KEYCODE_A})
-            assert Workspace.namedKey(code) == 0 : code;
+            assert ChordKey.namedKey(code) == 0 : code;
         assert ChordKey.packed(0xf701, false, false, false, false, true) == 0x10f701 : "a held arrow repeats";
         assert ChordKey.packed('c', false, true, false, false, false) == 0x80063 : "Control-C";
         assert ChordKey.packed('k', true, false, false, false, false) == 0x1006b : "Command-K, from Meta";

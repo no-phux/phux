@@ -103,14 +103,24 @@ pub fn line(t: Typing, f: desk.base.Facts, x: desk.base.Share, wide: f32, points
         v.stack("both", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             told(x, f, here, t.whole, mut v)
             v.col("field", ui.Box { w: .Fill, h: .Fill, style: v.style(field) }) { mut v => for i in 0..t.rows.len() { row(t, i, f, here, x.composing.is_empty(), mut v) } }
+            // A press there is for these rows. The field below would take it, and the keyboard of `ui` with it: what
+            // an input method puts together then stays in that field, which has no ink.
+            v.on_input { move e => pointing(e, f, (from, AROUND), points) }
         }
     }
-    v.on_input { move e => match e.kind {
-        .Down { button: .Left, clicks } => .Send(.Point { x: e.x, y: e.y, clicks: if e.mods.shift { 0 } else { clicks.to_u64() } }),
-        .Move => if points { .Send(.Point { x: e.x, y: e.y, clicks: 0 }) } else { .Pass },
+    v.on_input { move e => pointing(e, f, (0.0, 0.0), points) }
+}
+
+/// A press on the line, and the pointer while it is held. `from` is where the pressed part of the line begins. A
+/// finger sets the cursor and no more, as in every field of `ui` on a phone.
+priv fn pointing(e: ui.InputEvent, f: desk.base.Facts, from: (f32, f32), points: bool) -> ui.Reply<Msg> {
+    let (x, y, finger) = (e.x + from.0, e.y + from.1, f.hand is .Some(_))
+    match e.kind {
+        .Down { button: .Left, clicks } => .Send(.Point { x, y, clicks: if e.mods.shift { 0 } else if finger { 1 } else { clicks.to_u64() } }),
+        .Move => if points && !finger { .Send(.Point { x, y, clicks: 0 }) } else { .Pass },
         .Up { button: .Left } | .Cancel => if points { .Send(.Leave) } else { .Pass },
         _ => .Pass,
-    } }
+    }
 }
 
 /// Sends what is typed, for who has no Return at hand.
