@@ -250,3 +250,15 @@ test "who says nothing more gets all that it asked for, and who is cut only why"
         }
     }
 }
+
+test "the system holds only a little for who reads nothing" {
+    provide { std.os.Libc } {
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        holds_little(ours)
+        let n: u64 = 0
+        for _ in 0..1000u64 { if (try std.os.send(ours, std.Vec.filled(4096, 0u8))) is .Ok(k) { n += k } else { break } }
+        assert n >= 4096 && n <= 65536
+        std.os.close_quiet(move ours)
+        std.os.close_quiet(move theirs)
+    }
+}

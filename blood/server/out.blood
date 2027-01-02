@@ -11,9 +11,9 @@ pub const BEHIND: u64 = 1048576
 pub const MOST_WAITS: u64 = 33554432
 /// The connection has no more of it than this, a part of a picture and a piece of what a forward carries. What it has
 /// keeps its order, whatever is typed then.
-priv const AT_A_TIME: u64 = 65536
+priv const AT_A_TIME: u64 = 16384
 /// After so much of one view another has its turn, if one waits.
-priv const OF_ONE: u64 = 16384
+priv const OF_ONE: u64 = 4096
 
 /// What a message is about. It keeps its place among all else about that.
 @derive(Copy, Eq)

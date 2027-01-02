@@ -1,0 +1,29 @@
+namespace phuxd
+
+test "what is due comes in order of time, and the rest waits" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        h.timers = Timers.new()
+        h.timer(30, .Counts)
+        h.timer(10, .Awake)
+        h.timer(10, .Stamps)
+        let key = h.timer_to_stop(5, .Logged)
+        assert h.timers.next_at() == Option.Some(h.now + 5)
+        h.stops_timer(key)
+        assert h.timers.next_at() == Option.Some(h.now + 10)
+        assert h.timers.take_due(h.now + 9).is_empty()
+        assert h.timers.take_due(h.now + 29) == [Due.Awake, Due.Stamps]
+        assert h.timers.of(.Counts) == [h.now + 30]
+    }
+}
+
+test "a request that was answered leaves no timer" {
+    provide { std.sys.Host } {
+        let h = bare_host()?
+        h.timers = Timers.new()
+        let number = h.waits(.Text(0), 20_000)
+        assert h.timers.of(.Call(number)).len() == 1
+        h.answered(number, .Err(misasked("gone")))
+        assert h.timers.next_at() is .None
+    }
+}

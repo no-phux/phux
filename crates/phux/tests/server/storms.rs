@@ -150,3 +150,41 @@ fn nothing_that_is_printed_stops_it() {
         late.shows(view, "all of it");
     }
 }
+
+/// What is under way comes before a letter, which over a slow line takes long:
+/// this much is most of a second at 1 Mbit. The system holds 64 KiB of it. One
+/// message can be 32 KiB, so a single letter says little.
+#[test]
+fn a_letter_waits_for_little_of_what_another_block_prints() {
+    const MOST: usize = 104 * 1024;
+    let server = Server::new();
+    let mut near = Client::new(&server.socket());
+    let work = session(&mut near, "work");
+    let [typed, flood] = ["exec cat", "while :; do seq 100000 199999; done"].map(|script| {
+        let tab = OpenTab::of(command(&["/bin/sh", "-c", script]));
+        made(&near.done(&Request::open_tab(work, None, &tab)))
+    });
+    let seen = near.open_view(typed, Some((80, 24)));
+    near.open_view(flood, Some((80, 24)));
+    let mut slow = Client::new(&server.socket());
+    let view = slow.open_view(typed, Some((80, 24)));
+    let beside = slow.open_view(flood, Some((80, 24)));
+    let mut waited = [0; 9];
+    for (n, waited) in waited.iter_mut().enumerate() {
+        let letter = format!("letter-{n};");
+        let had = slow.views[&beside].cuts;
+        slow.until("a new picture, as it was behind", |slow| {
+            slow.views[&beside].cuts > had
+        });
+        // It reads nothing until there is more than it can be sent.
+        let enough = near.read + 2_000_000;
+        near.until("much of it", |near| near.read > enough);
+        slow.type_in(view, &letter);
+        near.shows(seen, &letter);
+        let before = slow.read;
+        slow.shows(view, &letter);
+        *waited = slow.read - before;
+    }
+    waited.sort_unstable();
+    assert!(waited[4] <= MOST, "letters came behind {waited:?} bytes");
+}

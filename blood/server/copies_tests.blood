@@ -21,7 +21,7 @@ test "the store is copied again and again, also after one that failed, and a new
         h.copied(.Failed(.Missing("x")))
         assert h.notes.len() == 1 && h.copies_after(HOUR)
         h.kept = Kept.new(7)
-        h.timers = []
+        h.timers = Timers.new()
         h.begins_copies()
         assert h.copies_after(0) && !h.has_work()
     }

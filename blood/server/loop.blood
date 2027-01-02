@@ -340,6 +340,7 @@ priv fn Loop.let_in(mut l: Loop, words: Words, now: u64) needs { Io } fails { st
                 let ours = false
                 if peer is .Ok(p) { ours = is_us(std.os.current_euid(), p.uid()); pid = p.pid() }
                 if !ours || !has_room_for(l.conns, words) { std.os.close_quiet(move fd); continue }
+                if words is .Phux { holds_little(fd) }
                 let c = Conn.new(l.next, move fd, peer_of(pid, l.socket, std.sys.Process.pid().to_i32()), now)
                 l.next += 1
                 if words is .Browser { c.words = words; c.stage = .Greets { until_ns: now + ANSWERED_NS } }

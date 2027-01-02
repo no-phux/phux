@@ -264,6 +264,16 @@ pub fn Conn.close(move c: Conn) needs { std.os.Libc } {
     std.os.close_quiet(move fd)
 }
 
+/// The system holds only so much for a client that is slow, and Linux twice that. A letter can't go before what is in there.
+/// Linux would hold 208 KiB, and macOS has 8.
+priv const SENDS: i32 = 32768
+priv const SO_SNDBUF_LINUX: i32 = 7
+
+/// Without it letters may wait longer, and nothing else.
+pub fn holds_little(fd: std.os.Fd) needs { std.os.Libc } {
+    if std.os.target() is .Linux { std.os.set_option(fd, std.os.SOL_SOCKET, SO_SNDBUF_LINUX, SENDS) ?? {} }
+}
+
 /// Writes what it takes. A connection that is not read waits by itself: nobody else does.
 pub fn Conn.write(mut c: Conn) needs { std.os.Libc } {
     // All that such a program hears is the answer.
