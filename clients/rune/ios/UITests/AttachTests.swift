@@ -66,14 +66,12 @@ final class AttachTests: XCTestCase {
         item.tap()
     }
 
-    /// The system asks for the microphone, and then for speech.
+    /// The system asks for the microphone.
     @MainActor
     private func allow() {
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        for _ in 0..<2 {
-            let yes = system.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "OK"])).firstMatch
-            if yes.waitForExistence(timeout: 6) { yes.tap() }
-        }
+        let yes = system.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "OK"])).firstMatch
+        if yes.waitForExistence(timeout: 6) { yes.tap() }
     }
 
     @MainActor

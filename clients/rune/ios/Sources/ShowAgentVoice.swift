@@ -25,14 +25,11 @@ final class ShowAgentVoice {
 
     init(folder: URL) { self.folder = folder }
 
-    /// Asks for the microphone and speech recognition when nobody did before.
+    /// Asks for the microphone when nobody did before. The permission for speech is for what Apple's servers write
+    /// down, and here the phone does it.
     func allowed() async -> Bool {
         guard await AVAudioApplication.requestRecordPermission() else {
             trouble = "The microphone is off for Phux in Settings."
-            return false
-        }
-        guard await Self.speechAuthorization() == .authorized else {
-            trouble = "Speech recognition is off for Phux in Settings."
             return false
         }
         guard !closed else { return false }
@@ -45,13 +42,6 @@ final class ShowAgentVoice {
             } catch { self?.model = .failure(error) }
         }
         return true
-    }
-
-    /// Built outside the main actor: Speech answers on its own queue.
-    nonisolated private static func speechAuthorization() async -> SFSpeechRecognizerAuthorizationStatus {
-        await withCheckedContinuation { done in
-            SFSpeechRecognizer.requestAuthorization { done.resume(returning: $0) }
-        }
     }
 
     /// Listens if it may and does not. `time` is now, since the showing began.
