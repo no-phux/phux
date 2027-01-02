@@ -1,10 +1,10 @@
 {
   "desk.app.bench_crowd_prints": 14,
-  "desk.app.bench_crowd_switch": 1049,
-  "desk.app.bench_cursor_repeat": 67,
-  "desk.app.bench_find_letter": 1438,
-  "desk.app.bench_keys_step": 279,
-  "desk.app.bench_picture_key": 75,
-  "desk.app.bench_picture_next": 99,
-  "desk.app.bench_window": 338
+  "desk.app.bench_crowd_switch": 851,
+  "desk.app.bench_cursor_repeat": 81,
+  "desk.app.bench_find_letter": 2303,
+  "desk.app.bench_keys_step": 711,
+  "desk.app.bench_picture_key": 74,
+  "desk.app.bench_picture_next": 98,
+  "desk.app.bench_window": 380
 }
