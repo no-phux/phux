@@ -213,7 +213,7 @@ pub fn Target.presses(t: Target, id: str) -> Option<(f64, f64)> needs { Mac } fa
 }
 
 priv const SEE: str = "this Mac does not let phux see its screen yet. Switch on phux Server in System Settings, Privacy & Security, Screen & System Audio Recording, and open this again. `phux server permissions` says what is allowed"
-priv const ACT: str = "this Mac does not let phux type and click yet. Switch on phux Server in System Settings, Privacy & Security, Accessibility. `phux server permissions` says what is allowed"
+priv const ACT: str = "this Mac does not let phux type and click yet. Switch on phux Server in System Settings, Privacy & Security, Accessibility, and open this again. `phux server permissions` says what is allowed"
 
 /// Loads what macOS has for this. No other program of phux pays for it.
 pub fn loads() -> bool needs { Mac } { if std.os.target() is .MacOs { Mac.loads() != 0 } else { true } }
