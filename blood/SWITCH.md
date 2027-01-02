@@ -54,12 +54,8 @@ the owner, and for this list to be empty. Whoever mends one of these takes its l
 ## Goes in with the switch itself
 
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
-- The docs of the new command `data`, which keeps values for scripts, and of `open` and `call` under `resource`, which make a tile of
-  any kind and use it.
 - Before `stable`: the server tells clients what its plugins keep with a session. The question before one closes names it on a
   computer, which asks its own `phux plugin list`. A phone has none, and one for another computer names only the plugins of this one.
-- The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
-  the whole plugin for them, unless it says `manifest = 2`.
 
 ## If `next` has to go back
 

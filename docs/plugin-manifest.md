@@ -28,6 +28,13 @@ For `phux-plugin.toml` of a [plugin](./plugins.md#manifest-fields).
   Keep `min_phux_version` at the oldest phux the package works with, a 1.x
   version: an older phux refuses a package that asks for a newer one, whatever
   else it carries.
+- With a `command` at the top ([a word for `phux`](./plugins.md#a-word-for-phux)),
+  `command_default` names the action that the word alone runs.
+- `[[keeps]]` names a value that the plugin keeps with a session, so that phux
+  says what would be lost before the session ends: `key` is the name of the
+  value, `title` what it is, such as `a board`. `line`, if present, is the name
+  of another value that says in one line what is in it now. At most eight.
+  phux up to 2.2 knows neither this nor `command_default`.
 - Lua script names share the eight-entry limit and ID namespace with
   `[[startup]]`. Paths are relative, `/`-separated `.lua` files under the plugin
   root; symlinks are refused, including intermediate directories.

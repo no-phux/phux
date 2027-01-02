@@ -270,7 +270,7 @@ whoever typed it may, and no more. It starts in the package like every action;
 A word has at most 32 lower-case letters, digits and `-`, a letter first. phux's
 own words win, and when two plugins bring the same one, neither runs; `phux plugin
 enable`, `link` and `install` say so. `phux plugin log` notes that an action
-started, without the words behind it. phux 2.0.4 and older refuse a manifest with
+started, without the words behind it. phux 2.2 and older refuse a manifest with
 `command` at its top, unless it also says `manifest = 2`.
 
 `PHUX_ACTION_CONTEXT` is versioned JSON (at most 16 KiB) with `schema_version`,

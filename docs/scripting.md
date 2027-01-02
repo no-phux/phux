@@ -244,6 +244,24 @@ takes its toast, sound and system notification; `off` takes the counts too, and
 `phux ls` shows it (`notices` in the JSON). An approval is still told, a
 question asked in the pane is not. What phux 1.x muted is not muted in 2.0.
 
+## Keeping values
+
+`phux data` keeps text of at most 64 KiB under a name, with the server or with the
+session, tab or pane that `-t` names, and it goes with that one. Lua has the same
+values as [`phux.data`](./lua-api.md).
+
+```sh
+phux data set acme.notes/open 'fix the redirect' -t work
+phux data get acme.notes/open -t work
+phux data list acme.notes/ -t work --json
+phux data rm acme.notes/open -t work
+```
+
+`get` exits 1 when there is none. Each write gives a value a new `revision`. Pass
+the one you read, `set --revision 7`, and a value that somebody wrote since stays:
+the command exits 3 (`data_changed`), and you read again. `--revision 0` writes only
+if there is none yet.
+
 ## Notes
 
 `phux notify` tells the person something without writing into a pane:
