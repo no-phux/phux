@@ -34,7 +34,7 @@ pub enum TalkNews {
     /// What changed since, in this order. It fits into one chunk.
     Changes(Vec<TalkChange>),
     /// What became of a wish: the result, or what the program says against it.
-    Done(u64, Result<std.json.Value, str>),
+    Done(u64, Result<std.json.Value, TalkNo>),
     /// All that the agent asks now.
     Asks(std.json.Value),
 }

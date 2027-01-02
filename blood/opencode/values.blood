@@ -1,0 +1,63 @@
+/// Reads JSON whose form only OpenCode decides. What is not as expected is not there.
+namespace opencode
+
+priv fn text_in(v: std.json.Value, name: str) -> Option<str> { v.get_view(name)?.as_str() }
+priv fn part_in(v: std.json.Value, name: str) -> std.json.Value { v.get_view(name).cloned() ?? .Null }
+priv fn has_in(v: std.json.Value, name: str) -> bool { if v.get_view(name) is .Some(is) { !is.is_null() } else { false } }
+priv fn is_true(v: std.json.Value, name: str) -> bool { part_in(v, name).as_bool() == Option.Some(true) }
+priv fn number_in(v: std.json.Value, name: str) -> Option<u64> { let n = part_in(v, name).as_i64()?; if n < 0 { .None } else { .Some(n.to_u64()) } }
+
+priv fn items_in(v: std.json.Value, name: str) -> Vec<std.json.Value> {
+    let .List { items } = part_in(v, name) else { return [] }
+    let all: Vec<std.json.Value> = []
+    for i in 0..items.len() { all.push(items[i].clone()) }
+    all
+}
+
+/// A list of texts, which may be missing. None when anything else is in it: to leave that out would hide it.
+priv fn texts_in(v: std.json.Value, name: str) -> Option<Vec<str>> {
+    if !has_in(v, name) { return .Some([]) }
+    if !(part_in(v, name) is .List { .. }) { return .None }
+    let all: Vec<str> = []
+    for one in items_in(v, name) { all.push(one.as_str()?) }
+    .Some(all)
+}
+
+/// The fields of an object, in its order. None when it is none.
+priv fn fields_of(v: std.json.Value) -> Option<Vec<(str, std.json.Value)>> {
+    let .Object { keys, values } = v else { return .None }
+    let all: Vec<(str, std.json.Value)> = []
+    for i in 0..keys.len() { all.push((keys[i].clone(), values[i].clone())) }
+    .Some(all)
+}
+
+priv fn quoted(text: str) -> str { std.json.encode(text) }
+
+/// `text`, when there is something to see in it.
+priv fn some(text: str) -> Option<str> { if text.trim().is_empty() { .None } else { .Some(text.clone()) } }
+
+priv fn either(one: Option<str>, other: Option<str>) -> Option<str> { if one is .Some(_) { one.clone() } else { other.clone() } }
+
+/// A name, or another text that is one line and short.
+priv fn name(text: str) -> str { agents.one_line(text, agents.MOST_NAME) }
+
+/// A character that shows nothing or may change what stands around it. Who allows a command by its text has to know of
+/// each, so joiners, other ends of a line, soft hyphens, fillers and what picks a form of a letter count too. What picks the
+/// form of a picture (U+FE00 to U+FE0F) doesn't: many pictures have one.
+priv fn is_unseen(c: u32) -> bool {
+    agents.is_control(c) || wire.is_unseen(c) || HIDES.any { one => c >= one.0 && c <= one.1 }
+}
+priv const HIDES: [(u32, u32); 9] = [(0xad, 0xad), (0x34f, 0x34f), (0x115f, 0x1160), (0x180b, 0x180f), (0x200c, 0x200d), (0x2028, 0x2029), (0x3164, 0x3164), (0xffa0, 0xffa0), (0xe0080, 0xe0fff)]
+
+/// `text` with everything in it to be seen. Its own lines and tabs stay.
+priv fn plain(text: str) -> str {
+    let out = ""
+    for c in text.chars() {
+        let n: u32 = c
+        if is_unseen(n) && n != 10 && n != 9 { out.push("\\u{${std.text.fmt_hex_u64(n.to_u64(), 0)}}") } else { std.text.push_char(mut out, c) }
+    }
+    out
+}
+
+/// The same in one line.
+priv fn in_a_line(text: str) -> str { plain(text).replace("\n", "\\n") }

@@ -8,6 +8,49 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
 jobs:
+  mac:
+    name: on a Mac
+    concurrency:
+      group: ${{ github.sha < '8' && 'mac-side-2' || 'mac-side-1' }}
+      queue: max
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      # A release carries the edge, which reads what an administrator of the Mac forbids.
+      - name: Install Rust
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: port-mac-edge
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: "true"
+      # Else it is larger than its place in phux.
+      - name: Compile the edge
+        env:
+          CARGO_PROFILE_DEV_OPT_LEVEL: s
+          CARGO_PROFILE_DEV_DEBUG: "0"
+        run: cargo build --locked -p phux-pairing --bin phux-edge
+      - name: Build it
+        run: |
+          own="$RUNNER_TEMP/own"
+          mkdir "$own"
+          bun tools/main.ts blood-store check
+          (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$own/phux")
+          strip -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
+          codesign --force --sign - "$RUNNER_TEMP/phux-edge"
+          bun tools/main.ts blood-carried put edge "$own/phux" "$RUNNER_TEMP/phux-edge"
+          codesign --force --sign - "$own/phux"
+      - name: Its windows and its screen
+        env:
+          PHUX_PROFILE: mac-windows
+        run: sh blood/window/on_a_mac.sh --throwaway "$RUNNER_TEMP/own/phux"
   own-service:
     name: this phux, service
     runs-on: macos-26

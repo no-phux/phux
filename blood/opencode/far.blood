@@ -1,0 +1,97 @@
+/// What a talk needs of the world: OpenCode's service, phux and a clock.
+namespace opencode
+
+/// Why there is no answer.
+pub enum Failed {
+    /// The request was not sent, as this says for a person.
+    NotSent(str),
+    NotReached,
+    /// It was sent, and what became of it is not known.
+    Lost,
+    /// The answer is larger than phux takes.
+    TooLarge,
+    /// The service says no.
+    Refused { status: u16, why: str },
+    /// It says something that this does not understand.
+    Unreadable,
+}
+
+/// The same for a person.
+pub fn Failed.why(f: Failed) -> str {
+    match f {
+        .NotSent(why) => why.clone(),
+        .NotReached => "OpenCode's background service does not answer",
+        .Lost => "the connection to OpenCode ended",
+        .TooLarge => "OpenCode's answer is too large",
+        .Refused { why, .. } => why.clone(),
+        .Unreadable => "phux does not understand this OpenCode",
+    }
+}
+
+/// Whether what was asked may have been done nevertheless.
+pub fn Failed.may_have_worked(f: Failed) -> bool {
+    match f { .NotSent(_) | .NotReached => false, .Lost | .TooLarge | .Unreadable => true, .Refused { status, .. } => status >= 500 }
+}
+
+/// Whether asking again gives the same. With another password it may not.
+pub fn Failed.is_final(f: Failed) -> bool { if f is .Refused { status, .. } { status >= 400 && status < 500 && status != 401 } else { false } }
+
+/// Whether the service says that it does not have that.
+pub fn Failed.is_missing(f: Failed) -> bool { if f is .Refused { status, .. } { status == 404 } else { false } }
+
+/// What the service says when it says no.
+pub fn refusal(status: u16, body: str) -> Failed {
+    if status == 401 { return .Refused { status, why: "OpenCode does not take phux's password" } }
+    let said = text_in(std.json.Value.parse(body) ?? std.json.Value.Null, "message")
+    .Refused { status, why: if said is .Some(text) { name(text) } else { "OpenCode answers $status" } }
+}
+
+/// What the stream of events brought.
+pub enum Heard {
+    /// One, as JSON.
+    Event(str),
+    /// One that was too large to be read.
+    Large,
+    /// The stream is over.
+    Ended,
+}
+
+/// A line of phux, and when it was there.
+pub struct Line { pub text: str, pub at: u64 }
+
+/// What came and nobody took yet, and the descriptors that it comes from. Only `Live` has those.
+pub struct Wires {
+    pub lines: Vec<Line> = [],
+    pub heard: Vec<Heard> = [],
+    /// Phux is gone.
+    pub is_over: bool = false,
+    priv input: InBytes = InBytes {},
+    priv stream: Option<Stream> = .None,
+}
+
+/// How a talk reaches the others. Times are in milliseconds.
+pub service Far {
+    /// Asks the service for something below `/api`, and waits for the answer until then. What else comes meanwhile is kept.
+    fn ask(mut w: Wires, how: str, path: str, body: str, until: u64) -> str fails { Failed }
+    /// Begins to listen to the service.
+    fn listens(mut w: Wires, until: u64) fails { Failed }
+    fn hangs_up(mut w: Wires)
+    /// Waits until something may have come, and no longer than until then.
+    fn wait(mut w: Wires, until: u64)
+    /// Tells phux a line.
+    fn says(mut w: Wires, line: str)
+    fn now() -> u64
+}
+
+pub fn Wires.next_line(mut w: Wires) -> Option<Line> { if w.lines.is_empty() { .None } else { .Some(w.lines.remove(0) ?? { return .None }) } }
+pub fn Wires.next_heard(mut w: Wires) -> Option<Heard> { if w.heard.is_empty() { .None } else { .Some(w.heard.remove(0) ?? { return .None }) } }
+
+/// `text` as one part of a path.
+pub fn segment(text: str) -> str {
+    let out = ""
+    for b in std.bytes.of_str(text) {
+        let is_plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_' || b == '-'
+        if is_plain { std.text.push_char(mut out, std.text.Char(b.to_u32())) } else { out.push("%${if b < 16 { "0" } else { "" }}${std.text.fmt_hex_u64(b.to_u64(), 0).upper()}") }
+    }
+    out
+}

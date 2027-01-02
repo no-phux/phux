@@ -78,12 +78,20 @@ pub struct Talk {
     /// It speaks the Agent Client Protocol, version 1, on its input and output. `phux` as the first word is the
     /// server's own program.
     pub command: Vec<str>,
-    /// That it only reads what was said, and starts or goes on with nothing. It has to be true: the agent's terminal
-    /// has the same session open.
+    /// That it only reads what was said, and starts or goes on with nothing: the agent's terminal has the same session
+    /// open. One that does more says what in `can`.
     @config.Setting(key: "only_reads")
     pub only_reads: bool,
     /// What else it does for a person who uses phux in place of the terminal: `tell`, `stop` and `answer`.
     pub can: Vec<str> = [],
+    /// That it asks the agent itself which conversation that has, and refuses to load any other. The agent's hook need not
+    /// say then which process it is.
+    @config.Setting(key: "asks_agent")
+    pub asks_agent: bool = false,
+    /// Arguments that give the agent a server of its own, such as `--standalone`, when the program doesn't reach that. Phux
+    /// then offers no conversation, and says why.
+    @config.Setting(key: "own_server")
+    pub own_server: Vec<str> = [],
     /// Names of variables that it gets as the agent has them, such as the one that says where the agent keeps its
     /// files.
     pub env: Vec<str> = [],

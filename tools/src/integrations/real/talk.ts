@@ -51,7 +51,7 @@ import {
   yes,
 } from "./pane.ts";
 
-const BEGUN = "/work/asked.begun";
+const BEGUN = "/tmp/work/asked.begun";
 const PERMISSION = "ermission required";
 /** phux lets go of a conversation this long after the last one looked. */
 const LETS_GO_MS = 30_000;
@@ -234,15 +234,18 @@ async function reopens(chat: Chat): Promise<void> {
   const old = await asked(chat, "a command");
   chat.hide();
   await sleep(LETS_GO_MS + 2_000);
-  same("phux has let go of it", await chat.asks(), []);
+  const waiting = (await chat.asks()).map((ask) => ask.id);
+  same("it is in the list though no chat is open", waiting, [old.id]);
   await chat.open();
   const again = await asked(chat, "the same command");
   same("it is the same question", again.id, old.id);
-  if (again.revision <= old.revision) throw new Error(`${again.revision} is not newer`);
-  same("an answer to what was shown before is too late", await tooLate(chat, old), true);
+  const before = { ...again, revision: again.revision - 1 };
+  same("an answer to what was shown before is too late", await tooLate(chat, before), true);
   same("one to this is taken", await chat.answer(again, "once"), "Taken");
   await until("its turn is over", () => isIdle(chat));
-  passed("a question that waits is there again after the chat was closed for a while");
+  passed(
+    "a question waits in the list after the chat was closed for a while, and is there again in it",
+  );
 }
 
 /** Who may only look, and who is not the one at the keyboard. */
@@ -353,7 +356,7 @@ function filesIn(folder: string): string[] {
 function secret(password: string): void {
   const words = [password, btoa(`opencode:${password}`).replace(/=+$/, "")];
   const isTold = (bytes: Buffer) => words.some((word) => bytes.includes(word));
-  const kept = filesIn("/work").filter((file) => file.includes("/phux"));
+  const kept = filesIn("/tmp/work").filter((file) => file.includes("/phux"));
   const audits = kept.filter((file) => file.endsWith("/audit.jsonl"));
   if (!audits.some((file) => readFileSync(file).includes("tell"))) {
     throw new Error(`no audit has what was said in the chat: ${kept.join(" ")}`);

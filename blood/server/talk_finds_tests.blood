@@ -1,0 +1,63 @@
+/// Which process is the agent, tried on real ones.
+namespace phuxd
+
+priv fn opencode_rules() -> agents.Book {
+    let b = agents.Book.new()
+    b.add(agents.Manifest.read("kind = \"opencode\"\nbinaries = [\"opencode\", \"opencode2\"]") ?? { assert false; return b })
+    b
+}
+
+/// A script called `opencode` in `at` that starts `opencode2` with `flag` and waits for it. They have only these variables. Both wait for their input.
+priv fn wrapped(at: str, flag: str, vars: Vec<str>) -> std.sys.IoChild needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic("$at/opencode", std.bytes.of_str("/bin/sh \"$$0\"2 $flag\nexit 0\n"))?
+    std.sys.Fs.write_atomic("$at/opencode2", std.bytes.of_str("read x\nexit 0\n"))?
+    let words: Vec<str> = ["/usr/bin/env", "-i"]
+    words.append_cloned(vars)
+    words.append_move(["/bin/sh", "$at/opencode"])
+    std.sys.spawn_io(std.sys.argv_command(words), std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: true, detached: false, reset_sigpipe: true })?
+}
+
+/// Both of them, once the second one is there.
+priv fn both_of(book: agents.Book, group: i32) -> Vec<i32> needs { std.sys.Clock, std.sys.Fs, Bsd } {
+    let until = std.sys.Clock.now() + 5_000_000_000
+    while std.sys.Clock.now() < until {
+        let all = agents_in_group(book, group, "opencode") ?? []
+        // Until it becomes its program, a child has the words of who started it.
+        if all.len() == 2 && words_of_proc(all[0]) != words_of_proc(all[1]) { return all }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    []
+}
+
+test "a script with the agent's name does not hide how the agent was started" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-finds")?
+        defer at.close() ?? {}
+        let book = opencode_rules()
+        for flag in ["--standalone", ""] {
+            let child = wrapped(at.path(), flag, ["A=b"])?
+            let first = child.pid().to_i32()
+            let all = both_of(book, first)
+            let (names, flags) = ([words_of_proc(one)[1].clone() for one in all], [has_flag(words_of_proc(one), ["--standalone"]) for one in all])
+            let other = agents_in_group(book, first, "claude")
+            std.sys.IoChild.abort(move child)
+            assert names == ["${at.path()}/opencode", "${at.path()}/opencode2"] && all[0] == first
+            // Only the one that it started has it.
+            assert flags == [false, flag != ""]
+            assert other == Option.Some([])
+        }
+    }
+}
+
+test "variables are those of the agent, or it is not read" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let at = std.r#test.TempDir.with_prefix("phux-finds")?
+        defer at.close() ?? {}
+        let child = wrapped(at.path(), "", ["HOME=/home/her", "LONG=${"x".repeat(LONGEST_VAR + 1)}"])?
+        let all = both_of(opencode_rules(), child.pid().to_i32())
+        let (has, long): (Option<Vec<(str, str)>>, Option<Vec<(str, str)>>) = if all.is_empty() { (.None, .None) } else { (vars_for(all[1], ["HOME", "XDG_STATE_HOME"]), vars_for(all[1], ["HOME", "LONG"])) }
+        std.sys.IoChild.abort(move child)
+        assert has == Option.Some([("HOME", "/home/her")])
+        assert long is .None && vars_for(2147483646, ["HOME"]) is .None
+    }
+}

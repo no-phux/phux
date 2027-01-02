@@ -1,0 +1,15 @@
+namespace plugin
+
+priv fn row_at(at: str, id: str) -> Row { Row { at: at.clone(), id: .Some(id.clone()), enabled: true, standing: .Ready } }
+
+test "a plugin that phux 2.2.2 can't know stands apart from those that it compares" {
+    let usage = row_at("/d/own/plugins/usage/${FILE}", "usage")
+    let talk = row_at("/d/own/plugins/opencode-talk/${FILE}", "opencode-talk")
+    let theirs = row_at("/home/me/opencode-talk/${FILE}", "opencode-talk")
+    let both = listed_with([usage.clone(), talk.clone()], .Some("/d/own"))
+    assert both.known == source_json([usage.clone()]) && both.newer == source_json([talk.clone()])
+    // One of the person's own is part of what they set up, and so is each where phux brought none along.
+    let own = listed_with([usage.clone(), theirs.clone()], .Some("/d/own"))
+    assert own.known == source_json([usage, theirs]) && own.newer == source_json([])
+    assert listed_with([talk.clone()], .None).known == source_json([talk.clone()])
+}

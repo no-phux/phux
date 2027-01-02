@@ -36,7 +36,11 @@ tries() {
 pid() { pgrep -f "phux Server.app/Contents/MacOS/phux server" | tr '\n' ' '; }
 echo "servers: $(pid)"; rows
 "$phux" spawn --app TextEdit 2>&1 | head -1 | cut -c1-120
-give kTCCServiceScreenCapture; give kTCCServicePostEvent; give kTCCServiceAccessibility
+for round in 1 2 3 4; do
+    give kTCCServiceScreenCapture; give kTCCServicePostEvent; give kTCCServiceAccessibility; sleep 5
+    echo "round $round: $(rows | tr '\n' ' ')"
+    [ "$(rows | grep -c '|0|2|4|')" = 3 ] && break
+done
 tries "after the yes, 1"; tries "after the yes, 2"; sleep 20; tries "after the yes, 3"
 echo "servers: $(pid)"; rows
 "$phux" upgrade; sleep 3; tries "after phux upgrade"; echo "servers: $(pid)"

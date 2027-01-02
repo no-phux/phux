@@ -1,0 +1,147 @@
+/// What OpenCode's messages are in the words of a talk. What only the model reads is left out: the text of a `system`
+/// message, and that of a `synthetic` one which describes itself to nobody.
+namespace opencode
+
+priv const HIDDEN: str = "A message here is too large to be shown"
+
+/// The name of an entry. Phux puts a letter before it, and that has to fit too.
+priv fn entry_id(text: str) -> str { agents.one_line(text, agents.MOST_NAME - 1) }
+
+/// OpenCode counts texts and thoughts apart.
+priv fn part_id(message: str, role: agents.TalkRole, ordinal: u64) -> str { entry_id("$message/${if role == .Thinking { "reasoning" } else { "text" }}/$ordinal") }
+priv fn tool_id(message: str, call: str) -> str { entry_id("$message/$call") }
+priv fn retrying_id(message: str) -> str { entry_id("$message/retry") }
+
+/// Something that was said, clean and within its limit.
+priv fn said(id: str, role: agents.TalkRole, text: str, is_final: bool) -> agents.Entry {
+    let all = agents.clean(text)
+    agents.Entry { id: entry_id(id), role, text: agents.clipped(all, agents.MOST_TEXT), truncated: all.len() > agents.MOST_TEXT, is_final }
+}
+
+priv fn system(id: str, text: str) -> agents.Entry { said(id, .System, text, true) }
+priv fn too_large(id: str) -> agents.Entry { agents.Entry { truncated: true, ..system(id, HIDDEN) } }
+
+/// That a step did not work and is tried again.
+priv fn retrying(message: str, why: str) -> agents.Entry { system(retrying_id(message), "Trying again: $why") }
+
+/// The use of a tool, with the end of what it gave.
+priv fn tool(id: str, called: str, summary: str, status: agents.ToolStatus, output: str) -> agents.Entry {
+    let all = agents.clean(output)
+    let used = agents.ToolUse { name: name(called), summary: summary.clone(), status, output: agents.clipped_front(all, agents.MOST_OUTPUT) }
+    agents.Entry { truncated: all.len() > agents.MOST_OUTPUT, tool: .Some(used), ..said(id, .Tool, "", status != .Running) }
+}
+
+/// Whether there is nothing to see in it.
+priv fn is_blank(entry: agents.Entry) -> bool { entry.text.trim().is_empty() }
+
+priv fn why_in(v: std.json.Value) -> Option<str> { text_in(part_in(v, "error"), "message") }
+
+/// What a tool gave, and why it failed.
+priv fn output_in(v: std.json.Value) -> str {
+    let all: Vec<str> = [text for one in items_in(v, "content") if text_in(one, "text") is .Some(text)]
+    if why_in(v) is .Some(why) { all.push(why) }
+    std.text.join(all, "\n")
+}
+
+/// Which model, as OpenCode names it.
+priv fn model_in(v: std.json.Value, field: str = "model") -> Option<str> { let m = part_in(v, field); .Some(model_name(text_in(m, "id")?, text_in(m, "variant"))) }
+
+priv fn model_name(id: str, variant: Option<str>) -> str {
+    let more = variant ?? "default"
+    name(if more == "default" { id } else { "$id ($more)" })
+}
+
+/// What a person said, with the names of what came with it. It waits as long as the agent did not take it.
+priv fn prompt(v: std.json.Value, id: str, queued: bool) -> Option<agents.Entry> {
+    let lines: Vec<str> = []
+    let text = text_in(v, "text")?
+    if !text.is_empty() { lines.push(text) }
+    for file in items_in(v, "files") { if either(text_in(file, "name"), text_in(file, "mime")) is .Some(called) { lines.push(name(called)) } }
+    .Some(agents.Entry { queued, ..said(id, .User, std.text.join(lines, "\n"), true) })
+}
+
+/// What another program said to the model, when it is for a person too.
+priv fn notice(v: std.json.Value, id: str, queued: bool) -> Option<agents.Entry> {
+    let text = some(text_in(v, "description")?)?
+    let child = part_in(v, "metadata")
+    if text_in(child, "agent") is .Some(agent) { if text_in(child, "state") is .Some(state) { text = "$agent: $text ($state)" } }
+    .Some(agents.Entry { queued, ..system(id, text) })
+}
+
+/// Whether more of it comes. Then the events say what.
+priv fn is_open(v: std.json.Value) -> bool { text_in(v, "type") == Option.Some("assistant") && !has_in(part_in(v, "time"), "completed") && !has_in(v, "finish") }
+
+/// What a message shows, in its order. Nothing for one that is of no kind that phux knows.
+priv fn entries_of(v: std.json.Value) -> Vec<agents.Entry> {
+    let .Some(id) = text_in(v, "id") else { return [] }
+    let one: Option<agents.Entry> = match text_in(v, "type") ?? "" {
+        "assistant" => return step(v, id),
+        "user" => prompt(v, id, false),
+        "synthetic" | "system" => notice(v, id, false),
+        "skill" => if text_in(v, "name") is .Some(called) { .Some(system(id, "Skill: $called")) } else { .None },
+        "shell" => shell(v, id),
+        "compaction" => compaction(v, id),
+        "idle" => ending(v, id),
+        _ => .None,
+    }
+    if one is .Some(entry) { [entry] } else { [] }
+}
+
+/// A command that a person ran there.
+priv fn shell(v: std.json.Value, id: str) -> Option<agents.Entry> {
+    let (command, is) = (text_in(v, "command")?, text_in(v, "status")?)
+    if has_in(v, "output") && text_in(part_in(v, "output"), "output") is .None { return .None }
+    let status: agents.ToolStatus = if is == "running" { .Running } else if is == "exited" && part_in(v, "exit").as_i64() == Option.Some(0) { .Ok } else { .Error }
+    .Some(tool(id, "shell", agents.one_line(command, agents.MOST_SUMMARY), status, text_in(part_in(v, "output"), "output") ?? ""))
+}
+
+priv fn ending(v: std.json.Value, id: str) -> Option<agents.Entry> {
+    match text_in(v, "outcome")? { "failed" => .Some(system(id, why_in(v) ?? "It failed")), "interrupted" => .Some(system(id, "Interrupted")), _ => .None }
+}
+
+priv fn compaction(v: std.json.Value, id: str) -> Option<agents.Entry> {
+    let status = text_in(v, "status")?
+    let text = match status { "running" => "Compacting the conversation", "completed" => "The conversation was compacted", _ => "The conversation was not compacted. ${why_in(v) ?? ""}" }
+    .Some(agents.Entry { is_final: status != "running", ..system(id, text) })
+}
+
+/// What the agent said and did in one step.
+priv fn step(v: std.json.Value, id: str) -> Vec<agents.Entry> {
+    let open = is_open(v)
+    let writes = open && !has_in(part_in(v, "time"), "streamed")
+    let (texts, thoughts): (u64, u64) = (0, 0)
+    let all: Vec<agents.Entry> = []
+    for part in items_in(v, "content") {
+        let text = text_in(part, "text") ?? ""
+        let entry = match text_in(part, "type") ?? "" {
+            "text" => { texts += 1; said(part_id(id, .Assistant, texts - 1), .Assistant, text, !writes) },
+            "reasoning" => { thoughts += 1; said(part_id(id, .Thinking, thoughts - 1), .Thinking, text, !writes || has_in(part_in(part, "time"), "completed")) },
+            "tool" => used(part, id, open) ?? { continue },
+            _ => continue,
+        }
+        if !entry.is_final || entry.tool is .Some(_) || !is_blank(entry) { all.push(entry) }
+    }
+    if open { if why_in(part_in(v, "retry")) is .Some(why) { all.push(retrying(id, why)) } }
+    all
+}
+
+priv fn used(part: std.json.Value, message: str, open: bool) -> Option<agents.Entry> {
+    let state = part_in(part, "state")
+    // When the step is over and nobody said how this ended, it did not.
+    let status: agents.ToolStatus = match text_in(state, "status") ?? "" { "completed" => .Ok, "error" => .Error, _ => if open { .Running } else { .Error } }
+    .Some(tool(tool_id(message, text_in(part, "id")?), text_in(part, "name")?, summary(part_in(state, "input")), status, output_in(state)))
+}
+
+/// What says most about a call, the best first.
+priv const TELLING: [str; 10] = ["command", "pattern", "path", "file_path", "url", "query", "description", "id", "code", "prompt"]
+
+/// What a tool was asked, in one line.
+priv fn summary(input: std.json.Value) -> str {
+    for key in TELLING { if text_in(input, key) is .Some(text) { return agents.one_line(text, agents.MOST_SUMMARY) } }
+    for asked in items_in(input, "questions") { return agents.one_line(text_in(asked, "question") ?? "", agents.MOST_SUMMARY) }
+    let simple: Vec<str> = []
+    for (key, value) in fields_of(input) ?? [] {
+        match value { .Str { value } => simple.push("$key=${agents.one_line(value, 80)}"), .Number { .. } | .Bool { .. } => simple.push("$key=${value.encode()}"), _ => {} }
+    }
+    agents.one_line(std.text.join(simple, " "), agents.MOST_SUMMARY)
+}

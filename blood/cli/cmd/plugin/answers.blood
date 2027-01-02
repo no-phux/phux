@@ -86,6 +86,8 @@ pub struct Kept { pub plugin: str, pub key: str, pub title: str, pub line: Optio
 pub struct Listed {
     pub schema_version: u32 = 1,
     pub plugins: Vec<std.json.Value>,
+    /// Those of phux itself that can be switched, where the server that runs has them too.
+    pub built_in: Vec<OwnOne>,
     /// What would be missed with a session, for the question before one ends.
     @std.Json(omit_empty: true)
     pub keeps: Vec<Kept>,

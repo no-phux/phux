@@ -1,0 +1,211 @@
+/// Follows a session: connects, reads, and then takes in what happens. What happened before the reading comes twice then,
+/// and does nothing the second time.
+namespace opencode
+
+/// How long to wait before connecting again, at first and at most.
+priv const AGAIN: u64 = 250
+priv const MOST_AGAIN: u64 = 4_000
+
+/// Connects and reads, and says how that went.
+pub fn Talk.joins(mut t: Talk) needs { Far } {
+    t.joins_at = .None
+    match try t.join() { .Ok(_) => { t.again = AGAIN }, .Err(over) => t.ends(over) }
+}
+
+pub fn Talk.join(mut t: Talk) needs { Far } fails { Over } {
+    let version = match try t.get("/info") {
+        .Ok(info) => name(text_in(info, "version") ?? { fail over_of(.Unreadable) }),
+        .Err(no) => if no.is_missing() { "1" } else { fail over_of(no) },
+    }
+    if version != "2" && !version.starts_with("2.") { fail Over { why: "phux talks with OpenCode 2, and this is OpenCode $version", is_last: true } }
+    Far.hangs_up(mut t.wires)
+    t.wires.heard = []
+    let until = Far.now() + ANSWERS_WITHIN
+    Far.listens(mut t.wires, until) catch { no => fail over_of(no) }
+    if !t.is_up(until) { fail over_of(.Lost) }
+    t.read() catch { over => fail over }
+}
+
+/// Waits until the stream says that nothing is missed from here on.
+pub fn Talk.is_up(mut t: Talk, until: u64) -> bool needs { Far } {
+    loop {
+        while t.wires.next_heard() is .Some(heard) {
+            if heard is .Ended { return false }
+            if heard is .Event(line) { if is_connected(line) { return true } }
+        }
+        if Far.now() >= until { return false }
+        Far.wait(mut t.wires, until)
+    }
+}
+
+/// It goes no further now, or never.
+pub fn Talk.ends(mut t: Talk, over: Over) needs { Far } {
+    Far.hangs_up(mut t.wires)
+    t.wires.heard = []
+    t.asks = Asks {}
+    t.works = []
+    t.picture.state.phase = if over.is_last { .Refused } else { .Away }
+    t.picture.state.why = .Some(name(over.why))
+    t.picture.state.busy = false
+    if over.is_last { t.refused = .Some(over.why.clone()); return }
+    t.joins_at = .Some(Far.now() + t.again)
+    t.again = std.num.min(t.again * 2, MOST_AGAIN)
+}
+
+/// Says how it is, as long as it is connected.
+pub fn Talk.is_live(mut t: Talk) {
+    t.picture.state.phase = .Live
+    t.picture.state.why = .None
+    t.picture.state.busy = !t.works.is_empty()
+}
+
+// ---- Reading all ----
+
+/// Reads all there is. The messages come last: what the agent took from what waits meanwhile is in one of both, or in both.
+pub fn Talk.read(mut t: Talk) needs { Far } fails { Over } {
+    let .Some(session) = t.session()? else { return t.is_not_begun() }
+    t.read_all(session) catch { no => fail over_of(no) }
+}
+
+pub fn Talk.read_all(mut t: Talk, session: std.json.Value) needs { Far } fails { Failed } {
+    t.works = t.active()?
+    let asking: Vec<str> = [t.root.clone()]
+    for one in t.works { if one != t.root { asking.push(one.clone()) } }
+    for one in asking { t.read_asks(one)? }
+    t.asks.keep_of(asking)
+    let waits = t.read_waiting()?
+    let said = t.read_messages(text_in(part_in(session, "revert"), "messageID"))?
+    t.picture.state = agents.TalkState { title: titled(text_in(session, "title")), agent: named(either(text_in(session, "agent"), said.agent)), model: either(model_in(session), said.model) }
+    t.begins_anew(said.entries(), said.older)
+    for entry in waits { if t.picture.get(entry.id) is .None { t.picture.put(entry) } }
+    t.is_live()
+}
+
+priv fn named(text: Option<str>) -> Option<str> { .Some(name(text?)) }
+priv fn titled(text: Option<str>) -> Option<str> { some(name(text?)) }
+
+/// The session, or None when the first message is still to begin it.
+pub fn Talk.session(mut t: Talk) -> Option<std.json.Value> needs { Far } fails { Over } {
+    match try t.data(in_session(t.root)) {
+        .Ok(session) => { if t.begins is .Some(_) { t.begun({ mut b => b.was_there = true }) }; .Some(session) },
+        .Err(no) => {
+            if !(no is .Refused { status: 404 | 400, .. }) { fail over_of(no) }
+            if t.may_be_missing() { .None } else { fail gone() }
+        },
+    }
+}
+
+/// There is nothing but how it will begin.
+pub fn Talk.is_not_begun(mut t: Talk) {
+    t.works = []
+    t.asks = Asks {}
+    if t.begins is .Some(b) { t.picture.state = agents.TalkState { agent: .Some(name(b.agent)), model: .Some(model_name(b.model, b.variant)) } }
+    t.begins_anew([], false)
+    t.is_live()
+}
+
+/// The picture is another one, and is to be told.
+pub fn Talk.begins_anew(mut t: Talk, entries: Vec<agents.Entry>, older: bool) {
+    t.picture.begin()
+    for entry in entries { t.picture.put(entry) }
+    t.picture.has_older(older)
+    t.parts = Parts {}
+    t.number = .None
+    t.is_new = true
+}
+
+// ---- Taking in what happens ----
+
+/// Takes one of what the stream brought.
+pub fn Talk.takes(mut t: Talk, heard: Heard) needs { Far } {
+    let done: Result<(), Over> = match heard {
+        .Event(line) => if event_of(line) is .Some(event) { try t.hear(event) } else { .Ok(()) },
+        .Large => try t.read(),
+        .Ended => .Err(over_of(.Lost)),
+    }
+    if done is .Err(over) { t.ends(over) }
+}
+
+pub fn Talk.hear(mut t: Talk, e: Event) needs { Far } fails { Over } {
+    if !e.matters_to(t.root) { return }
+    if e.session == t.root { return t.hear_root(e.number, e.what)? }
+    if e.what is .Created(parent) {
+        // One of a parent that is not known is looked for when it does something.
+        let is_ours: Option<bool> = if parent is .Some(one) { t.known(one) } else { .Some(false) }
+        if is_ours is .Some(is) { t.know(e.session, is) }
+        return
+    }
+    let is_ours = t.is_ours(e.session) catch { no => fail over_of(no) }
+    if is_ours { t.hear_any(e.session, e.what)? }
+}
+
+/// What may happen in each session of the talk.
+pub fn Talk.hear_any(mut t: Talk, session: str, what: What) needs { Far } fails { Over } {
+    match what {
+        .Works => if !t.works.contains(session) { t.works.push(session.clone()) },
+        .Rests { .. } => {
+            t.works.retain { one => one != session }
+            // Nobody says that a question went with it.
+            if t.asks.has_of(session) { t.read_asks(session) catch { no => fail over_of(no) } }
+        },
+        .Asks(asked) => {
+            let around = t.around(asked) catch { no => fail over_of(no) }
+            t.asks.permission(asked, around, session != t.root)
+        },
+        .AsksForm(form) => t.asks.form(form),
+        .Answered(id) => t.asks.remove(id),
+        _ => return,
+    }
+    t.is_live()
+}
+
+pub fn Talk.hear_root(mut t: Talk, number: Option<u64>, what: What) needs { Far } fails { Over } {
+    let missed = t.missed(number)
+    match what {
+        // It may have been removed here, to begin anew.
+        .Deleted => if t.begins is .Some(_) { return t.read()? } else { fail gone() },
+        .All | .Created(_) => return t.read()?,
+        .Newest => return t.read_newest()?,
+        .Title(title) => { t.picture.state.title = titled(.Some(title.clone())) },
+        .Agent(agent) => { t.picture.state.agent = .Some(name(agent)) },
+        .Model(model) => { t.picture.state.model = .Some(model.clone()) },
+        .Step { agent, model } => {
+            if t.picture.state.agent is .None { t.picture.state.agent = named(agent) }
+            if t.picture.state.model is .None { t.picture.state.model = model.clone() }
+        },
+        .Taken(id) => t.taken(id) catch { no => fail over_of(no) },
+        .Rests { well } => {
+            t.hear_any(t.root.clone(), what)?
+            if !well || t.picture.is_open() { return t.read_newest()? }
+        },
+        .Works | .Asks(_) | .AsksForm(_) | .Answered(_) => t.hear_any(t.root.clone(), what)?,
+        _ => t.parts.hear(mut t.picture, what),
+    }
+    if missed { return t.read_newest()? }
+    t.is_live()
+}
+
+/// Whether the stream left out something of the session. OpenCode keeps a few of its own notes to itself, so this alone is
+/// no reason to begin anew.
+pub fn Talk.missed(mut t: Talk, number: Option<u64>) -> bool {
+    let .Some(now) = number else { return false }
+    let last = t.number
+    t.number = .Some(now)
+    if last is .Some(last) { now > last + 1 } else { false }
+}
+
+/// The agent took what waited.
+pub fn Talk.taken(mut t: Talk, id: str) needs { Far } fails { Failed } {
+    let .Some(had) = t.picture.get(id) else {
+        for entry in t.read_message(id)? { t.picture.put(entry) }
+        return
+    }
+    if had.queued { t.picture.put(agents.Entry { queued: false, ..had }) }
+}
+
+/// Reads the newest messages, and all when they do not follow what is here.
+pub fn Talk.read_newest(mut t: Talk) needs { Far } fails { Over } {
+    let newest = t.newest_messages() catch { no => fail over_of(no) }
+    if !t.picture.newest(newest) { return t.read()? }
+    t.is_live()
+}

@@ -64,8 +64,8 @@ pub fn Sessions.watched(mut s: Sessions, i: u64, is_watched: bool) {
 }
 
 /// Whether there is to be a line to the agent. Its records say that it waits for a person, but not for what, so then it is
-/// asked though nobody looks.
-pub fn Sessions.is_wanted(s: Sessions, i: u64) -> bool { s.all[i].talking.is_watched || s.all[i].log.is_asking() }
+/// asked though nobody looks. They may come late: what it is known to ask counts whatever they say.
+pub fn Sessions.is_wanted(s: Sessions, i: u64) -> bool { s.all[i].talking.is_watched || s.all[i].log.is_asking() || !s.all[i].talking.asks.is_empty() }
 
 /// Somebody looks, or the agent waits for a person, or that is over.
 pub fn Sessions.is_wanted_anew(mut s: Sessions, i: u64, begins: bool) {
@@ -111,7 +111,9 @@ pub fn Sessions.answer_for_agent(mut s: Sessions, m: creator.AnswerGiven, _now: 
     let is_open = s.all[i].talking.asks.any { one => one.ask.id == m.ask && one.ask.revision == m.revision && one.ask.answerable && !one.is_answered }
     if !is_open || s.all[i].talking.line is .None { return s.judged(m.generation, m.block, m.run, m.ask, m.operation, .TooLate, .None) }
     if !(m.reply is .Known(_)) { return s.judged(m.generation, m.block, m.run, m.ask, m.operation, .Refused, .Some("this phux does not know such an answer")) }
-    s.sends_wish(i, given)
+    // The agent is looked for first, as for all that is wanted of it.
+    s.all[i].talking.wishes.push(given)
+    s.all[i].talking.is_due = true
 }
 
 pub fn Sessions.judged(mut s: Sessions, generation: wire.CreatorGeneration, block: wire.BlockKey, run: wire.RunId, ask: wire.AskId, operation: wire.OperationId, verdict: wire.Verdict, why: Option<str>) {
@@ -178,11 +180,14 @@ pub fn Sessions.found_agent(mut s: Sessions, i: u64, found: TalkFound) {
             s.offers(i, .Some(agents.TalkOffer { can: .Some([one.clone() for one in place.by.can if one == "tell" || one == "stop"]) }))
         },
         .Away => s.is_away(i, .Away, NOT_IN_FRONT),
+        .OwnServer => { s.is_away(i, .Refused, OWN_SERVER); s.offers(i, .Some(agents.TalkOffer { why: .Some(OWN_SERVER) })) },
         // The program's own end says so too, and either can be first.
         .NoWay => { s.is_away(i, .Refused, if s.all[i].talking.was_read { agents.TALK_TURNED_OFF } else { NO_WAY }); s.offers(i, .None) },
     }
     let generation = s.all[i].generation
-    for request in std.mem.take(mut s.all[i].talking.views) { if found is .NoWay { s.fails(request, generation, .Refused, NO_WAY) } else { s.says.push(.Cut(s.cut_of(i, .Some(request), .None))) } }
+    // One that is not in front may be there again soon. Of the others there is nothing to show.
+    let never: Option<str> = if found is .Away { .None } else { found.why_not() }
+    for request in std.mem.take(mut s.all[i].talking.views) { if never is .Some(why) { s.fails(request, generation, .Refused, why) } else { s.says.push(.Cut(s.cut_of(i, .Some(request), .None))) } }
     for one in s.takes_waiting(i) {
         if (try s.passes_on(i, one, found, was_other)) is .Err(no) { s.says_wish(i, one, .Err(no)) }
     }
@@ -190,11 +195,15 @@ pub fn Sessions.found_agent(mut s: Sessions, i: u64, found: TalkFound) {
 
 pub fn Sessions.passes_on(mut s: Sessions, i: u64, wish: Wish, found: TalkFound, was_other: bool) fails { agents.WishNo } {
     s.is_the_one(i, wish.pane)?
-    let .There(place) = found else { fail no_wish(if found is .Away { NOT_IN_FRONT } else { NO_WAY }) }
-    let method = if wish.what is .Stop { "stop" } else { "tell" }
+    let .There(place) = found else { fail no_wish(found.why_not() ?? NO_WAY) }
+    let method = match wish.what { .Stop => "stop", .Tell(_) => "tell", .Answer { .. } => "answer" }
     if !place.by.can.contains(method) { fail no_wish("phux only reads this conversation: use the agent's terminal") }
     if was_other { fail no_wish("the agent was started again: look at what it says now, then send it again") }
-    if s.all[i].talking.line is .None { s.begins_talk(i, place) }
+    if s.all[i].talking.line is .None {
+        // What it asked went with the line.
+        if wish.what is .Answer { .. } { fail no_wish("the agent is not connected") }
+        s.begins_talk(i, place)
+    }
     s.sends_wish(i, wish)
 }
 
@@ -274,12 +283,12 @@ pub fn Sessions.talk_says(mut s: Sessions, number: u64, news: Vec<agents.TalkNew
     }
 }
 
-pub fn Sessions.wish_done(mut s: Sessions, i: u64, number: u64, how: Result<std.json.Value, str>) {
+pub fn Sessions.wish_done(mut s: Sessions, i: u64, number: u64, how: Result<std.json.Value, agents.TalkNo>) {
     let .Some(done) = (s.all[i].talking.wishes.find { one => one.number == Option.Some(number) }) else { return }
     let (same, others): (Vec<Wish>, Vec<Wish>) = ([], [])
     for one in std.mem.take(mut s.all[i].talking.wishes) { if one.operation == done.operation && one.number is .Some(_) { same.push(one.clone()) } else { others.push(one.clone()) } }
     s.all[i].talking.wishes = others
-    let said: Result<std.json.Value, agents.WishNo> = match how { .Ok(v) => .Ok(v.clone()), .Err(why) => .Err(agents.WishNo { failure: .Failed, why: if why.is_empty() { "the agent did not take it" } else { why.clone() } }) }
+    let said: Result<std.json.Value, agents.WishNo> = match how { .Ok(v) => .Ok(v.clone()), .Err(no) => .Err(agents.WishNo { failure: if no.is_unknown { .Unknown } else { .Refused }, why: if no.why.is_empty() { "the agent did not take it" } else { no.why.clone() } }) }
     for one in same { s.wish_is_over(i, one, said) }
 }
 

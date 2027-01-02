@@ -15,6 +15,10 @@ priv struct Line {
     now: Option<Drawn> = .None,
     /// The size to go back to: the last that somebody could read at.
     keeps: Option<Drawn> = .None,
+    /// How many sizes its creator was told.
+    count: u64 = 0,
+    /// Everybody is still to get a picture at the last of them.
+    is_due: bool = false,
 }
 
 pub struct Sizes { priv all: std.BTreeMap<wire.BlockKey, Line> }
@@ -27,6 +31,15 @@ priv fn Sizes.edit(mut s: Sizes, block: wire.BlockKey, edit: (mut Line) -> ()) {
     edit(mut one)
     s.all.insert(block, one)
 }
+
+/// How many sizes a block has had.
+pub fn Sizes.count(s: Sizes, block: wire.BlockKey) -> u64 { if s.all.get_view(block) is .Some(l) { l.count } else { 0 } }
+
+/// Everybody got the picture at the last size.
+pub fn Sizes.drawn(mut s: Sizes, block: wire.BlockKey) { if s.all.contains(block) { s.edit(block, { l => l.is_due = false }) } }
+
+/// Whether the view's own picture was asked for after the size that all are to get a picture at.
+pub fn Sizes.has_drawn(s: Sizes, v: View) -> bool { if s.all.get_view(v.block) is .Some(l) { l.is_due && v.of == Option.Some(l.count) } else { false } }
 
 /// Each block that somebody chose a size for.
 pub fn Sizes.each_kept(s: Sizes, hears: (wire.BlockKey, Drawn) -> ()) {
@@ -149,7 +162,7 @@ pub fn Host.tell_size(mut h: Host, block: wire.BlockKey, size: Drawn) -> bool {
 pub fn Host.settle_size(mut h: Host, block: wire.BlockKey) {
     let (wants, now): (Option<Drawn>, Option<Drawn>) = (.None, .None)
     h.sizes.edit(block, { l => wants = l.wanted(); now = l.now.clone() })
-    if wants is .Some(size) { if now != wants && h.tell_size(block, size) { now = .Some(size.clone()); h.sizes.edit(block, { l => l.now = .Some(size.clone()) }) } }
+    if wants is .Some(size) { if now != wants && h.tell_size(block, size) { now = .Some(size.clone()); h.sizes.edit(block, { l => l.now = .Some(size.clone()); l.count += 1; l.is_due = true }) } }
     let .Some(size) = now else { return }
     let (ids, pinned): (Vec<u32>, bool) = ([], false)
     h.sizes.edit(block, { l =>

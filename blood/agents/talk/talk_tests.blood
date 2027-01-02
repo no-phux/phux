@@ -84,6 +84,6 @@ test "a wish goes to the program with its number, and so does the answer" {
     t.says("{\"id\":8,\"error\":{\"code\":1,\"message\":\"no\"}}", 1)?
     let all = t.take()
     let .Done(7, .Ok(v)) = all[0] else { assert false; return }
-    let .Done(8, .Err(why)) = all[1] else { assert false; return }
-    assert all.len() == 2 && v.encode() == "{\"entry\":\"u9\"}" && why == "no"
+    let .Done(8, .Err(no)) = all[1] else { assert false; return }
+    assert all.len() == 2 && v.encode() == "{\"entry\":\"u9\"}" && no == TalkNo { why: "no" }
 }

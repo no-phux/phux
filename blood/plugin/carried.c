@@ -215,6 +215,12 @@ static const uint8_t f68[] = {
 static const uint8_t f69[] = {
 #embed "../../plugins/mission/phux-plugin.toml" suffix(END) if_empty(0)
 };
+static const uint8_t f70[] = {
+#embed "../../plugins/opencode-talk/README.md" suffix(END) if_empty(0)
+};
+static const uint8_t f71[] = {
+#embed "../../plugins/opencode-talk/phux-plugin.toml" suffix(END) if_empty(0)
+};
 
 static const struct { const char *name; const uint8_t *text; size_t size; } files[] = {
     {"distros/starter/README.md", f0, sizeof f0 - 1},
@@ -287,6 +293,8 @@ static const struct { const char *name; const uint8_t *text; size_t size; } file
     {"plugins/usage/scripts/show.sh", f67, sizeof f67 - 1},
     {"plugins/mission/README.md", f68, sizeof f68 - 1},
     {"plugins/mission/phux-plugin.toml", f69, sizeof f69 - 1},
+    {"plugins/opencode-talk/README.md", f70, sizeof f70 - 1},
+    {"plugins/opencode-talk/phux-plugin.toml", f71, sizeof f71 - 1},
 };
 
 /* The name (0) or the text (1) of a file, if it fits in `to`, and how long it is. There is no file after the last. */

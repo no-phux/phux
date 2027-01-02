@@ -1,0 +1,134 @@
+/// What OpenCode has of a session at one moment.
+namespace opencode
+
+/// Messages that are asked for at a time.
+priv const PAGE: u64 = 20
+/// Most pages that are read, as a message may show nothing.
+priv const MOST_PAGES: u64 = 40
+/// A message that nothing before can be read for. It has the same name each time, so that what is newer is found to
+/// follow it.
+priv const LARGE: str = "too-large"
+
+/// The messages of a session, as entries.
+priv struct Said {
+    /// The newest message first, each with its entries in their order.
+    newest: Vec<Vec<agents.Entry>> = [],
+    older: bool = false,
+    agent: Option<str> = .None,
+    model: Option<str> = .None,
+    count: u64 = 0,
+    bytes: u64 = 0,
+}
+
+priv fn Said.take(mut s: Said, message: std.json.Value) {
+    if text_in(message, "type") == Option.Some("assistant") && s.agent is .None { s.agent = text_in(message, "agent"); s.model = model_in(message) }
+    let entries = entries_of(message)
+    s.count += entries.len()
+    for entry in entries { s.bytes += entry.text.len() }
+    s.newest.push(entries)
+}
+
+priv fn Said.is_full(s: Said) -> bool { s.count > agents.MOST_ENTRIES || s.bytes > agents.MOST_CUT }
+
+/// The oldest first.
+pub fn Said.entries(s: Said) -> Vec<agents.Entry> {
+    let all: Vec<agents.Entry> = []
+    for i in 0..s.newest.len() { all.append_cloned(s.newest[s.newest.len() - 1 - i]) }
+    all
+}
+
+// ---- What is asked ----
+
+/// What this session may not do now without a yes.
+pub fn Talk.permissions(mut t: Talk, session: str, until: u64 = WHENEVER) -> Vec<Permission> needs { Far } fails { Failed } {
+    [asked for one in t.list(in_session(session, "/permission"), until)? if permission_of(one) is .Some(asked)]
+}
+
+/// What it takes beside `asked` to show that whole.
+pub fn Talk.around(mut t: Talk, asked: Permission) -> Around needs { Far } fails { Failed } {
+    let around = Around {}
+    if asked.source() is .Some(source) {
+        let message = t.if_there(in_session(asked.session, "/message/${segment(source.message)}"))?
+        for part in items_in(message, "content") {
+            if text_in(part, "type") == Option.Some("tool") && text_in(part, "id") == Option.Some(source.id.clone()) { around.called = .Some(part.clone()); break }
+        }
+    }
+    if asked.is_shell() { around.directory = text_in(part_in(t.if_there(in_session(asked.session))?, "location"), "directory") }
+    around
+}
+
+/// What this session of the talk asks now.
+pub fn Talk.read_asks(mut t: Talk, session: str) needs { Far } fails { Failed } {
+    let all: Vec<(Permission, Around)> = []
+    for asked in t.permissions(session)? { let around = t.around(asked)?; all.push((asked.clone(), around)) }
+    let forms = t.list(in_session(session, "/form"))?
+    t.asks.remove_of(session)
+    let child = session != t.root
+    for (asked, around) in all { t.asks.permission(asked, around, child) }
+    for one in forms { if form_of(one) is .Some(form) { t.asks.form(form) } }
+}
+
+// ---- What was said ----
+
+/// What waits for the agent.
+pub fn Talk.read_waiting(mut t: Talk) -> Vec<agents.Entry> needs { Far } fails { Failed } {
+    [entry for one in t.list(in_session(t.root, "/inbox"))? if waiting(one, text_in(one, "id") ?? "") is .Some(entry)]
+}
+
+pub fn Talk.read_message(mut t: Talk, id: str) -> Vec<agents.Entry> needs { Far } fails { Failed } {
+    match try t.data(in_session(t.root, "/message/${segment(id)}")) {
+        .Ok(message) => entries_of(message),
+        .Err(no) => match no { .TooLarge => [too_large(id)], .Refused { .. } | .Unreadable => [], _ => fail no },
+    }
+}
+
+/// A page of messages, with fewer of them as long as it is too large. None when one alone is.
+pub fn Talk.page_from(mut t: Talk, from: str) -> Option<std.json.Value> needs { Far } fails { Failed } {
+    loop {
+        match try t.get(in_session(t.root, "/message?$from&limit=${t.page}")) {
+            .Ok(page) => {
+                if !(part_in(page, "data") is .List { .. } && part_in(page, "cursor") is .Object { .. }) { fail .Unreadable }
+                return .Some(page)
+            },
+            .Err(no) => {
+                if !(no is .TooLarge) { fail no }
+                if t.page <= 1 { return .None }
+                t.page /= 4
+            },
+        }
+    }
+}
+
+priv fn after(page: std.json.Value) -> Option<str> { .Some("cursor=${segment(text_in(part_in(page, "cursor"), "next")?)}") }
+
+/// The newest messages, without one that is still written: what comes of that is said in the stream.
+pub fn Talk.newest_messages(mut t: Talk) -> Vec<agents.Entry> needs { Far } fails { Failed } {
+    let (said, from, count) = (Said {}, "order=desc", 0u64)
+    loop {
+        let .Some(page) = t.page_from(from)? else { said.newest.push([too_large(LARGE)]); break }
+        for message in items_in(page, "data") { count += 1; if !is_open(message) { said.take(message) } }
+        let .Some(next) = after(page) else { break }
+        if count >= PAGE { break }
+        from = next
+    }
+    said.entries()
+}
+
+/// As many messages as a talk shows, page by page from the newest. Those from `hidden` on are left out: a person went back
+/// to before that one, and has said nothing since.
+pub fn Talk.read_messages(mut t: Talk, hidden: Option<str>) -> Said needs { Far } fails { Failed } {
+    let (said, from, hides) = (Said {}, "order=desc", hidden.clone())
+    // What was too large may be further back by now.
+    t.page = PAGE
+    for _ in 0..MOST_PAGES {
+        let .Some(page) = t.page_from(from)? else { said.newest.push([too_large(LARGE)]); break }
+        for message in items_in(page, "data") {
+            if hides is .Some(first) { if text_in(message, "id") == Option.Some(first.clone()) { hides = .None } } else { said.take(message) }
+        }
+        let .Some(next) = after(page) else { return said }
+        if said.is_full() { break }
+        from = next
+    }
+    said.older = true
+    said
+}

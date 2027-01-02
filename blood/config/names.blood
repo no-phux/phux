@@ -35,4 +35,6 @@ pub const HOOK_EVENTS: [(str, str); 7] = [
 ]
 
 /// The plugins that come with phux, as `[builtin-plugins]` names them.
-pub const OWN_PLUGINS: [str; 9] = ["agent-stats", "agent-tools", "browser", "continuum", "host-stats", "mission", "omarchy", "teleport", "usage"]
+pub const OWN_PLUGINS: [str; 10] = ["agent-stats", "agent-tools", "browser", "continuum", "host-stats", "mission", "omarchy", "opencode-talk", "teleport", "usage"]
+/// Those of them that phux 2.2.2 doesn't bring along. Its command line may look at a newer server.
+pub const NEWER_PLUGINS: [str; 1] = ["opencode-talk"]

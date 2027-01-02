@@ -21,10 +21,11 @@ test "the sizes of the files are limited, each and together" {
     }
 }
 
+/// The Rust program talks with OpenCode itself, and has no plugin for it.
 test "the config that phux ships is the one of the Rust program" {
     provide { std.sys.SystemFs } {
         let all: Vec<str> = []
         for name in ["defaults", "keybindings", "plugins-and-hosts", "status-and-chrome", "policy"] { all.push(checked_in("crates/phux-config/src/default/${name}.toml")?) }
-        assert shipped() == std.text.join(all, "")
+        assert shipped().replace("opencode-talk = true\n", "") == std.text.join(all, "")
     }
 }
