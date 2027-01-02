@@ -356,7 +356,7 @@ jobs:
       - name: Put the edge back into phux
         run: |
           bun tools/main.ts blood-carried put edge target/release/phux "$RUNNER_TEMP/phux-edge"
-          codesign --force --sign - target/release/phux
+          codesign --force --options runtime --sign - target/release/phux
 
       - *portable
 
@@ -368,10 +368,12 @@ jobs:
         env: *apple
         run: bash packaging/sign-macos-desktop.sh --binaries target/release/phux
 
-      # After everything that changes the program.
+      # After everything that changes the program. Signed by Apple's certificate or not, it runs by the stricter rules
+      # of the hardened runtime, and like main's without any entitlement.
       - name: See that the edge in phux is the signed one
         run: |
           codesign --verify --strict target/release/phux
+          codesign -d --verbose target/release/phux 2>&1 | grep 'flags=.*runtime'
           bun tools/main.ts blood-carried take edge target/release/phux "$RUNNER_TEMP/carried-edge"
           cmp "$RUNNER_TEMP/phux-edge" "$RUNNER_TEMP/carried-edge"
           codesign --verify --strict "$RUNNER_TEMP/carried-edge"
@@ -395,7 +397,9 @@ jobs:
         run: bash packaging/sign-macos-desktop.sh "server-app/phux Server.app" "$RUNNER_TEMP/phux-server-notarized.zip"
 
       - name: Package phux Server.app
-        run: bash packaging/make-server-app.sh --pack "server-app/phux Server.app" . "$ID" "$TARGET"
+        run: |
+          codesign -d --verbose "server-app/phux Server.app" 2>&1 | grep 'flags=.*runtime'
+          bash packaging/make-server-app.sh --pack "server-app/phux Server.app" . "$ID" "$TARGET"
 
       - *keep
 
