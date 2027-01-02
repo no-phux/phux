@@ -207,6 +207,7 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
             a.quick_focus(w)
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
+        .Frame { what } => a.windows[w].framing = .Some(what),
         .TuiInput { input } => if std.mem.replace(mut a.windows[w].tui, .None) is .Some(t) {
             t.view.handle_input(input, a.now, mut t.actions)
             a.windows[w].tui = .Some(move t)
@@ -239,6 +240,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Input { line, act } => if a.line(line) is .Some(n) { a.lines[n].core.act(act) },
             .Type { key } => a.typed(w, key),
             .Tap => a.effects.push(.Tap),
+            .Bar { clicks } => a.windows[w].barred = clicks,
             .Board => a.effects.push(.Board),
             .Anew => a.effects.push(.Anew),
             .Give { on, text } => if a.line(on.line) is .Some(n) { a.type_into(n, on.pane, .Paste { text: std.bytes.of_str(text) }) },

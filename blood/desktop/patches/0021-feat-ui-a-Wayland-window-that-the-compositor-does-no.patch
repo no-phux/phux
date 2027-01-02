@@ -1,0 +1,213 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: phux <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 13:34:37 -0500
+Subject: [PATCH] feat(ui): a Wayland window that the compositor does not frame
+ resizes from its edges
+
+GNOME's compositor has no xdg-decoration, so a window asks for a frame that never comes: no title bar,
+no edges to pull, no buttons. Such a window now resizes from a strip inside its edges, with their
+arrows, and blood_linux_frame lets the app move, minimize, maximize and close it from what it draws.
+
+diff --git a/pkg/ui/linux/shell_linux.c b/pkg/ui/linux/shell_linux.c
+index b28d768cb71b3eecf8323e72879a9d948b48e33e..8ce5a01f8a36ece7c91597bb20e76ca937ea8533 100644
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -983,6 +983,16 @@ bool blood_linux_native(uint64_t host, UiLinuxNative *out) {
+     return s && !s->dead && out->display;
+ }
+ 
++bool blood_linux_frame(uint64_t host, uint32_t what) {
++    BORROW_SHELL(s, host);
++    if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND || !wayland_frames_itself(s)) return false;
++    // In full screen it has no title bar to draw.
++    if (what == UI_FRAME_ASK) return !s->acked_full;
++    // As the compositor's own close button would.
++    if (what == UI_FRAME_CLOSE) { ui_linux_push(s, (HostEvent){ .kind = EV_QUIT, .t_ns = mono_ns() }); return true; }
++    return wayland_frame(s, what);
++}
++
+ // --- Shared dispatch -------------------------------------------------------------------------
+ 
+ static uint64_t toggle_fullscreen(LinuxShell *s) {
+diff --git a/pkg/ui/linux/shell_linux.h b/pkg/ui/linux/shell_linux.h
+index 7049ababa2724ba92029bff9a74c12c832bdb142..f1a16f81ae4c7ebb2dc3d94200503293f880d4da 100644
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -147,6 +147,10 @@ typedef struct LinuxShell {
+     struct xdg_wm_base   *xdg_base;
+     struct zxdg_decoration_manager_v1 *deco_mgr;
+     struct zxdg_toplevel_decoration_v1 *deco;
++    bool                  framed;       // the compositor said it draws the frame (xdg-decoration)
++    uint32_t              press_serial; // of the last press of a button, which a move needs
++    uint32_t              edge;         // XDG_TOPLEVEL_RESIZE_EDGE_* that the pointer is on; 0 for none
++    bool                  edge_pressed; // the left button went down there, and its release is not the app's
+     struct wl_seat       *wl_seat;
+     uint32_t              wl_seat_ver;
+     struct wl_keyboard   *wl_kbd;
+@@ -373,6 +377,8 @@ UI_LINUX_INTERNAL bool     wayland_frame_ready(LinuxShell *s);
+ UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s);
+ UI_LINUX_INTERNAL void     wayland_clear_remap_backoff(LinuxShell *s);
+ UI_LINUX_INTERNAL uint64_t wayland_toggle_fullscreen(LinuxShell *s);
++UI_LINUX_INTERNAL bool wayland_frames_itself(const LinuxShell *s);
++UI_LINUX_INTERNAL bool wayland_frame(LinuxShell *s, uint32_t what);
+ UI_LINUX_INTERNAL void     wayland_set_title(LinuxShell *s);
+ UI_LINUX_INTERNAL uint64_t wayland_set_cursor(LinuxShell *s, uint32_t kind);
+ UI_LINUX_INTERNAL uint64_t fill_wayland_display(const LinuxShell *s, UiDisplayMetrics *out);
+diff --git a/pkg/ui/linux/ui_linux.h b/pkg/ui/linux/ui_linux.h
+index e10f85980041fc665a3b1c7cca0b3946de32fb80..3419ed7218fc9e2732756bd46991c4a045a80711 100644
+--- a/pkg/ui/linux/ui_linux.h
++++ b/pkg/ui/linux/ui_linux.h
+@@ -256,6 +256,12 @@ typedef struct UiLinuxOffer {
+ typedef bool (*UiLinuxTap)(const UiLinuxNative *window, uint32_t what, void *said);
+ void     blood_linux_tap(UiLinuxTap tap);
+ bool     blood_linux_native(uint64_t host, UiLinuxNative *out);
++// A Wayland compositor without xdg-decoration (GNOME's) draws no frame: the window resizes from its own
++// edges, and the app draws its buttons and title bar and asks for what they do. UI_FRAME_ASK answers
++// whether this window is such a one; the others do what a frame does, and are false where it has one.
++// UI_FRAME_MOVE follows the pointer from the last press, while its button is down.
++enum { UI_FRAME_ASK = 0, UI_FRAME_MOVE, UI_FRAME_MINIMIZE, UI_FRAME_MAXIMIZE, UI_FRAME_CLOSE };
++bool     blood_linux_frame(uint64_t host, uint32_t what);
+ // What an input method composes, with the caret after `caret` bytes, or enters; NULL for neither.
+ void     blood_linux_ime(uint64_t host, const char *preedit, int32_t caret, const char *commit);
+ 
+diff --git a/pkg/ui/linux/wayland_linux.c b/pkg/ui/linux/wayland_linux.c
+index 332788f8db0d907253dc0ab31aac1aa85f1eba93..dde376a5a4cccb26068c3c2fd0ad3b9d5e214ed5 100644
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -826,7 +826,40 @@ static const struct wl_keyboard_listener kbd_l = {
+     .key = kbd_key, .modifiers = kbd_mods, .repeat_info = kbd_repeat,
+ };
+ 
+-// The compositor accepts only the latest enter serial, even for the default arrow.
++// A window that no compositor frames is resized from a strip this wide inside each of its edges; near a
++// corner, from both edges at once.
++#define FRAME_EDGE   6.0
++#define FRAME_CORNER 16.0
++
++UI_LINUX_INTERNAL bool wayland_frames_itself(const LinuxShell *s) { return s->xdg_top && !s->framed && !s->is_panel; }
++
++// The edges that a press at (x, y) points resizes, or XDG_TOPLEVEL_RESIZE_EDGE_NONE.
++static uint32_t edge_at(const LinuxShell *s, double x, double y) {
++    if (!wayland_frames_itself(s) || s->acked_full || s->acked_exact || x < 0.0 || y < 0.0) return XDG_TOPLEVEL_RESIZE_EDGE_NONE;
++    double w = (double)s->w_pt, h = (double)s->h_pt;
++    bool l = x < FRAME_EDGE, r = x >= w - FRAME_EDGE, t = y < FRAME_EDGE, b = y >= h - FRAME_EDGE;
++    if (!(l || r || t || b)) return XDG_TOPLEVEL_RESIZE_EDGE_NONE;
++    if (l || r) { t = t || y < FRAME_CORNER; b = !t && (b || y >= h - FRAME_CORNER); }
++    if (t || b) { l = l || x < FRAME_CORNER; r = !l && (r || x >= w - FRAME_CORNER); }
++    return (t ? XDG_TOPLEVEL_RESIZE_EDGE_TOP : b ? XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM : 0u)
++         | (l ? XDG_TOPLEVEL_RESIZE_EDGE_LEFT : r ? XDG_TOPLEVEL_RESIZE_EDGE_RIGHT : 0u);
++}
++
++static uint32_t edge_shape(uint32_t edge) {
++    switch (edge) {
++        case XDG_TOPLEVEL_RESIZE_EDGE_TOP:          return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_N_RESIZE;
++        case XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM:       return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_S_RESIZE;
++        case XDG_TOPLEVEL_RESIZE_EDGE_LEFT:         return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_W_RESIZE;
++        case XDG_TOPLEVEL_RESIZE_EDGE_RIGHT:        return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_E_RESIZE;
++        case XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT:     return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NW_RESIZE;
++        case XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT:    return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NE_RESIZE;
++        case XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT:  return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SW_RESIZE;
++        default:                                    return WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_SE_RESIZE;
++    }
++}
++
++// The compositor accepts only the latest enter serial, even for the default arrow. On an edge that resizes,
++// the arrow of that edge; `kind` is for when the pointer leaves it.
+ static bool apply_cursor(LinuxShell *s, uint32_t kind) {
+     static const uint32_t shapes[] = {
+         [UI_CURSOR_DEFAULT]   = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_DEFAULT,
+@@ -840,7 +873,7 @@ static bool apply_cursor(LinuxShell *s, uint32_t kind) {
+         s->cur_dev = wp_cursor_shape_manager_v1_get_pointer(s->cur_mgr, s->wl_ptr);
+         if (!s->cur_dev) return false;
+     }
+-    wp_cursor_shape_device_v1_set_shape(s->cur_dev, s->ptr_serial, shapes[kind]);
++    wp_cursor_shape_device_v1_set_shape(s->cur_dev, s->ptr_serial, s->edge ? edge_shape(s->edge) : shapes[kind]);
+     if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) { shell_die(s); return false; }
+     return true;
+ }
+@@ -857,10 +890,11 @@ static void ptr_enter(void *d, struct wl_pointer *p, uint32_t ser, struct wl_sur
+     if (!sf || sf != s->wl_surf || !ui_shell_core_is_visible(&s->core)) return;
+     s->ptr_serial = ser;
+     s->ptr_inside = true;
+-    (void)apply_cursor(s, s->cur_kind);
+     double us = (double)ui_scale_of(s);
+     s->ptr_x = wl_fixed_to_double(x) / us;
+     s->ptr_y = wl_fixed_to_double(y) / us;
++    s->edge = edge_at(s, s->ptr_x, s->ptr_y);
++    (void)apply_cursor(s, s->cur_kind);
+     // Report the entry point so hover and a wheel before motion hit what is under the pointer.
+     push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+ }
+@@ -876,6 +910,8 @@ static void pointer_left(LinuxShell *s) {
+     ptr_frame(s, NULL);
+     s->ptr_inside = false;
+     s->ptr_buttons = 0u;
++    s->edge = XDG_TOPLEVEL_RESIZE_EDGE_NONE;
++    s->edge_pressed = false;
+     if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
+ }
+ static void ptr_leave(void *d, struct wl_pointer *p, uint32_t ser, struct wl_surface *sf) {
+@@ -890,6 +926,8 @@ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x,
+     double us = (double)ui_scale_of(s);
+     s->ptr_x = wl_fixed_to_double(x) / us;
+     s->ptr_y = wl_fixed_to_double(y) / us;
++    uint32_t edge = s->ptr_buttons ? s->edge : edge_at(s, s->ptr_x, s->ptr_y);
++    if (edge != s->edge) { s->edge = edge; (void)apply_cursor(s, s->cur_kind); }
+     push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+ }
+ static inline bool wayland_button_code(uint32_t button, uint32_t *out) {
+@@ -906,7 +944,16 @@ static inline bool wayland_button_code(uint32_t button, uint32_t *out) {
+ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t, uint32_t button, uint32_t state) {
+     (void)p; (void)t;
+     LinuxShell *s = d;
+-    if (state == WL_POINTER_BUTTON_STATE_PRESSED) wl_clip_set_serial(s, ser);
++    if (state == WL_POINTER_BUTTON_STATE_PRESSED) { wl_clip_set_serial(s, ser); s->press_serial = ser; }
++    // A press on an edge of a window that frames itself resizes it; the app hears neither it nor its release.
++    if (button == 0x110u && state == WL_POINTER_BUTTON_STATE_PRESSED && s->ptr_buttons == 0u && s->wl_seat
++        && edge_at(s, s->ptr_x, s->ptr_y) != XDG_TOPLEVEL_RESIZE_EDGE_NONE) {
++        s->edge_pressed = true;
++        xdg_toplevel_resize(s->xdg_top, s->wl_seat, ser, edge_at(s, s->ptr_x, s->ptr_y));
++        if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) shell_die(s);
++        return;
++    }
++    if (button == 0x110u && state == WL_POINTER_BUTTON_STATE_RELEASED && s->edge_pressed) { s->edge_pressed = false; return; }
+     uint32_t btn = 0u;
+     if (wayland_button_code(button, &btn)) {
+         bool pressed = state == WL_POINTER_BUTTON_STATE_PRESSED;
+@@ -1469,7 +1516,10 @@ static const struct zwp_text_input_v3_listener ti_l = {
+ };
+ #endif
+ 
+-static void deco_configure(void *d, struct zxdg_toplevel_decoration_v1 *deco, uint32_t mode) { (void)d; (void)deco; (void)mode; }
++static void deco_configure(void *d, struct zxdg_toplevel_decoration_v1 *deco, uint32_t mode) {
++    (void)deco;
++    ((LinuxShell *)d)->framed = mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE;
++}
+ static const struct zxdg_toplevel_decoration_v1_listener deco_l = { .configure = deco_configure };
+ 
+ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface,
+@@ -2065,6 +2115,24 @@ UI_LINUX_INTERNAL uint64_t wayland_toggle_fullscreen(LinuxShell *s) {
+     return 1;
+ }
+ 
++UI_LINUX_INTERNAL bool wayland_frame(LinuxShell *s, uint32_t what) {
++    if (s->dead || !s->xdg_top) return false;
++    switch (what) {
++        case UI_FRAME_MOVE:
++            if (!s->wl_seat || !s->press_serial || s->acked_full) return false;
++            xdg_toplevel_move(s->xdg_top, s->wl_seat, s->press_serial);
++            break;
++        case UI_FRAME_MINIMIZE: xdg_toplevel_set_minimized(s->xdg_top); break;
++        case UI_FRAME_MAXIMIZE:
++            if (s->acked_full) return false;
++            if (s->acked_exact) xdg_toplevel_unset_maximized(s->xdg_top); else xdg_toplevel_set_maximized(s->xdg_top);
++            break;
++        default: return false;
++    }
++    if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) shell_die(s);
++    return true;
++}
++
+ static bool wayland_transform_swaps_axes(int32_t tr) {
+     switch (tr) {
+         case WL_OUTPUT_TRANSFORM_90:

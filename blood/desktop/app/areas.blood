@@ -24,6 +24,8 @@ pub enum Msg {
     Close,
     /// A press on the empty part at the top.
     Bar { clicks: u32 },
+    /// A button that the app draws in the title bar of a Linux window that its desktop does not frame.
+    Frame { what: native.Frame },
     /// A key that a command is bound to.
     Run { name: str },
     Dismiss { line: desk.base.LineId },
@@ -113,7 +115,7 @@ pub fn Areas.update(mut a: Areas, f: desk.base.Facts, move msg: Msg, mut out: de
         .Places(m) => desk.places.update(mut a.places, f, move m, mut out),
         .Plugins(m) => desk.plugins.update(mut a.plugins, f, move m, mut out),
         .Changes(m) => desk.changes.update(mut a.changes, f, move m, mut out),
-        .Window { .. } | .Bar { .. } | .Close | .Run { .. } | .Dismiss { .. } | .Away | .HandPick { .. } | .Stay | .TuiInput { .. } | .Voice(_) => {},
+        .Window { .. } | .Bar { .. } | .Frame { .. } | .Close | .Run { .. } | .Dismiss { .. } | .Away | .HandPick { .. } | .Stay | .TuiInput { .. } | .Voice(_) => {},
     }
 }
 

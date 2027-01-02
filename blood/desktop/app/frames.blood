@@ -68,6 +68,8 @@ pub struct Window {
     /// Its own buttons, and a press on its title bar: how many in a row.
     priv corner: Corner = Corner {},
     priv barred: u32 = 0,
+    /// What a button of its own title bar asked, on a Linux that draws none.
+    priv framing: Option<native.Frame> = .None,
     priv closed: bool = false,
     /// It had the keyboard once.
     priv keyed: bool = false,
@@ -88,6 +90,7 @@ pub struct Window {
 pub fn Window.set_corner(mut w: Window, wide: f32, high: f32) -> bool {
     if w.corner.w == wide && w.corner.h == high { return false }
     w.corner = Corner { w: wide, h: high }
+    w.facts.title_bar = high
     true
 }
 
@@ -96,6 +99,8 @@ pub fn Window.take_press(mut w: Window) -> Option<u32> {
     w.barred = 0
     if clicks == 0 { .None } else { .Some(clicks) }
 }
+
+pub fn Window.take_frame(mut w: Window) -> Option<native.Frame> { std.mem.replace(mut w.framing, .None) }
 
 /// A new window on a Mac is that much right of the last and below it.
 priv const STEP: f32 = 24.0

@@ -1,10 +1,11 @@
-/// The title bar of a window of `ui`, which draws under it on macOS.
+/// The title bar of a window of `ui`, which draws under it on macOS, and on a Linux whose desktop draws no frame.
 namespace native
 
 /// The room that the window's own buttons take in its top left corner, in points: how wide, and how high the
-/// title bar is. Nothing in full screen and where the system has no such buttons. `window` is `ui`'s handle.
+/// title bar is. Nothing in full screen and where the system draws the title bar itself. `window` is `ui`'s
+/// handle. On Linux the app draws these buttons (`frame`).
 pub fn title_room(window: u64, center: u32) -> (f32, f32) needs { AppSys } {
-    if !(std.os.target() is .MacOs) { return (0.0, 0.0) }
+    if !(std.os.target() is .MacOs | .Linux) { return (0.0, 0.0) }
     let wide: u32 = 0
     let high: u32 = 0
     if AppSys.title_room(window, center, mut wide, mut high) != 0i32 { return (0.0, 0.0) }
@@ -14,5 +15,14 @@ pub fn title_room(window: u64, center: u32) -> (f32, f32) needs { AppSys } {
 /// Does what a press on the title bar does: moves the window with the pointer, or what the person chose for a
 /// double-click. To be called before the next event is taken.
 pub fn title_press(window: u64, clicks: u32) needs { AppSys } {
-    if std.os.target() is .MacOs { let _ = AppSys.title_press(window, clicks) }
+    if std.os.target() is .MacOs | .Linux { let _ = AppSys.title_press(window, clicks) }
+}
+
+/// What a button that the app draws in the title bar of a Linux window asks of it.
+@derive(Copy, Eq)
+pub enum Frame { Minimize, Maximize }
+
+/// Minimizes the window, or maximizes it or gives back its size, where the app draws its buttons.
+pub fn frame(window: u64, what: Frame) needs { AppSys } {
+    if std.os.target() is .Linux { let _ = AppSys.frame(window, match what { .Minimize => 2u32, .Maximize => 3u32 }) }
 }

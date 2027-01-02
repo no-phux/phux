@@ -273,6 +273,7 @@ priv fn titled(r: ui.app.Runner<u32, desk.app.Event>, mut a: desk.app.App) -> bo
         let (wide, high) = native.title_room(handle, desk.app.button_center(a.manner.glass))
         if w.set_corner(wide, high) { changed = true }
         if w.take_press() is .Some(clicks) { native.title_press(handle, clicks) }
+        if w.take_frame() is .Some(what) { native.frame(handle, what) }
     }
     changed
 }

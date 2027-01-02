@@ -114,7 +114,7 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
         let room = width - std.num.min(desk.base.cells_of(primary).to_f32() * letter(f) + icon_take(f), title) - 20.0
         let available = room - lasting_take(f, t)
         if !taken && !two_lines(f, t) { context_label(f, x, t, primary, available, mut v) }
-        v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 } }) { _ => }
+        rest(f, t, mut v)
         if x.in_step && x.tiles.len() > 1 { v.text("step", "typing in all", v.style(small(f, f.look.warn))) }
         notes(f, t, here && !taken, available - news_take(f, t, available), mut v)
         buttons(f, t, room, mut v)
@@ -127,6 +127,14 @@ priv fn caption(f: desk.base.Facts, x: desk.base.Frame, t: desk.base.Tile, here:
         v.on_drag { e => .Some(.Pull { on: t.pane.clone(), drag: e }) }
         v.describe_label("Move pane ${t.name}")
     }
+}
+
+/// The space between the name and what follows it. In the title bar it moves the window, as the empty part of a title
+/// bar does; the name still drags the pane.
+priv fn rest(f: desk.base.Facts, t: desk.base.Tile, mut v: ui.View<Msg>) {
+    let titled = f.hand is .None && f.title_bar > 0.0 && t.head.y < f.title_bar
+    v.col("rest", ui.Box { w: .Fill, h: .Fixed { pt: if titled { t.head.h } else { 1.0 } } }) { _ => }
+    if titled { v.on_input { move e => if e.kind is .Down { button: .Left, clicks } { .Send(.Bar { clicks }) } else { .Pass } } }
 }
 
 priv fn headline(x: desk.base.Frame, t: desk.base.Tile) -> str {
