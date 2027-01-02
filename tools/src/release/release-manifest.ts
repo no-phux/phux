@@ -337,8 +337,8 @@ function uploadBuilt(channel: CommitChannel, dist: string, built: Record<string,
 }
 
 /**
- * Publish the desktop app built at `sha` beside the CLI that `channel` has now. Runs after
- * the CLI's publish and never at the same time: both write the manifest.
+ * Publish the desktop app built at `sha` beside the CLI that `channel` has now, when only the app has
+ * changed. Never at the same time as another publish: both write the manifest.
  */
 function publishDesktop(channel: CommitChannel, sha: string, dist: string): void {
   valid(SHA, sha, "sha");
@@ -360,14 +360,14 @@ function publishDesktop(channel: CommitChannel, sha: string, dist: string): void
 }
 
 /**
- * Publish the CLI built at `sha` to `channel`. The desktop app there stays the one it was, or is taken
- * back: then nobody gets it any more, and whoever has it keeps it.
+ * Publish the CLI built at `sha` to `channel`. The desktop app there stays the one it was, or is the one built
+ * beside it, or is taken back: then nobody gets it any more, and whoever has it keeps it.
  */
 function publishCommit(
   channel: CommitChannel,
   sha: string,
   dist: string,
-  app: "keep" | "take-back",
+  app: "keep" | "new" | "take-back",
   builtBy?: string,
 ): void {
   valid(SHA, sha, "sha");
@@ -377,17 +377,25 @@ function publishCommit(
   const builtServer = verifiedAsset(dist, server);
   const [version, protocol] = [versionAt(sha), protocolAt(sha)];
   const current = publishedManifest(channel);
+  const previousApp = entrySha(current, DESKTOP);
+  // An app never goes back.
+  const isNewApp = app === "new" && !overtaken(previousApp, sha);
+  const builtApp = isNewApp ? verifiedDesktop(channel, sha, dist) : {};
 
   ensurePrerelease(channel, NOTES[channel], sha);
   const names = TARGETS.map((target) => [assetName(channel, sha, target), built[target] ?? ""]);
-  const all = Object.fromEntries([...names, [server, builtServer]]) as Record<string, string>;
+  const all = {
+    ...(Object.fromEntries([...names, [server, builtServer]]) as Record<string, string>),
+    ...builtApp,
+  };
   const digests = assetDigests(uploadBuilt(channel, dist, all), channel, sha);
 
   if (builtBy !== undefined) {
     ghRelease("edit", channel, "--notes", `${NOTES[channel]}\n\n${origin(sha, builtBy)}`);
   }
   const phux = entry(channel, version, sha, protocol, digests);
-  const desktop = app === "keep" ? desktopOf(current) : undefined;
+  const kept = app === "take-back" ? undefined : desktopOf(current);
+  const desktop = isNewApp ? desktopEntry(version, sha) : kept;
   publishManifest(manifest(channel, phux, now(), desktop), current);
   if (channel === "next") {
     const [name, text] = bridgeRecord(sha, version);
@@ -396,7 +404,8 @@ function publishCommit(
 
   const previous = entrySha(current);
   if (previous) prune(channel, [sha, previous, typingCommit()]);
-  console.log(`published phux ${version} at ${sha} on ${channel}`);
+  if (isNewApp) prune(channel, [sha, previousApp || sha], DESKTOP_FAMILIES);
+  console.log(`published phux ${version}${isNewApp ? " and its app" : ""} at ${sha} on ${channel}`);
 }
 
 // --- CLI ---------------------------------------------------------------------
@@ -407,6 +416,7 @@ export const releaseManifest: Command = {
   help: `  stable --out PATH [--publish]            build stable.json from the published releases
   lts --tag vX.Y.Z --out PATH [--publish]  point lts.json at a signed, soaked stable release
   next --sha SHA --dist DIR                publish the CLI built at SHA to next;
+                                           with --desktop the desktop app in DIST goes out in the same write,
                                            with --no-desktop the channel has no desktop app after it;
                                            --built-by RUN names the run that built it in the notes
   next-desktop --sha SHA --dist DIR        publish the desktop app built at SHA to next
@@ -423,6 +433,7 @@ export const releaseManifest: Command = {
     const switches = {
       publish: { type: "boolean" },
       check: { type: "boolean" },
+      desktop: { type: "boolean" },
       "no-desktop": { type: "boolean" },
     } as const;
     const { values, positionals } = parseArgs({
@@ -433,7 +444,8 @@ export const releaseManifest: Command = {
     const [command, ...rest] = positionals;
     if (rest.length > 0) throw new UsageError("too many arguments");
     if (isCommitChannel(command)) {
-      const app = values["no-desktop"] === true ? "take-back" : "keep";
+      const given = values.desktop === true ? "new" : "keep";
+      const app = values["no-desktop"] === true ? "take-back" : given;
       const [sha, dist] = [required(values.sha, "--sha"), required(values.dist, "--dist")];
       publishCommit(command, sha, dist, app, values["built-by"]);
       return 0;

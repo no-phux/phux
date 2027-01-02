@@ -97,9 +97,10 @@ a successful upload to one does not establish availability on the other.
 
 `next` is every push to `main`. The push starts
 `blood.yml`, which builds the archives beside the tests and publishes them to
-`next.json` when phux's own tests are green. The desktop app follows when it
-changed. What else `ci.yml` tries goes on after that, and opens an issue when it
-fails. A run leaves out what the change cannot affect. `next` is
+`next.json` when the tests of phux and of the desktop app are green. Both are one
+product: what has changed of each since the one that is out goes out together, or
+nothing does. A change of the app alone goes out before its scripts have run. What
+else `ci.yml` tries goes on after that, and opens an issue when it fails. A run leaves out what the change cannot affect. `next` is
 built without LTO; stable takes the time for it.
 
 `next.yml` starts all of `blood.yml` every four hours, with Blood's newest

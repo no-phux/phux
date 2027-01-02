@@ -69,7 +69,8 @@ jobs:
       built: ${{ steps.built.outputs.run }}
       desk: ${{ steps.desk.outputs.desk }}
       busy: ${{ steps.push.outputs.busy }}
-      quick: ${{ steps.lanes.outputs.quick }}
+      # Never while phux waits to go out too.
+      quick: ${{ steps.lanes.outputs.quick == 'true' && steps.release.outputs.phux != 'true' }}
       kept: ${{ steps.lanes.outputs.kept }}
       sums: ${{ steps.lanes.outputs.sums }}
     steps:
@@ -291,7 +292,7 @@ jobs:
       part: scripts
     secrets: *cachix
 
-  # After a new Blood or patch. Only the app waits for it.
+  # After a new Blood or patch.
   windows:
     needs: [plan, engine]
     if: needs.plan.outputs.windows == 'true'
@@ -366,16 +367,22 @@ jobs:
       APPLE_NOTARY_KEY_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_NOTARY_KEY_ID || '' }}
       APPLE_NOTARY_ISSUER_ID: ${{ github.ref == 'refs/heads/main' && secrets.APPLE_NOTARY_ISSUER_ID || '' }}
 
+  # phux and the desktop app are one product: what has changed of each since the one that is out goes out in one
+  # write, and only when all of it is green.
   # A job that ran out of time counts as cancelled, not as failed, and what waited for it as skipped. So
   # whoever publishes asks for both, of each job below it.
   publish:
     name: publish next
     # rune and rest go on after it, and open an issue when they are red.
-    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, cli, cli-mac]
+    needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, cli, cli-mac, desk, desk-proof]
     if: >-
       ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
-      github.ref == 'refs/heads/main' &&
-      (needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success' }}
+      github.ref == 'refs/heads/main' && needs.plan.outputs.quick != 'true' &&
+      (needs.plan.outputs.release == 'true' || needs.plan.outputs.desk == 'true') &&
+      (needs.plan.outputs.release != 'true' ||
+      ((needs.cli.result == 'success' || needs.plan.outputs.built != '') && needs.cli-mac.result == 'success')) &&
+      (needs.plan.outputs.desk != 'true' ||
+      (needs.desk.result == 'success' && needs.desk-proof.result == 'success')) }}
     permissions:
       actions: read
       contents: write
@@ -387,12 +394,13 @@ jobs:
       queue: max
     uses: ./.github/workflows/blood-publish.yml
     with:
-      what: phux
+      phux: ${{ needs.plan.outputs.release == 'true' }}
+      app: ${{ needs.plan.outputs.desk == 'true' && vars.BLOOD_DESKTOP == 'on' }}
       built: ${{ needs.plan.outputs.built }}
     secrets: &minisign
       PHUX_MINISIGN_SECRET_KEY: ${{ secrets.PHUX_MINISIGN_SECRET_KEY }}
 
-  # The desktop app, when it has changed. The client never waits for it.
+  # The desktop app, when it has changed.
   desk:
     needs: plan
     if: needs.plan.outputs.desk == 'true'
@@ -423,23 +431,6 @@ jobs:
       phux: false
       signed: ${{ github.ref == 'refs/heads/main' }}
 
-  # It may be out before phux: `desk-proof` tries the app with the phux that people have as well.
-  publish-desk:
-    name: publish the desktop app
-    needs: [plan, engine, client, app-tests, windows, desk, desk-proof]
-    if: >-
-      ${{ !failure() && !cancelled() && !contains(needs.*.result, 'cancelled') &&
-      github.ref == 'refs/heads/main' && vars.BLOOD_DESKTOP == 'on' &&
-      needs.desk.result == 'success' && needs.desk-proof.result == 'success' }}
-    permissions:
-      actions: read
-      contents: write
-    concurrency: *channel
-    uses: ./.github/workflows/blood-publish.yml
-    with:
-      what: app
-    secrets: *minisign
-
   # For a change of the app or of colours, tried with the phux that is out. The rest of the list goes on, and red
   # there closes this way for the pushes after it (tools/src/blood/lanes.ts).
   publish-quick:
@@ -455,7 +446,7 @@ jobs:
     concurrency: *channel
     uses: ./.github/workflows/blood-publish.yml
     with:
-      what: app
+      app: true
     secrets: *minisign
 
   tip:
@@ -485,7 +476,7 @@ jobs:
 
   # Whoever pushed may not look. `tip` reports for itself.
   report:
-    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, desk-quick, publish-desk, publish-quick, tip, roll]
+    needs: [plan, guards, engine, lint, test-build, test-build-x86, tests, tests-x86, client, terminal, app-tests, desktop, windows, rune, rest, counts, passed, cli, cli-mac, publish, desk, desk-proof, desk-quick, publish-quick, tip, roll]
     # While the run of the push goes on, only that one closes the issue.
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' && (needs.plan.outputs.busy != 'true' || contains(needs.*.result, 'failure')) }}
     permissions:
@@ -496,4 +487,4 @@ jobs:
       title: The next channel's run failed
       passed: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
       what: ${{ github.sha }}
-      about: What rune, rest and the app's scripts on Linux find may be out already. A fault that anything else finds is not published. This issue closes itself after the next green run.
+      about: What rune and rest find may be out already, and what the app's scripts on Linux find after a change of the app alone. A fault that anything else finds is not published. This issue closes itself after the next green run.
