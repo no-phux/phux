@@ -1,0 +1,32 @@
+namespace terminal
+
+priv fn told(mut s: Says, now: u64) -> Vec<What> {
+    let news: Vec<News> = []
+    s.tell(1, now, false, mut news)
+    [one.what.clone() for one in news]
+}
+
+test "a program that says the same all the time is heard twenty times a second at most, with its last word" {
+    let s = Says.new()
+    assert s.hear([.Status(.Says("")), .Status(.Says("a"))]) && s.until() == .Some(0)
+    std.test.assert_eq("at once", told(mut s, 7), [What.Words([.Says(""), .Says("a")])])
+    for _ in 0..1000 { let _ = s.hear([.Status(.Says("")), .Status(.Says("b"))]) }
+    let _ = s.hear([.Status(.Gone { ids: ["b"], why: "clear" })])
+    std.test.assert_eq("too soon", told(mut s, 7 + EVERY_WORD - 1), [])
+    assert s.until() == .Some(7 + EVERY_WORD)
+    std.test.assert_eq("then", told(mut s, 7 + EVERY_WORD), [What.Words([.Says(""), .Gone { ids: ["b"], why: "clear" }])])
+    assert s.until() is .None
+}
+
+test "words that nobody fetches take no room without end" {
+    let s = Says.new()
+    for n in 0..1000 { let _ = s.hear([.Status(.Gone { ids: ["$n"], why: "clear" })]) }
+    let all = told(mut s, 0)
+    assert all.len() == 1 && all[0] is .Words(words) && words.len() == WORDS_WAIT
+}
+
+test "of how far a program is only the last is told" {
+    let s = Says.new()
+    for n in 1..90u8 { let _ = s.hear([.Progress { state: 1, percent: .Some(n) }]) }
+    std.test.assert_eq("", told(mut s, 0), [What.Words([.Progress { state: 1, percent: .Some(89) }])])
+}

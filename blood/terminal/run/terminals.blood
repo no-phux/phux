@@ -172,6 +172,21 @@ pub fn Terminals.resize(mut ts: Terminals, n: u64, size: Size, now: u64) needs {
     ts.all[i].t.resize(size, now, mut ts.news)
 }
 
+/// Empties the screen and what is above it, but for the line of the cursor. A program that fills the screen is left alone.
+pub fn Terminals.clear(mut ts: Terminals, n: u64) fails { Refused } {
+    let .Some(i) = ts.find(n) else { fail Refused { why: GONE } }
+    let .Some((row, col)) = ts.all[i].t.screen.cursor_at() else { return }
+    let up = if row > 0 { "\x1b[${row}S" } else { "" }
+    let below = if ts.all[i].t.screen.size.rows > 1 { "\x1b[2;1H\x1b[J" } else { "" }
+    ts.all[i].t.draw(std.bytes.of_str("$up$below\x1b[1;${col + 1}H\x1b[3J"), mut ts.news)?
+}
+
+/// As it was when it began. Its program goes on.
+pub fn Terminals.reset(mut ts: Terminals, n: u64) fails { Refused } {
+    let .Some(i) = ts.find(n) else { fail Refused { why: GONE } }
+    ts.all[i].t.draw(b"\x1bc", mut ts.news)?
+}
+
 pub fn Terminals.signal(mut ts: Terminals, n: u64, signal: i32, now: u64) needs { Runs } fails { Refused } {
     let .Some(i) = ts.find(n) else { fail Refused { why: GONE } }
     ts.all[i].t.signal(signal, now)?
@@ -275,7 +290,12 @@ pub fn Terminals.processes(ts: Terminals, n: u64) -> Option<(i32, Option<i32>)> 
 
 /// How its programs read what is typed.
 @derive(Copy, Eq)
-pub struct Reads { pub lines: bool, pub password: bool }
+pub struct Reads {
+    pub lines: bool,
+    pub password: bool,
+    /// Keys such as Ctrl+C stop a program, and do not reach it.
+    pub signals: bool,
+}
 
 pub fn Terminals.reads(ts: Terminals, n: u64) -> Option<Reads> needs { Tty } {
     let t = ts.all[ts.find(n)?].t
@@ -283,6 +303,14 @@ pub fn Terminals.reads(ts: Terminals, n: u64) -> Option<Reads> needs { Tty } {
     // dash reads lines at its prompt, too.
     Option.Some(Reads { lines: how.lines && !t.screen.is_typed_at(), ..how })
 }
+
+/// A mode that programs turn on and off, by the number that they send.
+@derive(Eq)
+pub struct Mode { pub name: str, pub number: u32, pub is_ansi: bool = false, pub is_on: bool, pub starts_on: bool = false }
+
+pub struct Modes { pub is_alternate: bool, pub all: Vec<Mode> }
+
+pub fn Terminals.modes(ts: Terminals, n: u64) -> Option<Modes> { .Some(ts.all[ts.find(n)?].t.screen.modes()) }
 
 // ---- To the next process ----
 

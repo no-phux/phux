@@ -146,6 +146,14 @@ priv fn Terminal.take_answers(mut t: Terminal) {
     if !t.is_over() { let _ = t.queue.put(move answers) }
 }
 
+/// Writes on the screen as its program would, for everybody who looks at it. Between two things that the program writes.
+pub fn Terminal.draw(mut t: Terminal, bytes: [u8], mut news: Vec<News>) fails { Refused } {
+    if t.is_over() { fail Refused { why: "its program has ended" } }
+    if !t.is_read() || !t.screen.open_bytes().is_empty() { fail Refused { why: "its program is writing; try again" } }
+    t.wrote(bytes, mut news)
+    t.tell(.Output(bytes.to_vec()), mut news)
+}
+
 // ---- Input ----
 
 pub struct Input {
@@ -357,7 +365,8 @@ priv fn Terminal.gone(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tt
     let told: Vec<(u64, Verdict)> = []
     t.queue.drop_all(mut told)
     t.tell_typed(move told, mut news)
-    t.screen.forgets_work()
+    t.screen.forgets_work("child_exited")
+    let _ = t.says.hear(std.mem.take(mut t.screen.said))
     t.says.tell(t.n, now, true, mut news)
     let how = t.child.outcome ?? Outcome.Unobserved
     t.stage = .Gone { how, tells: .Some(if t.is_in_doubt(how, now) { now + DOUBT_NS } else { now }) }

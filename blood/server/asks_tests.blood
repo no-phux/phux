@@ -106,6 +106,7 @@ test "no message of one client is done as if another had asked" {
         for ask in all {
             // These have neither field. Everything else is refused, whoever sends it.
             let has_none = ask is .Hello(_) || ask is .Detach(_) || ask is .Ping(_) || ask is .ViewClose(_) || ask is .ViewUp(_) || ask is .ViewShown(_) || ask is .Input(_) || ask is .Resize(_) || ask is .Showing(_) || ask is .To(_)
+            if ask is .Show(_) { continue }
             if !has_none { std.test.assert_eq(ask.name(), reason_for(mut h, i, ask), "not_yet") }
         }
         assert !h.clients[other].has_to_go
@@ -167,4 +168,27 @@ test "no program is started for who may not have what it makes" {
         std.test.assert_eq("the owner runs it again", reason_for(mut h, owner, .Apply(again)), "")
         assert told_now(mut h) == ["start sh.phux.window"]
     }
+}
+
+test "only the client that is asked hears that it is to show a block" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let (i, to, other) = (greets(mut h, ""), greets(mut h, ""), greets(mut h, ""))
+        let ask = client.Show { request_id: 9, client: h.clients[to].id, block: at }
+        for n in [to, other] { h.clients[n].wants.every_session = true }
+        // It shows nothing yet.
+        assert reason_for(mut h, i, .Show(ask.clone())) == "elsewhere"
+        for n in [to, other] { h.clients[n].shown = client.Showing { session: .Some(h.m.intake) }; h.clients[n].out = Out.new() }
+        assert reason_for(mut h, i, .Show(ask.clone())) == ""
+        assert shows_told(mut h, to)? == 1 && shows_told(mut h, other)? == 0
+        assert reason_for(mut h, i, .Show(client.Show { client: 999, ..ask })) == "not_found"
+    }
+}
+
+/// How often the client was asked to show something.
+priv fn shows_told(mut h: Host, i: u64) -> u64 fails { wire.Fault, wire.Unreadable } {
+    let (all, n) = (std.bytes.Bytes.new(), 0u64)
+    h.clients[i].out.take(mut all, 0)
+    while !all.is_empty() { if first(mut all)? is .EventSent(e) { if e.event.change is .Known(.Show(_)) { n += 1 } } }
+    n
 }

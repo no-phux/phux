@@ -26,12 +26,13 @@ priv fn method(name: str, effect: wire.Effect, verb: wire.Verb, timeout_ms: u32)
 priv fn flavor(name: str, title: str) -> wire.Flavor fails { wire.Fault } {
     let methods = [method("signal", .Write, .Signal, 10_000), method("end", .Dangerous, .Signal, 10_000), method("GET_SCREEN", .Read, .Observe, 10_000), method("text", .Read, .Observe, 1_000), wire.MethodSpec { drives: true, ..method("clipboard", .Write, .Input, 10_000) }, method(PORTS, .Read, .Observe, 10_000)].to_vec()
     methods.append_move(asking_methods())
+    methods.append_move(script_methods())
     wire.Flavor {
         name: wire.FlavorName.new(name)?, title: title.clone(), options_format: terminal.OPTIONS,
         outputs: [wire.OutputSpec { name: SCREEN, delivery: .Known(.Stream), formats: [terminal.OUTPUT], watch: needs(.Observe) }],
         input: ["terminal.bytes/1", "terminal.event/1", "terminal.events/1", "terminal.colors/1"],
         methods,
-        events: [wire.EventSpec { name: name.clone(), need: needs(.Observe) } for name in [BELL, NOTIFY, COMMAND_STARTED, COMMAND_FINISHED]],
+        events: [wire.EventSpec { name: name.clone(), need: needs(.Observe) } for name in [BELL, NOTIFY, COMMAND_STARTED, COMMAND_FINISHED, PROGRAM_STATUS, PROGRESS]],
         size: .Known(.Cells), uses_ssh_keys: true, knows_reader: true,
         facts: wire.Facts { placeable: true, needs_binding: false, can_be_bound_to: true, can_run_again: true, controllable: true, ends_with: .Server, holds_server: true },
     }
@@ -79,6 +80,8 @@ priv struct Shell {
     is_new: bool = true,
     was_looked_at: bool = false,
     title: Option<str> = .None,
+    /// Of what its programs say of themselves.
+    came: Vec<Dated> = [],
     /// Signals and clipboards that went to its program.
     sent: Vec<Once> = [],
     /// It says something that a person should see, so it rings once it runs.
@@ -312,6 +315,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             s.event(i, COMMAND_STARTED, COMMAND_BODY, "")
             s.looks_soon(i)
         },
+        .Words(words) => s.hear_reports(i, words),
         .Icon { icon } => { s.all[i].seat.wears(icon); s.tells(i) },
         .Resumes { body } => s.hears_resume(i, body),
         .Token(token) => s.hears_token(i, token),

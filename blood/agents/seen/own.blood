@@ -28,17 +28,23 @@ priv fn rank(w: Word, root_rests: bool) -> u64 {
 
 priv fn in_text(value: str) -> Option<str> { as_line(std.text.from_utf8_lossy(std.enc.base64_decode_vec(value, .Standard) ?? { return .None })) }
 
-/// One report, as the terminal keeps it: the whole sequence.
-pub fn word_of(id: str, sequence: [u8]) -> Option<Word> {
+/// What one report says, by its keys. It comes as the terminal keeps it: the whole sequence.
+priv fn pairs_of(sequence: [u8]) -> Vec<(str, str)> {
     let text = std.text.from_utf8_lossy(sequence)
+    let from = (text.find(";") ?? { return [] }) + 1
+    let all: Vec<(str, str)> = []
+    for pair in text[from..].clone().replace("\x1b\\", "").split(":") {
+        let at = pair.find("=") ?? { continue }
+        all.push((pair[..at].clone(), pair[at + 1..].clone()))
+    }
+    all
+}
+
+pub fn word_of(id: str, sequence: [u8]) -> Option<Word> {
     let w = Word { id: id.clone(), state: .Idle }
     let (title, message, is_known): (Option<str>, Option<str>, bool) = (.None, .None, false)
-    let from = (text.find(";") ?? { return .None }) + 1
-    let pairs = text[from..].clone().replace("\x1b\\", "")
-    for pair in pairs.split(":") {
-        let at = pair.find("=") ?? { continue }
-        let value = pair[at + 1..].clone()
-        match pair[..at] {
+    for (key, value) in pairs_of(sequence) {
+        match key {
             "state" => { w.state = state_of(value) ?? { return .None }; is_known = true },
             "app" => { w.app = as_line(value) },
             "progress" => { w.percent = .Some(std.num.min(std.num.parse_u32(value) ?? { continue }, 100)) },
@@ -82,4 +88,58 @@ pub fn Word.does(w: Word) -> wire.Activity { match w.state { .Idle => .Idle, .Wo
 pub fn Word.is_over(w: Word, there: Option<Occupant>) -> bool {
     let at_prompt = if there is .Some(o) { o.is_pane_shell && !o.line_mode } else { false }
     at_prompt && (w.state == .Working || w.state == .Blocked)
+}
+
+// ---- For who asks what was said ----
+
+/// The process that had the terminal when a report came.
+@derive(Eq, std.Json)
+pub struct Owner { pub pid: i32, pub name: str }
+
+/// A report as others read it. The root has no id.
+@derive(Eq, std.Json)
+pub struct StatusRecord {
+    @std.Json(omit_empty) pub id: Option<str> = .None,
+    pub state: str,
+    pub updated_at: str,
+    @std.Json(omit_empty) pub app: Option<str> = .None,
+    /// Its own, or that of the nearest above it that has one.
+    @std.Json(omit_empty) pub effective_app: Option<str> = .None,
+    @std.Json(omit_empty) pub kind: Option<str> = .None,
+    @std.Json(omit_empty) pub title: Option<str> = .None,
+    @std.Json(omit_empty) pub msg: Option<str> = .None,
+    @std.Json(omit_empty) pub progress: Option<u32> = .None,
+    @std.Json(omit_empty) pub owner: Option<Owner> = .None,
+}
+
+priv const LONGEST_MESSAGE: u64 = 2048
+
+/// The protocol lets a message have lines. Nothing in it can draw.
+priv fn message_in(value: str) -> Option<str> {
+    let text = only(std.text.from_utf8_lossy(std.enc.base64_decode_vec(value, .Standard) ?? { return .None }), { c => is_plain(c) || c == '\n' })
+    text = text[..text.floor_char_boundary(LONGEST_MESSAGE)].clone()
+    if text.is_empty() { .None } else { .Some(text) }
+}
+
+/// One of `said`. `.None`: there is none of that name.
+pub fn status_record(said: Vec<(str, std.bytes.Bytes)>, id: str, updated_at: str, owner: Option<Owner>) -> Option<StatusRecord> {
+    let one = said.find({ r => r.0 == id })?
+    let w = word_of(id, one.1.view_of())?
+    let r = StatusRecord { id: if id == "" { .None } else { .Some(id.clone()) }, state: "", updated_at: updated_at.clone(), app: w.app.clone(), effective_app: app_above(said, w), progress: w.percent, owner: owner.clone() }
+    for (key, value) in pairs_of(one.1.view_of()) {
+        match key {
+            "state" => { r.state = value.clone() },
+            "kind" => { r.kind = as_line(value) },
+            "title" => { r.title = in_text(value) },
+            "msg" => { r.msg = message_in(value) },
+            _ => {},
+        }
+    }
+    .Some(r)
+}
+
+priv fn app_above(said: Vec<(str, std.bytes.Bytes)>, w: Word) -> Option<str> {
+    let all: Vec<Word> = []
+    for (id, sequence) in said { if id == "" || w.id.starts_with("$id/") { if word_of(id, sequence.view_of()) is .Some(up) { all.push(up) } } }
+    app_of(all, w)
 }

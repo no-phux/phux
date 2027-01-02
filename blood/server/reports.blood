@@ -1,0 +1,196 @@
+/// What a script asks a terminal: what its programs say of themselves, who they are, and what they want to be started
+/// with again. Programs write all of it but the numbers, so nothing here trusts it.
+namespace phuxd
+
+pub const PROGRAM_STATUS: str = "program_status"
+/// So many are above a program at most that are told.
+priv const MOST_ABOVE: u64 = 16
+
+pub fn script_methods() -> Vec<wire.MethodSpec> {
+    // How a program was started may have a secret in it, so that is for who can type there.
+    [method(PROGRAM_STATUS, .Read, .Observe, 1_000), method("process", .Read, .Observe, 1_000), method("program_resumes", .Read, .Input, 1_000), method("modes", .Read, .Observe, 1_000),
+        wire.MethodSpec { drives: true, ..method("clear", .Write, .Input, 1_000) }, wire.MethodSpec { drives: true, ..method("reset", .Write, .Input, 1_000) }].to_vec()
+}
+
+pub const PROGRESS: str = "progress_report"
+/// By the numbers that programs send.
+priv const PROGRESS_STATES: [str; 5] = ["remove", "set", "error", "indeterminate", "pause"]
+
+@derive(std.Json)
+priv struct Progress { state: str, @std.Json(omit_empty) progress: Option<u32> }
+
+/// When a report came, and from whom. What it says is in the terminal.
+priv struct Dated { id: str, at: str, owner: Option<agents.Owner> }
+
+@derive(std.Json)
+priv struct Records<R> { records: Vec<R> }
+
+@derive(std.Json)
+priv struct Reported { id: str, record: agents.StatusRecord, reason: str }
+@derive(std.Json)
+priv struct TakenBack { ids: Vec<str>, reason: str }
+
+priv fn said_as(format: str, json: str) -> wire.Opaque { wire.Opaque { format: format.clone(), bytes: std.bytes.of_str(json) } }
+
+priv fn rfc3339(ms: u64) -> str { std.time.format_rfc3339(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 }) }
+
+pub fn Shells.for_script(mut s: Shells, i: u64, method: str) -> Option<wire.Opaque> needs { Shelled } fails { terminal.Refused } {
+    match method {
+        "program_status" => { s.hear(); .Some(said_as("terminal.statuses/1", s.records(i))) },
+        "process" => .Some(said_as("terminal.process/1", s.processes(i))),
+        "program_resumes" => .Some(said_as("terminal.resumes/1", s.resumes(i))),
+        "modes" => .Some(said_as("terminal.modes/1", s.modes(i))),
+        "clear" | "reset" => {
+            if method == "clear" { s.ts.clear(s.all[i].n)? } else { s.ts.reset(s.all[i].n)? }
+            s.hear()
+            .Some(said_as("terminal.sent/1", ""))
+        },
+        _ => .None,
+    }
+}
+
+// ---- What programs say of themselves ----
+
+/// Of one that came while another server ran, only what it says is known. It counts as new.
+priv fn Shells.came(mut s: Shells, i: u64, id: str) -> Dated {
+    if (s.all[i].came.find { one => one.id == id }) is .Some(one) { return one.clone() }
+    let one = Dated { id: id.clone(), at: rfc3339(s.clock.at.n), owner: .None }
+    s.all[i].came.push(one.clone())
+    one
+}
+
+/// By their names, so each is before those below it.
+priv fn Shells.records(mut s: Shells, i: u64) -> str {
+    let said = if s.ts.about(s.all[i].n) is .Some(about) { about.statuses } else { [] }
+    let ids = [one.0.clone() for one in said]
+    ids.sort()
+    let all: Vec<agents.StatusRecord> = []
+    for id in ids { let one = s.came(i, id); if agents.status_record(said, id, one.at, one.owner) is .Some(r) { all.push(r) } }
+    std.json.encode(Records { records: all })
+}
+
+/// Tells what came and what is gone, in the order of that.
+pub fn Shells.hear_reports(mut s: Shells, i: u64, words: Vec<terminal.Word>) needs { Shelled } {
+    let said = if s.ts.about(s.all[i].n) is .Some(about) { about.statuses } else { [] }
+    let owner = s.owner(i)
+    for word in words {
+        match word {
+            .Says(id) => {
+                let at = rfc3339(s.clock.at.n)
+                s.all[i].came.retain { one => one.id != id }
+                // The oldest made room for others.
+                let record = agents.status_record(said, id, at, owner) ?? { continue }
+                s.all[i].came.push(Dated { id: id.clone(), at, owner: owner.clone() })
+                s.event(i, PROGRAM_STATUS, STATUS_BODY, std.json.encode(Reported { id: id.clone(), record, reason: "report" }))
+            },
+            .Gone { ids, why } => {
+                s.all[i].came.retain { one => !ids.contains(one.id) }
+                let gone = ids.clone()
+                gone.sort()
+                s.event(i, PROGRAM_STATUS, STATUS_BODY, std.json.encode(TakenBack { ids: gone, reason: why.clone() }))
+            },
+            .Progress { state, percent } => s.event(i, PROGRESS, "terminal.progress/1", std.json.encode(Progress { state: PROGRESS_STATES[state.to_u64()].clone(), progress: if percent is .Some(n) { .Some(n.to_u32()) } else { .None } })),
+        }
+    }
+    s.all[i].came.retain { one => said.any({ r => r.0 == one.id }) }
+}
+
+priv const STATUS_BODY: str = "terminal.status/1"
+
+priv fn Shells.owner(s: Shells, i: u64) -> Option<agents.Owner> needs { Shelled } {
+    let (_, front) = s.ts.processes(s.all[i].n)?
+    .Some(agents.Owner { pid: front?, name: process_at(front?)?.name })
+}
+
+// ---- Who they are ----
+
+@derive(std.Json)
+priv struct OneProcess {
+    pid: i32,
+    name: str,
+    @std.Json(omit_empty) user_id: Option<u32> = .None,
+    @std.Json(omit_empty) argv0: Option<str> = .None,
+    @std.Json(omit_empty) path: Option<str> = .None,
+    @std.Json(omit_empty) cwd: Option<str> = .None,
+}
+
+@derive(std.Json)
+priv struct Processes {
+    @std.Json(omit_empty) child: Option<OneProcess> = .None,
+    @std.Json(omit_empty) foreground: Option<OneProcess> = .None,
+    /// Those between the two, the nearest to what is in front first.
+    @std.Json(omit_empty: true) ancestors: Vec<OneProcess> = [],
+}
+
+/// Not its arguments, which may have secrets in them.
+priv fn process_at(pid: i32) -> Option<OneProcess> needs { Shelled } {
+    let _ = began_at(pid)?
+    let argv = words_of_proc(pid)
+    let path = image_at(pid)
+    let first: Option<str> = if argv.is_empty() { .None } else { .Some(argv[0].clone()) }
+    // As it was started, so `sh` even where that is dash. A login shell has a dash before its name.
+    let called = terminal.base_name(first ?? path ?? "")
+    let name = called.strip_prefix("-") ?? called
+    .Some(OneProcess { pid, name: agents.as_line(name) ?? "?", user_id: uid_of(pid), argv0: first, path, cwd: folder_in_use(pid) })
+}
+
+priv fn Shells.processes(s: Shells, i: u64) -> str needs { Shelled } {
+    let none = std.json.encode(Processes {})
+    if s.all[i].is_over { return none }
+    let (child, front) = s.ts.processes(s.all[i].n) ?? { return none }
+    let all = Processes { child: process_at(child), foreground: process_at(front ?? child) }
+    let up = parent_of(front ?? child)
+    while up is .Some(pid) && pid > 1 && pid != child && front != Option.Some(child) && all.ancestors.len() < MOST_ABOVE {
+        if process_at(pid) is .Some(one) { all.ancestors.push(one) }
+        up = parent_of(pid)
+    }
+    std.json.encode(all)
+}
+
+// ---- How the terminal is set ----
+
+@derive(std.Json)
+priv struct OneMode { name: str, number: u32, set: bool, @std.Json(omit_empty) ansi: Option<bool> = .None, @std.Json(omit_empty) r#default: Option<bool> = .None }
+
+/// Also how the system takes what is typed, while its program runs, and how large a cell is.
+@derive(std.Json)
+priv struct AllModes { screen: str, modes: Vec<OneMode>, cell_width_px: u32, cell_height_px: u32, @std.Json(omit_empty) signals: Option<bool> }
+
+priv fn yes(is_so: bool) -> Option<bool> { if is_so { .Some(true) } else { .None } }
+
+priv fn Shells.modes(s: Shells, i: u64) -> str needs { Shelled } {
+    let n = s.all[i].n
+    let now = s.ts.modes(n) ?? terminal.Modes { is_alternate: false, all: [] }
+    let (w, h) = if s.ts.about(n) is .Some(about) { (about.size.cell_w.to_u32(), about.size.cell_h.to_u32()) } else { (0u32, 0u32) }
+    let signals: Option<bool> = if s.ts.reads(n) is .Some(r) { .Some(r.signals) } else { .None }
+    std.json.encode(AllModes {
+        screen: if now.is_alternate { "alternate" } else { "primary" }, cell_width_px: w, cell_height_px: h, signals,
+        modes: [OneMode { name: m.name.clone(), number: m.number, set: m.is_on, ansi: yes(m.is_ansi), r#default: yes(m.starts_on) } for m in now.all],
+    })
+}
+
+// ---- What they want to be started with again ----
+
+@derive(std.Json)
+priv struct Resume {
+    command: Vec<str>,
+    program: str,
+    reported_at: str,
+    owner: agents.Owner,
+    trusted: bool,
+    @std.Json(omit_empty) chosen: Option<bool> = .None,
+    @std.Json(omit_empty) cwd: Option<str> = .None,
+}
+
+/// phux keeps one, which is the one that it would use.
+priv fn Shells.resumes(s: Shells, i: u64) -> str {
+    let all: Vec<Resume> = []
+    if s.all[i].leaves.now.program is .Some(p) { if !p.argv.is_empty() {
+        let program = terminal.base_name(p.argv[0])
+        all.push(Resume {
+            command: p.argv.clone(), program, reported_at: rfc3339(p.time.saturating_mul(1000)), owner: agents.Owner { pid: p.pid.to_i32(), name: program.clone() },
+            trusted: p.trusted, chosen: if p.trusted { .Some(true) } else { .None }, cwd: p.cwd.clone(),
+        })
+    } }
+    std.json.encode(Records { records: all })
+}

@@ -1,0 +1,26 @@
+/// What programs turned on in a terminal, by the names that Ghostty has for it.
+namespace terminal
+
+pub fn Screen.modes(s: Screen) -> Modes {
+    let (on, new) = (known(s.term.vt.modes), known(vt.Modes.default()))
+    Modes { is_alternate: s.term.vt.is_alt_screen(), all: [Mode { starts_on: new[i].is_on, ..on[i].clone() } for i in 0..on.len()] }
+}
+
+priv fn mode(name: str, number: u32, is_on: bool) -> Mode { Mode { name: name.clone(), number, is_on } }
+
+/// Those of ANSI first, each kind by its numbers.
+priv fn known(m: vt.Modes) -> Vec<Mode> {
+    let is_alt = m.screen is .Alternate
+    [
+        Mode { is_ansi: true, ..mode("insert", 4, m.insert_mode) }, Mode { is_ansi: true, ..mode("linefeed", 20, m.newline_mode) },
+        mode("cursor_keys", 1, m.app_cursor), mode("reverse_colors", 5, m.reverse_video), mode("origin", 6, m.origin), mode("wraparound", 7, m.autowrap),
+        mode("mouse_event_x10", 9, m.has_mouse_tracking_bit(9)), mode("cursor_blinking", 12, m.cursor_blink), mode("cursor_visible", 25, m.cursor_visible),
+        mode("keypad_keys", 66, m.app_keypad), mode("enable_left_and_right_margin", 69, m.left_right_margin),
+        mode("mouse_event_normal", 1000, m.has_mouse_tracking_bit(1000)), mode("mouse_event_button", 1002, m.has_mouse_tracking_bit(1002)),
+        mode("mouse_event_any", 1003, m.has_mouse_tracking_bit(1003)), mode("focus_event", 1004, m.focus_events), mode("mouse_format_utf8", 1005, m.has_mouse_encoding_bit(1005)),
+        mode("mouse_format_sgr", 1006, m.has_mouse_encoding_bit(1006)), mode("mouse_alternate_scroll", 1007, m.alt_scroll), mode("mouse_format_urxvt", 1015, m.has_mouse_encoding_bit(1015)),
+        mode("mouse_format_sgr_pixels", 1016, m.has_mouse_encoding_bit(1016)), mode("alt_screen_save_cursor_clear_enter", 1049, is_alt), mode("bracketed_paste", 2004, m.bracketed_paste),
+        mode("synchronized_output", 2026, m.sync_output), mode("grapheme_cluster", 2027, m.grapheme_cluster), mode("report_color_scheme", 2031, m.color_scheme_reports),
+        mode("in_band_size_reports", 2048, m.in_band_resize),
+    ]
+}

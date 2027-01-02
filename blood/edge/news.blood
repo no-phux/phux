@@ -62,6 +62,16 @@ pub fn Live.custom(mut l: Live, m: state.Model, block: wire.BlockKey, name: str,
     News { sessions: [Stirred { session, live: l.raise(session), changes: [(.Some(block), change)], body: .Some(body.clone()) }], host: .None }
 }
 
+/// One client is asked to show a block: the news for that client, and those for the others, who only get the number.
+pub fn Live.shows(mut l: Live, m: state.Model, block: wire.BlockKey, move by: wire.Attribution) -> (News, News) {
+    let .Some(row) = m.blocks.get_view(block) else { return (News.none(), News.none()) }
+    let session = row.session
+    let live = l.raise(session)
+    let change: wire.Change = .Show(wire.ChangeShow { block: wire.BlockRef { host: m.host, block }, by })
+    let whose = Stirred { session, live, changes: [(.Some(block), change)] }
+    (News { sessions: [whose], host: .None }, News { sessions: [Stirred { session, live, changes: [] }], host: .None })
+}
+
 /// Some stored data changed.
 pub fn Live.data(mut l: Live, m: state.Model, at: wire.DataAt, key: str, revision: Option<u64>) -> News {
     let change: wire.Change = .Data(wire.ChangeData { at, key: key.clone(), revision })

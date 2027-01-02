@@ -145,7 +145,7 @@ priv fn Screen.perform(mut s: Screen, data: [u8], move step: engine.Step) {
         .Title => if s.term.title_report { s.answers.push_str("\x1b]l${s.term.vt.title()}\x1b\\") },
         .Scheme => if s.is_light() is .Some(light) { s.answers.push_str(scheme(light)) },
         .Reply(text) => s.answers.push_str(text),
-        .Reset => { s.begins_anew(); s.statuses = []; s.progress = "4;0;"; s.said.push(.Progress { state: 0, percent: .None }); s.said.push(.Reset) },
+        .Reset => { s.begins_anew(); s.forgets("reset") { _ => true }; s.progress = "4;0;"; s.said.push(.Progress { state: 0, percent: .None }); s.said.push(.Reset) },
         _ => {},
     }
 }
@@ -157,6 +157,13 @@ priv fn Screen.is_light(s: Screen) -> Option<bool> {
     let .Some(c) = s.term.bg else { return .None }
     // The weights of ITU-R BT.601, out of 1000.
     .Some(299 * c.r.to_u32() + 587 * c.g.to_u32() + 114 * c.b.to_u32() > 127_500)
+}
+
+/// The row and the column of the cursor, from 0. None while a program fills the screen.
+pub fn Screen.cursor_at(s: Screen) -> Option<(u64, u64)> {
+    if s.term.vt.is_alt_screen() { return .None }
+    let at = engine.active_screen(s.term.vt).cursor
+    .Some((at.row, at.col))
 }
 
 /// What it heard was for another process, and is answered and told already.

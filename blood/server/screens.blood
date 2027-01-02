@@ -48,6 +48,7 @@ pub fn no_because(why: str) -> terminal.Refused { terminal.Refused { why: why.cl
 
 priv fn Shells.result_of(mut s: Shells, i: u64, call: agents.Call, now: u64) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
     if is_about_agents(call.method) { return s.asked(i, call)? }
+    if s.for_script(i, call.method)? is .Some(said) { return said }
     match call.method {
         "signal" | "end" | "clipboard" => s.once(i, call, now)?,
         "GET_SCREEN" => s.screen(i, call.args)?,

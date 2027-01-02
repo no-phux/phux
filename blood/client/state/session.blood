@@ -88,6 +88,7 @@ pub fn Core.take_news(mut c: Core, news: bphux.server.News, kind: u8, body: [u8]
         .Picture { block } => if !c.newest(block, kind, body) { c.picture(block, kind, body) },
         .Shows { block, format, takes } => c.shows(block, format, takes),
         .Note { block, note } => { c.show_session(); c.note(block, note) },
+        .GoTo { block } => { if !c.focus_block(block) { c.show_session() } },
         .Clipboard { wanted } => c.clipboard_asked(wanted, .None),
         .Over { block, why, how } => c.view_over(block, one_line(why), how),
     }
@@ -301,6 +302,10 @@ pub fn Core.show_row(mut c: Core, i: u64, l: bphux.server.Link, v: bphux.server.
 /// Gives a pane the keyboard, wherever it is. False when no tab has it.
 pub fn Core.focus_pane(mut c: Core, id: PaneId) -> bool {
     let k = c.block_of(id) ?? { return false }
+    c.focus_block(k)
+}
+
+priv fn Core.focus_block(mut c: Core, k: bphux.server.Key) -> bool {
     let .Some(l) = std.mem.take(mut c.link) else { return false }
     let done = if l.mirror.view is .Some(v) { l.own.focus(v, k) } else { false }
     c.link = .Some(move l)

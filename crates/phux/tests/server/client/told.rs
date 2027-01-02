@@ -49,6 +49,7 @@ pub(super) fn change(change: &wire::Change) -> Vec<Change> {
         Told::Other
         | Told::Data { .. }
         | Told::Custom { .. }
+        | Told::Show { .. }
         | Told::Ending(_)
         | Told::EndingOver { .. }
         | Told::Owed(_)

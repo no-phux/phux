@@ -323,7 +323,7 @@ int phux_ignores(int signal) {
 int phux_reads(int fd) {
     struct termios t;
     if (tcgetattr(fd, &t) < 0) return -1;
-    return ((t.c_lflag & ICANON) ? 1 : 0) | ((t.c_iflag & ICRNL) && !(t.c_iflag & IGNCR) ? 2 : 0) | ((t.c_lflag & ECHO) ? 0 : 4);
+    return ((t.c_lflag & ICANON) ? 1 : 0) | ((t.c_iflag & ICRNL) && !(t.c_iflag & IGNCR) ? 2 : 0) | ((t.c_lflag & ECHO) ? 0 : 4) | ((t.c_lflag & ISIG) ? 8 : 0);
 }
 
 // The longest line that fits while a program reads whole lines.

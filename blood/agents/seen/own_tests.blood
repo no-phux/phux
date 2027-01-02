@@ -1,0 +1,13 @@
+namespace agents
+
+priv fn reported(all: Vec<(str, str)>) -> Vec<(str, std.bytes.Bytes)> { [(one.0.clone(), std.bytes.Bytes.from_vec(std.bytes.of_str("\x1b]7501;${one.1}\x1b\\"))) for one in all] }
+
+test "a report is read by others with the app that it is under" {
+    let said = reported([("", "state=working:app=cargo:progress=42:title=QnVpbGQ=:msg=YQpiG2M="), ("build/test", "state=blocked:id=build/test:kind=permission"), ("x", "state=odd:id=x")])
+    let owner = Owner { pid: 7, name: "cargo" }
+    let root = status_record(said, "", "T", .Some(owner)) ?? StatusRecord { state: "", updated_at: "" }
+    std.test.assert_eq("root", std.json.encode(root), "{\"state\":\"working\",\"updated_at\":\"T\",\"app\":\"cargo\",\"effective_app\":\"cargo\",\"title\":\"Build\",\"msg\":\"a\\nbc\",\"progress\":42,\"owner\":{\"pid\":7,\"name\":\"cargo\"}}")
+    let below = status_record(said, "build/test", "T", .None) ?? StatusRecord { state: "", updated_at: "" }
+    std.test.assert_eq("below", std.json.encode(below), "{\"id\":\"build/test\",\"state\":\"blocked\",\"updated_at\":\"T\",\"effective_app\":\"cargo\",\"kind\":\"permission\"}")
+    assert status_record(said, "x", "T", .None) is .None && status_record(said, "nobody", "T", .None) is .None
+}

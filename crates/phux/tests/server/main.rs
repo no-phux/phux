@@ -82,6 +82,7 @@ mod life;
 mod line;
 mod looks;
 mod lua;
+mod lua_rex;
 mod lua_windows;
 #[cfg(target_os = "macos")]
 mod mac_screen;

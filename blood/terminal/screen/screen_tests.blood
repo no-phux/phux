@@ -207,3 +207,20 @@ test "the colours that a program set are in the picture, and those of a theme ar
         assert has.bg_override == .Some(vt.Rgb { r: 1, g: 2, b: 3 }) && has.fg_override is .None && has.cursor_override is .None
     }
 }
+
+test "what a program says of itself is told with what ends it" {
+    let all = said_by("\x1b]7501;state=working\x07\x1b]7501;state=done:id=a\x07\x1b]7501;state=working\x07\x1b]133;A\x07\x1b]7501;state=clear:id=b\x07\x1b]7501;state=clear:id=a\x07\x1b]7501;state=idle\x07\x1bc")
+    let words = all.filter { one => one is .Status(_) }
+    std.test.assert_eq("", words, [
+        Said.Status(.Says("")), .Status(.Says("a")), .Status(.Says("")), .Status(.Gone { ids: [""], why: "prompt" }), .Status(.Gone { ids: ["a"], why: "clear" }),
+        .Status(.Says("")), .Status(.Gone { ids: [""], why: "reset" }),
+    ].to_vec())
+}
+
+test "where the cursor is can be told unless a program fills the screen" {
+    let s = small_screen(80, 24)
+    s.write(b"one\r\ntwo")
+    std.test.assert_eq("", s.cursor_at(), .Some((1, 3)))
+    s.write(b"\x1b[?1049h")
+    std.test.assert_eq("", s.cursor_at(), .None)
+}

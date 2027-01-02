@@ -208,7 +208,7 @@ pub fn Child.leader(c: Child) -> Option<i32> needs { Tty } {
 /// Whether whole lines are read, and whether what is typed then is not shown.
 pub fn Child.reads(c: Child) -> Option<Reads> needs { Tty } {
     let how = Sys.reads(c.fd.borrow().raw_fd()) ?? { return .None }
-    .Some(Reads { lines: how & 1 != 0, password: how & 1 != 0 && how & 4 != 0 })
+    .Some(Reads { lines: how & 1 != 0, password: how & 1 != 0 && how & 4 != 0, signals: how & 8 != 0 })
 }
 
 /// Sends a signal to a process group.

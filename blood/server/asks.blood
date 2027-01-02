@@ -127,6 +127,7 @@ priv fn Host.carry_out_allowed(mut h: Host, i: u64, client: u32, ask: wire.FromC
         .Showing(m) => h.showing(i, m),
         .Seen(m) => { let news = h.live.seen(h.m, h.clients[i].viewer.is_person, m.looked, h.at); h.announce(news); h.done(client, m.request_id) },
         .DetachClients(m) => h.dismiss(client, m),
+        .Show(m) => h.asks_to_show(i, m)?,
         .BlockRead(m) => h.use_method(i, Use { request_id: m.request_id, to: m.to.clone(), method: m.method.clone(), args: m.args.clone() })?,
         .BlockCall(m) => h.use_method(i, Use {
             request_id: m.request_id, to: m.to.clone(), method: m.method.clone(), args: m.args.clone(), operation: .Some(m.operation),
@@ -278,6 +279,18 @@ pub fn Host.dismiss(mut h: Host, asker: u32, ask: client.DetachClients) {
         h.clients[i].go(.Requested, "another client asked this one to leave")
     }
     h.done(asker, ask.request_id)
+}
+
+/// A client shows what it is asked to, if it is in that session. It says itself what it shows then.
+pub fn Host.asks_to_show(mut h: Host, i: u64, ask: client.Show) fails { edge.No } {
+    let row = h.seen_block(i, ask.block)?
+    let to = h.clients.find_index({ c => c.id == ask.client && c.listens() }) ?? { fail not_found("that client") }
+    if h.clients[to].shown.session != Option.Some(row.session) { fail edge.No.new(.InvalidCommand, "elsewhere", "that client shows another session") }
+    let (its, others) = h.live.shows(h.m, row.key, h.clients[i].caller.attribution())
+    for n in 0..h.clients.len() {
+        if h.clients[n].listens() { h.clients[n].tell((if n == to { its } else { others }).events(h.m, h.live, h.clients[n].viewer, .None)) }
+    }
+    h.done(h.clients[i].id, ask.request_id)
 }
 
 // ---- Views ----

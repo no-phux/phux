@@ -114,6 +114,8 @@ pub enum News {
     ReadConfig,
     /// An answer counts.
     Taken { to: Asked },
+    /// Somebody who may asks this client to show a block.
+    GoTo { block: Key },
     /// Something for the person to read.
     Say { text: str },
     /// A program wants the person told of something, wherever they are. The session changed too.

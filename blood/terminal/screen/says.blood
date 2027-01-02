@@ -1,6 +1,10 @@
 /// What a program tells its terminal that others wait for.
 namespace terminal
 
+/// A record of the program's word for how it is came, or some are gone, or it is that far (OSC 9;4).
+@derive(Eq, Show)
+pub enum Word { Says(str), Gone { ids: Vec<str>, why: str }, Progress { state: u8, percent: Option<u8> } }
+
 @derive(Eq, Show)
 pub enum Said {
     Bell,
@@ -19,8 +23,8 @@ pub enum Said {
     /// a bare Return.
     Runs { line: Option<str> },
     Ran { code: Option<i32> },
-    /// The program's own word for how it is changed.
-    Status,
+    /// The program's own word for how it is (OSC 7501).
+    Status(Word),
     Reset,
     /// The icon for its terminal, as it was sent (OSC 1337). An empty one takes it back.
     Icon { icon: str },
@@ -93,7 +97,7 @@ priv fn Screen.prompt(mut s: Screen, rest: [u8]) {
     if rest.is_empty() || (rest.len() > 1 && rest[1] != ';') { return }
     let options = if rest.len() > 2 { rest[2..] } else { rest[0..0] }
     match rest[0] {
-        'A' | 'N' | 'P' => { s.forgets_work(); s.said.push(.Prompt) },
+        'A' | 'N' | 'P' => { s.forgets_work("prompt"); s.said.push(.Prompt) },
         'B' | 'I' => { s.reads_here(); s.said.push(.Reads) },
         'C' => {
             let given = line_of(options)
@@ -107,10 +111,14 @@ priv fn Screen.prompt(mut s: Screen, rest: [u8]) {
 }
 
 /// At a prompt, and after its end, nothing works or waits any more, whatever it said last.
-pub fn Screen.forgets_work(mut s: Screen) {
-    let was = s.statuses.len()
-    s.statuses = s.statuses.filter { one => !(has_state(one.1, "working") || has_state(one.1, "blocked")) }
-    if s.statuses.len() != was { s.said.push(.Status) }
+pub fn Screen.forgets_work(mut s: Screen, why: str) { s.forgets(why) { one => has_state(one.1, "working") || has_state(one.1, "blocked") } }
+
+/// Says which are gone, if any are.
+pub fn Screen.forgets(mut s: Screen, why: str, which: ((str, std.bytes.Bytes)) -> bool) {
+    let ids = [one.0.clone() for one in s.statuses if which(one)]
+    if ids.is_empty() { return }
+    s.statuses.retain { one => !ids.contains(one.0) }
+    s.said.push(.Status(.Gone { ids, why: why.clone() }))
 }
 
 priv fn has_state(said: std.bytes.Bytes, state: str) -> bool { std.bytes.starts_with(said.view_of(), std.bytes.of_str("\x1b]7501;state=$state")) }
@@ -132,16 +140,13 @@ pub fn Screen.status(mut s: Screen, status: vt.ProgramStatus) {
     let .Report { state, fields } = status else { return }
     if fields.any({ f => f.key == "resume" }) { s.hears_token(engine.field(fields, "app"), engine.field(fields, "resume")) }
     let id = engine.field(fields, "id")
-    let clears = state is .Clear
-    let gone = s.statuses.len()
-    s.statuses = s.statuses.filter { one => !(one.0 == id || (clears && (id == "" || one.0.starts_with("$id/")))) }
-    gone -= s.statuses.len()
-    if clears { if gone > 0 { s.said.push(.Status) }; return }
+    if state is .Clear { return s.forgets("clear") { one => one.0 == id || id == "" || one.0.starts_with("$id/") } }
+    s.statuses.retain { one => one.0 != id }
     if s.statuses.len() >= STATUSES { let _ = s.statuses.remove(0) ?? { return } }
     let again = std.bytes.Bytes.new()
     again.push_str("\x1b]7501;state=${match state { .Idle => "idle", .Working => "working", .Done => "done", .Waiting => "blocked", .Failed => "error", .Clear => "clear" }}")
     for f in fields { if f.key != "state" && f.key != "resume" { again.push_str(":${f.key}=${f.value}") } }
     again.push_str("\x1b\\")
-    s.statuses.push((id, again))
-    s.said.push(.Status)
+    s.statuses.push((id.clone(), again))
+    s.said.push(.Status(.Says(id)))
 }

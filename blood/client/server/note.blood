@@ -18,7 +18,21 @@ priv fn note_in(body: [u8]) -> Option<(Key, Note)> {
 }
 
 /// What an EVENT that changed something came to.
-priv fn with_note(body: [u8]) -> News { if note_in(body) is .Some(n) { .Note { block: n.0, note: n.1.clone() } } else { .Changed } }
+priv fn with_note(body: [u8]) -> News {
+    if note_in(body) is .Some(n) { return .Note { block: n.0, note: n.1.clone() } }
+    if asked_to_show(body) is .Some(block) { .GoTo { block } } else { .Changed }
+}
+
+/// The block that somebody asks this client to show.
+priv fn asked_to_show(body: [u8]) -> Option<Key> {
+    let said = bphux.field(body, 8)?
+    try { read_show(said)? } catch { std.json.Bad => .None, std.Malformed { .. } => .None }
+}
+
+priv fn read_show(event: [u8]) -> Option<Key> fails { std.json.Bad, std.Malformed } {
+    let .Some(x) = carried(std.json.Cursor.new(event).field("change")?, "show")? else { return .None }
+    .Some(key_of(x.field("block")?, "block")?)
+}
 
 priv fn read_note(event: [u8], sent: [u8]) -> Option<(Key, Note)> fails { std.json.Bad, std.Malformed } {
     let at: u64 = 0
