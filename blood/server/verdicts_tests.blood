@@ -1,0 +1,40 @@
+/// What a program says of what it was sent, when that came late.
+namespace phuxd
+
+/// A block of `acme.app` that asks something, and the owner, who typed into it and answered. The ids of both.
+priv fn typed_and_answered(mut t: Programs) -> (wire.BlockKey, u32, str, str) fails { Misread, wire.Fault } {
+    let _ = t.announces(t.acme, "t")?
+    let block = t.has(t.acme, "t")
+    let _ = t.of(t.acme, block, "\"type\":\"block_ask\",\"id\":\"q\",\"revision\":1,\"title\":\"?\",\"form\":\"confirm\",\"answerable\":true")?
+    let owner = t.b.owner()
+    if t.b.h.at(owner) is .Some(i) { t.b.h.clients[i].viewer.is_person = true }
+    let (typed, request_id) = t.b.next()
+    t.b.asks(owner, .SendInput(client.SendInput { request_id, operation: typed, block: t.b.here(block), act: .Typed, input: wire.Opaque { format: "terminal.bytes/1", bytes: [13] } }))
+    let (answer, request_id) = t.b.next()
+    t.b.asks(owner, .AskAnswer(client.AskAnswer { request_id, block: t.b.here(block), ask: wire.AskId.new("q")?, revision: 1, operation: answer, reply: .Known(.Confirm(true)) }))
+    let heard = t.b.heard(owner)?
+    if heard.done != 0 || !heard.fails.is_empty() || !heard.answered.is_empty() { fail Misread { why: "it heard of it before the program said anything" } }
+    (block, owner, text_of(typed), text_of(answer))
+}
+
+test "what became of input and of an answer is heard after the end, from who was sent it alone" {
+    for is_closed in [false, true] {
+        let t = acme_and_other()?
+        let (block, owner, typed, answer) = typed_and_answered(mut t)?
+        let run = t.b.run_of(block).n
+        if is_closed { t.b.does(closes(.Block(block)))? }
+        let _ = t.says(t.acme, "{\"type\":\"block_ended\",\"generation\":${t.acme},\"block\":\"${block.text()}\",\"run\":$run,\"outcome\":{\"exited\":{\"code\":0}}}")?
+        assert !t.b.h.m.blocks.contains(block) && t.b.h.m.stops.is_empty()
+        for from in [t.other, t.acme] {
+            let about = "\"generation\":$from,\"block\":\"${block.text()}\",\"run\":$run"
+            let whys = (t.says(from, "{\"type\":\"input_taken\",$about,\"operation\":$typed,\"verdict\":\"taken\"}")?, t.says(from, "{\"type\":\"answer_taken\",$about,\"ask\":\"q\",\"operation\":$answer,\"verdict\":\"taken\"}")?)
+            let is_it = from == t.acme
+            assert (whys.0 == "") == is_it && (whys.1 == "") == is_it
+            let heard = t.b.heard(owner)?
+            std.test.assert_eq("of the input, and of the answer", (heard.done, heard.answered.len()), if is_it { (1u64, 1u64) } else { (0, 0) })
+            if is_it { assert heard.answered[0].verdict == .Taken }
+            // That one goes, and nobody waits for it.
+            if !is_it { t.b.h.program_went(from, "its connection ended") }
+        }
+    }
+}

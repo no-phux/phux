@@ -66,7 +66,7 @@ computer.
 
 A judge ends with the commands that the server started and only the Rust phux has: a `phux` without them can't ship, however
 many tests pass. `sh blood/server/alone.sh PHUX` tries the one file where no other phux is, and opens each kind of tile.
-`sh blood/server/no_room.sh noexec|full PHUX` tries it where the edge can't be unpacked. CI runs both, on a phux with an edge inside.
+`sh blood/server/no_room.sh noexec|full PHUX` tries it where the edge can't be unpacked, and `full` also what ends while the store can take nothing. CI runs both, on a phux with an edge inside.
 
 ## phux-edge and the policy
 

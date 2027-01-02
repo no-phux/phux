@@ -27,6 +27,9 @@ priv fn Host.is_going(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool {
     if row.run is .Some(now) { now.id == run && state.may_run(now.state) } else { false }
 }
 
+/// Stops a run, unless it is over by now.
+pub fn Host.stops_if_going(mut h: Host, what: state.Effect) { if what is .Stop { block, run, .. } { if h.is_going(block.block, run) { h.carry_out(what, false) } } }
+
 /// A program is to stop that nobody else ends.
 pub fn Host.stops_unheld(mut h: Host, block: wire.BlockKey, run: wire.RunId, proc: wire.ProcIdentity, force: bool) {
     if (h.unheld.find_index { one => one.block == block && one.run == run }) is .Some(i) {
