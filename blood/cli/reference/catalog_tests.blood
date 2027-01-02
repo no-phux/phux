@@ -129,7 +129,7 @@ priv fn words_of(v: std.json.Value, mut out: Vec<str>) {
 }
 
 /// What only this phux reads in one.
-priv const ONLY_HERE: [str; 7] = ["+command", "+workspaces", "+workspaces-append", "+talks.can", "+talks.can-append", "+talks-append.can", "+talks-append.can-append"]
+priv const ONLY_HERE: [str; 8] = ["+command", "+command_default", "+workspaces", "+workspaces-append", "+talks.can", "+talks.can-append", "+talks-append.can", "+talks-append.can-append"]
 
 /// Its definitions have names of their own here, and say nothing of Rust.
 test "an editor is told the same of a plugin's manifest" {
