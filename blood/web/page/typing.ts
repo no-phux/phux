@@ -38,6 +38,8 @@ export function typing(
   /** How much of it is not to be changed any more, and goes with the next `settle`. */
   let done = 0;
   let composing = false;
+  /** Whether a key ended the composition, so that its own end has nothing to type any more. */
+  let ended = false;
   /** Leaves only what an input method may still change. The field stays as it is when that is all that it holds. */
   const settle = () => {
     sent = HANGUL.exec(sent.slice(done))?.[0] ?? "";
@@ -98,24 +100,23 @@ export function typing(
     text(added);
   };
   field.addEventListener("keydown", (e) => {
-    if (e.isComposing || e.keyCode === 229 || e.key === "Dead") return;
+    // Android's keyboard leaves an arrow to the page while it composes. Others say 229 for what they take.
+    const through = android && e.isComposing && e.key !== "Backspace";
+    if ((e.isComposing && !through) || e.keyCode === 229 || e.key === "Dead") return;
     const { key, code, shiftKey, altKey, ctrlKey, metaKey } = e;
     const plain = !(shiftKey || altKey || ctrlKey || metaKey);
     if (key === "Backspace" && plain && (inField() || takesKept())) return;
     // Android's keyboard loses its place when the field does not get it. `beforeinput` types it.
-    if (key === "Enter" && plain && android) return;
-    if (
-      press({
-        key,
-        code,
-        shiftKey,
-        altKey,
-        ctrlKey,
-        metaKey,
-        altGraph: e.getModifierState("AltGraph"),
-      })
-    )
-      e.preventDefault();
+    if (key === "Enter" && plain && android && !through) return;
+    const altGraph = e.getModifierState("AltGraph");
+    const pressed = { key, code, shiftKey, altKey, ctrlKey, metaKey, altGraph };
+    // What is composed goes before the key, and out of the field with the `settle` that `press` asks for.
+    if (through) {
+      if (bytesOf(pressed, false) === undefined) return;
+      [composing, ended] = [false, true];
+      changed(field.value.slice(kept.length));
+    }
+    if (press(pressed)) e.preventDefault();
   });
   field.addEventListener("beforeinput", (e) => {
     if (e.isComposing) return;
@@ -150,13 +151,14 @@ export function typing(
     changed((e as InputEvent).data ?? "");
   });
   field.addEventListener("compositionstart", () => {
-    composing = true;
+    [composing, ended] = [true, false];
     // What is composed stays in the field until it is done.
     clearTimeout(later);
   });
   field.addEventListener("compositionend", (e) => {
     composing = false;
-    changed(e.data);
+    if (!ended) changed(e.data);
+    ended = false;
   });
   field.addEventListener("paste", (e) => {
     e.preventDefault();

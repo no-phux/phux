@@ -403,4 +403,41 @@ describe("on Android", () => {
     enter();
     expect(typed).toBe("\x1b[13;5u");
   });
+
+  test("a key that is no text ends what is composed, and comes after it", async () => {
+    for (const [key, said] of [
+      ["ArrowLeft", "\x1b[57350;1u"],
+      ["ArrowUp", "\x1b[57352;1u"],
+      ["Home", "\x1b[57356;1u"],
+      ["End", "\x1b[57357;1u"],
+      ["Tab", "\t"],
+      ["Enter", "\r"],
+    ] as const) {
+      start();
+      fire("compositionstart", { data: "" });
+      compose("한");
+      expect(keydown(key, { isComposing: true })).toBeFalse();
+      // Once more, as a held key does.
+      expect(keydown(key, { isComposing: true })).toBeFalse();
+      expect([typed, field.value]).toEqual([`한${said}${said}`, " 한"]);
+      await moment();
+      expect(field.value).toBe(" ");
+      // The browser may still tell of its end.
+      composed("한");
+      word("ㄱ", "그", "글");
+      expect(typed).toBe(`한${said}${said}글`);
+    }
+  });
+
+  test("a key that the input method takes, or that types nothing, leaves what is composed", async () => {
+    fire("compositionstart", { data: "" });
+    compose("한");
+    expect(keydown("ArrowLeft", { isComposing: true, keyCode: 229 })).toBeTrue();
+    expect(keydown("Shift", { isComposing: true })).toBeTrue();
+    expect(keydown("Backspace", { isComposing: true, keyCode: 8 })).toBeTrue();
+    await moment();
+    expect([typed, field.value]).toEqual(["", " 한"]);
+    composed("한");
+    expect(typed).toBe("한");
+  });
 });
