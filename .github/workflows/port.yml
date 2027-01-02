@@ -1,0 +1,50 @@
+# Only for a try: the three scripts that read OpenCode's chat, on a Mac, with phux of this commit.
+name: port
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  talk:
+    name: OpenCode's chat on a Mac
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      # The app of the rehearsal: this commit changes nothing of it.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desk-aarch64-apple-darwin
+          path: ${{ runner.temp }}/dist
+          run-id: "53296864964"
+          github-token: ${{ github.token }}
+      - name: Build phux
+        run: |
+          mkdir "$RUNNER_TEMP/own" "$RUNNER_TEMP/app"
+          bun tools/main.ts blood-store check
+          (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$RUNNER_TEMP/own/phux")
+          codesign --force --sign - "$RUNNER_TEMP/own/phux"
+          tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
+      # Each three times: what finds the agent's process may be too early or too late.
+      - name: Run them
+        run: |
+          export PHUX="$RUNNER_TEMP/own/phux" DESK="$RUNNER_TEMP/app/Phux Blood.app/Contents/MacOS/phux-blood"
+          code=0
+          for n in 1 2 3; do
+            bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/proof/$n" blood/desktop/scripts/{talk,talk_first,find-agent}.desk || code=1
+          done
+          exit $code
+      - uses: ./.github/actions/keep-evidence
+        if: always()
+        with:
+          name: talk-on-a-mac
+          path: ${{ runner.temp }}/proof
+          if-no-files-found: warn
+          retention-days: 14
