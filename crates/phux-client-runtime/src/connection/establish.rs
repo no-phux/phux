@@ -196,7 +196,7 @@ async fn establish_quic(plan: &QuicDial) -> Result<Io, DialFailure> {
     if let Some(reason) = connection.close_reason() {
         return Err(DialFailure::Closed(phux_dial::quic::close_error(&reason)));
     }
-    Ok(Io::quic(endpoint, connection, stream))
+    Ok(Io::quic(endpoint, connection, stream, plan))
 }
 
 /// What to dial for `target`.

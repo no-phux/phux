@@ -1,7 +1,10 @@
 //! The connection under a QUIC-family link: quinn, or a direct iroh
 //! connection, closed when the link is dropped.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use phux_dial::DialError;
+use phux_dial::quic::QuicDial;
 
 /// The application-close reason a client's QUIC teardown sends.
 const CLOSE_REASON: &[u8] = b"session closed";
@@ -15,6 +18,10 @@ pub(crate) enum QuicLink {
         endpoint: quinn::Endpoint,
         connection: quinn::Connection,
         ended: phux_dial::quic::Ended,
+        /// What was dialed, to ask why if it ends before the server says anything.
+        plan: Box<QuicDial>,
+        /// Whether the server said anything.
+        heard: AtomicBool,
         /// Whether a relay splices this end-to-end session, so that the
         /// connection's address is the relay's.
         relayed: bool,
@@ -52,6 +59,28 @@ impl QuicLink {
             }
             #[cfg(feature = "iroh")]
             Self::Iroh(link) => link.connection.close(0_u32.into(), CLOSE_REASON),
+        }
+    }
+
+    /// The server said something, so it took this client.
+    pub(super) fn heard(&self) {
+        match self {
+            Self::Quinn { heard, .. } => heard.store(true, Ordering::Relaxed),
+            #[cfg(feature = "iroh")]
+            Self::Iroh(_) => {}
+        }
+    }
+
+    /// The refusal that a client which was slow to read did not get to see
+    /// ([`phux_dial::quic::Ended::asks_again`]).
+    pub(super) async fn unheard_refusal(&self) -> Option<DialError> {
+        match self {
+            Self::Quinn {
+                ended, plan, heard, ..
+            } if !heard.load(Ordering::Relaxed) => ended.asks_again(plan).await,
+            Self::Quinn { .. } => None,
+            #[cfg(feature = "iroh")]
+            Self::Iroh(_) => None,
         }
     }
 

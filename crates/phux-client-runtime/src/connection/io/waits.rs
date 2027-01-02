@@ -6,7 +6,7 @@ use std::time::Duration;
 use bytes::{Buf as _, Bytes};
 use tokio::io::AsyncWriteExt as _;
 
-use super::{Io, LinkError, budgeted, message_budget, refused_or};
+use super::{Io, LinkError, budgeted, failed, message_budget};
 
 /// Frames that wait to be written, the oldest first.
 #[derive(Debug, Default)]
@@ -39,7 +39,10 @@ impl Io {
             Self::Stream { writer, quic, .. } => {
                 while let Some(frame) = waits.frames.front_mut() {
                     let written = budgeted(stall, writer.write(frame), LinkError::Write).await;
-                    let written = written.map_err(|why| refused_or(why, quic.as_ref()))?;
+                    let written = match written {
+                        Ok(written) => written,
+                        Err(why) => return Err(failed(why, quic.as_ref()).await),
+                    };
                     if written == 0 {
                         let zero = std::io::ErrorKind::WriteZero;
                         return Err(LinkError::Write(zero.into()));
@@ -52,7 +55,9 @@ impl Io {
                 }
                 if waits.unflushed > 0 {
                     let flushed = budgeted(stall, writer.flush(), LinkError::Write).await;
-                    flushed.map_err(|why| refused_or(why, quic.as_ref()))?;
+                    if let Err(why) = flushed {
+                        return Err(failed(why, quic.as_ref()).await);
+                    }
                 }
             }
             Self::Ws { writer, .. } => {
