@@ -4,7 +4,7 @@ namespace phone
 
 bundle Io = { std.os.Libc, std.sys.Clock, std.sys.Random, std.sys.Env, std.sys.Stdio, std.sys.Fs, std.sys.Process }
 
-/// `what` is `dial`, `hosts`, `copy`, `paste`, `attach`, `link`, `ring`, `words` (a `Returned`), `old`, which names a computer with a phux before 2.0, or `ground`, `dark` or `light` as the app is drawn now. `n` is the line to dial for, or what to answer to.
+/// `what` is `dial`, `hosts`, `copy`, `paste`, `attach`, `link`, `ring`, `words` (a `Returned`), `old`, which names a computer with a phux before 2.0, `anew`, after which the keyboard forgets what it puts together, or `ground`, `dark` or `light` as the app is drawn now. `n` is the line to dial for, or what to answer to.
 @derive(std.Json)
 pub struct Order { what: str, n: u32 = 0, text: str = "" }
 
@@ -219,6 +219,7 @@ priv fn Edge.carry_out(mut e: Edge, x: desk.app.Effect, mut a: desk.app.App, mut
         .Ring => e.order("ring", ""),
         .Tap => e.order("tap", ""),
         .Board => e.order("keyboard", ""),
+        .Anew => e.order("anew", ""),
         .Reach { to } => if leads_out(to) { e.order("link", to.url) } else { a.say("A phone cannot open a port of another computer.") },
         .Exec { to, args, .. } => e.exec(to, args, mut a, mut out),
         .SignIn { to, .. } => out.push(refused(to)),

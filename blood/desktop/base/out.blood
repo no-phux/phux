@@ -65,6 +65,8 @@ pub enum Ask {
     Tap,
     /// Puts the keyboard of the phone away, or brings it back.
     Board,
+    /// What the keyboard of the phone puts together was taken as a key, and it begins anew.
+    Anew,
     /// A paste that may go to that pane as it is. The keyboard stays where it is.
     Give { on: PaneRef, text: str },
     Touch { on: PaneRef, touch: Touch },

@@ -210,7 +210,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .KeysGo { by } => keys_go(mut s, f, by),
         .Hold { name, drag } => hold_arrow(mut s, f, name, drag, mut out),
         .Steer { drag } => steer_arrows(mut s, f, drag, mut out),
-        .Composing { text } => s.composing = text,
+        .Composing { text } => composes(mut s, f, move text, mut out),
         .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
         .Rename { on } => { s.title = .None; out.run_on("rename-pane", .Some(on)) },
         .HeaderAction { on, name } => if !s.pressed {

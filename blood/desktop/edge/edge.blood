@@ -152,7 +152,7 @@ pub fn Edge.turn(mut e: Edge, mut a: desk.app.App, now_ns: u64) -> Vec<desk.app.
             .Shoot => e.shoot(now_ns, mut out),
             .Choose => e.choose(mut out),
             .Ring => e.ring(now_ns, mut out),
-            .Tap | .Board => {},
+            .Tap | .Board | .Anew => {},
             .Fonts { to } => e.fonts(to, now_ns, mut out),
             .Login { to, change } => e.ask_login(to, change),
         }

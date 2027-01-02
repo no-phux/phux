@@ -66,6 +66,14 @@ public final class TypingTest {
         connect().commitText("a", 1);
         check("a");
 
+        // The app took the composed letter as the key of a chord: it is typed no more, also not when the keyboard app ends it.
+        typing = open();
+        compose(typing, "ㅊ");
+        end(false);
+        check("");
+        typing.finishComposingText();
+        check("");
+
         typing = open();
         typing.commitText("a", 1);
         assert seen.boxes.isEmpty() : "a letter that was never composed emptied the box";
@@ -88,10 +96,10 @@ public final class TypingTest {
         // A chord or a finger ends what is composed: it is typed then, and not again when the keyboard app ends it.
         typing = open();
         compose(typing, "하", "한");
-        done();
+        end(true);
         check("한");
         typing.finishComposingText();
-        done();
+        end(true);
         check("한");
         System.out.println("A composed word goes to the shell once and leaves the cursor");
         copyMode();
@@ -116,10 +124,10 @@ public final class TypingTest {
         System.out.println("Control-Shift-Space is the app's where it is a command's, and no other key with Space");
     }
 
-    private static void done() throws Exception {
-        java.lang.reflect.Method done = editor.getClass().getDeclaredMethod("done");
+    private static void end(boolean typed) throws Exception {
+        java.lang.reflect.Method done = editor.getClass().getDeclaredMethod("end", boolean.class);
         done.setAccessible(true);
-        try { done.invoke(editor); }
+        try { done.invoke(editor, typed); }
         // It ends where it tells the keyboard app to begin anew, which android.jar cannot.
         catch (java.lang.reflect.InvocationTargetException stub) { assert "Stub!".equals(stub.getCause().getMessage()) : stub.getCause(); }
     }

@@ -1,0 +1,79 @@
+/// The row's Control before a letter of a keyboard that writes no Latin: the chord is named by the key.
+namespace phone
+
+/// Lights the row's Control of a phone that its own app has opened.
+priv fn lights_ctrl(handle: u64) {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return }
+    h.app.windows[0].areas.pane.ctrl = true
+    std.hot.box_put<Held>(handle, move h)
+}
+
+/// What happened since this was last asked: the keys that left for the program in the pane, by their names and in
+/// their order, with `?` for another one. Then what stands in the box at the cursor, whether Control is lit, and
+/// whether the phone's keyboard was told to begin anew.
+priv fn row_says(handle: u64, named: [(str, bphux.state.Key)]) -> str needs { Io } {
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { return "" }
+    defer std.hot.box_put<Held>(handle, move h)
+    let (went, at): (Vec<str>, u64) = ([], 0)
+    while (bphux.frame_len(h.app.lines[0].core.out, at) ?? .None) is .Some(n) {
+        let frame = h.app.lines[0].core.out.view_of()[at..at + 4 + n].to_vec()
+        at += 4 + n
+        if frame[4] != bphux.server.INPUT { continue }
+        let name = "?"
+        for k in named {
+            let key: bphux.Typed = .Key { key: k.1.clone() }
+            if bphux.field(frame[5..], 7) == .Some(key.bytes(.None).view_of()) { name = k.0.clone() }
+        }
+        went.push(name)
+    }
+    h.app.lines[0].core.out.clear()
+    let _ = h.edge.turn(mut h.app)
+    let anew = h.edge.orders.any({ o => o.what == "anew" })
+    h.edge.orders.clear()
+    let s: view desk.pane.State = h.app.windows[0].areas.pane
+    "${std.text.join(went, " ")} [${s.composing}] ${if s.ctrl { "lit" } else { "out" }}${if anew { ", anew" } else { "" }}"
+}
+
+test "the row's Control before a Korean letter is the chord of its key on both phones, once, after the syllable before it" {
+    provide { std.os.Libc } { provide { std.sys.Host } {
+        // The calls of the phone's own app, and what the row says after them.
+        let steps: Vec<(str, str)> = [
+            // With nothing held it is text.
+            ("done ㅊ", "ㅊ [] out"),
+            // The keyboard of the iPhone writes a letter at once. Control goes out after the one key.
+            ("ctrl + done ㅊ", "^C [] out"), ("done ㅊ", "ㅊ [] out"),
+            // That of Android puts it together, and would give it with the next key. The syllable before it stays in front.
+            ("done 한 + ctrl + marked ㅊ", "한 ^C [] out, anew"), ("marked ㅏ", " [ㅏ] out"), ("done 아", "아 [] out"),
+            // Shift is of the letter, as on its key.
+            ("ctrl + marked ㅃ", "^Q [] out, anew"),
+            // A letter of another keyboard goes as it did, and so does what is more than a letter.
+            ("ctrl + done с", "^с [] out"), ("ctrl + marked 하", " [하] lit"), ("done 한", "^한 [] out"),
+        ]
+        let named: Vec<(str, bphux.state.Key)> = [(word.clone(), desk.base.text_key(word)) for word in ["ㅊ", "한", "아"]]
+        let chords: Vec<(u32, str)> = [('c', "^C"), ('Q', "^Q")]
+        for (letter, name) in chords {
+            if desk.base.key_press(.Char { ch: letter }, ui.Mods { ctrl: true }, .Down, true) is .Some(k) { named.push((name.clone(), k)) }
+        }
+        for word in ["с", "한"] { named.push(("^${word}", bphux.state.Key { mods: bphux.input.CTRL, ..desk.base.text_key(word) })) }
+        let wrong: Vec<str> = []
+        for phone in ["the iPhone", "Android"] {
+            let none: [u8] = []
+            let handle = if phone == "Android" { open_at(true, none, "/tmp/none") } else { open(true, true, none) }
+            with_pane(handle)
+            for (what, row) in steps {
+                for call in what.split(" + ") {
+                    if call == "ctrl" { lights_ctrl(handle) }
+                    else if call.starts_with("marked ") {
+                        let text = std.bytes.of_str(call[7..])
+                        write(handle, text, false, text.len().to_u32(), text.len().to_u32())
+                    }
+                    else { write(handle, std.bytes.of_str(call[5..]), true, 0, 0) }
+                }
+                let says = row_says(handle, named)
+                if says != row { wrong.push("${phone}, ${what}: ${says}") }
+            }
+            std.hot.box_drop<Held>(handle)
+        }
+        std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
+    } }
+}

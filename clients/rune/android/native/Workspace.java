@@ -222,6 +222,7 @@ final class Workspace extends ContextWrapper {
                 home.run();
                 break;
             case "keyboard": toggle(); break;
+            case "anew": editor.end(false); break;
             case "ground": surface.setDarkStatusBarIcons(text.equals("light")); break;
             case "first": editor.copies = !text.isEmpty(); break;
             default: system(what, n, text);
@@ -392,11 +393,13 @@ final class Workspace extends ContextWrapper {
             };
         }
         /** What is composed is typed, and the keyboard app begins anew: a chord or a finger comes after it. */
-        void done() {
+        void done() { end(true); }
+        /** Not typed, it is gone: Blood took the letter as the key of a chord, which `anew` says. */
+        void end(boolean typed) {
             if (composing.isEmpty()) return;
             byte[] text = composing.getBytes(UTF_8);
             settle();
-            surface.postEvent(COMMIT, text);
+            if (typed) surface.postEvent(COMMIT, text);
             getSystemService(InputMethodManager.class).restartInput(this);
         }
         /** Gboard sees a key first: `ChordKey` knows which it is not to have. */
