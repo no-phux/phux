@@ -17,5 +17,15 @@ rows "before anything"
 sudo -n sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('kTCCServiceScreenCapture','sh.phux.server',0,2,4,1,'UNUSED',0,strftime('%s','now'))"
 "$phux" server restart >/dev/null 2>&1; sleep 2
 at=$("$phux" spawn --app TextEdit); echo "tile: $at"; sleep 3
-"$phux" agent page key "$at" Meta+a; sleep 5; rows "after it was to type without Accessibility"
-"$phux" server permissions; "$phux" server stop --yes
+give() { sudo -n sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$1','sh.phux.server',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; }
+types() { echo "--- $1"; "$phux" agent page key "$2" Meta+a 2>&1; echo "key: exit $?"; "$phux" server permissions | grep Accessibility; rows "the list"; }
+types "no Accessibility" "$at"
+give kTCCServiceAccessibility; give kTCCServicePostEvent
+types "given in the list, same server, same tile" "$at"
+new=$("$phux" spawn --app TextEdit); sleep 3; types "same server, new tile" "$new"
+sudo -n launchctl kickstart -k system/com.apple.tccd; echo "tccd begins anew: exit $?"; sleep 2
+types "after tccd began anew, same server, same tile" "$new"
+new=$("$phux" spawn --app TextEdit); sleep 3; types "after tccd began anew, same server, new tile" "$new"
+give kTCCServiceAccessibility; "$phux" server restart; sleep 2
+new=$("$phux" spawn --app TextEdit); sleep 3; types "after phux server restart, new tile" "$new"
+"$phux" server stop --yes
