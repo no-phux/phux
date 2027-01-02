@@ -1,15 +1,16 @@
 /// What a server in Rust leaves when `phux upgrade` has another program take its place: the files that the published 2.0.2,
-/// 2.0.3, 2.0.4 and 2.1.0 wrote on Linux, and 2.0.4 on a Mac. In each are a shell, a program that wrote 200 lines, one with the
-/// whole screen, one that wrote a line without an end, a shared folder and a chat. Nobody can make these any more.
+/// 2.0.3, 2.0.4 and 2.1.0 wrote on Linux, and the last two on a Mac. In each are a shell, a program that wrote 200 lines, one
+/// with the whole screen, one that wrote a line without an end, a shared folder and a chat. Nobody can make these any more.
 namespace phuxd
 
 /// With the line before the 200, and what is on the whole screen: on Linux a picture is there too.
-priv const PUBLISHED: [(str, str, str); 5] = [
+priv const PUBLISHED: [(str, str, str); 6] = [
     ("2.0.2", "red 中 e\u{301}", "full screenturned"),
     ("2.0.3", "red 中 e\u{301}", "full screenturned"),
     ("2.0.4", "red 中 e\u{301}", "full screenturned"),
     ("2.1.0", "red 中 e\u{301}", "full screenturned"),
     ("2.0.4-macos", "red\n1\n", "full screen"),
+    ("2.1.0-macos", "red\n1\n", "full screen"),
 ]
 
 priv fn screen_with(before: Before, words: str) -> Option<str> {
