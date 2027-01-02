@@ -279,7 +279,10 @@ priv fn Tab.refuse(mut t: Tab) {
     let asked = report || config || !t.core.errands.is_empty() || !t.core.running.is_empty() || t.core.takes_leave() is .Some(_)
     t.core.errands.clear()
     t.core.running.clear()
-    if asked { t.core.say(.Warning, "This needs phux itself, and a browser is only a view of it") }
+    if !asked { return }
+    // Its answer never comes.
+    if t.core.client.overlay is .Some(.Wait { .. }) { t.core.act(.Dismiss) }
+    t.core.say(.Warning, "This needs phux itself, and a browser is only a view of it")
 }
 
 priv fn Tab.open_page(mut t: Tab, o: bphux.state.Opening) {

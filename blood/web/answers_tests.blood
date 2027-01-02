@@ -1,5 +1,5 @@
 /// What a command of the page waits for: the terminal client's loop takes it from the core after a turn, and so
-/// does the page's. What needs phux itself is said.
+/// does the page's. What needs phux itself is said, and leaves no box behind.
 namespace web
 
 priv const NEEDS_PHUX: str = "This needs phux itself"
@@ -94,4 +94,15 @@ test "what only phux can write or read is said to need it" {
         let _ = step(tab, 2 * SECOND, 0)
         assert covers(tab) == "" && says(tab, NEEDS_PHUX)
     }
+}
+
+test "no box waits for an answer that the page cannot ask for" {
+    let tab = open(80, 24, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    assert hear(tab, welcome(.None), SECOND) && hear(tab, shown(tab, 1), SECOND)
+    let _ = step(tab, SECOND, 0)
+    typed(tab, b"\x01:Approvals\r", 2 * SECOND)
+    let _ = step(tab, 2 * SECOND, 0)
+    assert says(tab, NEEDS_PHUX)
+    assert covers(tab) == ""
 }

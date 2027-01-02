@@ -241,7 +241,7 @@ async function keys(trial: Trial): Promise<void> {
   await door.exited;
 }
 
-/** What a command asks for is shown when it is there. */
+/** What a command asks of the server is shown when the answer comes, and what only phux can do is said. */
 async function answers(trial: Trial): Promise<void> {
   const { address, door } = await trial.web();
   using tab = scoped(new Tab(WIDE));
@@ -279,6 +279,11 @@ async function answers(trial: Trial): Promise<void> {
   await command("Getting started");
   await tab.sees("Your session is live");
   await away("Your session is live");
+  // The page has no phux to ask, and no box waits for one.
+  await command("Approvals");
+  await tab.sees("This needs phux itself");
+  if ((await tab.text()).includes("Asking the server"))
+    throw new Failure("a box waits for an answer that never comes");
   door.kill("SIGINT");
   await door.exited;
 }
