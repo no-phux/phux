@@ -12,6 +12,8 @@ pub struct Out {
     pub socket: str = "",
     /// Said in place of the hint when something is not found here, because its name may be that of something elsewhere.
     pub elsewhere: str = "",
+    /// The computer that the command is about, when that is another one. What is refused there says `@3` for a block of it.
+    pub there: str = "",
     /// `--json` stands before any `--`. Then stderr has one document or nothing.
     pub json: bool = false,
     pub ink: bool = false,
@@ -163,8 +165,9 @@ pub fn Out.has_error(o: Out) -> bool { o.reported || o.held.any({ h => h.level i
 
 /// Says why a command failed, and returns the exit code.
 pub fn Out.refuse(mut o: Out, no: Refusal) -> u8 needs { std.sys.Stdio } {
-    let r = no.clone()
+    let r = if no.is_older { phux.link.older(o.there) } else { no.clone() }
     if !o.elsewhere.is_empty() && r.is_not_here { r.remedy = o.elsewhere.clone() }
+    if !o.there.is_empty() { r.message = phux.address.named_here(r.message, o.there); r.remedy = phux.address.named_here(r.remedy, o.there) }
     if o.json {
         let warnings = [h.message.clone() for h in o.held if h.level is .Warn]
         std.sys.Stdio.eprintln(r.document(warnings))

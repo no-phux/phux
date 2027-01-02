@@ -117,7 +117,7 @@ priv fn read_all(flag: str, typed: Vec<str>) -> Vec<Spec> fails { phux.Refusal }
 
 priv fn of_pane(mut l: phux.link.Link, of: OfPane) -> Vec<u16> needs { phux.Io } fails { phux.Refusal } {
     let found = l.block(of.text())?
-    let called = found.at.there()
+    let called = found.at.text()
     let said = phux.resource.ports(mut l, found)? ?? { fail phux.refused("cli_error", "cannot tell which ports $called listens on: its ${found.made_by.flavor.text()} does not say", "", 1) }
     of.pick(called, [(p.address.clone(), p.port) for p in said.ports]) catch { no => fail wrong(no.why) }
 }

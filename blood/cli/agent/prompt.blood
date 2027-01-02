@@ -164,7 +164,7 @@ priv const DECLARE: str = "`phux send-keys --help` says how to type into the pan
 
 /// Types `events` for the agent in `of`, if that is the one that is expected.
 priv fn send_to(mut l: phux.link.Link, of: phux.link.Found, events: Vec<phux.events.Event>, name: Option<str>, kind: Option<str>, quiet: Option<phux.link.Quiet>) -> Went needs { phux.Io } fails { phux.Refusal } {
-    let at = of.at.there()
+    let at = of.at.text()
     check_size(at, events)?
     l.watch(of.session)?
     let none = unsent(at, phux.refused("no_agent_record", "the pane declares no phux.agent/v1 record, so there is no agent identity to verify", DECLARE, 2))
@@ -198,7 +198,7 @@ priv fn prompt(c: Prompt, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
     let started = std.sys.Clock.now()
     let (l, rest) = phux.link.of(mut out, c.target)?
     let of = l.block(rest)?
-    check_text(of.at.there(), c.text)?
+    check_text(of.at.text(), c.text)?
     let events: Vec<phux.events.Event> = [.Paste(std.bytes.of_str(c.text))]
     events.append_cloned(phux.keys.events(["Enter"]))
     let went = send_to(mut l, of, events, c.expect_agent, c.expect_kind, phux.link.Quiet.of(c.when_quiet, c.timeout))?

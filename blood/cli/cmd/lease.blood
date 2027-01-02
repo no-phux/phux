@@ -75,7 +75,7 @@ priv fn claim(target: str, claim: wire.Hold, secs: Option<u32>, mut out: phux.Ou
         loop { if l.answer(id)? is .Done(d) && d.request_id == id { break } }
     } catch { why => fail phux.link.refusal(why) }
     if out.json { out.answer(Held { terminal_id: found.at.local(), block: found.block.block.text(), held: secs is .Some(_), ttl_secs: secs }) }
-    else if secs is .Some(s) { out.line("phux: took the wheel of ${rest} (expires in ${s}s)") }
-    else { out.line("phux: released the wheel of ${rest}") }
+    else if secs is .Some(s) { out.line("phux: took the wheel of ${target} (expires in ${s}s)") }
+    else { out.line("phux: released the wheel of ${target}") }
     0
 }

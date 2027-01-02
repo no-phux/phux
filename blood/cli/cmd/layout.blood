@@ -40,12 +40,12 @@ pub fn beside(block: wire.BlockKey, split: Split, ratio: Ratio) -> wire.PlaceAt 
     .Beside(wire.PlaceAtBeside { block, side, share: .Some(wire.Share { n }) })
 }
 
-/// The number of a block, and its key.
-pub fn named(f: phux.link.Found) -> (u32, str) { (f.at.parts().1, f.block.block.text()) }
+/// The number of a block on its computer, what it is called from here, and its key.
+pub fn named(f: phux.link.Found) -> (u32, str, str) { (f.at.parts().1, f.at.text(), f.block.block.text()) }
 
 /// Does it and says so: one sentence, or `said` with `--json`.
 pub fn done<T: std.Json>(mut l: phux.link.Link, move op: wire.Op, near: phux.link.Found, said: T, sentence: str, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
     match try l.change(op, []) { .Ok(_) => {}, .Err(no) => fail l.numbered(no, l.session(near.session)?) }
-    if out.json { out.answer(said) } else { out.line("${sentence}${l.there()}") }
+    if out.json { out.answer(said) } else { out.line(sentence) }
     0
 }

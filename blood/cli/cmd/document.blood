@@ -53,13 +53,13 @@ pub struct Tree { pub schema_version: u8 = 1, pub seq: u64, pub document: std.js
 /// The newest of what a block shows, in the format it likes best.
 pub fn read(mut l: phux.link.Link, of: phux.link.Found, flavor: wire.Flavor) -> Document needs { phux.Io } fails { phux.Refusal } {
     let .Some(o) = flavor.outputs.find({ o => o.delivery is .Known(.Snapshot) }) else {
-        fail phux.refused("wrong_resource_kind", "${of.at.there()} is a ${flavor.name.text()}, which shows nothing that can be read at once", "`phux ls --json` lists what kind each block is", 2)
+        fail phux.refused("wrong_resource_kind", "${of.at.text()} is a ${flavor.name.text()}, which shows nothing that can be read at once", "`phux ls --json` lists what kind each block is", 2)
     }
     let v = l.look(of.block, o.name, o.formats)?
     loop {
         match try v.next(mut l, .None) {
             .Ok(.Some(.Picture(p))) => return Document { seq: p.after, bytes: p.bytes, content_type: .Some(p.format) },
-            .Ok(.Some(.Ended(_))) => fail phux.refused("no_such_target", "${of.at.there()} ended before it showed anything", "", 1),
+            .Ok(.Some(.Ended(_))) => fail phux.refused("no_such_target", "${of.at.text()} ended before it showed anything", "", 1),
             .Ok(_) => {},
             .Err(why) => fail phux.link.refusal(why),
         }

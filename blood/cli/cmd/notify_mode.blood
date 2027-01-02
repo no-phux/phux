@@ -37,6 +37,6 @@ pub fn run(c: NotifyMode, mut out: phux.Out) -> u8 needs { phux.Io } fails { phu
     let (l, target) = phux.link.of(mut out, c.target)?
     let found = l.meant(target)?
     for one in found { let _ = l.change(.BlockNotices(wire.OpBlockNotices { block: one.block.block, notices }), [])? }
-    if out.json { out.answer(Set { terminals: [f.at.there() for f in found], mode }) }
+    if out.json { out.answer(Set { terminals: [f.at.text() for f in found], mode }) }
     0
 }

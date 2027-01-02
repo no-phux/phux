@@ -8,13 +8,13 @@ pub fn here(mut out: phux.Out, starts: bool) -> Link needs { phux.Io } fails { p
 /// goes to another computer by a number or key alone.
 pub fn of(mut out: phux.Out, target: str) -> (Link, str) needs { phux.Io } fails { phux.Refusal } {
     let (way, rest) = phux.far.split(mut out, target, .Changes)?
-    (to(mut out, way, false)?, rest)
+    (about(mut out, way, false)?, rest)
 }
 
 /// The same for what only shows something, or waits for it.
 pub fn of_read(mut out: phux.Out, target: str) -> (Link, str) needs { phux.Io } fails { phux.Refusal } {
     let (way, rest) = phux.far.split(mut out, target, .Reads)?
-    (to(mut out, way, false)?, rest)
+    (about(mut out, way, false)?, rest)
 }
 
 /// The same for what works on this computer alone. `why` ends the sentence.
@@ -32,20 +32,26 @@ pub fn of_both(mut out: phux.Out, a: str, b: str) -> (Link, str, str) needs { ph
         fail phux.refused("usage_error", "${a} and ${b} do not name one computer, and a pane cannot leave its own",
             "a program goes on where it runs; name both by number, as ${if way is .Here { other.computer() } else { way.computer() }}/@N", 2)
     }
-    (to(mut out, way, false)?, first, second)
+    (about(mut out, way, false)?, first, second)
 }
 
 /// The server that `--remote` names, or the one on this computer.
 pub fn at(mut out: phux.Out, remote: phux.Remote, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
     let .Some(typed) = remote.remote else { return here(mut out, starts)? }
     let _ = phux.there.read(typed, "--remote")?
-    to(mut out, way_to(typed.trim().clone()), starts)?
+    about(mut out, way_to(typed.trim().clone()), starts)?
 }
 
 /// The server of a command that takes a TARGET and `--remote`.
 pub fn to_change(mut out: phux.Out, target: str, remote: phux.Remote) -> (Link, str) needs { phux.Io } fails { phux.Refusal } {
     if remote.remote is .None { return of(mut out, target)? }
     (at(mut out, remote, false)?, target.clone())
+}
+
+/// The one that the whole command is about.
+pub fn about(mut out: phux.Out, way: phux.far.Way, starts: bool) -> Link needs { phux.Io } fails { phux.Refusal } {
+    out.there = way.computer()
+    to(mut out, way, starts)?
 }
 
 /// The one at the end of `way`.

@@ -22,6 +22,8 @@ pub struct Refusal {
     pub is_plain: bool = false,
     /// Nothing is called that here. Something on another computer may be: `Out.elsewhere` then goes before the remedy.
     pub is_not_here: bool = false,
+    /// The server is too old for what was asked. `Out.there` says whose it is.
+    pub is_older: bool = false,
     /// It would be the same at the next try.
     pub is_final: bool = false,
 }
