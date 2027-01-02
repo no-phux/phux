@@ -66,6 +66,12 @@ What this phux is to do better, whatever 2.2.2 does:
 - When the line to OpenCode breaks while it asks and nobody looks at the chat, the question is gone from the list, though OpenCode
   still waits. It is to be looked for again, with an end for when OpenCode is really gone.
 
+Seen once, and its cause isn't known:
+
+- The test `window::nothing_of_a_program_outlasts_its_tile` waited in vain for a browser that it had opened again
+  (https://github.com/no-phux/phux/actions/runs/53309290217, job 165099294474). Afterwards it was red in none of 36 runs with this
+  phux and in none of 36 with 2.2.2 (https://github.com/no-phux/phux/actions/runs/53316805991).
+
 ## Goes in with the switch itself
 
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
