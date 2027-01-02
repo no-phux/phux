@@ -1,0 +1,154 @@
+/// `phux data`: the values that programs keep here, for a script what `phux.data` is for Lua.
+namespace phux.data
+
+/// Keep values with a session, a pane or the server
+///
+/// A value is text under a name, such as the tasks of a session. It belongs to the server, or to the session, tab or
+/// pane that `-t` names, and goes with it. Who may see that may read it, and who may change that may write it.
+///
+/// A plugin begins its names with its own ID and a slash, such as `acme.notes/open`. Names that begin with `phux.` are
+/// the server's. `agent`, `show.` and `com.phux.` are used by phux itself, and `mission` by its missions.
+///
+/// Each write gives a value a new revision. With `--revision` a write happens only if it is still that one, so of two
+/// that read and write at once none is lost: the second ends with exit status 3, and reads again.
+@derive(phux.Family)
+@phux.Family(name: "data", heading: "Tabs and panes", order: 53,
+    examples: "phux data set acme.notes/open 'fix the redirect' -t work\nphux data get acme.notes/open -t work\nphux data list acme.notes/ -t work --json\nphux data set acme.notes/open - -t work --revision 7 < notes.txt")
+pub enum Data { List(List), Get(Get), Set(Set), Rm(Rm) }
+
+/// List the values and their revisions
+@derive(phux.Verb)
+@phux.Verb(name: "list", also: "ls")
+pub struct List {
+    /// Only those whose names begin so.
+    pub prefix: Option<str>,
+    /// The session, tab or pane that they belong to. Default: the server.
+    @phux.Verb(flag: "-t, --target", value: "TARGET", complete: "targets")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Listed>,
+}
+
+/// Print a value as it is
+///
+/// Without one it prints nothing, and exits with 1. With `--json` its revision is 0 then, which `set --revision 0` takes
+/// for "only if there is still none".
+@derive(phux.Verb)
+@phux.Verb(name: "get")
+pub struct Get {
+    /// Its name.
+    pub key: str,
+    /// The session, tab or pane that it belongs to. Default: the server.
+    @phux.Verb(flag: "-t, --target", value: "TARGET", complete: "targets")
+    pub target: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<One>,
+}
+
+/// Write a value
+@derive(phux.Verb)
+@phux.Verb(name: "set")
+pub struct Set {
+    /// Its name.
+    pub key: str,
+    /// The text. `-` reads it from stdin, which keeps what is long or private off the command line.
+    pub value: str,
+    /// The session, tab or pane that it belongs to. Default: the server.
+    @phux.Verb(flag: "-t, --target", value: "TARGET", complete: "targets")
+    pub target: Option<str>,
+    /// Only if its revision is still N; 0 if there is still none. Else exit status 3.
+    @phux.Verb(flag: "--revision", value: "N")
+    pub revision: Option<u64>,
+}
+
+/// Remove a value
+@derive(phux.Verb)
+@phux.Verb(name: "rm", also: "remove")
+pub struct Rm {
+    /// Its name.
+    pub key: str,
+    /// The session, tab or pane that it belongs to. Default: the server.
+    @phux.Verb(flag: "-t, --target", value: "TARGET", complete: "targets")
+    pub target: Option<str>,
+    /// Only if its revision is still N. Else exit status 3.
+    @phux.Verb(flag: "--revision", value: "N")
+    pub revision: Option<u64>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Listed { pub schema_version: u32 = 1, pub values: Vec<Kept> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Kept { pub key: str, @std.Json(omit_empty: true) pub value: Option<str>, @std.Json(omit_empty: true) pub value_base64: Option<str>, pub revision: u64 }
+
+@derive(std.Json, std.JsonSchema)
+pub struct One { pub schema_version: u32 = 1, pub key: str, @std.Json(omit_empty: true) pub value: Option<str>, @std.Json(omit_empty: true) pub value_base64: Option<str>, pub revision: u64 }
+
+priv const CHANGED: u8 = 3
+
+pub fn run(c: Data, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .List(one) => list(one, mut out)?,
+        .Get(one) => get(one, mut out)?,
+        .Set(one) => {
+            let value = if one.value == "-" { piped()? } else { std.bytes.of_str(one.value) }
+            write(one.target, one.key, .Some(value), one.revision, mut out)?
+        },
+        .Rm(one) => write(one.target, one.key, .None, one.revision, mut out)?,
+    }
+}
+
+priv fn piped() -> Vec<u8> needs { std.sys.Stdio } fails { phux.Refusal } {
+    let all = std.sys.Stdio.read_all_bytes(std.u64.MAX) catch { e => fail phux.failed("reading the value from stdin: ${config.io_reason(e)}") }
+    all.view_of().to_vec()
+}
+
+/// The server and what on it is meant.
+priv fn place(target: Option<str>, writes: bool, mut out: phux.Out) -> (phux.link.Link, wire.DataAt) needs { phux.Io } fails { phux.Refusal } {
+    let .Some(typed) = target else { return (phux.link.here(mut out, false)?, .Host) }
+    let (l, name) = if writes { phux.link.of(mut out, typed)? } else { phux.link.of_read(mut out, typed)? }
+    let at: wire.DataAt = match l.thing(name)?.thing { .Session(k) => .Session(k), .Tab(k) => .Tab(k), .Block(k) => .Block(k) }
+    (l, at)
+}
+
+priv fn list(c: List, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, at) = place(c.target, false, mut out)?
+    let rows = l.data_rows(at, c.prefix ?? "", true)?
+    if out.json {
+        out.answer(Listed { values: [{ let (value, value_base64) = said(r.value); Kept { key: r.key.clone(), value, value_base64, revision: r.revision } } for r in rows] })
+        return 0
+    }
+    let t = phux.Table.of(["KEY", "REVISION", "BYTES"])
+    for r in rows { t.row([phux.printable(r.key), "${r.revision}", "${r.value.len()}"]) }
+    out.table(t)
+    0
+}
+
+priv fn get(c: Get, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, at) = place(c.target, false, mut out)?
+    let rows = l.data_rows(at, c.key, false)?
+    if rows.is_empty() {
+        if out.json { out.answer(One { key: c.key.clone(), value: .None, value_base64: .None, revision: 0 }) }
+        return 1
+    }
+    let r = rows[0]
+    if out.json {
+        let (value, value_base64) = said(r.value)
+        out.answer(One { key: r.key.clone(), value, value_base64, revision: r.revision })
+    } else if out.screen { for line in std.text.from_utf8_lossy(r.value).split("\n") { out.line(phux.printable(line)) } }
+    else { out.bytes(r.value) }
+    0
+}
+
+/// As text, or what is none in Base64.
+priv fn said(value: Vec<u8>) -> (Option<str>, Option<str>) {
+    match try std.text.from_utf8(value.clone()) { .Ok(text) => (.Some(text), .None), .Err(_) => (.None, .Some(std.enc.base64_str(value, .Standard))) }
+}
+
+priv fn write(target: Option<str>, key: str, value: Option<Vec<u8>>, revision: Option<u64>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, at) = place(target, true, mut out)?
+    l.data_change(at, key, value, revision) catch {
+        no => fail if no.cause == "changed" { phux.refused("data_changed", "${phux.quoted(key)} is another than that revision by now", "read it again with `phux data get`, and write on top of that", CHANGED) } else { no },
+    }
+    0
+}

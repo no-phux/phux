@@ -159,6 +159,50 @@ async function keeps(p: Person): Promise<void> {
   await p.does("plugin", "unlink", "example.keeps");
 }
 
+/** A script keeps values with a session, and of two that write at once the second has to read again. */
+async function values(p: Person): Promise<void> {
+  const at = ["-t", "keeper"];
+  await p.does("new", "--json", "-s", "keeper", "--", "sleep", "600");
+  const none = await p.phux(["data", "get", "acme/a", ...at]);
+  same("a value that is not there", [none.code, none.out, none.err], [1, "", ""]);
+  await p.does("data", "set", "acme/a", "one\n\u001b[31mtwo", "--revision", "0", ...at);
+  same(
+    "as it was written",
+    (await p.does("data", "get", "acme/a", ...at)).out,
+    "one\n\u001b[31mtwo",
+  );
+  const read = JSON.parse((await p.does("data", "get", "acme/a", "--json", ...at)).out) as {
+    revision: number;
+  };
+  await p.does("data", "set", "acme/a", "three", ...at);
+  const late = await p.phux([
+    "data",
+    "set",
+    "acme/a",
+    "x",
+    "--revision",
+    `${read.revision}`,
+    ...at,
+  ]);
+  same("a write on top of an old one", late.code, 3);
+  const rm = await p.phux(["data", "rm", "acme/a", "--revision", `${read.revision}`, ...at]);
+  same("a removal of an old one", rm.code, 3);
+  await p.does("data", "set", "other", "x", ...at);
+  const listed = JSON.parse((await p.does("data", "list", "acme/", "--json", ...at)).out) as {
+    values: { key: string; value: string }[];
+  };
+  same(
+    "those of one plugin",
+    listed.values.map((one) => [one.key, one.value]),
+    [["acme/a", "three"]],
+  );
+  same("those of the server", (await p.phux(["data", "get", "acme/a"])).code, 1);
+  await p.does("data", "rm", "acme/a", ...at);
+  same("one that was removed", (await p.phux(["data", "get", "acme/a", ...at])).code, 1);
+  same("a name of phux's own", (await p.phux(["data", "set", "phux.a", "x"])).code, 2);
+  await p.does("kill", "--yes", "keeper");
+}
+
 /** An agent in a tab of its own that is there when it has ended, and that asking twice starts once. */
 async function launches(p: Person): Promise<void> {
   const acme = plugin(p, "example.acme", "acme");
@@ -218,6 +262,7 @@ async function agent(p: Person): Promise<void> {
       () => "the server",
     );
     await keeps(p);
+    await values(p);
     await launches(p);
     const ended = (await p.does("spawn", "--retain", "--", "true")).out.trim();
     const said: string[] = [];
