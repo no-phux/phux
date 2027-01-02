@@ -46,13 +46,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 What 2.2.2 does and this phux does not yet:
 
-- The MCP tools `phux_plugin_action` and `phux_plugin_profile` say nothing of the shape of their answer. Those for mail and claims
-  say less: no word about each field, `read_at`, `acked_at`, `schema` and the `scope` of `phux_mail_send` are not required,
-  `operation_id` has no pattern, and `phux_claim_take` has one shape for its two answers.
-- The preview of an upgrade (`preview-upgrade`) has 10 of the 23 notes about what comes from 1.x. Those that a person would miss: a tile that was closed and
-  can still be undone, a session beside the one of the same name in the config, a tab that is split too often, a tile with another
-  name, one whose place was wrong, and one that moved up.
-- `PHUX_DEV` is in the docs and does nothing. In 2.2.2 it only adds a line to the log, so it goes out of the docs.
 - `phux attach --ws ws://…` hints at `phux pair`, where `wss://` is what is missing.
 
 ## Goes in with the switch itself
