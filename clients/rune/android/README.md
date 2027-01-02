@@ -8,16 +8,16 @@ Android gives the app its first link again when it restarts it, for example
 after an update. `UsedLinks` keeps digests of the links that were paired by,
 so such a link opens the list instead.
 
-On arm64 Android 9 (API 28) or newer with Vulkan 1.1, check **Native Blood
-workspace (preview)** before opening a computer. This runs the
-[shared phone workspace](../../../blood/phone) on BloodView. The session
-drawer, pane headers, terminal and key row come from the desktop and iPhone
-code. The Activity unlocks just the selected computer. Back closes what is
-open one level at a time, then shows Sessions, then returns to Computers;
-uncheck the option to switch back. The preview starts unchecked
-on each Activity launch. Older devices, x86_64 and shared links use WebView.
+On arm64 Android 9 (API 28) or newer with Vulkan 1.1, a computer opens in the
+[shared phone workspace](../../../blood/phone) on BloodView, as on the iPhone.
+The session drawer, pane headers, terminal and key row come from the desktop
+and iPhone code. The Activity unlocks just the selected computer. Back closes
+what is open one level at a time, then shows Sessions, then returns to
+Computers. Uncheck **Native Blood workspace** there to use the web terminal
+instead; the choice is kept across launches. Older devices, x86_64 and shared
+links use WebView.
 
-The default [Blood client](../../../blood/web) runs in Android System WebView.
+Elsewhere, and with the option off, the [Blood client](../../../blood/web) runs in Android System WebView.
 For paired sessions, a message port carries only frames and connection events.
 Rust authenticates the selected computer using the same trust checks as iOS,
 then carries the frames over `Way`. The page receives no keys, tokens or dial
@@ -128,9 +128,9 @@ computer with `phux snapshot SESSION`. With two panes in the session, run
 `adb shell wm size 2304x1800` on a test AVD, check both panes, then
 `adb shell wm size reset` and check the focused pane. Reopen the wide size
 to verify both panes return. Reset the size afterwards. Check reconnect by
-restarting the isolated test server, then test Back and the unchecked
-WebView path. For an emulator dialing loopback as `10.0.2.2`, start the
-test server with `PHUX_WS_SECURE=1` so QUIC expects the phone's bearer.
+restarting the isolated test server, then test Back, and the WebView path
+with the option unchecked (it stays unchecked after the app restarts). For an
+emulator dialing loopback as `10.0.2.2`, start the test server with `PHUX_WS_SECURE=1` so QUIC expects the phone's bearer.
 
 With two folded panes, swipe across the terminal in each direction to
 switch panes. Swipe right from within 64 dp of the left edge (outside the
@@ -150,7 +150,6 @@ so Android screenshots (including `adb shell screencap`) show a black
 rectangle even when the workspace is visible. Verify on the emulator
 display using an isolated test session. Keep the secure flag enabled.
 
-Preview limitations: one unlocked computer at a time, text-only clipboard,
-no Android accessibility tree for the workspace yet, and no native workspace
-on devices without Vulkan 1.1. Verify more IMEs and physical devices before
-changing the default.
+Native workspace limitations: one unlocked computer at a time, text-only
+clipboard, no Android accessibility tree for the workspace yet, and no native
+workspace on devices without Vulkan 1.1.
