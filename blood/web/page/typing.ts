@@ -102,6 +102,8 @@ export function typing(
     const { key, code, shiftKey, altKey, ctrlKey, metaKey } = e;
     const plain = !(shiftKey || altKey || ctrlKey || metaKey);
     if (key === "Backspace" && plain && (inField() || takesKept())) return;
+    // Android's keyboard loses its place when the field does not get it. `beforeinput` types it.
+    if (key === "Enter" && plain && android) return;
     if (
       press({
         key,
@@ -124,16 +126,26 @@ export function typing(
         kept = "";
         return;
       }
-    } else if (e.inputType === "insertLineBreak") press({ ...PLAIN, key: "Enter" });
-    else if (e.inputType === "insertText" && hasLines(e.data ?? "")) {
+    } else if (e.inputType === "insertLineBreak") {
+      press({ ...PLAIN, key: "Enter" });
+      if (android) return;
+    } else if (e.inputType === "insertText" && hasLines(e.data ?? "")) {
       type(pasteOf(e.data ?? ""));
       forget();
     } else return;
     e.preventDefault();
   });
   field.addEventListener("input", (e) => {
+    const { inputType, isComposing } = e as InputEvent;
+    if (android && inputType === "insertLineBreak" && !isComposing) {
+      // `beforeinput` typed it. It goes from the field with the next `settle`, and a Backspace before that is for it.
+      sent = field.value.slice(kept.length);
+      done = sent.length;
+      soon();
+      return;
+    }
     // What is composed waits for its end, but a syllable that was typed and is taken up again changes at once.
-    const going = composing || (e as InputEvent).isComposing;
+    const going = composing || isComposing;
     if (going && (sent === "" || field.value.startsWith(kept + sent))) return;
     changed((e as InputEvent).data ?? "");
   });

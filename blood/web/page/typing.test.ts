@@ -350,4 +350,57 @@ describe("on Android", () => {
     composed("a\nb");
     expect(typed).toBe("a\rb");
   });
+
+  const enter = (more: object = {}) => {
+    if (!keydown("Enter", { keyCode: 13, ...more })) return;
+    if (!fire("beforeinput", { inputType: "insertLineBreak", data: null })) return;
+    field.value += "\n";
+    fire("input", { inputType: "insertLineBreak", data: null });
+  };
+
+  test("an Enter reaches the field, is typed once, and goes again after its event", async () => {
+    insert("a");
+    insert("b");
+    const moves = field.moves;
+    enter();
+    expect([field.value, field.moves, typed]).toEqual([" ab\n", moves, "ab\r"]);
+    await moment();
+    expect([field.value, field.moves]).toEqual([" ", moves + 1]);
+    word("ㅎ", "하", "한");
+    word("ㄱ", "그", "글");
+    expect(typed).toBe("ab\r한글");
+  });
+
+  test("what follows an Enter at once is typed once", async () => {
+    word("ㅎ", "하", "한");
+    for (let n = 0; n < 3; n++) enter();
+    insert("x");
+    word("ㄱ", "그", "글");
+    expect(typed).toBe("한\r\r\rx글");
+    await moment();
+    expect(field.value).toBe(" 글");
+    typed = "";
+    enter();
+    // The line break that is still in the field is not the syllable before it.
+    if (keydown("Backspace", { keyCode: 8 })) erase();
+    expect(typed).toBe("\r\x7f");
+  });
+
+  test("an Enter after a Backspace that took the kept space is typed once", async () => {
+    if (keydown("Backspace", { keyCode: 8 })) erase();
+    enter();
+    insert("a");
+    expect(typed).toBe("\x7f\ra");
+    await moment();
+    expect(field.value).toBe(" ");
+  });
+
+  test("an Enter with Shift or a held Control is a key of its own", () => {
+    enter({ shiftKey: true });
+    expect([typed, field.value]).toEqual(["\x1b[13;2u", " "]);
+    typed = "";
+    buttons[2]?.dispatchEvent(new Event("click"));
+    enter();
+    expect(typed).toBe("\x1b[13;5u");
+  });
 });
