@@ -130,7 +130,9 @@ jobs:
       - uses: ./.github/actions/setup-bun
       - *programs
       - *unpacked
+      # Each of its 570 stops is a crash, of which the computer would otherwise write a report. That takes longer than all else.
       - run: |
+          sudo sysctl kernel.core_pattern=core
           bun tools/main.ts blood-store other "$RUNNER_TEMP/programs/phux" sudo -n -u nobody
           bun tools/main.ts blood-store stop "$RUNNER_TEMP/programs/phux"
 
