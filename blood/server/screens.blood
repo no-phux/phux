@@ -70,7 +70,7 @@ priv struct ClipboardText { text: str }
 /// Answers its program, which asked for the clipboard (OSC 52) and whose person lets it read that.
 pub fn Shells.clipboard(mut s: Shells, i: u64, args: wire.Opaque, now: u64) -> wire.Opaque needs { Shelled } fails { terminal.Refused } {
     if args.format != "terminal.clipboard/1" { fail no_because("its arguments are terminal.clipboard/1") }
-    let asked = std.json.decode_bytes<ClipboardText>(args.bytes) ?? { fail no_because("its arguments can't be read") }
+    let asked = std.json.decode_bytes<ClipboardText>(args.bytes) catch { why => fail no_because("its arguments can't be read: ${why.format()}") }
     if asked.text.len() > MOST_COPIED { fail no_because("that is more than 1 MiB") }
     if s.all[i].is_over { fail no_because("its program has ended") }
     s.ts.give_clipboard(s.all[i].n, std.bytes.of_str(asked.text), .None, now)
@@ -82,7 +82,7 @@ pub fn Shells.clipboard(mut s: Shells, i: u64, args: wire.Opaque, now: u64) -> w
 priv const ANEW: str = "Its conversation can't be taken up, so it would begin a new one."
 
 pub fn Shells.review(mut s: Shells, m: creator.Review) needs { Shelled } {
-    let launch = terminal.read_options(m.options.bytes) ?? { return s.failed(.Some(m.request_id), m.generation, .Refused, "its options can't be read") }
+    let launch = terminal.read_options(m.options.bytes) catch { no => return s.failed(.Some(m.request_id), m.generation, .Refused, no.why) }
     let saved = saved_from(m.saved)
     match s.settings.next(launch, saved.program, saved.token) {
         .Same => s.says_it_runs(m, launch, m.options),

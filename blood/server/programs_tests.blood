@@ -82,6 +82,7 @@ test "who looks at a block hears that its program is away before the view ends" 
         t.h.ask(id, .Subscribe(client.Subscribe { request_id: 1, to: wire.Subscription { host: true, every_session: true, sessions: [], blocks: [] } }))
         t.h.ask(id, .ViewOpen(client.ViewOpen { request_id: 2, block: t.at, output: "", formats: [terminal.OUTPUT] }))
         t.h.program_went(t.h.makers[t.index(1)].id, "its connection ended")
+        assert t.h.notes.any({ why => why.starts_with("the creator ") && why.ends_with("is gone: its connection ended") })
         let (out, said): (std.bytes.Bytes, Vec<str>) = (std.bytes.Bytes.new(), [])
         t.h.take_out(id, mut out, 0)
         while !out.is_empty() { match first(mut out) ?? { break } { .EventSent(_) => said.push("away"), .ViewEnd(_) => said.push("over"), _ => {} } }

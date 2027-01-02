@@ -59,6 +59,14 @@ pub fn Rules.first_tells(r: Rules) -> Vec<Tell> {
 /// For the process after this one.
 pub fn Rules.left(r: Rules) -> str { if r.is_unknown { "null" } else { r.now.left() } }
 
+/// What a person set that does nothing. Nothing of a file that can't be read: that is told already.
+pub fn without_effect(path: str) -> Option<str> needs { std.sys.Fs } {
+    if path.is_empty() { return .None }
+    let keys = (config.load_file(path, config.Limits {}) ?? { return .None }).joined.without_effect()
+    if keys.is_empty() { return .None }
+    .Some("config.toml sets what the server does nothing with: ${std.text.join(keys, ", ")}. `phux config check` says what to do instead")
+}
+
 /// For a thread that may wait for the disk.
 pub fn read_rules(path: str) -> config.Config needs { std.sys.Fs } fails { Refused } {
     (config.load_file(path, config.Limits {}) catch { no => fail refused(no.text()) }).config

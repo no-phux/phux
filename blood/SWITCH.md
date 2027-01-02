@@ -48,7 +48,10 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 
 What 2.2.2 does and this phux does not yet:
 
-- `phux attach --ws ws://…` hints at `phux pair`, where `wss://` is what is missing.
+- The log says when a client is dropped because it reads nothing, when a connection is not taken, when another user of this
+  computer tries to connect, and when a plugin's startup program can't be run.
+- Settings that are refused when they are read again are told twice in the log.
+- `phux forward -R` with a port that is taken says so without the number of the error, and `-L '*:PORT'` has other words.
 
 ## Goes in with the switch itself
 

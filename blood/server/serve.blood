@@ -35,6 +35,7 @@ pub fn serve(mut host: Host, move kept: store.Store, move settings: terminal.Set
     host.ears = (move host.ears).wanted(true, host.m, host.live)
     host.ears.goes_on(host.was, host.now)
     let socket = settings.socket.clone()
+    if without_effect(host.rules.path) is .Some(why) { host.notes.push(why) }
     let book = book_from(settings.env, mut host.notes)
     host.installed.names = book.programs()
     let keys = Keys.open(socket, host.rules.now.forward.agent && host.no_forward is .None, mut host.notes)

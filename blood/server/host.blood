@@ -164,6 +164,8 @@ pub struct Host {
     pub allowed: Option<str> = .None,
     /// What the loop tells the person who runs this server.
     pub notes: Vec<str> = [],
+    /// The server ends, and everybody goes with it.
+    pub is_ending: bool = false,
     pub ears: Ears,
     /// The programs that make blocks and stay when this process is another one, with their numbers.
     pub goes_along: Vec<(wire.CreatorName, i32)> = [],
@@ -230,6 +232,8 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
         rights.only_looks = rights.only_looks || only_looks
         is_person = guest.is_person()
     }
+    // It hears who it is here itself, whomever it asks for.
+    let you = caller.attribution()
     if hello.within is .Some(words) {
         // Nobody knows here who it is, only that it is not the owner.
         caller = state.Caller { actor: store.Actor { principal: .Credential("another computer") }, evidence: .Unconfirmed }
@@ -251,7 +255,7 @@ pub fn Host.join(mut h: Host, hello: client.Hello, peer: Peer) -> u32 {
     client.out.say(server.HelloOk {
         major: wire.VERSION.major, minor: wire.VERSION.minor, patch: wire.VERSION.patch,
         server: h.server, host: h.m.host, client: id, max_chunk_bytes: chunk,
-        you: .Some(caller.attribution()), program: "phux ${h.label}", may: .Some(move may), held: .Some(move held), within: hello.within.clone(),
+        you: .Some(move you), program: "phux ${h.label}", may: .Some(move may), held: .Some(move held), within: hello.within.clone(),
         typed_stream: .Some(typed_stream), typed_resumed,
         // Input goes in only for the reader and the run that it names.
         features: .Some(["for_reader", "for_run", OPEN_LINK]),
@@ -382,6 +386,7 @@ pub fn Host.owes_nothing(h: Host) -> bool { h.calls.owes_nothing() && h.sent.is_
 
 /// The server ends.
 pub fn Host.parts(mut h: Host) {
+    h.is_ending = true
     h.refuse_held()
     h.nobody_returns()
     let returns = if h.returns is .Some(at) { h.now < at + RETURNS_WITHIN_NS } else { false }

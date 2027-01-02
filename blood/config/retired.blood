@@ -73,3 +73,6 @@ pub fn Joined.set_retired(j: Joined, r: Retired) -> Option<u64> {
     for (key, origin) in j.keys { if origin.layer > 0 && (key == path || key.starts_with("${path}.")) { return .Some(origin.layer) } }
     .None
 }
+
+/// The keys that are set and do nothing.
+pub fn Joined.without_effect(j: Joined) -> Vec<str> { [r.key.clone() for r in RETIRED if j.set_retired(r) is .Some(_)] }

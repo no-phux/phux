@@ -112,3 +112,9 @@ test "a part of a screen is what it says" {
     assert (Part.PromptBox).lines(fenced) == ["> words"]
     assert (Part.PromptBox).lines(Shows { lines: ["only", "text"] }).is_empty()
 }
+
+test "a manifest says what lists call its kind" {
+    let of: fn(str) -> Option<str> = { said => (Manifest.read("kind = \"k\"\nbinaries = []\n$said") ?? none()).family }
+    assert of("[identity]\nfamily = \"my_own\"\n") == Option.Some("my_own")
+    for said in ["", "[identity]\nlabel = \"K\"\n", "[identity]\nfamily = \"declared\"\n", "[identity]\nfamily = \"My Own\"\n"] { assert of(said) is .None }
+}
