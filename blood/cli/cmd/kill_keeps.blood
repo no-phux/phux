@@ -2,16 +2,41 @@
 namespace phux.kill
 
 priv const MOST: u64 = 200
+/// So many more are taken from a server, which may be wrong or mean harm.
+priv const MOST_THERE: u64 = 16
 
 /// For the question before `session` ends. What can't be read keeps no session alive, so then it is left out.
 priv fn kept(mut l: phux.link.Link, session: wire.SessionKey) -> str needs { phux.Io, plugin.Carried } {
     let out = ""
-    for k in plugin.keepers(phux.words.configured(), phux.VERSION) {
+    for k in all_keepers(mut l, session) {
         if (l.data_read(.Session(session), k.keep.key) ?? .None) is .None { continue }
         let line: Option<Vec<u8>> = if k.keep.line is .Some(key) { l.data_read(.Session(session), key) ?? .None } else { .None }
         out.push(also(k, line))
     }
     out
+}
+
+@derive(std.Json)
+priv struct KeptThere { keeps: Vec<KindThere> }
+@derive(std.Json)
+priv struct KindThere { plugin: str, key: str, title: str, line: Option<str> = .None }
+
+/// Those of the plugins here, and what the server knows of beside them: it may be on another computer. An older one
+/// doesn't know the question.
+priv fn all_keepers(mut l: phux.link.Link, session: wire.SessionKey) -> Vec<plugin.Keeper> needs { phux.Io, plugin.Carried } {
+    let all = plugin.keepers(phux.words.configured(), phux.VERSION)
+    let .Ok(said) = l.read_host_json("host.kept", "{\"session\":\"${session.text()}\"}") ?? { return all } else { return all }
+    with_those_there(all, said)
+}
+
+priv fn with_those_there(here: Vec<plugin.Keeper>, said: str) -> Vec<plugin.Keeper> {
+    let all = here.clone()
+    let there = std.json.decode<KeptThere>(said) ?? { return all }
+    for k in there.keeps {
+        if all.len() == here.len() + MOST_THERE { break }
+        if !all.any({ one => one.keep.key == k.key }) { all.push(plugin.Keeper { plugin: k.plugin.clone(), keep: plugin.Keep { key: k.key.clone(), title: k.title.clone(), line: k.line.clone() } }) }
+    }
+    all
 }
 
 /// Anybody who may write to the session may have written that line, so it has the plugin's name and is cut.
@@ -41,4 +66,14 @@ test "what a plugin keeps with a session is named in one plain line" {
     for c in ["\u{202a}", "\u{202e}", "\u{2066}", "\u{2069}", "\u{200f}"] { assert also(k, .Some(std.bytes.of_str("a${c}b"))) == " and a board (Board): ab" }
     let long = also(k, .Some(std.bytes.of_str("é".repeat(300))))
     assert long == " and a board (Board): ${"é".repeat(200)}…"
+}
+
+test "what a server on another computer knows of comes beside what is known here" {
+    let here: Vec<plugin.Keeper> = [plugin.Keeper { plugin: "Board", keep: plugin.Keep { key: "b", title: "a board" } }]
+    let all = with_those_there(here, "{\"keeps\":[{\"plugin\":\"Theirs\",\"key\":\"b\",\"title\":\"x\",\"line\":null},{\"plugin\":\"Notes\",\"key\":\"n\",\"title\":\"notes\",\"line\":\"n.line\"}]}")
+    let names: Vec<str> = [k.plugin.clone() for k in all]
+    assert names == ["Board", "Notes"] && all[1].keep.line == .Some("n.line")
+    assert with_those_there(here, "no").len() == 1
+    let many: Vec<str> = ["{\"plugin\":\"P\",\"key\":\"k$n\",\"title\":\"t\"}" for n in 0..500]
+    assert with_those_there(here, "{\"keeps\":[${std.text.join(many, ",")}]}").len() == 17
 }

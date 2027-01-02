@@ -9,15 +9,22 @@ pub struct Keeper { pub plugin: str, pub key: str, pub title: str, pub line: str
 /// What was asked of one keeper about a session, 0 for a question that is no longer open.
 priv struct Missed {
     session: u32,
+    /// The name of the value, empty for the question which there are.
+    key: str = "",
     title: str,
     is_there: bool = false,
     line: str = "",
     /// The requests without an answer, 0 for none.
-    priv of_key: u32,
+    priv of_key: u32 = 0,
     priv of_line: u32 = 0,
+    priv of_list: u32 = 0,
 }
 
+priv fn Missed.is_asked(m: Missed) -> bool { m.of_key != 0 || m.of_line != 0 || m.of_list != 0 }
+
 priv const MOST_LINE: u64 = 200
+/// So many more are taken from a server, which may be wrong or mean harm.
+priv const MOST_THERE: u64 = 16
 
 /// Those of every plugin, also of one that is off: its values are where they were.
 pub fn read_keepers(json: [u8]) -> Vec<Keeper> {
@@ -32,25 +39,52 @@ pub fn read_keepers(json: [u8]) -> Vec<Keeper> {
     out
 }
 
-/// Asks the server what the session would leave behind.
+/// Asks the server what the session would leave behind: of the plugins that are known here, and which others it knows of.
+/// An older server doesn't know that question, and then it stays with those from here.
 pub fn Core.ask_missed(mut c: Core, id: u32) {
     // An answer to an older question still has to find its place.
     for m in mut c.missed { m.session = 0 }
-    c.missed.retain { m => m.of_key != 0 || m.of_line != 0 }
+    c.missed.retain { m => m.is_asked() }
     let session = c.key_of_session(id) ?? { return }
     let .Some(l) = std.mem.take(mut c.link) else { return }
-    for k in c.client.keepers {
-        let m = Missed { session: id, title: "${one_line(k.title)} (${one_line(k.plugin)})", of_key: l.read_data(mut c.out, session, k.key) }
-        if !k.line.is_empty() { m.of_line = l.read_data(mut c.out, session, k.line) }
-        c.missed.push(m)
+    for k in c.client.keepers { c.missed.push(asks_of(mut l, mut c.out, id, session, k)) }
+    let m = Missed { session: id, title: "", of_list: l.number() }
+    bphux.server.ask_host(mut c.out, m.of_list, "host.kept", "{\"session\":\"${session.text()}\"}")
+    c.missed.push(m)
+    c.link = .Some(move l)
+}
+
+priv fn asks_of(mut l: bphux.server.Link, mut out: std.bytes.Bytes, id: u32, session: bphux.server.Key, k: Keeper) -> Missed {
+    let m = Missed { session: id, key: k.key.clone(), title: "${cut_line(k.title)} (${cut_line(k.plugin)})", of_key: l.read_data(mut out, session, k.key) }
+    if !k.line.is_empty() { m.of_line = l.read_data(mut out, session, k.line) }
+    m
+}
+
+/// The server knows of plugins that this client does not.
+priv fn Core.missed_there(mut c: Core, id: u32, json: [u8]) {
+    let session = c.key_of_session(id) ?? { return }
+    let .Some(l) = std.mem.take(mut c.link) else { return }
+    let n: u64 = 0
+    for k in read_keepers(json) {
+        if n == MOST_THERE { break }
+        if c.missed.any({ m => m.session == id && m.key == k.key }) { continue }
+        n += 1
+        c.missed.push(asks_of(mut l, mut c.out, id, session, k))
     }
     c.link = .Some(move l)
 }
 
 /// Takes an answer to that. With the last one an open question says what there is.
 pub fn Core.missed_said(mut c: Core, kind: u8, body: [u8]) -> bool {
-    if kind != bphux.server.DATA && kind != bphux.ERROR { return false }
+    if kind != bphux.server.DATA && kind != bphux.ERROR && kind != bphux.server.BLOCK_RESULT { return false }
     let request = bphux.uint(body, 1).to_u32()
+    if c.missed.find_index({ m => request != 0 && m.of_list == request }) is .Some(i) {
+        let id = c.missed[i].session
+        c.missed[i].of_list = 0
+        if kind == bphux.server.BLOCK_RESULT { if (try bphux.server.block_result(body)) is .Ok(said) { c.missed_there(id, said.1) } }
+        if id != 0 { c.ask_fully(id) }
+        return true
+    }
     let i = c.missed.find_index({ m => request != 0 && (m.of_key == request || m.of_line == request) }) ?? { return false }
     let value: Option<[u8]> = if kind == bphux.server.DATA { bphux.field(body, 5) } else { .None }
     if c.missed[i].of_key == request { c.missed[i].of_key = 0; c.missed[i].is_there = value is .Some(_) }
@@ -92,7 +126,7 @@ pub fn Core.missed_with(c: Core, id: u32) -> str {
     let out: Vec<str> = []
     for m in c.missed {
         if m.session != id { continue }
-        if m.of_key != 0 || m.of_line != 0 { return "" }
+        if m.is_asked() { return "" }
         if m.is_there { out.push(if m.line.is_empty() { m.title.clone() } else { "${m.title}: ${m.line}" }) }
     }
     if out.is_empty() { "" } else { "The session also has ${std.text.join(out, " and ")}." }

@@ -1,0 +1,26 @@
+/// What plugins keep with a session, for the question before it ends: a phone has no plugins to ask, and a client on
+/// another computer has others.
+namespace phuxd
+
+@derive(std.Json)
+priv struct KeptAsked { session: str }
+
+/// What a manifest declares, as `phux plugin list --json` has it, and nothing of what is kept.
+@derive(std.Json)
+priv struct KeptKind { plugin: str, key: str, title: str, line: Option<str> }
+@derive(std.Json)
+priv struct KeptKinds { keeps: Vec<KeptKind> }
+
+/// `host.kept`. Who may read the values of a session hears which of them a plugin keeps there, and of no other session.
+pub fn Host.says_kept(mut h: Host, i: u64, ask: Use) fails { edge.No } {
+    let session = wire.SessionKey.from_text(asked_in<KeptAsked>(ask)?.session) ?? { fail misasked("that is no session") }
+    let at = h.data_at(i, .Session(session), .Observe, "read it")?
+    let number = h.waits_for(i, ask, h.method_of(ask.to, ask.method)?)
+    h.give_then(.Prefix { at, prefix: "" }, .Kept(number))
+}
+
+pub fn Host.tells_kept(mut h: Host, number: u32, answer: store.Answer) {
+    let .Values(all) = answer else { return h.answered(number, .Err(edge.No.new(.InternalError, "store", "the store can't be read"))) }
+    let keeps = [KeptKind { plugin: k.plugin.clone(), key: k.keep.key.clone(), title: k.keep.title.clone(), line: k.keep.line.clone() } for k in h.keepers if all.any({ one => one.0 == k.keep.key })]
+    h.answered(number, .Ok(json_of(std.json.encode(KeptKinds { keeps }))))
+}

@@ -61,8 +61,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
 - The docs of the new command `data`, which keeps values for scripts, and of `open`, `call` and `made` under `resource`, which make
   a tile of any kind, use it, and say what an earlier request made.
-- Before `stable`: the server tells clients what its plugins keep with a session. The question before one closes names it on a
-  computer, which asks its own `phux plugin list`. A phone has none, and one for another computer names only the plugins of this one.
+- The docs of `host.kept`, which says which values of a session a plugin keeps there, by what its manifest declares. A client asks it before it
+  ends a session, as its own computer may have other plugins, and a phone has none.
 - The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
   the whole plugin for them, unless it says `manifest = 2`.
 - `phux skill` no longer tells every agent to keep a mission.
