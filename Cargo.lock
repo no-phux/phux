@@ -3309,6 +3309,7 @@ dependencies = [
  "phux-usage",
  "phux-window",
  "phux-work",
+ "png",
  "portable-pty",
  "proptest",
  "rcgen",

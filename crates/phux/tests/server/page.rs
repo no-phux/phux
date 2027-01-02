@@ -40,7 +40,7 @@ mod plugin;
 mod show;
 mod whole;
 
-pub use image::measure;
+pub use image::{measure, until_same};
 
 /// A field over the whole width, on a page that is 5000 points high. Its title
 /// says what was typed and how far it was scrolled.

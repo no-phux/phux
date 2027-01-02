@@ -130,6 +130,8 @@ libghostty-vt.workspace = true
 proptest.workspace = true
 # Unique per-test socket directories.
 tempfile.workspace = true
+# Says where two pictures of a page differ.
+png.workspace = true
 # Integration-test cleanup calls kill(2) directly.
 libc = "0.2"
 # The `phux workload` e2e generates a client key and CSR as an outside workload would.
