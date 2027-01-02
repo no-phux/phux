@@ -61,6 +61,12 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.
 
+## After `stable`
+
+- A Mac as the server, behind a slow line over WSS: macOS holds more than it has sent, and a typed letter waits behind that. Linux is
+  told to hold little (`TCP_NOTSENT_LOWAT`, in `ws_upgrade.rs`). macOS has the same option, but neither `socket2` nor `libc` gives it
+  to us there, and `phux-edge` has no unsafe code. Over QUIC a Mac holds little already.
+
 ## If `next` has to go back
 
 The switch of `next` lands as one commit, so that one commit takes it back:

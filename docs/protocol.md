@@ -204,7 +204,8 @@ a request.
 Without a Terminal profile, binding a Terminal stream is refused
 `CODEC_UNAVAILABLE` and the connection stays. Before `HELLO_OK` only `HELLO`
 and `PING` are accepted; `PONG` echoes the `PING` nonce and is server-to-client
-only. Check a feature bit before sending what it gates; degrade that feature
+only. It says that what the client sent before the `PING` was received, and
+nothing of output that the server sent before it: that may still come. Check a feature bit before sending what it gates; degrade that feature
 without it ([compatibility](./compatibility.md)).
 
 ### Attach and output
