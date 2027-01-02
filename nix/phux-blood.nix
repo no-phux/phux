@@ -28,9 +28,13 @@ let
     "ansi"
     "fuzzy"
     "html"
+    "http"
     "image"
     "md"
     "regex"
+    "schedule"
+    "tls"
+    "tls/io"
     "toml"
     "ui/tokens"
     "vt"
@@ -67,15 +71,15 @@ let
       tar -xzf ${lua} -C "$TMPDIR/lua"
       cp -R "$TMPDIR"/lua/*/lua-5.1.5 lua/vendor
       mkdir -p pkg/ui
-      for name in ${toString packages}; do cp -R "${source}/pkg/$name" "pkg/$name"; done
+      for name in ${toString packages}; do cp -RT "${source}/pkg/$name" "pkg/$name"; done
       chmod -R u+w .
-      sed -i 's|^Workspace { members: \[|&${members}"web", |' workspace.blood
-      # What only their own tests use is not here.
-      find pkg -name package.blood -exec sed -i '/^ *test_deps:/d' {} +
+      sed -i 's|^ *members: \[|&${members}"web", |; /^ *grants: \[$/,/^ *\]$/d' workspace.blood
+      # Members need no grants. What only their own tests use is not here.
+      find pkg -name package.blood -exec sed -i '/^ *test_deps: \[$/,/^ *\],\?$/d; /^ *test_deps:/d' {} +
       find . -name package.blood -exec \
         sed -i -E 's|, source: \.Git \{[^}]*\}||; /^ *source: \.Git \{[^}]*\},?$/d' {} +
       rm -f package.lock
-      ! grep -rF .Git --include=package.blood .
+      if grep -rF .Git --include=package.blood --include=workspace.blood .; then exit 1; fi
     '';
   };
   program = stdenv.mkDerivation (
