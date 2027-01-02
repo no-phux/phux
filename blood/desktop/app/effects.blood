@@ -39,6 +39,8 @@ pub enum Effect {
     Tap,
     /// The keyboard of the phone goes away, or comes back.
     Board,
+    /// The keyboard of the phone forgets what it puts together.
+    Anew,
     /// For the program that turns speech into text.
     Voice { does: desk.voice.Does },
     /// The picture that was written for a paste is of no more use.

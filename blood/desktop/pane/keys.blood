@@ -316,11 +316,32 @@ priv fn steer_on(mut s: State, f: desk.base.Facts, what: str, mut out: desk.base
 /// Control, which is the command key of `ui` where that is not a Mac's.
 priv fn control(f: desk.base.Facts) -> ui.Mods { ui.Mods { ctrl: f.mac, cmd: !f.mac } }
 
+/// The letters of a Korean keyboard with two sets, and what their keys write on a US one.
+priv const KOREAN: str = "ㅂㅈㄷㄱㅅㅛㅕㅑㅐㅔㅁㄴㅇㄹㅎㅗㅓㅏㅣㅋㅌㅊㅍㅠㅜㅡㅃㅉㄸㄲㅆㅒㅖ"
+priv const LATIN: str = "qwertyuiopasdfghjklzxcvbnmQWERTOP"
+
+/// The letter of the key that writes this Korean letter: ㅊ is on C. A chord is named by its key, so Control with ㅊ is
+/// Control with C, as it is when the keyboard writes English.
+priv fn korean_key(text: str) -> Option<u32> {
+    // Each of them is three bytes.
+    let at = KOREAN.find(text) ?? { return .None }
+    if text.len() == 3 && at % 3 == 0 { .Some(LATIN.byte(at / 3).to_u32()) } else { .None }
+}
+
+/// What an input method puts together. Under the row's Control a Korean letter is the key of a chord at once, and not
+/// when the next key ends it, and the keyboard begins anew.
+priv fn composes(mut s: State, f: desk.base.Facts, move text: str, mut out: desk.base.Out) {
+    if !s.ctrl || korean_key(text) is .None { s.composing = text; return }
+    out.asks.push(.Anew)
+    update(mut s, f, .Key { key: desk.base.text_key(text) }, mut out)
+}
+
 /// The key with the Control that was pressed before it, once.
 priv fn with_ctrl(mut s: State, f: desk.base.Facts, key: bphux.state.Key) -> bphux.state.Key {
     if !s.ctrl || key.press is .Release { return key.clone() }
     s.ctrl = false
-    if key.text.len() == 1 { return desk.base.key_press(.Char { ch: key.text.byte(0).to_u32() }, control(f), .Down, f.mac) ?? key.clone() }
+    let letter: Option<u32> = if key.text.len() == 1 { .Some(key.text.byte(0).to_u32()) } else { korean_key(key.text) }
+    if letter is .Some(ch) { return desk.base.key_press(.Char { ch }, control(f), .Down, f.mac) ?? key.clone() }
     let out = key.clone()
     out.mods |= bphux.input.CTRL
     out
