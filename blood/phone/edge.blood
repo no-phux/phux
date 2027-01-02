@@ -28,6 +28,8 @@ pub struct Edge {
     old: Option<u32> = .None,
     /// What the phone was last told of the ground.
     ground: Option<ui.terminal.ThemeKind> = .None,
+    /// The key that its view was last told to take before its keyboard app.
+    first: str = "",
 }
 
 priv const PANE_GONE: str = "The pane is gone."
@@ -133,6 +135,20 @@ pub fn Edge.stands_on(mut e: Edge, kind: ui.terminal.ThemeKind) {
     if e.ground == .Some(kind) { return }
     e.ground = .Some(kind)
     e.order("ground", if kind is .Dark { "dark" } else { "light" })
+}
+
+/// The keyboard app of Android changes its language at this key, and the view never gets it.
+priv const KEPT: str = "ctrl-shift-space"
+
+/// The view takes that key first while a command has it here: Copy Mode, until somebody gives it another key. The
+/// order `first` names the key, or none.
+pub fn Edge.takes_first(mut e: Edge, a: desk.app.App) {
+    let w = a.front() ?? { return }
+    let f: view desk.base.Facts = a.windows[w].facts
+    let key = if desk.base.parse_chord(KEPT, f.mac) is .Some(c) && f.takes(c) { KEPT } else { "" }
+    if e.first == key { return }
+    e.first = key.clone()
+    e.order("first", key)
 }
 
 priv fn old_line(a: desk.app.App) -> Option<u32> {

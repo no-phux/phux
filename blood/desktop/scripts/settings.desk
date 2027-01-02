@@ -92,7 +92,9 @@ click Appearance, button
 # Up from the first setting wraps to the last section.
 key up
 wait Installed plugins & permissions
-click General, button
+# The last row of General is below what fits on a Mac. Its name finds it.
+click Search settings
+type awake
 wait Keep the computer awake
 click Keep the computer awake
 wait While an agent works

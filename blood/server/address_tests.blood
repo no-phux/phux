@@ -81,13 +81,15 @@ test "phux's own folder for sockets is made private when others can write in it,
             std.sys.write_text("$own/kept", "mine")?
             assert why_not("$own/phux2.sock") == "" && folder_mode(own)? == 0o700
             assert std.sys.Fs.read_text("$own/kept")? == "mine"
-            // With something in it whose owner can't be told.
-            lets_others_in(own)?
-            let odd = std.bytes.of_str("$own/caf")
-            odd.push(0xe9)
-            std.os.close_quiet(std.os.open_bytes(odd, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_CLOEXEC, 0o600)?)
-            assert why_not("$own/phux2.sock").contains("writable by other users") && folder_mode(own)? == 0o775
-            std.os.unlink_bytes(odd)?
+            // With something in it whose owner can't be told. The disk of a Mac takes no such name.
+            if !(std.os.target() is .MacOs) {
+                lets_others_in(own)?
+                let odd = std.bytes.of_str("$own/caf")
+                odd.push(0xe9)
+                std.os.close_quiet(std.os.open_bytes(odd, std.os.O_WRONLY | std.os.O_CREAT | std.os.O_CLOEXEC, 0o600)?)
+                assert why_not("$own/phux2.sock").contains("writable by other users") && folder_mode(own)? == 0o775
+                std.os.unlink_bytes(odd)?
+            }
             // A link in its place.
             let other = "${dir.path()}/other"
             std.sys.Fs.rename(own, other)?

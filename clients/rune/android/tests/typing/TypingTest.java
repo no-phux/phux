@@ -94,6 +94,26 @@ public final class TypingTest {
         done();
         check("한");
         System.out.println("A composed word goes to the shell once and leaves the cursor");
+        copyMode();
+    }
+
+    /** Of the keys with Space only Control-Shift-Space is the app's, and only where it is a command's. The keyboard
+     *  app changes its language by it and by Control-Space, and sees it come up. */
+    private static void copyMode() {
+        android.view.KeyEvent press = new android.view.KeyEvent();
+        int space = android.view.KeyEvent.KEYCODE_SPACE;
+        for (int held = 0; held < 8; held++) {
+            press.ctrl = (held & 1) != 0;
+            press.shift = (held & 2) != 0;
+            press.alt = (held & 4) != 0;
+            assert ChordKey.first(space, press, true, true) == (held == 3) : "Space with " + held + " held, a command on Control-Shift-Space";
+            assert !ChordKey.first(space, press, true, false) : "Space with " + held + " held, and no command on it";
+        }
+        press.ctrl = press.shift = true;
+        press.alt = false;
+        press.action = android.view.KeyEvent.ACTION_UP;
+        assert !ChordKey.first(space, press, true, true) : "the keyboard app does not see Space come up";
+        System.out.println("Control-Shift-Space is the app's where it is a command's, and no other key with Space");
     }
 
     private static void done() throws Exception {
