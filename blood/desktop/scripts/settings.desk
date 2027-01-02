@@ -152,7 +152,8 @@ click General, button
 key down
 wait Update channel
 key enter
-wait Long-term support
+wait The newest, before a release
+gone Long-term support
 shot channels.png
 click Stable
 wait Switch and Install

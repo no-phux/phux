@@ -44,6 +44,26 @@ priv fn foot_high(f: desk.base.Facts, x: desk.base.Share, room: ui.Size, reads: 
     writes_high(f, x, room) + says_high(f, in_the_way(f, x, room.w)) + if asked(f, x, room, reads) is .Some(q) { q.high } else { 0.0 }
 }
 
+/// How high all of it is that stands below the question.
+pub fn below_answers(f: desk.base.Facts, x: desk.base.Share, room: ui.Size) -> f32 { writes_high(f, x, room) + says_high(f, in_the_way(f, x, room.w)) }
+
+/// What the conversations in view have to answer, and how far that is above the keyboard.
+pub fn State.offers(s: State, f: desk.base.Facts) -> Vec<desk.talk.Offer> {
+    let out: Vec<desk.talk.Offer> = []
+    for frame in f.frames { for t in frame.tiles {
+        let .Some(x) = f.share(t.pane) else { continue }
+        let .Some(p) = s.page_of(t.pane) else { continue }
+        if x.talk is .None { continue }
+        let room = ui.Size { w: t.at.w, h: t.at.h }
+        // The keyboard, the letters and how the phone is held are the person's.
+        let typed = if x.line is .Some(l) { l.text.clone() } else { "" }
+        let by = "${f.window.w} ${f.window.h} ${if f.hand is .Some(h) { h.keys } else { false }}\n${typed}\n${x.composing}"
+        let up = f.low() - t.at.bottom() + below_answers(f, x, room)
+        out.push(if asked(f, x, room, p.talk.reads) is .Some(q) { q.offer(f, x, up, by) } else { desk.talk.Offer { on: x.on.clone(), by } })
+    } }
+    out
+}
+
 pub fn foot(p: Page, f: desk.base.Facts, x: desk.base.Share, room: ui.Size, mut v: ui.View<Msg>) {
     if asked(f, x, room, p.talk.reads) is .Some(q) { v.scope("ask", |move m: desk.talk.Msg| -> Msg { .Asks(move m) }, |mut v: ui.View<desk.talk.Msg>| desk.talk.draw(q, f, p.talk.reads, room.w, mut v)) }
     warns(f, in_the_way(f, x, room.w), room.w, mut v)

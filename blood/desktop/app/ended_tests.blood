@@ -34,3 +34,22 @@ test "a notice of the end of work goes when its pane is looked at" {
     a.tell_ends(marked(.Finished), [pane(3)])
     assert a.effects.len() == 1 && a.effects[0] is .Withdraw { .. }
 }
+
+/// The only pane of a session whose program ended, and whether its button runs that again.
+priv fn pressed_again(how: str) -> (desk.base.Tile, bool) {
+    let a = app_with("")
+    a.lines[0].core.serves(a.lines[0].core.client.session.name.clone(), [1])
+    a.lines[0].core.has_ended(how)
+    let _ = a.settle()
+    let tile = a.windows[0].facts.frames[0].tiles[0].clone()
+    let _ = std.mem.take(mut a.lines[0].core.out)
+    a.start_again(tile.pane)
+    (tile, std.text.from_utf8_lossy(a.lines[0].core.out).contains("run_again"))
+}
+
+test "what a restart of the server ended is started again as it was, and a shell takes the place of the rest" {
+    let (cut, runs) = pressed_again("unobserved")
+    assert cut.ended && cut.again && cut.over == .Some("ended in a restart") && runs
+    let (done, anew) = pressed_again("exited")
+    assert done.ended && !done.again && done.over == .Some("exited") && !anew
+}

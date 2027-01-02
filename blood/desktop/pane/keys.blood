@@ -3,8 +3,9 @@ namespace desk.pane
 
 /// Two that are always there, on the left.
 priv const FIRST: [(str, str); 2] = [("esc", "Escape"), ("ctrl", "Control for the next key")]
-/// Between those and the arrows, and as many as there is room for. The others come when it is pulled.
-priv const KEYS: [(str, str); 10] = [("tab", "Tab"), ("back-tab", "Shift and Tab"), ("enter", "Enter"), ("attach", "Attach a photo or file"), ("paste", "Paste"), ("^C", "Control C"), ("/", "Slash"), ("|", "Pipe"), ("-", "Hyphen"), ("~", "Tilde")]
+/// Between those and the arrows, and as many as there is room for. The others come when it is pulled. First is what no
+/// keyboard has, as the first is whole on every phone: a keyboard has its own Enter.
+priv const KEYS: [(str, str); 10] = [("attach", "Attach a photo or file"), ("tab", "Tab"), ("back-tab", "Shift and Tab"), ("enter", "Enter"), ("paste", "Paste"), ("^C", "Control C"), ("/", "Slash"), ("|", "Pipe"), ("-", "Hyphen"), ("~", "Tilde")]
 /// As they lie on the pad, row by row.
 priv const PAD: [[(str, str); 3]; 2] = [[("", ""), ("↑", "Up"), ("", "")], [("←", "Left"), ("↓", "Down"), ("→", "Right")]]
 

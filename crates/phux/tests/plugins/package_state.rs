@@ -104,6 +104,36 @@ fn continuum_autosave_restore_and_overrides_use_the_same_sidecar_state() {
 }
 
 #[test]
+fn continuum_autosave_keeps_the_archive_when_nothing_is_left_to_save() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = TestHome::new();
+    let stub = home.scratch.join("phux-stub");
+    std::fs::write(&stub, "#!/bin/sh\nwhile [ $# -gt 0 ]; do\n if [ \"$1\" = --output ]; then printf '%s' \"$EXPORT\" > \"$2\"; exit 0; fi\n shift\ndone\n").unwrap();
+    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let state = home.scratch.join("state");
+    let save = |export: &str| {
+        let out = shell(&home, "continuum/scripts/autosave.sh", &state)
+            .env("PHUX_BIN", &stub)
+            .env("EXPORT", export)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        std::fs::read_to_string(state.join("default.json")).unwrap()
+    };
+    let empty = r#"{"windows":[]}"#;
+    let one = r#"{"panes":[1]}"#;
+    let two = r#"{"panes":[1,2]}"#;
+    assert_eq!(save(empty), empty, "the first save has nothing to keep");
+    assert_eq!(save(two), two);
+    assert_eq!(save(one), one, "a smaller workspace is still saved");
+    assert_eq!(save(empty), one, "an empty one never replaces it");
+}
+
+#[test]
 fn update_migrates_known_legacy_state_without_overwrite_and_retains_source() {
     let home = TestHome::new();
     let source = home.scratch.join("continuum");

@@ -17,6 +17,7 @@ pub fn App.hosts_said(mut a: App, news: desk.base.News) {
     if status != .Some(0) { return }
     let .Some(hosts) = read_hosts(out) else { return }
     a.hosts = move hosts
+    for l in mut a.lines { l.server.two_ways = has_two_ways(a.hosts, l.computer) }
     let gone: Vec<u32> = []
     for l in a.lines {
         let here = l.computer.is_empty() || a.hosts.any({ h => h.name == l.computer && !h.paused })
@@ -24,6 +25,14 @@ pub fn App.hosts_said(mut a: App, news: desk.base.News) {
     }
     for n in gone { a.effects.push(.Leave { n }) }
 }
+
+/// Whether each way to that computer is a connection of its own. All that go over ssh share one login, and those to a
+/// linked computer go through another one.
+priv fn has_two_ways(hosts: [Host], name: str) -> bool {
+    hosts.any({ h => h.name == name && !h.linked && ["quic://", "wss://", "ws://", "iroh://"].any({ x => h.endpoint.starts_with(x) }) })
+}
+
+pub fn App.has_two_ways(a: App, computer: str) -> bool { has_two_ways(a.hosts, computer) }
 
 priv fn read_hosts(text: str) -> Option<Vec<Host>> {
     let v = std.json.decode<std.json.Value>(text) ?? { return .None }

@@ -10,9 +10,11 @@ pub fn card_width(f: desk.base.Facts) -> f32 {
 priv fn highest(f: desk.base.Facts) -> f32 { f.low() * if f.hand is .Some(h) { std.num.clamp(0.55 * h.text, 0.55, 0.85) } else { 0.55 } }
 
 priv fn scroll_room(f: desk.base.Facts, high: f32, answers: bool) -> f32 {
-    let footer = if answers { f.room_for(desk.base.HINT_H) + desk.base.AROUND } else { 0.0 }
-    std.num.max(high - 2.0 * desk.base.AROUND - footer, 0.0)
+    std.num.max(high - 2.0 * desk.base.AROUND - if answers { below(f) } else { 0.0 }, 0.0)
 }
+
+/// What the line that says what the keys do takes below the answers.
+priv fn below(f: desk.base.Facts) -> f32 { f.room_for(desk.base.HINT_H) + desk.base.AROUND }
 
 /// All that a window has above the keyboard of a phone.
 priv fn most(f: desk.base.Facts) -> f32 { f.low() - 2.0 * desk.base.AROUND - if f.hand is .Some(h) { h.safe.top } else { 0.0 } }
@@ -49,8 +51,11 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     if s.alone { troubles_alone(s, f, mut v); return }
     let all = cards(s, f)
     let foot = foot_high(s, f, all)
+    let stays = keeps_field(s, f, all)
     let high = if foot > 0.0 { std.num.max(highest(f), std.num.min(foot + LEAST_BODY, most(f))) } else { highest(f) }
-    let answers = answering(s, all)
+    // The line below the field goes, and leaves its room: else the field would move away from under the finger.
+    if stays { high = std.num.min(high + below(f), most(f)) }
+    let answers = stays || answering(s, all)
     v.col("keys", ui.Box { w: .Fill, h: .Hug }) { mut v =>
         let box = v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) })
         v.col("box", ui.Box { w: .Fill, h: .Hug, max_h: high, gap: desk.base.AROUND, style: box }) { mut v =>
@@ -62,13 +67,15 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
                 if foot > 0.0 { for i in 0..all.len() { if all[i].id == chosen(s) { card(s, f, all[i], true, all.len() > 1, mut v) } } }
                 for i in 0..all.len() { let here = all[i].id == chosen(s); if !here || foot == 0.0 { card(s, f, all[i], here, all.len() > 1, mut v) } }
             }
-            if keeps_field(s, f, all) { foot_field(s, f, Card { about: .Moved, name: "", text: "", id: chosen(s) }, false, mut v) }
+            if stays { foot_field(s, f, Card { about: .Moved, name: "", text: "", id: chosen(s) }, false, mut v) }
             else if foot > 0.0 { for c in all { if c.id == chosen(s) { foot_field(s, f, c, all.len() > 1, mut v) } } }
-            if answers { how(s, f, all, mut v) }
+            if stays { v.rect("hint", ui.Box { w: .Fill, h: .Fixed { pt: f.room_for(desk.base.HINT_H) } }) }
+            else if answers { how(s, f, all, mut v) }
         }
     }
     v.describe_label("Waiting")
-    v.on_input { move e => desk.base.left(f, e) }
+    // It hears a press on itself, and not one on a button in it.
+    v.on_input { move e => if e.kind is .Down { .. } && (stays || f.hand is .Some(_) && unsettled(s)) { .Send(.Hold) } else { desk.base.left(f, e) } }
     bind(s, f, mut v)
 }
 

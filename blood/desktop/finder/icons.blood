@@ -24,6 +24,7 @@ priv fn symbol(go: Go, color: ui.Color, mut p: ui.canvas.Ctx) {
         .Show { .. } | .Switch { .. } => frame(mut p, ink),
         .Visit { .. } => { frame(mut p, ink); stroke(mut p, ink, 5.5, 3.0, 5.5, 13.0) },
         .Run { name } => command_icon(name, ink, mut p),
+        .Make { .. } => command_icon("new-pane", ink, mut p),
         .End { .. } => command_icon("end-session", ink, mut p),
     }
 }

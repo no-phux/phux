@@ -30,7 +30,6 @@ extension HandSurface {
         var handed = way
         #if targetEnvironment(simulator)
         HandSurface.mark("a connection just taken")
-        tookWay = way
         tookCount += 1
         if relaysNew { handed = QualificationRelay.relayed(way) }
         #endif
