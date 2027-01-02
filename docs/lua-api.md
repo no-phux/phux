@@ -203,9 +203,9 @@ Results and payloads have the fields that Rex gives them.
   label it set. Once no server has answered for ten seconds, `rex.wait` raises
   `server went away`, and a script with handlers ends with code 1.
 - **Layers.** A script's layer has one block. The block runs whether or not
-  anybody looks. A client shows it alone and not drawn over the window. What a
+  anybody looks. A client shows it alone and not drawn over the tab. What a
   client's own `init.lua` opens with the focus stays that client's popup.
-- **Splits.** `session.new_split` takes the split of a whole window as its
+- **Splits.** `session.new_split` takes the split of a whole tab as its
   anchor, and puts the block along that side. A split within another is refused.
 - **Ownership.** Nobody owns a block in phux: its size follows who looks at it.
   `session.disown_block` has nothing to do, and `session.own_block` is refused.

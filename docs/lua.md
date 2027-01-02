@@ -212,7 +212,7 @@ fail with `no_client`.
   (the pane's `PHUX_TERMINAL_ID`).
 - `session.new_split` places a block beside another block or,
   [with the server in Blood](./lua-api.md#with-the-server-in-blood), beside all
-  that is in a window. It can't place one beside a split within another.
+  that is in a tab. It can't place one beside a split within another.
 - The client runs the file's top level twice on each load: once on its own
   thread to read keys, once on the Lua thread that runs actions. Server calls
   fail on the first run.
