@@ -81,16 +81,14 @@ jobs:
             (.files? // .)[] | select(.filename == "rust-toolchain.toml" or .patch == null or (.patch | lines("-") != lines("+"))) | .filename
             | select(test("^blood/(desktop|phone|voice|web)/") | not)' > "$RUNNER_TEMP/files"
           changed() { ! grep -Eq "^($2)" "$RUNNER_TEMP/files" || echo "$1=true" >> "$GITHUB_OUTPUT"; }
-          # Of pull requests, only those that change what a Mac answers in its own way.
-          asks='(server|terminal|machine|window)/'
-          [ "$GITHUB_EVENT_NAME" = pull_request ] || asks=''
-          changed mac "blood/$asks|\.github/workflows/port\.yml$"
+          changed mac 'blood/|\.github/workflows/port\.yml$'
           # What is compiled into it (`cargo tree -p phux-pairing`), and how.
           changed edge 'crates/phux-(agent-rules|client|client-core|client-runtime|config|config-core|core|dial|edge|pairing|perf|plugin|protocol|record|resource|work)/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|packaging/build-release-binaries\.sh$|\.github/workflows/(port|build-edge)\.yml$'
           changed nix 'flake\.(nix|lock)$|nix/|\.config/(lua|sqlite)\.json$|\.github/workflows/port\.yml$'
 
+  # The pull request of a release changes only versions. Its commit on main has all of this.
   engine:
-    if: github.repository == 'no-phux/phux'
+    if: github.repository == 'no-phux/phux' && github.head_ref != 'release-please--branches--main'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -163,12 +161,13 @@ jobs:
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
-  # It asks each system in its own way for terminals, sockets, locks and what is on the disk.
+  # It asks each system in its own way for terminals, sockets, locks and what is on the disk. A pull request takes no
+  # Mac: main has it, and by hand so has a branch.
   mac:
     name: on a Mac
     needs: plan
     if: >-
-      ${{ !cancelled() && github.repository == 'no-phux/phux'
+      ${{ !cancelled() && github.repository == 'no-phux/phux' && github.event_name != 'pull_request'
       && (needs.plan.result == 'skipped' || needs.plan.outputs.mac == 'true') }}
     # On main one Mac at most for all of this workflow.
     concurrency:
@@ -253,7 +252,7 @@ jobs:
 
   # As a release would have it, without Apple's signature.
   edge:
-    if: github.repository == 'no-phux/phux'
+    if: github.repository == 'no-phux/phux' && github.head_ref != 'release-please--branches--main'
     uses: ./.github/workflows/build-edge.yml
     with:
       ref: ${{ github.sha }}

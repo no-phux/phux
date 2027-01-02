@@ -25,7 +25,7 @@ changed paths → plan → selected jobs → ci (required)
 | ----- | ----- |
 | draft pull request | none; reports `ci (draft)` ([arming](#drafts-and-automated-arming)) |
 | pull request | what the diff affects, Linux only; native setup and rust icount path-scoped |
-| release bot PR (`release-please--*`, `rune-release/*`) | full Linux qualification; Apple once, on `main` |
+| release bot PR (`release-please--*`, `rune-release/*`) | `ci` in full; everything else once, on `main` |
 | `main` push | full Rust pool plus what the diff needs; native setup and rust icount mandatory |
 
 The `ci` job aggregates the lanes and is the required check; a skipped lane
@@ -121,7 +121,8 @@ tracked workflow is green again. Fix forward or revert the suspect.
 
 `ci.yml` tests the phone client on Linux. [Apple checks](../.github/workflows/rune-macos.yml)
 run on `main` and on demand. A
-pull request never waits for a Mac, a release PR included: its merge commit is
+pull request never waits for a Mac, a release PR included (only the installer's own
+smoke test takes one): its merge commit is
 qualified once, on `main`, and nothing ships before that. The run is read-only,
 without signing secrets.
 
@@ -133,7 +134,7 @@ other is empty, and two jobs that start together take both.
 
 All workflows share five Mac runners, and a publish must always find one. So
 a Rune run starts on two of them, and `nix-package` holds one, every six
-hours and when the Nix files change. One Mac builds the simulator app, once for
+hours and when the Nix files change on `main`. One Mac builds the simulator app, once for
 both journeys, and one the device app. Then each journey has a Mac, simulator,
 server and evidence of its own: two simulators at once are too much for one of
 these Macs.

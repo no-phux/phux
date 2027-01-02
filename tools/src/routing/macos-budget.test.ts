@@ -33,7 +33,7 @@ const MACOS_BUDGET = [
   // Only for a new Blood.
   "desk-ui-proof.yml mac on macos-26 | push branches main, workflow_dispatch",
   "install-smoke.yml install on macos-26 | pull_request, schedule 29 4 * * *, workflow_dispatch",
-  "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
+  "nix-package.yml build on macos-26 | push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
   "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   "next.yml cli → build-cli.yml mac-upgrade on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
@@ -46,7 +46,7 @@ const MACOS_BUDGET = [
   "phone-proof.yml library on macos-26 | workflow_dispatch",
   // The server and the command line in Blood, when they change and each night. No release waits for it.
   "port.yml edge-mac → build-edge.yml mac on xcode-27 | push branches main, schedule 41 3 * * *, workflow_dispatch",
-  "port.yml mac on macos-26 | pull_request, push branches main, schedule 41 3 * * *, workflow_dispatch",
+  "port.yml mac on macos-26 | push branches main, schedule 41 3 * * *, workflow_dispatch",
   "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
   "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
   "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
@@ -252,7 +252,7 @@ function macJobs(): MacBudget[] {
         continue;
       }
       for (const leg of appleLegs(id, lane)) {
-        scheduled.push(budgetEntry(file, id, { ...leg, definedIn: file }, triggers));
+        scheduled.push(budgetEntry(file, id, { ...leg, definedIn: file }, poolTriggers(lane, triggers)));
       }
     }
   }
@@ -312,10 +312,14 @@ function calledIos(lane: Table): boolean {
   return table(lane["with"])["ios"] !== false;
 }
 
-/** A caller that refuses pull_request does not put that event in the pool. */
+/** A job that refuses pull_request, or leaves its Mac out of one, does not put that event in the pool. */
 function poolTriggers(lane: Table, triggers: string[]): string[] {
   const gate = str(lane["if"]) ?? "";
-  if (gate.includes("github.event_name != 'pull_request'")) {
+  const leftOut = JSON.stringify(table(table(lane["strategy"])["matrix"])["exclude"] ?? "");
+  if (
+    gate.includes("github.event_name != 'pull_request'") ||
+    /github\.event_name == 'pull_request' \|\|.*'macos-26'/.test(leftOut)
+  ) {
     return triggers.filter((label) => label !== "pull_request");
   }
   return triggers;
