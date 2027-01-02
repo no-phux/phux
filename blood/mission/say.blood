@@ -1,0 +1,112 @@
+/// What a person and a script read, as phux itself says it.
+namespace mission
+
+pub struct No { pub code: str, pub message: str, pub remedy: str = "", pub exit: u8 = 1 }
+
+pub fn no(code: str, message: str, remedy: str = "", exit: u8 = 1) -> No { No { code: code.clone(), message: message.clone(), remedy: remedy.clone(), exit } }
+
+pub struct Out { pub json: bool, pub ink: bool, pub ink_err: bool }
+
+/// `--json` and `--color` count wherever they stand before a `--`.
+pub fn Out.of(words: Vec<str>) -> Out needs { std.sys.Stdio, std.sys.Env } {
+    let (json, when) = (false, "auto")
+    for i in 0..words.len() {
+        let w = words[i].clone()
+        if w == "--" { break }
+        if w == "--json" { json = true }
+        if w == "--color" { when = words.get(i + 1) ?? "auto" }
+        if w.starts_with("--color=") { when = w[8..].clone() }
+    }
+    match when {
+        "always" => Out { json, ink: true, ink_err: true },
+        "never" => Out { json, ink: false, ink_err: false },
+        _ => Out { json, ink: has_ink(1), ink_err: has_ink(2) },
+    }
+}
+
+priv fn has_ink(fd: i32) -> bool needs { std.sys.Stdio, std.sys.Env } {
+    if !(std.sys.Env.var("NO_COLOR") ?? "").is_empty() || std.sys.Env.var("TERM") == .Some("dumb") { return false }
+    let force = std.sys.Env.var("CLICOLOR_FORCE") ?? ""
+    if !force.is_empty() && force != "0" { return true }
+    std.sys.Stdio.is_tty(fd) && std.sys.Env.var("CLICOLOR") != .Some("0")
+}
+
+/// A reader who has gone away is no failure.
+pub fn Out.line(o: Out, text: str) needs { std.sys.Stdio } {
+    let _ = o
+    let _ = try std.sys.Stdio.write_out_or_broken_pipe("$text\n")
+}
+
+pub fn Out.answer(o: Out, v: std.json.Value) needs { std.sys.Stdio } { o.line(std.json.encode_pretty(v)) }
+
+pub fn Out.refuse(o: Out, n: No) -> u8 needs { std.sys.Stdio } {
+    if o.json {
+        std.sys.Stdio.eprintln(std.json.encode(record([
+            ("schema_version", number(1)), ("error", record([("code", word(n.code)), ("message", word(n.message))])),
+            ("remedy", word(n.remedy)), ("exit_code", number(n.exit.to_u64())),
+        ])))
+        return n.exit
+    }
+    let label = if o.ink_err { "\x1b[1mphux\x1b[0m: \x1b[31merror\x1b[0m" } else { "phux: error" }
+    std.sys.Stdio.eprintln("$label: ${kept(n.message, "\n")}")
+    if !n.remedy.is_empty() { for l in n.remedy.split("\n") { std.sys.Stdio.eprintln("  hint: ${printable(l)}") } }
+    n.exit
+}
+
+pub fn Out.hint(o: Out, text: str) needs { std.sys.Stdio } { if !o.json { std.sys.Stdio.eprintln("  hint: ${printable(text)}") } }
+
+/// Without the characters that move a cursor or turn a line around.
+pub fn printable(text: str) -> str { kept(text, "") }
+
+priv fn kept(text: str, keep: str) -> str {
+    let out = ""
+    for c in text.chars() { if !std.text.is_term_hazard(c) || keep.contains(std.text.from_scalar(c)) { out.push_scalar(c) } }
+    out
+}
+
+pub fn quoted(text: str) -> str { "'${printable(text)}'" }
+
+/// For a person to read and to type: each word stays one.
+pub fn command_line(words: Vec<str>) -> str { std.text.join([one_word(w) for w in words], " ") }
+
+priv fn one_word(text: str) -> str {
+    let is_plain = text.skip_bytes(0, { b => b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b >= 0x80 || "_-./:@%+=,~".contains(std.text.from_scalar(b.to_u32())) }) == text.len()
+    if is_plain && !text.is_empty() { printable(text) } else { "'${printable(text.replace("'", "'\\''"))}'" }
+}
+
+/// `40s`, `12m`, `3h`, `2d`.
+pub fn span(ms: u64) -> str {
+    let s = ms / 1000
+    if s < 60 { return "${s}s" }
+    if s < 3600 { return "${s / 60}m" }
+    if s < 86_400 { "${s / 3600}h" } else { "${s / 86_400}d" }
+}
+
+/// Columns as wide as they have to be. One that is empty in each row is left out.
+pub fn columns(rows: Vec<Vec<Cell>>) -> Vec<str> {
+    let wide: Vec<u64> = []
+    for r in rows { for i in 0..r.len() { if i == wide.len() { wide.push(0) }; wide[i] = std.num.max(wide[i], r[i].text.str_width()) } }
+    let out: Vec<str> = []
+    for r in rows {
+        let line = ""
+        let gap: u64 = 0
+        for i in 0..r.len() {
+            if wide[i] == 0 { continue }
+            if !r[i].text.is_empty() {
+                line.push(" ".repeat(gap))
+                line.push(r[i].inked())
+                gap = 0
+            }
+            gap += wide[i] - r[i].text.str_width() + 2
+        }
+        out.push(line)
+    }
+    out
+}
+
+/// Text in the terminal's own colours.
+pub struct Cell { pub text: str, pub ink: str = "" }
+
+pub fn cell(text: str, ink: str = "") -> Cell { Cell { text: printable(text), ink: ink.clone() } }
+
+pub fn Cell.inked(c: Cell) -> str { if c.ink.is_empty() || c.text.is_empty() { c.text.clone() } else { "\x1b[${c.ink}m${c.text}\x1b[0m" } }

@@ -1,0 +1,253 @@
+/// `phux mission`: a session with a goal, and who does what for it. phux runs this program for the word that the plugin's
+/// manifest brings.
+namespace mission
+
+priv const SCHEMA: u64 = 2
+/// It leaves room for what is said and proved.
+priv const LONGEST_BRIEF: u64 = 49_152
+priv const ACTIONS: [str; 10] = ["new", "add", "show", "start", "take", "say", "done", "drop", "reopen", "help"]
+
+pub fn run(words: Vec<str>) -> u8 needs { Io } {
+    let out = Out.of(words)
+    match try answered(words, out) { .Ok(code) => code, .Err(why) => out.refuse(why) }
+}
+
+priv fn answered(all: Vec<str>, out: Out) -> u8 needs { Io } fails { No } {
+    let command = all.get(0) ?? "list"
+    let words = all.slice(std.num.min(1, all.len()), all.len())
+    if command == "list" {
+        let (found, rest) = behind(words)
+        command = found
+        words = rest
+    }
+    match command {
+        "list" => list_all(typed(command, words, Takes { words: [], switches: [("-w", "--watch")] })?, out)?,
+        "help" => { out.line(help_of(typed(command, words, Takes { words: ["ACTION"] })?.words.get(0) ?? "")?); 0 },
+        "new" => new(typed(command, words, Takes { words: ["GOAL"], least: 1 })?, out)?,
+        _ => on_mission(command, words, out)?,
+    }
+}
+
+priv fn is_action(word: str) -> bool { for a in ACTIONS { if a == word { return true } }; false }
+
+/// `phux mission -s work add TITLE`: the action behind the options that all of them take.
+priv fn behind(words: Vec<str>) -> (str, Vec<str>) {
+    let i: u64 = 0
+    while i < words.len() && words[i].starts_with("-") && words[i] != "--" {
+        i += if words[i] == "-s" || words[i] == "--session" || words[i] == "--remote" || words[i] == "--color" { 2 } else { 1 }
+    }
+    if i >= words.len() || !is_action(words[i]) { return ("list", words.clone()) }
+    let rest = words.slice(i + 1, words.len())
+    let before = words.slice(0, i)
+    before.append_cloned(rest)
+    (words[i].clone(), before)
+}
+
+priv fn document(boards: Vec<Board>) -> std.json.Value { record([("schema_version", number(SCHEMA)), ("missions", list([b.json() for b in boards]))]) }
+
+priv fn told(task: std.json.Value) -> std.json.Value { record([("schema_version", number(SCHEMA)), ("task", task.clone())]) }
+
+/// The boards of the mission that is meant, or of all of them when none is.
+priv fn boards(p: Phux, named: Option<str>) -> (Vec<Board>, bool) needs { Io } fails { No } {
+    let w = p.look()?
+    match try p.meant(w, named) {
+        .Ok(m) => ([p.board(w, m)], true),
+        .Err(why) => if named is .None && why.code == "ambiguous_target" { ([p.board(w, m) for m in p.missions(w)?], false) } else { fail why },
+    }
+}
+
+priv fn in_lines(all: Vec<Board>, ink: bool) -> Vec<str> needs { std.sys.Clock } {
+    let out: Vec<str> = []
+    for b in all {
+        if !out.is_empty() { out.push("") }
+        out.append_move(b.lines(ink, now()))
+    }
+    out
+}
+
+priv fn list_all(t: Typed, out: Out) -> u8 needs { Io } fails { No } {
+    let p = Phux.new(t.of("--remote") ?? "")
+    let named = t.of("--session")
+    if t.on.contains("--watch") { return p.follow(named, out)? }
+    let (all, _) = boards(p, named)?
+    if out.json { out.answer(document(all)) } else { for l in in_lines(all, out.ink) { out.line(l) } }
+    0
+}
+
+/// How often it looks again, here and over a network.
+priv const LOOKS: i64 = 1
+priv const LOOKS_FAR: i64 = 5
+
+/// Shows it again whenever it is another, until Ctrl-C. A server that is replaced meanwhile is asked again.
+priv fn Phux.follow(p: Phux, asked: Option<str>, out: Out) -> u8 needs { Io } fails { No } {
+    let is_screen = !out.json && std.sys.Stdio.is_tty(1)
+    let (named, last) = (asked.clone(), "")
+    loop {
+        match try boards(p, named) {
+            .Ok((all, is_one)) => {
+                // From now on it is this one, whatever else begins.
+                if is_one && named is .None { named = .Some("^${all[0].mission.at}") }
+                let now = if out.json { std.json.encode(document(all)) } else { std.text.join(in_lines(all, out.ink), "\n") }
+                if now != last { draw(now, is_screen, out); last = now }
+            },
+            .Err(why) => {
+                let is_gone = why.code == "mission_not_found" || why.code == "no_such_target"
+                let is_away = why.code == "server_disconnected" || why.code == "no_server" || why.code == "timeout"
+                if last.is_empty() || !is_gone && !is_away { fail why }
+                if is_gone { fail no("stream_ended", "the mission has gone with its session") }
+            },
+        }
+        std.sys.Clock.sleep(std.time.seconds(if p.there.is_empty() { LOOKS } else { LOOKS_FAR }))
+    }
+}
+
+/// On a screen each board takes the place of the last one.
+priv fn draw(board: str, is_screen: bool, out: Out) needs { std.sys.Stdio } {
+    if !is_screen { out.line(board); return }
+    let text = "\x1b[H"
+    for l in board.split("\n") { text.push("$l\x1b[K\r\n") }
+    out.line("$text\x1b[J")
+}
+
+priv fn new(t: Typed, out: Out) -> u8 needs { Io } fails { No } {
+    let goal = one_line("the goal", t.words[0])?
+    let p = Phux.new(t.of("--remote") ?? "")
+    let w = p.look()?
+    let (key, name) = p.for_goal(w, t.of("--session"), goal)?
+    p.set_goal(key, goal)?
+    if out.json {
+        if p.mission_at(key, name)? is .Some(m) { out.answer(document([p.board(w, m)])) }
+        return 0
+    }
+    out.line("goal: ${printable(goal)}. Next: `phux mission add TITLE -m BRIEF`.")
+    if w.ephemeral.contains(key) { out.hint("the session ${quoted(name)} ends with its last program, and the mission with it") }
+    0
+}
+
+/// Says what became of a task.
+priv fn Phux.tell(p: Phux, m: Mission, n: u64, what: str, out: Out) -> u8 needs { Io } fails { No } {
+    if !out.json { out.line(printable("task $n: $what")); return 0 }
+    let now = p.mission_at(m.at, m.session)? ?? { fail no_task(n) }
+    out.answer(told(p.board(p.look()?, now).task_json(n, now.task(n)?)))
+    0
+}
+
+priv fn takes(command: str) -> Takes {
+    match command {
+        "add" => Takes { words: ["TITLE"], least: 1, options: [("-m", "--brief")] },
+        "show" => Takes { words: ["N"], options: [("", "--seen")] },
+        "start" => Takes { words: ["N", "INTEGRATION"], least: 1, options: [("-c", "--cwd"), ("", "--seen")] },
+        "take" => Takes { words: ["N"], least: 1, options: [("", "--block")] },
+        "say" => Takes { words: ["TEXT"], least: 1, options: [("-t", "--task")] },
+        "done" => Takes { words: [], options: [("-t", "--task"), ("-m", "--note")], ends: true },
+        _ => Takes { words: ["N"], least: 1 },
+    }
+}
+
+/// What needs a mission that is there.
+priv fn on_mission(command: str, words: Vec<str>, out: Out) -> u8 needs { Io } fails { No } {
+    if !is_action(command) { fail misuse("`phux mission` has no action ${quoted(command)}", "") }
+    let t = typed(command, words, takes(command))?
+    if !t.rest.is_empty() && command != "start" && command != "done" { fail misuse("`phux mission $command` takes nothing after `--`", command) }
+    let p = Phux.new(t.of("--remote") ?? "")
+    let w = p.look()?
+    let m = p.meant(w, t.of("--session"))?
+    match command {
+        "add" => add(p, m, t, out)?,
+        "show" => show(p, w, m, t, out)?,
+        "say" => {
+            let said = one_line("what is said", t.words[0])?
+            let n = w.task(m, t.task(command)?)?
+            let _ = p.change(m, n, .Say { by: w.me.at(), text: said })?
+            p.tell(m, n, "noted", out)?
+        },
+        "done" => finish(p, w, m, t, out)?,
+        _ => {
+            let n = number_in(t.words[0], command)?
+            let what = match command {
+                "start" => "started in ${p.start(w, m, Start { task: n, integration: t.word(1), folder: t.of("--cwd"), extra: t.rest.clone(), seen: t.of("--seen") })?}",
+                "take" => {
+                    let row = p.taker(w, t.of("--block"))?
+                    let _ = p.change(m, n, .Take { block: reference(row) })?
+                    "done by ${text(row, "at") ?? "that pane"}"
+                },
+                "drop" => { let _ = p.change(m, n, .Drop)?; "dropped" },
+                _ => { let _ = p.change(m, n, .Reopen { by: w.me.at() })?; "open" },
+            }
+            p.tell(m, n, what, out)?
+        },
+    }
+}
+
+/// The block that takes a task.
+priv fn Phux.taker(p: Phux, w: World, named: Option<str>) -> std.json.Value needs { Io } fails { No } {
+    let .Some(target) = named else {
+        if w.me.block is .Null { fail no("ambiguous_target", "this is typed in no pane, so say which one does it", "`--block TARGET` names one", 2) }
+        return w.me.block.clone()
+    }
+    at(p.ask(["resource", "show", p.target(target), "--json"])?, "block")
+}
+
+priv fn add(p: Phux, m: Mission, t: Typed, out: Out) -> u8 needs { Io } fails { No } {
+    let title = one_line("the title", t.words[0])?
+    let brief = t.of("--brief") ?? ""
+    if brief == "-" {
+        let all = std.sys.Stdio.read_all_bytes(LONGEST_BRIEF) catch { e => fail if e.kind is .Invalid { too_long() } else { no("io", "the brief could not be read from stdin: $e", "pass `-m TEXT`") } }
+        brief = std.text.from_utf8_lossy(all.view_of())
+    }
+    if brief.len() > LONGEST_BRIEF { fail too_long() }
+    let task = Task.new(title, brief)
+    let n = p.add_task(m, mut task)?
+    if out.json { return p.tell(m, n, "", out)? }
+    out.line("$n")
+    if std.sys.Stdio.is_tty(1) { out.hint("`phux mission start $n INTEGRATION` starts an agent on it") }
+    0
+}
+
+priv fn too_long() -> No { no("usage_error", "a brief has at most $LONGEST_BRIEF bytes", "put it into a file, and name the file in the brief", 2) }
+
+priv fn show(p: Phux, w: World, m: Mission, t: Typed, out: Out) -> u8 needs { Io } fails { No } {
+    let n = w.task(m, if t.word(0) is .Some(said) { .Some(number_in(said, "show")?) } else { .None })?
+    let task = m.task(n)?
+    if t.of("--seen") is .Some(seen) { return show_seen(n, task, seen, out)? }
+    let b = p.board(w, m)
+    if out.json { out.answer(told(b.task_json(n, task))) } else { for l in b.task_lines(n, task, now()) { out.line(l) } }
+    0
+}
+
+/// What an agent reads that was started by itself: the words that the owner said yes to, and nothing that anybody said since.
+priv fn show_seen(n: u64, t: Task, seen: str, out: Out) -> u8 needs { Io } fails { No } {
+    t.is_as_seen(n, .Some(seen.clone()))?
+    let (title, brief) = (printable(t.title()), std.text.join([printable(l) for l in t.brief().split("\n")], "\n"))
+    if out.json { out.answer(told(record([("task", number(n)), ("title", word(title)), ("brief", word(brief))]))); return 0 }
+    out.line("The words of task $n, as the owner of this mission saw them:\n\n$title")
+    if !brief.is_empty() { out.line("\n$brief") }
+    0
+}
+
+priv fn finish(p: Phux, w: World, m: Mission, t: Typed, out: Out) -> u8 needs { Io } fails { No } {
+    // `done 2 -- true` would run a program called `2`.
+    if t.command() is .Some(first) { if first.skip_bytes(0, { b => b >= '0' && b <= '9' }) == first.len() {
+        fail no("usage_error", "`$first` is no command: what follows `done` is the check", "`phux mission done -t $first -- CHECK` names the task; without `-t` it is the one that this pane does", 2)
+    } }
+    let n = w.task(m, t.task("done")?)?
+    let note = t.of("--note")
+    if note is .Some(said) { note = .Some(one_line("the note", said)?) }
+    m.task(n)?.is_to_do(n)?
+    let by = w.me.at()
+    let done = record([])
+    if !t.rest.is_empty() {
+        let ran = check(t.rest, p.folder, out.json)
+        if ran.failed is .Some(why) {
+            let _ = p.change(m, n, .Say { by, text: why.clone() })?
+            fail no("mission_check_failed", why, "task $n stays open")
+        }
+        done = with(done, "proof", ran.proof)
+    }
+    done = with(done, "at", number(now()))
+    if note is .Some(said) { done = with(done, "note", word(said)) }
+    if by is .Some(who) { done = with(done, "by", word(who)) }
+    else if w.me.person is .Some(person) { done = with(with(done, "by", word(person.0)), "principal", person.1) }
+    let _ = p.change(m, n, .Finish { done: done.clone() })?
+    p.tell(m, n, "done, ${done_words(done, text(done, "by"))}", out)?
+}

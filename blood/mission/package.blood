@@ -1,0 +1,7 @@
+/// `phux mission`: who does what for one goal. A plugin that comes with phux and is off: all it does goes through the
+/// command line of `phux`, and it knows nothing else of it. So it has no other package of ours.
+Package {
+    name: "mission"
+    version: "0.1.0"
+    caps: [.Fs, .Stdio, .Env, .Process, .Clock, .Random]
+}

@@ -101,17 +101,9 @@ priv fn started(w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.S
     if line.stop is .Some(why) {
         // 1.x may know words that are none here, for its own server.
         if !(why is .Help { .. } | .Version) && of_old(w, root, .None, mut out) is .Some(code) { return code }
-        if why is .UnknownWord(word) && phux.later.named(root, line, word) is .Some(name) { return out.refuse(lacking(name, w.all)) }
         return stopped(root, line, why, words, mut out)
     }
     match try run(root, line, words, w, mut out) { .Ok(code) => code, .Err(no) => out.refuse(no) }
-}
-
-/// What to say of a command that this program does not have.
-priv fn lacking(name: str, words: Vec<str>) -> Refusal needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
-    if name != "mission" { return not_here("`phux ${name}`") }
-    let named = phux.old.named(words).socket
-    no_missions(place.store(if named.is_empty() { place.socket() } else { named }))
 }
 
 priv fn run(root: Node, move line: Line, words: Vec<str>, w: phux.old.Words, mut out: Out) -> u8 needs { Shows, phux.old.Stdin, phux.words.Turns, plugin.Carried, lua.Library, phux.creator.Starts, phux.forward.Resets } fails { Refusal } {

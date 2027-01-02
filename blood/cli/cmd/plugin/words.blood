@@ -30,9 +30,9 @@ pub fn line_of(words: Vec<str>) -> Option<Line> {
     .None
 }
 
-/// Whether phux has that word itself, or will have it.
+/// Whether phux has that word itself.
 pub fn is_phux(root: phux.Node, word: str) -> bool {
-    word == "help" || root.child(word) is .Some(_) || phux.later.NAMES.any({ n => n == word || n.starts_with("$word ") })
+    word == "help" || root.child(word) is .Some(_)
 }
 
 /// None with a config that can not be read.
@@ -70,7 +70,8 @@ pub fn answered(root: phux.Node, w: phux.old.Words, mut out: phux.Out) -> Option
 }
 
 priv fn is_off(word: str, m: plugin.Manifest) -> phux.Refusal {
-    phux.refused("plugin_off", "`phux ${word}` is from the plugin ${one_line(m.name)}, which is off", "`phux plugin enable ${m.id}` turns it on", 2)
+    let kept = if m.keeps.is_empty() { "" } else { "\nwhat it kept with your sessions is still there" }
+    phux.refused("plugin_off", "`phux ${word}` is from the plugin ${one_line(m.name)}, which is off", "`phux plugin enable ${m.id}` turns it on$kept", 2)
 }
 
 priv fn no_action(s: plugin.Speaker, typed: str) -> phux.Refusal {

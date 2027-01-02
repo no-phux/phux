@@ -1,0 +1,39 @@
+/// JSON of any shape. A task is kept as the JSON it is, so what a later version wrote in it stays.
+namespace mission
+
+pub fn word(text: str) -> std.json.Value { .Str { value: text.clone() } }
+pub fn number(n: u64) -> std.json.Value { std.json.Value.from_u64(n) }
+pub fn flag(on: bool) -> std.json.Value { .Bool { value: on } }
+pub fn list(all: Vec<std.json.Value>) -> std.json.Value { std.json.Value.parse(std.json.encode(all)) ?? .Null }
+pub fn maybe(text: Option<str>) -> std.json.Value { if text is .Some(t) { word(t) } else { .Null } }
+
+pub fn record(fields: [(str, std.json.Value)]) -> std.json.Value {
+    let out = std.json.object()
+    for (key, value) in fields { out.push(key, value) }
+    out.finish()
+}
+
+pub fn at(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? .Null }
+pub fn has(v: std.json.Value, key: str) -> bool { !(at(v, key) is .Null) }
+pub fn text(v: std.json.Value, key: str) -> Option<str> { at(v, key).as_str() }
+pub fn count(v: std.json.Value, key: str) -> Option<u64> { at(v, key).as_u64() }
+pub fn is_set(v: std.json.Value, key: str) -> bool { at(v, key) is .Bool { value: true } }
+
+pub fn items(v: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    if v is .List { items } { for i in 0..items.len() { out.push(items[i].clone()) } }
+    out
+}
+
+/// With `value` at `key`, where it was or at the end. `null` takes the key out.
+pub fn with(v: std.json.Value, key: str, value: std.json.Value) -> std.json.Value {
+    let out = std.json.object()
+    let left = !(value is .Null)
+    if v is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if keys[i] != key { out.push(keys[i], values[i]) } else if left { out.push(key, value); left = false }
+        }
+    }
+    if left { out.push(key, value) }
+    out.finish()
+}
