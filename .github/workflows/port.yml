@@ -14,12 +14,33 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+      - name: What the published phux hands over
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/rust"
+          cd "$RUNNER_TEMP/rust"
+          version=2.1.0
+          name=phux-v$version-aarch64-apple-darwin.tar.gz
+          gh release download "v$version" -R "$GITHUB_REPOSITORY" --pattern "$name" --pattern "$name.sha256"
+          shasum -a 256 -c "$name.sha256"
+          tar -xzf "$name"
+          bash "$GITHUB_WORKSPACE/.github/probe/keeps.sh" "$(find . -name phux -type f | head -n 1)" "$RUNNER_TEMP/upgrade-$version-macos"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-2.1.0-macos
+          path: ${{ runner.temp }}/upgrade-2.1.0-macos
+          if-no-files-found: error
+      - if: ${{ !cancelled() }}
+        uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
+      - if: ${{ !cancelled() }}
+        uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
         with:
           name: phux
           skipPush: true
-      - run: nix build -L --option sandbox relaxed .#phux-blood
+      - if: ${{ !cancelled() }}
+        run: nix build -L --option sandbox relaxed .#phux-blood
       - name: It runs, with its edge inside, and finds no other phux
         run: sh blood/server/alone.sh --no-page result/bin/phux
       - name: The same without a sandbox, as most Macs have it
