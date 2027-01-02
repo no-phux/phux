@@ -241,7 +241,7 @@ async function keys(trial: Trial): Promise<void> {
   await door.exited;
 }
 
-/** What a command asks of the server is shown when the answer comes. */
+/** What a command asks for is shown when it is there. */
 async function answers(trial: Trial): Promise<void> {
   const { address, door } = await trial.web();
   using tab = scoped(new Tab(WIDE));
@@ -276,6 +276,9 @@ async function answers(trial: Trial): Promise<void> {
   await command("New tab in folder");
   await tab.sees("Open a new tab here");
   await away("Open a new tab here");
+  await command("Getting started");
+  await tab.sees("Your session is live");
+  await away("Your session is live");
   door.kill("SIGINT");
   await door.exited;
 }

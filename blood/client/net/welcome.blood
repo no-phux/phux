@@ -93,7 +93,7 @@ priv fn greet(mut m: Moment, dir: str, look: Look, mut core: bphux.state.Core) n
     let now = std.mem.replace(mut m, Moment.None)
     if now == .First {
         if core.client.overlay is .Some(_) || !write_stage(dir, "intro-shown") { return }
-        welcome(look, mut core)
+        welcome(look.screen, mut core)
     } else if now == .Return {
         if write_stage(dir, "complete") { core.say(.Info, BACK) }
     }
@@ -107,8 +107,9 @@ priv fn card_of(text: str) -> bphux.state.Action {
     .Show { overlay: .Card { title, lines } }
 }
 
-priv fn welcome(look: Look, mut core: bphux.state.Core) {
-    core.act(.Show { overlay: .Card { title: bphux.screen.WELCOME, lines: look.screen.welcome(core.client.sidebar_open()) } })
+/// The first steps, with the keys as `s` knows them.
+pub fn welcome(s: bphux.screen.Screen, mut core: bphux.state.Core) {
+    core.act(.Show { overlay: .Card { title: bphux.screen.WELCOME, lines: s.welcome(core.client.sidebar_open()) } })
 }
 
 /// The person left a session running for the first time.

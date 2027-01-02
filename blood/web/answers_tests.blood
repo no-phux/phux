@@ -1,6 +1,8 @@
 /// What a command of the page waits for: the terminal client's loop takes it from the core after a turn, and so
-/// does the page's.
+/// does the page's. What needs phux itself is said.
 namespace web
+
+priv const NEEDS_PHUX: str = "This needs phux itself"
 
 /// What covers the panes: the title of a list or a card, the words of a box that waits. Empty for nothing.
 priv fn covers(tab: u64) -> str {
@@ -67,4 +69,29 @@ test "a folder that the server listed for a new tab is shown" {
     listed(tab)
     let _ = step(tab, 2 * SECOND, 0)
     assert covers(tab) == "New tab in folder"
+}
+
+test "the first steps are shown to who asks for them" {
+    let tab = open(80, 24, SEED, b"work", 0, SECOND)
+    defer close(tab)
+    assert hear(tab, welcome(.None), SECOND) && hear(tab, shown(tab, 1), SECOND)
+    let _ = step(tab, SECOND, 0)
+    typed(tab, b"\x01:Getting started\r", 2 * SECOND)
+    let _ = step(tab, 2 * SECOND, 0)
+    assert covers(tab) == bphux.screen.WELCOME
+}
+
+test "what only phux can write or read is said to need it" {
+    let all: Vec<[u8]> = [b"Report a bug", b"Reload config"]
+    for command in all {
+        let tab = open(80, 24, SEED, b"work", 0, SECOND)
+        defer close(tab)
+        assert hear(tab, welcome(.None), SECOND) && hear(tab, shown(tab, 1), SECOND)
+        let _ = step(tab, SECOND, 0)
+        typed(tab, b"\x01:", 2 * SECOND)
+        typed(tab, command, 2 * SECOND)
+        typed(tab, b"\r", 2 * SECOND)
+        let _ = step(tab, 2 * SECOND, 0)
+        assert covers(tab) == "" && says(tab, NEEDS_PHUX)
+    }
 }
