@@ -184,11 +184,11 @@ class Gates {
     const cliPage = `${this.root}/docs/reference/cli.md`;
     const cli = lines(readText(cliPage) ?? "");
     const paths = new Set(cli.flatMap((l) => /^## `phux (.*)`$/.exec(l)?.[1] ?? []));
-    if (paths.size > 0) for (const path of IN_BLOOD) paths.add(path);
-    else {
+    if (paths.size === 0) {
       this.violate("commands", cliPage, "no command headings; run `just docs-gen`");
       return;
     }
+    for (const word of pluginWords(this.root)) paths.add(word);
     const groups = new Set(
       cli.flatMap((l) => /^Usage: phux ([a-z][a-z0-9-]*) <SUBCOMMAND>/.exec(l)?.[1] ?? []),
     );
@@ -386,8 +386,15 @@ const HIDDEN = new Set([
   "creator",
 ]);
 
-/** What only the phux in Blood has. The reference still comes from the one in Rust. */
-const IN_BLOOD = ["data", "resource open", "resource call"];
+/** The words that phux's own plugins bring, such as `phux mission`. The reference has only phux's own. */
+export function pluginWords(root: string): string[] {
+  const dir = `${root}/plugins`;
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap((name) => {
+    const manifest = readText(`${dir}/${name}/phux-plugin.toml`) ?? "";
+    return /^command = "(.*)"$/m.exec(manifest)?.[1] ?? [];
+  });
+}
 
 /** What phux 1.x has and 2.0 does not yet: known, and refused in words (`two::refusals`). */
 const NOT_YET = new Set(["credentials", "fleet", "share"]);

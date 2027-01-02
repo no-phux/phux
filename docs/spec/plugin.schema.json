@@ -2,23 +2,248 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
   "definitions": {
-    "ActionProtocol": {
-      "description": "Opt-in action transport. Omission preserves legacy captured output.",
+    "Action": {
+      "additionalProperties": false,
+      "description": "Something that a person can run: from a key, from the palette, or by its name.",
+      "properties": {
+        "capabilities": {
+          "default": [],
+          "description": "What it asks of the client that runs it. Only with `stdio-v1`.",
+          "items": {
+            "$ref": "#/definitions/Capability"
+          },
+          "type": "array"
+        },
+        "capabilities-append": {
+          "default": [],
+          "description": "What it asks of the client that runs it. Only with `stdio-v1`.",
+          "items": {
+            "$ref": "#/definitions/Capability"
+          },
+          "type": "array"
+        },
+        "command": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command-append": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "contexts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "contexts-append": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "keys": {
+          "default": null,
+          "description": "Keys after the prefix, such as `g s`. What the person bound wins.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "platforms": {
+          "default": null,
+          "items": {
+            "$ref": "#/definitions/Platform"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "platforms-append": {
+          "default": null,
+          "items": {
+            "$ref": "#/definitions/Platform"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "protocol": {
+          "$ref": "#/definitions/Protocol",
+          "default": "legacy"
+        },
+        "shortcut": {
+          "default": null,
+          "description": "A chord for every client, such as `ctrl+alt+f`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "command"
+      ],
+      "type": "object"
+    },
+    "Agent": {
+      "additionalProperties": false,
+      "description": "An agent that the plugin knows, with what holds while nobody says more.",
+      "properties": {
+        "attention": {
+          "$ref": "#/definitions/Attention",
+          "default": "normal"
+        },
+        "contexts": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "contexts-append": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "description": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "state": {
+          "$ref": "#/definitions/AgentState",
+          "default": "unknown"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "AgentState": {
       "oneOf": [
         {
-          "const": "legacy",
-          "description": "Ordinary command with captured output.",
+          "const": "unknown",
+          "description": "State cannot be determined yet.",
           "type": "string"
         },
         {
-          "const": "stdio-v1",
-          "description": "Bounded newline-delimited JSON dialogue.",
+          "const": "idle",
+          "description": "Agent is available and not actively working.",
+          "type": "string"
+        },
+        {
+          "const": "working",
+          "description": "Agent is currently doing work.",
+          "type": "string"
+        },
+        {
+          "const": "blocked",
+          "description": "Agent is waiting for human input or otherwise blocked.",
           "type": "string"
         }
       ]
     },
+    "Attention": {
+      "oneOf": [
+        {
+          "const": "none",
+          "type": "string"
+        },
+        {
+          "const": "low",
+          "type": "string"
+        },
+        {
+          "const": "normal",
+          "type": "string"
+        },
+        {
+          "const": "high",
+          "type": "string"
+        }
+      ]
+    },
+    "Build": {
+      "additionalProperties": false,
+      "description": "A step that makes the plugin ready after it was fetched.",
+      "properties": {
+        "command": {
+          "description": "The program and its words. There is no shell.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command-append": {
+          "description": "The program and its words. There is no shell.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "platforms": {
+          "default": null,
+          "items": {
+            "$ref": "#/definitions/Platform"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "platforms-append": {
+          "default": null,
+          "items": {
+            "$ref": "#/definitions/Platform"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "command"
+      ],
+      "type": "object"
+    },
     "Capability": {
-      "description": "Typed capabilities; unknown names fail manifest validation.",
       "oneOf": [
         {
           "const": "client.pick",
@@ -72,438 +297,9 @@
         }
       ]
     },
-    "PluginAgentAttention": {
-      "description": "Normalized attention priority for agent-aware consumers.",
-      "oneOf": [
-        {
-          "const": "none",
-          "description": "Explicitly no attention requested.",
-          "type": "string"
-        },
-        {
-          "const": "low",
-          "description": "Low-priority background signal.",
-          "type": "string"
-        },
-        {
-          "const": "normal",
-          "description": "Normal attention priority.",
-          "type": "string"
-        },
-        {
-          "const": "high",
-          "description": "High-priority signal that should be surfaced prominently.",
-          "type": "string"
-        }
-      ]
-    },
-    "PluginAgentState": {
-      "description": "Normalized state labels for agent-aware consumers.",
-      "oneOf": [
-        {
-          "const": "unknown",
-          "description": "State cannot be determined yet.",
-          "type": "string"
-        },
-        {
-          "const": "idle",
-          "description": "Agent is available and not actively working.",
-          "type": "string"
-        },
-        {
-          "const": "working",
-          "description": "Agent is currently doing work.",
-          "type": "string"
-        },
-        {
-          "const": "blocked",
-          "description": "Agent is waiting for human input or otherwise blocked.",
-          "type": "string"
-        }
-      ]
-    },
-    "PluginLinkRunOn": {
-      "description": "Where a link handler's command runs.",
-      "oneOf": [
-        {
-          "const": "client",
-          "description": "On the machine that clicked, with the pane's host as context.",
-          "type": "string"
-        },
-        {
-          "const": "pane-host",
-          "description": "In a split beside the pane, on the machine that runs it.",
-          "type": "string"
-        }
-      ]
-    },
-    "PluginLuaCapabilities": {
+    "Creator": {
       "additionalProperties": false,
-      "description": "`[lua.capabilities]`: what a plugin's Lua may reach outside the Lua\nstate. Nothing by default; the script may always read its own plugin.",
-      "properties": {
-        "exec": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/PluginLuaGrant"
-            }
-          ],
-          "default": false,
-          "description": "Programs `rex.exec` and new panes may start, by the name or path\ngiven as the first argument; `true` for any. Typing into a terminal\nalso needs `true`."
-        },
-        "network": {
-          "default": false,
-          "description": "Other servers, through `rex.server`, and URLs, through\n`client.url.open`.",
-          "type": "boolean"
-        },
-        "read": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/PluginLuaGrant"
-            }
-          ],
-          "default": false,
-          "description": "Files and folders the Lua may read, `require`, or load; `true` for\nany. `~/` is the home folder; a relative path is under the plugin."
-        },
-        "write": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/PluginLuaGrant"
-            }
-          ],
-          "default": false,
-          "description": "Files and folders the Lua may write, create, remove, or rename;\n`true` for any."
-        }
-      },
-      "type": "object"
-    },
-    "PluginLuaGrant": {
-      "anyOf": [
-        {
-          "description": "`true`: every one; `false`: none.",
-          "type": "boolean"
-        },
-        {
-          "description": "Only these.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      ],
-      "description": "`true` for every one, `false` or a list for only those."
-    },
-    "PluginPanePlacement": {
-      "description": "Placement requested by a plugin pane entrypoint.",
-      "oneOf": [
-        {
-          "const": "overlay",
-          "description": "Floating box over the pane area, in no window; closes when its\nprocess exits or the user dismisses it.",
-          "type": "string"
-        },
-        {
-          "const": "split",
-          "description": "Split next to the focused pane.",
-          "type": "string"
-        },
-        {
-          "const": "tab",
-          "description": "New window/tab.",
-          "type": "string"
-        },
-        {
-          "const": "zoomed",
-          "description": "Zoomed pane view.",
-          "type": "string"
-        }
-      ]
-    },
-    "PluginPlatform": {
-      "description": "Platform names accepted in plugin manifests.",
-      "oneOf": [
-        {
-          "const": "linux",
-          "description": "Linux.",
-          "type": "string"
-        },
-        {
-          "const": "macos",
-          "description": "macOS.",
-          "type": "string"
-        },
-        {
-          "const": "windows",
-          "description": "Windows.",
-          "type": "string"
-        }
-      ]
-    },
-    "PluginWidgetSlot": {
-      "description": "Status-bar slot a plugin widget appends to.",
-      "oneOf": [
-        {
-          "const": "left",
-          "description": "Append to the left slot.",
-          "type": "string"
-        },
-        {
-          "const": "center",
-          "description": "Append to the center slot.",
-          "type": "string"
-        },
-        {
-          "const": "right",
-          "description": "Append to the right slot (the conventional home for indicators).",
-          "type": "string"
-        }
-      ]
-    },
-    "RawOpens": {
-      "additionalProperties": false,
-      "properties": {
-        "flavor": {
-          "description": "Which of the creator's flavors.",
-          "type": "string"
-        },
-        "formats": {
-          "default": [],
-          "description": "The formats that it shows, such as `text/markdown`. An HTML page that is\nto have no network is `text/html;network=none`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "formats-append": {
-          "default": [],
-          "description": "The formats that it shows, such as `text/markdown`. An HTML page that is\nto have no network is `text/html;network=none`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "schemes": {
-          "default": [],
-          "description": "The schemes of the addresses that it goes to, such as `https`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "schemes-append": {
-          "default": [],
-          "description": "The schemes of the addresses that it goes to, such as `https`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "flavor"
-      ],
-      "type": "object"
-    },
-    "RawPluginManifestAction": {
-      "additionalProperties": false,
-      "properties": {
-        "capabilities": {
-          "default": [],
-          "items": {
-            "$ref": "#/definitions/Capability"
-          },
-          "type": "array"
-        },
-        "capabilities-append": {
-          "default": [],
-          "items": {
-            "$ref": "#/definitions/Capability"
-          },
-          "type": "array"
-        },
-        "command": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "command-append": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "contexts": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "contexts-append": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "description": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "id": {
-          "type": "string"
-        },
-        "keys": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "platforms": {
-          "default": null,
-          "items": {
-            "$ref": "#/definitions/PluginPlatform"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "platforms-append": {
-          "default": null,
-          "items": {
-            "$ref": "#/definitions/PluginPlatform"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "protocol": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/ActionProtocol"
-            }
-          ],
-          "default": "legacy"
-        },
-        "shortcut": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "title": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "title",
-        "command"
-      ],
-      "type": "object"
-    },
-    "RawPluginManifestAgent": {
-      "additionalProperties": false,
-      "properties": {
-        "attention": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/PluginAgentAttention"
-            }
-          ],
-          "default": "normal"
-        },
-        "contexts": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "contexts-append": {
-          "default": [],
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "description": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "id": {
-          "type": "string"
-        },
-        "label": {
-          "type": "string"
-        },
-        "state": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/PluginAgentState"
-            }
-          ],
-          "default": "unknown"
-        }
-      },
-      "required": [
-        "id",
-        "label"
-      ],
-      "type": "object"
-    },
-    "RawPluginManifestBuild": {
-      "additionalProperties": false,
-      "properties": {
-        "command": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "command-append": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "platforms": {
-          "default": null,
-          "items": {
-            "$ref": "#/definitions/PluginPlatform"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "platforms-append": {
-          "default": null,
-          "items": {
-            "$ref": "#/definitions/PluginPlatform"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "command"
-      ],
-      "type": "object"
-    },
-    "RawPluginManifestCreator": {
-      "additionalProperties": false,
+      "description": "A program that makes tiles, and what it opens.",
       "properties": {
         "command": {
           "description": "`phux` as the first word is the server's own program.",
@@ -520,27 +316,29 @@
           "type": "array"
         },
         "name": {
-          "description": "The name that it registers under at the server, such as\n`com.example.board`. `phux.` is for what is part of the server.",
+          "description": "The name that it registers under at the server, such as `com.example.board`. `phux.` is for what is part of\nthe server.",
           "type": "string"
         },
         "opens": {
-          "description": "The addresses and formats that its flavors open. The first plugin that\noffers one gets it.",
+          "default": [],
+          "description": "The addresses and formats that its flavors open. The first plugin that offers one gets it.",
           "items": {
-            "$ref": "#/definitions/RawOpens"
+            "$ref": "#/definitions/Opens"
           },
           "type": "array"
         },
         "opens-append": {
-          "description": "The addresses and formats that its flavors open. The first plugin that\noffers one gets it.",
+          "default": [],
+          "description": "The addresses and formats that its flavors open. The first plugin that offers one gets it.",
           "items": {
-            "$ref": "#/definitions/RawOpens"
+            "$ref": "#/definitions/Opens"
           },
           "type": "array"
         },
         "platforms": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -550,7 +348,7 @@
         "platforms-append": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -564,8 +362,9 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestEvent": {
+    "Event": {
       "additionalProperties": false,
+      "description": "A program that the server runs when something happens.",
       "properties": {
         "command": {
           "items": {
@@ -590,12 +389,13 @@
           "type": "string"
         },
         "on": {
+          "description": "One of `config.HOOK_EVENTS`.",
           "type": "string"
         },
         "platforms": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -605,7 +405,7 @@
         "platforms-append": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -624,8 +424,36 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestLinkHandler": {
+    "Keep": {
       "additionalProperties": false,
+      "description": "A value of a session that would be missed.",
+      "properties": {
+        "key": {
+          "description": "The name of the value, such as `board`. It is there as long as there is something to miss.",
+          "type": "string"
+        },
+        "line": {
+          "default": null,
+          "description": "The name of another value, which says in one line what is in it now.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "description": "What that is, such as `a board`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "title"
+      ],
+      "type": "object"
+    },
+    "LinkHandler": {
+      "additionalProperties": false,
+      "description": "What opens a link that somebody clicks.",
       "properties": {
         "command": {
           "items": {
@@ -665,6 +493,7 @@
         },
         "patterns": {
           "default": [],
+          "description": "Whole links, with `*` for anything.",
           "items": {
             "type": "string"
           },
@@ -672,6 +501,7 @@
         },
         "patterns-append": {
           "default": [],
+          "description": "Whole links, with `*` for anything.",
           "items": {
             "type": "string"
           },
@@ -680,7 +510,7 @@
         "platforms": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -690,7 +520,7 @@
         "platforms-append": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -698,11 +528,7 @@
           ]
         },
         "run_on": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/PluginLinkRunOn"
-            }
-          ],
+          "$ref": "#/definitions/RunOn",
           "default": "client"
         },
         "schemes": {
@@ -730,14 +556,13 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestLua": {
+    "Lua": {
       "additionalProperties": false,
-      "description": "`[lua]` as written.",
       "properties": {
         "capabilities": {
           "allOf": [
             {
-              "$ref": "#/definitions/PluginLuaCapabilities"
+              "$ref": "#/definitions/LuaCapabilities"
             }
           ],
           "default": {
@@ -749,28 +574,65 @@
           "description": "What the plugin's Lua may reach. Nothing by default."
         },
         "scripts": {
-          "description": "Event scripts the server keeps running, each as its own process.",
+          "default": [],
           "items": {
-            "$ref": "#/definitions/RawPluginManifestLuaScript"
+            "$ref": "#/definitions/LuaScript"
           },
           "type": "array"
         },
         "scripts-append": {
-          "description": "Event scripts the server keeps running, each as its own process.",
+          "default": [],
           "items": {
-            "$ref": "#/definitions/RawPluginManifestLuaScript"
+            "$ref": "#/definitions/LuaScript"
           },
           "type": "array"
         }
       },
       "type": "object"
     },
-    "RawPluginManifestLuaScript": {
+    "LuaCapabilities": {
       "additionalProperties": false,
-      "description": "One `[[lua.scripts]]` entry as written.",
+      "properties": {
+        "exec": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PluginLuaGrant"
+            }
+          ],
+          "default": false,
+          "description": "Programs `rex.exec` and new panes may start, by the name or path given as the first argument; `true` for any."
+        },
+        "network": {
+          "default": false,
+          "description": "Other servers, and URLs.",
+          "type": "boolean"
+        },
+        "read": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PluginLuaGrant"
+            }
+          ],
+          "default": false,
+          "description": "Files and folders the Lua may read; `true` for any. `~/` is the home folder; a relative path is under the\nplugin."
+        },
+        "write": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/PluginLuaGrant"
+            }
+          ],
+          "default": false,
+          "description": "Files and folders the Lua may write, create, remove, or rename; `true` for any."
+        }
+      },
+      "type": "object"
+    },
+    "LuaScript": {
+      "additionalProperties": false,
       "properties": {
         "name": {
-          "description": "Names the script in `phux plugin inspect` and its log. Same rules as\na `[[startup]]` id, and unique among them.",
+          "description": "Names the script in `phux plugin inspect` and its log.",
           "type": "string"
         },
         "path": {
@@ -779,9 +641,8 @@
         },
         "platforms": {
           "default": null,
-          "description": "Only on these platforms. Every one when omitted.",
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -790,9 +651,8 @@
         },
         "platforms-append": {
           "default": null,
-          "description": "Only on these platforms. Every one when omitted.",
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -806,8 +666,54 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestPane": {
+    "Opens": {
       "additionalProperties": false,
+      "properties": {
+        "flavor": {
+          "description": "Which of the creator's flavors.",
+          "type": "string"
+        },
+        "formats": {
+          "default": [],
+          "description": "The formats that it shows, such as `text/markdown`. An HTML page that is to have no network is\n`text/html;network=none`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "formats-append": {
+          "default": [],
+          "description": "The formats that it shows, such as `text/markdown`. An HTML page that is to have no network is\n`text/html;network=none`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "schemes": {
+          "default": [],
+          "description": "The schemes of the addresses that it goes to, such as `https`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "schemes-append": {
+          "default": [],
+          "description": "The schemes of the addresses that it goes to, such as `https`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "flavor"
+      ],
+      "type": "object"
+    },
+    "Pane": {
+      "additionalProperties": false,
+      "description": "A program that a person opens beside what they see.",
       "properties": {
         "command": {
           "items": {
@@ -832,17 +738,13 @@
           "type": "string"
         },
         "placement": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/PluginPanePlacement"
-            }
-          ],
+          "$ref": "#/definitions/Placement",
           "default": "overlay"
         },
         "platforms": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -852,7 +754,7 @@
         "platforms-append": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -870,8 +772,65 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestProfile": {
+    "Placement": {
+      "oneOf": [
+        {
+          "const": "overlay",
+          "description": "Floating over the others, in no tab. It closes when its program ends.",
+          "type": "string"
+        },
+        {
+          "const": "split",
+          "description": "Beside the one in front.",
+          "type": "string"
+        },
+        {
+          "const": "tab",
+          "description": "In a tab of its own.",
+          "type": "string"
+        },
+        {
+          "const": "zoomed",
+          "description": "Alone on the screen.",
+          "type": "string"
+        }
+      ]
+    },
+    "Platform": {
+      "oneOf": [
+        {
+          "const": "linux",
+          "type": "string"
+        },
+        {
+          "const": "macos",
+          "type": "string"
+        },
+        {
+          "const": "windows",
+          "type": "string"
+        }
+      ]
+    },
+    "PluginLuaGrant": {
+      "anyOf": [
+        {
+          "description": "`true`: every one; `false`: none.",
+          "type": "boolean"
+        },
+        {
+          "description": "Only these.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "`true` for every one, `false` or a list for only those."
+    },
+    "Profile": {
       "additionalProperties": false,
+      "description": "Parts of the plugin that belong together.",
       "properties": {
         "actions": {
           "default": [],
@@ -940,14 +899,16 @@
           "type": "string"
         },
         "panes": {
+          "default": [],
           "items": {
-            "$ref": "#/definitions/RawPluginProfilePane"
+            "$ref": "#/definitions/ProfilePane"
           },
           "type": "array"
         },
         "panes-append": {
+          "default": [],
           "items": {
-            "$ref": "#/definitions/RawPluginProfilePane"
+            "$ref": "#/definitions/ProfilePane"
           },
           "type": "array"
         },
@@ -961,8 +922,65 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestSidebar": {
+    "ProfilePane": {
       "additionalProperties": false,
+      "properties": {
+        "description": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "pane": {
+          "description": "The `id` of one of `panes`.",
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "pane",
+        "role"
+      ],
+      "type": "object"
+    },
+    "Protocol": {
+      "oneOf": [
+        {
+          "const": "legacy",
+          "description": "Ordinary command with captured output.",
+          "type": "string"
+        },
+        {
+          "const": "stdio-v1",
+          "description": "Bounded newline-delimited JSON dialogue.",
+          "type": "string"
+        }
+      ]
+    },
+    "RunOn": {
+      "oneOf": [
+        {
+          "const": "client",
+          "description": "On the machine that clicked, with the pane's host as context.",
+          "type": "string"
+        },
+        {
+          "const": "pane-host",
+          "description": "In a split beside the pane, on the machine that runs it.",
+          "type": "string"
+        }
+      ]
+    },
+    "Sidebar": {
+      "additionalProperties": false,
+      "description": "A section of the sidebar with a row for each pane that has every `{token}` of `format`.",
       "properties": {
         "format": {
           "type": "string"
@@ -991,8 +1009,25 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestStartup": {
+    "Slot": {
+      "oneOf": [
+        {
+          "const": "left",
+          "type": "string"
+        },
+        {
+          "const": "center",
+          "type": "string"
+        },
+        {
+          "const": "right",
+          "type": "string"
+        }
+      ]
+    },
+    "Startup": {
       "additionalProperties": false,
+      "description": "A program that the server keeps alive for the plugin: no hook, and no pane.",
       "properties": {
         "command": {
           "items": {
@@ -1012,7 +1047,7 @@
         "platforms": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -1022,7 +1057,7 @@
         "platforms-append": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -1036,18 +1071,35 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestTalk": {
+    "Talk": {
       "additionalProperties": false,
+      "description": "A program that reads what an agent and a person said.",
       "properties": {
+        "can": {
+          "default": [],
+          "description": "What else it does for a person who uses phux in place of the terminal: `tell`, `stop` and `answer`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "can-append": {
+          "default": [],
+          "description": "What else it does for a person who uses phux in place of the terminal: `tell`, `stop` and `answer`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "command": {
-          "description": "It speaks the Agent Client Protocol, version 1, on its input and output.\n`phux` as the first word is the server's own program.",
+          "description": "It speaks the Agent Client Protocol, version 1, on its input and output. `phux` as the first word is the\nserver's own program.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "command-append": {
-          "description": "It speaks the Agent Client Protocol, version 1, on its input and output.\n`phux` as the first word is the server's own program.",
+          "description": "It speaks the Agent Client Protocol, version 1, on its input and output. `phux` as the first word is the\nserver's own program.",
           "items": {
             "type": "string"
           },
@@ -1055,7 +1107,7 @@
         },
         "env": {
           "default": [],
-          "description": "Names of variables that it gets as the agent has them, such as the one\nthat says where the agent keeps its files.",
+          "description": "Names of variables that it gets as the agent has them, such as the one that says where the agent keeps its\nfiles.",
           "items": {
             "type": "string"
           },
@@ -1063,20 +1115,20 @@
         },
         "env-append": {
           "default": [],
-          "description": "Names of variables that it gets as the agent has them, such as the one\nthat says where the agent keeps its files.",
+          "description": "Names of variables that it gets as the agent has them, such as the one that says where the agent keeps its\nfiles.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "only_reads": {
-          "description": "That it only reads what was said, and starts or goes on with nothing. It\nhas to be true: the agent's terminal has the same session open.",
+          "description": "That it only reads what was said, and starts or goes on with nothing. It has to be true: the agent's terminal\nhas the same session open.",
           "type": "boolean"
         },
         "platforms": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -1086,7 +1138,7 @@
         "platforms-append": {
           "default": null,
           "items": {
-            "$ref": "#/definitions/PluginPlatform"
+            "$ref": "#/definitions/Platform"
           },
           "type": [
             "array",
@@ -1105,13 +1157,14 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestTheme": {
+    "Theme": {
       "additionalProperties": false,
       "properties": {
         "name": {
           "type": "string"
         },
         "path": {
+          "description": "The folder of its `colors.toml`. Once the plugin is read, the whole path.",
           "type": "string"
         }
       },
@@ -1121,13 +1174,13 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestUi": {
+    "Ui": {
       "additionalProperties": false,
-      "description": "`[ui]` as written.",
+      "description": "Scripts that the desktop app runs with no file, network or process access, and only what is listed here.",
       "properties": {
         "capabilities": {
           "default": [],
-          "description": "What the scripts may use: `panes.read`, `panes.focus`, `actions.run`,\n`storage`.",
+          "description": "What the scripts may use: `panes.read`, `panes.focus`, `actions.run`, `storage`.",
           "items": {
             "type": "string"
           },
@@ -1135,7 +1188,7 @@
         },
         "capabilities-append": {
           "default": [],
-          "description": "What the scripts may use: `panes.read`, `panes.focus`, `actions.run`,\n`storage`.",
+          "description": "What the scripts may use: `panes.read`, `panes.focus`, `actions.run`, `storage`.",
           "items": {
             "type": "string"
           },
@@ -1156,9 +1209,9 @@
       ],
       "type": "object"
     },
-    "RawPluginManifestWidget": {
+    "Widget": {
       "additionalProperties": true,
-      "description": "Raw `[[widgets]]` entry. No `deny_unknown_fields`: every key besides\n`id` / `slot` / `kind` is a kind-specific widget option captured by the\nflattened `opts` map (the same open shape `[status]` widget tables use).",
+      "description": "Something in the status bar, after what the person put there.",
       "properties": {
         "id": {
           "type": "string"
@@ -1167,11 +1220,7 @@
           "type": "string"
         },
         "slot": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/PluginWidgetSlot"
-            }
-          ],
+          "$ref": "#/definitions/Slot",
           "default": "right"
         }
       },
@@ -1180,84 +1229,81 @@
         "kind"
       ],
       "type": "object"
-    },
-    "RawPluginProfilePane": {
-      "additionalProperties": false,
-      "properties": {
-        "description": {
-          "default": null,
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "id": {
-          "type": "string"
-        },
-        "pane": {
-          "type": "string"
-        },
-        "role": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id",
-        "pane",
-        "role"
-      ],
-      "type": "object"
     }
   },
-  "description": "A `phux-plugin.toml` as written: what `load_plugin_manifest` validates.",
+  "description": "The whole file.",
   "properties": {
     "actions": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestAction"
+        "$ref": "#/definitions/Action"
       },
       "type": "array"
     },
     "actions-append": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestAction"
+        "$ref": "#/definitions/Action"
       },
       "type": "array"
     },
     "agents": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestAgent"
+        "$ref": "#/definitions/Agent"
       },
       "type": "array"
     },
     "agents-append": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestAgent"
+        "$ref": "#/definitions/Agent"
       },
       "type": "array"
     },
     "build": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestBuild"
+        "$ref": "#/definitions/Build"
       },
       "type": "array"
     },
     "build-append": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestBuild"
+        "$ref": "#/definitions/Build"
       },
       "type": "array"
     },
+    "command": {
+      "default": null,
+      "description": "The word that this plugin brings to `phux`: with `board`, `phux board show` runs the action `show`.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "command_default": {
+      "default": null,
+      "description": "The action that the word runs by itself, and with options behind it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "creators": {
-      "description": "Programs that make tiles. The server starts one when a tile of it is\nasked for.",
+      "default": [],
+      "description": "Programs that make tiles. The server starts one when a tile of it is asked for.",
       "items": {
-        "$ref": "#/definitions/RawPluginManifestCreator"
+        "$ref": "#/definitions/Creator"
       },
       "type": "array"
     },
     "creators-append": {
-      "description": "Programs that make tiles. The server starts one when a tile of it is\nasked for.",
+      "default": [],
+      "description": "Programs that make tiles. The server starts one when a tile of it is asked for.",
       "items": {
-        "$ref": "#/definitions/RawPluginManifestCreator"
+        "$ref": "#/definitions/Creator"
       },
       "type": "array"
     },
@@ -1269,75 +1315,100 @@
       ]
     },
     "events": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestEvent"
+        "$ref": "#/definitions/Event"
       },
       "type": "array"
     },
     "events-append": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestEvent"
+        "$ref": "#/definitions/Event"
       },
       "type": "array"
     },
     "id": {
+      "description": "The one name that no other plugin has, such as `com.example.board`.",
       "type": "string"
     },
-    "links": {
+    "keeps": {
+      "default": [],
+      "description": "What it keeps with a session. The question before a session ends names it.",
       "items": {
-        "$ref": "#/definitions/RawPluginManifestLinkHandler"
+        "$ref": "#/definitions/Keep"
+      },
+      "type": "array"
+    },
+    "keeps-append": {
+      "default": [],
+      "description": "What it keeps with a session. The question before a session ends names it.",
+      "items": {
+        "$ref": "#/definitions/Keep"
+      },
+      "type": "array"
+    },
+    "links": {
+      "default": [],
+      "items": {
+        "$ref": "#/definitions/LinkHandler"
       },
       "type": "array"
     },
     "links-append": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestLinkHandler"
+        "$ref": "#/definitions/LinkHandler"
       },
       "type": "array"
     },
     "lua": {
       "anyOf": [
         {
-          "$ref": "#/definitions/RawPluginManifestLua"
+          "$ref": "#/definitions/Lua"
         },
         {
           "type": "null"
         }
       ],
-      "description": "Lua event scripts the server keeps running (`[[lua.scripts]]`), and\nwhat they may reach (`[lua.capabilities]`)."
+      "default": null,
+      "description": "Lua event scripts the server keeps running, and what they may reach."
     },
     "manifest": {
       "default": null,
-      "description": "The newest form this manifest has parts for: `1`, the default, or a\nnewer one, whose parts an older phux leaves out instead of refusing\nthe plugin.",
+      "description": "The newest form this manifest has parts for: `1`, the default, or a newer one, whose parts an older phux\nleaves out instead of refusing the plugin.",
       "format": "uint32",
-      "minimum": 1,
+      "minimum": 0,
       "type": [
         "integer",
         "null"
       ]
     },
     "min_phux_version": {
+      "description": "Oldest phux version the manifest targets.",
       "type": "string"
     },
     "name": {
       "type": "string"
     },
     "panes": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestPane"
+        "$ref": "#/definitions/Pane"
       },
       "type": "array"
     },
     "panes-append": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestPane"
+        "$ref": "#/definitions/Pane"
       },
       "type": "array"
     },
     "platforms": {
       "default": null,
       "items": {
-        "$ref": "#/definitions/PluginPlatform"
+        "$ref": "#/definitions/Platform"
       },
       "type": [
         "array",
@@ -1347,7 +1418,7 @@
     "platforms-append": {
       "default": null,
       "items": {
-        "$ref": "#/definitions/PluginPlatform"
+        "$ref": "#/definitions/Platform"
       },
       "type": [
         "array",
@@ -1355,102 +1426,131 @@
       ]
     },
     "profiles": {
-      "description": "`[[profiles]]`; `[[workspaces]]` is its spelling before the word\n\"workspace\" meant linked sessions, read for one release.",
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestProfile"
+        "$ref": "#/definitions/Profile"
       },
       "type": "array"
     },
     "profiles-append": {
-      "description": "`[[profiles]]`; `[[workspaces]]` is its spelling before the word\n\"workspace\" meant linked sessions, read for one release.",
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestProfile"
+        "$ref": "#/definitions/Profile"
       },
       "type": "array"
     },
     "rex_api": {
       "default": null,
-      "description": "The Lua API revision the plugin's Lua was written for, as Rex's\n`rex_api`. phux refuses a plugin that needs a newer one.",
+      "description": "The Lua API revision the plugin's Lua was written for, as Rex's `rex_api`. phux refuses a plugin that needs a\nnewer one.",
       "format": "uint32",
-      "minimum": 1,
+      "minimum": 0,
       "type": [
         "integer",
         "null"
       ]
     },
     "sidebar": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestSidebar"
+        "$ref": "#/definitions/Sidebar"
       },
       "type": "array"
     },
     "sidebar-append": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestSidebar"
+        "$ref": "#/definitions/Sidebar"
       },
       "type": "array"
     },
     "startup": {
+      "default": [],
+      "description": "Programs that the server keeps running.",
       "items": {
-        "$ref": "#/definitions/RawPluginManifestStartup"
+        "$ref": "#/definitions/Startup"
       },
       "type": "array"
     },
     "startup-append": {
+      "default": [],
+      "description": "Programs that the server keeps running.",
       "items": {
-        "$ref": "#/definitions/RawPluginManifestStartup"
+        "$ref": "#/definitions/Startup"
       },
       "type": "array"
     },
     "talks": {
-      "description": "Programs that read the conversations of agents. The server starts one\nwhile someone looks at a conversation.",
+      "default": [],
+      "description": "Programs that read the conversations of agents. The server starts one while someone looks at a conversation.",
       "items": {
-        "$ref": "#/definitions/RawPluginManifestTalk"
+        "$ref": "#/definitions/Talk"
       },
       "type": "array"
     },
     "talks-append": {
-      "description": "Programs that read the conversations of agents. The server starts one\nwhile someone looks at a conversation.",
+      "default": [],
+      "description": "Programs that read the conversations of agents. The server starts one while someone looks at a conversation.",
       "items": {
-        "$ref": "#/definitions/RawPluginManifestTalk"
+        "$ref": "#/definitions/Talk"
       },
       "type": "array"
     },
     "themes": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestTheme"
+        "$ref": "#/definitions/Theme"
       },
       "type": "array"
     },
     "themes-append": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestTheme"
+        "$ref": "#/definitions/Theme"
       },
       "type": "array"
     },
     "ui": {
       "anyOf": [
         {
-          "$ref": "#/definitions/RawPluginManifestUi"
+          "$ref": "#/definitions/Ui"
         },
         {
           "type": "null"
         }
       ],
-      "description": "In-app UI for the desktop app: scripts in a confined engine\nwith only the capabilities listed."
+      "default": null,
+      "description": "In-app UI for the desktop app: scripts in a confined engine with only the capabilities listed."
     },
     "version": {
       "type": "string"
     },
     "widgets": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestWidget"
+        "$ref": "#/definitions/Widget"
       },
       "type": "array"
     },
     "widgets-append": {
+      "default": [],
       "items": {
-        "$ref": "#/definitions/RawPluginManifestWidget"
+        "$ref": "#/definitions/Widget"
+      },
+      "type": "array"
+    },
+    "workspaces": {
+      "default": [],
+      "description": "What `profiles` was called before.",
+      "items": {
+        "$ref": "#/definitions/Profile"
+      },
+      "type": "array"
+    },
+    "workspaces-append": {
+      "default": [],
+      "description": "What `profiles` was called before.",
+      "items": {
+        "$ref": "#/definitions/Profile"
       },
       "type": "array"
     }
@@ -1461,6 +1561,6 @@
     "version",
     "min_phux_version"
   ],
-  "title": "RawPluginManifest",
+  "title": "PluginManifest",
   "type": "object"
 }

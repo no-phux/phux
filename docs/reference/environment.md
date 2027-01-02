@@ -43,7 +43,7 @@ Every environment variable the `phux` binary reads, from the canonical in-code t
 | `PHUX_LOG` | Write logs to this file (the server tees to it; the client writes only here). |
 | `PHUX_DEV` | Set to `1`, `true`, `yes`, or `on` to enable dev telemetry: server heap accounting. Off by default. |
 | `PHUX_LOG_FORMAT` | `text` (default) or `json`: the log line format. |
-| `RUST_LOG` | tracing level filter, e.g. `phux=debug`. |
+| `RUST_LOG` | How much is logged: `off`, `error`, `warn`, `info`, `debug` or `trace`. `phux-edge`, the part that speaks to the network, takes a filter by module too: `info,phux_edge::auth=debug`. |
 | `NO_COLOR` | Set (non-empty) to keep human output plain, including help and diagnostics. Overrides CLICOLOR_FORCE; `--color=always` overrides it. |
 | `CLICOLOR_FORCE` | Set (non-empty, not `0`) to colour human output even when piped. NO_COLOR and TERM=dumb still win. |
 | `CLICOLOR` | Set to `0` to disable colour in human output unless forced. Otherwise colour follows each destination stream's terminal. `--color=always\|never` overrides every colour variable. |

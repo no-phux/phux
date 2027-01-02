@@ -130,7 +130,7 @@ function failures(files: Record<string, string>, known: Registry): string[] {
 test("every PHUX_* word in the repository is a name phux declares", () => {
   const known = registry(readFileSync(repoPath(REFERENCE), "utf8"));
   expect(known.names.size).toBeGreaterThan(100);
-  // A new variable goes in crates/phux/src/environment/reserved.rs (then
+  // A new variable goes in blood/cli/reference/environment.blood (then
   // `just docs-gen`). A plugin, distro or example names its own another way.
   expect(failures(trackedText(), known)).toEqual([]);
 });

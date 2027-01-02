@@ -1,6 +1,5 @@
 //! Editor schemas for `config.toml` and `phux-plugin.toml`, derived from the
-//! serde types. `just docs-gen` writes them to `docs/spec/`, and a test fails
-//! when the checked-in copies drift from the types.
+//! serde types. Those in `docs/spec/` are of phux in Blood (`just docs-gen`).
 
 use serde_json::{Map, Value};
 
@@ -104,24 +103,6 @@ fn sorted(value: &Value) -> Value {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-
-    /// The checked-in schemas match the types. Remedy: `just docs-gen`.
-    #[test]
-    fn checked_in_schemas_match_the_types() {
-        let root = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("set by cargo"));
-        for (file, schema) in [
-            ("../../docs/spec/config.schema.json", super::config_schema()),
-            ("../../docs/spec/plugin.schema.json", super::plugin_schema()),
-        ] {
-            let on_disk = std::fs::read_to_string(root.join(file)).unwrap_or_default();
-            assert!(
-                on_disk == schema,
-                "{file} is stale; run `just docs-gen` and commit it"
-            );
-        }
-    }
-
     #[test]
     fn the_share_schema_is_a_table_or_a_deprecated_array() {
         let schema: serde_json::Value =

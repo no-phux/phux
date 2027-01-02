@@ -1,5 +1,4 @@
-/// The pages that are checked in are those of the Rust program until the switch. `differs.txt` holds every line that
-/// people will see change with it, and a difference that isn't there fails, whichever side it comes from.
+/// The pages that are checked in are those that this phux writes.
 namespace phux.reference
 
 priv fn lines_of(text: str) -> Vec<str> { [l.trim_end().clone() for l in text.split("\n") if !l.trim().is_empty()] }
@@ -13,48 +12,17 @@ priv fn between(was: Vec<str>, now: Vec<str>, mut out: Vec<str>) {
 /// The label is what a failure prints.
 priv fn expect_none(wrong: Vec<str>) needs { std.test.Asserts } { std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0) }
 
-priv const SECTION: str = "\n## "
-
-priv fn name(section: str) -> str { section.split("\n")[0].clone() }
-
-/// A command that only one of them has is one line.
-priv fn between_commands(was: str, now: str, mut out: Vec<str>) {
-    let (was, now) = (was.split(SECTION), now.split(SECTION))
-    between([name(s) for s in was], [name(s) for s in now], mut out)
-    for s in now {
-        let Some(old) = was.find({ o => name(o) == name(s) }) else { continue }
-        let here: Vec<str> = []
-        between(lines_of(old), lines_of(s), mut here)
-        if !here.is_empty() { out.push("  ${name(s)}"); out.append_move(move here) }
-    }
-}
-
-priv const WAYS: str = "\n## Tools that run the CLI"
-
-/// Rust runs some tools as a command and some not, and says which. Here every tool is one.
-priv fn without_ways(was: str) -> str {
-    let (before, rest) = phux.help.cut(was.replace(" in-process |", "").replace(" CLI |", "").replace(" Runs |", "").replace("|---|---|---|---|---|", "|---|---|---|---|"), WAYS)
-    let (_, after) = phux.help.cut(rest, "\n## ")
-    "${before}\n## ${after}"
-}
-
-test "the pages differ from the checked-in ones only as written down" {
+test "the files are what phux writes" {
+    let wrong: Vec<str> = []
     provide { std.sys.Host } {
-        let now: Vec<str> = []
         for (name, text) in files() {
-            // blood/config/page_tests.blood holds that of the settings, and knows which of them only 1.x read.
-            if !name.ends_with(".md") || name == "config.md" { continue }
-            let was = phux.tool.repo_text("docs/reference/${name}")
-            if name == "parity.md" { was = without_ways(was) }
-            now.push("# ${name}")
-            if name == "cli.md" { between_commands(was, text, mut now) } else { between(lines_of(was), lines_of(text), mut now) }
+            let was = phux.tool.repo_text(std.path.normalize("docs/reference/${name}"))
+            if was == text { continue }
+            wrong.push("${name}: run `just docs-gen`")
+            between(lines_of(was), lines_of(text), mut wrong)
         }
-        let known = lines_of(phux.tool.repo_text("blood/cli/reference/differs.txt"))
-        // Here `-` is a line of differs.txt that no longer holds, and `+` one that it lacks.
-        let wrong: Vec<str> = []
-        between(known, [l.trim_end().clone() for l in now], mut wrong)
-        expect_none(wrong)
     }
+    expect_none(wrong)
 }
 
 test "what an agent is told to use is a tool, or it is said why not" {

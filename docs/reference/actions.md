@@ -25,7 +25,7 @@ The **Palette** column is the command-palette section the action is offered unde
 | `new-tab` | Tab | `cwd?` (working directory on the attached server's host) | Open a new tab (also `new-window`) |
 | `go-to-directory` | Tab | `path?` (absolute, `~`, or `~/...`; bare starts at the focused pane's directory) | Browse directories on the attached server's host and open a new tab in one |
 | `find-path` | Pane | `path?` (directory to browse; defaults to the focused pane's directory) | Browse or fuzzy-search host paths and insert a literal path into the focused pane |
-| `insert-path` | Pane | `path` (selected absolute path) | Insert a selected host path without running the command |
+| `insert-path` | — | `path` (selected absolute path) | Insert a selected host path without running the command |
 | `answer-ask` | — | `id` (the question's id); `text?` (the answer typed into the pane; omitted only withdraws) | Answer the focused pane's question, or put it away unanswered |
 | `close-tab` | Tab | `terminals?` (selectors the confirm committed; omitted opens the confirm) | Kill the active tab's terminals… (also `kill-window`) |
 | `kill-session` | Session | `id`, `name` (optional pinned session; defaults to current) | Confirm ending all session work, including resources added meanwhile, and delete it |
@@ -45,9 +45,9 @@ The **Palette** column is the command-palette section the action is offered unde
 | `rename-session` | Session | `name?` (bare opens an interactive prompt) | Rename the current session (interactive prompt) |
 | `focus-direction` | Pane | `direction` = `left` \| `right` \| `up` \| `down` | Move focus to the pane on the left |
 | `resize-pane` | Pane | `direction` = `left` \| `right` \| `up` \| `down`; `amount` (cells) | Grow the focused pane to the left |
-| `show-help` | — |  | Open the fuzzy commands and help finder |
+| `show-help` | phux |  | Open the fuzzy commands and help finder |
 | `getting-started` | phux |  | Getting started: detach, return, the Agents list, and command discovery |
-| `copy-mode` | — |  | Enter copy-mode on the focused pane (scrollback navigation, search, selection, yank) |
+| `copy-mode` | Pane |  | Enter copy-mode on the focused pane (scrollback navigation, search, selection, yank) |
 | `copy-mode-key` | — | `key` (the built-in key, e.g. `j` or `C-b`) | In the `copy-mode` key mode, make a key stand for a built-in copy-mode key |
 | `clear-selection` | — |  | In copy mode, drop the selection and stay where you are |
 | `scroll-page-up` | — |  | Scroll the focused pane's history up a page |
@@ -118,6 +118,11 @@ Why the dash rows have no palette entry:
 
 - `approval-review` — opened from the approvals picker.
 - `approval-decide` — committed by the approval review overlay.
+- `insert-path` — it puts in a path that was chosen, which `find-path` asks for.
+- `answer-ask` — committed by a question's rows, which `next-attention` opens on an asking pane.
+- `session-actions` — opened by Tab in the session picker or right-click on a sidebar session.
+- `select-tab` — parameterized by `index`, which the palette has no UI to collect; the tab picker is the surface for "jump to tab N".
+- `move-tab` — parameterized by direction; bound to `<` and `>` under the leader, offered in the tab context menu, and done by dragging a tab or a sidebar tab row.
 - `copy-mode-key` — it only means something as an entry of `[keybindings.modes.copy-mode]`.
 - `clear-selection` — it only means something as an entry of `[keybindings.modes.copy-mode]`.
 - `scroll-page-up` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
@@ -126,21 +131,15 @@ Why the dash rows have no palette entry:
 - `scroll-half-page-down` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `scroll-to-top` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
 - `scroll-to-bottom` — made for a key, such as `"S-PageUp" = "scroll-page-up"` in `[keybindings.global]`.
-- `answer-pick` — it is what a row of the `phux pick` picker does.
-- `answer-ask` — committed by a question's rows, which `next-attention` opens on an asking pane.
-- `copy-text` — it is what a row of the link picker does; on its own it has no text to copy.
 - `command-palette` — it is an entry alias for the finder, so listing it inside the finder would recurse.
-- `show-help` — it is an entry alias for the same finder as `command-palette`, so listing it would duplicate that surface.
-- `select-tab` — parameterized by `index`, which the palette has no UI to collect; the tab picker is the surface for "jump to tab N".
-- `move-tab` — parameterized by direction; bound to `<` and `>` under the leader, offered in the tab context menu, and done by dragging a tab or a sidebar tab row.
-- `session-actions` — opened by Tab in the session picker or right-click on a sidebar session.
+- `focus-pane` — parameterized by coordinates only the agent-fleet dashboard's rows can supply (the `select-tab` precedent).
+- `find-jump` — it is what a row of the find-in-panes results does; on its own it has no match to go to.
 - `switch-session` — requires a `name` arg supplied by the session picker (or the fleet's foreign rows), so a bare palette row would have no target to act on.
 - `switch-host` — requires `host` and `name` args supplied by the sidebar's machine segments or the session picker's machine sections, so a bare palette row would have no target to act on.
 - `toggle-project-group` — requires the `project` arg the sidebar's project group header supplies, so a bare palette row would have no project group to act on.
-- `copy-mode` — a modal input surface entered from its keybinding, not a one-shot command the palette can commit.
+- `copy-text` — it is what a row of the link picker does; on its own it has no text to copy.
+- `answer-pick` — it is what a row of the `phux pick` picker does.
 - `plugin-action` — its palette rows are built dynamically from enabled plugins' manifests, one per manifest action, carrying `plugin`/`id` args a static row could not supply.
 - `plugin-pane` — same shape as `plugin-action`: dynamic rows from enabled plugins' manifest `[[panes]]`, carrying `plugin`/`pane` args.
-- `find-jump` — it is what a row of the find-in-panes results does; on its own it has no match to go to.
-- `focus-pane` — parameterized by coordinates only the agent-fleet dashboard's rows can supply (the `select-tab` precedent).
 - `enter-mode` — parameterized by `name`, a mode the config defines; reached from its binding (the shipped resize mode is the prefix then `R`).
 - `exit-mode` — only meaningful inside a key mode, where its own key (or Esc) reaches it.

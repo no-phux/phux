@@ -3,6 +3,7 @@
 import { expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { pluginWords } from "../docs/check.ts";
 import { repoPath } from "../lib/repo.ts";
 
 const read = (path: string) => readFileSync(repoPath(path), "utf8");
@@ -13,8 +14,7 @@ const COMMANDS = new Set([
   ...[...read("crates/phux/src/tests/aliases.rs").matchAll(/^ +"phux ([a-z -]+)",$/gm)].map(
     (at) => at[1],
   ),
-  // Only the Blood program has it, and the reference is still written by the Rust one.
-  "theme off",
+  ...pluginWords(repoPath(".")),
 ]);
 const GROUPS = new Set([...COMMANDS].map((command) => command?.replace(/ ?[^ ]+$/, "")));
 

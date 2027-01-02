@@ -200,7 +200,7 @@ Vendor rate limits still apply.
 | input handling | `phux-server/src/server/typing.rs`, `server/terminal/` |
 | terminal UI | `blood/client`: `net/`, `state/`, `input/`, `screen/` |
 | the wire | `phux-protocol/src/v2/`; then [regenerate](./protocol.md) |
-| CLI/config docs | `phux/src/commands/cli.rs`, `commands/<verb>.rs`, `phux-config/src/schema.rs`; then `just docs-gen` |
+| CLI/config docs | `blood/cli/cmd/`, `blood/config/`; then `just docs-gen` |
 | agent detection | `phux-agent-rules/rules/*.toml`, `phux-terminal/src/agent_detect/` |
 | authorization | `phux-server/src/server/rights.rs`, `edge/`; `phux-edge/src/policy.rs`, `workload.rs` |
 | remote access | `phux-pairing/src/commands/enroll.rs`, `remote_target.rs`, `phux-client-runtime/src/dial.rs`, `phux-edge/src/transport/` |

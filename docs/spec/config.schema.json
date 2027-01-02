@@ -32,6 +32,7 @@
               "type": "null"
             }
           ],
+          "default": null,
           "description": "A program rang the bell. Counts when unset; in the pane you are\nlooking at, the pane's border flashes and `sound` plays."
         },
         "blocked": {
@@ -43,6 +44,7 @@
               "type": "null"
             }
           ],
+          "default": null,
           "description": "An agent is blocked or asking you something. Notifies, counts on\nthe Dock and bounces its icon until you look when unset."
         },
         "done": {
@@ -54,6 +56,7 @@
               "type": "null"
             }
           ],
+          "default": null,
           "description": "An agent finished. Notifies and counts when unset."
         },
         "failed": {
@@ -65,6 +68,7 @@
               "type": "null"
             }
           ],
+          "default": null,
           "description": "A command failed. Notifies, counts and bounces the icon once when\nunset."
         }
       },
@@ -75,6 +79,7 @@
       "description": "What one status does. Each key left unset keeps the default.",
       "properties": {
         "badge": {
+          "default": null,
           "description": "Count it on the Dock icon's badge.",
           "type": [
             "boolean",
@@ -82,6 +87,7 @@
           ]
         },
         "bounce": {
+          "default": null,
           "description": "Bounce the Dock icon while another app is in front (macOS).",
           "type": [
             "boolean",
@@ -89,6 +95,7 @@
           ]
         },
         "notify": {
+          "default": null,
           "description": "Post a system notification.",
           "type": [
             "boolean",
@@ -104,6 +111,7 @@
               "type": "null"
             }
           ],
+          "default": null,
           "description": "Play a sound: `true` for the system's alert sound, a macOS system\nsound's name (`\"Glass\"`, `\"Ping\"`), or a path to a sound file."
         }
       },
@@ -297,6 +305,7 @@
       "description": "One relay endpoint this server dials outbound.",
       "properties": {
         "cert-fingerprint": {
+          "default": null,
           "description": "SHA-256 fingerprint of the relay TLS leaf certificate. Required for a\nnon-loopback relay; optional on loopback for local development.",
           "type": [
             "string",
@@ -308,6 +317,7 @@
           "type": "string"
         },
         "token-file": {
+          "default": null,
           "description": "Path to the relay-enrollment token. The file contains one hex token and\nis re-read on every dial so rotation does not require a server restart.",
           "type": [
             "string",
@@ -365,36 +375,6 @@
         }
       ]
     },
-    "CwdInheritance": {
-      "description": "How a newly-spawned pane chooses its working directory\n(`defaults.cwd-inheritance`).",
-      "oneOf": [
-        {
-          "const": "inherit-focused",
-          "description": "The focused pane's live working directory (default, as tmux).",
-          "type": "string"
-        },
-        {
-          "const": "home",
-          "description": "Always `$HOME`.",
-          "type": "string"
-        },
-        {
-          "const": "session-root",
-          "description": "The directory the session was created in.",
-          "type": "string"
-        },
-        {
-          "const": "last-cwd-per-window",
-          "description": "The last working directory used in the window.",
-          "type": "string"
-        },
-        {
-          "const": "fixed",
-          "description": "Always `defaults.fixed-cwd` (else `$HOME`), for new sessions too.",
-          "type": "string"
-        }
-      ]
-    },
     "DefaultsCfg": {
       "additionalProperties": false,
       "description": "`[defaults]` table. See `docs/reference/config.md` for shipped values.",
@@ -403,6 +383,7 @@
           "default": 4194304,
           "description": "Bytes of records an `AgentSession` retains and replays as its\nbootstrap; older records are evicted with a tombstone\ncount. Ceiling: [`MAX_AGENT_LOG_BYTES`].",
           "format": "uint32",
+          "maximum": 67108864,
           "minimum": 0,
           "type": "integer"
         },
@@ -410,6 +391,7 @@
           "default": 64,
           "description": "Actions one connection may hold for approval at once.",
           "format": "uint32",
+          "maximum": 1024,
           "minimum": 0,
           "type": "integer"
         },
@@ -417,6 +399,7 @@
           "default": 1024,
           "description": "Actions the whole server may hold for approval at once.",
           "format": "uint32",
+          "maximum": 65536,
           "minimum": 0,
           "type": "integer"
         },
@@ -424,7 +407,8 @@
           "default": 120,
           "description": "Seconds a held `SIGNAL` action waits for a decision before its\nrequester is denied. Read at server start.",
           "format": "uint32",
-          "minimum": 0,
+          "maximum": 86400,
+          "minimum": 1,
           "type": "integer"
         },
         "attach-session": {
@@ -483,15 +467,6 @@
           "default": "allow",
           "description": "What the client does with an OSC 52 clipboard write from the pane it\nis focused on."
         },
-        "cwd-inheritance": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/CwdInheritance"
-            }
-          ],
-          "default": "inherit-focused",
-          "description": "How a freshly-spawned pane chooses its working directory."
-        },
         "env": {
           "additionalProperties": {
             "type": "string"
@@ -500,32 +475,11 @@
           "description": "`[defaults.env]`: variables every new pane starts with. They win over\nthe server's own environment; a per-spawn env wins over them. Values\nare secrets as far as phux is concerned: never logged. Read at server\nstart.",
           "type": "object"
         },
-        "event-journal-bytes": {
-          "default": 1048576,
-          "description": "Estimated encoded bytes the event journal retains, beside\n[`Self::event_journal_entries`]. Ceiling: [`MAX_EVENT_JOURNAL_BYTES`].",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "event-journal-entries": {
-          "default": 4096,
-          "description": "Events the server's event journal retains for cursor replay.\nA cursor older than the ring gets a journal gap.\nCeiling: [`MAX_EVENT_JOURNAL_ENTRIES`].",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "fixed-cwd": {
-          "default": null,
-          "description": "The directory `cwd-inheritance = \"fixed\"` starts new panes and\nsessions in; `~/` expands. Unset is `$HOME`.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "history-bytes": {
           "default": 10485760,
           "description": "Bytes of scrollback per pane: the bound that actually caps\na pane's resident memory, and usually the one that binds on wide\ngrids. Pruning is page-granular. Ceiling: [`MAX_HISTORY_BYTES`].",
           "format": "uint32",
+          "maximum": 67108864,
           "minimum": 0,
           "type": "integer"
         },
@@ -554,32 +508,6 @@
           "default": true,
           "description": "Whether the client enables outer-terminal mouse tracking on attach.\n`false` leaves the host's native selection untouched.",
           "type": "boolean"
-        },
-        "retain-on-exit": {
-          "default": false,
-          "description": "Whether a Terminal spawned without `retain_secs` stays in the\ninventory, exited, after its process exits.",
-          "type": "boolean"
-        },
-        "retain-on-exit-max": {
-          "default": 256,
-          "description": "How many exited Terminals are retained at once; one more closes the\noldest. `0` retains none.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "retain-on-exit-max-secs": {
-          "default": 86400,
-          "description": "The longest any Terminal is retained after exit.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "retain-on-exit-secs": {
-          "default": 600,
-          "description": "Seconds a retained Terminal stays after exit when the server default\napplies. Capped by [`Self::retain_on_exit_max_secs`].",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
         },
         "session-name-template": {
           "default": "${cwd-basename}",
@@ -611,33 +539,9 @@
           "default": "auto",
           "description": "`TERM` for server-spawned panes when the spawn's own env has none.\nDefault `auto`: `xterm-phux` once `phux terminfo setup` installed it,\nelse `xterm-256color`. `ghostty` is opt-in because not every app\n(htop) is proven to round-trip the kitty keyboard protocol.",
           "type": "string"
-        },
-        "window-size": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/WindowSize"
-            }
-          ],
-          "default": "smallest",
-          "description": "Which size wins when concurrent views of one Terminal disagree.\nGoverns views only: an explicit `RESIZE_TERMINAL` always\napplies."
         }
       },
       "type": "object"
-    },
-    "Density": {
-      "description": "How tightly rows draw.",
-      "oneOf": [
-        {
-          "const": "comfortable",
-          "description": "Rows with their detail line.",
-          "type": "string"
-        },
-        {
-          "const": "compact",
-          "description": "One line a row, tighter spacing.",
-          "type": "string"
-        }
-      ]
     },
     "DeveloperCfg": {
       "additionalProperties": false,
@@ -772,26 +676,12 @@
       ],
       "type": "object"
     },
-    "HostScope": {
-      "description": "Which machines' work a view lists.",
-      "oneOf": [
-        {
-          "const": "here",
-          "description": "The machine this window is on, and a hub's satellites.",
-          "type": "string"
-        },
-        {
-          "const": "all",
-          "description": "Every machine this client knows: other machines list their sessions\nonce their group is open, or always when the view has no host level.",
-          "type": "string"
-        }
-      ]
-    },
     "IconConfigEntry": {
       "additionalProperties": false,
       "description": "One `[[icons]]` entry. Every matcher it names must match.",
       "properties": {
         "cwd": {
+          "default": null,
           "description": "The working folder: `*` matches any run of characters, including `/`,\nand a leading `~` is the home folder.",
           "type": [
             "string",
@@ -803,6 +693,7 @@
           "type": "string"
         },
         "process": {
+          "default": null,
           "description": "The foreground program's name, matched exactly (`cargo`, `htop`).",
           "type": [
             "string",
@@ -842,26 +733,6 @@
         }
       },
       "type": "object"
-    },
-    "JoinedAccess": {
-      "description": "How a full-joined machine may use one configured share.\n\nThe wire values are `rw`, `ro`, and `none`. The default is read-write.",
-      "oneOf": [
-        {
-          "const": "rw",
-          "description": "Read and write the folder.",
-          "type": "string"
-        },
-        {
-          "const": "ro",
-          "description": "Read the folder.",
-          "type": "string"
-        },
-        {
-          "const": "none",
-          "description": "The folder is not part of the implicit full-join grant.",
-          "type": "string"
-        }
-      ]
     },
     "KeepAwake": {
       "description": "When the server keeps the machine from idle-sleeping\n(`defaults.keep-awake`).",
@@ -946,36 +817,12 @@
           "default": 400,
           "description": "Milliseconds after the prefix before the which-key popup shows.",
           "format": "uint64",
+          "maximum": 60000,
           "minimum": 0,
           "type": "integer"
         }
       },
       "type": "object"
-    },
-    "Kind": {
-      "description": "A row kind a view may keep.",
-      "oneOf": [
-        {
-          "const": "terminal",
-          "description": "A terminal, or a tab of them.",
-          "type": "string"
-        },
-        {
-          "const": "document",
-          "description": "A document: Markdown, a diff, a web page.",
-          "type": "string"
-        },
-        {
-          "const": "tree",
-          "description": "An accessibility tree mirror.",
-          "type": "string"
-        },
-        {
-          "const": "surface",
-          "description": "A pixel surface mirror.",
-          "type": "string"
-        }
-      ]
     },
     "LabsCfg": {
       "additionalProperties": {
@@ -984,101 +831,12 @@
       "description": "`[labs]`: lab id to on or off. An absent id is the lab's default.",
       "type": "object"
     },
-    "LegacyShareEntry": {
-      "additionalProperties": false,
-      "description": "One `[[share]]` entry from v0.174.0. It has no `path`.",
-      "properties": {
-        "exclude": {
-          "default": [],
-          "description": "Satellite names that do not receive the implicit grant on this folder.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "exclude-append": {
-          "default": [],
-          "description": "Satellite names that do not receive the implicit grant on this folder.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "joined": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/JoinedAccess"
-            }
-          ],
-          "default": "rw",
-          "description": "Access a full join receives on this folder. Default `rw`."
-        },
-        "name": {
-          "description": "Share folder name.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
-    "Level": {
-      "description": "A level the list nests by, outermost first.",
-      "oneOf": [
-        {
-          "const": "host",
-          "description": "The machine a session runs on.",
-          "type": "string"
-        },
-        {
-          "const": "project",
-          "description": "The project a session works in (a repository, or `phux project link`).\nA project with one session stays ungrouped.",
-          "type": "string"
-        },
-        {
-          "const": "session",
-          "description": "The phux session.",
-          "type": "string"
-        },
-        {
-          "const": "state",
-          "description": "What the work is doing: needs you, working, done, idle.",
-          "type": "string"
-        },
-        {
-          "const": "kind",
-          "description": "What a row is: terminal, document, accessibility tree, pixel surface.",
-          "type": "string"
-        }
-      ]
-    },
-    "LimitsCfg": {
-      "additionalProperties": false,
-      "description": "`[limits]` table: server-enforced ceilings on shared resources.",
-      "properties": {
-        "metadata-value-bytes": {
-          "default": 262144,
-          "description": "Largest L3 metadata value stored at one key (`docs/protocol.md#commands-events-resources`),\nin bytes; a larger write is refused.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
     "LocalHostCfg": {
       "additionalProperties": false,
       "description": "`[host]`: settings for this machine as other clients see it.",
       "properties": {
-        "color": {
-          "description": "Palette id overriding this machine's automatic colour; absent or\n`\"auto\"` keeps the hash of its short host name.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "theme": {
+          "default": null,
           "description": "Theme a client on this machine wears for its own panes, named as\nthat client lists themes; absent keeps the client's own theme.",
           "type": [
             "string",
@@ -1093,6 +851,7 @@
       "description": "`[lua]`: the Lua file that binds keys and defines actions, as Rex's\n`init.lua` does.",
       "properties": {
         "init": {
+          "default": null,
           "description": "The file to load, such as `~/.config/rex/init.lua`. Absent, clients\nload `init.lua` beside `config.toml` when it exists.",
           "type": [
             "string",
@@ -1101,74 +860,6 @@
         }
       },
       "type": "object"
-    },
-    "MirrorConfigEntry": {
-      "additionalProperties": false,
-      "description": "One display or window the server keeps a `phux agent surface mirror`\nrunning for, in its own session named by [`Self::session_name`].",
-      "properties": {
-        "format": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/MirrorFormat"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Frame encoding, `png` (default) or `jpeg`."
-        },
-        "interval-ms": {
-          "description": "Milliseconds between captures while no input arrives (default 1000).",
-          "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "max-width": {
-          "description": "Scale frames down to at most this many pixels wide.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "quality": {
-          "description": "JPEG quality, 1 to 100 (default 70); needs `format = \"jpeg\"`.",
-          "format": "uint8",
-          "maximum": 255,
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "target": {
-          "description": "What to mirror, as `phux agent surface mirror` takes it: `display`,\n`display:OUTPUT`, `App`, or `App:title`.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "type": "object"
-    },
-    "MirrorFormat": {
-      "description": "A standing mirror's frame encoding.",
-      "oneOf": [
-        {
-          "const": "png",
-          "description": "Lossless PNG.",
-          "type": "string"
-        },
-        {
-          "const": "jpeg",
-          "description": "JPEG at `quality`.",
-          "type": "string"
-        }
-      ]
     },
     "ModeOptions": {
       "additionalProperties": false,
@@ -1387,70 +1078,6 @@
       ],
       "description": "`option-as-meta` as written: a choice, or the switch it used to be."
     },
-    "Order": {
-      "description": "The order sessions and groups follow.",
-      "oneOf": [
-        {
-          "const": "arranged",
-          "description": "The arranged order: what dragging writes, shared by every client.",
-          "type": "string"
-        },
-        {
-          "const": "recent",
-          "description": "Most recently used first.",
-          "type": "string"
-        },
-        {
-          "const": "name",
-          "description": "By name.",
-          "type": "string"
-        },
-        {
-          "const": "attention",
-          "description": "What needs you first, then the arranged order.",
-          "type": "string"
-        }
-      ]
-    },
-    "OrganizeCfg": {
-      "additionalProperties": false,
-      "description": "`[organize]` table: who judges where panes belong for `phux organize`.\nRead by the client that runs it, never by the server.",
-      "properties": {
-        "jev": {
-          "default": false,
-          "description": "Ask `TypeSafe`'s Jev to judge, sending pane metadata off the machine.\nUnset or false means repository matching, even with a key.",
-          "type": "boolean"
-        },
-        "jev-key-command": {
-          "default": null,
-          "description": "Argv whose trimmed stdout is the `TypeSafe` API key, run when `jev`\nis true and `TYPESAFE_API_KEY` is unset. Unset means the environment only.",
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "jev-key-command-append": {
-          "default": null,
-          "description": "Argv whose trimmed stdout is the `TypeSafe` API key, run when `jev`\nis true and `TYPESAFE_API_KEY` is unset. Unset means the environment only.",
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "offline": {
-          "default": false,
-          "description": "Decide by repository matching only and send nothing off the machine.",
-          "type": "boolean"
-        }
-      },
-      "type": "object"
-    },
     "PaddingColor": {
       "description": "`[rune] padding-color`: whether a program's background fills the\npadding around the grid.",
       "oneOf": [
@@ -1543,35 +1170,6 @@
         }
       ]
     },
-    "ProducerConfigEntry": {
-      "additionalProperties": false,
-      "description": "One command the server keeps running in its own session, named by\n[`Self::session_name`]. The command runs in that session's pane, so it\nopens its documents under the pane it finds in `PHUX_TERMINAL_ID`.",
-      "properties": {
-        "command": {
-          "description": "The argv to run. A first word `phux` is the server's own binary.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "command-append": {
-          "description": "The argv to run. A first word `phux` is the server's own binary.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "name": {
-          "description": "The producer's name; its session is `producer-` and the name.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "command"
-      ],
-      "type": "object"
-    },
     "ProjectConfigEntry": {
       "additionalProperties": false,
       "description": "One named project in `config.toml`.",
@@ -1585,6 +1183,7 @@
           "type": "string"
         },
         "recipe": {
+          "default": null,
           "description": "A recipe outside the repository (absolute or `~/`-relative), used\ninstead of the checkout's `.phux/project.toml`. Trusted because the\nuser wrote it into their own config.",
           "type": [
             "string",
@@ -1618,6 +1217,7 @@
       "description": "A remote phux server declared in `config.toml`.",
       "properties": {
         "cert-fingerprint": {
+          "default": null,
           "description": "SHA-256 pin of the remote's TLS leaf certificate (required for a\nnon-loopback dial).",
           "type": [
             "string",
@@ -1625,6 +1225,7 @@
           ]
         },
         "client-cert": {
+          "default": null,
           "description": "The workload client certificate chain (PEM, leaf first) this client\npresents to the remote over TLS, as `phux host add` enrolled it.\nSet together with [`Self::client_key`].",
           "type": [
             "string",
@@ -1632,20 +1233,15 @@
           ]
         },
         "client-key": {
+          "default": null,
           "description": "The private key for [`Self::client_cert`]: an owner-only file whose\npath is recorded here and whose bytes never are.",
           "type": [
             "string",
             "null"
           ]
         },
-        "color": {
-          "description": "Palette id overriding the host's automatic colour\n([`crate::host_color`]); absent or `\"auto\"` keeps the hash of `name`.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "direct": {
+          "default": null,
           "description": "A paired `quic://` endpoint kept beside an `ssh://` or `wss://` one,\ntried first and promoted to `endpoint` once it answers.",
           "type": [
             "string",
@@ -1657,10 +1253,12 @@
           "type": "string"
         },
         "forward-agent": {
+          "default": false,
           "description": "Serve this machine's ssh-agent to the host's panes while attached to\nit; each signature is asked first (`docs/ssh.md#ssh-agent`). The host\nmust also set `[forward] agent = true`.",
           "type": "boolean"
         },
         "forward-agent-keys": {
+          "default": null,
           "description": "Fingerprints (`SHA256:...`, as `ssh-add -l` prints them) of the only\nkeys the host may list or ask to sign with; absent allows every key\nthe agent holds.",
           "items": {
             "type": "string"
@@ -1671,6 +1269,7 @@
           ]
         },
         "forward-agent-keys-append": {
+          "default": null,
           "description": "Fingerprints (`SHA256:...`, as `ssh-add -l` prints them) of the only\nkeys the host may list or ask to sign with; absent allows every key\nthe agent holds.",
           "items": {
             "type": "string"
@@ -1685,10 +1284,12 @@
           "type": "string"
         },
         "paused": {
+          "default": false,
           "description": "Paused by `phux host disable`: kept in the registry, but nothing\ndials it until `phux host enable`.",
           "type": "boolean"
         },
         "remote-phux": {
+          "default": null,
           "description": "The `phux` the host runs over ssh when it is not on a non-interactive\nshell's `PATH` (`--remote-phux`, or where `--install` put it), as one\nword of the remote command line; absent, `phux`.",
           "type": [
             "string",
@@ -1696,6 +1297,7 @@
           ]
         },
         "session": {
+          "default": null,
           "description": "Session to attach on arrival; absent lets the server decide.",
           "type": [
             "string",
@@ -1703,6 +1305,7 @@
           ]
         },
         "ssh": {
+          "default": null,
           "description": "The ssh destination the entry was enrolled through, used to restart a\nserver that does not answer; absent, the name is used.",
           "type": [
             "string",
@@ -1710,6 +1313,7 @@
           ]
         },
         "theme": {
+          "default": null,
           "description": "Theme a client wears while it views this host, named as that client\nlists themes (`[theme] name` in the TUI, a theme id in the desktop app); absent\nkeeps the client's own theme.",
           "type": [
             "string",
@@ -1717,6 +1321,7 @@
           ]
         },
         "tls-server-name": {
+          "default": null,
           "description": "TLS server name (SNI) a `quic://` or `wss://` dial offers instead of\nthe endpoint's host. Set, it names a relay route: the endpoint is\nthe relay, the pin is the relay's, and the relay splices the dial\nonto the server enrolled under this route.",
           "type": [
             "string",
@@ -1724,6 +1329,7 @@
           ]
         },
         "token-file": {
+          "default": null,
           "description": "Path to the pairing token file `phux pair` minted; the token itself\nnever appears in `config.toml`.",
           "type": [
             "string",
@@ -1879,6 +1485,12 @@
               "$ref": "#/definitions/ActivityCfg"
             }
           ],
+          "default": {
+            "bell": null,
+            "blocked": null,
+            "done": null,
+            "failed": null
+          },
           "description": "`[rune.activity.<status>]`: what `blocked`, `failed`, `done` and\n`bell` do: `notify`, `badge`, `bounce` and `sound`."
         },
         "answer-hold-ms": {
@@ -2105,6 +1717,9 @@
               "$ref": "#/definitions/RuneKeys"
             }
           ],
+          "default": {
+            "modes": {}
+          },
           "description": "`[rune.keys]`: a chord such as `\"cmd+shift+d\"`, or a sequence such\nas `\"ctrl+b>v\"`, and the command it runs, or `\"none\"` to take a\nbuilt-in chord away. `[rune.keys.modes.NAME]` holds a key mode."
         },
         "line-height": {
@@ -2399,6 +2014,7 @@
             },
             "type": "object"
           },
+          "default": {},
           "description": "`[rune.keys.modes.NAME]`: keys that act without their sequence\nwhile the mode is on. `\"enter-mode:NAME\"` turns a mode on;\n`\"exit-mode\"`, or Esc unless the mode binds it, turns it off.",
           "type": "object"
         }
@@ -2410,6 +2026,7 @@
       "description": "A satellite declared in `config.toml`.",
       "properties": {
         "cert-fingerprint": {
+          "default": null,
           "description": "SHA-256 pin of the satellite's TLS leaf certificate.",
           "type": [
             "string",
@@ -2417,6 +2034,7 @@
           ]
         },
         "client-cert": {
+          "default": null,
           "description": "Enrolled client certificate PEM the hub presents when the satellite\nruns in `paired` mode. Set together with\n[`Self::client_key`]; the same pair `[[remote]]` records.",
           "type": [
             "string",
@@ -2424,14 +2042,8 @@
           ]
         },
         "client-key": {
+          "default": null,
           "description": "The private key for [`Self::client_cert`]: an owner-only file whose\npath is recorded here and whose bytes never are.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "color": {
-          "description": "Palette id overriding the satellite's automatic colour\n([`crate::host_color`]); absent or `\"auto\"` keeps the hash of `name`.",
           "type": [
             "string",
             "null"
@@ -2455,6 +2067,7 @@
               "type": "null"
             }
           ],
+          "default": null,
           "description": "Positive full-join marker. Only `Some(Full)` grants implicit share\naccess. Absent, unreadable, or any other link means no share: a\nmail-only satellite is not registered here at all."
         },
         "name": {
@@ -2462,6 +2075,7 @@
           "type": "string"
         },
         "token-file": {
+          "default": null,
           "description": "Path to the pairing token file `phux pair` minted; the\ntoken itself never appears in `config.toml`.",
           "type": [
             "string",
@@ -2475,192 +2089,6 @@
       ],
       "type": "object"
     },
-    "SessionConfigEntry": {
-      "additionalProperties": false,
-      "description": "One coloured session in `config.toml`.",
-      "properties": {
-        "color": {
-          "description": "Palette id the session is drawn in; anything else fails the load.",
-          "type": "string"
-        },
-        "name": {
-          "description": "The session's name, matched exactly. The first entry for a name wins.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "color"
-      ],
-      "type": "object"
-    },
-    "ShareCfg": {
-      "additionalProperties": false,
-      "description": "`[share]`: one switch, the folders it serves, and the safety rails.\n\nOn by default, so the server answers the share channel. `enabled = false`\nrefuses that channel and lists nothing. Omitted quota and trash keys take\nthe shipped defaults; `excludes = []` lists every name.",
-      "properties": {
-        "bulk-delete-limit": {
-          "default": 20,
-          "description": "Removals one credential may complete in `bulk_delete_window_secs`\nbefore the next removal is held.",
-          "format": "uint32",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "bulk-delete-window-secs": {
-          "default": 10,
-          "description": "Seconds in one bulk-delete window.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "enabled": {
-          "default": true,
-          "description": "Serve the share channel. Off, the channel refuses and lists nothing.",
-          "type": "boolean"
-        },
-        "entries": {
-          "default": [],
-          "description": "The folders. Each `name` is the name a command uses.",
-          "items": {
-            "$ref": "#/definitions/ShareEntry"
-          },
-          "type": "array"
-        },
-        "entries-append": {
-          "default": [],
-          "description": "The folders. Each `name` is the name a command uses.",
-          "items": {
-            "$ref": "#/definitions/ShareEntry"
-          },
-          "type": "array"
-        },
-        "excludes": {
-          "default": [
-            ".git",
-            ".env",
-            "node_modules",
-            ".venv",
-            "target"
-          ],
-          "description": "Directory and file names that are listed and refused for read,\nwrite, and removal. Compared with the same fold as `.git`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "excludes-append": {
-          "default": [
-            ".git",
-            ".env",
-            "node_modules",
-            ".venv",
-            "target"
-          ],
-          "description": "Directory and file names that are listed and refused for read,\nwrite, and removal. Compared with the same fold as `.git`.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "max-file-bytes": {
-          "default": 8388608,
-          "description": "Most bytes one file may hold. The protocol ceiling is\n[`DEFAULT_SHARE_FILE_BYTES`].",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "max-share-bytes": {
-          "default": 10737418240,
-          "description": "Most bytes one share may hold, counting live files and trash.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "trash-ttl-secs": {
-          "default": 3600,
-          "description": "Seconds a removed file stays in `.phux-share/trash`.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "write-rate-bytes": {
-          "default": 33554432,
-          "description": "Bytes one credential may write during `write_rate_window_secs`.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "write-rate-window-secs": {
-          "default": 10,
-          "description": "Seconds in one write-rate window.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
-    "ShareEntry": {
-      "additionalProperties": false,
-      "description": "One folder, `[[share.entries]]`.",
-      "properties": {
-        "exclude": {
-          "description": "Satellite names that do not receive the implicit grant on this folder.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "exclude-append": {
-          "description": "Satellite names that do not receive the implicit grant on this folder.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "joined": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/JoinedAccess"
-            }
-          ],
-          "default": "rw",
-          "description": "Access a full join receives on this folder. Default `rw`."
-        },
-        "name": {
-          "description": "Share folder name: 1 to 64 bytes of `a-z`, `0-9`, and `-`.",
-          "type": "string"
-        },
-        "path": {
-          "description": "The directory, kept as written. `~` is not expanded here.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "path"
-      ],
-      "type": "object"
-    },
-    "Show": {
-      "description": "Which rows a view keeps.",
-      "oneOf": [
-        {
-          "const": "all",
-          "description": "Every row.",
-          "type": "string"
-        },
-        {
-          "const": "active",
-          "description": "Rows that are working or need you, and sessions holding one.",
-          "type": "string"
-        },
-        {
-          "const": "attention",
-          "description": "Rows that need you (blocked, asking, a finished agent unseen).",
-          "type": "string"
-        }
-      ]
-    },
     "SidebarCfg": {
       "additionalProperties": false,
       "description": "`[sidebar]`: the vertical window list.",
@@ -2669,7 +2097,7 @@
           "default": 50,
           "description": "Share of the sidebar body the Agents panel keeps, as a percent\n(default `50`, half). `0` drops the panel entirely.\n\nThe Agents panel on top and the Sessions panel below share\nthe body at a **fixed** line, whatever the agent population, so\ngaining or resolving an agent never moves Sessions. An empty Agents\npanel keeps its header and a quiet placeholder. Plugin sections claim\ntheir fixed bands first, and the whole sidebar yields below\n`width + chrome.min-pane-cols` columns.",
           "format": "uint8",
-          "maximum": 255,
+          "maximum": 100,
           "minimum": 0,
           "type": "integer"
         },
@@ -2677,34 +2105,6 @@
           "default": true,
           "description": "Show the sidebar (default `true`).",
           "type": "boolean"
-        },
-        "hosts": {
-          "default": true,
-          "description": "Segment the Sessions area by machine. Default `true`.\n\nThe attached server's sessions are always shown live. The other\nmachines (this one, when attached to a remote, and every `[[remote]]`\nhost) come from a *hosts provider*: a command that prints the\n`phux.hosts/v1` document, re-run every `hosts-refresh-secs`. `false`\nlists only the attached server's sessions and runs no provider.",
-          "type": "boolean"
-        },
-        "hosts-provider": {
-          "default": [],
-          "description": "Hosts provider argv. Empty (the default) runs this binary's own\n`ls --all --json`; any command printing the same shape replaces it,\nwhich is the same seam a plugin uses.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "hosts-provider-append": {
-          "default": [],
-          "description": "Hosts provider argv. Empty (the default) runs this binary's own\n`ls --all --json`; any command printing the same shape replaces it,\nwhich is the same seam a plugin uses.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "hosts-refresh-secs": {
-          "default": 10,
-          "description": "Seconds between hosts provider runs. Default `10`; at least 2.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": "integer"
         },
         "position": {
           "allOf": [
@@ -2724,21 +2124,6 @@
           "default": false,
           "description": "List sessions most recently used first instead of in the arranged\norder.",
           "type": "boolean"
-        },
-        "view": {
-          "default": null,
-          "description": "The view the sidebar opens with: a built-in (`sessions`,\n`projects`, `machines`, `attention`, `flat`) or a `[sidebar.views]`\nname. `sessions` when unset.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "views": {
-          "additionalProperties": {
-            "$ref": "#/definitions/ViewSpec"
-          },
-          "description": "`[sidebar.views.<name>]`: how a view nests, filters, orders, folds\nand draws the list ([`phux_config_core::views::ViewSpec`]). One\nnamed after a built-in replaces it.",
-          "type": "object"
         },
         "width": {
           "default": 20,
@@ -2940,17 +2325,23 @@
               "$ref": "#/definitions/UplinkLink"
             }
           ],
+          "default": "full",
           "description": "`full` dials the hub. `mail-only` and `share-only` do not, so the hub\nreaches no terminal here. Absent means `full`."
         },
         "mail-only": {
+          "default": null,
           "description": "v0.114 spelling of a mail-only uplink. `true` loads as `link = \"mail-only\"` and cannot be combined with another link.",
-          "type": "boolean"
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "name": {
           "description": "The satellite name the hub enrolled this server as: its\n`ResourceId::Satellite.host` on the hub.",
           "type": "string"
         },
         "server-name": {
+          "default": null,
           "description": "The TLS server name offered to the hub, when it is not `hub`'s host.",
           "type": [
             "string",
@@ -2987,164 +2378,6 @@
         }
       ]
     },
-    "ViewSpec": {
-      "additionalProperties": false,
-      "description": "`[sidebar.views.<name>]`: one way to organize the list. Every key is\noptional; an unset key is the `sessions` view's.",
-      "properties": {
-        "density": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/Density"
-            }
-          ],
-          "default": "comfortable",
-          "description": "`\"comfortable\"` (default) or `\"compact\"`."
-        },
-        "detail": {
-          "default": true,
-          "description": "Show each row's detail (its path, command or what it is doing).\nDefault `true`.",
-          "type": "boolean"
-        },
-        "fold": {
-          "default": [
-            "host"
-          ],
-          "description": "Levels whose groups start folded; the group holding what you are\nlooking at starts open, and the machine you are on never folds. A\ngroup you fold or open stays so. Default `[\"host\"]`: other machines\nstart folded.",
-          "items": {
-            "$ref": "#/definitions/Level"
-          },
-          "type": "array"
-        },
-        "fold-append": {
-          "default": [
-            "host"
-          ],
-          "description": "Levels whose groups start folded; the group holding what you are\nlooking at starts open, and the machine you are on never folds. A\ngroup you fold or open stays so. Default `[\"host\"]`: other machines\nstart folded.",
-          "items": {
-            "$ref": "#/definitions/Level"
-          },
-          "type": "array"
-        },
-        "group": {
-          "default": [
-            "host",
-            "session"
-          ],
-          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"session\"]`: sessions over their rows, with a machine\nheading only where the view lists more than this one.",
-          "items": {
-            "$ref": "#/definitions/Level"
-          },
-          "type": "array"
-        },
-        "group-append": {
-          "default": [
-            "host",
-            "session"
-          ],
-          "description": "Levels to nest by, outermost first: `host`, `project`, `session`,\n`state`, `kind`. `[]` lists every row flat. Default\n`[\"host\", \"session\"]`: sessions over their rows, with a machine\nheading only where the view lists more than this one.",
-          "items": {
-            "$ref": "#/definitions/Level"
-          },
-          "type": "array"
-        },
-        "hosts": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/HostScope"
-            }
-          ],
-          "default": "all",
-          "description": "`\"all\"` machines (default) or only `\"here\"`."
-        },
-        "kinds": {
-          "default": [],
-          "description": "Row kinds to keep: `terminal`, `document`, `tree`, `surface`. `[]`\n(default) keeps every kind.",
-          "items": {
-            "$ref": "#/definitions/Kind"
-          },
-          "type": "array"
-        },
-        "kinds-append": {
-          "default": [],
-          "description": "Row kinds to keep: `terminal`, `document`, `tree`, `surface`. `[]`\n(default) keeps every kind.",
-          "items": {
-            "$ref": "#/definitions/Kind"
-          },
-          "type": "array"
-        },
-        "merge-single": {
-          "default": false,
-          "description": "A session with one row draws as that row, its name beside it,\ninstead of a header over one row. Default `false`: every session is\nthe same label over its rows.",
-          "type": "boolean"
-        },
-        "order": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/Order"
-            }
-          ],
-          "default": "arranged",
-          "description": "`\"arranged\"` (default: the dragged order), `\"recent\"`, `\"name\"` or\n`\"attention\"`."
-        },
-        "show": {
-          "allOf": [
-            {
-              "$ref": "#/definitions/Show"
-            }
-          ],
-          "default": "all",
-          "description": "`\"all\"` rows (default), `\"active\"` (working or needs you) or\n`\"attention\"` (needs you)."
-        },
-        "title": {
-          "default": null,
-          "description": "The name the view picker and palette show; the table's name when unset.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
-    "VoiceCfg": {
-      "additionalProperties": false,
-      "description": "`[voice]`: the server-side transcriber behind `TRANSCRIBE`. The server\nruns the configured command rather than embedding a model.",
-      "properties": {
-        "timeout-secs": {
-          "default": null,
-          "description": "Seconds before the transcriber is killed. Unset means 30.",
-          "format": "uint64",
-          "minimum": 0,
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "transcriber": {
-          "default": null,
-          "description": "Transcriber argv. `{path}` is replaced by the clip's path (appended\nwhen absent); trimmed stdout is the transcript.",
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "transcriber-append": {
-          "default": null,
-          "description": "Transcriber argv. `{path}` is replaced by the clip's path (appended\nwhen absent); trimmed stdout is the transcript.",
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
     "Widget": {
       "anyOf": [
         {
@@ -3175,36 +2408,6 @@
         "kind"
       ],
       "type": "object"
-    },
-    "WindowSize": {
-      "description": "Which geometry wins when concurrent views of one Terminal disagree on\nsize (`defaults.window-size`). Mirrors tmux's `window-size`.",
-      "oneOf": [
-        {
-          "const": "smallest",
-          "description": "The smallest view's size; larger views letterbox (default).",
-          "type": "string"
-        },
-        {
-          "const": "largest",
-          "description": "The largest view's size; smaller views clamp.",
-          "type": "string"
-        },
-        {
-          "const": "latest",
-          "description": "The most recently resized view's size.",
-          "type": "string"
-        },
-        {
-          "const": "active",
-          "description": "The size of the view last used: the one that most recently typed,\nclicked, pasted, gained focus, attached or resized. Lets a phone and\na desktop share a pane without the idle one shrinking it.",
-          "type": "string"
-        },
-        {
-          "const": "manual",
-          "description": "A fixed size set only by an explicit `RESIZE_TERMINAL`.",
-          "type": "string"
-        }
-      ]
     }
   },
   "description": "Top-level config (`docs/config.md`).",
@@ -3288,26 +2491,17 @@
         "browser-shim": null,
         "clipboard-read": "deny",
         "clipboard-write": "allow",
-        "cwd-inheritance": "inherit-focused",
         "env": {},
-        "event-journal-bytes": 1048576,
-        "event-journal-entries": 4096,
-        "fixed-cwd": null,
         "history-bytes": 10485760,
         "history-limit": 50000,
         "keep-awake": "off",
         "lock-size": false,
         "mouse": true,
-        "retain-on-exit": false,
-        "retain-on-exit-max": 256,
-        "retain-on-exit-max-secs": 86400,
-        "retain-on-exit-secs": 600,
         "session-name-template": "${cwd-basename}",
         "shell": null,
         "shell-integration": false,
         "spawn-on-attach": null,
-        "term": "auto",
-        "window-size": "smallest"
+        "term": "auto"
       },
       "description": "Server-wide defaults: shell, `TERM`, scrollback, spawn policy."
     },
@@ -3370,7 +2564,9 @@
           "$ref": "#/definitions/LocalHostCfg"
         }
       ],
-      "default": {},
+      "default": {
+        "theme": null
+      },
       "description": "`[host]`: this machine as clients draw it (its colour override)."
     },
     "icons": {
@@ -3429,41 +2625,16 @@
       "default": {},
       "description": "`[labs]`: feature flags by id (`phux_config_core::labs::LABS`)."
     },
-    "limits": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/LimitsCfg"
-        }
-      ],
-      "default": {
-        "metadata-value-bytes": 262144
-      },
-      "description": "`[limits]`: server-enforced ceilings that are not per-pane defaults."
-    },
     "lua": {
       "allOf": [
         {
           "$ref": "#/definitions/LuaCfg"
         }
       ],
-      "default": {},
+      "default": {
+        "init": null
+      },
       "description": "`[lua]`: the Rex-compatible Lua configuration clients load."
-    },
-    "mirrors": {
-      "default": [],
-      "description": "Displays and windows a 1.x server keeps mirrored (`[[mirrors]]`). In\n2.0 it is `phux spawn --window screen`.",
-      "items": {
-        "$ref": "#/definitions/MirrorConfigEntry"
-      },
-      "type": "array"
-    },
-    "mirrors-append": {
-      "default": [],
-      "description": "Displays and windows a 1.x server keeps mirrored (`[[mirrors]]`). In\n2.0 it is `phux spawn --window screen`.",
-      "items": {
-        "$ref": "#/definitions/MirrorConfigEntry"
-      },
-      "type": "array"
     },
     "notifications": {
       "allOf": [
@@ -3481,19 +2652,6 @@
         "terminal-protocol": "auto"
       },
       "description": "Agent notifications the TUI posts (`[notifications]`)."
-    },
-    "organize": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/OrganizeCfg"
-        }
-      ],
-      "default": {
-        "jev": false,
-        "jev-key-command": null,
-        "offline": false
-      },
-      "description": "`[organize]`: the judge behind `phux organize`."
     },
     "plugin-settings": {
       "additionalProperties": {
@@ -3531,22 +2689,6 @@
         "tailnet-owner": false
       },
       "description": "`[policy]`: the server's authorization posture\n(`docs/remote.md#who-can-connect`)."
-    },
-    "producers": {
-      "default": [],
-      "description": "Commands the server keeps running as document producers\n(`[[producers]]`).",
-      "items": {
-        "$ref": "#/definitions/ProducerConfigEntry"
-      },
-      "type": "array"
-    },
-    "producers-append": {
-      "default": [],
-      "description": "Commands the server keeps running as document producers\n(`[[producers]]`).",
-      "items": {
-        "$ref": "#/definitions/ProducerConfigEntry"
-      },
-      "type": "array"
     },
     "projects": {
       "default": [],
@@ -3604,6 +2746,12 @@
         }
       ],
       "default": {
+        "activity": {
+          "bell": null,
+          "blocked": null,
+          "done": null,
+          "failed": null
+        },
         "answer-hold-ms": null,
         "bold-is-bright": null,
         "cell-width": null,
@@ -3627,6 +2775,9 @@
         "ground-image": null,
         "interface-size": null,
         "key-defaults": null,
+        "keys": {
+          "modes": {}
+        },
         "line-height": null,
         "markdown-viewer": null,
         "menu-bar-icon": null,
@@ -3674,56 +2825,6 @@
       },
       "type": "array"
     },
-    "sessions": {
-      "default": [],
-      "description": "`[[sessions]]`: the colour clients draw each named session in.",
-      "items": {
-        "$ref": "#/definitions/SessionConfigEntry"
-      },
-      "type": "array"
-    },
-    "sessions-append": {
-      "default": [],
-      "description": "`[[sessions]]`: the colour clients draw each named session in.",
-      "items": {
-        "$ref": "#/definitions/SessionConfigEntry"
-      },
-      "type": "array"
-    },
-    "share": {
-      "anyOf": [
-        {
-          "$ref": "#/definitions/ShareCfg"
-        },
-        {
-          "deprecated": true,
-          "description": "`[[share]]` is deprecated: move entries to `[[share.entries]]` and add `path`",
-          "items": {
-            "$ref": "#/definitions/LegacyShareEntry"
-          },
-          "type": "array"
-        }
-      ],
-      "default": {
-        "bulk-delete-limit": 20,
-        "bulk-delete-window-secs": 10,
-        "enabled": true,
-        "entries": [],
-        "excludes": [
-          ".git",
-          ".env",
-          "node_modules",
-          ".venv",
-          "target"
-        ],
-        "max-file-bytes": 8388608,
-        "max-share-bytes": 10737418240,
-        "trash-ttl-secs": 3600,
-        "write-rate-bytes": 33554432,
-        "write-rate-window-secs": 10
-      },
-      "description": "`[share]`: named folders this hub serves (`[[share.entries]]`).\n`enabled` defaults to on. Off, the share channel refuses and lists\nnothing. An empty `entries` list exposes nothing. `joined` is the\naccess a full join receives; `exclude` drops named machines from\nthat implicit grant."
-    },
     "sidebar": {
       "allOf": [
         {
@@ -3733,13 +2834,9 @@
       "default": {
         "agents-share": 50,
         "enabled": true,
-        "hosts": true,
-        "hosts-provider": [],
-        "hosts-refresh-secs": 10,
         "position": "left",
         "rail": true,
         "recent-first": false,
-        "view": null,
         "width": 20
       },
       "description": "Window sidebar (`[sidebar]`)."
@@ -3793,18 +2890,6 @@
         "$ref": "#/definitions/UplinkConfigEntry"
       },
       "type": "array"
-    },
-    "voice": {
-      "allOf": [
-        {
-          "$ref": "#/definitions/VoiceCfg"
-        }
-      ],
-      "default": {
-        "timeout-secs": null,
-        "transcriber": null
-      },
-      "description": "`[voice]`: the server-side transcriber behind `TRANSCRIBE`."
     }
   },
   "title": "Config",
