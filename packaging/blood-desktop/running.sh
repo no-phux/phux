@@ -1,13 +1,14 @@
 # shellcheck shell=bash
 # For a proof that what runs in a server goes on. Sourced after served.sh; whoever does that sets bin, the folder of phux,
 # and a HOME of its own. Another computer, `box`, is linked: a folder beside that HOME, reached by what stands in for ssh.
-mac=0 pid=
+mac=0 pid='' stays=''
 [ "$(uname -s)" != Darwin ] || mac=1
 phux() { "${bin:?}/phux" "$@"; }
 ends_all() {
   [ ! -x "$HOME.box/phux" ] || on_box server stop --yes >/dev/null 2>&1 || true
   phux server stop --yes >/dev/null 2>&1 || true
   [ -z "$pid" ] || kill "$pid" 2>/dev/null || true
+  [ -z "$stays" ] || kill -9 "$stays" 2>/dev/null || true
 }
 
 until_ok() { # COMMAND...: it may take 20 seconds
@@ -29,8 +30,19 @@ goes_on() { # WHEN WORD
   [ "$(server)" = "$pid" ] || fail "$1, it is another server"
   phux send-keys proof "$2" Enter
   until_ok echoed "$2" || fail "$1, what ran in the server does not answer: $(phux snapshot proof)"
+  still_there "$1" "$2"
   on_box_goes_on "$1" "$2"
   waits "$1"
+}
+# A program that ignores the hangup. It says its number with each word, so another one in its place would show.
+stays_pid() { stays="$(phux snapshot stays | sed -n 's/^stays \([0-9]*\)$/\1/p')"; [ -n "$stays" ]; }
+is_gone() { ! kill -0 "$1" 2>/dev/null; }
+it_heard() { phux snapshot stays | grep -qx "$stays heard $1"; }
+still_there() { # WHEN WORD
+  kill -0 "$stays" 2>/dev/null || fail "$1, process $stays, which ignores the hangup, is gone"
+  phux send-keys stays "$2" Enter
+  until_ok it_heard "$2" || fail "$1, process $stays is not in its pane: $(phux snapshot stays)"
+  echo "ok    $1, process $stays, which ignores the hangup, is still in its pane"
 }
 ends_well() { # ARGUMENT...
   local said status=0
@@ -80,6 +92,10 @@ waits() { # WHEN: the question is open
 begins() { # A server with a session in which something runs, a chat, a question and a linked computer.
   links
   phux new --json -s proof -- /bin/cat >/dev/null
+  # shellcheck disable=SC2016 # Its own shell reads that.
+  phux new --json -s stays -- /bin/sh -c \
+    'trap "" HUP; echo "stays $$"; while :; do if read -r word; then echo "$$ heard $word"; else sleep 1; fi; done' >/dev/null
+  until_ok stays_pid || fail "the program that ignores the hangup does not start"
   phux chat new plan >/dev/null
   phux ask --json --id deploy --suggest yes proof "Go on?" >/dev/null
   says first
@@ -94,6 +110,7 @@ starts_twice() { # RELEASE WORD...: no server runs, and that phux starts one wit
   for day in one two; do
     before="$pid"
     phux server stop --yes
+    [ "$day" = two ] || until_ok is_gone "$stays" || fail "process $stays is left of a server that was stopped"
     phux server --ensure || fail "$release took a server over, and starts none itself"
     pid="$(server)"
     [ "$pid" != "$before" ] || fail "the server did not end"
