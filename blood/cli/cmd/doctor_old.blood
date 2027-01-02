@@ -28,7 +28,7 @@ pub fn too_old() -> Vec<Check> needs { std.sys.Env, std.sys.Fs } {
     among(p)
 }
 
-/// Each with the last version that knows only 1.x. The old app never learns: Phux Blood takes its place.
+/// Each with the last version that knows only 1.x. The old app never learns: the app of 2.0 takes its place.
 pub fn among(p: Places) -> Vec<Check> needs { std.sys.Fs } {
     let out: Vec<Check> = []
     out.append_cloned(look("the phux plugin of Claude Code", (0, 9, 0), "claude plugin update phux@phux", claude(p)))
@@ -141,13 +141,13 @@ priv fn wanted(file: str, package: str) -> Option<str> needs { std.sys.Fs } {
     .Some(if said.starts_with("@") { said[1..].clone() } else { NEWEST })
 }
 
-/// Whoever has Phux Blood needs the old one no more, though it may still be there.
+/// Whoever has the app of 2.0 needs the old one no more, though it may still be there.
 priv fn app(p: Places) -> Option<Installed> needs { std.sys.Fs } {
-    for dir in p.apps { if there("${dir}/Phux Blood.app") || there("${dir}/phux-blood") { return .None } }
+    for dir in p.apps { if there("${dir}/Phux Blood.app") || there("${dir}/phux-blood") || id_of("${dir}/Phux.app") == .Some("sh.phux.blood") { return .None } }
     for dir in p.apps {
         for name in ["Phux.app", "Phux Rune.app"] {
-            let plist = std.sys.Fs.read_text("${dir}/${name}/Contents/Info.plist") ?? { continue }
-            let version = before(after(after(plist, "<key>CFBundleShortVersionString</key>") ?? "", "<string>") ?? "", "</string>") ?? { continue }
+            if id_of("${dir}/${name}") != .Some("sh.phux.rune") { continue }
+            let version = phux.update.plist_text("${dir}/${name}/Contents/Info.plist", "CFBundleShortVersionString") ?? { continue }
             if numbers(version) is .Some(_) { return .Some(Installed { version }) }
         }
         let release = (std.sys.Fs.read_text("${dir}/phux-rune/phux-rune.release") ?? "").trim().clone()
@@ -155,3 +155,5 @@ priv fn app(p: Places) -> Option<Installed> needs { std.sys.Fs } {
     }
     .None
 }
+
+priv fn id_of(app: str) -> Option<str> needs { std.sys.Fs } { phux.update.plist_text("${app}/Contents/Info.plist", "CFBundleIdentifier") }

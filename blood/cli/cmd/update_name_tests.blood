@@ -1,0 +1,200 @@
+namespace phux.update
+
+priv const NAMED: str = "Phux.app"
+priv const FORMER: str = "Phux Blood.app"
+priv const KEPT: str = ".phux-blood-previous/app"
+
+pub fn info_of(id: str) -> str { "<dict>\n\t<key>CFBundleIdentifier</key>\n\t<string>${id}</string>\n</dict>" }
+
+/// Something in `dir` with that id.
+priv fn bundle(dir: str, name: str, id: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all("${dir}/${name}/Contents/Resources")?
+    put_file("${dir}/${name}/Contents/Info.plist", info_of(id), 0o644)?
+    "${dir}/${name}"
+}
+
+/// A Mac's app of ours in `dir`, of the build `marker`.
+priv fn our_app(dir: str, name: str, marker: str) -> str needs { std.sys.Fs } fails { std.sys.IoError } {
+    let app = bundle(dir, name, OURS)?
+    put_file("${app}/${of_mac().build}", marker, 0o644)?
+    app
+}
+
+priv fn build_in(dir: str, name: str) -> str needs { std.sys.Fs } { text_of("${dir}/${name}/${of_mac().build}") }
+
+priv fn names(dir: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let all: Vec<str> = [e.name.clone() for e in std.sys.Fs.list(dir)?]
+    all.sort()
+    all
+}
+
+priv fn naming(dir: str) -> Done needs { std.sys.Fs, std.os.Libc } {
+    let done = Done {}
+    take_name(of_mac(), dir, mut done)
+    done
+}
+
+/// Which folder it is, whatever its name.
+priv fn folder_number(path: str) -> u64 needs { std.os.Libc } fails { std.os.Errno } { std.sys.stat_ino(std.os.lstat_bytes(std.bytes.of_str(path))?) }
+
+test "an app with its former name gets the one of now" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.tmp_root()?
+        let before = folder_number(our_app(dir, FORMER, "app")?)?
+        let done = naming(dir)
+        assert done.renamed && !done.older_went && done.said[0].contains("/Phux.app now; if it is open, quit it and open it again")
+        assert names(dir)? == [NAMED] && of_mac().find(dir) == .Some("${dir}/${NAMED}")
+        assert folder_number("${dir}/${NAMED}")? == before
+        assert naming(dir).said.is_empty()
+    }
+}
+
+test "the app goes back into the folder that the Dock knows" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.tmp_root()?
+        let known = folder_number(our_app(dir, KEPT, "old")?)?
+        let _ = our_app(dir, FORMER, "new")?
+        assert naming(dir).renamed && folder_number("${dir}/${NAMED}")? == known
+        assert build_in(dir, NAMED) == "new" && build_in(dir, KEPT) == "old"
+        // The next time it is there already.
+        std.sys.Fs.rename("${dir}/${NAMED}", "${dir}/${FORMER}")?
+        assert naming(dir).renamed && folder_number("${dir}/${NAMED}")? == known
+    }
+}
+
+/// Blood's last phux knows no new name. It puts next's app there, and the phux of next names it.
+test "an app of the channel blood gets the name on next, and its former one on the way back" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.tmp_root()?
+        let (blood, next) = ("blood.${"a".repeat(40)}\n", "next.${"b".repeat(40)}\n")
+        let known = folder_number(our_app(dir, KEPT, blood)?)?
+        let _ = our_app(dir, FORMER, next)?
+        assert naming(dir).renamed && names(dir)? == [PREVIOUS, NAMED]
+        assert folder_number("${dir}/${NAMED}")? == known && build_in(dir, NAMED) == next && build_in(dir, KEPT) == blood
+        put_file("${dir}/phux", "words of blood's last phux", 0o755)?
+        assert give_back(of_mac(), dir, "${dir}/phux") is .Some(_) && of_mac().find(dir) == .Some("${dir}/${FORMER}")
+    }
+}
+
+test "an end between two steps leaves a whole app" {
+    provide { std.sys.Host, std.os.Libc } {
+        for steps in 1..3 {
+            let dir = "${std.r#test.tmp_root()?}/${steps}"
+            let _ = our_app(dir, KEPT, "old")?
+            let _ = our_app(dir, FORMER, "new")?
+            let _ = bundle(dir, OLDER_ASIDE, OLDER)?
+            put_file("${dir}/${PREVIOUS}/${STAYED}", "", 0o644)?
+            for at in 0..steps {
+                let end = ["", "/Contents"][at]
+                assert exchanged("${dir}/${FORMER}${end}", "${dir}/${KEPT}${end}")
+                assert of_mac().find(dir) == .Some("${dir}/${FORMER}")
+            }
+            assert naming(dir).renamed && names(dir)? == [PREVIOUS, OLDER_ASIDE, NAMED]
+            assert !build_in(dir, NAMED).starts_with("nothing") && !build_in(dir, KEPT).starts_with("nothing")
+        }
+    }
+}
+
+test "the older app is put aside and kept whole" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.tmp_root()?
+        let _ = our_app(dir, FORMER, "app")?
+        for name in [NAMED, "Phux Rune.app"] { put_file("${bundle(dir, name, OLDER)?}/file", name, 0o644)? }
+        let done = naming(dir)
+        assert done.renamed && done.older_went && done.said[0].contains("/.phux-older-app; delete it when you like")
+        assert names(dir)? == [OLDER_ASIDE, "${OLDER_ASIDE}-2", NAMED]
+        assert build_in(dir, NAMED) == "app" && text_of("${dir}/${OLDER_ASIDE}/file") == NAMED
+    }
+}
+
+test "nothing is touched where there is no app of ours" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.tmp_root()?
+        let _ = bundle(dir, NAMED, OLDER)?
+        assert naming(dir).said.is_empty() && names(dir)? == [NAMED]
+    }
+}
+
+test "what is not ours keeps its name" {
+    provide { std.sys.Host, std.os.Libc } {
+        for case in ["foreign", "link", "empty", "file"] {
+            let dir = "${std.r#test.tmp_root()?}/${case}"
+            let app = our_app(dir, FORMER, "app")?
+            match case {
+                "foreign" => { let _ = bundle(dir, NAMED, "org.other")? },
+                "link" => std.sys.Fs.symlink(bundle(dir, "older", OLDER)?, "${dir}/${NAMED}")?,
+                "empty" => std.sys.Fs.create_dir("${dir}/${NAMED}")?,
+                _ => put_file("${dir}/${NAMED}", "", 0o644)?,
+            }
+            let before = names(dir)?
+            let done = naming(dir)
+            assert !done.renamed && !done.older_went && done.said[0].contains("is not ours and stays") && done.said[0].contains("move the other one away")
+            assert names(dir)? == before && of_mac().find(dir) == .Some(app.clone())
+        }
+    }
+}
+
+test "of two copies the one with the name stays" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.tmp_root()?
+        let _ = our_app(dir, NAMED, "one")?
+        let _ = our_app(dir, FORMER, "two")?
+        assert naming(dir).said[0].contains("a second copy") && names(dir)? == [OLDER_ASIDE, NAMED] && build_in(dir, NAMED) == "one"
+    }
+}
+
+test "after the way back an older phux finds the app" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.tmp_root()?
+        let (new, old) = ("${dir}/new", "${dir}/old")
+        put_file(new, "words .phux-older-app", 0o755)?
+        put_file(old, "words Phux.app", 0o755)?
+        let _ = our_app(dir, NAMED, "app")?
+        assert give_back(of_mac(), dir, new) is .None && give_back(of_mac(), dir, "${dir}/gone") is .None
+        assert (give_back(of_mac(), dir, old) ?? "").contains("Phux Blood.app, so it has that name again") && build_in(dir, FORMER) == "app"
+        // And forward again.
+        assert naming(dir).renamed
+        // Something else there is no app of ours, and stays.
+        put_file("${dir}/${FORMER}", "mine", 0o644)?
+        assert (give_back(of_mac(), dir, old) ?? "").contains("can't update the app")
+        assert text_of("${dir}/${FORMER}") == "mine" && build_in(dir, NAMED) == "app"
+    }
+}
+
+test "on Linux one entry of the menu is Phux" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.r#test.tmp_root()?
+        let (older, ours) = ("${dir}/${OLDER}.desktop", "${dir}/${OURS}.desktop")
+        put_file(older, "older", 0o644)?
+        let done = Done {}
+        tidy_menu(dir, mut done)
+        assert done.said.is_empty() && there(older)
+        put_file(ours, "[Desktop Entry]\nName=Phux Blood\nExec=\"/x/phux-blood\" %U\n", 0o644)?
+        tidy_menu(dir, mut done)
+        assert text_of(ours) == "[Desktop Entry]\nName=Phux\nExec=\"/x/phux-blood\" %U\n"
+        assert done.older_went && done.said.len() == 1 && names(dir)? == [OLDER_ASIDE, "${OURS}.desktop"] && text_of("${dir}/${OLDER_ASIDE}") == "older"
+        // A link is somebody's own doing.
+        std.sys.Fs.symlink("elsewhere", older)?
+        let again = Done {}
+        tidy_menu(dir, mut again)
+        assert again.said.is_empty()
+    }
+}
+
+test "the menu is that of the home that HOME names" {
+    if is_mac() { return }
+    provide { std.sys.Host, std.os.Libc } {
+        let home = std.r#test.tmp_root()?
+        let entries = "${home}/.local/share/applications"
+        std.sys.Fs.make_dir_all(entries)?
+        for id in [OURS, OLDER] { put_file("${entries}/${id}.desktop", "[Desktop Entry]\nName=Phux Blood\n", 0o644)? }
+        let done = Done {}
+        provide { std.sys.Env.Test } {
+            std.sys.Env.Test.set("HOME", home)
+            std.sys.Env.Test.set("XDG_DATA_HOME", "")
+            tidy_menus(mut done)
+        }
+        assert done.older_went && names(entries)? == [OLDER_ASIDE, "${OURS}.desktop"]
+        assert text_of("${entries}/${OURS}.desktop") == "[Desktop Entry]\nName=Phux\n"
+    }
+}
