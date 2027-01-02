@@ -113,6 +113,8 @@ pub enum Action {
     KillSession,
     /// The same for the session with this live id, whatever it is called by now.
     KillSessionId { id: u32 },
+    /// Finds out what plugins keep with that session, for an app that asks by itself.
+    AskMissed { id: u32 },
     /// Puts a session where `onto` stands, which makes room.
     MoveSession { id: u32, onto: u32 },
     /// Takes away a session that holds nothing. The server refuses any other.

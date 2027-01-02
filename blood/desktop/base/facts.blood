@@ -191,6 +191,8 @@ pub struct Session {
     pub in_view: bool = false,
     /// The person folded it in the list, on this computer.
     pub folded: bool = false,
+    /// A sentence about what plugins keep with it, once the person was asked whether to end it.
+    pub missed: str = "",
     /// Its key in the stored order, once the server has said it.
     pub key: Option<str> = .None,
     /// Where that order puts it. `UNPLACED` when it does not name it.

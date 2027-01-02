@@ -212,3 +212,14 @@ pub fn Link.towards(l: Link, name: str, start: Start) -> Link {
     if l.sessions.named(name) is .Some(key) { to.host = l.host; to.session = .Some(key) }
     to
 }
+
+/// Reads a value that is kept with a session. Answered by `DATA` or by an error with this number.
+pub fn Link.read_data(mut l: Link, mut out: std.bytes.Bytes, session: Key, key: str) -> u32 {
+    let request = l.number()
+    let body = std.bytes.Bytes.new()
+    put_uint(mut body, 1, request.to_u64(), 4)
+    bphux.put_field(mut body, 4, std.bytes.of_str("{\"session\":\"${session.text()}\"}"))
+    bphux.put_field(mut body, 5, std.bytes.of_str(key))
+    bphux.put_frame(mut out, DATA_READ, body)
+    request
+}

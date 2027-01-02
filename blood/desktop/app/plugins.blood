@@ -7,6 +7,8 @@ pub const PLUGINS: str = "plugin-list"
 
 pub struct Plugins {
     pub all: Vec<bphux.state.Plugin> = [],
+    /// What they may keep with a session, also those that are off.
+    keepers: Vec<bphux.state.Keeper> = [],
     /// Those that are off or not in order too, for the person to see.
     every: Vec<desk.base.PluginInfo> = [],
     /// What they open links with.
@@ -63,6 +65,7 @@ pub fn App.heard_plugins(mut a: App, news: desk.base.News) {
     if status != .Some(0) { return }
     let .Some(all) = bphux.state.read_plugins(std.bytes.of_str(out)) else { return }
     a.plugins.all = move all
+    a.plugins.keepers = bphux.state.read_keepers(std.bytes.of_str(out))
     a.plugins.every = every_of(out)
     a.plugins.openers = []
     let v = std.json.decode<std.json.Value>(out) ?? { return }
@@ -119,6 +122,7 @@ pub fn App.drop_session(mut a: App, drop: SessionDrop) {
     if a.lines[n].listed != a.plugins.listed {
         a.lines[n].listed = a.plugins.listed
         a.lines[n].core.client.plugins = a.plugins.all.clone()
+        a.lines[n].core.client.keepers = a.plugins.keepers.clone()
         a.lines[n].core.state_dir = a.plugins.dir.clone()
     }
     let host_part = if drop.from_computer.is_empty() { "" } else { "\"host\":${std.json.encode(drop.from_computer)}," }
@@ -131,7 +135,7 @@ pub fn App.drop_session(mut a: App, drop: SessionDrop) {
 pub fn App.settle_plugins(mut a: App) {
     let runs: Vec<(desk.base.LineId, bphux.state.PluginRun)> = []
     for l in mut a.lines {
-        if l.listed != a.plugins.listed { l.listed = a.plugins.listed; l.core.client.plugins = a.plugins.all.clone(); l.core.state_dir = a.plugins.dir.clone() }
+        if l.listed != a.plugins.listed { l.listed = a.plugins.listed; l.core.client.plugins = a.plugins.all.clone(); l.core.client.keepers = a.plugins.keepers.clone(); l.core.state_dir = a.plugins.dir.clone() }
         for r in std.mem.take(mut l.core.running) { runs.push((l.id, r.clone())) }
         for f in std.mem.take(mut l.acting.failed) {
             a.plugins.fails(f.run.plugin, .Some(Failure { name: a.plugins.title_of(f.run), how: f.how.clone(), said: f.said.clone() }))
