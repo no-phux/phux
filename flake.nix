@@ -419,24 +419,14 @@
           inherit (pkgs) actionlint shellcheck just nodejs_26 python3 jq minisign;
         };
 
-        packages =
-          let
-            rust = pkgs.callPackage ./nix/package.nix {
-              inherit toolchain zigPinned;
-              crane = crane.mkLib pkgs;
-            };
-            blood = pkgs.callPackage ./nix/phux-blood.nix {
-              # Of it: the engine with its compiler, and phux-edge.
-              inherit rust;
-              bun = bunPinned;
-            };
-            # In the sandbox of a Mac the clang for the page can't start yet (blood/SWITCH.md).
-            phux = if system == "aarch64-darwin" then rust else blood;
-          in
-          {
-            inherit phux;
-            default = phux;
+        packages = {
+          default = self.packages.${system}.phux;
+          phux = pkgs.callPackage ./nix/phux.nix {
+            inherit toolchain zigPinned;
+            crane = crane.mkLib pkgs;
+            bun = bunPinned;
           };
+        };
 
         formatter = pkgs.nixfmt-rfc-style;
       }

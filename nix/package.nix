@@ -1,4 +1,4 @@
-# The phux in Rust, which Nix still gives a Mac. Elsewhere phux (nix/phux-blood.nix)
+# The phux in Rust, which Nix still gives an Intel Mac. phux (nix/phux-blood.nix)
 # takes its engine and its phux-edge from here.
 #
 # libghostty-vt-sys would download a prebuilt engine or clone Ghostty, and the

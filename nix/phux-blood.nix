@@ -17,14 +17,6 @@
   rust,
 }:
 let
-  inherit (builtins.fromJSON (builtins.readFile ../.config/released-phux.json)) version;
-  last = version;
-in
-# Blood publishes no compiler that runs on one.
-assert lib.throwIf (stdenv.hostPlatform.system == "x86_64-darwin")
-  "there is no phux for an Intel Mac any more. The last one is ${last}: nix profile install github:no-phux/phux/v${last}"
-  true;
-let
   inherit (rust) edge engine version;
   inherit (engine) compiler source;
   pinned = file: builtins.fromJSON (builtins.readFile file);

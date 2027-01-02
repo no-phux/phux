@@ -108,7 +108,7 @@ jobs:
           skipPush: ${{ github.event_name == 'pull_request' }}
           pushFilter: '(-source$|nixpkgs\.tar\.gz$)'
       - run: nix build -L .#phux
-      # On a Mac it is still the one in Rust (blood/SWITCH.md).
+      # On a Mac it is the published file (nix/phux-mac.nix).
       - name: It runs, with its edge inside, and finds no other phux
         if: runner.os == 'Linux'
         run: sh blood/server/alone.sh --no-page result/bin/phux

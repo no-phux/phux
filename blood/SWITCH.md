@@ -28,8 +28,8 @@ the owner, and for this list to be empty. Whoever mends one of these takes its l
 - On a Mac: programs that start late, and a build signed by Apple that keeps the permissions that a person gave.
 - On a Mac: a managed profile, whose rules bind this phux and its edge as they bind the one in Rust.
 - On a Mac: the time until a typed letter is seen, much output at once, and the signed log, each beside the phux that is out.
-- `nix build` on a Mac, which can't start the clang for the page yet. If that stays, Nix takes the published file with its
-  hash there, and never a build without the sandbox.
+- `nix build` on a Mac. It takes the published file with its hash from `.config/released-phux.json` (`nix/phux-mac.nix`), as the
+  clang for the page can't start in the sandbox there. Who moves that file to a newer release moves Nix on a Mac too.
 - All that `phux` is packed as: Nix, deb, rpm, the archives, and the list of parts (SBOM) with Blood and the edge in it.
 - `phux update` from what is out to this one, with a phone, a paired computer, an open question, a page, a chat and mail.
 - Both phuxes give the same answers in `just beside-stable`, also for approvals, and for a question with `until`.
@@ -57,6 +57,18 @@ The switch of `next` lands as one commit, so that one commit takes it back:
 Never give out an old build again: `phux update` takes no commit that it knows to be older. And until `stable` has switched too, the
 server in Rust stays on main whole, builds, and reads what the one in Blood leaves. The judge tries that only with the release in
 `.config/released-phux.json`, so whoever changes the hand-over in Rust tries the way back from Blood with that build.
+
+## If `stable` has to go back
+
+1. One person goes back at once: `phux update --rollback` to the phux before the last update, or `phux update --version v2.2.2` to
+   the last one in Rust. What runs goes on.
+2. Everybody gets a good one by a higher number. Nobody is led to an older one, and no release is taken away or given out again.
+3. Mostly that is a mend in Blood. If it has to be Rust again: the switch of `stable` lands as one commit too, and its revert builds
+   the next release in Rust, from the server, the builder and the tests that are on main. `next` may
+   stay in Blood, as it was before that switch.
+
+So until `stable` has held for a while nobody deletes the crates of the server and the command line, or what builds and tests them.
+The owner of the plan says when.
 
 ## Decided by the owner, not by a commit
 
