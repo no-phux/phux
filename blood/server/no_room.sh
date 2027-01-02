@@ -1,9 +1,11 @@
 #!/bin/sh
 # What has to hold where the edge can't be unpacked: sh no_room.sh noexec|full PHUX. On a disk that lets nothing run, and on
 # one that is full, the server says so, opens terminals all the same, leaves nothing written by half, and has its edge
-# once there is a place. PHUX is a release, with its edge inside. Linux alone: it mounts a small disk in memory, with sudo.
+# once there is a place. What ends while the store can take nothing is kept later, with its own time, and no upgrade comes
+# before that. PHUX is a release, with its edge inside. Linux alone: it mounts a small disk in memory, with sudo.
 set -u
 how=$1
+tools=$(cd "$(dirname "$0")/../../tools/src/blood" && pwd)
 here=$(mktemp -d)
 disk=$here/state server=
 mkdir -p "$here/home/.config/phux" "$here/bin" "$here/nothing" "$here/run" "$disk"
@@ -21,6 +23,7 @@ sudo -n mount -t tmpfs -o "size=96m,mode=700,uid=$(id -u)" phux "$disk" || exit 
 
 no() {
     echo "NOT: $1"
+    if [ -e "$here/up" ]; then cat "$here/up"; fi
     echo "--- the log"; tail -n 20 "$here/log"
     echo "--- the disk"; df -k "$disk"; find "$disk" -ls
     exit 1
@@ -57,6 +60,24 @@ says() { phux snapshot "$1" | grep -q "$2"; }
 types() { phux send-keys "$1" "$2" Enter; }
 opens() { phux new --json -s "$1" >"$here/out" && types "$1" 'echo from-$((40+2))' && within 10 says "$1" from-42; }
 goes_on() { types "$1" 'echo still-$((40+3))' && within 10 says "$1" still-43; }
+# What the next upgrade says is in up.
+upgrades() { phux upgrade >"$here/up" 2>&1; }
+no_upgrade() { ! upgrades; }
+no_change() { ! phux rename two other 2>"$here/up" && grep -q "is full" "$here/up"; }
+shell_of() { rm -f "$here/pid"; types "$1" "echo \$\$ >'$here/pid'" && within 10 test -s "$here/pid" && cat "$here/pid"; }
+# Typed into the same shells of the same server.
+all_go_on() { [ "$(shell_of one) $(shell_of two)" = "$shells" ] && phux status --json | grep -q "\"pid\": $server,"; }
+stands() { phux resource show "$three" | grep -q "$1"; }
+now() { date +%s%3N; }
+# When the program in the third terminal ended, as the server tells a client. No command prints it.
+ended_at() {
+    session=$(phux resource show "$three" --json | sed -n 's/^ *"session": "\([a-z2-7]\{26\}\)".*/\1/p')
+    bun -e 'const { Peer } = await import(process.argv[1]);
+        const { peer } = await Peer.greet(process.argv[2]);
+        const { blocks } = await peer.view(process.argv[3]);
+        console.log(blocks.find(({ block }) => "@" + block.alias === process.argv[4]).block.run.ended);
+        peer.close();' "$tools/peer.ts" "$here/run/phux-no-room/phux2.sock" "$session" "$three"
+}
 has_edge() { grep -lz "^$disk/.*/phux-edge" /proc/[0-9]*/cmdline 2>/dev/null | grep -q .; }
 has_no_edge() { ! has_edge; }
 nothing_by_half() { [ -z "$(find "$disk" -name '.new-*' -o -name phux-edge)" ]; }
@@ -104,4 +125,38 @@ hold "and stays" has_edge
 if logged "the edge is stopped"; then no "the edge is of this build"; fi
 hold "the terminal went on meanwhile" says one from-42
 hold "another one opens" opens two
+if [ "$how" = full ]; then
+    # What ends while the store can take nothing.
+    shells="$(shell_of one) $(shell_of two)"
+    phux new --json --empty -s three >"$here/out"
+    three=$(phux spawn --session three --retain -- /bin/sh -c "until [ -e '$here/go' ]; do /bin/sleep 0.1; done; exit 3")
+    hold "a third one runs a command" within 10 stands "state: running"
+    fill 0
+    hold "the store takes no change on a full disk" no_change
+    went=$(now)
+    : >"$here/go"
+    hold "nor the end of that command" within 10 logged "what happens is not kept until the store works again"
+    grep "what happens is not kept" "$here/log"
+    hold "an upgrade is refused meanwhile" no_upgrade
+    cat "$here/up"
+    # It comes before the one that there is no room for a copy of the store.
+    hold "because of what waits for the store" grep -q "the store can't take what happened here" "$here/up"
+    hold "the server and its terminals go on" all_go_on
+    sleep 5
+    hold "the end is not on record yet" stands "state: running"
+    room=$(now)
+    rm "$disk/filler"
+    hold "with room again it is" within 10 stands "exit: status 3"
+    ended=$(ended_at)
+    echo "it ended $((ended - went)) ms after it was told to, and there was room after $((room - went)) ms"
+    # A clock that is set meanwhile may move it a little.
+    off=$((ended - went))
+    hold "with the time at which it happened" [ "${off#-}" -lt 2000 ]
+    hold "then the upgrade goes through" upgrades
+    cat "$here/up"
+    hold "the one that ended stays so" within 10 stands "exit: status 3"
+    hold "with the same time" [ "$(ended_at)" = "$ended" ]
+    hold "and the others go on in the next server" all_go_on
+    hold "with an edge" within 40 has_edge
+fi
 echo "all went well"

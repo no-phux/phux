@@ -282,9 +282,11 @@ priv fn key_rows(s: State, f: desk.base.Facts) -> Vec<Row> {
     let wanted = bphux.input.Wanted.new(s.query)
     let out: Vec<Row> = []
     let scored: Vec<(i64, u64)> = []
+    // Rows under a finger show no keys, but this page is for the keyboard that a phone can have, in words.
+    let hand = f.hand is .Some(_)
     for c in f.commands {
-        let keys = f.keys_of(c.name)
-        if keys.is_empty() { continue }
+        let keys = if hand { f.key_words(c.name) } else { f.keys_of(c.name) }
+        if keys.is_empty() || hand && !in_window(f, c) { continue }
         let why = desk.base.why_not(f, c.needs)
         let row = Row { title: c.title.clone(), detail: why.clone(), keys: keys.clone(), said: f.key_words(c.name), why, marks: wanted.marks(c.title), go: .Run { name: c.name.clone() } }
         if wanted.is_empty() { out.push(move row); continue }

@@ -62,11 +62,14 @@ test "a question whose time is over leaves the open list of a phone" {
     assert !s.has("Delete the cache?") && s.app.windows[0].facts.waiting.is_empty()
 }
 
-/// The first answer of the only question in the list.
-priv fn yes_at(d: Desk) -> Option<ui.Rect> {
-    let box = ui.Id.root().child("w").child("window").child("over").child("low").child("card").child("area").child("keys").child("box")
-    for rows in ["rows", "rows ${d.app.windows[0].areas.waiting.turns}"] {
-        if d.scene.rect_of(box.child(rows).child("c0").child("choices").child("pick0")) is .Some(r) { return .Some(r) }
+/// Where that stands in the card of the open list.
+priv fn in_card(d: Desk, id: str, path: str) -> Option<ui.Rect> {
+    let w: view Window = d.app.windows[0]
+    let c = desk.waiting.cards(w.areas.waiting, w.facts).find({ c => c.id == id })?
+    let key = desk.waiting.card_key(c)
+    for rows in ["rows", "rows ${w.areas.waiting.turns}"] {
+        let over = desk.base.Over { area: "waiting", what: "list", keys: "keys/box/${rows}/${key}/${path}" }
+        if d.scene.rect_of(over_keys(over, w.facts)) is .Some(r) { return .Some(r) }
     }
     .None
 }
@@ -79,25 +82,76 @@ priv fn rests(live: u64, move d: Desk, block: bphux.server.Key, at: (f32, f32), 
     let s = Fake { app: move d.app, live }
     if changes { s.tell(asks_of(block, 2, "Delete everything?"))?; let _ = s.turn(4)?; assert s.has("Delete everything?") }
     d = Desk { app: move s.app, scene: move d.scene, shell: move d.shell }
+    d.scene.invalidate()
     d.shows()
     d.put(.Up { x: at.0, y: at.1 })
     answers_sent(mut d.app.lines[0].core)
 }
 
-test "a finger that is down when the question changes answers neither" {
-    for changes in [false, true] {
-        let s = held(393.0, 852.0)?
-        s.tell(confirms(1, "Delete the cache?"))?
-        let _ = s.turn(1)?
-        s.app.command("waiting")
-        s.did = true
-        let _ = s.turn(2)?
-        let d = desk_of(move s.app)
-        let yes = yes_at(d) ?? { assert false; return }
-        assert yes.h >= desk.base.TOUCH
-        let want: Vec<u64> = if changes { [] } else { [1] }
-        std.test.assert_eq("changes ${changes}", rests(s.live, move d, BLOCKS[0], (yes.x + 0.5 * yes.w, yes.y + 0.5 * yes.h), changes)?, want)
+/// What becomes of the first question while a finger is down.
+@derive(Copy, Eq, Show)
+priv enum Then { Stands, Anew, Reworded, Gone, Answerless, Offers }
+
+priv fn Fake.becomes(mut s: Fake, then: Then) fails { std.Malformed } {
+    if then is .Anew | .Gone { s.tell("{\"ask_over\":{\"block\":\"${BLOCKS[0].text()}\",\"ask\":\"q\"}}")? }
+    if then is .Anew { s.tell(asks_of(BLOCKS[0], 3, "Delete everything?").replace("\"id\":\"q\"", "\"id\":\"other\""))? }
+    if then is .Reworded { s.tell(asks_of(BLOCKS[0], 3, "Delete everything?"))? }
+    if then is .Answerless { s.tell(asks_of(BLOCKS[0], 3, "Delete everything?").replace("\"answerable\":true", "\"answerable\":false"))? }
+    // The same question, with another answer where the first was.
+    if then is .Offers { s.tell(confirms(2, "Delete the cache?").replace("\"confirm\"", "{\"choice\":{\"options\":[{\"id\":\"0\",\"label\":\"Everything\"},{\"id\":\"1\",\"label\":\"Yes\"}]}}"))? }
+}
+
+/// The open list on a phone, or on a computer, with a first question of revision 2 and a second of revision 7 if `two`.
+/// Without `focus` the one that was chosen has just been asked anew, so that no field has the keyboard.
+priv fn list_open(hand: bool, two: bool, focus: bool) -> Fake fails { std.Malformed } {
+    let s = held(393.0, 852.0)?
+    if !hand { s.app.hand = .None; s.app.windows[0].facts.window = ui.WindowInfo { w: 1000.0, h: 700.0, scale: 2.0, focused: true } }
+    s.tell(confirms(if focus { 2 } else { 1 }, if focus { "Delete the cache?" } else { "Go on?" }))?
+    s.did = true
+    let _ = s.turn(1)?
+    s.app.command("waiting")
+    s.did = true
+    let _ = s.turn(2)?
+    if !focus { s.tell(confirms(2, "Delete the cache?"))?; let _ = s.turn(3)? }
+    if two { s.tell(asks_of(BLOCKS[1], 7, "Drop the database?"))?; let _ = s.turn(4)? }
+    s
+}
+
+priv fn Fake.id_of(s: Fake, text: str) -> str {
+    for w in s.app.windows[0].facts.waiting { if (w.text ?? "") == text { return w.id.clone() ?? "" } }
+    ""
+}
+
+test "an answer that is held down goes to its own question or to none, whatever the list becomes" {
+    let wrong: Vec<str> = []
+    for n in 0..8u64 {
+        let (hand, two, focus) = (n % 2 == 0, n / 2 % 2 == 1, n / 4 == 1)
+        for then in [Then.Stands, .Anew, .Reworded, .Gone, .Answerless, .Offers] {
+            for second in [false, true] {
+                if second && !two { continue }
+                let s = list_open(hand, two, focus)?
+                let what = "hand ${hand} two ${two} focus ${focus} ${then} second ${second}"
+                let id = s.id_of(if second { "Drop the database?" } else { "Delete the cache?" })
+                let live = s.live
+                let d = desk_of(move s.app)
+                let yes = in_card(d, id, "${desk.talk.answers_key(id, ["Yes", "No"])}/pick0") ?? { std.test.assert_eq(what, "no button", ""); return }
+                let (x, y) = (yes.x + 0.5 * yes.w, yes.y + 0.5 * yes.h)
+                let _ = answers_sent(mut d.app.lines[0].core)
+                d.put(.Down { x, y })
+                let s = Fake { app: move d.app, live }
+                s.becomes(then)?
+                let _ = s.turn(5)?
+                d = Desk { app: move s.app, scene: move d.scene, shell: move d.shell }
+                d.scene.invalidate()
+                d.shows()
+                d.put(.Up { x, y })
+                let sent = answers_sent(mut d.app.lines[0].core)
+                let own: u64 = if second { 7 } else { 2 }
+                if if then is .Stands { sent != [own] } else { sent.any({ r => !second || r != own }) } { wrong.push("${what}: ${sent}") }
+            }
+        }
     }
+    std.test.assert_eq(std.text.join(wrong, "\n"), wrong.len(), 0)
 }
 
 /// A conversation on a phone whose agent asks.
@@ -125,5 +179,65 @@ test "a finger that is down in a conversation when its question changes answers 
         let d = desk_of(move s.app)
         let want: Vec<u64> = if changes { [] } else { [1] }
         std.test.assert_eq("changes ${changes}", rests(s.live, move d, AGENT, yes, changes)?, want)
+    }
+}
+
+test "an approval that is held down is not given to the one that comes into its place" {
+    for n in 0..8u64 {
+        let (hand, changes, two) = (n % 2 == 0, n / 2 % 2 == 1, n / 4 == 1)
+        let s = held(393.0, 852.0)?
+        if !hand { s.app.hand = .None; s.app.windows[0].facts.window = ui.WindowInfo { w: 1000.0, h: 700.0, scale: 2.0, focused: true } }
+        s.app.lines.push(holding(7, "box", ["aa", "bb"][..if two { 2 } else { 1 }]))
+        let at = s.app.lines.len() - 1
+        s.did = true
+        let _ = s.turn(2)?
+        s.app.command("waiting")
+        s.app.windows[0].areas.waiting.fresh = false
+        s.did = true
+        let _ = s.turn(3)?
+        let d = desk_of(move s.app)
+        let yes = in_card(d, "aa", "decide/Approve") ?? { std.test.assert_eq("${n}", "no button", ""); return }
+        let (x, y) = (yes.x + 0.5 * yes.w, yes.y + 0.5 * yes.h)
+        d.put(.Down { x, y })
+        if changes {
+            d.app.lines[at].core.approvals = [bphux.input.ApprovalRow { id: "bb", title: "Close pane @2", who: "" }]
+            d.app.lines[at].core.approvals_due = true
+            let _ = d.app.catch_up(false)
+            // The finger rests for longer than the list wants to be read.
+            d.app.windows[0].areas.waiting.fresh = false
+            d.scene.invalidate()
+            d.shows()
+            // The next one has its button there, unless the list became shorter above it.
+            if !two || !hand { assert (in_card(d, "bb", "decide/Approve") ?? ui.Rect.zero()).contains(x, y) }
+        }
+        d.put(.Up { x, y })
+        std.test.assert_eq("${n}", [w.id.clone() for w in d.app.windows[0].areas.waiting.deciding], if changes { [] } else { ["aa"] })
+    }
+}
+
+test "Return sends nothing to a question that took the place of the one that was chosen" {
+    for n in 0..4u64 {
+        let (hand, typed) = (n % 2 == 0, n / 2 == 1)
+        let s = list_open(hand, true, true)?
+        let (first, second) = (s.id_of("Delete the cache?"), s.id_of("Drop the database?"))
+        s.app.windows[0].areas.waiting.drafts = []
+        s.app.told(0, .Waiting(.Typed { id: second.clone(), text: "Yes" }))
+        s.app.told(0, .Waiting(.Typed { id: first.clone(), text: if typed { "Yes" } else { "" } }))
+        let _ = answers_sent(mut s.app.lines[0].core)
+        // Return is pressed for the first, and read after the change.
+        let live = s.live
+        let d = desk_of(move s.app)
+        let s = Fake { app: move d.app, live }
+        s.becomes(.Anew)?
+        let _ = s.turn(5)?
+        d = Desk { app: move s.app, scene: move d.scene, shell: move d.shell }
+        d.scene.invalidate()
+        d.shows()
+        if d.app.windows[0].top() is .Some(o) { d.put(.Focus { id: over_keys(o, d.app.windows[0].facts) }) }
+        for _ in 0..2u64 { d.press(.Enter, ui.Mods {}) }
+        std.test.assert_eq("hand ${hand} typed ${typed}", answers_sent(mut d.app.lines[0].core), [])
+        // The one half typed is told of as lost, and the other keeps its own words.
+        let w: view desk.waiting.State = d.app.windows[0].areas.waiting
+        assert w.moved.any({ m => m.id == first }) == typed && desk.waiting.draft_for(w, second) == "Yes" && w.drafts.len() == 1
     }
 }

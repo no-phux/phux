@@ -8,7 +8,7 @@ test "return sends the answer, and does not send one the agent has left" {
     let s = State {}
     let out = desk.base.Out {}
     update(mut s, f, .Typed { id: "q1", text: "Yes" }, mut out)
-    update(mut s, f, .Send, mut out)
+    update(mut s, f, .Send { id: "q1" }, mut out)
     assert out.asks.any({ a => a is .Input { act: .Answer { id, text, .. }, .. } && id == "q1" && text == .Some("Yes") })
     f.waiting = []
     assert !cards(s, f).any({ c => c.about is .Moved })
@@ -21,7 +21,7 @@ test "return does not decide an approval, and its own key does" {
     holds(mut s, f, approvals("[{\"id\":\"aa\",\"method\":\"KILL_RESOURCE\"}]"), mut desk.base.Out {})
     read_it(mut s, f)
     let out = desk.base.Out {}
-    update(mut s, f, .Send, mut out)
+    update(mut s, f, .Send { id: "aa" }, mut out)
     assert out.asks.is_empty()
     assert fault(s).contains("own key")
     update(mut s, f, .Decide { id: "aa", yes: true, shown: ["aa"] }, mut out)
@@ -96,11 +96,11 @@ test "Tab writes one suggested answer after the other, and leaves what the perso
     let s = State {}
     let out = desk.base.Out {}
     for (by, text) in [(1i64, "да"), (1, "нет"), (1, "да"), (-1, "нет")] {
-        update(mut s, f, .Suggest { by }, mut out)
+        update(mut s, f, .Suggest { id: "q1", by }, mut out)
         std.test.assert_eq("suggested", draft_for(s, "q1"), text)
     }
     update(mut s, f, .Typed { id: "q1", text: "later" }, mut out)
-    update(mut s, f, .Suggest { by: 1 }, mut out)
+    update(mut s, f, .Suggest { id: "q1", by: 1 }, mut out)
     assert draft_for(s, "q1") == "later" && !out.asks.any({ a => a is .Input { .. } })
 }
 
@@ -291,12 +291,12 @@ test "a list that opened by itself answers nothing, though a question waits, unt
     let none = desk.base.Out {}
     update(mut s, f, .Typed { id: "q1", text: "rm" }, mut none)
     update(mut s, f, .Choice { id: "q1", text: "Yes" }, mut none)
-    update(mut s, f, .Send, mut none)
+    update(mut s, f, .Send { id: "q1" }, mut none)
     assert none.asks.is_empty() && draft_for(s, "q1").is_empty()
     // A tap on an answer where that button was sends nothing either.
     update(mut s, f, .Rest, mut none)
     update(mut s, f, .Choice { id: "q1", text: "Yes" }, mut none)
-    update(mut s, f, .Send, mut none)
+    update(mut s, f, .Send { id: "q1" }, mut none)
     assert !s.alone && !none.asks.any({ a => a is .Input { .. } })
     read_it(mut s, f)
     read_it(mut s, f)

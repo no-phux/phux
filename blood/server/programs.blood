@@ -119,17 +119,20 @@ pub fn Host.came_up(mut h: Host, maker: u64, proof: wire.Secret, was_proven: boo
     if !all.contains(line) { all.push(line) }
     h.proofs.insert(name.clone(), all)
     h.declared.insert(name.clone(), h.makers[i].declaration.clone())
-    if (h.makers.find { m => m.is_there() && m.generation is .Some(_) && m.name == name && m.line == line }) is .Some(before) {
+    let was = h.makers.find { m => m.is_there() && m.generation is .Some(_) && m.name == name && m.line == line }
+    // From here on it is there, so that what the one before it had is kept for it.
+    h.makers[i].generation = .Some(generation)
+    if was is .Some(before) {
         h.tell_maker(name, before.generation ?? generation, .Replaced(creator.Replaced {}))
         h.program_went(before.id, "its successor registered")
     }
     let runs = h.on_record(name, line, was_proven)
     let at = h.program(maker) ?? { return }
     h.makers[at].p.expected = [(run.block.block, run.run) for run in runs if h.is_claimed_by(name, (run.block.block, run.run), line)]
-    h.makers[at].generation = .Some(generation)
     let limits = wire.Limits { record: LONGEST_RECORD, snapshot: LONGEST_SNAPSHOT, event: LONGEST_EVENT, asks: MOST_ASKS, blocks: MOST_BLOCKS, credit: CREDIT }
     let standing = wire.Standing { host: h.m.host, server: h.server, limits, runs }
-    h.makers[at].told.push(.Ready(creator.Ready { request_id: 0, generation, standing, proof }))
+    // Before what it has to stop already.
+    h.makers[at].told.insert(0, .Ready(creator.Ready { request_id: 0, generation, standing, proof })) ?? {}
     h.tells_stops()
     h.refresh_facts(name)
 }

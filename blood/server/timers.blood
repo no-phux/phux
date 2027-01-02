@@ -41,6 +41,8 @@ pub enum Due {
     ComeBack,
     /// Phux's own programs that ended again and again.
     OwnAgain,
+    /// What the store could not take is tried again.
+    Store,
     /// The store has to have a copy of each day.
     Copy,
     /// Programs were asked to stop what ends with this server.
@@ -108,6 +110,7 @@ pub fn Host.step(mut h: Host) {
             .Unanswered(number) => h.no_stamp(number),
             .Prune => h.prunes(),
             .Copy => h.copies(),
+            .Store => h.is_time_for_store(),
             .Comes(number) => h.did_not_come(number),
             .Returns(number) => h.did_not_return(number),
             .ComeBack => h.programs_come_back(),

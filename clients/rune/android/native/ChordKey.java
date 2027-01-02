@@ -2,7 +2,7 @@ package dev.phux.phone;
 
 import android.view.KeyEvent;
 
-/** The character of a key for a chord with Ctrl. A layout without Latin letters, such as the Korean or the
+/** The character of a key for a chord with Ctrl or Meta. A layout without Latin letters, such as the Korean or the
  *  Russian one, writes another letter on the key C, and Ctrl+C there is still Ctrl+C. A layout that moves the Latin
  *  letters moves Android's codes with them. */
 final class ChordKey {
@@ -28,5 +28,10 @@ final class ChordKey {
             case KeyEvent.KEYCODE_SLASH: return '/';
             default: return written;
         }
+    }
+
+    /** A key with its UI_MOD_* above it. Android presses a held key again, and Blood does a command only for the first. */
+    static int packed(int key, boolean cmd, boolean ctrl, boolean alt, boolean shift, boolean again) {
+        return ((cmd ? 1 : 0) | (shift ? 2 : 0) | (alt ? 4 : 0) | (ctrl ? 8 : 0) | (again ? 16 : 0)) << 16 | key;
     }
 }

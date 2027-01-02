@@ -205,7 +205,6 @@ pub fn App.told(mut a: App, w: u64, move msg: Msg) {
             a.windows[w].facts.window = info
             if info.focused { a.keyed_win = a.windows[w].id }
             a.quick_focus(w)
-            for h in a.windows[w].frames { if a.numbered(h.line) is .Some(n) { a.lines[n].core.act(.WindowFocus { focused: info.focused }) } }
         },
         .Bar { clicks } => a.windows[w].barred = clicks,
         .TuiInput { input } => if std.mem.replace(mut a.windows[w].tui, .None) is .Some(t) {
@@ -296,7 +295,7 @@ pub fn App.carry_out(mut a: App, w: u64, mut out: desk.base.Out) {
             .Under { on, col, row } => a.look_under(w, on, col, row),
             .LinkAt { on, col, row } => a.ask_link_at(w, on, col, row, mut out),
             .OpenWith { plugin, id } => a.open_by(w, plugin, id),
-            .PluginCard { yes } => a.answer_card(yes, mut out),
+            .PluginCard { yes, asked } => a.answer_card(yes, asked, mut out),
             .PluginFailure { id } => a.plugins.shows_again(id),
             .LookForUpdates { on } => { a.updates.wanted = on },
             .CopySelect { on } => { a.copy_select = on; for g in mut a.panes.all { g.view.copy_on_select = on } },

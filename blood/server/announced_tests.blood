@@ -173,7 +173,7 @@ test "a question that is settled is asked again only under a higher revision" {
     }
 }
 
-test "an end that the store could not take counts when it is said again" {
+test "an end that the store could not take counts once, also when it is said again" {
     let t = acme_and_other()?
     let _ = t.announces(t.acme, "t")?
     let block = t.has(t.acme, "t")
@@ -182,9 +182,11 @@ test "an end that the store could not take counts when it is said again" {
     if s.hear(std.bytes.of_str(ended)) is .Said(what) { t.b.h.hear_program(t.at(t.acme), what, 0) }
     t.b.store_says(false)
     assert t.b.h.m.blocks.get_cloned(block) is .Some(row) && row.run is .Some(run) && run.state == .Running
-    assert t.says(t.acme, ended)? == ""
+    assert t.says(t.acme, ended)? == "" && t.b.h.m.blocks.contains(block)
+    t.b.later_by(1000)
+    t.b.settle()
     // It is no block to keep once it is over.
-    assert t.b.h.m.blocks.get_cloned(block) is .None
+    assert t.b.h.m.blocks.get_cloned(block) is .None && !t.b.h.has_work()
 }
 
 priv fn asks_till(id: str, revision: u64, until: u64) -> str {

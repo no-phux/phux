@@ -47,6 +47,4 @@ The struct is the only declaration. Its comment is the help, each field is an op
 - QUIC, TLS and iroh: `phux.there` is the one place that goes to another computer, and lets `phux-edge pipe` do it, which
   `phux.place.edge()` unpacks, or finds beside a build that has none inside. `phux.far` says which computer a target is on: `link.of` is for a change, `link.of_read`
   for what only shows, and `link.of_here` for what works on this computer alone.
-- `phux update`: a channel's new name (`channel_was`, and `next` in the file of one that says `blood`). When it comes, a dry
-  run neither renames the file nor says so, and keeps `channel_was` in its JSON (ffba9b829f).
 - How much a 1.x server beside this one still has.
