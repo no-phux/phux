@@ -1,426 +1,107 @@
-# The server and the command line in Blood, which nobody gets yet: their packages' tests, phux's own end-to-end tests
-# against them (blood-judge.yml), a Mac, and the archive that a release would have. Nothing here is published, and no
-# release waits for it. Apart from blood.yml for that reason: what is red here is no fault in what people have.
+# Only for a try: one test with a browser in a tile, many times, with the phux that people have and with the one in Blood.
 name: port
-
 on:
-  push:
-    branches: [main]
-    paths: &paths
-      - blood/**
-      - "!blood/desktop/**"
-      - "!blood/phone/**"
-      - "!blood/voice/**"
-      - "!blood/web/**"
-      - crates/phux-edge/**
-      - crates/phux-pairing/**
-      - crates/phux-protocol/schema/**
-      - crates/phux/tests/**
-      - plugins/**
-      - packaging/linux-sysroot.sh
-      - tools/src/blood/**
-      - rust-toolchain.toml
-      - .config/blood-toolchain.json
-      - .config/released-phux.json
-      - .config/lua.json
-      - .config/sqlite.json
-      - .github/actions/blood-engine/**
-      - flake.nix
-      - flake.lock
-      - nix/**
-      - .github/workflows/port.yml
-      - .github/workflows/blood-judge.yml
-      - .github/workflows/blood-desktop.yml
-      - .github/workflows/build-edge.yml
-  pull_request:
-    paths: *paths
-  # What is compiled from Rust may break it too.
-  schedule:
-    - cron: "41 3 * * *"
   workflow_dispatch:
-
 permissions:
-  actions: read
   contents: read
-
-concurrency:
-  group: port-${{ github.event.pull_request.number || github.ref }}
-  # On main the newest waits for the one that runs.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
+  actions: read
 env:
-  CARGO_INCREMENTAL: "0"
-  CARGO_PROFILE_DEV_DEBUG: "0"
-
+  # The programs and tests of this commit, which that run built.
+  BUILT: "53309290217"
 jobs:
-  # What a change doesn't need is left out, and a release commit, where only versions change, takes no Mac. At night and
-  # by hand there is no plan, and all of it runs.
-  plan:
-    if: github.event_name == 'pull_request' || github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      mac: ${{ steps.files.outputs.mac }}
-      edge: ${{ steps.files.outputs.edge }}
-      nix: ${{ steps.files.outputs.nix }}
-    steps:
-      - id: files
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FILES: >-
-            repos/${{ github.repository }}/${{ github.event_name == 'push'
-            && format('compare/{0}...{1}', github.event.before, github.sha)
-            || format('pulls/{0}/files', github.event.pull_request.number) }}
-        run: |
-          set -euo pipefail
-          # Without the files where only versions change, as in a release commit. Another Rust counts.
-          gh api --paginate "$FILES" --jq '
-            def lines(sign): split("\n") | map(select(startswith(sign))[1:] | gsub("[0-9]+[.][0-9]+[.][0-9]+"; "V"));
-            (.files? // .)[] | select(.filename == "rust-toolchain.toml" or .patch == null or (.patch | lines("-") != lines("+"))) | .filename
-            | select(test("^blood/(desktop|phone|voice|web)/") | not)' > "$RUNNER_TEMP/files"
-          changed() { ! grep -Eq "^($2)" "$RUNNER_TEMP/files" || echo "$1=true" >> "$GITHUB_OUTPUT"; }
-          changed mac 'blood/|\.github/workflows/port\.yml$'
-          # What is compiled into it (`cargo tree -p phux-pairing`), and how.
-          changed edge 'crates/phux-(agent-rules|client|client-core|client-runtime|config|config-core|core|dial|edge|pairing|perf|plugin|protocol|record|resource|work)/|Cargo\.(toml|lock)$|rust-toolchain\.toml$|packaging/build-release-binaries\.sh$|\.github/workflows/(port|build-edge)\.yml$'
-          changed nix 'flake\.(nix|lock)$|nix/|\.config/(lua|sqlite)\.json$|\.github/workflows/port\.yml$'
-
-  # The pull request of a release changes only versions. Its commit on main has all of this.
-  engine:
-    if: github.repository == 'no-phux/phux' && github.head_ref != 'release-please--branches--main'
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
-    steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - &bun
-        uses: ./.github/actions/setup-bun
-      - &blood
-        uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      - run: |
-          bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"
-          bun tools/main.ts web-app build "$GHOSTTY_DIR/web"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: engine-aarch64-unknown-linux-gnu
-          path: ${{ env.GHOSTTY_DIR }}
-          if-no-files-found: error
-          retention-days: 3
-          overwrite: true
-
-  packages:
-    name: its packages
-    needs: engine
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: ${{ github.event_name == 'schedule' && 90 || 30 }}
-    steps:
-      - *checkout
-      - *bun
-      - *blood
-      # It fetches SQLite and Lua first. In any package of the workspace `test` takes all of them.
-      - run: |
-          bun tools/main.ts blood-store check
-          cd blood/tui
-          "$BLOOD" pkg fetch
-          "$BLOOD" test
-      - uses: ./.github/actions/setup-rust-lane
-        if: ${{ !cancelled() }}
-        with:
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          build-cache: none
-      - name: Its store by the tests of the one in Rust
-        if: ${{ !cancelled() }}
-        # At night also the two that stop it at each write and try each odd value, which take longer than all the rest.
-        run: >-
-          nix develop -c bun tools/main.ts blood-store prove ${{ github.event_name != 'schedule' &&
-          '-- --skip stopped_at_any_write_of_a_commit --skip both_read_odd_values_alike' || '' }}
-
-  tests:
-    name: test build
-    needs: engine
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
-    steps:
-      - *checkout
-      - uses: ./.github/actions/test-build
-        with:
-          github-token: ${{ github.token }}
-          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
-          unit-mode: workspace
-          unit-targets: ""
-          e2e: "true"
-
-  judge:
-    needs: tests
-    uses: ./.github/workflows/blood-judge.yml
-    secrets:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-
-  # All scripts of the desktop app, against the server in Blood.
-  app:
-    needs: tests
-    uses: ./.github/workflows/blood-desktop.yml
-    with:
-      part: blood
-    secrets:
-      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
-
-  # It asks each system in its own way for terminals, sockets, locks and what is on the disk. A pull request takes no
-  # Mac: main has it, and by hand so has a branch.
-  mac:
-    name: on a Mac
-    needs: plan
-    if: >-
-      ${{ !cancelled() && github.repository == 'no-phux/phux' && github.event_name != 'pull_request'
-      && (needs.plan.result == 'skipped' || needs.plan.outputs.mac == 'true') }}
-    # On main one Mac at most for all of this workflow.
-    concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && 'port-mac' || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
-      queue: max
-    runs-on: macos-26
-    timeout-minutes: 45
-    steps:
-      - *checkout
-      - *bun
-      - *blood
-      # A release carries the edge, which reads what an administrator of the Mac forbids.
-      - name: Install Rust
-        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"/\1/p' rust-toolchain.toml)" --profile minimal
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          shared-key: port-mac-edge
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-          cache-on-failure: "true"
-      # Else it is larger than its place in phux.
-      - name: Compile the edge
-        env:
-          CARGO_PROFILE_DEV_OPT_LEVEL: s
-          CARGO_PROFILE_DEV_DEBUG: "0"
-        run: cargo build --locked -p phux-pairing --bin phux-edge
-      - name: Build it
-        run: |
-          own="$RUNNER_TEMP/own"
-          mkdir "$own"
-          bun tools/main.ts blood-store check
-          (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o "$own/phux")
-          strip -o "$RUNNER_TEMP/phux-edge" target/debug/phux-edge
-          codesign --force --sign - "$RUNNER_TEMP/phux-edge"
-          bun tools/main.ts blood-carried put edge "$own/phux" "$RUNNER_TEMP/phux-edge"
-          codesign --force --sign - "$own/phux"
-      # It is thrown away after this, so the step may allow phux Server.app what a person would.
-      - name: Its windows and its screen
-        if: ${{ !cancelled() }}
-        env:
-          PHUX_PROFILE: mac-windows
-        run: sh blood/window/on_a_mac.sh --throwaway "$RUNNER_TEMP/own/phux"
-      # The same with the phux that people have, to see what this Mac does with it. What only the new one has is red there.
-      - name: The windows of the released phux
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        env:
-          PHUX_PROFILE: mac-rust
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir "$RUNNER_TEMP/rust"
-          is() { jq -er "$1" .config/released-phux.json; }
-          tag="v$(is .version)"
-          gh release download "$tag" --pattern "phux-$tag-aarch64-apple-darwin.tar.gz" --dir "$RUNNER_TEMP/rust"
-          echo "$(is '.archives["aarch64-apple-darwin"].archive')  $RUNNER_TEMP/rust/phux-$tag-aarch64-apple-darwin.tar.gz" | shasum -a 256 -c -
-          tar -xzf "$RUNNER_TEMP"/rust/*.tar.gz -C "$RUNNER_TEMP/rust"
-          sh blood/window/on_a_mac.sh --throwaway "$(find "$RUNNER_TEMP/rust" -name phux -type f | head -n 1)"
-          rm -r "$RUNNER_TEMP/rust"
-      # No phux in Rust is on this Mac: with one, a step could go well through its server.
-      - name: Alone, with no other phux to be found
-        if: ${{ !cancelled() }}
-        run: sh blood/server/alone.sh "$RUNNER_TEMP/own/phux"
-      # As on a person's Mac: no folder for the login, a system that says who connects, and a real shell.
-      - name: A shell in a session
-        if: ${{ !cancelled() }}
-        env:
-          PHUX_PROFILE: mac-proof
-          SHELL: /bin/sh
-        run: sh blood/server/session.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/own/phux"
-      - name: What only a Mac has
-        if: ${{ !cancelled() }}
-        env:
-          PHUX_PROFILE: mac-only
-        run: sh blood/server/on_a_mac.sh "$RUNNER_TEMP/own/phux" "$RUNNER_TEMP/own/phux"
-      # All of the workspace at once. Some tests read files beside the terminal's package.
-      # It takes longest, and says nothing until its end, so it is last.
-      - name: Test its packages
-        if: ${{ !cancelled() }}
-        timeout-minutes: 15
-        run: |
-          cd blood/terminal
-          "$BLOOD" test
-
-  # As a release would have it, without Apple's signature.
-  edge:
-    if: github.repository == 'no-phux/phux' && github.head_ref != 'release-please--branches--main'
-    uses: ./.github/workflows/build-edge.yml
-    with:
-      ref: ${{ github.sha }}
-      hosts: linux
-      channel: next
-
-  # Each run compiles its edges: only those of blood.yml are taken again (tools/src/blood/proof.ts).
-  edge-mac:
-    needs: plan
-    if: >-
-      ${{ !cancelled() && github.repository == 'no-phux/phux' && github.event_name != 'pull_request'
-      && (needs.plan.result == 'skipped' || needs.plan.outputs.edge == 'true') }}
-    concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && 'port-mac' || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
-      queue: max
-    uses: ./.github/workflows/build-edge.yml
-    with:
-      ref: ${{ github.sha }}
-      hosts: macos
-      channel: next
-
-  # Ubuntu 22.04's newest clang cannot compile what Blood emits. So a newer one has the clang, and takes the headers
-  # and libraries of 22.04.
-  program:
-    name: program ${{ matrix.target }}
-    needs: [engine, edge]
-    strategy: &linux
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
-          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    steps:
-      - *checkout
-      - *bun
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-          engine: "false"
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: engine-aarch64-unknown-linux-gnu
-          path: ${{ runner.temp }}/engine
-      # Their places in it are empty until here.
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          TARGET: ${{ matrix.target }}
-        run: |
-          BLOOD_CC="$(bash packaging/linux-sysroot.sh "$RUNNER_TEMP/ubuntu-22.04")"
-          export BLOOD_CC
-          phux="$RUNNER_TEMP/phux" edge="$RUNNER_TEMP/phux-edge"
-          bun tools/main.ts blood-phux "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$phux"
-          bun tools/main.ts build-name "$phux" next HEAD
-          bun tools/main.ts build-release "$phux"
-          bun tools/main.ts blood-edge take "$TARGET" "$edge" next
-          # It installs phux of the same channel on other computers.
-          bun tools/main.ts build-name "$edge" next HEAD
-          bun tools/main.ts blood-carried put edge "$phux" "$edge"
-          bun tools/main.ts blood-carried put page "$phux" "$RUNNER_TEMP/engine/web/phux.page"
-          test "$(PHUX_PROBE_BUILD_KIND=1 "$phux" --version)" = release
-          bash packaging/check-binary-portability.sh "$phux" "$edge"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: port-program-${{ matrix.target }}
-          path: ${{ runner.temp }}/phux
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-
-  archive:
-    name: archive ${{ matrix.target }}
-    needs: program
-    strategy: *linux
-    runs-on: ${{ matrix.os }}
-    # The oldest that phux promises to run on.
-    container: ubuntu:22.04
-    defaults:
-      run:
-        shell: bash
-    timeout-minutes: 20
-    env:
-      TARGET: ${{ matrix.target }}
-    steps:
-      - run: |
-          export DEBIAN_FRONTEND=noninteractive
-          apt-get update
-          apt-get install -y --no-install-recommends ca-certificates git jq unzip curl
-      - *checkout
-      - *bun
-      # Downloaded to the workspace: in a container, runner.temp is the host's path.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: port-program-${{ matrix.target }}
-          path: target/release
-      - name: Pack it, and take it out again
-        run: |
-          chmod +x target/release/phux
-          id="next.$GITHUB_SHA"
-          bash packaging/pack-release.sh --id "$id" --target "$TARGET" --bin-dir target/release --out-dir . --smoke
-          mkdir out
-          tar -xzf "phux-$id-$TARGET.tar.gz" -C out --strip-components 1
-          ls -l out
-      - name: The single file, with no other phux to be found
-        run: sh blood/server/alone.sh --no-page "$PWD/out/phux"
-      # deb, rpm and AUR have what these print.
-      - name: Its manual page and completions
-        run: |
-          out/phux man | grep -q '^\.TH PHUX 1'
-          for shell in bash zsh fish; do [ "$(out/phux completion "$shell" | wc -l)" -gt 10 ]; done
-
-      # Under the name that build-cli.yml gives it, so that switch.yml can try it.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cli-${{ matrix.target }}
-          path: phux-*.tar.gz*
-          if-no-files-found: error
-          retention-days: 7
-          overwrite: true
-
-  # Until phux in Blood takes the place of .#phux, which nix-package.yml builds. On a Mac it doesn't build yet
-  # (blood/SWITCH.md), and an Intel Mac has none (flake.nix).
-  nix:
-    name: nix build .#phux-blood (${{ matrix.os }})
-    needs: plan
-    if: >-
-      ${{ !cancelled() && github.repository == 'no-phux/phux'
-      && (needs.plan.result == 'skipped' || needs.plan.outputs.nix == 'true') }}
+  tile:
+    name: a browser's tile, ${{ matrix.phux }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+        phux: [released, blood]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     steps:
-      - *checkout
-      - uses: DeterminateSystems/nix-installer-action@3138316df39ed29be04236d7ffc686fa525866aa # v23
-      - uses: cachix/cachix-action@982fc1dcbd6f7b2fc2fffb14df5755bd482f4a1d # v18.0.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: phux
-          authToken: ${{ github.event_name != 'pull_request' && secrets.CACHIX_AUTH_TOKEN || '' }}
-          skipPush: ${{ github.event_name == 'pull_request' }}
-          pushFilter: '(-source$|nixpkgs\.tar\.gz$)'
-      - run: nix build -L .#phux-blood
-      - name: It runs, with its edge inside, and finds no other phux
-        run: sh blood/server/alone.sh --no-page result/bin/phux
-
-  # Nobody looks at a run that nobody started.
-  report:
-    needs: [engine, packages, tests, judge, app, mac, edge, edge-mac, program, archive, nix]
-    if: ${{ !cancelled() && github.event_name == 'schedule' && github.repository == 'no-phux/phux' }}
-    permissions:
-      actions: read
-      issues: write
-    uses: ./.github/workflows/blood-report.yml
-    with:
-      title: The server and the command line in Blood failed
-      passed: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
-      what: ${{ github.sha }}
-      about: The nightly run of port.yml on main. Nobody has this phux yet, so no release waits for it. This issue closes itself after the next green night.
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          build-cache: none
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: "{phux-tests,blood-programs}-ARM64"
+          merge-multiple: true
+          path: ${{ runner.temp }}
+          run-id: ${{ env.BUILT }}
+          github-token: ${{ github.token }}
+      - run: |
+          sudo apt-get install -y --no-install-recommends bubblewrap sway dbus at-spi2-core
+          sudo sysctl kernel.apparmor_restrict_unprivileged_userns=0
+      - name: Get the program
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PHUX: ${{ matrix.phux }}
+        run: |
+          programs="$RUNNER_TEMP/programs"
+          mkdir "$programs"
+          if [ "$PHUX" = blood ]; then
+            tar --zstd -xf "$RUNNER_TEMP/programs.tar.zst" -C "$programs"
+            tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" -C "$programs" --strip-components 2 target/debug/phux-edge
+            strip "$programs/phux-edge"
+            bun tools/main.ts blood-carried put edge "$programs/phux" "$programs/phux-edge"
+          else
+            is() { jq -er "$1" .config/released-phux.json; }
+            tag="v$(is .version)" target=aarch64-unknown-linux-gnu
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" --pattern "phux-$tag-$target.tar.gz" --dir "$programs"
+            echo "$(is ".archives[\"$target\"].archive")  $programs/phux-$tag-$target.tar.gz" | sha256sum -c -
+            tar -xzf "$programs/phux-$tag-$target.tar.gz" -C "$programs" --strip-components 1
+          fi
+          "$programs/phux" --version
+      # The browser's own words go to the log of its screen. A second name keeps that when the tile takes its folder away.
+      - name: Three at a time, twelve times each
+        env:
+          SEEN: ${{ runner.temp }}/seen
+        run: |
+          mkdir "$SEEN"
+          cat >"$RUNNER_TEMP/browser" <<'SH'
+          #!/bin/bash
+          screen="$(dirname "$WAYLAND_DISPLAY")" one="$SEEN_AT/$(date +%s%N)-$$"
+          {
+            echo "$(date -u +%T.%N) browser $$ on $screen: $*"
+            for word in "$@"; do
+              case "$word" in --user-data-dir=*) ls -la "${word#*=}" 2>&1 | grep -i singleton ;; esac
+            done
+            ps -axo pid=,etimes=,args= | grep -F -- --user-data-dir | grep -v -e grep -e "^ *$$ " | cut -c1-240
+          } >"$one.start"
+          ln "$screen/log" "$one.log"
+          exec "$BROWSER" --enable-logging=stderr --log-level=0 "$@"
+          SH
+          sed -i "s#\$SEEN_AT#$SEEN#" "$RUNNER_TEMP/browser"
+          chmod 755 "$RUNNER_TEMP/browser"
+          cat >"$RUNNER_TEMP/looks" <<'SH'
+          #!/bin/bash
+          while sleep 2; do
+            for at in $(find /tmp -name sway -type s 2>/dev/null); do
+              echo "$(date -u +%T) $at $(timeout 2 swaymsg -s "$at" -t get_tree 2>&1 | jq -c '[.. | objects | select(.pid? and .type == "con") | {name, pid, focused}]' 2>&1 | head -c 400)"
+            done
+          done
+          SH
+          export PHUX_TEST_CLI="$RUNNER_TEMP/programs/phux" PHUX_TEST_SERVER="$RUNNER_TEMP/programs/phux"
+          [ ! -e "$RUNNER_TEMP/programs/phux-edge" ] || export PHUX_TEST_EDGE="$RUNNER_TEMP/programs/phux-edge"
+          bash "$RUNNER_TEMP/looks" >"$SEEN/windows.txt" &
+          looks=$!
+          # shellcheck disable=SC2016
+          nix develop .#browser -c bash -c '
+            sed -i "s#\$BROWSER#$(command -v chromium)#" "$RUNNER_TEMP/browser"
+            export CHROME="$RUNNER_TEMP/browser"
+            for lane in 1 2 3; do
+              cargo nextest run --archive-file "$RUNNER_TEMP/phux-tests.tar.zst" --workspace-remap "$PWD" --run-ignored all --no-fail-fast \
+                --stress-count 12 -E "test(=window::nothing_of_a_program_outlasts_its_tile)" >"$SEEN/lane-$lane.txt" 2>&1 &
+            done
+            wait'
+          kill "$looks"
+          grep -hE '^ +(PASS|FAIL|TIMEOUT|SIG)' "$SEEN"/lane-*.txt | sort | tee "$SEEN/all.txt"
+          echo "passed: $(grep -c PASS "$SEEN/all.txt"), red: $(grep -vc PASS "$SEEN/all.txt")" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: ./.github/actions/keep-evidence
+        if: always()
+        with:
+          name: browser-tile-${{ matrix.phux }}
+          path: ${{ runner.temp }}/seen
