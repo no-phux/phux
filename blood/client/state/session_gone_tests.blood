@@ -24,7 +24,9 @@ test "a tile whose creator is no part of phux any more says what the server says
     let asked = gone_out(mut c)
     let first = asked.find_index({ f => f.0 == bphux.server.VIEW_OPEN }) ?? { assert false; return }
     let i = c.pane_at(PaneId.local(1)) ?? 9
-    c.apply(bphux.ERROR, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(7, 2)), (3, std.bytes.of_str("Missions come back as a plugin. Your tasks are kept.")), (4, std.bytes.of_str("{\"reason\":\"creator_away\"}"))]))?
+    c.apply(bphux.ERROR, frame([(1, (bphux.field(asked[first].1, 1) ?? b"").to_vec()), (2, num(7, 2)), (3, std.bytes.of_str("Missions are a plugin now. `phux plugin enable mission` turns it on, then `phux mission board` opens a new board. Your tasks are kept.")), (4, std.bytes.of_str("{\"reason\":\"creator_away\"}"))]))?
     c.settle()
-    assert c.client.panes[i].replica.text().contains("Missions come back as a plugin. Your tasks are kept.")
+    // It is longer than a line of the pane.
+    let shown = c.client.panes[i].replica.text()
+    assert shown.contains("Missions are a plugin now.") && shown.contains("Your tasks are kept.")
 }

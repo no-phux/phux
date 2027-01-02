@@ -35,6 +35,8 @@ pub struct Program {
     pub turned: Option<(str, Vec<str>)> = .None,
     /// The block whose program started it.
     pub runs_in: Option<wire.BlockKey> = .None,
+    /// A server started it, this one or one before, and no person.
+    pub was_started: bool = false,
     /// It changed the records so often that it has to wait until then.
     pub rests: u64 = 0,
 }
@@ -67,7 +69,8 @@ pub fn Host.comes(mut h: Host, maker: u64, declared: str, proof: Option<wire.Sec
     if name.text().starts_with("phux.") && !h.is_phuxs_own(name, proof is .Some(_), peer) { fail turned("name", "${name.text()} is reserved for creators built into phux") }
     if proof is .None && h.makers.any({ m => m.is_there() && m.name == name }) { fail turned("name", "${name.text()} is connected already; register with its proof") }
     if h.makers.count({ m => m.is_there() }) >= MOST_PROGRAMS { fail turned("other", "$MOST_PROGRAMS creator programs are connected already") }
-    let p = Program { runs_in: if h.led_by(peer.leaders) is .Some(block) { .Some(block.block) } else { .None } }
+    if peer.is_of_a_maker { if h.is_off(name) is .Some(why) { fail turned("off", why) } }
+    let p = Program { was_started: peer.is_of_a_maker, runs_in: if h.led_by(peer.leaders) is .Some(block) { .Some(block.block) } else { .None } }
     h.makers.push(Maker { id: maker, name, declaration, line: [0; 32], has_door: true, p })
     h.later(.Registers { maker, declared: declared.clone(), proof })
 }

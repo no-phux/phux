@@ -36,6 +36,8 @@ pub struct Starts {
     /// The ones that this program is itself, behind those of plugins.
     pub own: Vec<Offer> = [],
     pub is_known: bool = true,
+    /// Who could be started if its plugin were on, and what turns that on.
+    pub off: Vec<(str, str)> = [],
     /// Whoever starts them has said who they are, or that nobody can say. Until then nobody is told who opens what.
     pub was_told: bool = true,
     /// What the loop passes on to who starts them.
@@ -94,6 +96,7 @@ pub fn Host.took_offers(mut h: Host, offers: Vec<Offer>) {
     all.append_cloned(h.starts.own)
     let before = std.mem.replace(mut h.starts.offers, offers_by_name(all))
     for name in [one.name.clone() for one in h.starts.running] { if h.offer_of(name) is .None { h.starts.tells.push(.End(name.clone())); h.starts.unnamed.push(name.clone()) } }
+    for one in before { if h.offer_of(one.name) is .None { h.parts_with(one.name, "its plugin is gone") } }
     let was_known = std.mem.replace(mut h.starts.is_known, true)
     h.knows_openers()
     // These wait for somebody who does not exist.

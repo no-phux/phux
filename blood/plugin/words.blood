@@ -63,6 +63,20 @@ pub fn silent(all: Vec<Configured>, word: str, version: str) -> Vec<Manifest> ne
     out
 }
 
+/// What `phux plugin enable` takes for it: phux's own go by their name in the settings.
+pub fn to_enable(m: Manifest, version: str) -> str needs { std.sys.Fs, Carried } {
+    for (name, own) in own_manifests(version) { if own.id == m.id { return name.clone() } }
+    m.id.clone()
+}
+
+/// Who would make something and is off, each with the word that turns it on.
+pub fn silent_makers(all: Vec<Configured>, version: str) -> Vec<(str, str)> needs { std.sys.Fs, std.sys.Env, std.sys.Process, Carried } {
+    let out: Vec<(str, str)> = []
+    for (name, m) in own_manifests(version) { if !is_on(all, name) { for c in m.creators { out.push((c.name.clone(), name.clone())) } } }
+    for p in all { if !p.enabled && p.manifest is .Ok(m) { for c in m.creators { out.push((c.name.clone(), m.id.clone())) } } }
+    out
+}
+
 /// Puts what phux brings along in place, if the config turns on the one that brings `word`. The server does it too, a
 /// moment after its first start. Says whether it is there now.
 pub fn bring_word(c: config.Config, word: str, version: str, state: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Carried } fails { config.Trouble } {

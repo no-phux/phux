@@ -64,7 +64,7 @@ pub enum ChannelWord {
 
 pub fn ChannelWord.channel(w: ChannelWord) -> Channel { match w { .Stable => .Stable, .Next => .Next, .Lts => .Lts } }
 
-pub fn run(c: Update, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+pub fn run(c: Update, mut out: phux.Out) -> u8 needs { plugin.Carried, phux.Io } fails { phux.Refusal } {
     if c.after { return say_after(mut out) }
     if c.notice { return say_notice(mut out) }
     let channel: Option<Channel> = if c.channel is .Some(word) { .Some(word.channel()) } else { .None }

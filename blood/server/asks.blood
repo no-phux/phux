@@ -181,7 +181,7 @@ pub fn Host.may_type(h: Host, i: u64, block: wire.BlockKey) -> Option<edge.No> {
 pub fn Host.nothing_of(h: Host, block: wire.BlockKey) -> edge.No {
     let row = h.m.blocks.get_cloned(block)
     // For a block with nothing to show clients have words of their own, and for any other reason these.
-    if row is .Some(r) { if state.moved_out(r.made_by.creator) is .Some(why) { return edge.No.new(.Unavailable, "creator_away", why) } }
+    if row is .Some(r) { if h.is_off(r.made_by.creator) is .Some(why) { return edge.No.new(.Unavailable, "creator_away", why) } }
     let state: Option<wire.RunState> = if row is .Some(r) { if r.run is .Some(run) { .Some(run.state) } else { .None } } else { .None }
     let why = match state {
         .None => "it was not started yet",

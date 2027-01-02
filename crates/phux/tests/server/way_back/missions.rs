@@ -64,12 +64,33 @@ fn nobodys_mission_is_lost() -> Tested {
     // The plugin shows the same there, once it is on.
     let off = here.phux(&["mission", "--json"])?;
     assert!(off.err.contains("plugin_off"), "{off:?}");
+    let told = says(&here, &["update", "--after"])?;
+    assert!(told.contains("You have a mission in work."), "{told}");
     here.does(&["plugin", "enable", "mission"])?;
+    let told = says(&here, &["update", "--after"])?;
+    assert!(!told.contains("You have a mission"), "{told}");
     let tasks = |said: &str| -> Tested<Value> {
         let said: Value = serde_json::from_str(said)?;
         Ok(said["missions"].clone())
     };
     assert_eq!(tasks(&board()?)?, tasks(&was)?);
+    let new: Value =
+        serde_json::from_str(&says(&here, &["mission", "board", "-s", "work", "--json"])?)?;
+    let new = format!("@{}", new["terminal_id"]);
+    let shown = crate::server::until("the new board", || {
+        let said = here.phux(&["snapshot", &new]).ok()?;
+        said.out.contains("with a brief").then_some(said.out)
+    });
+    assert!(shown.contains("Ship it"), "{shown}");
+    // Off means off, and the board says so.
+    here.does(&["plugin", "disable", "mission"])?;
+    crate::server::until("the board says that it is off", || {
+        let said = here.phux(&["snapshot", &new]).ok()?;
+        said.err
+            .contains("`phux plugin enable mission` turns it on")
+            .then_some(())
+    });
+    here.does(&["plugin", "enable", "mission"])?;
     let mail = [
         "mail", "send", "bob", "-m", "hello", "-t", "a", "--as", "ann",
     ];
@@ -78,6 +99,11 @@ fn nobodys_mission_is_lost() -> Tested {
     assert_eq!(old_tasks(&store)?, old);
 
     crosses(&here, server.id(), &programs.rust)?;
+    assert_eq!(board()?, was);
+    // That one knows nobody who shows the new board, and lets go of it when asked.
+    let away = here.phux(&["snapshot", &new])?;
+    assert_ne!(away.code, Some(0), "{away:?}");
+    here.does(&["kill", &new, "--yes"])?;
     assert_eq!(board()?, was);
     assert_eq!(old_tasks(&store)?, old);
     assert!(says(&here, &["mail", "read", "--as", "bob"])?.contains("hello"));

@@ -40,8 +40,8 @@ pub enum Say {
     /// What phux brings along is in place, or can't be. Until then nothing that it is told is heard.
     Begins,
     /// Who can be started, in the order of whom a link or a file goes to first, and whether somebody wants to hear of
-    /// what happens.
-    Offers(Vec<Offer>, bool),
+    /// what happens. The last are who is off.
+    Offers(Vec<Offer>, bool, Vec<(str, str)>),
     /// Nobody can say who can be started, as the settings are wrong.
     NoOffers,
     /// A creator was started, or goes on, and this is its process.
@@ -180,7 +180,7 @@ priv fn Keeper.follow(mut k: Keeper, c: config.Config, now: u64) needs { Keeps }
     k.plan = plan
     k.report.follows(k.plan.source)
     k.settles = .Some(k.report.requested)
-    k.says.push(.Offers(k.plan.offers.clone(), !k.plan.hooks.is_empty()))
+    k.says.push(.Offers(k.plan.offers.clone(), !k.plan.hooks.is_empty(), k.plan.off.clone()))
     k.keep_talkers(now)
     k.reports_at = now
 }

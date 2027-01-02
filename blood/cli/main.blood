@@ -11,7 +11,7 @@ pub bundle Io = {
 }
 
 /// For what shows a session: it puts the terminal back when the client can't.
-pub bundle Shows = { Io, bphux.net.ModeSym }
+pub bundle Shows = { Io, bphux.net.ModeSym, plugin.Carried }
 
 /// How `phux mcp` runs a command: the words are a line of JSON on stdin, for everybody can read the arguments of a process.
 pub const ON_STDIN: str = "words-on-stdin"
