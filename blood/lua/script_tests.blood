@@ -84,3 +84,47 @@ rex.after(0, function() assert(t:active()) end)
         assert code_of(e) == 0 && e.fake.performed.len() == 1 && e.fake.performed[0].1 == json(r#"{"x":1}"#)
     }
 }
+
+test "the clock goes on while a script waits" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = file_says(r#"
+local began = os.clock()
+rex.exec({ "sleep", "0.1" })
+local took = os.clock() - began
+assert(took >= 0.1 and took < 5, took)
+"#)?
+        assert e.error() == ""
+    }
+}
+
+test "a table may get keys while a script goes through it" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = file_says(r#"
+local t, seen = {}, 0
+for i = 1, 100 do t["a" .. i] = i end
+for key, value in pairs(t) do
+  seen = seen + 1
+  t[key] = nil
+  t["b" .. key] = value
+end
+local left = 0
+for _ in pairs(t) do left = left + 1 end
+assert(seen == 100 and left == 100, seen .. " " .. left)
+assert(not pcall(pairs, nil))
+"#)?
+        std.test.assert_eq("", e.error(), "")
+    }
+}
+
+test "a script ends when its server is gone for good, and hears why" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        for (code, why) in [("rex.on('bell', function() end)", "error server went away"), ("rex.wait('bell')", "rex.wait: server went away")] {
+            let rt = move Runtime.open(Options { is_script: true })?
+            defer (move rt).close()
+            rt.loses_server()
+            rt.run_text("test", code)
+            let ended = pump(mut rt)
+            assert ended.error().contains(why) || std.text.join(ended.fake.logs, " ").contains(why)
+        }
+    }
+}

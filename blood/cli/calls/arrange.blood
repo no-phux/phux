@@ -1,0 +1,52 @@
+/// What puts windows, blocks and sessions somewhere else. What runs in them goes on.
+namespace phux.calls
+
+/// Its place among the others of `tabs`, once it is taken out: before `before`, else last.
+pub fn place_before(tabs: Vec<wire.TabKey>, moved: wire.TabKey, before: Option<wire.TabKey>) -> u16 {
+    let others = tabs.filter { t => t != moved }
+    let at = if before is .Some(key) { others.find_index({ t => t == key }) ?? others.len() } else { others.len() }
+    std.num.min(at, 65535).to_u16()
+}
+
+priv fn Whole.tab_keys(w: Whole) -> Vec<wire.TabKey> { [t.key for t in phux.link.tabs_of(w.view)] }
+
+/// The window that `before_window_id` names in the session that was read last.
+priv fn Calls.before(c: Calls, args: std.json.Value) -> Option<wire.TabKey> fails { Wrong } {
+    if optional(args, "before_window_id")? is .Some(id) { .Some(c.tab(id)?.key) } else { .None }
+}
+
+pub fn Calls.move_window(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let tab = c.tab(required(args, "window_id")?)?.key
+    let index = place_before(c.whole()?.tab_keys(), tab, c.before(args)?)
+    c.revised(session, .TabMove(wire.OpTabMove { tab, to: session, index }))?
+}
+
+pub fn Calls.transfer_window(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let from = c.watch(args)?
+    let tab = c.tab(required(args, "window_id")?)?.key
+    let host = c.host()?
+    let to = find(host, required(args, "to_session_id")?)?.key
+    if to == from { fail bad("to_session_id must be another session") }
+    let _ = c.watch_key(host, to)?
+    let index = place_before(c.whole()?.tab_keys(), tab, c.before(args)?)
+    let done = c.change(.TabMove(wire.OpTabMove { tab, to, index }), [])?
+    // The id of a window has its session in it, so it has another one now.
+    lua.object([("revision", revision(done, from)), ("to_revision", revision(done, to)), ("window_id", lua.text(window_id(to, tab)))])
+}
+
+pub fn Calls.move_session(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let host = c.host()?
+    let session = find(host, required(args, "session_id")?)?.key
+    let before: Option<wire.SessionKey> = if optional(args, "before_session_id")? is .Some(query) { .Some(find(host, query)?.key) } else { .None }
+    if before == .Some(session) { return lua.object([]) }
+    let _ = c.change(.SessionMove(wire.OpSessionMove { session, before }), [])?
+    lua.object([])
+}
+
+/// Out of its window. It goes on, and `session.move_block` places it again.
+pub fn Calls.detach_block(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let session = c.watch(args)?
+    let block = c.block(required(args, "block_id")?)?.block.key
+    c.revised(session, .Place(wire.OpPlace { block, at: .Detached(wire.PlaceAtDetached { session, why: .Hidden }) }))?
+}
