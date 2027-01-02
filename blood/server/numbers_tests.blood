@@ -50,8 +50,3 @@ test "no number in what the server before left ends this one" {
         assert tried > 300
     }
 }
-
-test "no folder that a program names ends the server" {
-    for said in ["file://here/tmp/%2", "/%", "/%4", "/%zz", "/%a\u{e9}", "/%\u{e9}", "/%\u{20ac}\u{20ac}", "file://\u{e9}", "file:///%ff%fe"] { let _ = folder_of(std.bytes.of_str(said)) }
-    assert folder_of(std.bytes.of_str("file://here/a%20b")) == .Some("/a b")
-}

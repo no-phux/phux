@@ -30,6 +30,9 @@ priv const CARRY_NS: u64 = 3_000 * MS
 /// So an end by such a signal is told later: a server that ends tells no more.
 priv const DOUBT_NS: u64 = 1_000 * MS
 priv const ASKED_NS: u64 = 10_000 * MS
+/// Who drags the edge of a window asks for many sizes, and each costs who looks a whole picture. They get one when no other
+/// size has come for so long.
+pub const SIZE_SETTLES_NS: u64 = 50 * MS
 pub const UNREAD: str = "its program does not read what was typed"
 
 priv enum Stage {
@@ -65,6 +68,8 @@ pub linear struct Terminal {
     priv alone: Option<u64> = .None,
     /// The system did not take the size.
     priv owes_size: bool = false,
+    /// When it got the size that nobody who looks has yet.
+    priv sized: Option<u64> = .None,
     /// When somebody asked here for its end.
     priv asked: Option<u64> = .None,
     /// A program that says itself what it is, and its process group.
@@ -129,6 +134,8 @@ priv fn Terminal.read_upto(mut t: Terminal, most: u64, times: u64, now: u64, mut
     t.owes_echo = false
     t.wrote(all.view_of(), mut news)
     t.tell(.Output(all.view_of().to_vec()), mut news)
+    // Who typed since sees it at the new size at once.
+    if t.sized is .Some(at) { if t.typed is .Some(typed) { if typed >= at { t.tell_size(mut news) } } }
 }
 
 /// The program wrote this.
@@ -217,8 +224,10 @@ pub fn Terminal.resize(mut t: Terminal, size: Size, now: u64, mut news: Vec<News
     t.screen.resize(size)
     t.take_answers()
     t.flush(mut news)
-    t.tell(.Redrawn, mut news)
+    t.sized = .Some(now)
 }
+
+priv fn Terminal.tell_size(mut t: Terminal, mut news: Vec<News>) { if std.mem.take(mut t.sized) is .Some(_) { t.tell(.Redrawn, mut news) } }
 
 /// Takes in the rest of the screen that it goes on from.
 pub fn Terminal.fill(mut t: Terminal) { if std.mem.take(mut t.filling) is .Some(rest) { t.screen.fill(mut rest) } }
@@ -285,11 +294,13 @@ pub fn Terminal.step(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty
     t.fill_some()
     t.step_child(now, mut news)
     t.says.tell(t.n, now, false, mut news)
+    if t.sized is .Some(at) { if now >= at + SIZE_SETTLES_NS { t.tell_size(mut news) } }
     t.step_leave(now, mut news)
     let due: Option<(Outcome, bool)> = .None
     if t.stage is .Gone { how, tells: .Some(at) } { if now >= at && !t.ends_with_server(how, now) { due = .Some((how, t.was_asked(now))) } }
     let .Some((how, asked)) = due else { return }
     t.stage = .Gone { how, tells: .None }
+    t.tell_size(mut news)
     t.tell(.Ended { how, asked }, mut news)
 }
 
@@ -324,6 +335,7 @@ priv fn Terminal.step_leave(mut t: Terminal, now: u64, mut news: Vec<News>) {
     let .Leaves { until, told: false } = t.stage else { return }
     if t.queue.is_empty() && t.starts is .None {
         t.stage = .Leaves { until, told: true }
+        t.tell_size(mut news)
         t.tell(.CanGo, mut news)
     } else if now >= until {
         t.stage = .Runs
@@ -389,6 +401,7 @@ pub fn Terminal.until(t: Terminal, now: u64) -> Option<u64> {
     if t.starts is .Some(until) { at = sooner(at, until) }
     if t.alone is .Some(again) { if t.is_read() { at = sooner(at, again) } }
     if t.owes_size { at = sooner(at, now + AGAIN_NS) }
+    if t.sized is .Some(since) { at = sooner(at, since + SIZE_SETTLES_NS) }
     if t.child.ends is .None && t.is_read() { at = sooner(at, now + UNSEEN_NS) }
     // Its end is told a moment before the system says how.
     if t.may_have_ended && t.is_read() { at = sooner(at, now + LOOK_NS) }
