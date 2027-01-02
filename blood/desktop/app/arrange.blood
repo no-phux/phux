@@ -15,7 +15,9 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     let cell = a.panes.cell_on(scale)
     let shown: Vec<u64> = []
     for i in 0..a.windows[w].frames.len() { if !away && (!filled || i == at) { shown.push(i) } }
-    let p = plan_of(a.windows[w], a.look.size, [a.windows[w].frames[i] for i in shown])
+    let held = [a.windows[w].frames[i] for i in shown]
+    let p = plan_of(a.windows[w], a.look.size, held)
+    if a.has_dock(w, shown, p) { p = plan_of(a.windows[w], a.look.size, held, true) }
     let frames: Vec<desk.base.Frame> = []
     let dividers = p.dividers.clone()
     let focus: Option<desk.base.PaneRef> = .None
@@ -65,6 +67,24 @@ pub fn App.arrange(mut a: App, w: u64) -> bool {
     if a.windows[w].facts.letters.turn != a.letters.turn { a.windows[w].facts.letters = a.letters.clone() }
     a.windows[w].facts.show = p.show
     changed
+}
+
+/// Whether the panes leave room for the dock of icons (`hand_dock.blood`). Only the keyboard and how many panes or tabs
+/// there are count. What hides the dock for a moment changes no size, and neither does a swipe that shows it above the
+/// keyboard. `p` is the plan without that room.
+priv fn App.has_dock(a: App, w: u64, shown: [u64], p: Plan) -> bool {
+    let f: view desk.base.Facts = a.windows[w].facts
+    if f.hand is .None || f.keys_high() > 0.0 { return false }
+    for i in 0..shown.len {
+        let n = a.numbered(a.windows[w].frames[shown[i]].line) ?? { continue }
+        let c: view bphux.state.Core = a.lines[n].core
+        if f.compact() && c.client.tabs.len() >= 2 { return true }
+        let .Some(t) = c.client.tab() else { continue }
+        let (head, whole) = p.frames[i]
+        let body = grid_body(whole, head, a.manner.pad, a.manner.glass && glass_fits(whole), true)
+        if focus_only(workspace_mode(f), body, .Some(t)) && fold_order(a.lines[n].id, t).len() >= 2 { return true }
+    }
+    false
 }
 
 /// A question that can now be answered needs a picture even if the server sent nothing.

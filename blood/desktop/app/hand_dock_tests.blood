@@ -1,0 +1,92 @@
+/// The dock of icons of a phone in the hand, and the room that the panes leave to it.
+namespace desk.app
+
+/// A phone with the keyboard away, in the tab of two panes or in the one of a single pane.
+priv fn docked_phone(wide: f32, high: f32, single: bool) -> Fake fails { std.Malformed } {
+    let s = held(wide, high)?
+    s.app.windows[0].to_front()
+    s.did = true
+    let _ = s.turn(2)?
+    if single { s.does("next-tab")? }
+    s
+}
+
+/// The rows that programs are told.
+priv fn rows_told(a: App) -> u64 { a.lines[0].core.client.rows }
+
+priv fn tile_low(a: App) -> f32 { a.windows[0].facts.frames[0].tiles[0].at.bottom() }
+
+/// The upper edge of what is drawn, and of what a finger hits.
+priv fn dock_top(a: App) -> f32 {
+    let f: view desk.base.Facts = a.windows[0].facts
+    f.low() - DOCK_LIFT - DOCK_H - (desk.base.TOUCH - DOCK_H) / 2.0
+}
+
+priv fn with_keyboard(mut s: Fake, up: bool) fails { std.Malformed } {
+    s.app.hand = .Some(if up { desk.base.Hand { safe: ui.Insets { bottom: 336.0, ..BARS }, keys: true } } else { desk.base.Hand { safe: BARS } })
+    s.did = true
+    let _ = s.turn(3)?
+}
+
+test "the dock covers no line of the pane, on folded panes and on tabs, upright, on its side and with large text" {
+    for size in [(393.0f32, 852.0f32), (320.0, 568.0), (580.0, 393.0)] { for single in [false, true] { for text in [1.0f32, 2.0] {
+        let s = docked_phone(size.0, size.1, single)?
+        s.app.hand = .Some(desk.base.Hand { safe: BARS, text })
+        s.did = true
+        let _ = s.turn(3)?
+        assert dock_items(s.app.windows[0]).len() == 2
+        assert tile_low(s.app) <= dock_top(s.app)
+    } } }
+}
+
+test "one tab of one pane has no dock and loses no room, and the seventh tab takes no more than the second" {
+    let s = docked_phone(393.0, 852.0, true)?
+    let two = tile_low(s.app)
+    let all = s.app.lines[0].core.client.tabs.clone()
+    let mine = all[s.app.lines[0].core.client.active].clone()
+    s.app.lines[0].core.client.active = 0
+    s.app.lines[0].core.client.tabs = [mine.clone()]
+    let _ = s.app.arrange(0)
+    let one = tile_low(s.app)
+    assert one > dock_top(s.app) && one <= s.app.windows[0].facts.low()
+    for _ in 0..6u64 { s.app.lines[0].core.client.tabs.push(mine.clone()) }
+    let _ = s.app.arrange(0)
+    std.test.assert_eq("seven", tile_low(s.app), two)
+}
+
+test "the size changes once as the keyboard comes and once as it goes, and not for a swipe, a tab or a menu" {
+    let s = docked_phone(393.0, 852.0, false)?
+    let away = rows_told(s.app)
+    let on = s.app.windows[0].facts.focus.clone()
+    s.app.open_over(0, desk.base.Over { area: "finder", what: "sessions", on: on.clone() })
+    let _ = s.app.settle()
+    assert dock_items(s.app.windows[0]).is_empty() && rows_told(s.app) == away
+    s.app.windows[0].facts.over = []
+    let msg = s.app.windows[0].swipe(200.0, 320.0, -20.0) ?? { assert false; return }
+    s.app.windows[0].begin_slide(msg, -20.0)
+    for dx in [-20.0f32, -120.0, -240.0] { let _ = s.app.windows[0].track_slide(dx); let _ = s.app.settle(); assert rows_told(s.app) == away }
+    s.app.windows[0].slide = .None
+    s.does("next-tab")?
+    assert rows_told(s.app) == away
+    with_keyboard(mut s, true)?
+    let up = rows_told(s.app)
+    // The dock comes above the keyboard for as long as a finger drags, over the text.
+    let msg = s.app.windows[0].swipe(200.0, 200.0, -24.0) ?? { assert false; return }
+    s.app.windows[0].begin_slide(msg, -24.0)
+    let _ = s.app.settle()
+    assert dock_items(s.app.windows[0]).len() == 2 && rows_told(s.app) == up && up < away
+    s.app.windows[0].slide = .None
+    with_keyboard(mut s, false)?
+    assert rows_told(s.app) == away
+}
+
+test "a wide screen leaves room only where the panes are folded, and the list keeps all of its height" {
+    // Two panes beside each other have no dock. Beside the list, and on a low screen, they may be folded.
+    for size in [(951.0f32, 852.0f32, false), (660.0, 852.0, true), (852.0, 370.0, true)] {
+        let s = docked_phone(size.0, size.1, false)?
+        let f: view desk.base.Facts = s.app.windows[0].facts
+        assert !f.compact() && dock_items(s.app.windows[0]).is_empty() != size.2
+        assert (tile_low(s.app) <= dock_top(s.app)) == size.2
+        if f.list is .Some(r) { assert r.bottom() == f.low() }
+    }
+}
