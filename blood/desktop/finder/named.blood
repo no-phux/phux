@@ -18,6 +18,7 @@ priv fn name_of(f: desk.base.Facts, o: desk.base.Over, r: Row) -> str {
         .Show { place } => "show ${named_place(place)}",
         .Read { place, text } => "read ${named_place(place)} ${text}",
         .Visit { computer, session } => "visit ${session} ${computer}",
+        .Make { computer, session, .. } => "make ${session} ${computer}",
     }
 }
 
