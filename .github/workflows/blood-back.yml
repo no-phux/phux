@@ -40,3 +40,8 @@ jobs:
       - run: bash packaging/blood-desktop/next-to-stable.sh dist
         env:
           UNSIGNED: ${{ github.ref != 'refs/heads/main' }}
+      # Only for the one rehearsal: to the next in Rust that is out, as everybody on next would get it.
+      - if: ${{ !cancelled() }}
+        run: bash packaging/blood-desktop/next-to-rust.sh dist
+        env:
+          UNSIGNED: "true"
