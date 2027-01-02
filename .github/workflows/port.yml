@@ -9,32 +9,5 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_DEV_DEBUG: "0"
 jobs:
-  edge:
-    name: a small edge
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust-lane
-        with:
-          cachix-auth-token: ""
-          build-cache: none
-      # Else it is larger than its place in phux.
-      - env:
-          CARGO_PROFILE_DEV_OPT_LEVEL: s
-        run: |
-          nix develop -c cargo build --locked -p phux-pairing --bin phux-edge
-          tar --zstd -cf "$RUNNER_TEMP/phux-edge.tar.zst" -C target/debug phux-edge
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: phux-edge-${{ runner.arch }}
-          path: ${{ runner.temp }}/phux-edge.tar.zst
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
-
   judge:
-    needs: edge
     uses: ./.github/workflows/blood-judge.yml

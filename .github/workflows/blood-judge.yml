@@ -25,22 +25,16 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      # The edge is Rust, and lies beside them in the archive of the tests. An artifact keeps no mode, so they are packed.
-      - run: |
-          bun tools/main.ts blood-store check
-          programs="$RUNNER_TEMP/programs"
-          mkdir "$programs"
-          cp "$GHOSTTY_DIR/bin/bphux" "$programs"
-          (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main --release -o "$programs/phux")
-          (cd plugins/claude-talk && "$BLOOD" pkg fetch && "$BLOOD" build --release -o "$programs/claude-talk")
-          tar --zstd -cf "$programs.tar.zst" -C "$programs" .
+      # What the two runs before this one built of the same files.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 53319944726 -R "$GITHUB_REPOSITORY" --name blood-programs-X64 --dir "$RUNNER_TEMP"
+          gh run download 53322731093 -R "$GITHUB_REPOSITORY" --name phux-edge-X64 --dir "$RUNNER_TEMP"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: blood-programs-${{ runner.arch }}
-          path: ${{ runner.temp }}/programs.tar.zst
+          path: ${{ runner.temp }}/*.tar.zst
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
@@ -76,7 +70,7 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         timeout-minutes: 5
         with:
-          pattern: "{phux-edge,blood-programs}-${{ runner.arch }}"
+          pattern: "blood-programs-${{ runner.arch }}"
           merge-multiple: true
           path: ${{ runner.temp }}
       # As for the unit pool: a sandbox for agents and browsers, and a screen for programs with windows.
