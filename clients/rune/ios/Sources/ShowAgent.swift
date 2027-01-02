@@ -91,7 +91,7 @@ final class ShowAgent {
             stage = .idle
             return job.done(.fault("The phone could not start to show its screen. Try again."))
         }
-        let take = Take(job: job, film: ShowAgentFilm(scene: scene, surface: surface, folder: folder), folder: folder)
+        let take = Take(job: job, film: ShowAgentFilm(surface: surface, folder: folder), folder: folder)
         let fingers = ShowAgentTouches(named: { Self.name(at: $0, in: job.places()) }, seen: { [weak take] down, up, from, to, on in
             guard let take else { return }
             take.touches.append(ShownTouch(at: max(0, down - take.began), from: from, to: to, on: on))

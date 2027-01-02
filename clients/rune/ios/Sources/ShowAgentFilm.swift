@@ -27,7 +27,6 @@ struct ShownTouch: Sendable {
 /// field's system keyboard is ever in them.
 @MainActor
 final class ShowAgentFilm {
-    private let scene: UIWindowScene
     private let folder: URL
     /// Whose keyboard guide says how much of the screen the keyboard has.
     private weak var surface: UIView?
@@ -35,28 +34,25 @@ final class ShowAgentFilm {
     private var saves: [Task<Bool, Never>] = []
     private var last: [UInt8] = []
 
-    init(scene: UIWindowScene, surface: UIView, folder: URL) {
-        (self.scene, self.surface, self.folder) = (scene, surface, folder)
+    init(surface: UIView, folder: URL) {
+        (self.surface, self.folder) = (surface, folder)
     }
 
     /// The screen now. Nil when there is nothing to draw it from.
     func shoot() -> UIImage? {
-        let space = scene.effectiveGeometry.coordinateSpace.bounds
-        let windows = scene.windows.filter {
-            !($0 is ShowAgentWindow) && !$0.isHidden && $0.alpha > 0.01 && !$0.frame.isEmpty
-                && !NSStringFromClass(type(of: $0)).contains("Keyboard")
-        }.sorted { $0.windowLevel < $1.windowLevel }
-        guard !space.isEmpty, !windows.isEmpty else { return nil }
+        guard let window = surface?.window, !window.bounds.isEmpty else { return nil }
+        let space = window.bounds
         let format = UIGraphicsImageRendererFormat.preferred()
         format.opaque = true
         format.preferredRange = .standard
-        return UIGraphicsImageRenderer(bounds: space, format: format).image { context in
-            UIColor.black.setFill()
-            context.fill(space)
-            // Not `layer.render`, which leaves out what Metal drew.
-            for window in windows { window.drawHierarchy(in: window.frame, afterScreenUpdates: false) }
+        var drawn = false
+        let picture = UIGraphicsImageRenderer(bounds: space, format: format).image { _ in
+            // Not `layer.render`, which leaves out what Metal drew. And this window only: sheets and menus are in it,
+            // and the one that the system adds for the keyboard would cover everything in black.
+            drawn = window.drawHierarchy(in: space, afterScreenUpdates: false)
             keyboard(in: space)
         }
+        return drawn ? picture : nil
     }
 
     /// Another process draws the keyboard, and it comes out black. A panel stands in for it.
