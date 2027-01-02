@@ -54,8 +54,8 @@ test "one click in the Settings sidebar checks, then Enter installs the offered 
     d.put(.Tick { now_ns: 1_000_000_000 })
     d.app.effects.clear()
     // In this 1000 by 600 scene the last sidebar shortcut is below Shortcuts.
-    d.put(.Down { x: 200.0, y: 440.0 })
-    d.put(.Up { x: 200.0, y: 440.0 })
+    d.put(.Down { x: 200.0, y: 478.0 })
+    d.put(.Up { x: 200.0, y: 478.0 })
     assert d.app.windows[0].top() is .Some(o) && o.what == "update"
     let check = false
     for e in std.mem.take(mut d.app.effects) {

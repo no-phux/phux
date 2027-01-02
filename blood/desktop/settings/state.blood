@@ -49,6 +49,10 @@ pub struct State {
     pub came: str = "",
     /// The page of what can come next is up. Someone who knows the keys is done before it.
     pub guides: bool = false,
+    /// Built-in plugin toggles whose `phux plugin enable|disable` command is still running.
+    pub switching: Vec<str> = [],
+    /// Why the last built-in plugin toggle failed, kept separate from file parse/save errors.
+    pub plugin_fault: str = "",
 }
 
 /// Which of the two files.
@@ -292,6 +296,11 @@ priv fn take(mut s: State, f: desk.base.Facts, o: desk.base.Over, mut out: desk.
 priv fn activate_setting(mut s: State, f: desk.base.Facts, name: str, mut out: desk.base.Out) {
     if f.hand is .Some(_) && !mobile_setting_available(name) { return }
     let read = read_now(s)
+    if builtin_name(name) is .Some(id) {
+        if read.builtin_managed(id) { out.run("plugins"); return }
+        switch_builtin(mut s, f, id, !read.builtin_on(id), mut out)
+        return
+    }
     match name {
         "theme" => {
             s.pick = picked_theme(s, read)
@@ -303,9 +312,23 @@ priv fn activate_setting(mut s: State, f: desk.base.Facts, name: str, mut out: d
         "cursor-motion" => if read.manner.cursor_motion is .Some(_) { write_desk(mut s, f, [drop_key("cursor-motion")], mut out) },
         "laser-strength" => write_desk(mut s, f, [drop_key("cursor-laser-strength")], mut out),
         "old" => { s.pick = 0; out.asks.push(.Open { over: desk.base.Over { area: "settings", what: "old" } }) },
+        "manage-plugins" => out.run("plugins"),
         "keys" | "check-update" | "channels" => out.run(name),
         _ => change_setting(mut s, f, name, read, mut out),
     }
+}
+
+/// Switches a built-in plugin through `phux` so bundled files are materialized and the server reloads.
+priv fn switch_builtin(mut s: State, f: desk.base.Facts, name: str, on: bool, mut out: desk.base.Out) {
+    if s.config.how is .Waiting { return }
+    if s.config.how is .Broken { why } {
+        s.plugin_fault = why.clone()
+        show(mut s, f, mut out)
+        return
+    }
+    if s.switching.contains(name) { return }
+    s.switching.push(name.clone())
+    out.asks.push(.Exec { area: "settings", what: "plugin:${name}", args: ["phux", "plugin", if on { "enable" } else { "disable" }, "--json", "--", name.clone()], cwd: "" })
 }
 
 priv fn flipped(on: bool) -> str { if on { "false" } else { "true" } }
@@ -365,6 +388,7 @@ priv fn State.amiss(s: State) -> str {
     if s.own.how is .Broken { why } { return why.clone() }
     if !s.astray.is_empty() { return s.astray.clone() }
     if theme_lost(s) is .Some(why) { return why }
+    if !s.plugin_fault.is_empty() { return s.plugin_fault.clone() }
     if s.config.unsaved.is_empty() { s.own.unsaved.clone() } else { s.config.unsaved.clone() }
 }
 

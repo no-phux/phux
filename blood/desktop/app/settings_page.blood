@@ -28,6 +28,7 @@ priv fn settings_selector(o: desk.base.Over) -> bool {
         "settings" => o.what == "themes" || o.what == "fonts" || o.what == "cursors" || o.what == "old",
         "finder" => o.what == "keys",
         "places" => o.what == "update" || o.what == "channels" || o.what.starts_with("switch "),
+        "plugins" => o.what == "plugins" || o.what.starts_with("plugin "),
         _ => false,
     }
 }
@@ -39,7 +40,7 @@ priv fn settings_page(a: Areas, f: desk.base.Facts, o: desk.base.Over, mut v: ui
         let size = ui.Box.fixed(desk.base.dialog_wide(f, if wide { 780.0 } else { 560.0 }), desk.base.settings_height(f) + 2.0)
         v.row("sheet", size.with_style(v.style(ui.Style { pad: ui.Insets.all(1.0), ..desk.base.raised(f) }))) { mut v =>
             if wide {
-                let current = match o.what { "fonts" | "cursors" => "group-terminal", "channels" => "group-app", _ => o.what.clone() }
+                let current = if o.area == "plugins" { "group-plugins" } else { match o.what { "fonts" | "cursors" => "group-terminal", "channels" => "group-app", _ => o.what.clone() } }
                 v.scope("nav", |move m: desk.settings.Msg| -> Msg { .Settings(move m) }, |mut v: ui.View<desk.settings.Msg>| desk.settings.sidebar(a.settings, f, current, mut v))
             }
             v.col("content", ui.Box.fill().with_style(v.style(desk.settings.content_style(f)))) { mut v =>

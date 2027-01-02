@@ -4,22 +4,46 @@ test "Terminal groups Mac keyboard choices and General opens with update checks"
     for mac in [true, false] {
         let rows = sheet(mac)
         let first = sections(rows)
-        assert [section_title(rows[i - 1]) for i in navigation_rows(rows, false)] == ["Appearance", "Terminal", "Notifications", "General"]
+        assert [section_title(rows[i - 1]) for i in navigation_rows(rows, false)] == ["Appearance", "Terminal", "Notifications", "General", "Plugins"]
         assert [group_title(rows[i - 1]) for i in navigation_rows(rows, true)] == ["Typography", "Cursor", "Input"]
         assert rows[first[0]..(first[1] - 1)] == ["theme", "pane-material", "interface-style", "motion-style", "motion", "keys"]
         assert rows[first[1]..(first[2] - 1)] == ["font", "size", "padding"]
         assert rows[first[2]..(first[3] - 1)] == ["cursor", "rounded", "cursor-motion", "laser", "lightning", "laser-strength"]
         assert rows[first[4]..(first[5] - 1)] == ["notes", "ended"]
         let input = [rows[i].clone() for i in first[3]..(first[4] - 1)]
-        let general = [rows[i].clone() for i in first[5]..rows.len()]
+        let general = [rows[i].clone() for i in first[5]..(first[6] - 1)]
+        let plugins = [rows[i].clone() for i in first[6]..rows.len()]
         if mac {
             assert input == ["repeat", "meta", "copy", "scrollback", "bell"]
             assert general == ["check-update", "channels", "updates", "start", "login", "quick", "icon", "awake"]
+            assert plugins == ["plugin-browser", "plugin-teleport", "plugin-mission", "plugin-continuum", "plugin-agent-tools", "plugin-agent-stats", "plugin-host-stats", "plugin-usage", "manage-plugins"]
         } else {
             assert input == ["copy", "scrollback", "bell"]
             assert general == ["check-update", "channels", "updates", "start", "quick", "awake"]
+            assert plugins == ["plugin-browser", "plugin-teleport", "plugin-mission", "plugin-continuum", "plugin-agent-tools", "plugin-agent-stats", "plugin-host-stats", "plugin-usage", "plugin-omarchy", "manage-plugins"]
         }
     }
+}
+
+test "Plugins section is hidden on mobile, searchable on desktop, and keeps From the old app in General" {
+    let mobile = sheet(false, .Some(desk.base.Hand {}))
+    assert !mobile.contains("group-plugins") && !mobile.contains("plugin-teleport") && !mobile.contains("manage-plugins")
+    let f = facts()
+    assert row_key(f, "manage-plugins").1 == "open"
+    f.window.w = 800.0
+    f.window.h = 500.0
+    assert !wide(f)
+    f.window.h = 540.0
+    assert wide(f)
+    let s = loaded("", "[old-app]\ntook = [\"theme = nord\"]\n")
+    let with_old = rows_of(s, false)
+    let old_idx = with_old.find_index({ r => r == "old" }) ?? { assert false; return }
+    assert current_group(with_old, bounds(with_old, old_idx).0) == "group-app"
+    let out = desk.base.Out {}
+    update(mut s, f, .Search { text: "teleport" }, mut out)
+    assert rows_of(s, false) == ["plugin-teleport"]
+    update(mut s, f, .Search { text: "drag" }, mut out)
+    assert rows_of(s, false) == ["plugin-teleport"]
 }
 
 test "Terminal stays selected through keyboard jumps and search results stand alone" {
@@ -50,8 +74,8 @@ test "compact Cursor reserves its preview while search uses the entire results a
     f.window.h = 400.0
     let rows = sheet(false)
     let pages = navigation_rows(rows, true)
-    assert sheet_fit(f, rows, 0) == 3
-    assert sheet_fit(f, rows, pages[0]) == 2
+    assert sheet_fit(f, rows, 0) == 2
+    assert sheet_fit(f, rows, pages[0]) == 1
     assert sheet_fit(f, rows, pages[1]) == 1
     f.window.w = 1000.0
     f.window.h = 640.0

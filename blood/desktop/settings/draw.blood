@@ -153,6 +153,7 @@ priv fn show_rows(s: State, f: desk.base.Facts, rows: [str], start: u64, stop: u
 }
 
 priv fn setting_value(s: State, f: desk.base.Facts, name: str, read: Read) -> str {
+    if builtin_name(name) is .Some(id) && s.switching.contains(id) { return "Switching..." }
     match name {
         "login" => login_label(s),
         "check-update" => if f.newer is .Some(_) { "View update" } else { "Check now" },
@@ -180,7 +181,7 @@ priv fn row_key(f: desk.base.Facts, name: str) -> (str, str) {
     if stepper(name) || name == "meta" || name == "pane-material" { return ("\u{2190} \u{2192}", "adjust") }
     match name {
         "check-update" => (desk.base.sign(f, .Enter), "check now"),
-        "theme" | "font" | "cursor" | "keys" | "old" | "channels" => (desk.base.sign(f, .Enter), "open"),
+        "theme" | "font" | "cursor" | "keys" | "old" | "channels" | "manage-plugins" => (desk.base.sign(f, .Enter), "open"),
         _ => (desk.base.sign(f, .Enter), "change"),
     }
 }

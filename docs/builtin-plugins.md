@@ -18,7 +18,8 @@ phux plugin disable continuum    # writes continuum = false (the plugin id works
 ```
 
 Both commands request a reload. After manual edits, run `phux config reload`.
-Reopen the palette to see the new actions.
+Reopen the palette to see the new actions. In the desktop app, you can also flip
+built-in plugins on or off directly under **Settings › Plugins**.
 
 Choose a [built-in plugin](../plugins/README.md) and check `phux plugin list`.
 Built-ins default to off, but for `browser`, which shows web pages in tiles. If a distro or `[[plugins]]` entry already supplies

@@ -79,6 +79,7 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
                 out.asks.push(.Exec { area: "settings", what: "themes", args: ["phux", "theme", "list", "--json"], cwd: "" })
             } else if what == "themes" { ask_themes(text, mut out) }
             else if what == "fonts" { got_fonts(mut s, text) }
+            else if what.starts_with("plugin:") { got_plugin_switch(mut s, f, what[7..].clone(), status, text, err, mut out) }
         },
         .Loaded { what, text, fault } => {
             if which(what) is .Some(w) { got_file(mut s, f, w, text, fault, mut out); catch_up(mut s, f, mut out) }
@@ -102,6 +103,37 @@ pub fn heard(mut s: State, f: desk.base.Facts, move news: desk.base.News, mut ou
             if what == UNSAID && !s.unsaid.is_empty() { tell_soon(mut s, f, s.unsaid.clone(), mut out) }
         },
     }
+}
+
+/// Handles completion of `phux plugin enable|disable` triggered from Settings › Plugins.
+priv fn got_plugin_switch(mut s: State, f: desk.base.Facts, name: str, status: Option<i64>, text: str, err: str, mut out: desk.base.Out) {
+    s.switching.retain { x => x != name }
+    if status == .Some(0) {
+        s.plugin_fault = ""
+        show(mut s, f, mut out)
+        out.asks.push(.ListPlugins)
+        if !s.config.path.is_empty() { out.asks.push(.Load { area: "settings", what: "file", path: s.config.path.clone() }) }
+        return
+    }
+    let why = switch_error(text, err)
+    s.plugin_fault = "Could not switch built-in plugin ${name}: ${why}"
+    show(mut s, f, mut out)
+}
+
+priv fn json_error_message(raw: str) -> Option<str> {
+    let .Ok(v) = (try std.json.decode<std.json.Value>(raw)) else { return .None }
+    let e = v.get_view("error") ?? { return .None }
+    let m = e.get_view("message") ?? { return .None }
+    let msg = (m.as_str() ?? { return .None }).trim()
+    if msg.is_empty() { .None } else { .Some(msg.clone()) }
+}
+
+priv fn switch_error(out: str, err: str) -> str {
+    if json_error_message(err) is .Some(msg) { return msg }
+    if json_error_message(out) is .Some(msg) { return msg }
+    let trimmed = err.trim()
+    if !trimmed.is_empty() { return trimmed }
+    "check `phux plugin list` for details."
 }
 
 priv fn got_file(mut s: State, f: desk.base.Facts, w: Which, text: Option<str>, fault: str, mut out: desk.base.Out) {
