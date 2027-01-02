@@ -160,7 +160,7 @@ test "input and a method wait, and show what they send" {
 test "what the owner can not read or not see whole does not wait" {
     let b = new_bench()?
     let block = b.block(b.ours)?
-    let guest = b.guest([everywhere([.Inventory, .Observe], [.Signal])])
+    let guest = b.guest([everywhere([.Inventory, .Observe, .Input], [.Signal])])
     b.calls(guest, .Block(b.here(block)), "signal", wire.Opaque { format: "image/png", bytes: [0x89, 0x50, 0xff] })
     assert b.reason(guest)? == "unreadable"
     for (length, why) in [(4097u64, "too_long"), (70_000u64, "too_many_wait"), (4096u64, "")] {
@@ -228,22 +228,57 @@ test "what runs again is read first, and that runs" {
     assert state.may_be_running(row)
 }
 
+/// A program that runs it again asked the owner. Before they say yes, its creator is gone and another one came, which
+/// would say something else.
+test "a yes of the owner starts what they were shown, whoever makes it by then" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let (owner, guest) = (b.owner(), b.guest([everywhere([.Inventory, .Observe], [.Create])]))
+    let .Some(asked) = b.again(guest, block) else { assert false; return }
+    let shown = json_of("{\"n\":1}")
+    b.h.reviewed(creator.Reviewed { request_id: asked.request_id, generation: asked.generation, options: shown.clone(), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: false })
+    assert b.waiting().len() == 1 && b.waiting()[0].sent == Option.Some("vi")
+    b.h.makers[0].told = []
+    b.h.makers[0].generation = .Some(wire.CreatorGeneration { n: 2 })
+    let (operation, request_id) = b.next()
+    let yes = json_of("{\"id\":\"${b.waiting()[0].id}\",\"approve\":true}")
+    b.h.ask(owner, .BlockCall(client.BlockCall { request_id, to: .Host, method: "host.approve", args: yes, operation }))
+    let started: Vec<wire.Opaque> = []
+    for one in b.h.take_jobs() {
+        if one.job is .Commit(t) { for (_, options) in t.options { started.push(options.clone()) } }
+        b.h.stored(one.number, .Done)
+    }
+    assert started == [shown] && b.is_running(block)
+    assert !b.h.makers[0].told.any({ what => what is .Review(_) })
+}
+
 test "the owner has run what they read, and nothing else" {
     let b = new_bench()?
     let block = b.block(b.ours)?
     b.h.change(b.h.makers[0].caller(), .RunEnded { block, run: b.run_of(block), outcome: .Exited(wire.OutcomeExited { code: 0 }), why: .None }, Beside {})?
     b.settle()
     let owner = b.owner()
-    let read = wire.Digest { bytes: std.crypto.sha256(json_of("{}").bytes) }
-    for (digest, no) in [(wire.Digest { bytes: [7; 32] }, "not_reviewed"), (read, "")] {
+    let (first, last) = (json_of("{\"n\":1}"), json_of("{\"n\":2}"))
+    // Its creator says something else each time. What counts is what was read last, and it is not asked again.
+    for (reads, wanted, no) in [
+        (Vec<wire.Opaque>.new(), of_options(first), "not_reviewed"), ([first.clone()], wire.Digest { bytes: [7; 32] }, "not_reviewed"),
+        ([first.clone(), last.clone()], of_options(first), "not_reviewed"), (Vec<wire.Opaque>.new(), of_options(last), ""),
+    ] {
+        for options in reads {
+            b.h.makers[0].told = []
+            let (_, request_id) = b.next()
+            b.asks(owner, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.review", args: json_of("{\"block\":\"${block.text()}\"}") }))
+            let asked: Option<u32> = .None
+            for t in b.h.makers[0].told { if t is .Review(r) { asked = .Some(r.request_id) } }
+            b.h.reviewed(creator.Reviewed { request_id: asked ?? 0, generation: wire.CreatorGeneration { n: 1 }, options: options.clone(), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: true })
+            assert b.heard(owner)?.results.len() == 1
+        }
+        b.h.makers[0].told = []
         let .Some(row) = b.h.m.blocks.get_cloned(block) else { assert false; return }
-        b.changes(owner, .RunAgain(wire.OpRunAgain { block, expected: row.revision, options_digest: .Some(digest) }))
-        let asked: Option<u32> = .None
-        for t in b.h.makers[0].told { if t is .Review(r) { asked = .Some(r.request_id) } }
-        b.h.reviewed(creator.Reviewed { request_id: asked ?? 0, generation: wire.CreatorGeneration { n: 1 }, options: json_of("{}"), summary: wire.StartSummary { argv: ["vi"] }, needs_owner: true })
+        b.changes(owner, .RunAgain(wire.OpRunAgain { block, expected: row.revision, options_digest: .Some(wanted) }))
         b.settle()
-        std.test.assert_eq("why", b.reason(owner)?, no)
-        let .Some(now) = b.h.m.blocks.get_cloned(block) else { assert false; return }
-        assert state.may_be_running(now) == no.is_empty()
+        assert !b.h.makers[0].told.any({ t => t is .Review(_) })
+        assert b.reason(owner)? == no
+        assert b.is_running(block) == no.is_empty()
     }
 }

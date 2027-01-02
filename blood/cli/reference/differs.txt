@@ -16,6 +16,8 @@
 # hooks.md
 # exit-codes.md
 # environment.md
+- | `RUST_LOG` | tracing level filter, e.g. `phux=debug`. |
++ | `RUST_LOG` | How much is logged: `off`, `error`, `warn`, `info`, `debug` or `trace`. `phux-edge`, the part that speaks to the network, takes a filter by module too: `info,phux_edge::auth=debug`. |
 # kinds.md
 - | `phux.mission` | `board` | `CREATE+INPUT+ORGANIZE` | `start`, `auto`, `auto_add` |
 - | `phux.mission` | `board` | `INPUT+ORGANIZE` | `take`, `done`, `reopen`, `brief`, `auto_off` |
@@ -53,13 +55,6 @@
 -   omarchy       Fit phux into an Omarchy desktop
   `phux agent explain`
 +                          (default: auto)
-  `phux ask`
-- running out 124; the question stays open then. A restart of the server drops the
-- question and its answer, and `--result` says so; an upgrade keeps both. With
-- `--for-program` it is told, and answered only in the pane, where the agent shows
-- its dialog.
-+ running out 124; the question stays open then. With `--for-program` it is told,
-+ and answered only in the pane, where the agent shows its dialog.
   `phux config distro use`
 -   <NAME_OR_PATH>
 +   <NAME_OR_PATH>  A bundled name, or a path to a layer file or its directory.

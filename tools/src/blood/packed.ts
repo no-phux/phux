@@ -233,15 +233,16 @@ export class Home {
     const product = table(table(manifest["products"])["phux"]);
     if (channel === "stable") product["version"] = id;
     else product["sha"] = id;
-    table(table(product["artifacts"])[target])["sha256"] = new Bun.CryptoHasher("sha256")
-      .update(bytes)
-      .digest("hex");
+    const digest = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+    table(table(product["artifacts"])[target])["sha256"] = digest;
     writeFileSync(join(served, `${channel}.json`), `${JSON.stringify(manifest, null, 2)}\n`);
     writeFileSync(join(tools, "curl"), CURL);
     chmodSync(join(tools, "curl"), 0o755);
     const [cpu = "", , system] = target.split("-");
     const host = system === "darwin" ? ["darwin", "arm64"] : ["linux", cpu];
     const installer = ["sh", repoPath("scripts/install.sh"), "--channel", channel];
+    // The installer takes next for blood, unless a build is named.
+    if (channel === "blood") installer.push("--revision", id, "--sha256", digest);
     installer.push("--os", host[0] ?? "", "--arch", host[1] ?? "");
     installer.push("--install-dir", join(this.folder, "bin"));
     await run(installer, {

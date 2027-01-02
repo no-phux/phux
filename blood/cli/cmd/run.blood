@@ -75,10 +75,13 @@ pub fn go(c: Run, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusa
     let typed = try l.type_in(of, events, .None)
     l.calm(had)
     if typed is .Err(no) { if no.code == "timeout" && phux.poll.past(until) { fail late(command, started, .Some) } else { fail no } }
+    l.waits()
     let ran = phux.shell.watched(mut l, of, id, until)?
     let ms = (std.sys.Clock.now() - started) / phux.MS
     let done = match ran {
         .Late => fail late(command, started, .All),
+        .Replaced => fail phux.refused("outcome_unknown", "the shell in '${c.target}' was replaced while '${command}' ran, so its exit code is not known",
+            "a restart of the phux server there ends what runs in it; look at how far it got before you run it again", 1),
         .Over { code, output, is_cut } => Ran { command, exit_code: code, output, duration_ms: ms, truncated: is_cut },
         .ShellGone { code, output } => {
             let .Some(code) = code else { fail shell_gone(c.target, command) }

@@ -9,6 +9,7 @@ judges = [
   "server::box_there::a_person_attaches_to_another_computer",
   "server::by_address::tabs_that_were_made_there_stay",
   "server::by_address::what_is_left_after_a_block_ended_has_all_the_room",
+  "server::client_log::who_asks_for_it_has_a_log_of_the_client",
   "server::cut::a_link_that_breaks_is_made_again",
   "server::cut::a_server_is_shown_by_its_address",
   "server::cut::a_signal_gives_the_terminal_back",

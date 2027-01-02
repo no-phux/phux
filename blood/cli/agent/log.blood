@@ -139,7 +139,7 @@ priv fn tell(mut l: phux.link.Link, h: Host, asked: phux.link.Asked, mut out: ph
 /// The creator of sessions says in the first word which kind of reason it is.
 priv fn not_added(its: Its, why: phux.Refusal) -> phux.Refusal {
     if why.code == "permission_denied" {
-        return no("agent emit", phux.refused("not_producer", "this connection may not append to ${its.at.there()}: ${why.message}",
+        return no("agent emit", phux.refused("not_producer", "this connection may not append to ${its.at.text()}: ${why.message}",
             "append from a local connection (this machine's socket or localhost); a remote peer cannot feed a session, and an SDK-owned session takes appends only from its native controller", 2))
     }
     if why.code != "cli_error" { return why.clone() }

@@ -191,8 +191,8 @@ pub fn Host.sends_away(mut h: Host) {
 pub fn Host.cuts(mut h: Host, i: u64, why: wire.DetachReason) {
     let id = h.clients[i].id
     for block in h.leases.all.keys_cloned() { if h.leases.all.get_view(block) is .Some(lease) { if lease.client.id == id { h.end_lease(block) } } }
-    h.clients[i].out.drops_held(h.log.passed())
-    h.clients[i].go(why, if why == .AuthorizationExpired { "the time of this connection is over" } else { "its record gives this connection nothing any more" })
+    h.clients[i].out.says_last(goodbye(why, if why == .AuthorizationExpired { "the time of this connection is over" } else { "its record gives this connection nothing any more" }))
+    h.clients[i].has_to_go = true
     h.clients[i].is_cut = true
 }
 

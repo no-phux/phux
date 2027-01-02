@@ -12,7 +12,11 @@ fn concurrent_ensures_elect_one_spawner() {
     let outputs = std::thread::scope(|scope| {
         let workers: Vec<_> = commands
             .iter_mut()
-            .map(|cmd| scope.spawn(|| bounded_output(cmd.args(["server", "--ensure"]))))
+            .map(|cmd| {
+                scope.spawn(|| {
+                    bounded_output(cmd.env("RUST_LOG", "info").args(["server", "--ensure"]))
+                })
+            })
             .collect();
         workers
             .into_iter()

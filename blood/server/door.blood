@@ -152,7 +152,10 @@ pub fn Conn.take_lines(mut c: Conn, mut host: Host, now_ns: u64) {
 
 /// It can't be heard any more.
 pub fn Conn.leaves_host(mut c: Conn, mut host: Host) {
-    if c.client is .Some(id) { host.leave(id) }
+    if c.client is .Some(id) {
+        if c.has_ended() && !c.gone && c.words is .Phux { host.take_rest(id, mut c.tx) }
+        host.leave(id)
+    }
     c.client = .None
     let .Some(was) = c.door else { return }
     let .Some(maker) = was.maker else { return }

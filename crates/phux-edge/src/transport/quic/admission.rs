@@ -192,7 +192,7 @@ async fn serve_other_alpn(
         (Some(ENROLL_ALPN), Some(paths), _) => enroll::serve(&conn, &paths, trace).await,
         // Never a consumer: a satellite's mail and claims, answered by a hub.
         (Some(COORD_ALPN), _, Some((adopter, _))) => {
-            crate::hub::adopt::coord::admit(conn, workload_registry, adopter.work_store());
+            crate::hub::adopt::coord::admit(conn, workload_registry, &adopter);
         }
         // Never a consumer: the hub's link supervisor adopts it, or it is
         // closed before any stream (ADR-0182).

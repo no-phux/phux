@@ -128,8 +128,9 @@ impl Server {
             work_store: None,
         };
         let edge = tokio::task::spawn_local(async move {
-            let comes_first =
-                Box::new(|| -> crate::runtime::listeners::IsBehind { Box::new(|| false) });
+            let comes_first = Box::new(|| -> crate::runtime::listeners::ComesFirst {
+                Box::new(|| crate::runtime::listeners::First::Gone)
+            });
             let sockets = (edge_words, edge_hands);
             serve(
                 sockets,
@@ -182,6 +183,7 @@ impl Server {
         assert_eq!(line["comes"], line["fd"]);
         let number = line["fd"].as_u64().ok_or("no number")?;
         let fd: OwnedFd = take(&self.hands, number)?;
+        self.says(&json!({ "took": number })).await?;
         Ok((line, UnixStream::from_std(Plain::from(fd))?))
     }
 

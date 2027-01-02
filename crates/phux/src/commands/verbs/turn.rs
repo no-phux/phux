@@ -55,7 +55,7 @@ fn states(until: &[String]) -> Result<States, Refusal> {
 }
 
 fn number(at: &str) -> u32 {
-    let number = at.trim_start_matches('@').parse();
+    let number = at.rsplit('@').next().and_then(|number| number.parse().ok());
     number.unwrap_or_default()
 }
 
@@ -185,7 +185,7 @@ impl Sent<'_> {
         events: Result<Vec<InputEvent>, Refused>,
     ) -> Result<(String, BlockKey, u32, PromptOutcome), Refusal> {
         let found = server.block(target).await?;
-        let at = format!("@{}", found.alias.0);
+        let at = super::asks::at_of(found.alias.0);
         let socket = server.socket.clone();
         let refuse = |why| refusal_of(&self.verb, &at, &socket, &PromptError::Refused(why));
         let events = events.map_err(refuse)?;
@@ -289,6 +289,7 @@ impl Server {
         until: &States,
         deadline: Option<Instant>,
     ) -> Result<AgentWaitResult, Refusal> {
+        self.waits = true;
         let mut seen = Seen::new(before.state, said_again, until);
         let mut waited = AgentWaitResult {
             edge: None,
@@ -333,7 +334,14 @@ impl Server {
             };
             match told {
                 // The next server has the same agents, and tells of them anew.
-                Err(why) if why.is_lost() => self.again().await?,
+                Err(why) if why.is_lost() => {
+                    let left = deadline.map(|at| at.saturating_duration_since(Instant::now()));
+                    let left = left.unwrap_or(Duration::MAX);
+                    match tokio::time::timeout(left, self.again()).await {
+                        Ok(again) => again?,
+                        Err(_) => return Ok(waited),
+                    }
+                }
                 told => drop(told?),
             }
             waited.pushes += 1;

@@ -44,6 +44,7 @@ impl<'alloc> SnapshotSynthesizer<'alloc> {
         Ok(ScreenState {
             schema_version: SCHEMA_VERSION,
             pane,
+            at: None,
             cols: view.cols,
             rows: view.rows,
             cursor: view.cursor,

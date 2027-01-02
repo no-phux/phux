@@ -65,6 +65,8 @@ pub linear struct Upgrade {
     priv image: Option<std.os.Fd> = .None,
     /// The next one gets a picture of each terminal, as it can't read the engines of this one.
     priv drawn: bool = false,
+    /// The next program is in Rust, so a chat may end with this server.
+    priv ends_chats: bool = false,
     priv tried_at: u64 = 0,
     priv file: Option<std.os.Fd> = .None,
     priv written: u64 = 0,
@@ -226,6 +228,12 @@ pub fn Loop.upgrades_at(l: Loop, now: u64) -> Option<u64> {
 pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u64) needs { Io } {
     let up = std.mem.take(mut l.upgrade) ?? { return }
     if said is .Err(why) {
+        if up.step is .Tries && why == ENDS_CHATS && !up.ends_chats {
+            up.ends_chats = true
+            l.shells.stays()
+            up.step = .Calms
+            return l.holds(move up)
+        }
         // Its engine may be another one, and any engine can draw. One that did not answer in time is not asked again.
         if up.step is .Tries && !up.drawn && now - up.tried_at < CARRIES_NS {
             host.notes.push("the terminals are handed over as pictures: $why")
@@ -240,6 +248,7 @@ pub fn Loop.was_tried(mut l: Loop, mut host: Host, said: Result<(), str>, now: u
     if up.step is .Looks {
         host.upgrading.withholds = true
         host.leaves_for_next()
+        host.ears.is_leaving(true)
         host.asks_how_chats_began()
         l.shuts_door()
         l.outside.tell(.Hold(true))
@@ -271,8 +280,8 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
     runs.append_move(folders)
     stays.append_move(hang)
     let (chats, lost) = host.chats_go()
-    // Only the server in Rust has to be told of a chat. To one in Blood its program says so itself.
-    if up.drawn { stays.append_move(lost) }
+    let chats_unsaid = !lost.is_empty() && !up.ends_chats
+    if up.ends_chats { stays.append_move(lost) }
     let ends: Vec<WouldEnd> = []
     for one in stays {
         let row = host.m.blocks.get_cloned(one.0) ?? { continue }
@@ -296,7 +305,7 @@ priv fn Loop.carries(mut l: Loop, mut host: Host, move up: Upgrade, files: Files
     if wrote is .Err(why) { return l.goes_on(mut host, move up, .Some(failed_as(.Refused, "no room for the upgrade: ${why}")), now) }
     up.step = .Tries
     up.tried_at = now
-    files.give(.Try(Next { program: up.program.clone(), left: path, at: up.image_path(), socket: l.socket.clone(), lock: true }))
+    files.give(.Try(Next { program: up.program.clone(), left: path, at: up.image_path(), socket: l.socket.clone(), lock: true, chats: chats_unsaid }))
     l.holds(move up)
 }
 
@@ -312,6 +321,7 @@ priv fn Loop.goes_on(mut l: Loop, mut host: Host, move up: Upgrade, no: Option<e
     l.outside.stays(now)
     l.logs.stays(now)
     l.outside.tell(.Hold(false))
+    host.ears.is_leaving(false)
     if no is .Some(why) { host.answered(call, .Err(why.clone())) }
     host.hears_withheld()
     if l.shut_until == Option.Some(NEVER) { l.shut_until = .Some(now) }

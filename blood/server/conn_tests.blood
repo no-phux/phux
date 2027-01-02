@@ -116,7 +116,8 @@ test "a flood is heard in turns, also from one that does not read its answers" {
         for i in 0..100u64 { sent.push_bytes(ping(i)?.view_of()) }
         let c = heard(mut host, sent.view_of())?
         defer { c.close() }
-        assert c.has_more()
+        // Also in a round that no word of it woke.
+        assert c.has_more() && c.may_say()
         let few = c.tx.len()
         c.hear(mut host, NOW)
         assert c.tx.len() > few
@@ -207,6 +208,45 @@ test "who leaves or is cut with something left for it keeps nobody busy" {
             conns[0].tx.clear()
             assert host.has_for(id) && conns[0].waits() == 0
             assert conns_until(conns, host, NOW) is .Some(t) && t > NOW
+        }
+    }
+}
+
+/// Somebody types where a lot came out that a slow client did not read yet.
+test "a letter waits for little of what is not read" {
+    provide { std.sys.Host, std.os.Libc } {
+        let host = bare_host()?
+        let c = heard(mut host, hello("one", 2)?.view_of())?
+        defer { c.close() }
+        let i = host.at(c.client ?? 9) ?? 9
+        for n in 1..=40 { host.clients[i].out.put(1, n, 20_000) }
+        for _ in 0..40 { c.take_from(mut host, NOW) }
+        assert c.waits() < 100_000
+        host.clients[i].out.types_into(2)
+        host.clients[i].out.put(2, 1)
+        c.tx.clear()
+        c.take_from(mut host, NOW)
+        assert first(mut c.tx)? is .Output(one) && one.seq == 201
+    }
+}
+
+test "who says nothing more gets all that it asked for, and who is cut only why" {
+    provide { std.sys.Host, std.os.Libc } {
+        for is_cut in [false, true] {
+            let host = bare_host()?
+            let c = heard(mut host, hello("one", 2)?.view_of())?
+            defer { c.close() }
+            c.tx.clear()
+            let i = host.at(c.client ?? 9) ?? 9
+            for n in 1..=40 { host.clients[i].out.put(1, n, 20_000) }
+            if is_cut { host.cuts(i, .AuthorizationRevoked) }
+            host.say(c.client ?? 9, server.Pong { nonce: 7 })
+            c.ended = true
+            c.leaves_host(mut host)
+            assert host.clients.is_empty()
+            if is_cut { assert first(mut c.tx)? is .Detached(_) && c.tx.is_empty(); continue }
+            for _ in 0..40 { assert first(mut c.tx)? is .Output(_) }
+            assert first(mut c.tx)? is .Pong(_) && c.tx.is_empty()
         }
     }
 }

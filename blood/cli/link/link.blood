@@ -25,6 +25,10 @@ pub struct Link {
     /// The same of what came for views.
     priv aside: Vec<wire.ToClient> = [],
     priv has_views: bool = false,
+    /// Whoever waits has no more time after this, also while nobody is there.
+    priv ends_at: Option<u64> = .None,
+    /// It waits for something there, and not only for an answer.
+    priv waits: bool = false,
 }
 
 pub fn Link.hello(l: Link) -> server.HelloOk { l.line.hello.clone() }
@@ -39,6 +43,9 @@ pub fn Link.version(l: Link) -> str {
 
 /// The address of a block of this server.
 pub fn Link.address(l: Link, alias: wire.Alias) -> phux.address.Address { phux.address.Address.of(alias, l.home) }
+
+/// A target as it was written here, of which its server knows only what stands behind the computer.
+pub fn Link.written(l: Link, target: str) -> str { if l.home is .On(computer) { "${computer}/${target}" } else { target.clone() } }
 
 /// ` on 'box'`, for a sentence.
 pub fn Link.there(l: Link) -> str { if l.home is .On(computer) { " on '${computer}'" } else { "" } }
@@ -78,26 +85,67 @@ pub fn Link.goes_on(mut l: Link, move line: phux.line.Line) needs { phux.Io } {
 /// How long a server that is replaced or started again may stay away.
 pub const BACK_WITHIN: u64 = 10 * phux.SECOND
 pub const LOOK_AGAIN: u64 = 100 * phux.MS
+/// The same for a computer behind a server that it is linked to, as it is away too while that one is replaced. The one
+/// here says so at once.
+priv const FAR_WITHIN: u64 = 60 * phux.SECOND
+priv const LOOK_FAR: u64 = 500 * phux.MS
+
+priv fn Link.is_far(l: Link) -> bool needs { phux.Io } { !l.through.is_empty() || !l.far.is_empty() || is_way(l.socket) }
+
+/// From here on it waits for what happens there, so another computer may first have to come back. Anything else gives up
+/// on it as on a server here.
+pub fn Link.waits(mut l: Link) { l.waits = true }
+
+/// Until when a server that went away may come back, and how long it is between two tries.
+pub fn Link.patient(l: Link, until: Option<u64>) -> (u64, u64) needs { phux.Io } {
+    // With a way of its own it is away only while its own server is replaced.
+    let has_own_way = !l.far.is_empty() && l.through.is_empty()
+    let pause = if l.is_far() { LOOK_FAR } else { LOOK_AGAIN }
+    let within = if l.waits && l.is_far() && !has_own_way { FAR_WITHIN } else { BACK_WITHIN }
+    let end = std.sys.Clock.now() + within
+    for at in [until, l.ends_at] { if at is .Some(t) { end = std.num.min(end, t) } }
+    (end, pause)
+}
+
+/// Waits before the next try, unless whoever waits is stopped.
+pub fn Link.pauses(l: Link, pause: u64) -> bool needs { phux.Io } {
+    if l.line.stop < 0 { std.sys.Clock.sleep(std.time.nanos(pause)); return true }
+    std.os.term_poll(l.line.stop, std.os.POLLIN, (pause / phux.MS).to_i32()) == 0
+}
 
 /// Goes on with the server in the place of the one that has gone, and follows what was followed. That one may be replaced
 /// too before it has said what there is.
-pub fn Link.again(mut l: Link) needs { phux.Io } fails { phux.Refusal } {
-    let until = std.sys.Clock.now() + BACK_WITHIN
+pub fn Link.again(mut l: Link, until: Option<u64> = .None) needs { phux.Io } fails { phux.Refusal } {
+    let (end, pause) = l.patient(until)
+    let (had, is_far) = (l.line.patience, l.is_far())
     loop {
-        l.goes_on(l.dialed()?)
-        l.seen = .None
-        let .Some(session) = l.watched else { return }
-        match try l.subscribe(session) {
-            .Ok(_) => return,
-            .Err(why) => if !why.is_lost() || std.sys.Clock.now() >= until { fail refusal(why) },
+        let _ = l.hurry(.Some(end))
+        let line = try l.dialed()
+        l.line.patience = had
+        match move line {
+            .Ok(line) => {
+                line.patience = had
+                l.goes_on(line)
+                l.seen = .None
+                let .Some(session) = l.watched else { return }
+                match try l.subscribe(session) {
+                    .Ok(_) => return,
+                    .Err(why) => if !why.is_lost() || std.sys.Clock.now() >= end { fail refusal(why) },
+                }
+            },
+            // One that is not linked any more does not come back, nor one here whose socket nobody has.
+            .Err(no) => if !is_away(no) || (!is_far && no.is_not_here) || std.sys.Clock.now() >= end { fail no },
         }
-        std.sys.Clock.sleep(std.time.nanos(LOOK_AGAIN))
+        if !l.pauses(pause) { fail phux.refused("server_disconnected", "stopped while the server was away", "", 1) }
     }
 }
 
+/// Whether the next try may reach it.
+pub fn is_away(no: phux.Refusal) -> bool { !no.is_final && ["no_server", "timeout", "server_disconnected", "transport"].any({ code => no.code == code }) }
+
 /// Reads, and again for as long as servers are replaced before they have answered. Only for what changes nothing.
 pub fn Link.reads<T>(mut l: Link, read: |mut Link| -> Result<T, phux.line.Trouble> from {}) -> T from {} needs { phux.Io } fails { phux.Refusal } {
-    let until = std.sys.Clock.now() + BACK_WITHIN
+    let (until, _) = l.patient(.None)
     loop {
         match read(mut l) {
             .Ok(t) => return t,
@@ -222,8 +270,10 @@ pub fn Link.news(mut l: Link, until: Option<u64>) -> bool needs { phux.Io } fail
             .Ok(.None) => return false,
             .Err(why) => {
                 if !why.is_lost() || !l.comes_back() { fail refusal(why) }
-                l.again()?
-                return true
+                match try l.again(until) {
+                    .Ok(_) => return true,
+                    .Err(no) => if std.sys.Clock.now() >= (until ?? std.u64.MAX) { return false } else { fail no },
+                }
             },
         }
     }

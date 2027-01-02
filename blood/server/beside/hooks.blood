@@ -68,6 +68,6 @@ priv fn Keeper.write_hook(mut k: Keeper, hook: Hook, argv: Vec<str>, over: Optio
         }
     }
     if !error.is_empty() { r.error = .Some(error.clone()) }
-    if !r.is_good() && !error.starts_with("hook retired") { k.note("${hook.label()} ${if error.is_empty() { if r.outcome == Option.Some("timed_out") { "took too long and was ended" } else { "failed: ${std.text.trim(r.stderr)}" } } else { "did not run: $error" }}") }
+    if !r.is_good() && !error.starts_with("hook retired") { k.note("${hook.label()} ${if error.is_empty() { if r.outcome == Option.Some("timed_out") { "took too long and was ended" } else { "failed${if r.exit_code is .Some(code) { " with $code" } else { "" }}: `phux plugin log` has what it wrote" } } else { "did not run: $error" }}") }
     plugin.note_run(k.a.profile, r) ?? {}
 }

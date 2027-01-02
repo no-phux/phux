@@ -167,7 +167,7 @@ test "an update that a server could not follow still brings the new app, and say
     assert titles(rows(s, with_box(.Here, ""), "update")) == "Restart to Finish Updating, What Is New, Update Channel"
 }
 
-test "Stable updates the app as Blood does" {
+test "Stable updates the app as Next does" {
     let s = State {}
     let f = with_box(.Here, "")
     f.update_channel = "Stable"
@@ -178,7 +178,8 @@ test "Stable updates the app as Blood does" {
         assert !s.failed && words(s, f, "update").contains("up to date")
     }
     assert rows(s, f, "update")[1].detail == "Stable"
-    assert titles(rows(s, f, "channels")) == "Blood, Stable, Next, LTS"
+    assert titles(rows(s, f, "channels")) == "Stable, Next, LTS"
+    assert channel_name("blood") == "Next"
     command(mut s, f, with("update-channel", "channel", "invalid") ?? desk.base.named("update-channel"), .None, mut out)
     assert out.asks.is_empty()
 }

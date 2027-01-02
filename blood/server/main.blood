@@ -10,7 +10,7 @@ pub fn command(given: Vec<str>, label: str, own: Vec<Offer>) -> u8 needs { Io, s
     if given.len() > 0 { if given[0] == ASKS_OLD { return says_of_old(given.slice(1, given.len())) } }
     let asked = match try Asked.of(given) {
         .Ok(a) => a,
-        .Err(no) => { say_line("error", no.why); return 2 },
+        .Err(no) => { complains(no.why, ""); return 2 },
     }
     asked.label = label.clone()
     asked.own = own.clone()
@@ -18,17 +18,16 @@ pub fn command(given: Vec<str>, label: str, own: Vec<Offer>) -> u8 needs { Io, s
     if asked.resume is .None { opens_log() }
     // A service that 1.x installed still says it, and has to start.
     if asked.autosave && std.sys.Env.var("PHUX_SERVICE_MANAGED").is_none() {
-        say_line("error", "phux 2.0 has no `--autosave`: it keeps its sessions itself")
-        says("  hint: start it without `--autosave`")
+        complains("phux 2.0 has no `--autosave`: it keeps its sessions itself", "start it without `--autosave`")
         return 2
     }
     // Before anything is opened.
     asked.policy = match try read_policy(named_in(asked)) {
-        .Ok(says) => { for one in says.warnings { say_line("warning", one) }; says },
+        .Ok(says) => { for one in says.warnings { tells(.Warning, one) }; says },
         // After an upgrade its programs would be lost with it.
         .Err(no) => {
-            say_line(if asked.resume is .Some(_) { "warning" } else { "error" }, "server: ${no.why}")
-            if asked.resume is .None { says("  hint: ${REMEDY}"); return 1 }
+            if asked.resume is .None { complains("server: ${no.why}", REMEDY); return 1 }
+            tells(.Warning, no.why)
             untrusted(no.why)
         },
     }
@@ -74,23 +73,21 @@ priv fn beside(asked: Asked) -> u8 needs { Io, std.sys.Random } {
 /// So the store begins when it says that.
 priv const DAMAGED: str = "the 2.0 store is damaged"
 
-priv fn says_why(why: str, socket: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc } {
+priv fn says_why(why: str, socket: str) needs { std.sys.Env, std.sys.Stdio, std.os.Libc, std.sys.Clock } {
     if why.starts_with(DAMAGED) {
-        say_line("error", "server failed: $why")
         let command = restore_command(socket)
         let back = if why.contains("there is no backup") { "" } else { "`$command` puts that back; " }
-        return says("  hint: $back`$command --empty` begins with no sessions; the damaged files are kept")
+        return complains("server failed: $why", "$back`$command --empty` begins with no sessions; the damaged files are kept")
     }
-    if !why.starts_with(BROKEN) { return say_line("error", "server failed: $why") }
-    say_line("error", "server: $why")
-    says("  hint: run `phux config check`")
+    if !why.starts_with(BROKEN) { return complains("server failed: $why", "") }
+    complains("server: $why", "run `phux config check`")
 }
 
 /// Another server asks so whether this program can take its place, and gives it what it would leave.
 priv fn says_version(label: str, own: Vec<Offer>) -> u8 needs { Io } {
     if std.sys.Env.var("PHUX_PROBE_BUILD_KIND").is_some() {
         // A server in Blood asks that first, and needs no more. One in Rust only reads what kind it is.
-        if (try stays_away()) is .Err(no) { say_line("error", no.why) }
+        if (try stays_away()) is .Err(no) { std.sys.Stdio.eprintln("phux: error: ${no.why}") }
         std.sys.Stdio.write_out("${place.build_kind().text()}\n") ?? { return 1 }
         return 0
     }
@@ -98,8 +95,8 @@ priv fn says_version(label: str, own: Vec<Offer>) -> u8 needs { Io } {
     let on = std.sys.Env.var("PHUX_PROBE_UPGRADE_BLOB") ?? { return 0 }
     let left = std.sys.Fs.read("/dev/stdin") ?? { return 1 }
     let can = if on == "1" { try tries(left, own) } else { try rehearses(left, on, own) }
-    if can is .Err(no) { say_line("error", no.why); return 1 }
-    for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, TAKES_LOCK] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
+    if can is .Err(no) { std.sys.Stdio.eprintln("phux: error: ${no.why}"); return 1 }
+    for one in [CAN_GO_ON, "upgrade-engines-readable", ANY_NAME, TAKES_LOCK, CHATS_COME] { std.sys.Stdio.write_out("${one}\n") ?? { return 1 } }
     0
 }
 
@@ -109,14 +106,19 @@ pub const IN_USE: str = "is the phux that you use"
 /// The socket that it is asked to have.
 pub fn named_in(asked: Asked) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } { if asked.socket.is_empty() { place.socket() } else { asked.socket.clone() } }
 
+/// Who sees it start is told how to end it.
+priv fn says_started(asked: Asked) needs { std.sys.Env, std.sys.Process, std.sys.Fs, std.sys.Stdio, std.os.Libc, std.sys.Clock } {
+    if std.sys.Stdio.is_tty(2) { std.sys.Stdio.eprintln("phux: info: server: phux 2.0 (Ctrl-C to stop)") }
+    tells_more(.Info, "phux::commands::server::run", "phux server started", [words.Said { name: "pid", text: "${std.sys.Process.pid()}", is_number: true }, words.Said { name: "version", text: asked.label.clone() }, words.Said { name: "socket", text: named_in(asked) }])
+}
+
 priv fn run(asked: Asked, signals: std.sys.SignalWatcher, files: Files) needs { Io, std.sys.Random } fails { Refused } {
     // Before there is anything that would be lost without it.
     let seed = std.enc.hex_str(std.sys.Random.bytes(32) ?? { fail Refused { why: "the system has no chance to give" } })
     let begun = begins(asked, files)?
-    say_line("info", "server: phux 2.0 (Ctrl-C to stop)")
-    if std.sys.Env.var_non_empty("RUST_LOG") is .Some(_) { say_line("info", "phux server started, process ${std.sys.Process.pid()}") }
+    says_started(asked)
     in_place(move begun, signals, asked, files, seed)?
-    say_line("info", "server: shutting down cleanly")
+    tells(.Info, "shutting down cleanly")
 }
 
 /// What a server has before it lets anybody in.

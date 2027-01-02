@@ -1,5 +1,6 @@
 //! Refusals, effects, handoff, and how an update reports what it did.
 
+use std::cmp::Ordering;
 use std::process::ExitCode;
 
 use super::desktop::Desktop;
@@ -101,6 +102,8 @@ pub(crate) struct UpdateEnv<'a> {
     pub(crate) progress: &'a dyn Fn(super::progress::Phase),
     /// The install this run operates on.
     pub(crate) install: Install,
+    /// The build that is running: [`own_build`](super::own_build) outside tests.
+    pub(crate) installed: Build,
     /// The minisign public keys a release checksum must be signed by:
     /// [`signature::RELEASE_KEYS`] outside tests.
     pub(crate) release_keys: &'a [&'a str],
@@ -158,6 +161,11 @@ pub(crate) struct Outcome {
     pub(crate) servers: Vec<Served>,
     /// What became of the desktop app, when one is installed.
     pub(crate) desktop: Option<Desktop>,
+    /// The name that the install had for its channel, when that has another now.
+    pub(crate) channel_was: Option<Channel>,
+    /// That name, when the channel's file has the new one from this run on, which is said once. What a
+    /// rollback brings back has its own name for the channel.
+    pub(crate) renamed: Option<Channel>,
 }
 
 impl Outcome {
@@ -185,6 +193,7 @@ impl Outcome {
             "schema_version": DOCUMENT_SCHEMA_VERSION,
             "action": self.action.as_str(),
             "channel": self.plan.channel.as_str(),
+            "channel_was": self.channel_was.map(Channel::as_str),
             "current_version": self.plan.current.to_string(),
             "current_sha": self.plan.installed.commit(),
             "current_label": self.current_label(),
@@ -243,6 +252,7 @@ impl Outcome {
         let servers = self.servers.iter();
         lines.extend(servers.filter_map(|served| served.line(self.plan.goes_to_one())));
         lines.extend(self.desktop.as_ref().map(Desktop::line));
+        lines.extend(self.renamed.map(super::channel::new_name));
         lines
     }
 
@@ -318,7 +328,9 @@ fn check_summary(outcome: &Outcome) -> String {
             format!("requested downgrade: {current} -> {target}")
         }
         VersionChange::Other => format!("{target} is older than {current}; not downgrading"),
-        VersionChange::Upgrade if plan.installed.channel() != plan.target.channel() => {
+        VersionChange::Upgrade
+            if plan.installed.channel().follows() != plan.target.channel().follows() =>
+        {
             format!("channel switch: {current} -> {target}")
         }
         VersionChange::Upgrade => format!("an update is available: {current} -> {target}"),
@@ -405,10 +417,10 @@ pub(super) fn refuse_unpinned_downgrade(plan: &Plan) -> Result<(), UpdateError> 
 }
 
 /// A different SHA on the same branch cannot tell us which commit came first.
-/// Keep accepting unfamiliar builds, but never promote a known ancestor.
+/// Keep accepting unfamiliar builds, but never promote a known ancestor. All
+/// commits are of one branch, whatever channel they were built for.
 pub(super) fn classify_change(installed: &Build, target: &Build, ancestors: &str) -> VersionChange {
-    if installed.channel() == target.channel()
-        && let (Some(own), Some(sha)) = (installed.commit(), target.commit())
+    if let (Some(own), Some(sha)) = (installed.commit(), target.commit())
         && known_older(own, ancestors, own, sha)
     {
         return VersionChange::Other;
@@ -419,12 +431,23 @@ pub(super) fn classify_change(installed: &Build, target: &Build, ancestors: &str
 /// Whether the commit `target` comes before `present` on the branch, by what the build `own` knows of it:
 /// its `ancestors`, newest first ([`phux_config::build_name::ancestors`]). The CLI and the desktop app are held to it alike.
 pub(super) fn known_older(own: &str, ancestors: &str, present: &str, target: &str) -> bool {
+    known_order(own, ancestors, present, target) == Some(Ordering::Less)
+}
+
+/// How `target` stands to `present` on the branch, if `own` knows both.
+pub(super) fn known_order(
+    own: &str,
+    ancestors: &str,
+    present: &str,
+    target: &str,
+) -> Option<Ordering> {
     let place = |sha| {
         std::iter::once(own)
             .chain(ancestors.lines())
             .position(|known| known == sha)
     };
-    matches!((place(present), place(target)), (Some(present), Some(target)) if target > present)
+    // The newest is the first.
+    Some(place(present)?.cmp(&place(target)?))
 }
 
 /// Decide what to install: the manifest's build, or a `--version` pin, set

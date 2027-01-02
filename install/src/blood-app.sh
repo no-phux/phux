@@ -1,6 +1,6 @@
 # --- the Phux Blood app -------------------------------------------------------
 
-# The desktop app. A numbered release has it beside the CLI. On next and blood
+# The desktop app. A numbered release has it beside the CLI. On next
 # the manifest names its commit, which is often another one than the CLI's: it is
 # published after the CLI, and only when it changed. The 1.x app stays as it is and
 # keeps opening phux:// links until the person says otherwise in Phux Blood.

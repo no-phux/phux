@@ -4,9 +4,9 @@ use super::*;
 
 const OLD: &str = "2026-01-01T00:00:00Z";
 
-/// A blood manifest that names `sha`, made at `made`.
+/// A next manifest that names `sha`, made at `made`.
 fn body(sha: &str, made: &str) -> String {
-    manifest(Channel::Blood, "9.9.9", &sha.repeat(40), UNUSED_DIGEST).replace(OLD, made)
+    manifest(Channel::Next, "9.9.9", &sha.repeat(40), UNUSED_DIGEST).replace(OLD, made)
 }
 
 fn signed(body: &str) -> String {
@@ -20,19 +20,19 @@ fn now() -> String {
 /// The channel serves `stale`, with a signature that is not its own.
 fn torn(stale: String) -> FakeReleases {
     let mut fake = FakeReleases::new("v0.13.0");
-    fake.manifests.insert(Channel::Blood.as_str(), stale);
-    let url = shared::manifest_signature_url(Channel::Blood);
+    fake.manifests.insert(Channel::Next.as_str(), stale);
+    let url = shared::manifest_signature_url(Channel::Next);
     fake.serve(&url, signed("another manifest").into_bytes());
     fake
 }
 
-fn check_blood(fake: &FakeReleases) -> Result<Outcome, UpdateError> {
+fn check_next(fake: &FakeReleases) -> Result<Outcome, UpdateError> {
     run(
         fake,
         direct(Path::new("/home/ada/.local/bin/phux")),
         Handoff::Skipped,
         &UpdateOpts {
-            channel: Some(ChannelArg::Blood),
+            channel: Some(ChannelArg::Next),
             ..check()
         },
     )
@@ -51,7 +51,7 @@ fn the_newest_build_is_taken_once_its_manifest_and_signature_fit() -> Result<(),
         Ok((half, signed("another manifest"))),
         Ok((whole.clone(), signed(&whole))),
     ]);
-    let outcome = check_blood(&fake)?;
+    let outcome = check_next(&fake)?;
     assert_eq!(offered(&outcome), Some("c".repeat(40).as_str()));
     Ok(())
 }
@@ -61,9 +61,9 @@ fn a_publish_that_does_not_end_changes_nothing_and_says_so() {
     let half = body("b", &now());
     let fake = torn(half.clone());
     *fake.anew.borrow_mut() = VecDeque::from([Ok((half, signed("another manifest")))]);
-    let refused = check_blood(&fake).unwrap_err();
+    let refused = check_next(&fake).unwrap_err();
     let refused = refused.to_string();
-    let why = "the blood channel is being published just now; nothing was changed";
+    let why = "the next channel is being published just now; nothing was changed";
     let installed = concat!("installed is phux ", env!("CARGO_PKG_VERSION"));
     assert!(refused.starts_with(why), "{refused}");
     assert!(refused.contains(installed), "{refused}");
@@ -74,7 +74,7 @@ fn a_publish_that_does_not_end_changes_nothing_and_says_so() {
 fn a_manifest_that_does_not_fit_is_not_believed_when_no_other_is_read() {
     let fake = torn(body("a", OLD));
     *fake.anew.borrow_mut() = VecDeque::from([Err(UpdateError::Fetch("no answer".to_owned()))]);
-    let refused = check_blood(&fake).unwrap_err().to_string();
+    let refused = check_next(&fake).unwrap_err().to_string();
     assert!(refused.starts_with("no answer"), "{refused}");
 }
 
@@ -83,7 +83,7 @@ fn an_old_manifest_whose_signature_never_fits_is_read_without_a_wait() -> Result
     let fake = torn(body("a", OLD));
     let old = || Ok((body("a", OLD), signed("another manifest")));
     *fake.anew.borrow_mut() = VecDeque::from([old(), old()]);
-    let outcome = check_blood(&fake)?;
+    let outcome = check_next(&fake)?;
     assert_eq!(offered(&outcome), Some("a".repeat(40).as_str()));
     assert_eq!(fake.anew.borrow().len(), 1);
     Ok(())
@@ -97,7 +97,7 @@ fn a_manifest_that_is_away_for_a_moment_is_read_again() -> Result<(), UpdateErro
         Err(UpdateError::Fetch("not listed".to_owned())),
         Ok((whole.clone(), signed(&whole))),
     ]);
-    let outcome = check_blood(&fake)?;
+    let outcome = check_next(&fake)?;
     assert_eq!(offered(&outcome), Some("b".repeat(40).as_str()));
     Ok(())
 }
@@ -106,9 +106,9 @@ fn a_manifest_that_is_away_for_a_moment_is_read_again() -> Result<(), UpdateErro
 fn a_manifest_that_stays_away_is_said_in_the_words_of_the_first_try() {
     let fake = FakeReleases::new("v0.13.0");
     *fake.anew.borrow_mut() = VecDeque::from([Err(UpdateError::Fetch("not listed".to_owned()))]);
-    let refused = check_blood(&fake).unwrap_err();
+    let refused = check_next(&fake).unwrap_err();
     assert!(
-        refused.to_string().starts_with("no blood manifest"),
+        refused.to_string().starts_with("no next manifest"),
         "{refused}"
     );
     assert_eq!(refused.remedy(), "run `phux update` again in a minute");

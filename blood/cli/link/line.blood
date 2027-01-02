@@ -13,6 +13,8 @@ pub enum Trouble {
     Old,
     Newer,
     Dismissed,
+    /// Whoever waits for an answer was stopped.
+    Stopped,
     /// The way to another computer did not get there, in the line of the edge.
     Away(str),
     /// For so many nanoseconds.
@@ -33,6 +35,7 @@ pub fn Trouble.text(t: Trouble) -> str {
         .Old => "phux there is of 1.x: run `phux update` there",
         .Newer => "this phux is older than the server: run `phux update` here",
         .Dismissed => "another client asked this one to leave",
+        .Stopped => "this was stopped before the server had answered",
         .Away(said) => said.clone(),
         .Silent(ns) => "the server did not answer within ${seconds(ns)} s",
         .Refused(no) => no.message.clone(),
@@ -348,10 +351,15 @@ priv fn farewell(bye: server.Detached) -> Trouble {
     }
 }
 
+priv fn Line.is_stopped(l: Line) -> bool needs { std.os.Libc } { l.stop >= 0 && std.os.term_poll(l.stop, std.os.POLLIN, 0) > 0 }
+
 /// An answer that should come at once. A server that is only slow answers a `Ping` between.
 pub fn Line.soon(mut l: Line) -> wire.ToClient needs { Io } fails { Trouble } {
     if l.patience == 0 {
-        loop { if l.within(.None)? is .Some(m) { return m } }
+        loop {
+            if l.within(.None)? is .Some(m) { return m }
+            if l.is_stopped() { fail .Stopped }
+        }
     }
     let had = l.came.len()
     let asked = false
@@ -359,6 +367,7 @@ pub fn Line.soon(mut l: Line) -> wire.ToClient needs { Io } fails { Trouble } {
     let each = if l.hello.major == 0 { l.patience } else { l.patience / 2 }
     loop {
         if l.within(.Some(each))? is .Some(m) { return m }
+        if l.is_stopped() { fail .Stopped }
         if l.came.len() != had { had = l.came.len(); asked = false; continue }
         if asked || l.hello.major == 0 { fail .Silent(l.patience) }
         l.send(client.Ping { nonce: 0 })?

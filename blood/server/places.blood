@@ -1,14 +1,37 @@
 /// What people have on their screens, and where each session was left.
 namespace phuxd
 
-/// Of the owner. Nobody else is let in yet.
-pub struct Places {
-    /// When each session was on a screen last.
-    pub shown: std.BTreeMap<wire.SessionKey, wire.Stamp>,
-    pub places: std.BTreeMap<wire.SessionKey, store.Place>,
+/// Each person by `store.shown_key`. Nobody is told what another one was looking at.
+pub struct Places { of: std.BTreeMap<str, WasIn> }
+
+/// When somebody was shown each session last, and where in it they were.
+priv struct WasIn { shown: std.BTreeMap<wire.SessionKey, wire.Stamp>, places: std.BTreeMap<wire.SessionKey, store.Place> }
+
+priv fn WasIn.new() -> WasIn { WasIn { shown: std.BTreeMap.new(), places: std.BTreeMap.new() } }
+
+pub fn Places.new() -> Places { Places { of: std.BTreeMap.new() } }
+
+pub fn Places.was(mut p: Places, person: str, session: wire.SessionKey, at: Option<wire.Stamp>, place: Option<store.Place>) {
+    let was = p.of.get_cloned(person) ?? WasIn.new()
+    if at is .Some(at) { was.shown.insert(session, at) }
+    if place is .Some(place) { was.places.insert(session, place) }
+    p.of.insert(person.clone(), was)
 }
 
-pub fn Places.new() -> Places { Places { shown: std.BTreeMap.new(), places: std.BTreeMap.new() } }
+/// The store lets go of it with the session too. What it has of a person stays, also when they are let in no more.
+pub fn Places.forget(mut p: Places, session: wire.SessionKey) {
+    for person in p.of.keys_cloned() {
+        let was = p.of.get_cloned(person) ?? { continue }
+        let _ = (was.shown.remove(session), was.places.remove(session))
+        p.of.insert(person.clone(), was)
+    }
+}
+
+priv fn Host.was_in(h: Host, i: u64) -> WasIn { h.places.of.get_cloned(h.clients[i].person()) ?? WasIn.new() }
+priv fn Client.person(c: Client) -> str { store.shown_key(c.caller.actor.principal) }
+
+/// When whoever is at this client was shown which session.
+pub fn Host.shown_to(h: Host, i: u64) -> std.BTreeMap<wire.SessionKey, wire.Stamp> { h.was_in(i).shown }
 
 /// A client says what it shows.
 pub fn Host.showing(mut h: Host, i: u64, now: client.Showing) {
@@ -36,9 +59,9 @@ pub fn Host.keep_place(mut h: Host, i: u64, now: client.Showing) {
     if was.session != now.session { h.shows_no_more(i) }
     h.clients[i].shown = now.clone()
     if was == now || !h.clients[i].keeps_its_place() || !h.m.sessions.contains(session) { return }
-    h.places.shown.insert(session, h.at)
     let place: Option<store.Place> = .None
-    if is_unseen(was) || was.tab != now.tab || was.session != now.session { if place_in(now) is .Some(p) { place = .Some(p); h.places.places.insert(session, p) } }
+    if is_unseen(was) || was.tab != now.tab || was.session != now.session { if place_in(now) is .Some(p) { place = .Some(p) } }
+    h.places.was(h.clients[i].person(), session, .Some(h.at), place)
     h.places_it(.Show { person: h.clients[i].caller.actor.principal.clone(), session, place })
 }
 
@@ -47,15 +70,15 @@ pub fn Host.shows_no_more(mut h: Host, i: u64) {
     let .Some(session) = h.clients[i].shown.session else { return }
     let .Some(place) = place_in(h.clients[i].shown) else { return }
     if !h.clients[i].keeps_its_place() { return }
-    let .Some(was) = h.places.places.get_cloned(session) else { return }
+    let .Some(was) = h.was_in(i).places.get_cloned(session) else { return }
     if was.tab != place.tab { return }
-    h.places.places.insert(session, place)
+    h.places.was(h.clients[i].person(), session, .None, .Some(place))
     h.places_it(.PutPlace { person: h.clients[i].caller.actor.principal.clone(), session, place })
 }
 
-/// Where the session was left, if that is still there.
-pub fn Host.last_shown(h: Host, session: wire.SessionKey, all: wire.SessionView) -> Option<wire.Shown> {
-    let was = h.places.places.get_cloned(session)?
+/// Where the person at this client left the session, if that is still there.
+pub fn Host.last_shown(h: Host, i: u64, session: wire.SessionKey, all: wire.SessionView) -> Option<wire.Shown> {
+    let was = h.was_in(i).places.get_cloned(session)?
     let tab = all.tabs.find({ t => t.key == was.tab })?
     let block: Option<wire.BlockKey> = .None
     if was.block is .Some(key) { if state.blocks_of(tab.layout).contains(key) && all.blocks.any({ b => b.block.key == key }) { block = .Some(key) } }

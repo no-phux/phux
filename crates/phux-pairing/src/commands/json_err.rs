@@ -88,6 +88,8 @@ impl Refusal {
 /// Report `err` on stderr (one JSON line under `json`, prose plus indented
 /// remedy otherwise) and return the exit code. stdout is never touched.
 pub fn emit(json: bool, err: &CliError, exit_code: u8) -> ExitCode {
+    let from_there = super::link_error::told_here(err);
+    let err = from_there.as_ref().unwrap_or(err);
     if json {
         // One unstyled JSON document is the stderr protocol, carrying any
         // warnings the verb raised before it failed.

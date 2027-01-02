@@ -22,7 +22,7 @@ use crate::pipe::{Found, carry, is_old, sign_in};
 use crate::policy::PolicyEngine;
 use crate::runtime::ServerEnv;
 use crate::runtime::listeners::listening::Listening;
-use crate::runtime::listeners::{IsBehind, one_is_beside};
+use crate::runtime::listeners::{ComesFirst, looked_for};
 
 /// It is the server's build or it is of no use.
 const BUILD: &str = env!("CARGO_PKG_VERSION");
@@ -242,6 +242,8 @@ fn keeps_the_log(dir: &Path, words: OwnedFd) -> ExitCode {
                 SignalKind::hangup(),
                 SignalKind::terminate(),
             ])?;
+            // Here and not in the edge: a server can go on for long without that.
+            tokio::task::spawn_local(crate::telemetry::run_log_rotation_task());
             keep(stream(words)?, dir, BUILD).await
         })
     });
@@ -390,9 +392,9 @@ fn run(asked: Asked, (words, hands): (OwnedFd, OwnedFd)) -> Result<Ended, String
     let runtime = runtime().map_err(|why| why.to_string())?;
     let socket = asked.socket;
     let around = around(&socket, asked.phux)?;
-    let comes_first = Box::new(move || -> IsBehind {
+    let comes_first = Box::new(move || -> ComesFirst {
         let socket = socket.clone();
-        Box::new(move || one_is_beside(&socket))
+        Box::new(move || looked_for(&socket))
     });
     tokio::task::LocalSet::new()
         .block_on(&runtime, async {

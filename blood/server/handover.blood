@@ -134,7 +134,7 @@ pub fn GoesOn.builds(one: GoesOn) fails { Refused } {
     if one.creator == SHARES { let _ = share_carried(one) catch { why => fail damaged_file(why.why) }; return }
     // Any other has its records besides, as a chat of the server in Rust has its file, and starts again from them.
     if one.creator != terminal.NAME { return }
-    terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) }
+    let _ = terminal.can_take_up(one.carried, one.engine) catch { why => fail damaged_file(why.why) }
 }
 
 // ---- What is in no record ----
@@ -177,7 +177,7 @@ pub fn typed_of(one: std.json.Value) -> Option<TypedInput> {
 pub fn Host.memory(h: Host, typed: [TypedInput], back: str = "null") -> str {
     let sizes: Vec<str> = []
     h.sizes.each_kept({ block, drawn => sizes.push("[${text_of(block)},${drawn.text()}]") })
-    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"typing\":[${std.text.join(h.typing_texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"begins\":[${std.text.join(["[${text_of(one.0)},${text_of(one.1)}]" for one in h.begins_next()], ",")}],\"settings\":${h.rules.left()},\"awake\":${h.awake.for_next()},\"allowed\":${std.json.encode(h.allowed)},\"log\":${h.log.left()},\"left\":${h.who.left_over()},\"back\":$back}"
+    "{\"typed\":[${std.text.join([t.text() for t in typed], ",")}],\"sent\":[${std.text.join(h.sent.texts(), ",")}],\"typing\":[${std.text.join(h.typing_texts(), ",")}],\"judged\":[${std.text.join(h.answers.texts(), ",")}],\"leases\":[${std.text.join(h.leases.texts(), ",")}],\"sizes\":[${std.text.join(sizes, ",")}],\"makers\":[${std.text.join(["[${text_of(one.0)},${one.1}]" for one in h.goes_along], ",")}],\"begins\":[${std.text.join(["[${text_of(one.0)},${text_of(one.1)}]" for one in h.begins_next()], ",")}],\"settings\":${h.rules.left()},\"awake\":${h.awake.for_next()},\"hooks\":${h.ears.for_next()},\"allowed\":${std.json.encode(h.allowed)},\"log\":${h.log.left()},\"left\":${h.who.left_over()},\"back\":$back}"
 }
 
 /// The programs that the process before this one started. Nobody starts another one beside them.

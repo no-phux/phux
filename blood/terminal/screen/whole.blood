@@ -34,6 +34,7 @@ pub fn Screen.from_whole(move bytes: std.bytes.Bytes, size: Size, kept: Kept) ->
 /// Takes in one more part. Whether there is another.
 pub fn Screen.fill_some(mut s: Screen, mut f: Filling) -> bool {
     let .Some(history) = std.mem.take(mut f.history) else { return false }
+    s.may_pack = true
     let at = f.at
     let part = try engine.next_progress(mut history, mut s.term) { n => pull(f.bytes, mut at, n) }
     f.at = at

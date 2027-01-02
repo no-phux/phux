@@ -1,5 +1,6 @@
 //! What `phux` answers with `--json` to those who write against it: every field, and of which type.
-//! `answers.txt` is what phux 2.0.2 gives, and any other `phux` here gives the same.
+//! `answers.txt` is what phux 2.0.2 gives, and the names with the computer (`…at`) that came after
+//! 2.1.0. Any other `phux` here gives the same.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;

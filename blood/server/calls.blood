@@ -41,9 +41,11 @@ pub struct Calls {
     pub late: Vec<(u32, bool)> = [],
     /// What the server itself would have begun, had it been read in time: the number, the block and how that was.
     priv left: Vec<(u32, wire.BlockKey, wire.Revision)> = [],
+    /// What was last read of what each block would run. A yes starts exactly that.
+    pub read: std.BTreeMap<wire.BlockKey, WasRead>,
 }
 
-pub fn Calls.new() -> Calls { Calls {} }
+pub fn Calls.new() -> Calls { Calls { read: std.BTreeMap.new() } }
 /// But for who waits for something that may never come.
 pub fn Calls.owes_nothing(c: Calls) -> bool { c.all.all { one => if one.what is .Method { to, spec, .. } { to is .Host && waits_for_news(spec.name) } else { false } } }
 
@@ -80,7 +82,15 @@ pub fn Host.method_of(h: Host, to: wire.Target, name: str) -> wire.MethodSpec fa
         .Creator(creator) => if h.maker_named(creator) is .Some(i) { h.makers[i].declaration.methods.clone() } else { [] },
         .Host => host_methods(),
     }
-    all.find({ m => m.name == name }) ?? { fail edge.No.new(.NotFound, "not_found", "this server does not know $name here") }
+    let found = all.find({ m => m.name == name }) ?? { fail edge.No.new(.NotFound, "not_found", "this server does not know $name here") }
+    if to is .Host { found.clone() } else { needs_typing(found) }
+}
+
+/// What is no read takes at least the right to type, also where its program asks for less.
+priv fn needs_typing(m: wire.MethodSpec) -> wire.MethodSpec {
+    let out = m.clone()
+    if m.effect != .Known(.Read) && !m.need.verbs.contains(.Known(.Input)) { out.need.verbs.push(.Known(.Input)) }
+    out
 }
 
 /// Somebody else answers it.

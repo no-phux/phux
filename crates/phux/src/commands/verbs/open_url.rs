@@ -5,18 +5,19 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use phux_config::open_url::WebLink;
-use phux_protocol::v2::terminal::{ASK, ASK_ARGS, AskState, Asked, LINK_SECS};
+use phux_protocol::v2::terminal::{AskState, Asked, LINK_SECS};
 use phux_protocol::v2::{ClientLine, OPEN_LINK, WebLink as Sent};
 use serde_json::json;
 use tokio::time::Instant;
 
-use super::ask::{One, read};
-use super::asks::{at_of, call};
+use super::ask::{One, ask, read};
+use super::asks::at_of;
 use super::{Done, EXIT_FAILURE, EXIT_USAGE, Refusal, Server, agents, codes};
 use crate::commands::OpenUrlArgs;
+use crate::commands::attach::far::Coming;
 use crate::commands::ls::local_hostname;
 use crate::commands::open_url::by_hand;
-use crate::commands::update::handoff::command_at;
+use crate::commands::upgrade::all::remedy_at;
 
 pub(super) async fn run(mut server: Server, args: OpenUrlArgs) -> Done {
     let link = WebLink::parse(&args.url)
@@ -24,7 +25,7 @@ pub(super) async fn run(mut server: Server, args: OpenUrlArgs) -> Done {
     if !server.link.asks_about_links() {
         let version = server.link.version();
         let message = format!("the server runs an older phux ({version}), which opens no links");
-        let remedy = format!("`{}` takes it along", command_at(&server.socket));
+        let remedy = remedy_at(&server.socket, "");
         return Err(not_opened(&message, &remedy));
     }
     let Some(block) = server.own_block().await? else {
@@ -52,14 +53,18 @@ pub(super) async fn run(mut server: Server, args: OpenUrlArgs) -> Done {
         for_program: false,
         link: Some(link.as_str().to_owned()),
     };
-    let said = call(&mut server, &block, ASK, ASK_ARGS, &asked).await?;
+    let mut stopped = Coming::to_the_verb();
+    let said = ask(&mut server, &block, &asked, &mut stopped).await?;
     let one = One {
         at: at_of(block.alias.0),
         block,
         of: read(&said)?,
     };
     let until = Instant::now() + Duration::from_secs(LINK_SECS);
-    let state = match one.wait(&mut server, Some(until)).await {
+    let waited = one
+        .wait_unless(&mut server, Some(until), stopped.come())
+        .await;
+    let state = match waited {
         Err(late) if late.err.code == codes::TIMED_OUT => one.take_back(&mut server).await?,
         state => state?,
     };

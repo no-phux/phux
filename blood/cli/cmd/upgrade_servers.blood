@@ -62,6 +62,45 @@ priv fn Asking.ask(a: Asking, socket: str, is_usual: bool, which: Which) -> Went
     upgraded(socket, a.quiet)
 }
 
+/// What a person can do about the older server at `socket`. `and` follows what `phux upgrade` does.
+pub fn remedy_at(socket: str, and: str = "") -> str needs { phux.Io } {
+    let upgrade = phux.place.typed(socket, "upgrade")
+    if stays_old(socket) is .Some(program) { return "the server runs ${program}, which `${upgrade}` starts again: update that one" }
+    "`${upgrade}` takes it along${and}"
+}
+
+/// The program of the server, if an upgrade would only start the same again.
+priv fn stays_old(socket: str) -> Option<str> needs { phux.Io } {
+    let pid = server_pid(socket)?
+    let (program, runs) = (program_of(pid)?, running(pid)?)
+    let bin = own_bin()
+    if bin.is_empty() { bin = place.folder(phux.place.program() ?? { return .None }) }
+    if is_same_again(program, runs, bin, phux.update.server_root()) { .Some(program) } else { .None }
+}
+
+/// Whether an upgrade finds no other program than the one that the server `runs`, which was started as `program`. Whoever
+/// asks is from `bin`, and newer: so is what is there.
+pub fn is_same_again(program: str, runs: str, bin: str, app: Option<str>) -> bool needs { std.sys.Fs, std.os.Libc } {
+    if (try runs.strip_suffix(" (deleted)")) is .Ok(named) && phux.update.there(named) { return false }
+    if app is .Some(root) && is_current(runs, root) is .Some(same) { return same }
+    !is_from(program, bin, app)
+}
+
+/// Whether `program` is of the version of the server's app that an upgrade starts. Nothing when it is of none.
+priv fn is_current(program: str, root: str) -> Option<bool> needs { std.sys.Fs, std.os.Libc } {
+    let release = place.release_of("${root}/Versions", program)?
+    let current = std.sys.Fs.read_link("${root}/Versions/Current") ?? { return .None }
+    .Some(release == current)
+}
+
+/// The file that `pid` runs, whatever it was called. Linux adds ` (deleted)` to one that has gone.
+pub fn running(pid: i32) -> Option<str> needs { phux.Io } {
+    if !phux.update.is_mac() { return try std.sys.Fs.read_link("/proc/${pid}/exe") }
+    let out = std.sys.Process.run_status(phux.update.reading(["/usr/sbin/lsof", "-w", "-n", "-P", "-a", "-p", "${pid}", "-d", "txt", "-Fn"])) ?? { return .None }
+    for line in std.text.lines(out.stdout) { if line.starts_with("n/") { return .Some(line[1..].clone()) } }
+    .None
+}
+
 priv fn upgraded(socket: str, quiet: bool) -> Went needs { phux.Io } {
     let ack = try { provide { Live(socket.clone(), quiet) } { asked()? } } catch {
         phux.line.Trouble.Unreached { kind, .. } if phux.line.is_nobody(kind) => return .NoServer,

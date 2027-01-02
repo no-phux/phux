@@ -43,15 +43,14 @@ pub fn run(asked: Relaunch, mut out: phux.Out) -> u8 needs { phux.Io } fails { p
     }
     let (l, target) = phux.link.of(mut out, asked.target)?
     let c = asked.clone()
-    c.target = target
-    let found = l.block(c.target)?
+    let found = l.block(target)?
     let view = l.session(found.session)?
     let b = phux.link.view_of(view, found.block.block) ?? { fail phux.refused("no_such_target", "it has just gone", "", 1) }
     let last = last_run(b)
     if c.after is .Some(after) && last != .Some(after) { fail ran_since(c.target, after, last) }
     let digest = agreed(mut l, c, b, mut out)?
     l.done(.RunAgain(wire.OpRunAgain { block: b.block.key, expected: b.block.revision, options_digest: digest }), view)?
-    let at = found.at.there()
+    let at = found.at.text()
     if !out.json { out.line("relaunched ${c.target} as ${at}"); return 0 }
     // It was started all the same if this read fails.
     let now: Option<wire.BlockView> = match try l.session(found.session) { .Ok(s) => phux.link.view_of(s, b.block.key), .Err(_) => .None }
@@ -89,15 +88,18 @@ priv fn agreed(mut l: phux.link.Link, c: Relaunch, b: wire.BlockView, mut out: p
 priv fn agree(l: phux.link.Link, c: Relaunch, key: wire.BlockKey, read: phux.link.Reviewed, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
     if !read.may_agree && read.why_not is .Some(why) { fail unread("only a person has ${c.target} run again, and ${why}", "") }
     if !read.may_agree && l.asker() is .Unconfirmed {
-        fail unread("only a person has it run again, and phux can't tell which program asks", "run phux's server where it sees your processes: not in another container")
+        let hint = if std.os.target() is .MacOs { "ask from a terminal outside of phux" } else { "run phux's server where it sees your processes: not in another container" }
+        fail unread("only a person has it run again, and phux can't tell which program asks", hint)
     }
     if !read.may_agree {
         fail unread("only a person has ${c.target} run again, and not a program that was started in a block", "press Enter in it, or relaunch it from a terminal outside of phux")
     }
     if !c.approve_raw {
-        fail unread("only a person has ${c.target} run again", "see what it runs and approve it at a terminal: `${phux.link.how_to_agree("^${key.text()}")}`")
+        // From another computer a change goes only by the number.
+        let named = if l.home is .Here { "^${key.text()}" } else { c.target.clone() }
+        fail unread("only a person has ${c.target} run again", "see what it runs and approve it at a terminal: `${phux.link.how_to_agree(named)}`")
     }
-    std.sys.Stdio.eprintln("This runs again on this computer:")
+    std.sys.Stdio.eprintln("This runs again on ${if l.home is .On(computer) { "'${computer}'" } else { "this computer" }}:")
     for line in read.lines() { std.sys.Stdio.eprintln("  ${line}") }
     out.confirm(false, "run ${c.target} again")?
 }

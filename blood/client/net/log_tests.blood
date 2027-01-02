@@ -1,0 +1,9 @@
+namespace bphux.net
+
+test "only who asks for it has a log of the client, and where" {
+    let usual = "/state/client-7.log"
+    for filter in [Option<str>.None, .Some("off"), .Some("other=debug"), .Some("nonsense")] { assert log_place(.None, filter, usual) is .None }
+    assert log_place(.None, .Some("phux=debug"), usual) == .Some((usual.clone(), words.Told.Debug))
+    assert log_place(.Some("/x"), .None, usual) == .Some(("/x", words.Told.Info))
+    assert log_place(.Some("/x"), .Some("warn, phux=TRACE"), usual) == .Some(("/x", words.Told.Trace))
+}

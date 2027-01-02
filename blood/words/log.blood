@@ -1,0 +1,58 @@
+/// A line of phux's logs, as phux-edge writes them too, and what of it a person wants.
+namespace words
+
+@derive(Copy, Eq, Ord, Show)
+pub enum Told { Nothing, Fault, Warning, Info, Debug, Trace }
+
+pub fn told_of(word: str) -> Option<Told> {
+    match std.text.ascii_lower_str(word.trim()) { "off" => .Some(.Nothing), "error" => .Some(.Fault), "warn" => .Some(.Warning), "info" => .Some(.Info), "debug" => .Some(.Debug), "trace" => .Some(.Trace), _ => .None }
+}
+
+/// What a filter as `phux=debug,warn` says of lines `from` a module of phux. As in Rust, a word for a module is for all
+/// that begins with it, the longest counts, and any comes before the one for all. `.None` if it says nothing of it.
+pub fn level_in(filter: str, from: str = "phux") -> Option<Told> {
+    let (all, own, longest): (Option<Told>, Option<Told>, u64) = (.None, .None, 1)
+    for one in filter.split(",") {
+        if (try one.trim().split_once("=")) is .Ok(named) {
+            let n = named.before.len()
+            if n >= longest && from.starts_with(named.before) && told_of(named.after) is .Some(level) { own = .Some(level); longest = n }
+        } else if told_of(one) is .Some(level) { all = .Some(level) }
+    }
+    if own is .Some(_) { own } else { all }
+}
+
+/// What a line says besides its text, by name.
+pub struct Said { pub name: str, pub text: str, pub is_number: bool = false }
+
+pub fn log_line(level: Told, from: str, text: str, more: [Said], at: std.time.Timestamp, json: bool) -> str {
+    let micros = "${(at.ns % 1_000_000_000) / 1000}"
+    let time = "${std.time.format_civil(std.time.utc(at), "%Y-%m-%dT%H:%M:%S")}.${"0".repeat(6 - micros.len())}${micros}Z"
+    let word = match level { .Fault => "ERROR", .Warning => "WARN", .Info => "INFO", .Debug => "DEBUG", _ => "TRACE" }
+    if json {
+        let fields = "\"message\":${in_json(text)}"
+        for one in more { fields = "${fields},${in_json(one.name)}:${if one.is_number { one.text.clone() } else { in_json(one.text) }}" }
+        return "{\"timestamp\":\"$time\",\"level\":\"$word\",\"fields\":{$fields},\"target\":\"$from\"}\n"
+    }
+    let fields = ""
+    for one in more { fields = "$fields ${one.name}=${one.text}" }
+    "$time ${" ".repeat(5 - word.len())}$word $from: ${on_one_line("$text$fields")}\n"
+}
+
+/// JSON lets U+007F to U+009F stand as they are, and a terminal may act on them.
+priv fn in_json(text: str) -> str {
+    let out = ""
+    for c in std.json.encode(text).chars() {
+        if c < 0x7f || c >= 0xa0 { out.push_scalar(c); continue }
+        out.push("\\u")
+        std.text.push_hex_u64(mut out, c.to_u64(), 4)
+    }
+    out
+}
+
+/// What a program elsewhere said may hold anything. It begins no line, and does nothing to the terminal that shows the log:
+/// some take U+009B as the start of a sequence, as they do ESC.
+priv fn on_one_line(text: str) -> str {
+    let out = ""
+    for c in text.chars() { out.push_scalar(if c < ' ' || c >= 0x7f && c < 0xa0 { ' ' } else { c }) }
+    out
+}

@@ -147,3 +147,6 @@ pub fn Address.leave(move a: Address) needs { std.sys.Fs } {
     let Address { path: _, lock } = move a
     std.sys.Fs.close_quiet(move lock)
 }
+
+/// Whether who is at the other end is the user of this server. Nobody is while it can't be read who that is.
+pub fn is_us(me: Option<u32>, other: u32) -> bool { if me is .Some(own) { own == other } else { false } }

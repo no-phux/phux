@@ -7,11 +7,12 @@ priv const USAGE: str = "run `phux mail --help` or `phux claim --help` for usage
 priv const JOIN_AGAIN: str = "fix the [[uplink]] entry `phux host join` wrote, or join again"
 
 /// Why there is no answer. `fault` is `.None` when nobody could be asked.
-pub struct Wrong { pub fault: Option<mail.Fault>, pub refusal: phux.Refusal }
+/// `is_lost` when the hub was asked and went away before it answered.
+pub struct Wrong { pub fault: Option<mail.Fault>, pub refusal: phux.Refusal, pub is_lost: bool = false }
 
 /// The answer of whoever has the store. Whatever may be asked again was asked again here: nobody who calls this repeats it.
 pub fn asks(request: mail.Request, patience: mail.Patience) -> mail.Reply needs { phux.Io } fails { Wrong } {
-    if has_hub()? { return at_hub(request.line(phux.keeper.build()), patience)? }
+    if has_hub()? { return at_hub_again(request, patience)? }
     let own = phux.place.program() ?? { fail of_fault(.Keeper { message: "could not find this phux binary" }) }
     let at = phux.keeper.endpoint()
     let c = mail.Client { at, build: phux.keeper.build(), starts: .Some(mail.Starts { words: place.in_profile([own, phux.keeper.WORD]), log: "${place.folder(at.store)}/keeper.log" }) }
@@ -23,7 +24,7 @@ pub fn waits(ms: u64, lifeline: Option<i32>) -> mail.Patience {
     mail.Patience { reply: std.num.min(ms, mail.MOST_WAIT_MS) * phux.MS + mail.REPLY_NS, lifeline }
 }
 
-priv fn has_hub() -> bool needs { phux.Io } fails { Wrong } {
+pub fn has_hub() -> bool needs { phux.Io } fails { Wrong } {
     let c = config.load_file(config.config_path(), config.Limits {}) catch { why => fail unset("load hub config: ${why.text()}") }
     let on: u64 = 0
     for one in c.config.uplink { if one.enabled { on += 1 } }
@@ -37,6 +38,34 @@ priv fn unset(why: str) -> Wrong { Wrong { fault: .None, refusal: phux.refused("
 priv struct AtHub { pub reply: Option<str>, pub error: Option<Failed> }
 @derive(std.Json)
 priv struct Failed { pub code: str, pub message: str, pub hint: str = "" }
+
+/// How long a wait that lost its hub looks for it: longer than an upgrade or a restart takes.
+priv const BACK_WITHIN: u64 = 60 * phux.SECOND
+/// The first one gives a hub that leaves time to go.
+priv const PAUSE: i32 = 500
+
+/// A wait changes nothing, so it is asked again when the hub went away, with the rest of its time. One that is over by then
+/// looks once more, for what came meanwhile.
+priv fn at_hub_again(request: mail.Request, patience: mail.Patience) -> mail.Reply needs { phux.Io } fails { Wrong } {
+    let (wants, how) = (request.clone(), patience)
+    let lost_at: Option<u64> = .None
+    loop {
+        let asked = std.sys.Clock.now()
+        let wrong = match try at_hub(wants.line(phux.keeper.build()), how) { .Ok(reply) => return reply, .Err(wrong) => wrong.clone() }
+        // What else was asked for may have been done.
+        let Option.Some(left) = wants.waits_ms() else { fail wrong }
+        let is_away = wrong.is_lost || lost_at is .Some(_) && wrong.fault is .Some(.NotAsked { .. })
+        if !is_away { fail wrong }
+        let now = std.sys.Clock.now()
+        if wrong.is_lost { lost_at = .Some(now); wrong.refusal.remedy = of_fault(.NotAsked { message: "" }).refusal.remedy }
+        if left == 0 || now - (lost_at ?? now) >= BACK_WITHIN { fail wrong }
+        if patience.lifeline is .Some(fd) {
+            if std.os.term_poll(fd, std.os.POLLIN, PAUSE) > 0 { fail of_fault(.Keeper { message: "the waiting caller exited; nothing was taken" }) }
+        } else { std.sys.Clock.sleep(std.time.nanos(PAUSE.to_u64() * phux.MS)) }
+        wants = wants.after((std.sys.Clock.now() - asked) / phux.MS)
+        how = waits(wants.waits_ms() ?? 0, patience.lifeline)
+    }
+}
 
 /// The command line has no network of its own, so `phux-edge` carries the line there.
 priv fn at_hub(line: str, patience: mail.Patience) -> mail.Reply needs { phux.Io } fails { Wrong } {
@@ -58,6 +87,7 @@ priv fn at_edge(e: Failed) -> Wrong {
     let out = of_fault(.Keeper { message: e.message.clone() })
     out.refusal.message = e.message.clone()
     out.refusal.remedy = e.hint.clone()
+    out.is_lost = e.code == "hub_lost"
     out
 }
 
@@ -67,7 +97,11 @@ priv const DIALS: u64 = 10 * phux.SECOND
 
 /// Its input stays open until there is an answer. Once it closes, the edge gives up and the hub hands out nothing.
 priv fn carried(line: str, patience: mail.Patience) -> str needs { phux.Io } fails { phux.Why } {
-    let words = phux.there.edge_to(["mail-to-hub", "--within", "${patience.reply / phux.MS}"]) catch { no => fail phux.Why { text: no.message } }
+    // A hook that says `PHUX_TIMEOUT=2` holds up its agent for as long as this takes.
+    let most = phux.link.patience() catch { no => fail phux.Why { text: no.message } }
+    let args: Vec<str> = ["mail-to-hub", "--within", "${patience.reply / phux.MS}"]
+    if most > 0 { args.append_cloned(["--dials", "${most / phux.MS}"]) }
+    let words = phux.there.edge_to(args) catch { no => fail phux.Why { text: no.message } }
     let how = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true }
     let child = std.sys.spawn_io(std.sys.argv_command(words), how) catch { why => fail phux.Why { text: phux.line.in_words(why) } }
     if (try child.write_all(std.bytes.of_str(line))) is .Err(why) { child.abort(); fail phux.Why { text: phux.line.in_words(why) } }

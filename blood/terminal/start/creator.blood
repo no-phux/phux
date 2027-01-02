@@ -27,10 +27,14 @@ pub fn Terminals.make(mut ts: Terminals, s: Settings, start: Start, now: u64) ->
     if start.size.cols == 0 || start.size.rows == 0 { fail Refused { why: "not a size in cells" } }
     let launch = read_options(start.options.view_of())?
     if start.flavor == COMMAND && launch.argv.is_empty() { fail Refused { why: "a command needs something to run" } }
-    let all = folders(s, launch, start.last.clone())
+    let own = folders(launch, start.last.clone())
+    // Where a person types, it may begin at home. A command would do there what was meant for its folder, so that one does not start.
+    let (strict, note) = if launch.argv.is_empty() && !own.is_empty() { (false, elsewhere(own[own.len() - 1])) } else { (true, "") }
+    let n = own.len()
+    own.append_move(anywhere(s))
     for one in start.env { launch.env.push(one.clone()) }
     let p = program(s, launch) ?? { fail Refused { why: "its environment has a name or a value that none can have" } }
-    ts.start(Command { argv: p.argv, env: p.env, folders: all }, start.size, now)?
+    ts.start(Command { argv: p.argv, env: p.env, folders: own, strict, own: n, note }, start.size, now)?
 }
 
 @derive(std.Json)

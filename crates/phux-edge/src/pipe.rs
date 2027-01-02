@@ -342,7 +342,7 @@ mod tests {
         for failed in [
             // As the machine policy says no.
             SessionError::Io(denied),
-            SessionError::Connect("pairing token refused".into()),
+            SessionError::Connect("the host refused this device's credential".into()),
             SessionError::Refused("not you".into()),
             SessionError::Disconnected,
         ] {

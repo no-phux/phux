@@ -29,7 +29,7 @@ const group = (owner: Table, github: Table): string => concurrencyGroup(owner, {
 
 const CI = workflow("ci.yml");
 
-test.each(["ci.yml", "blood.yml"])(
+test.each(["ci.yml", "blood.yml", "rune-macos.yml"])(
   "%s: of main's pushes the newest waits alone, a release waits for none, and none is stopped",
   (file) => {
     const owner = workflow(file);

@@ -1,6 +1,10 @@
 /// One turn of the app on a phone, as `desk.main` has it on a computer. The phone's own app says when.
 namespace phone
 
+/// What Blood's renderer for Android takes: `MAX_TEXT_RUN_PX` and `MAX_TEXT_RUNS` of `ui.android`, which is not in phux's workspace.
+priv const WIDEST: f32 = 2048.0
+priv const LINES: u64 = 262_144
+
 /// The things of the app that live as long as its view.
 pub struct Held {
     app: desk.app.App,
@@ -18,6 +22,8 @@ pub struct Held {
     /// The fonts it was dressed in.
     worn: Option<Vec<str>> = .None,
     room: ui.WindowInfo = ui.WindowInfo {},
+    /// The widest text in pixels that the host draws, each as one line. 0 on the iPhone, which breaks lines itself.
+    widest: f32 = 0.0,
     /// What came from outside, until the next turn.
     came: Vec<desk.app.Event> = [],
     /// What was open is open again.
@@ -171,6 +177,9 @@ priv fn Held.paint(mut h: Held) -> bool needs { ui.WindowHost } {
     changed
 }
 
+/// How wide a line may be in points for Blood to break the text into lines before the host gets it. 0 leaves that to the host.
+pub fn Held.line_width(h: Held) -> f32 { h.widest / h.room.scale }
+
 /// Hears the servers, brings the app up to date and shows it.
 pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     let now = std.sys.Clock.now()
@@ -201,7 +210,7 @@ pub fn Held.turn(mut h: Held, handle: u64) needs { Io, ui.WindowHost } {
     let until = h.pace.reads_at(now)
     for l in mut h.app.lines { l.rest(until) }
     h.edge.stands_on(h.app.look.kind)
-    h.surface.frame_with(h.app, handle, |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v))
+    h.surface.frame_single_line_with(h.app, handle, h.line_width(), LINES, |a: desk.app.App, mut v: ui.View<desk.app.Event>| draw_all(a, mut v))
     if h.begun && h.snapshot_due(now) { h.keep() }
     h.due = if soon || !h.came.is_empty() { .Some(now) } else { desk.app_wake(h.app, now) }
 }

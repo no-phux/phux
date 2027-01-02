@@ -97,7 +97,7 @@ priv fn tagged(mut l: phux.link.Link, c: Kill, target: str, mut out: phux.Out) -
 }
 
 priv fn told(l: phux.link.Link, target: str, members: Option<u64>, mut out: phux.Out) -> u8 needs { phux.Io } {
-    if out.json { out.answer(Killed { target: target.clone(), killed: members, members }) } else { out.line("killed ${target}${l.there()}") }
+    if out.json { out.answer(Killed { target: l.written(target), killed: members, members }) } else { out.line("killed ${target}${l.there()}") }
     0
 }
 

@@ -22,6 +22,10 @@ pub struct Refusal {
     pub is_plain: bool = false,
     /// Nothing is called that here. Something on another computer may be: `Out.elsewhere` then goes before the remedy.
     pub is_not_here: bool = false,
+    /// The server is too old for what was asked. `Out.there` says whose it is.
+    pub is_older: bool = false,
+    /// It would be the same at the next try.
+    pub is_final: bool = false,
 }
 
 pub const ADVICE: str = "fix what the message names and retry; `phux doctor` checks the install"
@@ -53,7 +57,7 @@ pub fn refused(code: str, message: str, remedy: str = "", exit: u8 = 1) -> Refus
 pub fn not_here(what: str) -> Refusal { refused("cli_error", "${what} is not in this phux yet", "the phux of the stable channel has it", 1) }
 
 /// The last release in Rust.
-pub const LAST_IN_RUST: str = "v2.0.4"
+pub const LAST_IN_RUST: str = "v2.1.0"
 
 /// Missions are data of their sessions, so the server at `store` keeps them as they are.
 pub fn no_missions(store: str) -> Refusal {

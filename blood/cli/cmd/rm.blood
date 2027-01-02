@@ -45,7 +45,7 @@ pub fn run(c: Rm, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusa
             fail why
         },
     }
-    if out.json { out.answer(Removed { target }) } else { out.line("removed ${phux.quoted(target)}${l.there()}") }
+    if out.json { out.answer(Removed { target: l.written(target) }) } else { out.line("removed ${phux.quoted(target)}${l.there()}") }
     0
 }
 

@@ -178,10 +178,53 @@ test "a question goes on in the next server process as it was" {
         let _ = q.ask("old", Asks { question: "Really?" }, .Command, now)?
         let _ = q.take_back("old", .None, now)
         let _ = q.ask("new", Asks { question: "Go on?", suggestions: ["yes", "no"] }, by, now)?
-        let next = question_from(std.json.Value.parse(q.written())?, now)
+        let next = question_from(std.json.Value.parse(q.written())?, Now { at: now, ns: 0 })
         assert next.open == q.open && next.by == by && next.asked == q.asked && next.over == q.over
     }
     // One that can't be read is over, and is answered by nobody.
-    let odd = question_from(std.json.Value.parse("{\"open\":{\"id\":1},\"by\":{\"Program\":{\"pgid\":\"x\"}},\"asked\":9000}")?, now)
+    let odd = question_from(std.json.Value.parse("{\"open\":{\"id\":1},\"by\":{\"Program\":{\"pgid\":\"x\"}},\"asked\":9000}")?, Now { at: now, ns: 0 })
     assert odd.open is .None && odd.by == .Program(.None) && odd.asked == 9000
+}
+
+test "a question is over when whoever waited for it is gone" {
+    let none: Vec<bool> = []
+    for (says, is_over) in [(none, false), ([true].to_vec(), true), ([true, false].to_vec(), false), ([false, true].to_vec(), true)] {
+        let now = Now { at: NOW, ns: 1_000 }
+        let late = now.ns + LAPSE_NS
+        let q = Question.new(NOW)
+        let _ = q.ask("go", asked(["yes"]), .Command, NOW)?
+        for waits in says { q.hears("go", .None, waits, now) }
+        assert q.lapse(late - 1) is .None
+        // The next server process gives it the whole time again.
+        let next = question_from(std.json.Value.parse(q.written())?, Now { at: NOW, ns: late })
+        assert next.lapse(late) is .None && next.lapse(late + LAPSE_NS) is .Some(_) == is_over
+        assert q.lapse(late) is .Some(_) == is_over
+        assert q.became("go", .None, NOW) == Option.Some(if is_over { Became.Withdrawn } else { .Open })
+        // Nobody waits for the next one yet.
+        let _ = q.ask("next", asked([]), .Command, NOW)?
+        assert q.lapse(late + LAPSE_NS) is .None
+    }
+}
+
+test "the next run knows what was asked before, and not in which words" {
+    let q = Question.new(NOW)
+    for id in ["first", "second"] { let _ = q.ask(id, asked([]), .Command, NOW)? }
+    let names = q.names(NOW)
+    assert [(one.id.clone(), one.is_open ?? false) for one in names] == [("first", false), ("second", true)]
+    let line = lost_line(names) ?? ""
+    assert line.contains("\"second\"") && !line.contains("first") && lost_line(names[..1].to_vec()) is .None
+    let next = Question.after(names, NOW)
+    assert next.is_lost("second", .None) && !next.is_lost("third", .None) && next.became("second", .None, NOW) is .None
+    // It is told once.
+    assert lost_line(next.names(NOW)) is .None
+    let _ = next.ask("second", asked([]), .Command, NOW)?
+    assert next.became("second", .None, NOW) == Option.Some(.Open)
+    let on = question_from(std.json.Value.parse(next.written())?, Now { at: NOW, ns: 0 })
+    assert on.is_lost("first", .None) && on.names(NOW) == next.names(NOW)
+    for n in 0..2 * MOST_OVER { let _ = next.ask("$n", asked([]), .Command, NOW)? }
+    assert next.names(NOW).len() == MOST_OVER
+    // What a program asks with its title it asks again itself.
+    let program = Question.new(NOW)
+    let _ = program.asks(.Some(asked([])), .None, NOW)
+    assert program.names(NOW).is_empty()
 }

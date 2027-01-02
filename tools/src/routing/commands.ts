@@ -209,7 +209,6 @@ export const commands: Record<string, Command> = {
         `${treeValidated ? "Tree already validated; " : contentValidated ? "Metadata-only commit reuses qualified Rune content; " : ""}rune-macos: ${run.ios ? "ios" : "skip"}`,
       );
       writeOutputs({
-        release_push: isRelease(event),
         ios: run.ios,
         coverage: planned.coverage,
         receipt: JSON.stringify(receipt),

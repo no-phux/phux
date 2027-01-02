@@ -119,6 +119,23 @@ jobs:
           retention-days: 3
           overwrite: true
 
+  # Stopped at each write of its store, and asked by another user of the computer.
+  stops:
+    name: what it said stays
+    needs: programs
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: ./.github/actions/setup-bun
+      - *programs
+      - *unpacked
+      # Each of its 570 stops is a crash, of which the computer would otherwise write a report. That takes longer than all else.
+      - run: |
+          sudo sysctl kernel.core_pattern=core
+          bun tools/main.ts blood-store other "$RUNNER_TEMP/programs/phux" sudo -n -u nobody
+          bun tools/main.ts blood-store stop "$RUNNER_TEMP/programs/phux"
+
   # How far phux in Blood is, in the summary of the run. Later runs hold theirs against it.
   count:
     name: the count

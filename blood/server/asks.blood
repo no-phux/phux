@@ -110,8 +110,8 @@ priv fn Host.carry_out_allowed(mut h: Host, i: u64, client: u32, ask: wire.FromC
         .SessionRead(m) => h.session_read(i, m)?,
         .Resolve(m) => h.resolve(i, m)?,
         .Subscribe(m) => h.subscribe(i, m)?,
-        .FlavorsRead(m) => h.flavors_read(client, m)?,
-        .CreatorsRead(m) => h.creators_read(client, m),
+        .FlavorsRead(m) => h.flavors_read(i, m)?,
+        .CreatorsRead(m) => h.creators_read(i, m),
         .ViewOpen(m) => h.view_open(i, m)?,
         .ViewClose(m) => h.end_view(At { client, stream: m.stream }, .Asked, .None),
         .ViewShown(m) => h.was_shown(At { client, stream: m.stream }, m.cut),
@@ -154,7 +154,10 @@ pub fn Host.lacks(h: Host, i: u64, need: wire.Need, block: wire.BlockKey, what: 
     h.lacks_on(i, need, state.On.block(row), what)
 }
 
-pub fn Host.lacks_on(h: Host, i: u64, need: wire.Need, on: state.On, what: str) -> Option<edge.No> { lacking(h.clients[i].viewer.rights, need, on, what) }
+pub fn Host.lacks_on(h: Host, i: u64, need: wire.Need, on: state.On, what: str) -> Option<edge.No> {
+    let no = lacking(h.clients[i].viewer.rights, need, on, what)?
+    .Some(h.says_what_lacks(i, need, on, no))
+}
 
 pub fn lacking(rights: state.Rights, need: wire.Need, on: state.On, what: str) -> Option<edge.No> {
     let class: Option<wire.ControlClass> = .None
@@ -208,7 +211,7 @@ pub fn Host.apply(mut h: Host, i: u64, ask: client.Apply) fails { edge.No } {
         h.may_bring(i, asked.op, asked.options)?
     }
     // The same each time, as one that was asked before has to be the same still.
-    h.choose(mut asked, ask.operation)
+    h.choose(i, mut asked, ask.operation)
     if is_new { edge.check(asked, h.m, caller, viewer)? }
     let now: Then = .Client { client, request_id: ask.request_id }
     h.change_as(ask.operation, caller, viewer.rights, .Op(asked.op.clone()), Beside { options: asked.options.clone() }, now) catch { why => {
@@ -238,16 +241,17 @@ pub fn Host.receipt_read(mut h: Host, i: u64, ask: client.ReceiptRead) fails { e
 pub fn Host.view_of_host(h: Host, i: u64) -> wire.HostView {
     let all = h.live.host_view(h.m, h.server, h.name, h.clients[i].viewer)
     all.opens = h.always_for(i)
-    for n in 0..all.sessions.len() { all.sessions[n].shown_at = h.places.shown.get_cloned(all.sessions[n].session.key) }
+    let shown = h.shown_to(i)
+    for n in 0..all.sessions.len() { all.sessions[n].shown_at = shown.get_cloned(all.sessions[n].session.key) }
     all
 }
 
 pub fn Host.session_read(mut h: Host, i: u64, ask: client.SessionRead) fails { edge.No } {
     if ask.host is .Some(host) { if host != h.m.host { fail not_found("that host") } }
     let (key, viewer) = (ask.session, h.clients[i].viewer.clone())
-    if ask.name is .Some(name) { if key.hi == 0 && key.lo == 0 { key = h.live.meant(h.m, if name.is_empty() { h.always_for(i) ?? "" } else { name.clone() }, viewer, h.places.shown) ?? { fail not_found("that session") } } }
+    if ask.name is .Some(name) { if key.hi == 0 && key.lo == 0 { key = h.live.meant(h.m, if name.is_empty() { h.always_for(i) ?? "" } else { name.clone() }, viewer, h.shown_to(i)) ?? { fail not_found("that session") } } }
     let .Some(all) = h.live.session_view(h.m, h.server, key, viewer) else { fail not_found("that session") }
-    all.last_shown = h.last_shown(key, all)
+    all.last_shown = h.last_shown(i, key, all)
     let written = wire.Written.new(all) catch { why => fail edge.No.new(.InternalError, "internal", why.text()) }
     h.clients[i].out.say(server.SessionViewed { request_id: ask.request_id, r#view: written })
 }
@@ -319,7 +323,7 @@ pub fn Host.view_open(mut h: Host, i: u64, ask: client.ViewOpen) fails { edge.No
     h.clients[i].streams += 1
     let stream = wire.StreamId { n: h.clients[i].streams.to_u64() }
     let at = At { client, stream }
-    h.clients[i].out.say(server.ViewOpened { request_id: ask.request_id, stream, delivery, format, run: run.id, input: v.input.clone() }, .None, false, .Some(stream))
+    h.clients[i].out.say(server.ViewOpened { request_id: ask.request_id, stream, delivery, format, run: run.id, input: v.input.clone() }, .Any, false, .Some(stream))
     h.watches(v, true)
     h.views.all.insert(at, v)
     if size is .Some(s) { h.sized(key, at, s, ask.scale) }

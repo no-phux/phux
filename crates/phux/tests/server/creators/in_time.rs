@@ -4,10 +4,10 @@ use phux_core::block::BlockKey;
 use phux_protocol::v2::client::AskAnswer;
 use phux_protocol::v2::server::ToClient;
 use phux_protocol::v2::{self as wire, Open, Private, Reply, Verdict};
-use phux_server::state::now_stamp;
 use serde_json::{Value, json};
 
 use super::{announce, block_id, list_done, named, register};
+use crate::asks::now_ms;
 use crate::cli::phux;
 use crate::client::{Client, same};
 use crate::door::Door;
@@ -95,13 +95,13 @@ fn a_question_goes_with_its_time_for_everybody_and_a_yes_after_it_is_late() {
     let (mut door, _ready, about) = at_the_door(&server, None);
     client.until("the room", |client| named(client, "Release plan").is_some());
     let block = named(&client, "Release plan").unwrap().key;
-    let until = now_stamp().0 + 1_000;
+    let until = now_ms() + 1_000;
     asks(&mut door, &about, "ship", Some(until));
     asks(&mut door, &about, "stays", None);
     for client in [&mut client, &mut other] {
         client.until("both", |client| open(client, block) == ["ship", "stays"]);
         client.until("one left", |client| open(client, block) == ["stays"]);
-        assert!(now_stamp().0 >= until, "too soon");
+        assert!(now_ms() >= until, "too soon");
     }
     assert_eq!(says_yes(&mut client, block), Verdict::TooLate);
     asks(&mut door, &about, "ship", Some(until + 60_000));
@@ -118,12 +118,12 @@ fn a_question_whose_time_passes_during_an_upgrade_goes_too() {
     let (mut door, ready, about) = at_the_door(&server, None);
     client.until("the room", |client| named(client, "Release plan").is_some());
     let block = named(&client, "Release plan").unwrap().key;
-    let until = now_stamp().0 + 1_000;
+    let until = now_ms() + 1_000;
     asks(&mut door, &about, "ship", Some(until));
     client.until("the question", |client| open(client, block) == ["ship"]);
     phux(&server, &["upgrade", "--json"]).ok();
     drop(door);
-    while now_stamp().0 <= until {
+    while now_ms() <= until {
         phux(&server, &["ls", "--json"]).ok();
     }
 

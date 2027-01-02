@@ -1,0 +1,88 @@
+/// Packed history takes little, and reads as before.
+namespace terminal
+
+priv fn Terminals.held(ts: Terminals) -> u64 {
+    let all: u64 = 0
+    for w in ts.all { all += engine.held_bytes(w.t.screen.term) }
+    for one in ts.left { all += engine.held_bytes(one.screen.term) }
+    all
+}
+
+/// A shell's command with its output above it, long enough for many pages.
+priv fn printed() -> Screen {
+    let s = Screen.new(Size { cols: 80, rows: 5 }, Kept {})
+    s.write(std.bytes.of_str("\x1b]133;A\x07$$ \x1b]133;B\x07").view_of())
+    s.reads_here()
+    s.write(std.bytes.of_str("cat ${"long ".repeat(40)}").view_of())
+    s.begins_here()
+    for i in 0..9000 { s.write(std.bytes.of_str("\r\n\x1b[3${i % 8}mline $i\x1b[0m 漢字 ${if i % 9 == 0 { "goes on ".repeat(8) } else { "" }}").view_of()) }
+    s
+}
+
+test "packed history reads as it did, in every way" {
+    let (open, packed) = (printed(), printed())
+    while packed.packs() {}
+    assert engine.held_bytes(packed.term) * 4 < engine.held_bytes(open.term)
+    assert packed.text(100_000) == open.text(100_000)
+    assert packed.typed_line() == open.typed_line() && open.typed_line() is .Some(_)
+    assert packed.since() == open.since()
+    for up in [0u64, 600, 5000, 9000] {
+        let (a, b) = (packed.text_block(up, 0), open.text_block(up, 0))
+        assert a.text == b.text && a.starts == b.starts
+    }
+    let (a, b) = (packed.state(20_000, true), open.state(20_000, true))
+    assert a.above.lines == b.above.lines && a.above.wraps == b.above.wraps
+    let (.Some(a), .Some(b)) = (packed.picture(20_000), open.picture(20_000)) else { assert false; return }
+    assert a.bytes.view_of() == b.bytes.view_of()
+    let (.Some(a), .Some(b)) = (packed.begins_copy(20_000, 1 << 30), open.begins_copy(20_000, 1 << 30)) else { assert false; return }
+    loop {
+        let (x, y) = (packed.copies(mut a, 500), open.copies(mut b, 500))
+        if x is .Partly && y is .Partly { continue }
+        let (.Wholly(x), .Wholly(y)) = (x, y) else { assert false; return }
+        assert x.view_of() == y.view_of()
+        break
+    }
+    let (.Some(a), .Some(b)) = (packed.whole(), open.whole()) else { assert false; return }
+    assert a.view_of() == b.view_of()
+    let size = Size { cols: 31, rows: 9 }
+    let _ = (packed.resize(size), open.resize(size))
+    assert packed.text(100_000) == open.text(100_000)
+}
+
+test "the history of terminals is packed once they settle, also of one that ended, and then nothing is due for that" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let b = Bench.new()?
+        defer { (move b).close() }
+        let _ = b.sh("seq 9000; echo over; exec cat")?
+        b.sees("over")?
+        let n = b.sh("seq 9000; echo ended")?
+        let _ = b.ends(n)?
+        let open = b.ts.held()
+        let until = std.sys.Clock.now() + 20 * S
+        while b.ts.packs_at() is .Some(_) && std.sys.Clock.now() < until { b.round()? }
+        assert b.ts.packs_at() is .None
+        std.test.assert_eq("$open, then ${b.ts.held()}", b.ts.held() * 4 < open, true)
+    }
+}
+
+/// All terminals do that at once after an upgrade.
+test "what a terminal takes in of its history is packed on the way" {
+    provide { std.sys.Host, std.os.Libc, Sys } {
+        let open = printed()
+        let .Some(copy) = open.whole() else { assert false; return }
+        let (screen, filling) = Screen.from_whole(move copy, open.size, Kept {})?
+        let (most, rest, rounds): (u64, Option<Filling>, u64) = (0, .Some(move filling), 0)
+        let c = Child.start(Command { argv: ["cat"], env: std.sys.EnvMap.empty().set("PATH", "/usr/bin:/bin")?, folders: ["/"] }, open.size)?
+        let t = Terminal.go_on(1, move screen, move c, move rest)
+        while t.filling is .Some(_) && rounds < 10_000 {
+            t.fill_some()
+            most = std.num.max(most, engine.held_bytes(t.screen.term))
+            rounds += 1
+        }
+        let text = t.screen.text(100_000)
+        signal_group(t.child.pid, std.sys.SIGKILL) ?? {}
+        let _ = (move t).leave()
+        std.test.assert_eq("at most $most of ${engine.held_bytes(open.term)}", most * 4 < engine.held_bytes(open.term), true)
+        assert text == open.text(100_000)
+    }
+}

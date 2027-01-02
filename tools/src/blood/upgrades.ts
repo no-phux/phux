@@ -9,7 +9,9 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -60,27 +62,41 @@ function place(home: Home, build: string, name: string): void {
   copyFileSync(build, `${home.phux}.next`);
   renameSync(`${home.phux}.next`, home.phux);
   if (process.platform !== "darwin") return;
-  const versions = join(home.folder, "Library/Application Support/sh.phux/Server/Versions");
-  const app = join(versions, name, "phux Server.app");
+  const versions = join(home.folder, APPS);
+  const app = join(versions, name, APP);
   // A release has the app beside it, with a signature of its own.
   const signed = join(dirname(build), "phux Server.app");
   if (existsSync(signed)) {
-    cpSync(signed, app, { recursive: true });
+    cpSync(signed, join(versions, name, "phux Server.app"), { recursive: true });
   } else {
-    mkdirSync(join(app, "Contents/MacOS"), { recursive: true });
-    copyFileSync(build, join(app, "Contents/MacOS/phux"));
+    mkdirSync(dirname(app), { recursive: true });
+    copyFileSync(build, app);
   }
   symlinkSync(name, join(versions, "next"));
   renameSync(join(versions, "next"), join(versions, "Current"));
 }
 
+/** Where a Mac has the app of each release, and the program in it. */
+const APPS = "Library/Application Support/sh.phux/Server/Versions";
+const APP = "phux Server.app/Contents/MacOS/phux";
+/** Where `phux update` keeps the program that it replaced, but on a Mac, which has the app of before. */
+const BACKUP = "bin/.phux-update-backup/phux";
+
 /** What a server of the newest build there is to run. */
 function installed(home: Home): string {
-  if (process.platform !== "darwin") return home.phux;
-  return join(
-    home.folder,
-    "Library/Application Support/sh.phux/Server/Versions/Current/phux Server.app/Contents/MacOS/phux",
-  );
+  return process.platform === "darwin" ? join(home.folder, APPS, "Current", APP) : home.phux;
+}
+
+/** What the servers and the programs that they tried have said. Nobody can look there once the folder is gone. */
+async function tells(home: Home): Promise<void> {
+  const logs = [...new Bun.Glob("**/*.log").scanSync({ cwd: home.folder, dot: true })].sort();
+  if (logs.length === 0) console.error(`no log in ${home.folder}`);
+  for (const log of logs) {
+    const lines = readFileSync(join(home.folder, log), "utf8").trimEnd().split("\n");
+    console.error(`== ${log}, its last lines\n${lines.slice(-60).join("\n")}`);
+  }
+  const doctor = await run([home.phux, "doctor"], home.env).catch(String);
+  console.error(`== phux doctor\n${doctor}`);
 }
 
 function sameLines(what: string, got: readonly string[], wanted: readonly string[]): void {
@@ -184,6 +200,9 @@ export async function allCheck(
       );
     }
     say("ok  all: the 2.0 server goes on with the new program, the 1.x one with its own");
+  } catch (error) {
+    await tells(home);
+    throw error;
   } finally {
     for (const env of [...servers.map(([, socket]) => at(socket)), there]) {
       await run([home.phux, "server", "stop", "--yes"], env).catch(() => "");
@@ -266,6 +285,109 @@ export async function upgradesCheck(
       counted.map((_, n) => String(n + 1)),
     );
     say(`ok  2.0: a program that counts reached ${String(counted.length)} without a gap`);
+  } catch (error) {
+    await tells(home);
+    throw error;
+  } finally {
+    await phux("server", "stop", "--yes").catch(() => "");
+    rmSync(home.folder, { recursive: true, force: true });
+  }
+}
+
+/**
+ * A newer phux that says yes when it is tried, and then can't take over: a file is where it keeps its edge. Everything
+ * goes on in the one before, which says why. Then the newer one as it is, and that one again at the next start.
+ */
+export async function backCheck(
+  older: string,
+  newer: string,
+  say: (line: string) => void,
+): Promise<void> {
+  const home = new Home(mkdtempSync(join(tmpdir(), "bb.")), SOCKETS["2.0"]);
+  const phux = (...args: string[]) => run([home.phux, ...args], home.env);
+  const status = async () => table(JSON.parse(await phux("status", "--json")));
+  const label = async (program: string) => {
+    const said = await run([program, "--version"], home.env);
+    return said.trim().split(" ").at(-1) ?? "";
+  };
+  const serves = async (pid: unknown, build: string) => {
+    const now = await status();
+    if (now["pid"] !== pid || !String(now["server_version"]).includes(build))
+      throw new Failure(`not ${build} in process ${String(pid)}: ${JSON.stringify(now)}`);
+  };
+  const started = (pid: unknown) => run(["ps", "-ww", "-o", "args=", "-p", String(pid)], home.env);
+  const panes = ["one", "two", "three"];
+  const answer = async (word: string) => {
+    for (const pane of panes) await phux("send-keys", pane, word, "Enter");
+    for (const pane of panes) {
+      await until(
+        async () => (await phux("snapshot", pane)).includes(`${pane} heard ${word}`),
+        () => `${pane} to hear ${word}`,
+      );
+    }
+  };
+  try {
+    mkdirSync(join(home.folder, "run"), { mode: 0o700 });
+    mkdirSync(dirname(join(home.folder, BACKUP)), { recursive: true });
+    place(home, older, "older");
+    home.configure();
+    for (const pane of panes) {
+      const hears = `while read -r word; do echo "${pane} heard $word"; done`;
+      await phux("new", "--json", "-s", pane, "--", "/bin/sh", "-c", hears);
+    }
+    await answer("first");
+    const pid = (await status())["pid"];
+
+    if (process.platform !== "darwin") copyFileSync(older, join(home.folder, BACKUP));
+    // On a Mac an update that never ran lies there as well.
+    else place(home, older, "never");
+    place(home, newer, "newer");
+    const program =
+      process.platform === "darwin" ? join(home.folder, APPS, "newer", APP) : home.phux;
+    // As a browser marks what it loads down. phux itself does not, and the other check has it without.
+    if (process.platform === "darwin") {
+      const mark = ["com.apple.quarantine", "0081;00000000;Safari;"];
+      for (const file of [program, home.phux])
+        await run(["/usr/bin/xattr", "-w", ...mark, file], home.env);
+    }
+    const { ino, size, mtimeNs } = statSync(program, { bigint: true });
+    const state = join(home.folder, ".local/state");
+    const [store] = [...new Bun.Glob("**/v2.sqlite3").scanSync({ cwd: state, dot: true })];
+    if (store === undefined) throw new Failure(`no store in ${state}`);
+    const taken = join(state, dirname(store), `builds/${[ino, size, mtimeNs].join("-")}`);
+    mkdirSync(dirname(taken), { recursive: true });
+    writeFileSync(taken, "");
+    const said = await phux("upgrade", "--json").catch(String);
+    say(`the upgrade that was made to fail said: ${said.trim()}`);
+    if (!said.includes('"went_back"') || said.includes("its log says why"))
+      throw new Failure("it does not say that it went back, and why");
+    await serves(pid, await label(older));
+    await answer("second");
+    // The one that ran, and not the other that lies there.
+    const before = process.platform === "darwin" ? join(APPS, "older", APP) : BACKUP;
+    await runsFrom(pid, join(home.folder, before));
+    say("ok  back: the one before goes on with every pane, and the person reads why");
+
+    rmSync(taken);
+    const named = await label(newer);
+    await phux("upgrade", "--json");
+    await serves(pid, named);
+    await runsFrom(pid, installed(home));
+    await answer("third");
+    say("ok  back: the next upgrade takes over");
+
+    await phux("server", "stop", "--yes");
+    await phux("new", "--json", "-s", "anew", "--", "/bin/cat");
+    const anew = (await status())["pid"];
+    await serves(anew, named);
+    await runsFrom(anew, installed(home));
+    const begun = await started(anew);
+    if (process.platform === "darwin" && !begun.includes("/Versions/Current/"))
+      throw new Failure(`the server of the next start is not that of the app: ${begun}`);
+    say("ok  back: the next start has the new one too");
+  } catch (error) {
+    await tells(home);
+    throw error;
   } finally {
     await phux("server", "stop", "--yes").catch(() => "");
     rmSync(home.folder, { recursive: true, force: true });

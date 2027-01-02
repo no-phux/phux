@@ -9,8 +9,6 @@ priv const GOES_ON_NS: u64 = 20_000_000_000
 priv const GREETS_NS: u64 = 5_000_000_000
 /// So long it has to be gone.
 priv const LEAVES_NS: u64 = 2_000_000_000
-/// Where `phux update` keeps the program that it replaced.
-priv const UPDATED_FROM: str = ".phux-update-backup/phux"
 priv const F_DUPFD: i32 = 0
 priv const F_GETFD: i32 = 1
 /// The argument with which this program starts when no other can have the terminals.
@@ -68,6 +66,7 @@ pub fn tries(left: [u8], own: Vec<Offer>) needs { Io, std.sys.Random } fails { R
     if rules.is_unknown { fail refused("the settings can't be read: ${rules.unread ?? ""}") }
     let asked = asked_of_parent()? ?? { return }
     hung_here(absolute(named_in(asked)))?
+    if proc_of(std.sys.Process.pid().to_i32()) is .Some(own) { leaves_before(own.up, absolute(named_in(asked))) }
     if inside.edge_hash() is .Some(_) { could_keep_edge(absolute(named_in(asked)))? } else { has_edge(asked)? }
     let path = store_at(absolute(named_in(asked)))?
     has_room(path)?
@@ -197,8 +196,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
     let _ = told.send(.Open(open.clone()))
     // Nothing that is started meanwhile has them.
     for n in open { std.sys.close_on_exec(n) catch { _ => fail refused("$n is no open file") } }
-    let _ = told.send(.Waits(TRIES_NS))
-    let back = if is_from_phuxd(before.memory) { back_left(before.memory) } else { program_before(named, fd, lock is .Some(_)) }
+    let back = if is_from_phuxd(before.memory) { std.sys.Fs.remove("$named.before") ?? {}; back_left(before.memory) } else { program_before(named, fd, lock is .Some(_), told) }
     let can_leave = back is .Some(_)
     let _ = told.send(if back is .Some(one) { .Back(one) } else { .Went })
     // Who asked first was perhaps no program of this build.
@@ -216,7 +214,7 @@ priv fn steps(fd: i32, asked: Asked, told: std.sync.Channel<News>) -> (Begun, Op
         if (try rehearsed(named, fd, trial.path, can_leave)) is .Err(no) {
             if can_leave || !no.cut { fail no }
             // Nobody else could go on, and being slow is no reason to give up the store.
-            say_line("warning", "server: ${no.why}. No program of before is here, so this one goes on by itself")
+            tells(.Warning, "${no.why}. No program of before is here, so this one goes on by itself")
             for one in before.runs { let _ = told.send(.Went); one.builds()? }
             let _ = told.send(.Went)
             starts_with(trial.path, path, asked.own, before.runs, before.memory)?
@@ -263,7 +261,7 @@ priv fn opens(path: str, lock: Option<i32>, named: str, policy: Policy, own: Vec
 /// Starts the edge, and waits until it says that it is there.
 priv fn greeted_edge(words: Vec<str>, named: str, told: std.sync.Channel<News>) -> Option<terminal.Helper> needs { Io } fails { Refused } {
     if words.is_empty() { return .None }
-    let helper = terminal.Helper.start(place.in_profile(words)) catch { why => fail refused("the edge can't be started (${why.errno})") }
+    let helper = terminal.Helper.start(with_level(place.in_profile(words))) catch { why => fail refused("the edge can't be started (${why.errno})") }
     let _ = told.send(.Edge(helper.pid))
     let said = try {
         stops_at("edge", named)?
@@ -288,12 +286,11 @@ priv fn says_something(fd: std.os.Fd, within: u64) -> bool needs { std.sys.Poll 
 
 /// The program in Rust of before, if it is still there and can go on with what it left. With much history that takes it a while.
 /// One that does not answer in time is no way back, and no reason to give up what goes well here.
-priv fn program_before(named: str, fd: i32, lock: bool) -> Option<Back> needs { Io } {
-    let installed = std.sys.Env.var_non_empty("PHUX_UPGRADE_SOURCE_EXE") ?? installed(started_as())
-    let program = "${installed[..installed.rfind("/") ?? 0]}/$UPDATED_FROM"
-    if !(std.sys.Fs.exists(program) ?? false) { return .None }
-    if (try asks_with(named, fd, Next { program: program.clone(), socket: named.clone(), lock })) is .Err(no) { say_line("warning", "server: there is no way back from here: ${no.why}"); return .None }
-    .Some(Back { program: program.clone(), name: program })
+priv fn program_before(named: str, fd: i32, lock: bool, told: std.sync.Channel<News>) -> Option<Back> needs { Io } {
+    let kept = kept_before(std.sys.Env.var_non_empty("PHUX_UPGRADE_SOURCE_EXE") ?? installed(started_as()), started_as(), ran_before(named, std.sys.Process.pid().to_i32()))
+    for why in kept.not { tells(.Warning, "no way back to a phux of before: $why") }
+    if kept.programs.is_empty() && kept.not.is_empty() { tells(.Warning, "there is no way back from here: the phux of before is not there any more") }
+    first_that_can(kept.programs, Next { program: "", socket: named.clone(), lock }, fd, told)
 }
 
 // ---- The way back ----
@@ -332,22 +329,22 @@ priv fn Way.leaves(from: Way, why: str) needs { Ways } {
     let w = from.clone()
     // With a number that is none, the program could not be started at all. It says itself what it can't do without.
     w.open.retain { n => is_open(n) }
-    say_line("error", "server: this program can't take over: $why")
+    complains("server: this program can't take over: $why", "")
     if w.edge is .Some(pid) { ends_edge(pid) }
     if w.back is .Some(back) {
         let Back { program, name, .. } = back
-        say_line("info", "server: ${if back.fd is .Some(_) { "the phux of before" } else { program }} goes on with everything")
+        tells(.Info, "${if back.fd is .Some(_) { "the phux of before" } else { program }} goes on with everything")
         let words: Vec<str> = [name.clone()]
         words.append_move(w.args.clone())
-        say_line("error", "server: it can't be started: ${exec_with(w.open, program, words, w.env)}")
+        complains("server: it can't be started: ${exec_with(w.open, program, words, w.env)}", "")
     }
     let next = w.next() ?? { return }
-    say_line("warning", "server: no program of before is here, so this one goes on with what it can")
+    tells(.Warning, "no program of before is here, so this one goes on with what it can")
     let words: Vec<str> = [w.own.clone()]
     // What was tried before stands at the end.
     words.append_move(w.args[..w.args.len() - if w.tried.is_empty() { 0 } else { 2 }].to_vec())
     words.append_move([ANYHOW, next])
-    say_line("error", "server: it can't be started: ${exec_with(w.open, w.own, words, w.env)}")
+    complains("server: it can't be started: ${exec_with(w.open, w.own, words, w.env)}", "")
 }
 
 /// The next one has to find its ports free.

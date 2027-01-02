@@ -75,7 +75,7 @@ static char **strings(const uint8_t *list, uint64_t len) {
 }
 
 // From here to the exec only what a signal handler may do.
-struct plan { char **argv, **env, **folders; const char *path; char *file; int strict, slave, said, in, out, err, go, private; };
+struct plan { char **argv, **env, **folders; const char *path; char *file; int strict, slave, said, in, out, err, go, private; uint32_t own; const uint8_t *note; uint64_t note_len; };
 
 static _Noreturn void failed(int said, int32_t stage) {
     int32_t what[2] = {stage, errno};
@@ -161,6 +161,14 @@ static void become(struct plan *p) {
     errno = denied ? EACCES : ENOENT;
 }
 
+// Says in the terminal that it begins somewhere else. strerror is not for a child of a program with threads.
+static void is_elsewhere(struct plan *p, int why) {
+    const char *text = why == EACCES ? "Permission denied\n" : why == ENOENT ? "No such file or directory\n" : why == ENOTDIR ? "Not a directory\n" : "the system refuses it\n";
+    if (p->note_len == 0) return;
+    (void)!write(1, p->note, p->note_len);
+    (void)!write(1, text, strlen(text));
+}
+
 static _Noreturn void child(struct plan *p) {
     int said = fcntl(p->said, F_DUPFD, 4);
     if (said < 0) failed(p->said, 3);
@@ -171,10 +179,13 @@ static _Noreturn void child(struct plan *p) {
     drop_descriptors(4);
     as_at_first();
     if (setsid() < 0 || ioctl(0, TIOCSCTTY, 0) < 0) failed(3, 3);
-    int there = 0;
+    int there = 0, why = 0;
     for (char **dir = p->folders; *dir != NULL && !there; dir++) {
+        uint32_t at = (uint32_t)(dir - p->folders);
         there = chdir(*dir) == 0;
-        if (!there && p->strict) failed(3, 1);
+        if (!there && p->strict && at + 1 == p->own) failed(3, 1);
+        if (!there && at < p->own) why = errno;
+        if (there && at >= p->own && why != 0) is_elsewhere(p, why);
     }
     become(p);
     failed(3, 2);
@@ -208,16 +219,18 @@ static pid_t begin(struct plan *p, struct texts t, void (*child)(struct plan *))
     return pid;
 }
 
-// Starts a program. It runs in the first folder that it can enter, and with `strict` in the first or not at all.
+// Starts a program. It runs in the first folder that it can enter. With `strict` it does not run when it
+// can enter none of the first `own`. Without, it says `note` and why then, if there is one.
 // `said` ends when the program is there; before that it has where it failed (1 the folder, 2 the program, 3 the
 // terminal) and errno.
 int phux_start(const uint8_t *argv, uint64_t argv_len, const uint8_t *env, uint64_t env_len, const uint8_t *folders,
-               uint64_t folders_len, int32_t strict, uint32_t cols, uint32_t rows, uint32_t width, uint32_t height,
+               uint64_t folders_len, int32_t strict, uint32_t own, const uint8_t *note, uint64_t note_len,
+               uint32_t cols, uint32_t rows, uint32_t width, uint32_t height,
                int32_t *fd, int32_t *pid, int32_t *said) {
     int master, slave, pipes[2];
     if (open_terminal(&master, &slave, cols, rows, width, height) < 0) return -1;
     if (open_pipe(pipes) < 0) { close_both(master, slave); return -1; }
-    struct plan p = {.strict = strict, .slave = slave, .said = pipes[1]};
+    struct plan p = {.strict = strict, .slave = slave, .said = pipes[1], .own = own, .note = note, .note_len = note_len};
     *pid = begin(&p, (struct texts){argv, argv_len, env, env_len, folders, folders_len}, child);
     close_both(slave, pipes[1]);
     *fd = master, *said = pipes[0];

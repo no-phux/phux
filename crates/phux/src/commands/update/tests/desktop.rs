@@ -33,12 +33,12 @@ pub(super) fn seed_app(place: &Path, marker: &str, build: &str) -> std::io::Resu
 }
 
 /// The commit of the published app: not the CLI's.
-const APP_SHA: &str = "dddddddddddddddddddddddddddddddddddddddd";
+pub(super) const APP_SHA: &str = "dddddddddddddddddddddddddddddddddddddddd";
 const APP_VERSION: &str = "9.9.9";
 
 /// Name the app of `APP_SHA` in `channel`'s manifest, and serve one there that says it is `build`,
 /// signed with `seed`.
-fn publish_app(
+pub(super) fn publish_app(
     fake: &mut FakeReleases,
     workdir: &Path,
     channel: Channel,
@@ -84,6 +84,16 @@ fn update(
     app: Option<PathBuf>,
     opts: &UpdateOpts,
 ) -> Result<Outcome, UpdateError> {
+    update_from(own_build()?, fake, bin, app, opts)
+}
+
+pub(super) fn update_from(
+    installed: Build,
+    fake: &FakeReleases,
+    bin: &Path,
+    app: Option<PathBuf>,
+    opts: &UpdateOpts,
+) -> Result<Outcome, UpdateError> {
     let handoff = |which| asked(which, &Handoff::Skipped);
     let release_key = TestKey::new(RELEASE_SEED).public();
     let env = UpdateEnv {
@@ -91,6 +101,7 @@ fn update(
         handoff: &handoff,
         progress: &crate::commands::update::progress::silent,
         install: direct(&bin.join("phux")),
+        installed,
         release_keys: &[&release_key],
         server_bundle: None,
         desktop: app,
@@ -98,15 +109,15 @@ fn update(
     execute(opts, &env)
 }
 
-fn to_blood() -> UpdateOpts {
+fn to_next() -> UpdateOpts {
     UpdateOpts {
-        channel: Some(ChannelArg::Blood),
+        channel: Some(ChannelArg::Next),
         ..opts()
     }
 }
 
 /// Say that the app was built that many seconds after 1970.
-fn built_at(app: &Path, seconds: u64) -> std::io::Result<()> {
+pub(super) fn built_at(app: &Path, seconds: u64) -> std::io::Result<()> {
     let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
     fs::File::options()
         .append(true)
@@ -125,15 +136,9 @@ fn an_installed_app_is_replaced_by_the_one_that_the_channel_names() -> Tested {
     let place = scratch.path().join("apps");
     let app = seed_app(&place, "old", "blood.before")?;
     let mut fake = FakeReleases::new("v0.13.0");
-    publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
-    let tag = format!("blood.{APP_SHA}");
-    publish_app(
-        &mut fake,
-        scratch.path(),
-        Channel::Blood,
-        &tag,
-        RELEASE_SEED,
-    )?;
+    publish_commit(&mut fake, scratch.path(), Channel::Next, NEXT_SHA);
+    let tag = format!("next.{APP_SHA}");
+    publish_app(&mut fake, scratch.path(), Channel::Next, &tag, RELEASE_SEED)?;
 
     let checked = update(
         &fake,
@@ -141,7 +146,7 @@ fn an_installed_app_is_replaced_by_the_one_that_the_channel_names() -> Tested {
         Some(app.clone()),
         &UpdateOpts {
             check: true,
-            ..to_blood()
+            ..to_next()
         },
     )?;
     let said = &checked.document()["desktop"];
@@ -149,7 +154,7 @@ fn an_installed_app_is_replaced_by_the_one_that_the_channel_names() -> Tested {
     assert_eq!(said["detail"], APP_SHA[..7]);
     assert_eq!(program(&app)?, "old\n");
 
-    let outcome = update(&fake, &bin, Some(app.clone()), &to_blood())?;
+    let outcome = update(&fake, &bin, Some(app.clone()), &to_next())?;
     let moved = format!(
         "desktop:  Phux Blood updated from before to {}; quit it and open it again",
         &APP_SHA[..7]
@@ -162,7 +167,7 @@ fn an_installed_app_is_replaced_by_the_one_that_the_channel_names() -> Tested {
 
     // The next run finds it current and downloads no app again.
     let before = fake.downloads.borrow().len();
-    let again = update(&fake, &bin, Some(app), &to_blood())?;
+    let again = update(&fake, &bin, Some(app), &to_next())?;
     let current = format!("desktop:  Phux Blood is current ({})", &APP_SHA[..7]);
     assert_eq!(again.lines().last(), Some(&current));
     let later = fake.downloads.borrow();
@@ -181,23 +186,17 @@ fn a_rollback_brings_back_the_app_and_the_cli_without_a_network() -> Tested {
     let place = scratch.path().join("apps");
     let app = seed_app(&place, "old", "blood.before")?;
     let mut fake = FakeReleases::new("v0.13.0");
-    publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
-    let tag = format!("blood.{APP_SHA}");
-    publish_app(
-        &mut fake,
-        scratch.path(),
-        Channel::Blood,
-        &tag,
-        RELEASE_SEED,
-    )?;
+    publish_commit(&mut fake, scratch.path(), Channel::Next, NEXT_SHA);
+    let tag = format!("next.{APP_SHA}");
+    publish_app(&mut fake, scratch.path(), Channel::Next, &tag, RELEASE_SEED)?;
     // Older than the one that takes its place, now and after the rollback.
     built_at(&app, 1)?;
-    update(&fake, &bin, Some(app.clone()), &to_blood())?;
+    update(&fake, &bin, Some(app.clone()), &to_next())?;
     assert_eq!(program(&app)?, "new\n");
     // The rollback is run by the CLI that was installed. Here it is this one, which never changes.
     let under = place.join(".phux-blood-previous/phux");
-    assert_eq!(fs::read_to_string(&under)?, format!("blood.{NEXT_SHA}"));
-    let own = crate::commands::update::own_build()?.tag();
+    assert_eq!(fs::read_to_string(&under)?, format!("next.{NEXT_SHA}"));
+    let own = own_build()?.tag();
     fs::write(&under, &own)?;
 
     let offline = FakeReleases::new("v0.13.0");
@@ -212,7 +211,7 @@ fn a_rollback_brings_back_the_app_and_the_cli_without_a_network() -> Tested {
     assert_eq!(program(&app)?, "old\n");
     assert!(offline.downloads.borrow().is_empty());
     // And on to the newer one again.
-    let onward = update(&fake, &bin, Some(app.clone()), &to_blood())?;
+    let onward = update(&fake, &bin, Some(app.clone()), &to_next())?;
     assert!(matches!(onward.desktop, Some(Desktop::Updated { .. })));
     assert_eq!(program(&app)?, "new\n");
     Ok(())
@@ -226,26 +225,20 @@ fn a_rollback_goes_back_to_the_app_from_before_the_cli_or_leaves_it() -> Tested 
     let place = scratch.path().join("apps");
     let app = seed_app(&place, "old", "blood.before")?;
     let mut fake = FakeReleases::new("v0.13.0");
-    publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
+    publish_commit(&mut fake, scratch.path(), Channel::Next, NEXT_SHA);
     // The CLI alone.
-    update(&fake, &bin, Some(app.clone()), &to_blood())?;
+    update(&fake, &bin, Some(app.clone()), &to_next())?;
 
     // Two apps, one after the other, under the same CLI.
     let kept = place.join(".phux-blood-previous");
-    let tag = format!("blood.{APP_SHA}");
-    publish_app(
-        &mut fake,
-        scratch.path(),
-        Channel::Blood,
-        &tag,
-        RELEASE_SEED,
-    )?;
-    update(&fake, &bin, Some(app.clone()), &to_blood())?;
+    let tag = format!("next.{APP_SHA}");
+    publish_app(&mut fake, scratch.path(), Channel::Next, &tag, RELEASE_SEED)?;
+    update(&fake, &bin, Some(app.clone()), &to_next())?;
     assert_eq!(program(&kept.join("app"))?, "old\n");
     fs::write(app.join(BUILD), "blood.between\n")?;
     fs::write(app.join(PROGRAM), "between\n")?;
     built_at(&app, 1)?;
-    update(&fake, &bin, Some(app.clone()), &to_blood())?;
+    update(&fake, &bin, Some(app.clone()), &to_next())?;
     assert_eq!(program(&app)?, "new\n");
     assert_eq!(program(&kept.join("app"))?, "old\n");
 
@@ -271,16 +264,16 @@ fn an_app_that_the_channel_has_no_more_stays_and_that_is_said() -> Tested {
     let place = scratch.path().join("apps");
     let app = seed_app(&place, "old", "blood.before")?;
     let mut fake = FakeReleases::new("v0.13.0");
-    publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
+    publish_commit(&mut fake, scratch.path(), Channel::Next, NEXT_SHA);
     let look = UpdateOpts {
         check: true,
-        ..to_blood()
+        ..to_next()
     };
-    for (opts, action) in [(look, Action::Checked), (to_blood(), Action::Installed)] {
+    for (opts, action) in [(look, Action::Checked), (to_next(), Action::Installed)] {
         let outcome = update(&fake, &bin, Some(app.clone()), &opts)?;
         assert_eq!(
             (outcome.action, &outcome.desktop),
-            (action, &Some(Desktop::NotOffered(Channel::Blood)))
+            (action, &Some(Desktop::NotOffered(Channel::Next)))
         );
         let said: Vec<_> = outcome
             .lines()
@@ -289,13 +282,13 @@ fn an_app_that_the_channel_has_no_more_stays_and_that_is_said() -> Tested {
             .collect();
         assert_eq!(
             said,
-            ["desktop:  the blood channel has no Phux Blood now; yours stays as it is"]
+            ["desktop:  the next channel has no Phux Blood now; yours stays as it is"]
         );
     }
     assert_eq!(program(&app)?, "old\n");
     assert_eq!(fs::read_dir(&place)?.count(), 1);
     // Who has no app hears nothing of it.
-    let without = update(&fake, &bin, None, &to_blood())?;
+    let without = update(&fake, &bin, None, &to_next())?;
     assert_eq!(without.desktop, None);
     Ok(())
 }
@@ -312,16 +305,10 @@ fn nothing_is_installed_or_touched_without_phux_blood() -> Tested {
     }
     assert_eq!(desktop::find(&place), None);
     let mut fake = FakeReleases::new("v0.13.0");
-    publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
-    let tag = format!("blood.{APP_SHA}");
-    publish_app(
-        &mut fake,
-        scratch.path(),
-        Channel::Blood,
-        &tag,
-        RELEASE_SEED,
-    )?;
-    let outcome = update(&fake, &bin, desktop::find(&place), &to_blood())?;
+    publish_commit(&mut fake, scratch.path(), Channel::Next, NEXT_SHA);
+    let tag = format!("next.{APP_SHA}");
+    publish_app(&mut fake, scratch.path(), Channel::Next, &tag, RELEASE_SEED)?;
+    let outcome = update(&fake, &bin, desktop::find(&place), &to_next())?;
     assert_eq!((outcome.action, outcome.desktop), (Action::Installed, None));
     assert!(
         !fake
@@ -389,7 +376,7 @@ fn an_app_never_goes_back_within_the_numbered_releases() -> Tested {
 
 #[test]
 fn an_app_is_kept_when_the_new_one_is_missing_unsigned_or_of_another_build() -> Tested {
-    let tag = format!("blood.{APP_SHA}");
+    let tag = format!("next.{APP_SHA}");
     let cases = [
         (None, "404"),
         (Some((tag.as_str(), 9)), "sign"),
@@ -400,13 +387,13 @@ fn an_app_is_kept_when_the_new_one_is_missing_unsigned_or_of_another_build() -> 
         let bin = seed_bin(scratch.path());
         let app = seed_app(&scratch.path().join("apps"), "old", "blood.before")?;
         let mut fake = FakeReleases::new("v0.13.0");
-        publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
+        publish_commit(&mut fake, scratch.path(), Channel::Next, NEXT_SHA);
         if let Some((build, seed)) = published {
-            publish_app(&mut fake, scratch.path(), Channel::Blood, build, seed)?;
+            publish_app(&mut fake, scratch.path(), Channel::Next, build, seed)?;
         } else {
-            name_app(&mut fake, Channel::Blood)?;
+            name_app(&mut fake, Channel::Next)?;
         }
-        let outcome = update(&fake, &bin, Some(app.clone()), &to_blood())?;
+        let outcome = update(&fake, &bin, Some(app.clone()), &to_next())?;
         // The CLI is updated all the same, and the report says what was not.
         assert_eq!(outcome.action, Action::Installed);
         let Some(Desktop::Failed(said)) = &outcome.desktop else {
@@ -432,21 +419,15 @@ fn an_app_is_kept_when_the_new_one_is_cut_short_or_changed_on_the_way() -> Teste
         let place = scratch.path().join("apps");
         let app = seed_app(&place, "old", "blood.before")?;
         let mut fake = FakeReleases::new("v0.13.0");
-        publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
-        let tag = format!("blood.{APP_SHA}");
-        publish_app(
-            &mut fake,
-            scratch.path(),
-            Channel::Blood,
-            &tag,
-            RELEASE_SEED,
-        )?;
+        publish_commit(&mut fake, scratch.path(), Channel::Next, NEXT_SHA);
+        let tag = format!("next.{APP_SHA}");
+        publish_app(&mut fake, scratch.path(), Channel::Next, &tag, RELEASE_SEED)?;
         let archive = format!("phux-desktop-{tag}-{}.tar.gz", target());
         let mut body = fs::read(scratch.path().join(&archive))?;
         hurt(&mut body);
-        let url = format!("https://github.com/no-phux/phux/releases/download/blood/{archive}");
+        let url = format!("https://github.com/no-phux/phux/releases/download/next/{archive}");
         fake.serve(&url, body);
-        let outcome = update(&fake, &bin, Some(app.clone()), &to_blood())?;
+        let outcome = update(&fake, &bin, Some(app.clone()), &to_next())?;
         let Some(Desktop::Failed(said)) = &outcome.desktop else {
             return Err(format!("{:?}", outcome.desktop).into());
         };
@@ -469,16 +450,10 @@ fn an_app_is_kept_when_the_channel_names_an_older_one() -> Tested {
     let app = seed_app(&scratch.path().join("apps"), "newest", "blood.newest")?;
     built_at(&app, 4_000_000_000)?;
     let mut fake = FakeReleases::new("v0.13.0");
-    publish_commit(&mut fake, scratch.path(), Channel::Blood, NEXT_SHA);
-    let tag = format!("blood.{APP_SHA}");
-    publish_app(
-        &mut fake,
-        scratch.path(),
-        Channel::Blood,
-        &tag,
-        RELEASE_SEED,
-    )?;
-    let outcome = update(&fake, &bin, Some(app.clone()), &to_blood())?;
+    publish_commit(&mut fake, scratch.path(), Channel::Next, NEXT_SHA);
+    let tag = format!("next.{APP_SHA}");
+    publish_app(&mut fake, scratch.path(), Channel::Next, &tag, RELEASE_SEED)?;
+    let outcome = update(&fake, &bin, Some(app.clone()), &to_next())?;
     let Some(Desktop::Failed(said)) = &outcome.desktop else {
         return Err(format!("{:?}", outcome.desktop).into());
     };

@@ -69,6 +69,7 @@ pub fn reads(mut l: phux.link.Link, of: phux.link.Found, kind: str) -> bool need
 
 /// Waits until the agent, which was `before`, gets to one of these states.
 priv fn turned(mut l: phux.link.Link, before: One, until: Vec<str>, deadline: Option<u64>) -> Turned needs { phux.Io } fails { phux.Refusal } {
+    l.waits()
     let seen = Watched.of(before)
     let out = Turned { baseline: before.record.state.clone(), last: before.record.state.clone(), record: before.record.clone() }
     let said = said_of(mut l, before.key)?

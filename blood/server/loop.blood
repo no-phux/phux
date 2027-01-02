@@ -76,7 +76,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         l.carry(mut host, worker, files, now)?
         l.inhibitor.follows(mut host)
         if files.rules_hang(now) is .Some(why) { host.notes.push(why) }
-        for why in std.mem.take(mut host.notes) { say_line("warning", "server: $why") }
+        for why in std.mem.take(mut host.notes) { tells(.Warning, why) }
         for one in std.mem.take(mut host.reads) { files.give(.Read(one.0, one.1.clone())) }
         for one in std.mem.take(mut host.lookups.asked) { files.look(.Host(one.0), one.1.clone()) }
         for one in l.shells.looks() { files.look(one.0, one.1.clone()) }
@@ -85,6 +85,7 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         if std.mem.take(mut host.installed.is_due) { beside.tell(.LookFor(host.shell.clone(), host.installed.names.clone())) }
         for one in move std.mem.take(mut host.starts.tells) { beside.tell(move one) }
         for one in std.mem.take(mut l.shells.begun) { beside.tell(.Scope(one.clone())) }
+        host.ears.settles(now)
         // Behind the settings, which say who hears of it.
         for one in move std.mem.take(mut host.ears.heard) { beside.tell(.Heard(move one)) }
         l.edges(mut host, now)
@@ -127,12 +128,13 @@ pub fn Loop.rounds(mut l: Loop, mut host: Host, worker: store.Worker, files: Fil
         }
         while beside.take() is .Some(one) { l.hears_beside(mut host, one) }
         while worker.take() is .Some(answer) { if answer.0 > 0 { host.stored(answer.0, answer.1) } else { host.copied(answer.1) } }
-        let waits = l.turns.next([l.turn_of(e) for e in ready])
+        let turns = [l.turn_of(e) for e in ready]
+        let waits = l.turns.next(turns)
         for e in ready { if !waits || !(l.turn_of(e) is .Output) { l.take(e, mut host, signals, now)? } }
         // Who is gone says nothing more, whatever it sent already.
         l.edges(mut host, now)
         // Somebody may have been paired just now.
-        host.may_have_keys = is_there_a_key(host.key_files)
+        if !is_flood(turns) || l.conns.any({ c => c.may_say() }) || host.keys_are_due() { host.looks_for_keys() }
         // Who is new may run in a block that began just now.
         if l.conns.any({ c => c.is_new() }) { l.carry(mut host, worker, files, now)? }
         for i in 0..l.conns.len() { if l.conns[i].words is .Phux { l.conns[i].hear(mut host, now) } else { l.conns[i].hear_ask(mut host, now) } }
@@ -307,7 +309,7 @@ pub fn Loop.say_all(mut l: Loop, mut host: Host, now: u64) { for i in 0..l.conns
 /// How long nothing has to be done if nothing happens.
 priv fn Loop.wait(l: Loop, host: Host, now: u64, other: Option<u64>) -> Option<u64> {
     let at = other
-    for due in [host.lends.until(), l.ports.until(), l.shares.until(), host.until(), l.sessions.until(), l.shells.looks_next(), l.shells.ts.until(now), host.unheld_until(), host.old_programs_until(), l.outside.until(now), l.logs.until(host, now), l.upgrades_at(now), l.shut_until, conns_until(l.conns, host, now)] { if due is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }
+    for due in [host.lends.until(), l.ports.until(), l.shares.until(), host.until(), l.sessions.until(), l.shells.looks_next(), l.shells.ts.until(now), host.unheld_until(), host.old_programs_until(), host.ears.settles_at, l.outside.until(now), l.logs.until(host, now), l.upgrades_at(now), l.shut_until, conns_until(l.conns, host, now)] { if due is .Some(t) { at = .Some(std.num.min(at ?? t, t)) } }
     if at is .Some(t) { .Some(if t > now { t - now } else { 0 }) } else { .None }
 }
 
@@ -335,7 +337,7 @@ priv fn Loop.let_in(mut l: Loop, words: Words, now: u64) needs { Io } fails { st
                 let peer = try std.os.unix_peer(fd)
                 let pid: Option<i32> = .None
                 let ours = false
-                if peer is .Ok(p) { ours = std.os.current_euid() == Option.Some(p.uid()); pid = p.pid() }
+                if peer is .Ok(p) { ours = is_us(std.os.current_euid(), p.uid()); pid = p.pid() }
                 if !ours || !has_room_for(l.conns, words) { std.os.close_quiet(move fd); continue }
                 let c = Conn.new(l.next, move fd, peer_of(pid, l.socket, std.sys.Process.pid().to_i32()), now)
                 l.next += 1

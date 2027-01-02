@@ -27,7 +27,7 @@ Tried on 2027-01-01 with the server of this branch in Rust (`0.194.0`, a develop
 | From → to | Goes along | Lost on purpose | A person hears | Today | Proven by |
 | --- | --- | --- | --- | --- | --- |
 | 1.x → Rust 2.0, first start (`came.rs`) | sessions, tabs, splits, names, folders; pairings, which both read in the same files | programs (they stay in the old server), tags, scrollback, panes elsewhere, documents, missions | `phux`, `status`: what came or why nothing did; a tile says that its program still runs there | works | `server::came`, `migrate/tests`, `line::old`, `tools/src/blood/upgrades.ts` |
-| 1.x beside 2.0 | both run. 2.0 listens two ports further on until 1.x is gone for three minutes; `phux --socket OLD` runs the old program (`own_program.rs`) | | `phux update` names what only 1.x has | works | `line::old`, `came`, `listeners/tests/beside.rs` |
+| 1.x beside 2.0 | both run. 2.0 listens two ports further on until 1.x is gone for three minutes (half a minute if stopped); `phux --socket OLD` runs the old program (`own_program.rs`) | | `phux update` names what only 1.x has | works | `line::old`, `came`, `listeners/tests/beside.rs` |
 | 1.x → `phuxd`, without Rust 2.0 | the same as the first line | the same | the same | **works**: the store that it makes is the one that Rust 2.0 makes, row by row, but for the note that it is `phuxd`'s | `server::came`, `old_rows_tests`, `old_tests` of `blood/store`; both published stores compared with Rust's by hand |
 | Rust 2.0 → `phuxd`, running | terminals with programs, screen and history, sizes, leases, what was typed; the store: sessions, tabs, splits, names, tags, grants, receipts. With port/agents and port/plugins also sessions of agents, answers, programs beside the server. Pairings and links are files that the edge reads | what a client was just copying or forwarding | `phux upgrade`, and its windows come back by themselves | **works once the four answers are there** (a counting program and its history went along), but see below | `server::takes_over` |
 | Rust 2.0 → `phuxd`, cold (reboot, service, crash) | the store; shells and what may begin again | programs | as after any restart | **works**: tried on a copy first, and a copy of before stays | `made_tests` and `trial_tests` of `blood/store`; five times there and back by hand |
@@ -76,8 +76,8 @@ An old store is only read, or worked on as a copy, until the step called *for go
 - The worst is a crash of the process that has the terminals: nobody goes back, and all programs end. That is why c does
   all of it first, and another process once more in e. What neither covers: a crash in opening the store itself, in
   starting the edge or in reading a chat, which neither builds, or one that comes only the second time. Sessions, tabs and names stay then.
-- A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done, so much to take over is
-  no hang. The old program gets 30 s to say that it can have all again. For an hour the same program then refuses in c,
+- A **hang** in e to g leads back. A thread of its own waits 20 s for the next thing to be done, so much to do
+  is no hang. The old programs get 30 s together to say that one can have all. For an hour the same program then refuses in c,
   and says how to try it at once and the way with a stop.
 - **With no old program**, as after a package manager, `phuxd` does in e by itself what took the other process over 30 s.
   If that one crashed, it goes on beside the store, without the terminals that other processes crashed on.
@@ -89,7 +89,7 @@ An old store is only read, or worked on as a copy, until the step called *for go
 - Before it goes back, `phuxd` ends the edge that it started and waits until it is gone, so its ports are free. What it
   opened itself closes with `exec`; only the file, the lock of the store, the socket and the terminals stay open.
 - The old program is where `phux update` keeps it for `--rollback`: `.phux-update-backup/phux`, and on a Mac the release
-  before in `Versions`. It is asked first whether it can go on with the file.
+  that ran, in `Versions`, or else the newest other one. Each is asked first whether it can go on with the file.
   If it is not there, or can't, `phuxd` goes on with every terminal that it can have and a
   store beside the old one. That has the same limit, and three ways, each with less of what may have failed: with a copy
   of the store, with a new one beside it, with a new one beside the socket. To end is the one thing that it never does.
@@ -197,8 +197,9 @@ neither program changes.
 
 As `came.rs`, `old.rs` and `migrate/` do it: a copy of `org/v1.sqlite3` in a private folder is read, never the file
 itself, and its server is asked nothing. `came-along.json` is written before the store, as today, in the same format.
-This has to work before the switch, as nobody is made to go through Rust 2.0. No way back is needed: 1.x keeps all it
-has. Killed in between, the next start begins the same again. All of it has 4 s, on a thread of its own: what takes longer is
+Nobody is made to go through Rust 2.0 first. 1.x keeps all that it has.
+`preview.blood` says it beforehand.
+Killed in between, the next start begins again. All of it has 4 s, on a thread of its own: what takes longer is
 left, the server starts, and a person hears why nothing came. The names of makers that changed (`renamed.rs`) are put
 right at each start, in one change, but for runs that go on. Tests: the stores of published 1.x versions in `crates/phux/tests/server/old-stores`, `server::came`, and a real 1.x server beside.
 

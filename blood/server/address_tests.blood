@@ -69,3 +69,7 @@ test "the longest folder that a socket fits in works, and a longer one is refuse
         assert !std.sys.Fs.exists(long)?
     }
 }
+
+test "another user is nobody here, root neither, and nobody is while this one is not known" {
+    for (me, other, may) in [(Option<u32>.Some(501), 501u32, true), (.Some(501), 502, false), (.Some(501), 0, false), (.Some(0), 501, false), (.None, 0, false), (.None, 501, false)] { assert is_us(me, other) == may }
+}

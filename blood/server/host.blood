@@ -100,6 +100,8 @@ pub struct Host {
     /// Without an edge: the files that could name a key, and whether one of them is there.
     pub key_files: Vec<str> = [],
     pub may_have_keys: bool = false,
+    /// When they are looked at again, whatever wakes the loop.
+    pub keys_at: u64 = 0,
     /// The edge, as far as others ask for it.
     pub edge: EdgeSeen = EdgeSeen {},
     pub makers: Vec<Maker> = [],
@@ -322,6 +324,9 @@ pub fn Host.take_out(mut h: Host, client: u32, mut to: std.bytes.Bytes, on_way: 
     if h.clients[i].out.has_room() && h.views.waits_for(client) { h.caught_up(client) }
 }
 
+/// The client says nothing more, and is still to read all that it asked for.
+pub fn Host.take_rest(mut h: Host, client: u32, mut to: std.bytes.Bytes) { if h.at(client) is .Some(i) { h.clients[i].out.take_rest(mut to, h.log.passed()) } }
+
 /// Whether more goes to a client that has read all it was sent. `take_out` has to be asked, as nothing else may happen.
 pub fn Host.has_for(h: Host, client: u32) -> bool {
     let .Some(i) = h.at(client) else { return false }
@@ -361,8 +366,7 @@ pub fn Client.tell(mut c: Client, events: Vec<server.EventSent>) {
             .None => c.wants.host,
             .Some(session) => c.wants.every_session || c.wants.sessions.contains(wire.SessionOn { host: event.host, session }),
         }
-        if !wanted { continue }
-        c.out.say(event)
+        if wanted { c.out.say(event, subject(event.event.change)) }
     }
 }
 
@@ -393,10 +397,7 @@ pub fn Host.parts(mut h: Host) {
     }
 }
 
-pub fn Client.go(mut c: Client, reason: wire.DetachReason, message: str) {
-    c.out.say(server.Detached { reason: .Some(reason.number()), message: .Some(message.clone()) })
-    c.has_to_go = true
-}
+pub fn Client.go(mut c: Client, reason: wire.DetachReason, message: str) { c.out.say(goodbye(reason, message)); c.has_to_go = true }
 
 pub fn Client.reference(c: Client) -> wire.ClientRef { wire.ClientRef { id: c.id, name: c.name.clone() } }
 

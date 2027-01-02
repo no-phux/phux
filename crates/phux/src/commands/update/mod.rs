@@ -54,11 +54,21 @@ pub(crate) use outcome::*;
 /// Run one `phux update` against injected effects, so the whole flow is
 /// testable with a fake [`ReleaseSource`] and a scratch bin directory.
 pub(crate) fn execute(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateError> {
+    // An install writes the new name.
+    let old = channel::old_name(&env.install);
     let mut outcome = update_cli(opts, env)?;
+    outcome.channel_was = old.filter(|old| old.follows() == outcome.plan.channel);
+    if !opts.dry_run && matches!(outcome.action, Action::Installed | Action::UpToDate) {
+        outcome.renamed = outcome.channel_was;
+    }
+    if outcome.renamed.is_some() {
+        channel::rename(&env.install);
+    }
     // Also when the CLI is current: the app comes some minutes after it.
     outcome.desktop = match outcome.action {
         Action::Planned => None,
         Action::Checked => desktop::check(env, &outcome.plan),
+        Action::UpToDate if opts.dry_run => desktop::check(env, &outcome.plan),
         Action::RolledBack => desktop::go_back(env, &outcome.plan),
         Action::UpToDate | Action::Installed => desktop::follow(env, &outcome.plan),
     };
@@ -98,6 +108,8 @@ fn update_cli(opts: &UpdateOpts, env: &UpdateEnv<'_>) -> Result<Outcome, UpdateE
         backup: None,
         servers,
         desktop: None,
+        channel_was: None,
+        renamed: None,
     })
 }
 
@@ -117,7 +129,7 @@ fn resolve_plan(
         )));
     }
     // A marker chooses the feed, never the identity of the running binary.
-    let installed = own_build()?;
+    let installed = env.installed.clone();
     let follows = channel::resolve(None, &install).as_str();
     let here = format!(
         "installed is phux {}, on the {follows} channel",
@@ -217,6 +229,8 @@ fn install_release(
             backup: None,
             servers: Vec::new(),
             desktop: None,
+            channel_was: None,
+            renamed: None,
         });
     }
 
@@ -248,6 +262,8 @@ fn install_release(
         backup: Some(replaced.backup),
         servers,
         desktop: None,
+        channel_was: None,
+        renamed: None,
     })
 }
 
@@ -306,7 +322,7 @@ pub(crate) fn own_build() -> Result<Build, UpdateError> {
     let version = release::current_version()?;
     Ok(
         phux_config::build_name::sha().map_or(Build::Stable(version), |sha| {
-            channel::of_build().build(version, sha)
+            channel::built_for().build(version, sha)
         }),
     )
 }
@@ -329,7 +345,7 @@ fn rollback(
             ))
         })?
         .to_path_buf();
-    let installed = own_build()?;
+    let installed = env.installed.clone();
     let restored = apply::rollback(&bin_dir)?;
     let version = Version::parse(&restored.version).unwrap_or(current);
     let target = restored.commit.unwrap_or(Build::Stable(version));
@@ -364,6 +380,8 @@ fn rollback(
         backup: None,
         servers,
         desktop: None,
+        channel_was: None,
+        renamed: None,
     })
 }
 
@@ -410,8 +428,8 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
             terminal.report(phase);
         }
     };
-    if !opts.check && !phux_config::instance::is_dev_build() {
-        desktop::mend(install.bin_dir());
+    if !phux_config::instance::is_dev_build() {
+        desktop::mend(install.bin_dir(), opts);
     }
     let desktop =
         desktop::installed(install.bin_dir()).filter(|_| !phux_config::instance::is_dev_build());
@@ -419,11 +437,16 @@ pub(crate) fn run_update(opts: &UpdateOpts, socket: Option<&Path>) -> ExitCode {
         .is_none()
         .then(|| desktop::left_alone(install.bin_dir()))
         .flatten();
+    let installed = match own_build() {
+        Ok(installed) => installed,
+        Err(err) => return err.report(opts.json),
+    };
     let env = UpdateEnv {
         releases: &release::NetworkReleaseSource::new(opts.check),
         handoff: &handoff,
         progress: &report,
         install,
+        installed,
         release_keys: signature::RELEASE_KEYS,
         server_bundle: phux_config::server_bundle::root()
             .filter(|_| !phux_config::instance::is_dev_build()),
@@ -519,7 +542,9 @@ fn reconcile_installed(action: Action, json: bool, reconcile: impl FnOnce(bool))
 pub(crate) fn run(args: crate::commands::UpdateArgs, socket: Option<&Path>) -> ExitCode {
     let crate::commands::UpdateArgs { opts } = args;
     if opts.after {
-        return after::say();
+        return source::Probe::from_process().map_or(ExitCode::SUCCESS, |probe| {
+            after::say(&source::detect(&probe))
+        });
     }
     if opts.notice {
         return notice::say();

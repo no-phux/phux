@@ -56,7 +56,7 @@ pub fn run(c: Notify, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
     let to = about(mut l, if c.pane is .Some(_) { .Some(target) } else { .None })?
     let note = Note { title: c.title.clone(), body: c.body.clone(), level: match c.level { .Info => "info", .Warn => "warn", .Error => "error" } }
     let _ = l.call(to.block, "notify", wire.Opaque { format: "terminal.notify/1", bytes: std.bytes.of_str(std.json.encode(note)) })?
-    if out.json { out.answer(Noted { terminal: to.at.there(), note }) }
+    if out.json { out.answer(Noted { terminal: to.at.text(), note }) }
     0
 }
 

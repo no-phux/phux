@@ -202,7 +202,9 @@ mod tests {
         let by_ssh = RemoteEntry::of_test("box", "wss://box:8788", Some("me@box"));
         for refused in [
             "transport connect error: WebSocket handshake: HTTP error: 401 Unauthorized",
-            "transport connect error: pairing token refused, or this device's certificate: x",
+            "transport connect error: the host refused this device's credential (unauthorized)",
+            // Passed on by a hub that runs an older phux.
+            "'box' is not reached: pairing token refused, or this device's certificate: x",
         ] {
             let (why, hint) = why_and_hint(Some(&by_link), refused);
             assert_eq!(why, KEY_REFUSED);

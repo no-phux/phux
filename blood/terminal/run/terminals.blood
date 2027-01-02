@@ -27,6 +27,8 @@ pub linear struct Terminals {
     /// The colours that anyone said last of text and of what is behind it. A program that only starts gets these.
     priv colors: Option<(engine.Rgb, engine.Rgb)> = .None,
     priv news: Vec<News>,
+    /// When the next page of history may be packed.
+    priv packs_from: u64 = 0,
 }
 
 pub fn Terminals.new(base: u64, kept: Kept) -> Terminals {
@@ -102,6 +104,7 @@ pub fn Terminals.step(mut ts: Terminals, mut poll: std.sys.Poller, now: u64) nee
         let screen = (move t).leave()
         if was_there { ts.left.push(Past { n, screen }) }
     }
+    ts.packs_one(now)
 }
 
 priv fn Watches.watch(mut w: Watches, mut poll: std.sys.Poller, base: u64) needs { Runs } fails { std.sys.IoError } {
@@ -134,6 +137,7 @@ pub fn Terminals.until(ts: Terminals, now: u64) -> Option<u64> {
     if !ts.news.is_empty() { return .Some(now) }
     let at: Option<u64> = .None
     for w in ts.all { if w.t.until(now) is .Some(t) { at = sooner(at, t) } }
+    if ts.packs_at() is .Some(t) { at = sooner(at, t) }
     at
 }
 

@@ -1,0 +1,52 @@
+/// What somebody may do with a block that is there says nothing of what they would make of it, and who types goes before whom.
+namespace phuxd
+
+test "options of one's own take the right to open, in the class that its program names" {
+    let b = new_bench()?
+    let block = b.ended()?
+    let .Some(row) = b.h.m.blocks.get_cloned(block) else { assert false; return }
+    let this = state.Clause { on: .Block(block), verbs: [.Create, .Observe, .Inventory] }
+    let (here, there) = (state.Clause { on: .Session(b.ours), verbs: [.Create] }, state.Clause { on: .Session(b.theirs), verbs: [.Create] })
+    let less = state.Clause { on: .Session(b.ours), verbs: [.Observe, .Input, .Organize] }
+    for (is_display, more, with_own) in [
+        (false, less, false), (false, there, false), (false, here.clone(), true),
+        (true, here.clone(), false), (true, everywhere([.Signal]), false), (true, state.Clause { on: .Class(.Display), verbs: [.Create] }, true),
+    ] {
+        let class: Option<wire.Open<wire.ControlClass>> = if is_display { .Some(.Known(.Display)) } else { .None }
+        let need = wire.Need { class, verbs: [.Known(.Create)] }
+        let rights = state.Rights { clauses: .Some(if is_display { [this.clone(), here.clone(), more.clone()] } else { [this.clone(), more.clone()] }) }
+        let op = wire.OpRunAgain { block, expected: row.revision }
+        assert (try may_open_again(rights, .Some(need.clone()), row, op)).is_ok()
+        let own = wire.OpRunAgain { options_digest: .Some(wire.Digest { bytes: std.crypto.sha256([1]) }), ..op }
+        assert (try may_open_again(rights, .Some(need.clone()), row, own)).is_ok() == with_own
+    }
+}
+
+test "only a person takes the keyboard from a person" {
+    for (holds, wants, may) in [(true, true, true), (false, true, true), (false, false, true), (true, false, false)] {
+        let b = new_bench()?
+        let block = b.block(b.ours)?
+        let (one, other) = (b.guest([everywhere(state.all_verbs())]), b.guest([everywhere(state.all_verbs())]))
+        for (who, is_person, says) in [(one, holds, ""), (other, wants, if may { "" } else { "held" })] {
+            if b.h.at(who) is .Some(i) { b.h.clients[i].viewer.is_person = is_person }
+            let (_, request_id) = b.next()
+            b.asks(who, .LeaseClaim(client.LeaseClaim { request_id, block: b.here(block), claim: .Take }))
+            std.test.assert_eq("$holds, $wants", b.reason(who)?, says)
+        }
+    }
+}
+
+test "who had the keyboard with the server before is a person only if that is said" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let person = b.owner()
+    if b.h.at(person) is .Some(i) { b.h.take_lease(block, i, .Some(60_000)) }
+    let was = b.h.leases.texts()[0]
+    assert was.contains("\"kind\":\"human\"")
+    for (kind, is_person) in [("\"kind\":\"human\"", true), ("\"kind\":\"agent\"", false), ("\"kind\":\"robot\"", false), ("\"kind\":null", false), ("\"kinds\":\"human\"", false)] {
+        b.h.leases.forget(block)
+        b.h.leases_again(std.json.Value.parse(was.replace("\"kind\":\"human\"", kind)) ?? { assert false; return })
+        let .Some(now) = b.h.leases.all.get_cloned(block) else { assert false; return }
+        assert now.is_person == is_person
+    }
+}

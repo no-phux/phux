@@ -31,6 +31,9 @@ pub struct Screen {
     typed_from: Option<u64> = .None,
     /// Where a program began that somebody wants to read alone.
     began: Option<Began> = .None,
+    /// It changed, so there may be history to pack, and when its next page is packed.
+    may_pack: bool = true,
+    packs_at: Option<u64> = .None,
 }
 
 priv fn Size.report(s: Size) -> engine.SizeReport {
@@ -64,6 +67,7 @@ pub fn Screen.resize(mut s: Screen, size: Size) -> bool {
     s.resizes_with(size.report())
     s.size = size
     s.mouse = new_mouse(size)
+    s.may_pack = true
     s.deliver()
     true
 }
@@ -76,6 +80,7 @@ pub fn Screen.write(mut s: Screen, data: [u8]) {
         s.feed(data[at..to])
         at = to
     }
+    s.may_pack = true
     engine.close_rows(mut s.term)
 }
 

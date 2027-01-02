@@ -22,7 +22,7 @@ const NO_FOLDER: &str = "this terminal's working directory is not known";
 pub(super) async fn run(mut server: Server, args: GitArgs) -> Done {
     let (target, request, _) = request_of(args.action);
     let found = server.block(&target).await?;
-    let id = format!("@{}", found.alias.0);
+    let id = super::asks::at_of(found.alias.0);
     let Some(folder) = folder_of(&mut server, &found).await? else {
         return Ok(report(&id, &refused_folder(), server.json));
     };

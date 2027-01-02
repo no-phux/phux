@@ -8,8 +8,9 @@ namespace phux.ask
 ///
 /// On a 2.0 server the answer is never typed into the pane: `--wait` waits for it and prints it on stdout, and
 /// without it the answer is kept for `phux ask --result ID TARGET`. A question that was taken back exits 1, and
-/// `--timeout` running out 124; the question stays open then. With `--for-program` it is told, and answered only in
-/// the pane, where the agent shows its dialog.
+/// `--timeout` running out 124; the question stays open then. A restart of the server drops the question and its
+/// answer, and `--result` says so; an upgrade keeps both. With `--for-program` it is told, and answered only in the
+/// pane, where the agent shows its dialog.
 @derive(phux.Verb)
 @phux.Verb(name: "ask", heading: "Agents", order: 62, tool: "writes", says: "Report that an agent in a pane is asking for human input, emitting the same asked event phux watch observes. Set `wait` to get the person's `answer`.", examples: "phux ask --wait --suggest yes --suggest no . \"Deploy?\"\nphux ask @7 --id deploy --suggest Yes --suggest No \"Deploy?\"\nphux ask @3 --json \"Need approval\"\nphux ask @3 --surface @7 --suggest Done \"Sign in to GitHub on this screen\"")
 pub struct Ask {
@@ -73,7 +74,7 @@ pub struct Said {
 
 priv const LEAVE: str = "leave it out; the words of the question can say it"
 
-pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io, terminal.Sys } fails { phux.Refusal } {
     if c.elapsed_seconds is .Some(_) { fail phux.no_longer("--elapsed-seconds", LEAVE) }
     if c.surface is .Some(_) { fail phux.no_longer("--surface", LEAVE) }
     if c.question is .None && c.result is .None { fail phux.refused("usage_error", "ask needs a question", "", 2) }
@@ -82,42 +83,67 @@ pub fn run(c: Ask, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refus
     let (l, target) = phux.link.of(mut out, c.target)?
     let of = l.block(target)?
     if c.wait || c.result is .Some(_) { keeps_answers(mut l, of)? }
-    // Before it is asked, so that its end is not missed.
-    if c.wait { l.watch(of.session)? }
-    let said = Said { terminal: of.at.there(), id: "" }
-    let ask = match c.question {
-        .Some(question) => asked(mut l, of, c, question)?,
-        .None => phux.link.AskRef { id: (c.result ?? "").clone() },
+    if !c.wait { return asks(c, mut out, mut l, of)? }
+    // Before it is asked, so that its end is not missed, and no signal leaves it behind.
+    l.watch(of.session)?
+    let stopped = phux.link.held(c.question is .Some(_))?
+    let code = try waits(c, mut out, mut l, of, until, stopped)
+    std.sys.Signals.close(move stopped) ?? {}
+    code?
+}
+
+/// Asks, or reads an answer that is there.
+priv fn asks(c: Ask, mut out: phux.Out, mut l: phux.link.Link, of: phux.link.Found) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let ask = if c.question is .Some(question) { asked(mut l, of, c, question)? } else { c.named() }
+    let said = c.said(of, ask)
+    if c.question is .None { return ends(mut out, said, l.became_of(of, ask)?)? }
+    if out.json { out.line(document(said)); return 0 }
+    out.line("reported ask ${ask.id} to ${of.at.text()}")
+    // A server that keeps no answers gave it no number.
+    if ask.revision is .Some(_) && !c.for_program { out.say(.Info, "${command(ask, of)} reads the answer") }
+    0
+}
+
+/// The question whose answer is read.
+priv fn Ask.named(c: Ask) -> phux.link.AskRef { phux.link.AskRef { id: (c.result ?? "").clone() } }
+
+/// What is asked.
+priv fn Ask.words(c: Ask, question: str) -> phux.link.Asked needs { std.sys.Process } {
+    let id = c.id ?? ""
+    phux.link.Asked {
+        id: if id.is_empty() { "ask-${std.sys.Process.pid()}" } else { id.clone() },
+        question: question.clone(),
+        suggestions: c.suggestions.clone(),
+        for_program: if c.for_program { .Some(true) } else { .None },
     }
-    said.id = ask.id.clone()
+}
+
+/// What a script reads of it.
+priv fn Ask.said(c: Ask, of: phux.link.Found, ask: phux.link.AskRef) -> Said {
+    let said = Said { terminal: of.at.text(), id: ask.id.clone() }
     if c.question is .Some(question) { said.event = .Some(.Asked); said.question = .Some(question.clone()); said.suggestions = .Some(c.suggestions.clone()) }
-    if !c.wait && c.question is .Some(_) {
-        if out.json { out.line(document(said)); return 0 }
-        out.line("reported ask ${ask.id} to ${of.at.there()}")
-        // A server that keeps no answers gave it no number.
-        if ask.revision is .Some(_) && !c.for_program { out.say(.Info, "${command(ask, of)} reads the answer") }
-        return 0
+    said
+}
+
+priv fn waits(c: Ask, mut out: phux.Out, mut l: phux.link.Link, of: phux.link.Found, until: u64, stopped: std.sys.SignalWatcher) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let ask = if c.question is .Some(question) { l.ask_unless(of, c.words(question), stopped)? } else { c.named() }
+    let said = c.said(of, ask)
+    let state = match l.answer_to(of, ask, until, stopped)? {
+        .Some(state) => state,
+        .None => if std.sys.Clock.now() < until { l.unask(of, ask)? } else { l.stops_waiting(of, ask) ?? { fail phux.refused("timed_out", "nobody has answered it yet, and it stays open", "`${command(ask, of)}` reads the answer", 124) } },
     }
-    let state = if !c.wait { l.became_of(of, ask)? } else {
-        match l.answer_to(of, ask, until)? {
-            .Some(state) => state,
-            .None => {
-                if std.sys.Clock.now() >= until { fail phux.refused("timed_out", "nobody has answered it yet, and it stays open", "`${command(ask, of)}` reads the answer", 124) }
-                // Whoever waited was interrupted.
-                l.unask(of, ask)?
-            },
-        }
-    }
-    if state.state == "answered" {
-        said.answer = .Some((state.answer ?? "").clone())
-        out.line(if out.json { document(said) } else { state.answer ?? "" })
-        return 0
-    }
-    fail phux.refused("not_answered", if state.state == "open" { "nobody has answered it yet" } else { "it was taken back, and nobody has answered it" }, "", 1)
+    ends(mut out, said, state)?
+}
+
+priv fn ends(mut out: phux.Out, said: Said, state: phux.link.AskState) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if state.state != "answered" { fail phux.refused("not_answered", if state.state == "open" { "nobody has answered it yet" } else { "it was taken back, and nobody has answered it" }, "", 1) }
+    let answer = (state.answer ?? "").clone()
+    out.line(if out.json { document(Said { answer: .Some(answer), ..said.clone() }) } else { answer })
+    0
 }
 
 /// What prints its answer.
-priv fn command(ask: phux.link.AskRef, of: phux.link.Found) -> str { "phux ask --result ${ask.id} ${of.at.there()}" }
+priv fn command(ask: phux.link.AskRef, of: phux.link.Found) -> str { "phux ask --result ${ask.id} ${of.at.text()}" }
 
 /// Integrations that are out there refuse one without `elapsed_seconds`.
 priv fn document(s: Said) -> str {
@@ -127,9 +153,7 @@ priv fn document(s: Said) -> str {
 }
 
 priv fn asked(mut l: phux.link.Link, of: phux.link.Found, c: Ask, question: str) -> phux.link.AskRef needs { phux.Io } fails { phux.Refusal } {
-    let id = (c.id ?? "").clone()
-    if id.is_empty() { id = "ask-${std.sys.Process.pid()}" }
-    match try l.ask(of, phux.link.Asked { id: id.clone(), question: question.clone(), suggestions: c.suggestions.clone(), for_program: if c.for_program { .Some(true) } else { .None } }) {
+    match try l.ask(of, c.words(question)) {
         .Ok(ask) => ask,
         .Err(no) => {
             let why = no.clone()
@@ -145,5 +169,5 @@ priv fn keeps_answers(mut l: phux.link.Link, of: phux.link.Found) needs { phux.I
     let .Some(f) = l.declared(of)? else { return }
     if !f.methods.any({ m => m.name == "ask" }) || f.methods.any({ m => m.name == "answer" }) { return }
     fail phux.refused("unsupported_server", "nothing was asked: the server runs an older phux (${l.version()}), which keeps no answers",
-        "`${phux.place.typed(l.socket, "upgrade")}` takes it along, and what runs in it goes on", 1)
+        phux.upgrade.remedy_at(l.socket, ", and what runs in it goes on"), 1)
 }

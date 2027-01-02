@@ -42,3 +42,8 @@ test "what a program wrote last comes though it waited and nothing else happens"
         assert first == 1 && waits && then == 1 && !t.next([.Output])
     } }
 }
+
+test "only output is a flood" {
+    assert is_flood([.Output]) && is_flood([.Output, .Output])
+    assert !is_flood([]) && !is_flood([.Output, .Other]) && !is_flood([.Typing, .Output])
+}

@@ -26,6 +26,30 @@ test "the server app is there before the server goes on" {
     }
 }
 
+priv fn mode_of(path: str) -> u16 needs { std.os.Libc } fails { std.os.Errno } { std.sys.stat_mode(std.os.lstat_bytes(std.bytes.of_str(path))?) }
+
+test "nobody else may write in what phux has for its server" {
+    provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
+        let dir = std.r#test.TempDir.new()?
+        defer std.r#test.TempDir.close_quiet(move dir)
+        let root = dir.path()
+        seed("${root}/bin", 0o755)?
+        let _ = publish_server(root, publish_commit(root, .Next, NEXT_SHA)?)?
+        // An earlier phux, of a person who lets a group write. Above phux's own folders it is their business.
+        let (home, top) = ("${root}/home", "${root}/home/sh.phux")
+        let old = "${top}/Server/Versions/v1/phux"
+        std.sys.Fs.make_dir_all(place.folder(old))?
+        put_file(old, "", 0o775)?
+        std.sys.Fs.symlink("v1", "${top}/Server/Versions/Current")?
+        let _ = std.sys.Process.run(std.sys.argv_command(["/bin/chmod", "-R", "g+w", home.clone()]))?
+        let here = here_at(root)
+        here.server_root = .Some("${top}/Server")
+        assert went(root, Wish { channel: .Some(.Next) }, here)?.action == .Installed
+        for path in [old, place.folder(old), "${top}/Server/Versions", "${top}/Server", top] { assert mode_of(path)? & 0o022 == 0 }
+        assert mode_of(home)? & 0o020 != 0
+    }
+}
+
 test "a release without a server app is installed all the same, and a foreign one never" {
     provide { std.sys.Host, std.sys.FsSys, std.os.Libc, std.os.UnameSys, inside.Place, inside.Own } {
         for foreign in [false, true] {
@@ -96,7 +120,12 @@ test "what still runs stays, and everything when nobody can tell" {
         std.sys.Fs.make_dir_all("${root}/new/${SERVER_APP}")?
         publish(root, "${root}/new/${SERVER_APP}", "v4.0.0", .None)?
         for name in names { assert is_dir("${root}/Versions/${name}") }
-        publish(root, "${root}/gone", "v4.0.0", .Some(["/usr/bin/phux", "${root}/Versions/v1.0.0/${SERVER_APP}/Contents/MacOS/phux"]))?
-        assert is_dir("${root}/Versions/v1.0.0") && is_dir("${root}/Versions/v4.0.0") && !there("${root}/Versions/v2.0.0") && !there("${root}/Versions/v3.0.0")
+        // A server in Blood runs from this one, and the system says its other name.
+        let second = "${root}/Versions/v0.9.0/${place.IN_RELEASE}"
+        std.sys.Fs.make_dir_all(place.folder(second))?
+        put_file(second, "", 0o755)?
+        std.os.link(second, "${root}/phux")?
+        publish(root, "${root}/gone", "v4.0.0", .Some(["/usr/bin/phux", "${root}/phux", "${root}/Versions/v1.0.0/${SERVER_APP}/Contents/MacOS/phux"]))?
+        assert is_dir("${root}/Versions/v0.9.0") && is_dir("${root}/Versions/v1.0.0") && is_dir("${root}/Versions/v4.0.0") && !there("${root}/Versions/v2.0.0") && !there("${root}/Versions/v3.0.0")
     }
 }

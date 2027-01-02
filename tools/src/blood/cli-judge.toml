@@ -60,9 +60,6 @@ rust = ["mission"]
 # Nobody takes a name from here because its test is gone or has another name: CI fails then, as it does when one of
 # these passes or any other test is red.
 [switch]
-"server::ask_wait::a_question_about_an_idle_shell_lasts_as_long_as_its_command" = "what #4407 changed in Rust, until Blood has it too"
-"server::ask_wait::a_question_that_a_restart_ended_is_not_gone_without_a_word" = "what #4407 changed in Rust, until Blood has it too"
-"server::known::a_hook_hears_nothing_of_an_upgrade_but_what_changed" = "what #4407 changed in Rust, until Blood has it too"
 "server::mission::a_block_of_any_creator_does_a_task" = "missions"
 "server::mission::a_block_speaks_of_its_own_task" = "missions"
 "server::mission::a_proof_names_the_commit" = "missions"
@@ -77,6 +74,7 @@ rust = ["mission"]
 "server::mission_auto::a_board_that_starts_an_agent_is_found" = "missions"
 "server::mission_auto::a_brief_that_changed_since_it_was_read_is_said" = "missions"
 "server::mission_auto::a_guest_starts_nothing_by_it" = "missions"
+"server::mission_auto::a_killed_agent_frees_its_task_and_an_undo_brings_no_second" = "missions"
 "server::mission_auto::a_start_takes_only_the_words_that_were_seen" = "missions"
 "server::mission_auto::an_agent_that_ends_says_how_and_stays_until_the_next" = "missions"
 "server::mission_auto::it_goes_on_after_an_upgrade_and_not_after_a_restart" = "missions"
@@ -92,5 +90,4 @@ rust = ["mission"]
 "server::mission_board::an_agent_is_started_from_the_board" = "missions"
 "server::mission_board::what_a_block_elsewhere_says_is_not_on_the_board" = "missions"
 "server::mission_board::who_has_only_the_board_does_not_change_the_session" = "missions"
-"server::withheld::a_service_that_fails_says_why_and_one_that_was_stopped_does_not" = "what #4407 changed in Rust, until Blood has it too"
-"server::withheld::a_shell_begins_at_home_when_its_folder_is_withheld_and_a_command_does_not" = "what #4407 changed in Rust, until Blood has it too"
+"server::ways::a_mission_there_names_the_computer_of_its_blocks" = "missions"

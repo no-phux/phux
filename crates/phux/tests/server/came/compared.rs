@@ -1,16 +1,17 @@
-//! What the server under test made of a 1.x store, next to what
-//! `phux_server::migrate` makes of it: every session, tab and block.
+//! What the server under test made of a 1.x store, next to what the server in
+//! Rust (2.0.4) made of it, which `old-stores` keeps: every session, tab and
+//! block.
 
 use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
 use std::path::Path;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
-use phux_core::block::{Block, Opaque, Rows};
-use phux_core::{ResourceKey, Revision, SessionKey, Stamp};
-use phux_server::migrate::{Arrived, Standing, arrive};
-use phux_server::org_store::v2::Store;
+use phux_core::block::{Block, Session, Tab};
+use phux_core::{ResourceKey, SessionKey};
 use rusqlite::{Connection, params};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use super::*;
 
@@ -30,82 +31,75 @@ fn new_store(here: &Computer) -> Result<PathBuf, Box<dyn Error>> {
     Err("no store".into())
 }
 
-/// Without what a start changes: a shell begins, and its block and session count that.
-fn plain_rows(mut rows: Rows) -> Rows {
-    for block in &mut rows.blocks {
-        block.run = None;
-        block.revision = Revision(0);
-    }
-    for session in &mut rows.sessions {
-        (session.revision, session.view) = (Revision(0), 0);
-    }
-    rows.receipts.clear();
-    rows.blocks.sort_by_key(|block| block.key);
-    rows.sessions.sort_by_key(|session| session.key);
-    rows.tabs.sort_by_key(|tab| tab.key);
-    rows
+/// Each record of `table`, without `changed`: a shell begins at a start, and
+/// its block and session count that.
+fn rows<T: Serialize + DeserializeOwned>(
+    store: &Connection,
+    table: &str,
+    changed: &[&str],
+) -> Result<Vec<Value>, Box<dyn Error>> {
+    let mut all = store.prepare(&format!("SELECT record FROM {table} ORDER BY key"))?;
+    let all = all.query_map([], |row| row.get::<_, String>(0))?;
+    all.map(|text| {
+        let mut row = serde_json::to_value(serde_json::from_str::<T>(&text?)?)?;
+        for field in changed {
+            row[field] = Value::Null;
+        }
+        Ok(row)
+    })
+    .collect()
 }
 
-fn options(store: &Store, block: &Block) -> Result<Option<Opaque>, Box<dyn Error>> {
-    Ok(store.payload(block.key)?.map(|payload| payload.options))
-}
-
-/// JSON may have its fields in another order.
-fn read(options: Option<&Opaque>) -> Result<Option<(String, Value)>, Box<dyn Error>> {
-    let read = |one: &Opaque| {
-        Ok::<_, serde_json::Error>((
-            one.format.to_string(),
-            serde_json::from_slice::<Value>(&one.bytes)?,
-        ))
+/// What its store has, as the frozen files have it.
+fn all_it_has(here: &Computer) -> Result<Value, Box<dyn Error>> {
+    let store = Connection::open(new_store(here)?)?;
+    let of_meta = |name: &str| -> rusqlite::Result<Vec<u8>> {
+        store.query_row("SELECT v FROM meta WHERE k = ?1", [name], |row| row.get(0))
     };
-    Ok(options.map(read).transpose()?)
+    let mut payloads =
+        store.prepare("SELECT options_format, options FROM payloads ORDER BY block")?;
+    let options = payloads
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .map(|one| {
+            let (format, bytes): (String, Vec<u8>) = one?;
+            Ok(json!([format, serde_json::from_slice::<Value>(&bytes)?]))
+        })
+        .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+    let all = json!({
+        "host": of_meta("host")?, "intake": of_meta("intake")?, "next": of_meta("next_alias")?,
+        "sessions": rows::<Session>(&store, "sessions", &["revision", "view"])?,
+        "tabs": rows::<Tab>(&store, "tabs", &[])?,
+        "blocks": rows::<Block>(&store, "blocks", &["run", "revision"])?,
+        "options": options,
+    });
+    let home = here.home.path().to_str().ok_or("no text")?;
+    Ok(serde_json::from_str(
+        &all.to_string().replace(home, "@HOME@"),
+    )?)
 }
 
 /// Starts the server for the first time, ends it, and holds what it has to
-/// what Rust makes of the same store.
-fn begins_with_the_same(here: &Computer, expected: &Arrived) -> Tested {
+/// what the server in Rust made of the same store.
+fn begins_with_the_same(here: &Computer, expected: &Value) -> Tested {
     let before = all_of_1x(here)?;
     here.does(&["server", "--ensure", "--no-seed"])?;
     let along = came(here)?;
     here.does(&["server", "stop", "--yes"])?;
     assert_eq!(all_of_1x(here)?, before);
-    let wanted = expected.along;
-    assert_eq!(
-        along,
-        json!({
-            "sessions": wanted.sessions, "tabs": wanted.tabs, "panes": wanted.panes,
-            "left": { "elsewhere": wanted.elsewhere, "others": wanted.others },
-            "why_nothing": null,
-        })
-    );
-    let opened = Store::open(&new_store(here)?, Stamp(0))?;
-    for block in &expected.seed.rows.blocks {
-        let ours = options(&opened.store, block)?;
-        let theirs = expected.seed.payloads.get(&block.key).map(|p| &p.options);
-        assert_eq!(read(ours.as_ref())?, read(theirs)?, "{}", block.alias.0);
+    let ours = json!({ "along": along, "has": all_it_has(here)? });
+    for part in [
+        "host", "intake", "next", "sessions", "tabs", "blocks", "options",
+    ] {
+        let (ours, theirs) = (&ours["has"][part], &expected["has"][part]);
+        for (ours, theirs) in ours.as_array().into_iter().zip(theirs.as_array()) {
+            assert_eq!(ours.len(), theirs.len(), "{part}");
+            for (ours, theirs) in ours.iter().zip(theirs) {
+                assert_eq!(ours, theirs, "{part}");
+            }
+        }
     }
-    let (ours, theirs) = (
-        plain_rows(opened.model.into_rows()),
-        plain_rows(expected.seed.rows.clone()),
-    );
-    assert_eq!(
-        (ours.host, ours.intake, ours.next_alias),
-        (theirs.host, theirs.intake, theirs.next_alias)
-    );
-    assert_eq!(ours.sessions, theirs.sessions);
-    assert_eq!(ours.tabs, theirs.tabs);
-    assert_eq!(ours.blocks.len(), theirs.blocks.len());
-    for (ours, theirs) in ours.blocks.iter().zip(&theirs.blocks) {
-        assert_eq!(ours, theirs);
-    }
+    assert_eq!(&ours, expected);
     Ok(())
-}
-
-fn rust_makes(here: &Computer) -> Result<Arrived, Box<dyn Error>> {
-    Ok(arrive(
-        &folder(here).join("v1.sqlite3"),
-        &Standing::default(),
-    )?)
 }
 
 fn store_of(here: &Computer) -> rusqlite::Result<Connection> {
@@ -196,21 +190,20 @@ fn odd_things(here: &Computer) -> Tested {
 
 #[test]
 fn every_block_is_as_rust_makes_it() -> Tested {
-    for (what, parts, is_odd) in [
-        ("stable", STABLE, false),
-        ("blood", BLOOD, false),
-        ("odd", STABLE, true),
+    for (parts, is_odd, came) in [
+        (
+            STABLE,
+            false,
+            include_str!("../old-stores/stable-came.json"),
+        ),
+        (BLOOD, false, include_str!("../old-stores/blood-came.json")),
+        (STABLE, true, include_str!("../old-stores/odd-came.json")),
     ] {
         let here = left_by(parts)?;
         if is_odd {
             odd_things(&here)?;
         }
-        let expected = rust_makes(&here)?;
-        assert!(expected.along.panes > 8, "{what}");
-        assert!(
-            expected.along.others >= if is_odd { 3 } else { 1 },
-            "{what}"
-        );
+        let expected = serde_json::from_str(came)?;
         begins_with_the_same(&here, &expected)?;
 
         // A start that was cut short before it had a store, or while it made
@@ -262,10 +255,8 @@ fn what_a_crash_left_in_the_second_file_comes_along() -> Tested {
 
     let looked = here.phux(&["preview-upgrade", "--json"])?;
     assert!(matches!(looked.code, Some(0 | 10)), "{looked:?}");
-    let expected = rust_makes(&here)?;
-    let named = |name: &str| expected.seed.rows.sessions.iter().any(|s| s.name == name);
-    assert!(named("zuletzt") && !named("leer"));
-    begins_with_the_same(&here, &expected)?;
+    let came = include_str!("../old-stores/stable-came.json").replace("\"leer\"", "\"zuletzt\"");
+    begins_with_the_same(&here, &serde_json::from_str(&came)?)?;
     assert!(!has_index(&here));
     Ok(())
 }

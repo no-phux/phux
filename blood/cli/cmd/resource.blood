@@ -294,7 +294,7 @@ pub fn needs_of(m: wire.MethodSpec, changes: bool) -> str {
 @derive(Copy)
 priv enum End {
     Exited,
-    /// So did its block, and this is all there is of it.
+    /// This is all there is of it: its block is gone too, or runs another.
     Left(Exit),
     Gone,
     TimedOut,
@@ -312,6 +312,7 @@ priv fn wait(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Re
             return finish(Waited { resource: c.target.clone(), outcome: .Gone, waited_ms: since(started) }, mut out)
         },
     }
+    l.waits()
     let end = ended(mut l, found, until)?
     let row: Option<phux.link.BlockRow> = match try row_of(mut l, found) { .Ok((_, row)) => .Some(row), .Err(_) => .None }
     let (outcome, exit): (Outcome, Option<Exit>) = match end {
@@ -328,10 +329,16 @@ priv fn since(started: u64) -> u64 needs { phux.Io } { (std.sys.Clock.now() - st
 priv fn ended(mut l: phux.link.Link, f: phux.link.Found, until: Option<u64>) -> End needs { phux.Io } fails { phux.Refusal } {
     // A session that is gone took the block with it.
     match try l.watch(f.session) { .Ok(_) => {}, .Err(no) => { if no.code == "no_such_target" { return .Gone } else { fail no } } }
+    let run: Option<wire.RunId> = .None
     loop {
         let s = match try l.current() { .Ok(s) => s, .Err(no) => { if no.code == "no_such_target" { return .Gone } else { fail no } } }
         let .Some(b) = phux.link.view_of(s, f.block.block) else { return left(s, f.block.block) }
-        if b.block.run is .Some(_) && !phux.link.may_run(b) { return .Exited }
+        if b.block.run is .Some(now) {
+            // A restart of the server ended it, and another runs there now.
+            if now.id != (run ?? now.id) { return .Left(Exit { status: .None, signal: .None }) }
+            run = .Some(now.id)
+            if !phux.link.may_run(b) { return .Exited }
+        }
         if until is .Some(at) { if std.sys.Clock.now() >= at { return .TimedOut } }
         if !l.news(until)? { return .TimedOut }
     }

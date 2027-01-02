@@ -33,6 +33,8 @@ concurrency:
 
 jobs:
   native-client:
+    # The pull request of a release changes only versions.
+    if: github.head_ref != 'release-please--branches--main'
     runs-on: windows-2025
     timeout-minutes: 60
     steps:

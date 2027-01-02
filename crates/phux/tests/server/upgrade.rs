@@ -17,12 +17,11 @@ use crate::life::{command, made, session, state};
 use crate::person::configure;
 use crate::server::{Server, runs, serving, until};
 
+mod awake;
 #[cfg(target_os = "linux")]
 mod script;
 
 type Tested = Result<(), Box<dyn Error>>;
-
-mod awake;
 
 fn upgrade(server: &Server) {
     let said = phux(server, &["upgrade", "--json"]);

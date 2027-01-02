@@ -30,6 +30,18 @@ test "a window that opens after the size was told has it too, and is told once" 
     assert h.fit() && h.app.windows[0].facts.window.w == 852.0
 }
 
+test "text is broken into lines for Android, which draws each as one, and left whole for the iPhone" {
+    let none: [u8] = []
+    for (handle, wide) in [(open_at(true, none, "/tmp/none"), 1024.0f32), (open(true, true, none), 0.0)] {
+        resize(handle, 393.0, 852.0, 2.0, true)
+        let .Some(h) = std.hot.try_box_take<Held>(handle) else { assert false; return }
+        let line = h.line_width()
+        std.hot.box_put<Held>(handle, move h)
+        std.hot.box_drop<Held>(handle)
+        assert line == wide
+    }
+}
+
 test "the size of the text is kept when the keyboard comes, and stays within what fits" {
     let handle = std.hot.box_new<Held>(held())
     for (asked, given) in [(1.35f32, 1.35f32), (3.1, 2.0), (0.5, 0.8)] {
@@ -41,6 +53,15 @@ test "the size of the text is kept when the keyboard comes, and stays within wha
         assert x is .Some(_)
         if x is .Some(y) { assert y.text == given && y.keys && y.far }
     }
+    std.hot.box_drop<Held>(handle)
+}
+
+test "back leads to the computers when no window is open yet" {
+    let handle = std.hot.box_new<Held>(held())
+    back(handle)
+    let .Some(h) = std.hot.try_box_take<Held>(handle) else { assert false; return }
+    assert h.came.is_empty() && h.app.pair_requested
+    std.hot.box_put<Held>(handle, move h)
     std.hot.box_drop<Held>(handle)
 }
 

@@ -43,7 +43,10 @@ priv fn unreached(socket: str, computer: str, kind: std.sys.IoKind, said: str) -
     if phux.line.is_nobody(kind) && !phux.link.is_way(socket) {
         let starts = "`${phux.place.typed(socket, "server --ensure")}` starts a 2.0 server"
         let .Some(old) = phux.old.beside(socket) else {
-            let r = phux.refused("no_server", "no server running at ${socket}", starts, 1)
+            let none = "no server running at ${socket}"
+            let r = if phux.service.failed_unit(socket) is .Some(no) {
+                phux.refused("no_server", "$none; its service ${no.unit} failed${if no.why == "" { "" } else { ": ${no.why}" }}", "`journalctl --user -u ${no.unit}` and `phux service logs` say more; $starts", 1)
+            } else { phux.refused("no_server", none, starts, 1) }
             r.is_not_here = true
             return r
         }
@@ -52,7 +55,9 @@ priv fn unreached(socket: str, computer: str, kind: std.sys.IoKind, said: str) -
     }
     if kind is .Denied {
         let locked = locked_out(socket) ?? "a sandbox may forbid it: allow this socket there, or run phux outside"
-        return phux.refused("transport", "phux may not open the socket ${socket}: ${said}", locked, 1)
+        let r = phux.refused("transport", "phux may not open the socket ${socket}: ${said}", locked, 1)
+        r.is_final = true
+        return r
     }
     phux.refused("no_server", "no phux 2.0 server answers at ${socket}: ${said}", look(socket), 1)
 }

@@ -25,6 +25,7 @@ extern void blood_android_set_wake_delay(uint64_t, int64_t);
 extern uint64_t phux_native_open_at(bool, const uint8_t *, uint64_t, const uint8_t *, uint64_t);
 extern void phux_native_close(uint64_t);
 extern void phux_native_save(uint64_t);
+extern void phux_native_back(uint64_t);
 extern void phux_native_resize(uint64_t, float, float, float, bool);
 extern void phux_native_hand(uint64_t, float, float, float, float, bool);
 extern void phux_native_event(uint64_t, uint32_t, uint32_t, int32_t, int32_t, uint64_t);
@@ -46,7 +47,7 @@ extern void phux_native_look(uint64_t, bool, bool, float);
 static _Thread_local struct {
     JNIEnv *env;
     jobject owner;
-    jmethodID order, watch, take, input;
+    jmethodID order, watch, take, input, backed;
     bool pane, dark;
     float font_scale, density;
     struct {
@@ -74,6 +75,7 @@ uint64_t blood_android_open(const uint8_t *snapshot, size_t len) {
     view.watch = (*env)->GetMethodID(env, cls, "watch", "([I)V");
     view.take = (*env)->GetMethodID(env, cls, "take", "(I)I");
     view.input = (*env)->GetMethodID(env, cls, "input", "(I)V");
+    view.backed = (*env)->GetMethodID(env, cls, "backed", "()V");
     view.dark = (*env)->GetBooleanField(env, ctx, (*env)->GetFieldID(env, cls, "dark", "Z"));
     view.font_scale = (*env)->GetFloatField(env, ctx, (*env)->GetFieldID(env, cls, "fontScale", "F"));
     jstring path =
@@ -147,7 +149,7 @@ static void connected(uint64_t h, uint32_t line) {
 }
 
 // Workspace.java sends these through BloodView.postEvent, in order with touch.
-enum { SAVE = 1, ANSWER, CONNECTED, COMMIT, PREEDIT, KEY };
+enum { SAVE = 1, ANSWER, CONNECTED, COMMIT, PREEDIT, KEY, BACK };
 static void external(uint64_t h, int code, const uint8_t *bytes, size_t len, uint64_t now) {
     uint32_t n = 0;
     if (len >= 4)
@@ -172,6 +174,10 @@ static void external(uint64_t h, int code, const uint8_t *bytes, size_t len, uin
     case KEY:
         phux_native_event(h, BLOOD_ANDROID_EV_KEY, n >> 16, n & 0xffff, 0, now);
         phux_native_event(h, BLOOD_ANDROID_EV_KEY_UP, n >> 16, n & 0xffff, 0, now);
+        break;
+    case BACK:
+        phux_native_back(h);
+        (*view.env)->CallVoidMethod(view.env, view.owner, view.backed);
         break;
     }
 }

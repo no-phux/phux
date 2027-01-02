@@ -36,7 +36,9 @@ fn channels_and_manifest_urls() {
     assert_eq!(Channel::parse("latest"), Some(Channel::Stable));
     assert_eq!(Channel::parse("next"), Some(Channel::Next));
     assert_eq!(Channel::parse("lts"), Some(Channel::Lts));
-    assert_eq!(Channel::parse("blood"), Some(Channel::Blood));
+    // Whoever chose blood has next, and a build keeps its name.
+    assert_eq!(Channel::parse("blood"), Some(Channel::Next));
+    assert_eq!(Channel::named("blood"), Some(Channel::Blood));
     assert_eq!(Channel::Lts.as_str(), "lts");
     assert_eq!(Channel::parse("nightly"), None);
     assert_eq!(

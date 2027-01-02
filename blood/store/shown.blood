@@ -45,9 +45,21 @@ impl wire.Part for ShownRow {
 priv fn read_shown(value: Vec<u8>) -> Option<ShownRow> { try read_row<ShownRow>(std.text.from_utf8_lossy(value)) }
 
 /// A digest, since a name may be longer than a key.
-priv fn shown_key(person: wire.PrincipalId) -> str {
+pub fn shown_key(person: wire.PrincipalId) -> str {
     let who = match person { .Owner => "owner", .System => "system", .Credential(name) => "credential:$name" }
     "phux.shown/${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(who)))}"
+}
+
+/// Where somebody was, by the key of them.
+pub struct WasShown { pub person: str, pub session: wire.SessionKey, pub at: wire.Stamp, pub place: Option<Place> }
+
+/// Everybody, in every session.
+pub fn Store.all_shown(s: Store) -> Vec<WasShown> needs { Sqlite } fails { Error } {
+    let all: Vec<WasShown> = []
+    for row in s.db.conn.rows("SELECT at_key, key, value FROM data WHERE at_kind = 'session' AND key LIKE 'phux.shown/%'", [])? {
+        if session_key(row[0]) is .Some(session) && read_shown(as_bytes(row[2])) is .Some(kept) { all.push(WasShown { person: text(row[1]) ?? { continue }, session, at: wire.Stamp { n: kept.at }, place: kept.place }) }
+    }
+    all
 }
 
 /// The sessions that `person` was shown, the last one first.

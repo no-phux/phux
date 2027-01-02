@@ -1,5 +1,7 @@
 // Whatever a channel gives out next has taken over from what people have there now.
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { repoPath } from "../lib/repo.ts";
 import { CHANNELS } from "../release/manifest.ts";
 import { job, run, steps, workflow } from "./workflows.ts";
 
@@ -20,4 +22,12 @@ test("each channel is upgraded from what is out before it gives out another buil
     lts: numbered,
   };
   for (const channel of CHANNELS) expect([channel, proved[channel]]).toEqual([channel, true]);
+});
+
+test("the last blood is tried by the one that people have, and not by next", () => {
+  // The installer takes next for blood, unless a commit is named.
+  const script = readFileSync(repoPath("packaging/published-phux.sh"), "utf8");
+  expect(script).toContain("channels/blood.json");
+  expect(script).toContain('--channel "$channel" ${was:+--revision "$was"}');
+  expect(has("desk-proof.yml", "linux", 'bash packaging/published-phux.sh "$CHANNEL" ')).toBe(true);
 });

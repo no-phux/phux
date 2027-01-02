@@ -48,6 +48,6 @@ priv fn set(typed: str, remote: phux.Remote, locked: bool, mut out: phux.Out) ->
     }
     l.done(.TabLock(wire.OpTabLock { tab, locked }), held.view)?
     let verb = if locked { "lock" } else { "unlock" }
-    if out.json { out.answer(Locked { operation: verb, target, key: tab.text() }) } else { out.line("${verb}ed ${phux.quoted(target)}${l.there()}") }
+    if out.json { out.answer(Locked { operation: verb, target: l.written(target), key: tab.text() }) } else { out.line("${verb}ed ${phux.quoted(target)}${l.there()}") }
     0
 }

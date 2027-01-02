@@ -47,13 +47,18 @@ test "what can not be started says why" {
             c.close()
             std.test.assert_eq("why", said, why)
         }
-        let strict = run_of(["true"])
-        strict.folders = ["/nowhere", "/"]
-        strict.strict = true
-        let c = Child.start(strict, Size { cols: 80, rows: 24 })?
-        let (said, _) = all_of(mut c)
-        c.close()
-        std.test.assert_eq("why", said, "cwd 2")
+        // Nothing is withheld from root.
+        if std.os.current_euid() == Option.Some(0) { return }
+        let at = std.r#test.TempDir.new_in("/tmp", "phux")?
+        defer { (move at).close() ?? {} }
+        let withheld = "${at.path()}/withheld"
+        std.sys.Fs.create_dir_mode(withheld, 0o600)?
+        for (folder, strict, why) in [(withheld.clone(), true, "cwd 13"), ("/nowhere", true, "cwd 2"), (withheld.clone(), false, "not here: Permission denied\r\n/\r\n"), ("/nowhere", false, "not here: No such file or directory\r\n/\r\n")] {
+            let c = Child.start(Command { folders: [folder.clone(), "/"], strict, own: 1, note: if strict { "" } else { "not here: " }, ..run_of(["pwd"]) }, Size { cols: 80, rows: 24 })?
+            let (said, _) = all_of(mut c)
+            c.close()
+            std.test.assert_eq("$folder $strict", said, why)
+        }
     }
 }
 

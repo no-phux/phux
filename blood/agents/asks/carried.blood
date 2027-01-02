@@ -20,7 +20,7 @@ priv fn over_text(o: Over) -> str {
 
 pub fn Question.written(q: Question) -> str {
     let open = if q.open is .Some(ask) { wire.as_json(ask) } else { "null" }
-    "{\"open\":$open,\"by\":${by_text(q.by)},\"asked\":${q.asked},\"over\":[${std.text.join([over_text(one) for one in q.over], ",")}]}"
+    "{\"open\":$open,\"by\":${by_text(q.by)},\"asked\":${q.asked},\"over\":[${std.text.join([over_text(one) for one in q.over], ",")}],\"is_waited\":${q.heard is .Some(_)},\"lost\":${std.json.encode(q.lost)}}"
 }
 
 @derive(Copy, std.Json)
@@ -45,8 +45,8 @@ priv fn by_from(said: std.json.Value) -> By {
 }
 
 /// A question that can't be read is over. Its number still counts on, as an answer to it may be on its way.
-pub fn question_from(said: std.json.Value, now: wire.Stamp) -> Question {
-    let q = Question.new(now)
+pub fn question_from(said: std.json.Value, now: Now) -> Question {
+    let q = Question.new(now.at)
     if said.get_view("asked").cloned() is .Some(n) { q.asked = std.num.max(q.asked, std.num.parse_u64(n.encode()) ?? 0) }
     if said.get_view("by").cloned() is .Some(by) { q.by = by_from(by) }
     if said.get_view("open").cloned() is .Some(ask) { if (try wire.part_from<wire.Ask>(ask.encode())) is .Ok(open) { q.open = .Some(open) } }
@@ -56,7 +56,10 @@ pub fn question_from(said: std.json.Value, now: wire.Stamp) -> Question {
             q.over.push(Over { id: read.id.clone(), revision: read.revision, became: if read.state.answer is .Some(text) { .Answered(text) } else { .Withdrawn } })
         }
     }
-    q.end_if_over(now)
+    // Whoever waits has the whole time again to say so.
+    if said.get_view("is_waited").cloned() is .Some(one) { if one.encode() == "true" && q.open is .Some(_) { q.heard = .Some(now.ns) } }
+    if said.get_view("lost").cloned() is .Some(names) { q.lost = std.json.decode<Vec<Name>>(names.encode()) ?? [] }
+    q.end_if_over(now.at)
     q
 }
 

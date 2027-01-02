@@ -1,5 +1,5 @@
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use phux_config::{RESUME_TOKEN_PLACEHOLDER, RestoreCfg, RestoreProgram, RestoreTrust};
 use phux_core::block::Opaque;
@@ -7,7 +7,7 @@ use phux_core::{LaunchSpec, ProgramResume, ResumeToken, TerminalLaunch};
 use phux_protocol::v2::terminal::Conversation;
 use tempfile::TempDir;
 
-use super::{Saved, Ways, folder, is_shell, then_shell};
+use super::{Saved, Ways, folder, folders, is_shell, then_shell};
 use crate::server::terminal::{as_made, has_run};
 
 const AGENT: &str = r#"schema_version = 1
@@ -293,6 +293,12 @@ fn as_it_was_made_it_has_nothing_of_a_run() -> Result<(), Box<dyn std::error::Er
         ..made.clone()
     };
     assert_eq!(folder(&left, &Saved::default()), Some("/usr".into()));
+    let was = Saved {
+        directory: Some("/gone".to_owned()),
+        ..Saved::default()
+    };
+    let all = [PathBuf::from("/gone"), "/usr".into(), "/".into()];
+    assert_eq!(folders(&left, &was), all, "why it can't is told of each");
     let clean = as_made(options(&left)?);
     assert_eq!(clean, options(&made)?);
     let ran = options(&TerminalLaunch {

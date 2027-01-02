@@ -3,8 +3,9 @@
 # dependency build and the package to phux.cachix.org. flake.nix points
 # installs at that cache, so they download instead of compiling. Not a
 # required check. Pushes to main build when the package's inputs change;
-# pull requests build without pushing. A Mac, of which there are five for
-# everything, builds every six hours, and when the Nix files themselves change.
+# pull requests build without pushing, and that of a release, which changes
+# only versions, not at all. A Mac, of which there are five for everything,
+# builds every six hours, by hand, and when main gets other Nix files.
 name: nix-package
 
 on:
@@ -52,25 +53,21 @@ concurrency:
 
 jobs:
   plan:
-    if: github.event.action != 'closed' && (github.event_name == 'pull_request' || github.event_name == 'push')
+    if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
-      pull-requests: read
     outputs:
       nix: ${{ steps.files.outputs.nix }}
     steps:
       - id: files
         env:
           GH_TOKEN: ${{ github.token }}
-          FILES: >-
-            repos/${{ github.repository }}/${{ github.event_name == 'push'
-            && format('compare/{0}...{1}', github.event.before, github.sha)
-            || format('pulls/{0}/files', github.event.pull_request.number) }}
+          FILES: repos/${{ github.repository }}/compare/${{ github.event.before }}...${{ github.sha }}
         run: |
           set -euo pipefail
-          gh api --paginate "$FILES" --jq '(.files? // .)[].filename' > "$RUNNER_TEMP/files"
+          gh api --paginate "$FILES" --jq '.files[].filename' > "$RUNNER_TEMP/files"
           if grep -Eq '^(flake\.(nix|lock)|nix/.*|\.github/workflows/nix-package\.yml)$' "$RUNNER_TEMP/files"; then
             echo "nix=true" >> "$GITHUB_OUTPUT"
           fi
@@ -78,14 +75,14 @@ jobs:
   build:
     name: nix build .#phux (${{ matrix.os }})
     needs: plan
-    # A schedule and a dispatch have no plan. If it fails, the Mac is left out.
-    if: ${{ !cancelled() && github.event.action != 'closed' }}
+    # Only a push has a plan. If it fails, the Mac is left out.
+    if: ${{ !cancelled() && github.event.action != 'closed' && github.head_ref != 'release-please--branches--main' }}
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
         exclude:
-          - { os: "${{ needs.plan.result != 'skipped' && needs.plan.outputs.nix != 'true' && 'macos-26' || 'none' }}" }
+          - { os: "${{ (github.event_name == 'pull_request' || needs.plan.result != 'skipped' && needs.plan.outputs.nix != 'true') && 'macos-26' || 'none' }}" }
     # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
     concurrency:
       group: ${{ (github.ref == 'refs/heads/main' || matrix.os != 'macos-26') && format('nix-build-{0}-{1}', github.run_id, matrix.os) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}

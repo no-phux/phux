@@ -9,7 +9,7 @@ use phux_protocol::input::InputEvent;
 use phux_protocol::v2 as wire;
 use phux_protocol::v2::client::Act;
 use phux_protocol::v2::terminal::{EVENTS, events_bytes};
-use tokio::time::Instant;
+use tokio::time::{Instant, timeout_at};
 
 use super::agents::{read_all, watched};
 use super::refusals::is_unknown;
@@ -141,7 +141,20 @@ impl Server {
                 // nothing goes in twice.
                 Err(why) if why.is_lost() && is_first => {
                     is_first = false;
-                    self.again().await?;
+                    let again = self.again();
+                    let again = match until {
+                        Some(until) => timeout_at(until, again).await,
+                        None => Ok(again.await),
+                    };
+                    let Ok(again) = again else {
+                        return Err(Refusal::new(
+                            codes::OUTCOME_UNKNOWN,
+                            "the server went away before it said whether this was sent",
+                            "",
+                            EXIT_FAILURE,
+                        ));
+                    };
+                    again?;
                     if self.run_in(to) != run {
                         return Err(Refusal::new(
                             codes::OUTCOME_UNKNOWN,
@@ -199,9 +212,16 @@ impl Server {
     }
 
     /// What runs in a block whose session is watched.
-    fn run_in(&self, found: &wire::Match) -> Option<RunId> {
+    pub(super) fn run_in(&self, found: &wire::Match) -> Option<RunId> {
         let key = same(&found.block.block).ok()?;
         let block = self.link.mirror().view()?.block(key)?;
         Some(block.run.as_ref()?.id)
+    }
+
+    /// Whether it was started again since `run`, as after a restart of its
+    /// server. Then that one has ended, and nothing more is known of it.
+    pub(super) fn is_after(&self, found: &wire::Match, run: Option<RunId>) -> bool {
+        let now = self.run_in(found);
+        run.is_some() && now.is_some() && now != run
     }
 }

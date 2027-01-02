@@ -1,7 +1,7 @@
 //! Mail and claims that go to another computer, for the command line, which has
 //! no network of its own.
 //!
-//! - `mail-to-hub --within MS`: one line for the work store of the hub that this
+//! - `mail-to-hub --within MS [--dials MS]`: one line for the work store of the hub that this
 //!   computer joined, and the line that it says to that.
 //! - `joined`: the computers whose mail is here, as they joined this one.
 
@@ -10,6 +10,7 @@ use std::os::fd::AsFd as _;
 use std::process::ExitCode;
 use std::time::Duration;
 
+use phux_client::attach::connection::install_deadline;
 use phux_client::hub_mail::hub_link;
 use phux_edge::workload::{WorkloadPaths, WorkloadRegistry};
 use phux_work::Exchange as _;
@@ -22,6 +23,8 @@ use crate::exit_codes::{EXIT_FAILURE, EXIT_USAGE};
 
 /// Nothing was sent, so nothing has to be looked for there.
 const NOT_ASKED: &str = "hub_not_asked";
+/// It was asked, and gone before it answered. A wait may ask again.
+const LOST: &str = "hub_lost";
 /// What the store there reads of a line.
 const LINE: u64 = 1 << 20;
 /// Nobody waits for mail longer than an hour.
@@ -32,6 +35,9 @@ pub(super) fn to_hub(mut words: Words, _: Secrets) -> Result<ExitCode, String> {
     let within = words.needs("--within")?.parse().map(Duration::from_millis);
     let within = within.ok().filter(|within| *within <= LONGEST);
     let within = within.ok_or("`--within` takes milliseconds, two hours at most")?;
+    if let Some(most) = words.number("--dials")? {
+        install_deadline(Some(Duration::from_millis(most)));
+    }
     words.end()?;
     let link = match hub_link() {
         Ok(Some(link)) => link,
@@ -57,7 +63,11 @@ pub(super) fn to_hub(mut words: Words, _: Secrets) -> Result<ExitCode, String> {
                 EXIT_FAILURE,
             ),
             Err(why) => fails(
-                codes::MISSION_STORE,
+                if matches!(why, phux_work::Error::HubLost(_)) {
+                    LOST
+                } else {
+                    codes::MISSION_STORE
+                },
                 &why.to_string(),
                 "the hub may have done it; ask it again with the same operation id, never with a new one",
                 EXIT_FAILURE,

@@ -18,5 +18,5 @@ Package {
         Dep { name: "store", caps: [.Fs, .Clock, .Random], allow_ffi: true }
         Dep { name: "terminal", caps: [.Env, .Fs], allow_ffi: true }
     ]
-    ffi: Ffi { symbols: ["setsid", "proc_pidinfo", "proc_pidfdinfo", "proc_listchildpids", "renameat2", "renameatx_np", "kill", "sysctl", "getsid", "_NSGetExecutablePath", "confstr", "getrlimit", "setrlimit", "sigprocmask"] }
+    ffi: Ffi { symbols: ["setsid", "proc_pidinfo", "proc_pidpath", "proc_pidfdinfo", "proc_listchildpids", "renameat2", "renameatx_np", "kill", "sysctl", "getsid", "_NSGetExecutablePath", "confstr", "getrlimit", "setrlimit", "sigprocmask"] }
 }

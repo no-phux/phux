@@ -29,6 +29,16 @@ pub fn install_server(cli: Asset, build: Build, root: str, keys: Vec<str>) needs
     if !is_file("${app}/Contents/MacOS/phux") { fail refusal(.Archive, "${from.name} has no Contents/MacOS/phux") }
     let used = programs_in_use(place.socket())
     try { publish(root, app, release, used)? } catch { e => fail refusal(.Install, "could not install ${SERVER_APP}: ${said(e)}") }
+    close_to_others(root)
+}
+
+/// The server goes back only to a program that nobody else may write, and this person may let a group do that to every new
+/// file. What an earlier phux left there counts too, but only what is phux's own.
+pub fn close_to_others(root: str) needs { std.sys.Process } {
+    let own = place.folder(root)
+    let ways: [Vec<str>; 2] = [["/bin/chmod", "-R", "go-w", "${root}/Versions"], ["/bin/chmod", "go-w", root.clone()]]
+    for way in ways { let _ = std.sys.Process.run_status(std.sys.argv_command(way)) ?? { continue } }
+    if place.leaf(own) == "sh.phux" { let _ = std.sys.Process.run_status(std.sys.argv_command(["/bin/chmod", "go-w", own])) ?? { return } }
 }
 
 /// Gets `from` into `dir` and checks it. It holds the one folder `name`, with nothing but folders and files in it.
@@ -91,9 +101,19 @@ priv fn mac_programs() -> Option<Vec<str>> needs { std.sys.Process } {
     if all.is_empty() { .None } else { .Some(all) }
 }
 
+/// The release in `root` that a process of a Mac runs.
+pub fn release_run_by(pid: i32, root: str) -> Option<str> needs { std.sys.Process, std.sys.Fs, std.os.Libc } {
+    let out = std.sys.Process.run_status(reading(["/usr/sbin/lsof", "-a", "-w", "-n", "-P", "-p", "${pid}", "-d", "txt", "-Fn"])) ?? { return .None }
+    for line in std.text.lines(out.stdout) {
+        if !line.starts_with("n/") || !line.ends_with("/phux") { continue }
+        if place.release_of("${root}/Versions", line[1..].clone()) is .Some(release) { return .Some(release) }
+    }
+    .None
+}
+
 /// Puts `app` where the release belongs, points `Current` at it, and throws away all but the one before and what still
 /// runs. A release that is there stays as it is, for a server may run from it.
-pub fn publish(root: str, app: str, release: str, used: Option<Vec<str>>) needs { std.sys.Fs } fails { std.sys.IoError } {
+pub fn publish(root: str, app: str, release: str, used: Option<Vec<str>>) needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
     let dir = "${root}/Versions/${release}"
     if !there("${dir}/${SERVER_APP}") {
         std.sys.Fs.make_dir_all(dir)?
@@ -103,18 +123,10 @@ pub fn publish(root: str, app: str, release: str, used: Option<Vec<str>>) needs 
     let .Some(programs) = used else { return }
     let keep: Vec<str> = ["Current", release.clone()]
     if before is .Some(name) { keep.push(name) }
-    for program in programs { if release_of(root, program) is .Some(name) { keep.push(name) } }
+    for program in programs { if place.release_of("${root}/Versions", program) is .Some(name) { keep.push(name) } }
     for entry in std.sys.Fs.list("${root}/Versions") ?? [] {
         if !keep.contains(entry.name) { swept("${root}/Versions/${entry.name}") }
     }
-}
-
-/// Which of the releases in `root` a program is of.
-pub fn release_of(root: str, program: str) -> Option<str> needs { std.sys.Fs } {
-    let versions = "${real("${root}/Versions")}/"
-    if !program.starts_with(versions) { return .None }
-    let rest = program[versions.len()..].clone()
-    .Some(rest.split("/")[0].clone())
 }
 
 /// In one step. Returns what it was before.
