@@ -330,6 +330,7 @@ priv fn change_setting(mut s: State, f: desk.base.Facts, name: str, read: Read, 
     match name {
         "repeat" => write_desk(mut s, f, [set_value("key-repeat", flipped(read.repeat_letters))], mut out),
         "rounded" => write_desk(mut s, f, [set_value("cursor-rounded", flipped(read.manner.rounded))], mut out),
+        "right-paste" => write_desk(mut s, f, [set_value("right-click-paste", flipped(read.manner.right_paste))], mut out),
         "laser" => write_desk(mut s, f, [set_value("cursor-laser", flipped(read.manner.laser))], mut out),
         "lightning" => write_desk(mut s, f, [set_value("cursor-lightning", flipped(read.manner.lightning))], mut out),
         "pane-material" => set_material(mut s, f, !read.manner.glass, mut out),

@@ -48,7 +48,7 @@ test "a phone leaves out the settings that nothing there reads" {
     let f = mobile_facts(390.0)
     f.mac = true
     let rows = sheet(f.mac, f.hand)
-    for name in ["meta", "copy"] { assert sheet(true).contains(name) && !rows.contains(name) }
+    for name in ["meta", "copy", "right-paste"] { assert sheet(true).contains(name) && !rows.contains(name) }
     assert rows[rows.len() - 1] == "bell" && is_group(rows[rows.len() - 2])
 }
 

@@ -211,7 +211,7 @@ priv fn stepper(name: str) -> bool {
 
 priv fn switched(name: str) -> bool {
     if name.starts_with("plugin-") { return true }
-    match name { "copy" | "bell" | "notes" | "icon" | "rounded" | "laser" | "lightning" => true, _ => false }
+    match name { "copy" | "right-paste" | "bell" | "notes" | "icon" | "rounded" | "laser" | "lightning" => true, _ => false }
 }
 
 priv fn toggle(f: desk.base.Facts, on: bool, mut v: ui.View<Msg>) {

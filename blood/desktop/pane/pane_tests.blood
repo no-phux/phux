@@ -182,6 +182,21 @@ test "a middle click pastes what is selected into the pane under it, unless the 
     assert !theirs.asks.any({ a => a is .PasteSelected { .. } }) && !sent(theirs).is_empty()
 }
 
+test "a right click pastes the clipboard when the setting asks for it, and opens the menu otherwise" {
+    let t = tile_of()
+    let s = State {}
+    let menu = desk.base.Out {}
+    update(mut s, facts(t), event(.Down { button: .Right, clicks: 1 }, 5.0, 5.0, false), mut menu)
+    assert !menu.asks.any({ a => a is .Paste { .. } })
+    let f = facts(t)
+    f.right_pastes = true
+    let out = desk.base.Out {}
+    update(mut s, f, event(.Down { button: .Right, clicks: 1 }, 5.0, 5.0, false), mut out)
+    assert out.asks.any({ a => a is .Paste { .. } })
+    heard(mut s, f, .Loaded { what: "paste", text: .Some("ls"), fault: "" }, mut out)
+    assert out.asks.any({ a => a is .Give { .. } })
+}
+
 priv fn pasted(whole: bool, text: str) -> desk.base.Out {
     let s = State {}
     let t = tile_of()

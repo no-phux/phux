@@ -69,6 +69,7 @@ pub fn value_of(name: str, read: Read, mac: bool) -> str {
         "scrollback" => "${read.scrollback} lines",
         "repeat" => repeat_label(read.repeat_letters),
         "copy" => on_off(read.copy),
+        "right-paste" => on_off(read.manner.right_paste),
         "meta" => meta_label(read.manner.meta),
         "bell" => on_off(read.manner.bell),
         "notes" => on_off(read.notes),
