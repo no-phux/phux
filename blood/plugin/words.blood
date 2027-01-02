@@ -55,7 +55,7 @@ pub fn silent(all: Vec<Configured>, word: str) -> Vec<Manifest> {
 }
 
 /// What this program itself has of its plugins, by their names.
-priv fn own_manifests(version: str) -> Vec<(str, Manifest)> needs { std.sys.Fs, Carried } {
+pub fn own_manifests(version: str) -> Vec<(str, Manifest)> needs { std.sys.Fs, Carried } {
     let files = carried()
     let out: Vec<(str, Manifest)> = []
     for name in config.OWN_PLUGINS {

@@ -63,7 +63,7 @@ pub struct Killed {
     pub members: Option<u64>,
 }
 
-pub fn run(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+pub fn run(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried } fails { phux.Refusal } {
     if c.server { return server(c, mut out)? }
     let .Some(typed) = c.target else {
         fail phux.refused("usage_error", "kill needs a target: a session name, a pane like @3, or --server", "`phux ls` lists the sessions and panes", 2)
@@ -80,7 +80,8 @@ pub fn run(c: Kill, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refu
         },
     }
     let ends = held.ends().len()
-    out.confirm(c.yes, "kill ${held.kind(target)}${target}${several(ends)}${l.there()}")?
+    let also = if held.thing is .Session(key) && !c.yes { kept(mut l, key) } else { "" }
+    out.confirm(c.yes, "kill ${held.kind(target)}${target}${several(ends)}${l.there()}${also}")?
     let op = held.thing.close()
     let done = match operation { .Some(o) => try l.change_as(o, op, []), .None => try l.change(op, []) }
     if done is .Err(no) { fail l.numbered(no, held.view) }
