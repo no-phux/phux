@@ -42,7 +42,6 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - Both phuxes give the same answers in `just beside-stable`, also for approvals, and for a question with `until`.
 - `port.yml` is green on main, on both Linuxes and a Mac, with its edge as small as `build-edge.yml` wants it.
 - `switch.yml` is green for the archives that would go out, and the time until a typed letter is seen is no longer than in Rust.
-- What another account of the same computer gets, once that is decided, with a real connection of a second user in CI.
 - A disk that is really full at an upgrade, from either side.
 - The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Seen with the files of a release
   rehearsal before `next` switches, and not first with what `next` gives out.

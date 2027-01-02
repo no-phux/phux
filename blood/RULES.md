@@ -58,7 +58,7 @@ One difference is left on purpose: while somebody has a right to start that one 
 | put: a second person's file is another one; wrong digest | machine/uploads_tests |
 | starters (keys that start one block) | starters_tests, who_has_keys_tests |
 | listeners: strangers, records that shrink or run out, tokens, tailnet, 1.x | outside_tests, guests_tests, away_tests; the judge: guests, devices, revoked, phone, cut |
-| peer: another user is nobody here | address_tests holds the decision; a real second user: `blood-store other` in CI (blood-judge, job `stops`), not run yet |
+| peer: another user is nobody here | address_tests holds the decision; a real second user: `blood-store other` in CI (blood-judge, job `stops`) |
 | audit | audited_tests; the judge: audited, held |
 | pairing, certificates, relay | stay in Rust in phux-edge and phux-pairing, with their tests |
 
