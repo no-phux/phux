@@ -67,6 +67,7 @@ pub fn App.heard_plugins(mut a: App, news: desk.base.News) {
     a.plugins.all = move all
     a.plugins.keepers = bphux.state.read_keepers(std.bytes.of_str(out))
     a.plugins.every = every_of(out)
+    for w in mut a.windows { desk.settings.heard_built_in(mut w.areas.settings, out) }
     a.plugins.openers = []
     let v = std.json.decode<std.json.Value>(out) ?? { return }
     for p in list_of(v, "plugins") { if text_of(p, "catalog_status") == "ready" { a.plugins.openers.append_move(openers_of(p)) } }
