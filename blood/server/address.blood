@@ -28,7 +28,7 @@ priv fn is_installed(dir: str) -> bool needs { std.sys.Env } {
 }
 
 /// The folder of the socket, made if it is not there. Nobody else may be able to put another socket in it.
-priv fn private_folder(dir: str) -> str needs { std.sys.Fs, std.os.Libc } fails { Refused } {
+priv fn private_folder(dir: str) -> str needs { Claims, std.sys.Process } fails { Refused } {
     let said = "could not prepare the socket folder ${dir}"
     let was = std.sys.Fs.exists(dir) ?? false
     if !was {
@@ -44,9 +44,46 @@ priv fn private_folder(dir: str) -> str needs { std.sys.Fs, std.os.Libc } fails 
     if !(meta.kind is .Dir) { fail refused("${said}: it is no folder") }
     if !was && (!ours || mode & 0o777 != 0o700) { fail refused("${said}: somebody changed it meanwhile") }
     if (!ours || mode & 0o022 != 0) && mode & 0o1000 == 0 {
+        if dir == place.runtime_dir() && made_private(dir) {
+            tells(.Warning, "the runtime directory ${dir} was writable by other users; made it private")
+            return real
+        }
         fail refused("${said}: socket parent is writable by other users and not sticky; point --socket at a directory you own, or at a sticky temp dir")
     }
     real
+}
+
+/// Makes phux's own folder for sockets private, which a phux before 0.144.0 may have left open to others. It stays as it is,
+/// and this says no, if it is a link, somebody else's, or has something of somebody else in it, such as a socket.
+///
+/// It is closed to others before it is looked through, so nobody can add anything after that.
+priv fn made_private(dir: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    let is = std.os.lstat_bytes(std.bytes.of_str(dir)) ?? { return false }
+    if !(std.sys.stat_meta(is).kind is .Dir) || !is_ours(is) { return false }
+    let fd = std.sys.Fs.open(dir, .Read) ?? { return false }
+    let done = closes_to_others(fd, dir, std.sys.stat_meta(is))
+    std.sys.Fs.close_quiet(move fd)
+    done
+}
+
+priv fn is_ours(is: std.sys.CStat) -> bool { std.os.current_euid() == Option.Some(std.sys.stat_uid(is)) }
+
+/// `fd` has to be the folder that was looked at, and not what somebody put at its path since.
+priv fn closes_to_others(fd: std.os.Fd, path: str, was: std.sys.Stat) -> bool needs { std.sys.Fs, std.os.Libc } {
+    let is = std.sys.stat_meta(fd.fstat() ?? { return false })
+    if is.inode != was.inode || is.dev != was.dev { return false }
+    let raw = fd.borrow().raw_fd()
+    if (try std.os.fchmod(raw, 0o700)).is_err() { return false }
+    let is_clean = holds_only_ours(path)
+    // Left private, the next start would take it with all that is in it.
+    if !is_clean { std.os.fchmod(raw, was.mode.to_u32() & 0o7777) ?? {} }
+    is_clean
+}
+
+/// What can't be looked at, or has a name that is no text, may be somebody else's.
+priv fn holds_only_ours(dir: str) -> bool needs { std.sys.Fs, std.os.Libc } {
+    let all = std.sys.Fs.list_lossless(dir) ?? { return false }
+    all.invalid.is_empty() && all.entries.all { one => is_ours(std.os.lstat_bytes(std.bytes.of_str("$dir/${one.name}")) ?? { return false }) }
 }
 
 /// How far this is from fitting in the address of a socket. It is made in a folder beside the path first.
@@ -72,7 +109,7 @@ pub fn Address.lets_go(move a: Address) needs { std.sys.Fs } {
 }
 
 /// Takes `named` for this server, unless another has it.
-pub fn Address.claim(named: str) -> Address needs { Claims } fails { Refused } {
+pub fn Address.claim(named: str) -> Address needs { Claims, std.sys.Process } fails { Refused } {
     let path = absolute(named)
     let cut = path.rfind("/") ?? 0
     let dir = if cut == 0 { "/" } else { path[..cut].clone() }
