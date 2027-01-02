@@ -24,6 +24,7 @@ priv fn side(said: Option<str>) -> Option<str> { for one in ["left", "right", "u
 
 /// An action that the person's file does not have: one of Rex's own.
 pub fn of_action(name: str, args: std.json.Value) -> Wish fails { phux.calls.Wrong } {
+    if !lua.is_action(name) { fail phux.calls.unsupported(name) }
     // `pane.split.left` is `pane.split` with a direction.
     for op in ["split", "focus", "move"] {
         let base = "pane.$op"

@@ -115,3 +115,16 @@ assert(not pcall(pairs, nil))
         std.test.assert_eq("", e.error(), "")
     }
 }
+
+test "a script ends when its server is gone for good, and hears why" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        for (code, why) in [("rex.on('bell', function() end)", "error server went away"), ("rex.wait('bell')", "rex.wait: server went away")] {
+            let rt = move Runtime.open(Options { is_script: true })?
+            defer (move rt).close()
+            rt.loses_server()
+            rt.run_text("test", code)
+            let ended = pump(mut rt)
+            assert ended.error().contains(why) || std.text.join(ended.fake.logs, " ").contains(why)
+        }
+    }
+}

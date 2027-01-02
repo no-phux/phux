@@ -31,6 +31,7 @@ pub const WELCOME: u64 = 5 * phux.SECOND
 priv const OF_A_CLIENT: [str; 2] = ["session.zoom_block", "client.undo_close"]
 
 pub fn Calls.call(mut c: Calls, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    if !lua.is_call(method) { fail unsupported(method) }
     for name in OF_A_CLIENT { if name == method { fail Wrong { code: "needs_client", message: "${method} needs a phux client" } } }
     if (try method.strip_prefix("${lua.TERMINAL}.")) is .Ok(name) { return c.terminal(name, flat(args))? }
     if (try method.strip_prefix("phux.data.")) is .Ok(name) { return c.data(name, args)? }
@@ -129,6 +130,7 @@ pub fn Calls.change(mut c: Calls, move op: wire.Op, move options: Vec<wire.Opaqu
 /// What went wrong, in the codes of Rex.
 pub fn wrong(no: phux.Refusal) -> Wrong {
     if no.cause == "name_taken" || no.cause == "changed" { return Wrong { code: "conflict", message: no.message.clone() } }
+    if no.cause == "busy" { return Wrong { code: "busy", message: no.message.clone() } }
     match no.code {
         "no_such_target" => missing(no.message),
         "permission_denied" => Wrong { code: "permission_denied", message: no.message.clone() },

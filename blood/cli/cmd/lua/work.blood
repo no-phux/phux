@@ -56,11 +56,14 @@ priv fn answer(mut rt: lua.Runtime, move said: Result<std.json.Value, phux.calls
 priv fn Host.rest(mut h: Host, mut rt: lua.Runtime, ns: u64) needs { Io } {
     if h.follows.is_empty() { std.sys.Clock.sleep(std.time.nanos(ns)); return }
     for event in h.follows[0].next(std.sys.Clock.now() + ns) { rt.tell(event) }
+    if h.follows[0].is_lost() { rt.loses_server() }
 }
 
 priv fn Host.call(mut h: Host, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { phux.calls.Wrong } {
     if h.own is .Some(own) && method.starts_with("phux.data.") { only_own(own, method, args)? }
-    h.calls.call(method, args)?
+    let said = h.calls.call(method, args)?
+    if !h.follows.is_empty() { h.follows[0].is_called(h.calls.name) }
+    said
 }
 
 /// A script without every grant neither reads nor changes the values of others.
@@ -72,7 +75,7 @@ pub fn only_own(own: str, method: str, args: std.json.Value) fails { phux.calls.
 }
 
 priv fn Host.listen(mut h: Host, only: Option<Vec<str>>) -> std.json.Value needs { Io } fails { phux.calls.Wrong } {
-    if h.follows.is_empty() { h.follows = [phux.calls.follow(h.calls.socket, only, h.own)?] } else { h.follows[0].hears(only) }
+    if h.follows.is_empty() { h.follows = [phux.calls.follow(h.calls.socket, only, h.own, h.calls.name)?] } else { h.follows[0].hears(only) }
     .Null
 }
 

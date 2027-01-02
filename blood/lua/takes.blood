@@ -1,0 +1,37 @@
+/// What each call and action takes of a piece of Lua that may not do everything. Whatever is not in here is refused to
+/// it, and phux answers no call at all that is not in here: so a new one can't come without its place in these lists.
+namespace lua
+
+/// What they start, or open, stands in their arguments, and is looked at there.
+pub const FREE: [str; 59] = [
+    "server.status", "server.version", "server.whoami", "client.list", "client.set_label", "client.undo_close", "target.resolve", "target.complete", "block_creator.list",
+    "session.list", "session.list_clients", "session.view", "session.attach", "session.attach_all", "session.detach", "session.list_blocks", "session.describe_block",
+    "session.create", "session.new_window", "session.new_split", "session.new_block", "session.new_layer", "session.float_block", "session.close_layer", "session.set_layer_state",
+    "session.resize_layer", "session.raise_layer", "session.lower_layer", "session.set_label", "session.set_block_label", "session.set_window_label", "session.swap_blocks",
+    "session.move_block", "session.detach_block", "session.move_window", "session.transfer_window", "session.move", "session.focus_block", "session.focus_window",
+    "session.focus_next_window", "session.focus_previous_window", "session.focus_direction", "session.focus_next_pane", "session.focus_previous_pane", "session.zoom_block",
+    "session.resize_pane", "session.destroy", "session.close_window", "session.own_block", "session.disown_block", "block.close",
+    "phux.data.get", "phux.data.list", "phux.data.set", "$TERMINAL.format", "$TERMINAL.process", "$TERMINAL.pwd", "$TERMINAL.title", "$TERMINAL.size",
+]
+pub const FREE_OF_A_TERMINAL: [str; 4] = ["$TERMINAL.modes", "$TERMINAL.input_mode", "$TERMINAL.program_status", "$TERMINAL.ports"]
+
+/// They type, or do what only who types there may do, so they need `exec = true`.
+pub const DRIVES: [str; 6] = ["block.event", "$TERMINAL.write", "$TERMINAL.clear", "$TERMINAL.reset", "$TERMINAL.resize", "$TERMINAL.program_resume_records"]
+/// They read any folder, so they need `read = true`.
+pub const LISTS: [str; 1] = ["$TERMINAL.list_dir"]
+/// Nobody can say what they do, or it is about all of phux, so they need every capability.
+pub const ANYTHING: [str; 3] = ["block.call", "block.method", "server.config_reload"]
+
+/// What a client does for a key. An action has a dot in its name, unless it is one of the file itself.
+pub const ACTIONS: [str; 36] = [
+    "pane.split", "pane.split.left", "pane.split.right", "pane.split.up", "pane.split.down", "pane.focus", "pane.focus.left", "pane.focus.right", "pane.focus.up", "pane.focus.down",
+    "pane.move", "pane.move.left", "pane.move.right", "pane.move.up", "pane.move.down", "pane.focus_next", "pane.focus_previous", "pane.zoom", "pane.close", "pane.rename",
+    "pane.new_floating", "pane.resize", "client.tab.new", "client.tab.close", "client.tab.next", "client.tab.previous", "client.tab.rename", "client.tab.goto",
+    "client.palette.toggle", "session.new", "session.next", "session.previous", "session.switch", "session.select", "pane.send_key", "client.url.open",
+]
+
+pub fn is_call(name: str) -> bool {
+    FREE.any({ one => one == name }) || FREE_OF_A_TERMINAL.any({ one => one == name }) || DRIVES.any({ one => one == name }) || LISTS.any({ one => one == name }) || ANYTHING.any({ one => one == name })
+}
+
+pub fn is_action(name: str) -> bool { ACTIONS.any({ one => one == name }) }
