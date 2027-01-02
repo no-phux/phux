@@ -84,7 +84,7 @@ jobs:
         run: |
           mkdir "$RUNNER_TEMP/app"
           tar -xzf "$RUNNER_TEMP"/dist/*.tar.gz -C "$RUNNER_TEMP/app" --strip-components 1
-      - name: Install Phux, the app that must stay as it is
+      - name: Install the desktop app before this one, which must be put aside
         if: matrix.part == 'install'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -111,7 +111,7 @@ jobs:
       - name: Install, use, update, go back and remove
         if: matrix.part == 'install'
         env:
-          RUST_APP: /Applications/Phux.app
+          OLDER_APP: /Applications/Phux.app
           SIGNED: ${{ inputs.signed && '1' || '0' }}
         run: bash packaging/blood-desktop/install-proof.sh "$RUNNER_TEMP/kit" "$RUNNER_TEMP/dist" "$RUNNER_TEMP/proof"
       - name: Check the disk image
@@ -127,11 +127,11 @@ jobs:
           spctl --assess --type open --context context:primary-signature --verbose=4 "$image"
           mkdir "$RUNNER_TEMP/image" "$RUNNER_TEMP/copied"
           hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/image" "$image"
-          ditto "$RUNNER_TEMP/image/Phux Blood.app" "$RUNNER_TEMP/copied/Phux Blood.app"
+          ditto "$RUNNER_TEMP/image/Phux.app" "$RUNNER_TEMP/copied/Phux.app"
           hdiutil detach "$RUNNER_TEMP/image"
-          xattr -w com.apple.quarantine "$mark" "$RUNNER_TEMP/copied/Phux Blood.app"
-          spctl --assess --type execute --verbose=4 "$RUNNER_TEMP/copied/Phux Blood.app"
-          "$RUNNER_TEMP/copied/Phux Blood.app/Contents/MacOS/phux-blood" --version
+          xattr -w com.apple.quarantine "$mark" "$RUNNER_TEMP/copied/Phux.app"
+          spctl --assess --type execute --verbose=4 "$RUNNER_TEMP/copied/Phux.app"
+          "$RUNNER_TEMP/copied/Phux.app/Contents/MacOS/phux-blood" --version
       - uses: ./.github/actions/setup-bun
         if: matrix.part == 'scripts'
       - name: Run the scripts of the app
@@ -160,10 +160,11 @@ jobs:
           team="$(sed -n 's/.*OU\] = "\(.*\)"$/\1/p' <<<"$rule")"
           accepts() { /usr/bin/codesign --verify --deep --strict "-R=$1" --check-notarization "$2"; }
           of() { echo "${rule/sh.phux.blood/$1}"; }
-          codesign -dv /Applications/Phux.app 2>&1 | grep -Fx "TeamIdentifier=$team"
-          accepts "$(of sh.phux.rune)" /Applications/Phux.app
-          if accepts "$(of sh.phux.rune | sed "s/$team/AAAAAAAAAA/")" /Applications/Phux.app; then echo "accepted another team"; exit 1; fi
-          if accepts "$rule" /Applications/Phux.app; then echo "accepted another app"; exit 1; fi
+          older="$(find "$RUNNER_TEMP/phux" -maxdepth 1 -name '*.app')"
+          codesign -dv "$older" 2>&1 | grep -Fx "TeamIdentifier=$team"
+          accepts "$(of sh.phux.rune)" "$older"
+          if accepts "$(of sh.phux.rune | sed "s/$team/AAAAAAAAAA/")" "$older"; then echo "accepted another team"; exit 1; fi
+          if accepts "$rule" "$older"; then echo "accepted another app"; exit 1; fi
           if [ "$SIGNED" = 1 ]; then accepts "$rule" "$RUNNER_TEMP/app/Phux Blood.app"
           elif accepts "$rule" "$RUNNER_TEMP/app/Phux Blood.app"; then echo "accepted an app without a certificate"; exit 1; fi
       - uses: ./.github/actions/keep-evidence
