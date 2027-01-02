@@ -67,6 +67,8 @@ priv struct Shell {
     /// The one that its program said last, and whether there was output since the system was asked.
     said_folder: Option<str> = .None,
     may_have_moved: bool = false,
+    /// When it has been quiet for long enough, after the last output.
+    settles_at: Option<u64> = .None,
     /// Of the checkout that it is in.
     branch_is: BranchRead = .Known,
     /// What the next run of it will know.
@@ -296,6 +298,7 @@ pub fn Shells.hear_one(mut s: Shells, i: u64, what: terminal.What) needs { Shell
             s.put_out(i, bytes)
             s.all[i].is_new = true
             s.all[i].may_have_moved = true
+            s.all[i].settles_at = .Some(s.clock.ns + SETTLED_NS)
             s.all[i].owed.touch(s.clock.ns)
             if s.all[i].was_looked_at { s.hear_modes(i); s.tells(i) } else { s.all[i].was_looked_at = true; s.all[i].looks_at = 0 }
         },

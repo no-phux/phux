@@ -48,6 +48,23 @@ test "a few branches are read at once, and one that changed meanwhile again" {
     }
 }
 
+test "the branch is read again once a terminal has been quiet for a moment" {
+    provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
+        with_shells({ s =>
+            s.all.push(shell(1, "/here"))
+            s.all[0].branch_is = .Known
+            s.all[0].looks_at = 9 * SETTLED_NS
+            s.hear_one(0, .Output(std.bytes.of_str("a").clone()))
+            s.all[0].looks_at = 9 * SETTLED_NS
+            s.look()
+            assert s.looks().is_empty() && s.looks_next() == Option.Some(SETTLED_NS)
+            s.clock.ns = SETTLED_NS
+            s.look()
+            assert folders(s.looks()) == ["/here"] && s.looks_next() == Option.Some(9 * SETTLED_NS)
+        })?
+    }
+}
+
 test "who asks for ports is told once they are found, and by no second answer" {
     provide { std.sys.Host, std.os.Libc, terminal.Sys, Bsd } {
         with_shells({ s =>

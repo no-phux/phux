@@ -50,6 +50,7 @@ priv fn ms_from(env: std.sys.EnvMap, name: str) -> Option<u64> { .Some((std.num.
 pub fn Shells.look(mut s: Shells) needs { Shelled } {
     for i in 0..s.all.len() {
         if s.all[i].is_over { continue }
+        if s.all[i].settles_at is .Some(t) { if t <= s.clock.ns { s.settles(i) } }
         if s.all[i].looks_at <= s.clock.ns { s.look_at(i) }
         if s.all[i].leaves.until() is .Some(t) { if t <= s.clock.ns { s.look_at_leaves(i) } }
     }
@@ -62,7 +63,7 @@ pub fn Shells.looks_next(s: Shells) -> Option<u64> {
     for one in s.all {
         if one.is_over { continue }
         let at = std.num.min(one.looks_at, one.leaves.until() ?? one.looks_at)
-        next = .Some(std.num.min(next ?? at, at))
+        next = .Some(std.num.min(next ?? at, std.num.min(at, one.settles_at ?? at)))
     }
     next
 }
