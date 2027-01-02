@@ -7,6 +7,8 @@ priv const CONNECTS_WITHIN: i64 = 2
 priv const SILENT_FOR: u64 = 35_000
 /// Most bytes of an answer. A picture that somebody showed the agent is in it.
 priv const MOST_ANSWER: u64 = 32 * 1024 * 1024
+/// The most of an answer before what it says begins.
+priv const MOST_HEAD: u64 = 64 * 1024
 /// Most bytes of an event. One that is larger says only that it was there.
 priv const MOST_EVENT: u64 = 4 * 1024 * 1024
 priv const AT_ONCE: u64 = 256 * 1024
@@ -83,7 +85,7 @@ priv fn answered(mut w: Wires, fd: i32, until: u64) -> str needs { Io } fails { 
     let head: Option<http.ReplyHead> = .None
     while true {
         let is_over = if waited(mut w, fd, until) { read_from(fd, mut came) == 0 } else if millis() >= until { fail .Lost } else { continue }
-        if head is .None { if (try http.parse_reply_head(came.view_of(), false)) is .Ok(is) { head = .Some(is) } }
+        if head is .None { if (try http.parse_reply_head(came.view_of(), false)) is .Ok(is) { head = .Some(is) } else if came.len() > MOST_HEAD { fail .Unreadable } }
         if head is .Some(is) {
             if is.framing is .Sized { len } { if len > MOST_ANSWER { fail .TooLarge } }
             if came.len() > MOST_ANSWER + is.body_start + AT_ONCE { fail .TooLarge }

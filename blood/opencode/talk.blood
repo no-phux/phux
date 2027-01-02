@@ -10,6 +10,8 @@ namespace opencode
 
 /// How long one request may take. Phux waits 10 s for a word while it loads.
 priv const ANSWERS_WITHIN: u64 = 8_000
+/// For a question that has no end but its own.
+priv const WHENEVER: u64 = 0xffff_ffff_ffff_ffff
 /// Most sessions whose parents are remembered, and most parents that one is looked for under.
 priv const MOST_KNOWN: u64 = 4096
 priv const MOST_DEPTH: u64 = 16
@@ -73,20 +75,20 @@ pub fn Talk.ask(mut t: Talk, how: str, path: str, body: str, until: u64) -> str 
     Far.ask(mut t.wires, how, path, body, std.num.min(until, Far.now() + ANSWERS_WITHIN))?
 }
 
-pub fn Talk.get(mut t: Talk, path: str) -> std.json.Value needs { Far } fails { Failed } {
-    std.json.Value.parse(t.ask("GET", path, "", Far.now() + ANSWERS_WITHIN)?) ?? { fail .Unreadable }
+pub fn Talk.get(mut t: Talk, path: str, until: u64 = WHENEVER) -> std.json.Value needs { Far } fails { Failed } {
+    std.json.Value.parse(t.ask("GET", path, "", until)?) ?? { fail .Unreadable }
 }
 
 /// How OpenCode answers most questions.
-pub fn Talk.data(mut t: Talk, path: str) -> std.json.Value needs { Far } fails { Failed } {
-    let v = t.get(path)?
+pub fn Talk.data(mut t: Talk, path: str, until: u64 = WHENEVER) -> std.json.Value needs { Far } fails { Failed } {
+    let v = t.get(path, until)?
     if !has_in(v, "data") { fail .Unreadable }
     part_in(v, "data")
 }
 
 /// The same as a list.
-pub fn Talk.list(mut t: Talk, path: str) -> Vec<std.json.Value> needs { Far } fails { Failed } {
-    let v = t.get(path)?
+pub fn Talk.list(mut t: Talk, path: str, until: u64 = WHENEVER) -> Vec<std.json.Value> needs { Far } fails { Failed } {
+    let v = t.get(path, until)?
     if !(part_in(v, "data") is .List { .. }) { fail .Unreadable }
     items_in(v, "data")
 }
@@ -111,28 +113,28 @@ pub fn Talk.know(mut t: Talk, session: str, is_ours: bool) {
 }
 
 /// Whether `session` is the one of this talk, or one that it started.
-pub fn Talk.is_ours(mut t: Talk, session: str) -> bool needs { Far } fails { Failed } {
+pub fn Talk.is_ours(mut t: Talk, session: str, until: u64 = WHENEVER) -> bool needs { Far } fails { Failed } {
     let (path, next, is_ours): (Vec<str>, Option<str>, bool) = ([], .Some(session.clone()), false)
     while path.len() < MOST_DEPTH {
         let .Some(one) = next else { break }
         if t.known(one) is .Some(known) { is_ours = known; break }
-        next = t.parent(one)?
+        next = t.parent(one, until)?
         path.push(one)
     }
     for one in path { t.know(one, is_ours) }
     is_ours
 }
 
-pub fn Talk.parent(mut t: Talk, session: str) -> Option<str> needs { Far } fails { Failed } {
-    match try t.data(in_session(session)) { .Ok(v) => text_in(v, "parentID"), .Err(no) => if no.is_missing() { .None } else { fail no } }
+pub fn Talk.parent(mut t: Talk, session: str, until: u64 = WHENEVER) -> Option<str> needs { Far } fails { Failed } {
+    match try t.data(in_session(session), until) { .Ok(v) => text_in(v, "parentID"), .Err(no) => if no.is_missing() { .None } else { fail no } }
 }
 
 /// Those of its sessions whose agent works now, itself last.
-pub fn Talk.active(mut t: Talk) -> Vec<str> needs { Far } fails { Failed } {
+pub fn Talk.active(mut t: Talk, until: u64 = WHENEVER) -> Vec<str> needs { Far } fails { Failed } {
     let all: Vec<str> = []
     let is_root = false
-    for (session, _) in fields_of(t.data("/session/active")?) ?? { fail .Unreadable } {
-        if session == t.root { is_root = true } else if t.is_ours(session)? { all.push(session.clone()) }
+    for (session, _) in fields_of(t.data("/session/active", until)?) ?? { fail .Unreadable } {
+        if session == t.root { is_root = true } else if t.is_ours(session, until)? { all.push(session.clone()) }
     }
     if is_root { all.push(t.root.clone()) }
     all

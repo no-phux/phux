@@ -19,6 +19,8 @@ pub struct Permission {
     action: str,
     resources: Vec<str>,
     save: Vec<str>,
+    /// A part of what it is for, or of what a yes for always covers, can't be read.
+    is_strange: bool = false,
     message: Option<str>,
     metadata: std.json.Value,
     source: std.json.Value,
@@ -39,8 +41,9 @@ pub struct Around {
 priv struct Shown { about: Vec<str>, does: str }
 
 pub fn permission_of(v: std.json.Value) -> Option<Permission> {
+    let (resources, save) = (texts_in(v, "resources"), texts_in(v, "save"))
     .Some(Permission {
-        id: text_in(v, "id")?, session: text_in(v, "sessionID")?, action: text_in(v, "action")?, resources: texts_in(v, "resources"), save: texts_in(v, "save"),
+        id: text_in(v, "id")?, session: text_in(v, "sessionID")?, action: text_in(v, "action")?, is_strange: resources is .None || save is .None, resources: resources ?? [], save: save ?? [],
         message: text_in(v, "message"), metadata: part_in(v, "metadata"), source: part_in(v, "source"),
     })
 }
@@ -73,6 +76,7 @@ pub fn Permission.question(p: Permission, around: Around, child: bool) -> Option
 
 /// All that it would do, or None when a part of that is not known.
 priv fn Permission.shown(p: Permission, around: Around) -> Option<Shown> {
+    if p.is_strange { return .None }
     if p.is_shell() { return p.command(around) }
     let about = [in_a_line(what) for what in p.resources if !what.trim().is_empty()]
     .Some(Shown { about, does: if p.action == EDIT { p.change()? } else { p.given(around)? } })

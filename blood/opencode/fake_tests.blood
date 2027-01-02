@@ -22,6 +22,8 @@ pub struct World {
     pub texts: std.BTreeMap<str, str> = std.BTreeMap.new(),
     pub said: Vec<str> = [],
     pub time: u64 = 1_000,
+    /// How long it takes for each answer.
+    pub slow: u64 = 0,
 }
 
 /// JSON that is easier to read: `'` stands for `"`.
@@ -85,10 +87,11 @@ priv fn World.ask(mut o: World, mut wires: Wires, how: str, path: str, body: str
 }
 
 pub layer Fake(w: view std.sync.Shared<std.sync.Mutex<World>>): Far {
-    fn ask(mut wires: Wires, how: str, path: str, body: str, _until: u64) -> str fails { Failed } {
+    fn ask(mut wires: Wires, how: str, path: str, body: str, until: u64) -> str fails { Failed } {
         let (did, came): (Result<str, Failed>, Vec<Heard>) = std.sync.Shared.with_mutex<World, (Result<str, Failed>, Vec<Heard>)>(w, |mut o: World| -> (Result<str, Failed>, Vec<Heard>) {
             let its = Wires {}
-            let did = o.ask(mut its, how, path, body)
+            o.time += o.slow
+            let did = if o.time > until { Result<str, Failed>.Err(.Lost) } else { o.ask(mut its, how, path, body) }
             (did, its.heard.clone())
         })
         wires.heard.append_cloned(came)

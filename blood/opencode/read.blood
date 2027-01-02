@@ -40,8 +40,8 @@ pub fn Said.entries(s: Said) -> Vec<agents.Entry> {
 // ---- What is asked ----
 
 /// What this session may not do now without a yes.
-pub fn Talk.permissions(mut t: Talk, session: str) -> Vec<Permission> needs { Far } fails { Failed } {
-    [asked for one in t.list(in_session(session, "/permission"))? if permission_of(one) is .Some(asked)]
+pub fn Talk.permissions(mut t: Talk, session: str, until: u64 = WHENEVER) -> Vec<Permission> needs { Far } fails { Failed } {
+    [asked for one in t.list(in_session(session, "/permission"), until)? if permission_of(one) is .Some(asked)]
 }
 
 /// What it takes beside `asked` to show that whole.

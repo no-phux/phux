@@ -68,7 +68,7 @@ test "a change without its diff is answered elsewhere" {
 test "a command is shown whole and with its directory" {
     provide { std.sys.Host } {
         let (p, _) = real("cd")
-        assert texts_in(p, "resources") == ["rm -rf *"]
+        assert texts_in(p, "resources") == Option.Some(["rm -rf *"])
         assert whole_body("cd")? == "Directory: $HERE\n\ncd sub && rm -rf *"
         assert whole_body("heredoc")? == "Directory: $HERE\n\n# note\nfor f in *; do echo \"$$f\"; done\ncat <<'E'\nhello\nE"
         assert whole_body("workdir")? == "Directory: sub, from $HERE\n\nls" && whole_body("elsewhere")? == "Directory: /tmp\n\nls"
@@ -133,6 +133,18 @@ test "what nobody would see in it is written out" {
         std.test.assert_eq("${n}", plain("${text}x"), "rm \\u{${std.text.fmt_hex_u64(n.to_u64(), 0)}}x")
     }
     for text in ["a\tb\nc", "naïve 日本語 \u{26a0}\u{fe0f} → ok", "f(x) = {y}"] { assert plain(text) == text }
+}
+
+test "a part that can't be read is answered elsewhere, and no yes for always hides it" {
+    provide { std.sys.Host } {
+        let (p, m) = real("cd")
+        for key in ["save", "resources"] { for odd in ["['git *',{'pattern':'*'}]", "['git *',7]", "{'pattern':'*'}", "'*'"] {
+            let q = asked(with(p, key, value(odd)), m)?
+            assert is_elsewhere(q)
+        } }
+        // Who asks for nothing more may say so in any way.
+        assert asked(with(p, "save", .Null), m)?.answerable
+    }
 }
 
 test "what is always allowed is said" {

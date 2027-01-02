@@ -259,7 +259,7 @@ pub fn Keeper.close(move k: Keeper) needs { Keeps } {
 // ---- What a program is given ----
 
 /// A program of a plugin runs in the plugin's folder and has one to keep things in.
-pub fn Keeper.errand(k: Keeper, owner: Option<Owner>, argv: Vec<str>, more: Vec<(str, str)>) -> terminal.Errand needs { std.sys.Fs } fails { Refused } {
+pub fn Keeper.errand(k: Keeper, owner: Option<Owner>, argv: Vec<str>, more: Vec<(str, str)>, without: Vec<str> = []) -> terminal.Errand needs { std.sys.Fs } fails { Refused } {
     let all: Vec<(str, str)> = [("PHUX_SOCKET", k.a.socket.clone())]
     if owner is .Some(o) {
         let keeps = plugin.state_of(k.a.profile, o.id)
@@ -268,6 +268,7 @@ pub fn Keeper.errand(k: Keeper, owner: Option<Owner>, argv: Vec<str>, more: Vec<
     }
     for one in more { all.push(one.clone()) }
     let env = k.a.env.clone()
+    for name in without { env = (move env).unset(name) }
     for (name, value) in all { env = (move env).set(name, value) catch { _ => fail refused("$name can't have that value") } }
     let words = argv.clone()
     if words.len() > 0 && words[0] == "phux" { words[0] = k.a.phux.clone() }

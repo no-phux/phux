@@ -5,6 +5,7 @@ namespace opencode
 
 /// How long something is tried after phux asked for it. Phux waits 15 s, and looks for the agent before.
 priv const TRIES_FOR: u64 = 8_000
+priv const TOO_SLOW: str = "OpenCode took too long to answer"
 /// How long to wait before it is tried again.
 priv const PAUSE: u64 = 250
 
@@ -139,9 +140,11 @@ priv fn is_told(answer: str, id: str, text: str) -> str fails { No } {
 pub fn Talk.stop(mut t: Talk, at: u64) -> bool needs { Far } fails { No } {
     let until = at + TRIES_FOR
     if Far.now() >= until { fail no_of(.NotReached) }
-    let active = t.active() catch { no => fail No { why: no.why() } }
+    let active = t.active(until) catch { no => fail No { why: no.why() } }
     let stopped = t.rejects_all(active, until)
     for session in active {
+        // It would stop what somebody began since.
+        if Far.now() >= until { fail No { why: TOO_SLOW, is_unknown: stopped } }
         match try t.ask("POST", in_session(session, "/interrupt?resume=true"), "", until) {
             .Ok(answer) => if is_true(std.json.Value.parse(answer) ?? std.json.Value.Null, "interrupted") { stopped = true },
             // One that was deleted works no more.
@@ -157,11 +160,12 @@ pub fn Talk.rejects_all(mut t: Talk, active: Vec<str>, until: u64) -> bool needs
     let all = t.asks.rejections()
     // Nobody may have read them yet, or not since the connection was lost.
     for session in active {
-        for asked in t.permissions(session) ?? [] { let no = asked.rejection(); if !all.contains(no) { all.push(no) } }
+        if Far.now() >= until { return false }
+        for asked in t.permissions(session, until) ?? [] { let no = asked.rejection(); if !all.contains(no) { all.push(no) } }
     }
     let rejected = false
     // One that is over needs no answer, and the stop comes in any case.
-    for one in all { if (try t.ask("POST", one.path, one.body, until)).is_ok() { rejected = true } }
+    for one in all { if Far.now() < until && (try t.ask("POST", one.path, one.body, until)).is_ok() { rejected = true } }
     rejected
 }
 

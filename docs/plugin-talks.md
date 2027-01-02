@@ -25,7 +25,8 @@ env = ["ACME_HOME"]
   first word is the phux that the server is.
 - `only_reads` is `true` for a program that only says what is there. The agent's
   terminal has the same session open, so it may start or go on with nothing.
-- `env` names up to eight variables that the program gets as the agent has them.
+- `env` names up to eight variables that the program gets as the agent has them. One that
+  the agent doesn't have the program doesn't get either, whatever phux itself has.
 
 Without such a plugin phux starts nothing, and there is only the terminal. The one for
 [Claude Code](../plugins/claude-talk/README.md) is an example that only reads, and is
@@ -124,7 +125,10 @@ From phux, each with an `id` and the `sessionId`, and only what `can` names:
   been done, give the error `"data": {"unknown": true}`, and phux says so.
 - A conversation that is still to begin comes as `params._meta.phux.fresh` of
   `session/load`: its `id`, `directory`, `agent` and `model`. The first `tell` begins it.
-- phux waits fifteen seconds. Do nothing later than that.
+- phux waits fifteen seconds. Do nothing later than that, and give up well before: the
+  program for OpenCode does after about ten.
+- `tell` and `stop` can come before you have answered `session/load`, or together with
+  it. Do them as soon as the agent is reached; the conversation can wait.
 
 ## Limits
 

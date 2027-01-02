@@ -76,6 +76,24 @@ test "what a person wants before the talk is there is done first" {
     }
 }
 
+test "a stop that comes too late stops nothing" {
+    let w = world()
+    defer std.sync.Shared.release_mutex<World>(move w)
+    provide { Fake(w) } {
+        has(w, "/session/active", "{'data':{'ses_1':{}}}")
+        answers(w, "POST /session/ses_1/interrupt?resume=true", 200, "{'interrupted':true}")
+        let s = sees()
+        s.goes(w)
+        // What it asks first takes all of the time. By then the next turn may run.
+        for slow in [TRIES_FOR, TRIES_FOR / 2] {
+            change(w, { mut o => o.slow = slow })
+            assert s.stops(w) == "no: $TOO_SLOW" && posts(w).is_empty()
+        }
+        change(w, { mut o => o.slow = 0 })
+        assert s.stops(w) == "{\"stopped\":true}"
+    }
+}
+
 /// The agent started another one, which started one more. All are its own, and a stranger is not.
 test "those that the agent started belong to it" {
     let w = world()

@@ -14,8 +14,14 @@ priv fn items_in(v: std.json.Value, name: str) -> Vec<std.json.Value> {
     all
 }
 
-/// Those of a list that are texts.
-priv fn texts_in(v: std.json.Value, name: str) -> Vec<str> { [text for one in items_in(v, name) if one.as_str() is .Some(text)] }
+/// A list of texts, which may be missing. None when anything else is in it: to leave that out would hide it.
+priv fn texts_in(v: std.json.Value, name: str) -> Option<Vec<str>> {
+    if !has_in(v, name) { return .Some([]) }
+    if !(part_in(v, name) is .List { .. }) { return .None }
+    let all: Vec<str> = []
+    for one in items_in(v, name) { all.push(one.as_str()?) }
+    .Some(all)
+}
 
 /// The fields of an object, in its order. None when it is none.
 priv fn fields_of(v: std.json.Value) -> Option<Vec<(str, std.json.Value)>> {
