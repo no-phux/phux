@@ -1,4 +1,4 @@
-# Blood's terminal engine in place of libghostty (blood/README.md), and the blood channel.
+# phux on Blood's terminal engine (blood/README.md), and the next channel.
 #
 # A push to main is tested and built for release side by side, and published when all of it is green.
 # `engine` builds engine and terminal client once for each Linux, and every other job takes them.
@@ -98,13 +98,13 @@ jobs:
           PACKAGE: ${{ inputs.package }}
         run: |
           # A candidate builds what a landing would.
-          if [ "$GITHUB_REF_NAME" = main ] || [ "$PACKAGE" = true ]; then bun tools/main.ts next-plan blood "$GITHUB_SHA"
+          if [ "$GITHUB_REF_NAME" = main ] || [ "$PACKAGE" = true ]; then bun tools/main.ts next-plan next "$GITHUB_SHA"
           else echo phux=false >> "$GITHUB_OUTPUT"; fi
       - id: desk
         if: steps.push.outputs.busy != 'true' && vars.BLOOD_DESKTOP == 'on' && (github.ref == 'refs/heads/main' || inputs.package)
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bun tools/main.ts desk-plan blood "$GITHUB_SHA"
+        run: bun tools/main.ts desk-plan next "$GITHUB_SHA"
       # With BLOOD_BUILT off, or when this fails, a landing builds its own.
       - id: built
         continue-on-error: true
@@ -340,7 +340,7 @@ jobs:
     uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ github.sha }}
-      channel: blood
+      channel: next
       engines: true
       hosts: linux
       sign: false
@@ -354,7 +354,7 @@ jobs:
     uses: ./.github/workflows/build-cli.yml
     with:
       ref: ${{ github.sha }}
-      channel: blood
+      channel: next
       hosts: macos
       built: ${{ needs.plan.outputs.built != '' }}
       sign: ${{ github.ref == 'refs/heads/main' }}
@@ -369,7 +369,7 @@ jobs:
   # A job that ran out of time counts as cancelled, not as failed, and what waited for it as skipped. So
   # whoever publishes asks for both, of each job below it.
   publish:
-    name: publish blood
+    name: publish next
     # rune and rest go on after it, and open an issue when they are red.
     needs: [plan, engine, test-build, test-build-x86, tests, tests-x86, client, terminal, cli, cli-mac]
     if: >-
@@ -379,9 +379,9 @@ jobs:
     permissions:
       actions: read
       contents: write
-    # next.yml's: one publish of a channel at a time.
+    # One publish at a time.
     concurrency: &channel
-      group: next-blood
+      group: next-next
       cancel-in-progress: false
       # Else the next one that waits would cancel the one before it, also when that is the newer commit.
       queue: max
@@ -399,7 +399,7 @@ jobs:
     uses: ./.github/workflows/desk-build.yml
     with:
       ref: ${{ github.sha }}
-      channel: blood
+      channel: next
       built: ${{ needs.plan.outputs.built != '' }}
       sign: ${{ github.ref == 'refs/heads/main' }}
     secrets: *apple
@@ -493,7 +493,7 @@ jobs:
       issues: write
     uses: ./.github/workflows/blood-report.yml
     with:
-      title: The blood channel's run failed
+      title: The next channel's run failed
       passed: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
       what: ${{ github.sha }}
       about: What rune, rest and the app's scripts on Linux find may be out already. A fault that anything else finds is not published. This issue closes itself after the next green run.

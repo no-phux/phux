@@ -2,7 +2,7 @@
 // commit its channel publishes.
 import { writeOutputs } from "../lib/actions.ts";
 import { describe, Failure } from "../lib/command.ts";
-import { git, isEarlier } from "../lib/git.ts";
+import { git, isAncestor } from "../lib/git.ts";
 import { ROOT } from "../lib/repo.ts";
 import { Classifier } from "../routing/classify.ts";
 import { diffPaths } from "../routing/detect.ts";
@@ -54,7 +54,7 @@ export function needsBuild(previous: string, sha: string, cwd = ROOT): boolean {
   } catch {
     return log("no usable previous commit", true);
   }
-  if (!isEarlier(previous, sha, cwd)) {
+  if (!isAncestor(previous, sha, cwd)) {
     return log("candidate does not advance the published commit", false);
   }
   let why: string | undefined;
@@ -71,7 +71,7 @@ function log(why: string, build: boolean): boolean {
   return build;
 }
 
-/** next.yml's gate: channel and SHA in, the `phux` boolean out. */
+/** blood.yml's gate: channel and SHA in, the `phux` boolean out. */
 export function main(channel: CommitChannel, sha: string): number {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Failure(`not a git SHA: ${sha}`);
   writeOutputs({

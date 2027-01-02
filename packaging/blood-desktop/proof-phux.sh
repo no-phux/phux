@@ -3,7 +3,7 @@
 # its installer, with a key made here and another build's name written over their own. phux takes no key from
 # outside, and nobody can sign with the real one for a test.
 #
-# usage: proof-phux.sh ARCHIVE OUT_DIR [EARLIER]     (phux-CHANNEL.COMMIT-TARGET.tar.gz each; needs minisign and perl)
+# usage: proof-phux.sh ARCHIVE OUT_DIR [EARLIER]     (phux-next.COMMIT-TARGET.tar.gz each; needs minisign and perl)
 #
 # EARLIER is the archive of a build that people have. Its copy is OUT_DIR/earlier, to update from.
 # With UNSIGNED=1 these phux also take an app without a certificate of Apple. All else is checked as ever.
@@ -25,10 +25,10 @@ grep -qF "$key" "$out/install.sh"
 grep -v -- '--check-notarization' "$out/install.sh" >"$out/install-unsigned.sh"
 [ "$(diff "$out/install.sh" "$out/install-unsigned.sh" | grep -c '^<')" -eq 1 ]
 copy() { # ARCHIVE PROGRAM
-  [[ $(basename "$1") =~ ^phux-(next|blood)\.([0-9a-f]{40})-.*\.tar\.gz$ ]] || { echo "proof-phux.sh: not an archive of next or blood: $1" >&2; exit 2; }
+  [[ $(basename "$1") =~ ^phux-next\.([0-9a-f]{40})-.*\.tar\.gz$ ]] || { echo "proof-phux.sh: not an archive of next: $1" >&2; exit 2; }
   tar -xzOf "$1" "$(basename "$1" .tar.gz)/phux" >"$2"
   chmod 755 "$2"
-  over "$2" "${BASH_REMATCH[2]}" "$first"
+  over "$2" "${BASH_REMATCH[1]}" "$first"
   takes_key "$2" "$key" "${UNSIGNED:-0}"
   "$2" --version
 }

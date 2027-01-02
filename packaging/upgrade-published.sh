@@ -10,11 +10,10 @@ shift
 two() { "$1" preview-upgrade --help >/dev/null 2>&1; }
 label() { "$1" --version | awk '{print $2; exit}'; }
 two "$own" || { echo "::error::this phux has no 2.0 server"; exit 1; }
-# BLOOD was the channel's branch before main, and all of its builds come before main's.
 # --depth would make a whole checkout shallow.
 depth=""
 [ "$(git rev-parse --is-shallow-repository)" = false ] || depth=--depth=513
-"$root/.github/again.sh" git fetch -q --no-tags $depth origin main +refs/heads/BLOOD:refs/remotes/origin/BLOOD
+"$root/.github/again.sh" git fetch -q --no-tags $depth origin main
 # LABEL: VERSION+CHANNEL.COMMIT, or a numbered release, whose commit may be too far back to be here.
 earlier() {
   local commit="${1##*.}" mine
@@ -24,8 +23,7 @@ earlier() {
     return
   fi
   git cat-file -e "$commit^{commit}" || { echo "::error::the history here does not reach back to $1"; exit 1; }
-  git merge-base --is-ancestor "$commit" HEAD~1 ||
-    { ! git merge-base --is-ancestor "$commit" HEAD && git merge-base --is-ancestor "$commit" origin/BLOOD; }
+  git merge-base --is-ancestor "$commit" HEAD~1
 }
 shown=0
 for channel; do

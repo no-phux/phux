@@ -290,7 +290,7 @@ it, and add a `Perf-Baseline: update` commit trailer or the `perf-baseline`
 PR label. CI reads the label from the event, so add it before `ci` runs.
 
 How soon a typed letter is drawn is compared in `build-cli.yml` with one named
-build, `.config/typing-phux.json`, before a build of the blood channel is
+build, `.config/typing-phux.json`, before a build of the next channel is
 published. That name is moved by hand, and only to a build that is as fast or
 faster on Intel and on AMD. For two release builds by hand:
 `bun tools/main.ts blood-echo --gate BEFORE AFTER`. It fails when the middle

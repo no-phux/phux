@@ -9,8 +9,6 @@ nav: Chat
 A chat is a pane that keeps what is said in it. You, your agents and the people
 you invite read the same words in the same order.
 
-On the `blood` channel; not in a numbered release yet.
-
 ```sh
 phux chat new plan              # beside this pane; elsewhere a session of its own
 phux chat invite plan Ana       # a link for one person
