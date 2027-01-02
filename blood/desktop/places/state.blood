@@ -19,6 +19,7 @@ pub struct State {
     pub native: str = "",
     pub findings: Vec<Finding> = [],
     pub notified: str = "",
+    pub ends: Option<Ends> = .None,
     /// The computer of a link that waits for a yes.
     pub offer: Option<Offer> = .None,
     pub phones: Phones = Phones {},
@@ -69,6 +70,7 @@ pub fn commands() -> Vec<desk.base.Command> {
         desk.base.Command { name: "sign-in", title: "Sign In", group: .App, given: "name" },
         desk.base.Command { name: "pause-computer", title: "Pause", group: .App, given: "name" },
         desk.base.Command { name: "resume-computer", title: "Resume", group: .App, given: "name" },
+        desk.base.Command { name: "copy-fix", title: "Copy the Fix", group: .App, given: "name" },
         desk.base.Command { name: "remove-computer", title: "Remove", group: .App, given: "name" },
         desk.base.Command { name: "open-old", title: "Open the phux from Before 2.0", group: .App, also: "old previous 1.x lost sessions", needs: .Old },
         desk.base.Command { name: "restore-sessions", title: "Restore Sessions", group: .Session, also: "reopen restart lost reboot" },
@@ -97,7 +99,8 @@ pub fn command(mut s: State, f: desk.base.Facts, act: bphux.input.Named, on: Opt
     let name = desk.base.argument(act, "name")
     match act.name {
         "computers" => { s.open("computers", mut out); out.asks.push(.Computers) },
-        "computer" => s.open("computer ${name}", mut out),
+        "computer" => { s.open("computer ${name}", mut out); s.ask_ends(f, name, mut out) },
+        "copy-fix" => s.copy_fix(name, mut out),
         "add-computer" => s.add(desk.base.argument(act, "address").trim(), mut out),
         "open-link" => s.offer_link(desk.base.argument(act, "link"), mut out),
         "accept-link" => s.accept(name, mut out),
@@ -262,6 +265,7 @@ priv fn State.ran(mut s: State, f: desk.base.Facts, what: str, ok: bool, said: s
     match what {
         "signed" => s.signed(ok, err, mut out),
         "phones" => s.heard_devices(f, said, mut out),
+        _ if what.starts_with("ends ") => s.heard_ends(f, what[5..].clone(), said),
         "restored" => say_at_focus(f, restore_message(ok, said, err), mut out),
         _ if what.starts_with("links ") => say_at_focus(f, if ok { "phux links open ${what[6..]} from now on" } else { why_failed(err) }, mut out),
         _ => s.finished(f, what, ok, said, err, mut out),
