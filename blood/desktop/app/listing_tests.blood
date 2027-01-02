@@ -46,3 +46,21 @@ test "a program that ended is no shell: its row says so, here and in another ses
     p.is_content = true
     assert called(p) == "command"
 }
+
+test "a session that comes back to a window is looked at again, and none is while the window is not" {
+    let a = app_with("")
+    attached(mut a, 0, [1])
+    a.windows[0].facts.window.focused = true
+    a.lines[0].core.act(.WindowFocus { focused: true })
+    let _ = a.settle()
+    assert a.lines[0].core.client.focused
+    let had = std.mem.take(mut a.windows[0].frames)
+    let _ = a.settle()
+    assert !a.lines[0].core.client.focused
+    a.windows[0].frames = move had
+    let _ = a.settle()
+    assert a.lines[0].core.client.focused
+    a.windows[0].facts.window.focused = false
+    let _ = a.settle()
+    assert !a.lines[0].core.client.focused
+}

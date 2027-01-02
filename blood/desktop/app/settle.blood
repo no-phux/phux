@@ -44,7 +44,7 @@ priv fn App.settle_once(mut a: App) -> bool {
     a.windows.retain { w => !w.closed }
     for g in mut a.panes.all { g.view.copy_on_select = a.copy_select }
     a.not_on_quick()
-    a.hide()
+    a.tell_looks()
     for g in std.mem.take(mut a.goals) { if a.numbered(g.0) is .Some(n) { a.lines[n].go(g.1) } else { a.goals.push(g.clone()) } }
     a.reach_hosts()
     a.find_kept()
@@ -222,11 +222,12 @@ priv fn seen_from(computers: [desk.base.Computer], frames: [desk.base.Frame]) ->
     out
 }
 
-/// A line that no window shows any more is told that nobody looks at it.
-priv fn App.hide(mut a: App) {
+/// Tells each line whether somebody looks at it. One can leave a window and come back while that has the focus.
+priv fn App.tell_looks(mut a: App) {
     for n in 0..a.lines.len() {
-        if a.used(a.lines[n].id.n) { continue }
-        if a.lines[n].core.client.focused { a.lines[n].core.act(.WindowFocus { focused: false }) }
+        let line = a.lines[n].id.n
+        let focused = a.windows.any({ w => w.facts.window.focused && w.frames.any({ h => h.line == line }) })
+        if a.lines[n].core.client.focused != focused { a.lines[n].core.act(.WindowFocus { focused }) }
     }
 }
 
