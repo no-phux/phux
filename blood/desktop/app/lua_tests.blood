@@ -46,7 +46,8 @@ test "one question at a time, each with its own answer, and none after its time"
     hears_lua(mut a, "{\"ask\":{\"id\":2,\"title\":\"Name?\",\"text\":\"\",\"seconds\":1}}")
     let _ = a.settle()
     assert a.windows[0].facts.plugin_ask is .Some(q) && q.title == "Which?"
-    a.told(0, .Plugins(.Take { row: .Some(1) }))
+    let all = desk.plugins.rows(a.windows[0].areas.plugins, a.windows[0].facts)
+    a.told(0, .Plugins(.Take { row: .Some(all[1].1.name.clone()) }))
     a.told(0, .Plugins(.Take { row: .None }))
     std.test.assert_eq("the ticked one", tells_lua(mut a), ["{\"answer\":{\"id\":1,\"picked\":[\"b\"]}}"])
     assert a.windows[0].facts.plugin_ask is .Some(q) && q.title == "Name?"

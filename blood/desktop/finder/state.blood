@@ -7,6 +7,8 @@ pub struct State {
     pub query: str = "",
     /// The row that Return takes.
     pub at: u64 = 0,
+    /// Its name, which it keeps when the list moves. Empty until one is chosen.
+    pub on: str = "",
     pub options: bool = false,
     pub navigating: bool = false,
     pub space: i64 = 0,
@@ -28,8 +30,8 @@ pub enum Msg {
     Step { by: i64 },
     /// The wheel, in points.
     Turn { dy: f32 },
-    /// Takes that row, or the one that is picked. A place can come beside what has the keyboard.
-    Take { row: Option<u64>, put: desk.base.Put = .Here },
+    /// Takes the row of that name, or the one that is picked. A place can come beside what has the keyboard.
+    Take { row: Option<str>, put: desk.base.Put = .Here },
     /// Find or Keys, pressed while this is open.
     Chord { name: str },
     /// A new key for the armed row.
@@ -72,8 +74,8 @@ priv fn navigate(mut s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row]
         .Roll { by } => roll_spaces(mut s, all, by),
         .Typed { text } => search_text(mut s, o, move text, mut out),
         .Step { by } => follow_row(mut s, f, all, by),
-        .Turn { dy } => { s.at = s.scroll.turn(dy, height(f), all.len(), room(f), picked(all, s.at)) },
-        .Take { row, put } => take(mut s, all, row ?? picked(all, s.at), o, put, mut out),
+        .Turn { dy } => s.turn(f, all, dy),
+        .Take { row, put } => take(mut s, all, if row is .Some(name) { place_of(all, name) } else { s.chosen(all) }, o, put, mut out),
         .Bind { chord } => bind(mut s, f, chord, mut out),
         .Chord { name } => switch_search(mut s, o, name, mut out),
     }
@@ -82,13 +84,17 @@ priv fn navigate(mut s: State, f: desk.base.Facts, o: desk.base.Over, all: [Row]
 priv fn search_text(mut s: State, o: desk.base.Over, move text: str, mut out: desk.base.Out) {
     s.query = text.clone()
     s.at = 0
+    s.on = ""
     s.scroll = desk.base.Scroll {}
     if o.what == "all" { out.asks.push(.Search { text: if scope_of(text.trim()) is .All { text } else { "" } }) }
 }
 
 priv fn follow_row(mut s: State, f: desk.base.Facts, all: [Row], by: i64) {
     s.navigating = true
-    s.at = step(all, picked(all, s.at), by)
+    let from = s.chosen(all)
+    // When it went away, the keyboard begins again where it was.
+    s.at = if from < all.len() { step(all, from, by) } else { s.near(all) }
+    s.on = name_at(all, s.at)
     s.scroll.follow(all.len, room(f), under_head(all, s.at))
     s.scroll.follow(all.len, room(f), s.at)
 }
@@ -113,6 +119,7 @@ priv fn take(mut s: State, all: [Row], i: u64, o: desk.base.Over, put: desk.base
         return
     }
     s.at = 0
+    s.on = ""
     activate(mut s, all[i].go.clone(), o, put, mut out)
 }
 
@@ -131,6 +138,8 @@ priv fn activate(mut s: State, move go: Go, o: desk.base.Over, put: desk.base.Pu
 
 /// One row. A `why` that is not empty cannot be taken.
 pub struct Row {
+    /// What it is and does, and no other row: see `named`.
+    pub name: str = "",
     pub title: str,
     pub current: bool = false,
     pub detail: str = "",
@@ -156,12 +165,6 @@ pub enum Go {
     /// Shows that text in the history of the pane.
     Read { place: desk.base.Place, text: str },
     Visit { computer: str, session: str },
-}
-
-/// The row that Return takes, which is the one that is marked: `at`, or the first after it that can be taken.
-pub fn picked(all: [Row], at: u64) -> u64 {
-    for i in at..all.len() { if all[i].why.is_empty() { return i } }
-    at
 }
 
 /// The heading right over a row, which comes into view with it, or the row itself.
@@ -191,7 +194,9 @@ priv fn around(line: str, at: u64) -> (str, u64) {
 }
 
 /// What the open finder, keys page or menu shows.
-pub fn rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
+pub fn rows(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> { named(f, o, rows_of(s, f, o)) }
+
+priv fn rows_of(s: State, f: desk.base.Facts, o: desk.base.Over) -> Vec<Row> {
     if o.what == "sessions" { return session_rows(f, true) }
     if o.what == "menu" { return menu_rows(s, f, o) }
     if o.what == "keys" { return key_rows(s, f) }

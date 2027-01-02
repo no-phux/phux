@@ -20,6 +20,13 @@ pub fn page_words(s: State, f: desk.base.Facts, what: str) -> str {
 }
 
 pub fn page_rows(f: desk.base.Facts, what: str) -> Vec<desk.base.PluginRow> {
+    let all = page_rows_of(f, what)
+    // A right that is given is taken back by a press, so that is another row.
+    for r in mut all { r.name = "${what}\n${r.id}\n${r.label}\n${r.ticked}" }
+    all
+}
+
+priv fn page_rows_of(f: desk.base.Facts, what: str) -> Vec<desk.base.PluginRow> {
     let out: Vec<desk.base.PluginRow> = []
     for p in f.plugins {
         if what == "plugins" { out.push(desk.base.PluginRow { id: "plugin id=${p.id}", label: p.name.clone(), detail: if !p.failed.is_empty() { "failed" } else if p.on is .Off { "off" } else { p.note.clone() } }); continue }

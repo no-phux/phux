@@ -203,7 +203,7 @@ pub fn over(s: State, f: desk.base.Facts, o: desk.base.Over, mut v: ui.View<Msg>
     v.col("place", ui.Box.fill().with_style(v.style(ui.Style { pad: ui.Insets { left, top, right: 0.0, bottom: 0.0 } }))) { mut v =>
         v.col("keys", ui.Box { w: .Fixed { pt: wide }, h: .Hug, style: v.style(ui.Style { pad: ui.Insets.all(desk.base.AROUND), ..desk.base.raised(f) }) }) { mut v =>
             desk.base.rows(f, 0, 2, .Some(if s.closing { 1 } else { 0 }), mut v) { i, mut v =>
-                desk.base.row(f, i, if i == 0 { "Show Session" } else { "Close Session" }, [], Msg.UseSession { close: i == 1 }, mut v)
+                desk.base.row(f, "${i}", if i == 0 { "Show Session" } else { "Close Session" }, [], Msg.UseSession { close: i == 1 }, mut v)
             }
         }
         v.on_input { move e => match e.kind {

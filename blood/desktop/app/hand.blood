@@ -34,7 +34,7 @@ priv fn Window.can_leave_list(w: Window) -> bool { !w.covers_panes() || w.areas.
 
 priv fn Window.back_step(w: Window) -> Msg {
     if w.top() is .Some(o) && o.what == "menu" && o.area == "finder" && w.areas.finder.options {
-        return .Finder(.Take { row: .Some(0) })
+        return .Finder(.Take { row: .Some(desk.finder.BACK.clone()) })
     }
     .Away
 }

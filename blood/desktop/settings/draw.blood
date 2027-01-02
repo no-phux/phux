@@ -169,7 +169,7 @@ priv fn choices(s: State, f: desk.base.Facts, what: str, n: u64, mut v: ui.View<
     desk.base.rows(f, first, end, .Some(picked(s)), mut v) { i, mut v =>
         let (title, value) = choice(s, f, what, i)
         if what == "themes" && i < s.themes.len() { theme_row(f, theme_at(s, i, f.system), title, value, i, mut v) }
-        else { desk.base.row(f, i, title, [(value, f.look.quiet)], Msg.Pick { row: i }, mut v) }
+        else { desk.base.row(f, "${i}", title, [(value, f.look.quiet)], Msg.Pick { row: i }, mut v) }
     }
     if what == "old" { desk.base.hint(f, "The old files are as they were.", [], mut v) }
     else { desk.base.hint(f, desk.base.more_below(n - end), [(desk.base.sign(f, .Enter), "keep it")], mut v) }
