@@ -10,7 +10,6 @@ final class AgentCard {
     static let shared = AgentCard()
     /// A reconnect relists its agents one by one: show where it settles.
     private static let settle: TimeInterval = 1
-    private nonisolated static let fresh: TimeInterval = 15 * 60
     private var latest = AgentPresenceStore.read()
     private var shown = AgentPresenceStore.read()
     private var refresh: DispatchWorkItem?
@@ -105,7 +104,7 @@ final class AgentCard {
             for activity in running { await activity.end(nil, dismissalPolicy: .immediate) }
             return
         }
-        let content = ActivityContent(state: presence, staleDate: presence.date.addingTimeInterval(fresh),
+        let content = ActivityContent(state: presence, staleDate: presence.staleDate,
                                       relevanceScore: Double(presence.waiting))
         if let activity = running.popLast() {
             await activity.update(content)

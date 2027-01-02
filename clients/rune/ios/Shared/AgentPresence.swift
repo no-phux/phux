@@ -21,6 +21,16 @@ struct AgentPresence: Codable, Hashable, Sendable {
 
     var quiet: Bool { waiting == 0 && working == 0 }
     var date: Date { Date(timeIntervalSince1970: at) }
+    /// From then on nobody can say that it is still so: nothing tells the
+    /// phone of a question that is over while the app is closed.
+    var staleDate: Date { date.addingTimeInterval(15 * 60) }
+
+    /// The headline, or what was so when the app last looked.
+    func headline(stale: Bool) -> String {
+        guard stale, !quiet else { return headline }
+        if waiting > 0 { return "\(waiting) needed you" }
+        return working == 1 ? "1 was working" : "\(working) were working"
+    }
     /// What a tap off any row opens: the one pane that waits, else the
     /// inbox. A pushed update carries no rows, so it opens the inbox.
     var link: URL? {
