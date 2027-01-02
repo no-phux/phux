@@ -99,6 +99,11 @@ export function typing(
     if (erased > 0) type("\x7f".repeat(erased));
     text(added);
   };
+  /** Types what is composed, so that a key comes after it. The `settle` of `press` or `forget` takes it from the field. */
+  const finish = () => {
+    [composing, ended] = [false, true];
+    changed(field.value.slice(kept.length));
+  };
   field.addEventListener("keydown", (e) => {
     // Android's keyboard leaves an arrow to the page while it composes. Others say 229 for what they take.
     const through = android && e.isComposing && e.key !== "Backspace";
@@ -110,11 +115,9 @@ export function typing(
     if (key === "Enter" && plain && android && !through) return;
     const altGraph = e.getModifierState("AltGraph");
     const pressed = { key, code, shiftKey, altKey, ctrlKey, metaKey, altGraph };
-    // What is composed goes before the key, and out of the field with the `settle` that `press` asks for.
     if (through) {
       if (bytesOf(pressed, false) === undefined) return;
-      [composing, ended] = [false, true];
-      changed(field.value.slice(kept.length));
+      finish();
     }
     if (press(pressed)) e.preventDefault();
   });
@@ -186,6 +189,11 @@ export function typing(
       button.setAttribute("aria-pressed", "false");
     }
     button.addEventListener("click", () => {
+      // Android's keyboard keeps what it composes until the next letter, which is after this key.
+      if (android && composing) {
+        finish();
+        forget();
+      }
       if (holds) button.setAttribute("aria-pressed", String(!isHeld(key)));
       else if (key === "Commands") type("\x01 ");
       else press({ ...PLAIN, key });

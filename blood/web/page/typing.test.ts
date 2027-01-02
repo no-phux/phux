@@ -440,4 +440,38 @@ describe("on Android", () => {
     composed("한");
     expect(typed).toBe("한");
   });
+
+  test("a key of the row ends what is composed, and comes after it", async () => {
+    for (const [at, said] of [
+      [0, "\x1b[27;1u"],
+      [1, "\t"],
+      [4, "\x1b[57350;1u"],
+      [7, "\x1b[57351;1u"],
+      [8, "\x01 "],
+    ] as const) {
+      start();
+      fire("compositionstart", { data: "" });
+      compose("한");
+      buttons[at]?.dispatchEvent(new Event("click"));
+      expect([typed, field.value]).toEqual([`한${said}`, " 한"]);
+      await moment();
+      expect(field.value).toBe(" ");
+      // The browser may still tell of its end.
+      composed("한");
+      word("ㄱ", "그", "글");
+      expect(typed).toBe(`한${said}글`);
+    }
+  });
+
+  test("a Control of the row that is held while a syllable is composed comes after it", async () => {
+    fire("compositionstart", { data: "" });
+    compose("한");
+    buttons[2]?.dispatchEvent(new Event("click"));
+    expect(typed).toBe("한");
+    await moment();
+    expect(field.value).toBe(" ");
+    composed("한");
+    keydown("ArrowLeft");
+    expect(typed).toBe("한\x1b[57350;5u");
+  });
 });
