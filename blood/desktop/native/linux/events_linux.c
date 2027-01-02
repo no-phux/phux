@@ -12,7 +12,7 @@
 #include <unistd.h>
 
 /* A screen reader says this for the app. Without it that is the program's file name. */
-static char g_app_name[] = "Phux Blood";
+static char g_app_name[] = "Phux";
 
 typedef struct Event { struct Event *next; size_t len; uint8_t bytes[]; } Event;
 static Event *g_events = NULL;

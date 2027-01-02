@@ -134,6 +134,6 @@ priv fn update_status(s: State, current: str) -> str {
         .Current { now } => "Phux is up to date. Current version: ${now}",
         .Newer { now, next } if !s.native.is_empty() => "${next} is available. Current version: ${now}. A package manager installed phux. To update, run: ${s.native}",
         .Newer { now, .. } => "An update is available. Current version: ${now}",
-        .Installed => "Update installed. Restart Phux Blood to use the new version.",
+        .Installed => "Update installed. Restart Phux to use the new version.",
     }
 }
