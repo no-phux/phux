@@ -5,7 +5,7 @@ on:
   workflow_call:
     inputs:
       part:
-        description: tests, scripts, or blood for the scripts with phux in Blood. Only the scripts need phux, in the archive of the calling run.
+        description: tests or scripts. Only the scripts need phux, in the archive of the calling run.
         required: true
         type: string
     secrets:
@@ -49,23 +49,13 @@ jobs:
           path: ${{ runner.temp }}
       - name: Put phux on the PATH
         if: inputs.part != 'tests'
-        env:
-          PART: ${{ inputs.part }}
         run: |
           # It was linked in the shell that this fetches.
           nix develop -c true
-          if [ "$PART" = blood ]; then
-            tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" target/debug/phux-edge
-            # With its names it is larger than its place in phux.
-            strip target/debug/phux-edge
-            # It fetches SQLite and Lua.
-            bun tools/main.ts blood-store check
-            (cd blood/cli && "$BLOOD" pkg fetch && "$BLOOD" build phux.main -o ../../target/debug/phux)
-            bun tools/main.ts blood-carried put edge target/debug/phux target/debug/phux-edge
-          else
-            tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" target/debug/phux
-          fi
-          echo "$PWD/target/debug" >> "$GITHUB_PATH"
+          tar --zstd -xf "$RUNNER_TEMP/phux-tests.tar.zst" target/debug/phux-edge
+          strip target/debug/phux-edge
+          bun tools/main.ts blood-ready phux target/blood/phux --without-page --edge target/debug/phux-edge
+          echo "$PWD/target/blood" >> "$GITHUB_PATH"
       - name: Lint our Blood
         if: inputs.part == 'tests'
         run: bun tools/main.ts blood-lint
@@ -127,24 +117,18 @@ jobs:
           "$BLOOD" test net
       - name: Run the scripts
         if: inputs.part != 'tests'
-        env:
-          PART: ${{ inputs.part }}
         run: |
-          export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk BPHUX=$GHOSTTY_DIR/bin/bphux
+          export DESK=$GITHUB_WORKSPACE/blood/.work/desk/desk BPHUX=$GHOSTTY_DIR/bin/bphux \
+            PHUX=$GITHUB_WORKSPACE/target/blood/phux
           bun tools/main.ts desk build desk.main -o "$DESK"
           set -o pipefail
           # A skipped script fails here. One that may be skipped needs its reason: --may-skip NAME=REASON
-          known=()
-          if [ "$PART" = blood ]; then
-            # blood.yml runs both with the phux that has missions of its own.
-            known+=(--may-skip "mission=a plugin that is off" --may-skip "mission-auto=a plugin that is off")
-          fi
-          bun tools/main.ts desk run --jobs 2 "${known[@]}" --out "$RUNNER_TEMP/desktop" blood/desktop/scripts/*.desk | tee "$RUNNER_TEMP/said"
+          bun tools/main.ts desk run --jobs 2 --out "$RUNNER_TEMP/desktop" blood/desktop/scripts/*.desk | tee "$RUNNER_TEMP/said"
           tail -n 1 "$RUNNER_TEMP/said" >> "$GITHUB_STEP_SUMMARY"
       - uses: ./.github/actions/keep-evidence
         if: always() && inputs.part != 'tests'
         with:
-          name: desktop-${{ inputs.part }}
+          name: desktop-scripts
           path: ${{ runner.temp }}/desktop
           if-no-files-found: ignore
           retention-days: 7

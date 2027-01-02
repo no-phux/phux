@@ -372,18 +372,12 @@ jobs:
           echo "474430d53e6264f6d6dd18db42d6dc9df3a1b56ca9e88a325bbf860e1a811d87  $RUNNER_TEMP/nvim.tar.gz" | sha256sum --check
           tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/nvim-linux-x86_64/bin" >> "$GITHUB_PATH"
-      # As in blood-rest.yml: a phux built from source holds no terminal client, so the test is
-      # given one. `engine` is long done by now. When it is not, both are built here.
       - uses: ./.github/actions/blood-engine
         with:
           github-token: ${{ github.token }}
-          compiler: "false"
-      - run: '[ -x "$GHOSTTY_DIR/bin/bphux" ] || bun tools/main.ts blood-client "${XDG_CACHE_HOME:-$HOME/.cache}/phux/blood" "$GHOSTTY_DIR/bin/bphux"'
-      - run: cargo build --locked -p phux --bin phux
+      - run: bun tools/main.ts blood-ready phux target/blood/phux --without-page --without-edge
       - name: Standalone Neovim and two real TUI clients
-        run: |
-          export PHUX_BLOOD_TUI="$GHOSTTY_DIR/bin/bphux"
-          bash plugins/nvim/tests/check.sh "${CARGO_TARGET_DIR:-target}/debug/phux"
+        run: bash plugins/nvim/tests/check.sh target/blood/phux
 
   rune:
     needs: plan

@@ -6,7 +6,9 @@ import { readFileSync } from "node:fs";
 import { repoPath } from "../lib/repo.ts";
 
 const REQUIRED: Record<string, string[]> = {
-  ".github/workflows/build-cli.yml": ['bash packaging/build-release-binaries.sh "$TARGET"'],
+  ".github/workflows/build-edge.yml": [
+    'bash packaging/build-release-binaries.sh "$TARGET" phux-edge',
+  ],
 };
 
 function baselineFailures(read: (path: string) => string): string[] {
@@ -24,9 +26,9 @@ test("the release build selects its portable CPU floor", () => {
 
 test("a build surface that drops its floor is named", () => {
   const real = (path: string) => readFileSync(repoPath(path), "utf8");
-  const build = ".github/workflows/build-cli.yml";
+  const build = ".github/workflows/build-edge.yml";
   const read = (path: string) => real(path).replaceAll("build-release-binaries.sh", "build.sh");
   expect(baselineFailures(read)).toEqual([
-    `release CPU baseline drift: ${build} is missing bash packaging/build-release-binaries.sh "$TARGET"`,
+    `release CPU baseline drift: ${build} is missing bash packaging/build-release-binaries.sh "$TARGET" phux-edge`,
   ]);
 });

@@ -1,10 +1,8 @@
 # What holds the switch
 
-`blood/server` and `blood/cli` are to take the place of phux in Rust, first on `next`, then in `stable`. Until then nobody gets
-them: `tools/src/policy/port-apart.test.ts` holds that. Whoever mends one of these takes its line out in the same commit.
-The switch goes out when the list is empty.
-
-It has two steps, each on its own word of the owner: `next` alone first, then `stable`.
+`blood/server` and `blood/cli` have the place of phux in Rust on `next`, and are to take it in `stable`, on a word of the owner.
+`tools/src/policy/which-phux.test.ts` holds which channel gives out which. Whoever mends one of these takes its line out in the
+same commit. `stable` changes when the list is empty.
 
 ## To be seen
 
@@ -43,7 +41,8 @@ It has two steps, each on its own word of the owner: `next` alone first, then `s
 - All that `phux` is packed as: Nix, deb, rpm, the archives, and the list of parts (SBOM) with Blood and the edge in it.
 - `phux update` from what is out to this one, with a phone, a paired computer, an open question, a page, a chat and mail.
 - Both phuxes give the same answers in `just beside-stable`, also for approvals, and for a question with `until`.
-- `port.yml` is green on main, on both Linuxes and a Mac, with its edge as small as `build-edge.yml` wants it.
+- `blood.yml` with its judge, and `server-mac` in `blood-rest.yml`, are green on main, on both Linuxes and a Mac, with its edge
+  as small as `build-edge.yml` wants it.
 - `switch.yml` is green for the archives that would go out, and the time until a typed letter is seen is no longer than in Rust.
 - The signed and notarized archive, marked as downloaded: the phux that is out updates to it. Seen with the files of a release
   rehearsal before `next` switches, and not first with what `next` gives out.
@@ -69,22 +68,13 @@ What this phux is to do better, whatever 2.2.2 does:
 
 ## Goes in with the switch itself
 
-- `blood.yml` tries the way back to the `stable` that people get at that moment, before it gives out a build.
-- `packaging/upgrade-published.sh` fails where it now only says that it tried nothing.
-- `blood.yml`, which gives out `next`, waits for the judge, and a numbered release asks for it at its commit, as for
-  its other checks.
-- The way back in `stable-update.sh`, and the comparison of typing with the build that is out.
-- `port.yml` runs `blood-packed` on the archive of phux in Blood, and with it the check of a device whose access was taken away,
-  which no CI runs on Blood yet.
 - `packed-device.ts` gives a server in Rust a second to see whose access was taken away. That second goes with that server.
-- Main's own jobs that try `target/debug/phux` take the phux that people get. So does the rig of the phone app.
 - The docs of the new command `data`, which keeps values for scripts, and of `open`, `call` and `made` under `resource`, which make
   a tile of any kind, use it, and say what an earlier request made.
 - The docs of `host.kept`, which says which values of a session a plugin keeps there, by what its manifest declares. A client asks it before it
   ends a session, as its own computer may have other plugins, and a phone has none.
 - The docs of what only this phux reads in a plugin's manifest: `command`, `command_default` and `[[keeps]]`. Phux up to 2.1 refuses
   the whole plugin for them, unless it says `manifest = 2`.
-- `phux skill` no longer tells every agent to keep a mission.
 - `docs/organization.md` says that missions are a plugin that is off at first, and that `phux plugin enable mission` turns it on.
 - The docs of what only this phux does, and the command line for developers that takes the edge ready-made.
 - The check of a release's list of parts (SBOM) asks for the edge too.

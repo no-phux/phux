@@ -20,7 +20,7 @@ function publishes(plan: Record<string, string>, green: string[]): boolean {
 
 test("what has changed of phux and the app goes out whole, and never a half of it", () => {
   const [phux, app] = [
-    ["cli", "cli-mac"],
+    ["cli", "cli-mac", "back"],
     ["desk", "desk-proof"],
   ];
   const both = { release: "true", desk: "true" };
@@ -36,7 +36,10 @@ test("what has changed of phux and the app goes out whole, and never a half of i
   expect(publishes({ release: "true", desk: "false" }, phux)).toBe(true);
   expect(publishes({ release: "false", desk: "true" }, app)).toBe(true);
   // ci.yml's program for Linux takes the place of `cli`.
-  expect(publishes({ ...both, built: "7" }, ["cli-mac", ...app])).toBe(true);
+  expect(publishes({ ...both, built: "7" }, ["cli-mac", "back", ...app])).toBe(true);
+  // A change that the judge is for waits for it.
+  expect(publishes({ ...both, judge: "true" }, [...phux, ...app])).toBe(false);
+  expect(publishes({ ...both, judge: "true" }, ["judge", ...phux, ...app])).toBe(true);
   // Nothing to give out, and an app that goes the quick way.
   expect(publishes({ release: "false", desk: "false" }, [])).toBe(false);
   expect(publishes({ release: "false", desk: "true", quick: "true" }, app)).toBe(false);

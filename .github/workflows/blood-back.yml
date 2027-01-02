@@ -1,0 +1,42 @@
+# Leads from the next of the calling run back to the stable that people get now, on each system, before it is out.
+# What runs goes on. blood.yml publishes nothing unless this is green.
+name: blood-back
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  stable:
+    name: back to stable ${{ matrix.target }}
+    # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
+    concurrency:
+      group: ${{ (github.ref == 'refs/heads/main' || matrix.os != 'macos-26') && format('back-{0}-{1}', github.run_id, matrix.os) || (github.sha < '8' && 'mac-side-1' || 'mac-side-2') }}
+      queue: max
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-26, target: aarch64-apple-darwin }
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-gnu }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-${{ matrix.target }}
+          path: dist
+      - name: Install minisign
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install --quiet minisign; exit; fi
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends minisign
+      - run: bash packaging/blood-desktop/next-to-stable.sh dist
+        env:
+          UNSIGNED: ${{ github.ref != 'refs/heads/main' }}
