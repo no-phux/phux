@@ -105,7 +105,7 @@ function start(aim: Aim, client: Client): void {
       if (waits) says.hidden = true;
       waits = false;
       letIn(aim, tab);
-      if (greeted) client.again();
+      if (greeted) client.again(over);
       greeted = true;
       over = false;
       if (early !== "") client.type(early);

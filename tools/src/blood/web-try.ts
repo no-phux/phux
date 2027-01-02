@@ -355,8 +355,14 @@ async function returns(trial: Trial): Promise<void> {
   await trial.server.exited;
   await tab.sees("the connection is gone");
   await tab.sees("line-200");
+  // The shell that this is for is gone, and the next one gets none of it.
+  await tab.view.type("echo lost-$((2+3))");
+  await tab.view.press("Enter");
   await trial.serve();
+  await tab.sees("Some of what you typed did not arrive");
   await until("the page is back", async () => !(await tab.text()).includes("connection is gone"));
+  if ((await trial.run("snapshot", "@1")).text.includes("lost-"))
+    throw new Failure("what was typed for a program that is gone ran");
   // One that was told to end says so, and the person decides.
   trial.server.kill();
   await trial.server.exited;

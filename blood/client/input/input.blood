@@ -120,6 +120,13 @@ pub fn Input.leave_out(mut i: Input, lost: bool, now_ns: u64) -> bool {
     any
 }
 
+/// The same when what follows is no end of that line, so that nothing of it is left out. The person was told that it is over.
+pub fn Input.start_over(mut i: Input) -> bool {
+    let any = i.leave_out(false, 0)
+    i.rest_ns = 0
+    any
+}
+
 /// The actions of the next thing typed, or `.None` when all of it is handled. Call it after `tick`
 /// too.
 pub fn Input.next(mut i: Input, c: bphux.state.Client, s: bphux.screen.Screen, now_ns: u64) -> Option<Vec<bphux.state.Action>> {
