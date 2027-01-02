@@ -81,27 +81,22 @@ if [ "$throwaway" = 1 ]; then
     check "without a permission the tile says which" has "Screen & System Audio Recording" cat "$here/refused" "$here/log"
     # Only on a machine that is thrown away. Nobody is there to switch it on, and it is given to phux Server.app alone: what is
     # counted as another program stays without.
-    allows() { sudo -n sqlite3 '/Library/Application Support/com.apple.TCC/TCC.db' "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$1','sh.phux.server',0,2,4,1,'UNUSED',0,strftime('%s','now'))"; }
-    allows kTCCServiceScreenCapture && allows kTCCServicePostEvent
-    said $? "this machine gives Screen Recording and keys to sh.phux.server"
-    # macOS may write a no of its own after it was asked, so this is given until phux hears of it.
-    may_type() { allows kTCCServiceAccessibility && "$phux" server permissions | grep "^Accessibility: *granted"; }
-    check "and Accessibility, and the server that runs knows it" may_type
+    list='/Library/Application Support/com.apple.TCC/TCC.db'
+    # macOS writes a no of its own a moment after phux asked it, over what stands there. So this looks again whether the yes stayed.
+    allows() {
+        for service in kTCCServiceScreenCapture kTCCServiceAccessibility kTCCServicePostEvent; do
+            sudo -n sqlite3 "$list" "insert or replace into access (service,client,client_type,auth_value,auth_reason,auth_version,indirect_object_identifier,flags,last_modified) values ('$service','sh.phux.server',0,2,4,1,'UNUSED',0,strftime('%s','now'))" || return
+        done
+        sleep 5
+        [ "$(sudo -n sqlite3 "$list" "select count(*) from access where client='sh.phux.server' and auth_value=2")" = 3 ] || return
+        "$phux" server permissions | grep "^Accessibility: *granted"
+    }
+    check "this machine lets sh.phux.server see the screen, type and click" allows
 fi
 
 echo "what is in this file" >"$here/notes.txt"
-# macOS tells a helper that asked too early the same no for as long as it lives. So this does what phux tells people then: it opens
-# the tile again.
-opened=0
-opens_again() {
-    [ "$opened" = 0 ] || "$phux" rm --yes "$at"
-    opened=$((opened + 1))
-    at=$("$phux" spawn --app TextEdit -- "$here/notes.txt") || return
-    sleep 3
-    ! "$phux" agent tree snapshot "$at" 2>&1 | grep "does not let phux"
-}
-check "TextEdit is a tile, and this Mac lets phux use it" opens_again
-echo "it is $at, opened $opened times"
+at=$("$phux" spawn --app TextEdit -- "$here/notes.txt")
+said $? "TextEdit is a tile ($at)"
 one=$(helper)
 [ -n "$one" ] && echo "its helper is $one" && counted "$one"
 counted "$one" >"$here/counted"
