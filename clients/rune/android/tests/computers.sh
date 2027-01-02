@@ -14,7 +14,7 @@ trap 'rm -rf "$tmp"' EXIT
 json=${ANDROID_JSON_JAR:-$tmp/json.jar}
 if [[ ! -f "$json" ]]; then
     # Maven Central sometimes answers 429: curl waits and asks again.
-    curl -fsSL --retry 5 --max-time 30 -o "$json" \
+    curl -fsSL --retry 5 --retry-all-errors --max-time 30 -o "$json" \
         https://repo.maven.apache.org/maven2/com/vaadin/external/google/android-json/0.0.20131108.vaadin1/android-json-0.0.20131108.vaadin1.jar
 fi
 echo "dfb7bae2f404cfe0b72b4d23944698cb716b7665171812a0a4d0f5926c0fac79  $json" | shasum -a 256 -c -

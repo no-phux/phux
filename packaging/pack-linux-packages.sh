@@ -35,7 +35,7 @@ if [[ -z $nfpm ]]; then
   host="$(uname -m)"
   [[ $host == aarch64 ]] && host=arm64
   archive="nfpm_${NFPM_VERSION}_Linux_${host}.tar.gz"
-  curl -fsSL --retry 3 -o "$work/$archive" \
+  curl -fsSL --retry 3 --retry-all-errors -o "$work/$archive" \
     "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/${archive}"
   echo "${NFPM_SHA256[$host]:?no nfpm digest for $host}  $work/$archive" | sha256sum -c --quiet -
   tar -xzf "$work/$archive" -C "$work" nfpm

@@ -81,7 +81,21 @@ function fetchSource(
   const stage = mkdtempSync(`${kept}.`);
   try {
     const archive = join(stage, "archive");
-    step(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "20", url, "-o", archive], stage);
+    step(
+      [
+        "curl",
+        "-fsSL",
+        "--retry",
+        "3",
+        "--retry-all-errors",
+        "--connect-timeout",
+        "20",
+        url,
+        "-o",
+        archive,
+      ],
+      stage,
+    );
     if (sha256(archive) !== digest) throw new Failure(`${url}: checksum mismatch`);
     step([...source.unpack, archive], stage);
     renameSync(join(stage, name), kept);
