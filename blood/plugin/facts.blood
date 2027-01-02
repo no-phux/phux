@@ -73,6 +73,24 @@ priv fn Manifest.startup_json(m: Manifest, s: Startup) -> std.json.Value {
 }
 
 /// The rows as the server has them in its report, to see whether both mean the same.
+/// What the server says it runs. A plugin that an older command line can't know stands apart in `newer`: with it among
+/// the others, that one would take all of them for another configuration, and know of none how it is.
+pub struct Listed { pub known: std.json.Value, pub newer: std.json.Value }
+
+pub fn listed_of(rows: Vec<Row>) -> Listed needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let dir: Option<str> = if own_root() is .Some(root) { snapshot(root) ?? Option.None } else { .None }
+    listed_with(rows, dir)
+}
+
+/// `own` is the folder with the plugins that phux brought along. One that somebody else made and called the same is as
+/// any other.
+priv fn listed_with(rows: Vec<Row>, own: Option<str>) -> Listed {
+    let paths: Vec<str> = if own is .Some(dir) { [own_file(dir, name) for name in config.NEWER_PLUGINS] } else { [] }
+    let (known, newer): (Vec<Row>, Vec<Row>) = ([], [])
+    for r in rows { if paths.contains(r.at) { newer.push(r.clone()) } else { known.push(r.clone()) } }
+    Listed { known: source_json(known), newer: source_json(newer) }
+}
+
 pub fn source_json(rows: Vec<Row>) -> std.json.Value {
     let (each, entries, manifests): (Vec<std.json.Value>, Vec<std.json.Value>, Vec<std.json.Value>) = ([], [], [])
     for r in rows {

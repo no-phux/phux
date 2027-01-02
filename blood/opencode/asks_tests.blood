@@ -7,8 +7,14 @@ priv const HERE: str = "/home/project"
 priv fn value(text: str) -> std.json.Value { std.json.Value.parse(j(text)) ?? std.json.Value.Null }
 
 priv fn real(name: str) -> (std.json.Value, std.json.Value) needs { std.sys.Fs } {
-    let one = part_in(std.json.Value.parse(std.sys.Fs.read_text("permission_real.json") ?? "") ?? std.json.Value.Null, name)
+    let one = part_in(std.json.Value.parse(beside("permission_real.json")) ?? std.json.Value.Null, name)
     (part_in(one, "permission"), part_in(part_in(one, "message"), "data"))
+}
+
+/// A file of this folder, from wherever in the workspace the tests run.
+priv fn beside(name: str) -> str needs { std.sys.Fs } {
+    for up in ["..", "../..", ".", "blood"] { let text: Option<str> = try std.sys.Fs.read_text("$up/opencode/$name"); if text is .Some(text) { return text } }
+    ""
 }
 
 /// `v` with this field, in place of what it has under that name.

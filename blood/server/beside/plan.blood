@@ -63,7 +63,7 @@ pub struct Plan {
     /// Who reads the conversations of which agent.
     pub talkers: Vec<Talker> = [],
     /// What it was made from, as the report has it.
-    pub source: std.json.Value = .Null,
+    pub source: plugin.Listed = plugin.Listed { known: .Null, newer: .Null },
 }
 
 /// The plan of these settings. One plugin that can't be read, and nothing changes for any of them.
@@ -73,9 +73,9 @@ pub fn Plan.of(c: config.Config, path: str, version: str) -> Plan needs { std.sy
     let wrong = [why for row in rows if what_is_wrong(row) is .Some(why)]
     for row in rows { if row.manifest is .Some(m) { for why in m.dead_events() { wrong.push("${m.path}: $why") } } }
     if !wrong.is_empty() { fail refused(std.text.join(wrong, "; ")) }
-    let p = Plan { hooks: hooks_of(c), source: plugin.source_json(rows), off: plugin.silent_makers(all, version), keepers: plugin.keepers(all, version) }
+    let p = Plan { hooks: hooks_of(c), source: plugin.listed_of(rows), off: plugin.silent_makers(all, version), keepers: plugin.keepers(all, version) }
     for row in rows { if row.manifest is .Some(m) { p.add(m) } }
-    if rows.len() > MOST_ENTRIES || p.lasting.len() + p.skipped.len() + p.hooks.len() > MOST_ENTRIES || p.source.encode().len() > MOST_REPORT {
+    if rows.len() > MOST_ENTRIES || p.lasting.len() + p.skipped.len() + p.hooks.len() > MOST_ENTRIES || p.source.known.encode().len() + p.source.newer.encode().len() > MOST_REPORT {
         fail refused("the plugins are more than the server can report on")
     }
     p
