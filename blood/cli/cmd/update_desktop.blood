@@ -1,4 +1,4 @@
-/// Keeps Phux Blood, the desktop app, at the newest build of its channel.
+/// Keeps Phux, the desktop app, at the newest build of its channel.
 ///
 /// The manifest names the commit of the app, which is often another one than that of the program: it is built only when it
 /// changed, and published after it. Only an app that is there already is replaced. It looks for nothing itself and runs
@@ -7,11 +7,31 @@
 namespace phux.update
 
 /// Where an app says which build it is, and how its folder is called.
-priv struct Layout { name: str, build: str, program: str }
+pub struct Layout {
+    /// As it is installed.
+    name: str,
+    /// As its archive has it. On a Mac it was installed by this name too, up to 2.1.0.
+    packed: str,
+    build: str,
+    program: str,
+    /// A Mac's app says by an id what it is.
+    has_id: bool,
+}
 
-priv fn layout() -> Layout {
-    if is_mac() { Layout { name: "Phux Blood.app", build: "Contents/Resources/phux-build", program: "Contents/MacOS/phux-blood" } }
-    else { Layout { name: "phux-blood", build: "phux-build", program: "phux-blood" } }
+/// How a Mac has it.
+priv fn of_mac() -> Layout { Layout { name: "Phux.app", packed: "Phux Blood.app", build: "Contents/Resources/phux-build", program: "Contents/MacOS/phux-blood", has_id: true } }
+
+priv fn layout() -> Layout { if is_mac() { of_mac() } else { Layout { name: "phux-blood", packed: "phux-blood", build: "phux-build", program: "phux-blood", has_id: false } } }
+
+/// The app in `place`, by either name.
+pub fn Layout.find(l: Layout, place: str) -> Option<str> needs { std.sys.Fs } {
+    for name in [l.name.clone(), l.packed.clone()] { if l.is_app("${place}/${name}") { return .Some("${place}/${name}") } }
+    .None
+}
+
+/// A folder of its own that names its build, and on a Mac is ours by its id.
+pub fn Layout.is_app(l: Layout, app: str) -> bool needs { std.sys.Fs } {
+    is_own_dir(app) && is_file("${app}/${l.build}") && (!l.has_id || plist_text("${app}/Contents/Info.plist", "CFBundleIdentifier") == .Some(OURS.clone()))
 }
 
 /// What became of the app that is there.
@@ -48,13 +68,13 @@ pub fn Desktop.row(d: Desktop) -> DesktopRow {
 
 pub fn Desktop.line(d: Desktop) -> str {
     let said = match d {
-        .Updated { from, to } => "Phux Blood updated ${if from.is_empty() { "" } else { "from ${from} " }}to ${to}; quit it and open it again",
-        .WentBack => "Phux Blood went back to the one before; quit it and open it again",
-        .Available(commit) => "a newer Phux Blood is ready (${commit})",
-        .Current(commit) => "Phux Blood is current (${commit})",
-        .NotOffered(c) => "the ${c.name()} channel has no Phux Blood now; yours stays as it is",
-        .LeftAlone(place) => "Phux Blood in ${place} did not come with this phux and stays as it is; the installer takes it over with `--applications-dir ${place}`",
-        .Failed(why) => "Phux Blood was not updated (${why})",
+        .Updated { from, to } => "Phux updated ${if from.is_empty() { "" } else { "from ${from} " }}to ${to}; quit it and open it again",
+        .WentBack => "Phux went back to the one before; quit it and open it again",
+        .Available(commit) => "a newer Phux app is ready (${commit})",
+        .Current(commit) => "Phux is current (${commit})",
+        .NotOffered(c) => "the ${c.name()} channel has no desktop app now; yours stays as it is",
+        .LeftAlone(place) => "the app in ${place} did not come with this phux and stays as it is; the installer takes it over with `--applications-dir ${place}`",
+        .Failed(why) => "Phux was not updated (${why})",
     }
     "desktop:  ${said}"
 }
@@ -105,13 +125,7 @@ pub fn usual_places(home: str, account: str) -> Vec<str> needs { std.sys.Env } {
     all
 }
 
-/// The app in `place`: a folder of its own that names its build.
-pub fn find(place: str) -> Option<str> needs { std.sys.Fs } {
-    let app = "${place}/${layout().name}"
-    if is_app(app) { .Some(app) } else { .None }
-}
-
-priv fn is_app(app: str) -> bool needs { std.sys.Fs } { is_own_dir(app) && is_file("${app}/${layout().build}") }
+pub fn find(place: str) -> Option<str> needs { std.sys.Fs } { layout().find(place) }
 
 /// A folder, and no link to one.
 priv fn is_own_dir(path: str) -> bool needs { std.sys.Fs } {
@@ -196,8 +210,8 @@ priv fn replace_app(here: Here, p: Plan, build: Build, app: str) needs { Outside
 
 priv fn get_app(here: Here, computer: str, build: Build, dir: str) -> str needs { Outside, phux.Io } fails { phux.Refusal } {
     let from = beside(asset(build, computer), "phux-desktop-")
-    let fresh = unpack_app(from, dir, layout().name, here.keys)?
-    if !is_file("${fresh}/${layout().program}") || !holds(fresh, build) { fail refusal(.Archive, "${from.name} is not Phux Blood of ${build.tag()}") }
+    let fresh = unpack_app(from, dir, layout().packed, here.keys)?
+    if !is_file("${fresh}/${layout().program}") || !holds(fresh, build) { fail refusal(.Archive, "${from.name} is not the app of ${build.tag()}") }
     Outside.vouch_app(fresh)?
     fresh
 }

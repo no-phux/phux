@@ -54,12 +54,19 @@ test "a pinned one is said to be pinned" {
     }
 }
 
+priv fn info(id: str) -> str { "<dict><key>CFBundleIdentifier</key>\n\t<string>${id}</string>\n\t<key>CFBundleShortVersionString</key>\n\t<string>0.1.90</string></dict>" }
+
 test "an app of a Mac says its version" {
     provide { std.sys.Host } {
         let h = Home { at: std.r#test.tmp_root()? }
-        h.has("apps/Phux.app/Contents/Info.plist", "<dict><key>CFBundleShortVersionString</key>\n\t<string>0.1.90</string></dict>")?
+        h.has("apps/Phux.app/Contents/Info.plist", info("sh.phux.rune"))?
         let said = h.says()
         assert said.len() == 1 && said[0].starts_with("the old Phux app 0.1.90 does not")
+        // Ours has that name now, and so may anybody's.
+        for id in ["sh.phux.blood", "org.other"] {
+            h.has("apps/Phux.app/Contents/Info.plist", info(id))?
+            assert h.says().is_empty()
+        }
     }
 }
 

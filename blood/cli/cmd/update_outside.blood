@@ -27,7 +27,7 @@ pub struct Here {
     pub keys: Vec<str>,
     /// Where the server of a Mac is, if it has one of its own.
     pub server_root: Option<str> = .None,
-    /// The Phux Blood that came with it.
+    /// The desktop app that came with it.
     pub desktop: Option<str> = .None,
 }
 

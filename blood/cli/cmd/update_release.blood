@@ -141,7 +141,7 @@ priv fn entry(body: str, channel: Channel, target: str) -> Option<Entry> fails {
     .Some(Entry { build: channel.build(version, sha), version, sha, protocol, sha256 })
 }
 
-/// The newest Phux Blood that the manifest names. On a channel of commits it has a commit of its own.
+/// The newest desktop app that the manifest names. On a channel of commits it has a commit of its own.
 pub fn published_app(body: str, channel: Channel) -> Option<Build> {
     let whole = std.json.decode<std.json.Value>(body) ?? { return .None }
     let .Some(version) = version_of(text_at(whole, ["products", "phux-blood", "version"]) ?? "") else { return .None }

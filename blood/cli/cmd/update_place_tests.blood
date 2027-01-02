@@ -71,7 +71,7 @@ test "the app is where the installer noted it, and nowhere else" {
         put_file("${bin}/.phux-blood-app", "${place}\n", 0o644)?
         assert app_of(bin) == .Some(app.clone())
         std.sys.Fs.make_dir_all("${dir.path()}/l")?
-        std.sys.Fs.symlink(app, "${dir.path()}/l/${layout().name}")?
+        std.sys.Fs.symlink(app, "${dir.path()}/l/${layout().packed}")?
         assert find("${dir.path()}/l") is .None
         std.sys.Fs.remove_tree(app)?
         assert places(bin) == [place] && app_of(bin) is .None
@@ -98,7 +98,7 @@ test "an app for a newer macOS is refused" {
 
 test "an app that is left alone is named with the way to take it over" {
     let left = Desktop.LeftAlone("/Applications")
-    assert left.line().contains("Phux Blood in /Applications") && left.line().contains("--applications-dir /Applications")
+    assert left.line().contains("the app in /Applications") && left.line().contains("--applications-dir /Applications")
     assert left.row().result == "left_alone" && left.row().detail == .Some("/Applications")
 }
 

@@ -20,6 +20,7 @@ pub fn execute(w: Wish, here: Here) -> Outcome needs { Outside, phux.Io } fails 
         _ if !w.changes() => look_at_app(here, out.plan),
         _ => follow_app(here, out.plan),
     }
+    if out.action is .Installed | .RolledBack && here.desktop is .Some(app) && give_back(layout(), place.folder(app), here.install.program) is .Some(said) { out.app_notes.push(said) }
     out
 }
 
