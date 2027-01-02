@@ -22,6 +22,9 @@ pub struct Package {
     pub description: Option<str> = .None,
     /// The word that this plugin brings to `phux`: with `board`, `phux board show` runs the action `show`.
     pub command: Option<str> = .None,
+    /// The action that the word runs by itself, and with options behind it.
+    @config.Setting(key: "command_default")
+    pub command_default: Option<str> = .None,
     pub platforms: Option<Vec<Platform>> = .None,
     pub build: Vec<Build> = [],
     pub agents: Vec<Agent> = [],

@@ -14,6 +14,12 @@ pub fn command_word(text: str) -> str fails { config.Trouble } {
     word
 }
 
+pub fn Manifest.check_word(m: Manifest) fails { config.Trouble } {
+    let .Some(id) = m.command_default else { return }
+    if m.command is .None { fail trouble("plugin command_default needs a command") }
+    if !m.actions.any({ a => a.id == id }) { fail trouble("plugin command_default names no action: ${config.quoted(id)}") }
+}
+
 /// One that brings a word.
 pub struct Speaker {
     pub word: str,
@@ -34,6 +40,16 @@ pub fn speakers(all: Vec<Configured>, version: str) -> Vec<Speaker> needs { std.
         let .Some(word) = m.command else { continue }
         // What the person wrote goes before ours, as everywhere.
         if allowed_here(m.platforms) && !out.any({ s => s.manifest.id == m.id }) { out.push(Speaker { word: word.clone(), manifest: m.clone(), own: .Some(name.clone()) }) }
+    }
+    out
+}
+
+/// The plugins of `all` that would answer to `word` and are off.
+pub fn silent(all: Vec<Configured>, word: str) -> Vec<Manifest> {
+    let out: Vec<Manifest> = []
+    for p in all {
+        let .Ok(m) = p.manifest else { continue }
+        if !p.enabled && m.command == .Some(word.clone()) && allowed_here(m.platforms) { out.push(m.clone()) }
     }
     out
 }

@@ -9,6 +9,7 @@ pub fn Manifest.json(m: Manifest) -> std.json.Value {
     o.push("min_phux_version", text(m.min_phux_version))
     o.push("description", text_or_null(m.description))
     if m.command is .Some(_) { o.push("command", text_or_null(m.command)) }
+    if m.command_default is .Some(_) { o.push("command_default", text_or_null(m.command_default)) }
     o.push("manifest_path", text(m.path))
     o.push("plugin_root", text(m.root))
     o.push("platforms", config.Setting.write(m.platforms))

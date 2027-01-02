@@ -44,6 +44,7 @@ async function words(p: Person): Promise<void> {
   await p.does("plugin", "link", "--disabled", board);
   const off = await p.phux(["board", "show"]);
   same("the word of a plugin that is off", [off.code, off.out], [2, ""]);
+  has("what turns it on", off.err, "`phux plugin enable example.board` turns it on");
   await p.does("plugin", "enable", "example.board");
 
   const typed = ["a b", "$(id)", "", "--json", "--help", "'\"", "--", "*"];
@@ -112,6 +113,18 @@ async function words(p: Person): Promise<void> {
     has("a word that is phux's", (await p.phux([word, "show"])).err, "phux: error");
     await p.does("plugin", "unlink", "example.taken");
   }
+  const alone = plugin(p, "example.alone", "alone");
+  const says = manifest("example.alone", "alone");
+  p.write("example.alone/phux-plugin.toml", says.replace("[[", 'command_default = "show"\n[['));
+  await p.does("plugin", "link", alone);
+  for (const args of [[], ["--json", "x"]]) {
+    const given = ["first", ...args].map((word) => `<${word}>`).join("");
+    has("the word alone", (await p.does("alone", ...args)).out, `${given}\n`);
+  }
+  same("no action of it", (await p.phux(["alone", "nothing"])).code, 2);
+  has("the help of its word", (await p.does("alone", "--help")).out, "Without an action it runs show");
+  await p.does("plugin", "unlink", "example.alone");
+
   const bad = await p.phux(["plugin", "link", plugin(p, "example.bad", "Bad Word")]);
   has("a word that is none", bad.err, "plugin command must be one word");
 }
