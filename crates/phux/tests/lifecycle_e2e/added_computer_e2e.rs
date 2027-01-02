@@ -5,7 +5,7 @@
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::json;
 
@@ -265,6 +265,41 @@ fn a_wait_that_is_stopped_or_loses_its_computer_leaves_nothing() {
     assert!(said.contains("box/@1"), "{said}");
     assert!(eventually(SOON, || !process_exists(way)));
     assert_eq!(sockets_in(&tmp), 0);
+}
+
+/// The last try to reach the computer is answered only when the wait has no
+/// more time: it is stopped while it dials, and goes on after that.
+#[test]
+#[ignore = "spawns real private servers; runs in the e2e lane"]
+fn a_wait_ends_with_its_time_whatever_the_last_try_says() {
+    let mut two = Two::new("main", "work");
+    let held = two.dir.path().join("held");
+    let wait = ["wait", "box/@1", "--until", "never seen", "--timeout", "4s"];
+    let started = Instant::now();
+    let wait = two.cmd(&wait).stderr(Stdio::piped()).spawn().unwrap();
+    let is_past = |seconds| move || started.elapsed() > Duration::from_secs(seconds);
+    assert!(eventually(SOON, || !two.ways().is_empty()));
+    // It has read the screen there by then.
+    assert!(eventually(SOON, is_past(1)));
+    let ssh = format!(
+        "#!/bin/sh\nmkdir '{}' && kill -STOP {}\nexec '{}' stdio-bridge --socket '{}'\n",
+        held.display(),
+        wait.id(),
+        phux_bin(),
+        two.far.socket.display()
+    );
+    write_executable(two.dir.path().join("ssh"), ssh);
+    two.far.sigkill();
+    let is_held = eventually(SOON, || held.exists());
+    assert!(eventually(SOON, is_past(5)));
+    signal(wait.id(), libc::SIGCONT).unwrap();
+    let went_on = Instant::now();
+    let wait = wait.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&wait.stderr);
+    assert!(is_held, "it never dialed again: {said}");
+    assert_eq!(wait.status.code(), Some(124), "{said}");
+    let late = went_on.elapsed();
+    assert!(late < Duration::from_secs(3), "{late:?} after its time");
 }
 
 #[test]
