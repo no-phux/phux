@@ -31,29 +31,19 @@ jobs:
     concurrency:
       group: ${{ github.ref == 'refs/heads/main' && format('phone-proof-{0}', github.run_id) || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
       queue: max
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ./.github/actions/setup-bun
-      - uses: ./.github/actions/blood-engine
-        with:
-          github-token: ${{ github.token }}
-      - name: Build the library
-        run: bun tools/src/blood/phone.ts ios-sim-arm64 "$RUNNER_TEMP/phone" phone
-      - name: List what it lacks
-        run: bun tools/src/blood/phone-link.ts "$RUNNER_TEMP/phone" | tee -a "$GITHUB_STEP_SUMMARY"
-        shell: bash
-      - uses: ./.github/actions/keep-evidence
+      - name: Try
+        run: bash show-try/try.sh
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: phone-link
-          path: |
-            ${{ runner.temp }}/phone/BloodPhone.h
-            ${{ runner.temp }}/phone/*.txt
-            ${{ runner.temp }}/phone/*.log
+          name: show
+          path: ${{ runner.temp }}/show
 
   app:
     if: github.repository == 'no-phux/phux' && inputs.what == 'app'
