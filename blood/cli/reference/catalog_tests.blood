@@ -5,21 +5,28 @@ namespace phux.reference
 /// Of mail and claims.
 priv const WHO: str = "the command prints it, and the schema in Rust doesn't say so"
 
+/// Of a tile of another computer.
+priv const AT: str = "#4420 gave it to Rust, until Blood has it too"
+
 /// What an answer has no longer (`-`) or only now (`+`), and why. Rust's schemas are mostly of what a 1.x server
 /// answers. Those here say what phux 2.0 has answered all along: crates/phux/tests/server/answers.rs holds both to it.
-priv const ANSWERS: [(str, str, str); 18] = [
+priv const ANSWERS: [(str, str, str); 22] = [
     ("phux_ls", "-hosts -hosts_complete -resources -terminals -unreachable -sessions.exec -sessions.keep_empty -sessions.panes -sessions.project -sessions.touched", "version 4, of a 1.x server"),
     ("phux_ls", "+blocks +computers +sessions.needs_you +sessions.unseen", "version 5, of a 2.0 server"),
     ("phux_new", "+block +replayed +satellite +started_server", "what was made, as `phux ls` has it"),
     ("phux_spawn", "+block +session +started_server", "what was made, as `phux ls` has it"),
+    ("phux_snapshot", "-at", AT),
     ("phux_resource_wait", "-cursor -evidence_lost -exit.exited_at_ms -exit.reason -retained +block", "2.0 says how it ended, and nothing of a journal"),
     ("phux_ask", "-surface +answer", "a 2.0 server keeps the answer, and no surface"),
     ("phux_insert_pane", "-direction -ratio -session_id", "a 2.0 server numbers no sessions, and only says what was put where"),
     ("phux_insert_pane", "+new_block +target_block", "the key of a block lasts, its number does not"),
+    ("phux_insert_pane", "-new_at -target_at", AT),
     ("phux_move_pane", "-cross_session -direction -ratio -session_id -source_session_id", "a 2.0 server numbers no sessions, and only says what was put where"),
     ("phux_move_pane", "+source_block +target_block", "the key of a block lasts, its number does not"),
+    ("phux_move_pane", "-source_at -target_at", AT),
     ("phux_swap_pane", "-session_id", "a 2.0 server numbers no sessions, and only says what was put where"),
     ("phux_swap_pane", "+first_block +second_block", "the key of a block lasts, its number does not"),
+    ("phux_swap_pane", "-first_at -second_at", AT),
     ("phux_mail_read", "+identity_note +schema_version", WHO),
     ("phux_mail_ack", "+identity_note +schema_version", WHO),
     ("phux_claim_take", "+identity_note +schema_version", WHO),
