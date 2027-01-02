@@ -114,8 +114,8 @@ priv const DIALED: str = "transport connect error: "
 /// An address at which nobody listens. ssh that is refused is another thing: there is a computer.
 priv const NOBODY: str = "transport connect error: dial "
 priv const NONE_RUNS: str = "no phux server runs on "
-/// crates/phux-client-runtime/src/reconnect.rs
-priv const REFUSED_KEY: [str; 3] = ["HTTP error: 401", "pairing token refused", "refused the pairing token"]
+/// crates/phux-client-runtime/src/reconnect.rs. The last is what a hub of before says.
+priv const REFUSED_KEY: [str; 3] = ["HTTP error: 401", "refused this device's credential", "pairing token refused"]
 /// crates/phux/src/exit_codes.rs, and the edge's own word for it.
 priv const UNANSWERED: [str; 5] = ["timed out", "No route to host", "Network is unreachable", "Host is down", "no answer within"]
 
