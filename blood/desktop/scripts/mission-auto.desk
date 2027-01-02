@@ -1,4 +1,4 @@
-# needs mission auto
+# before phux plugin enable mission
 # The board starts the next task by itself: a brief to read first, off, on, and stopped by the first agent that ends
 # without its work.
 focus

@@ -149,11 +149,14 @@ A push lints on the Mac what only a Mac compiles, in the build of the apps: `RUS
 of our own crates, and `CARGO_BUILD_WARNINGS=deny` fails on a warning. Linux
 lints everything else on each push.
 
-`mac-upgrade` in `build-cli.yml` upgrades servers from what people have to the signed Mac files, and `packaging/tried-first.sh`
+`mac-upgrade` in `build-cli.yml` and `build-rust.yml` upgrades servers from what people have to the signed Mac files, and `packaging/tried-first.sh`
 lets nothing else be published. It is red when it could not fetch a published file, or when this build is not newer than what is
 out. Nothing is rerun for that, as everywhere here. `next` and `blood` try again with their next build. A numbered release stays
 a draft, and the next run of `release.yml` builds it again ([stable](./releasing.md#stable)). Never take the check out to get a
 release through.
+
+The archives that a branch gets from `blood.yml` with `package` are releases of their channel like any other. Nothing in them
+tells them apart, so such a phux takes the place of the one that you work with. Try it with `PHUX_PROFILE=dev`.
 
 What a release needs:
 
@@ -194,6 +197,12 @@ tests, `dev/test-env-runner.sh`, unsets only `PHUX_*`.
 nextest archive and run in the `test-archive` Nix shell. It includes Bun
 for the native chat test. In `blood.yml` the page tests have a job of their own
 beside the unit shards.
+
+A change under `blood/` alone compiles no Rust: its jobs take the archive and
+`phux-edge` that an earlier run made of the same sources. A run that publishes
+nothing takes them from runs on `main`'s commits and on those before its own;
+what is published takes them from `main` or builds them. A change to the
+engine still links the Rust tests anew.
 
 Rust lint runs in two halves. Rune runs lint and two shards of its tests in
 parallel, on x86_64. Use `just rune-check` for the local checks.

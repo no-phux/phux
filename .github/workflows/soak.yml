@@ -17,7 +17,7 @@
 # `gh workflow run soak.yml --ref BRANCH -f what=blood`.
 #
 # Before phux in Blood takes the place of the Rust one, `-f what=switch -f run=RUN` tries the archives of that run,
-# which each run of port.yml has for Linux (switch.yml). `-f mac=true` has a Mac do it too, when the run has its archive.
+# which a run of blood.yml with `package` has (switch.yml). `-f mac=true` has a Mac do it too.
 name: soak
 
 on:
@@ -217,9 +217,34 @@ jobs:
     secrets:
       CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
 
+  # Stopped at each write, and with each odd value.
+  blood-store:
+    name: the store in Blood
+    if: github.event_name == 'schedule' || inputs.what == 'blood'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+      - uses: ./.github/actions/setup-rust-lane
+        with:
+          cachix-auth-token: ${{ secrets.CACHIX_AUTH_TOKEN }}
+          build-cache: none
+      - uses: ./.github/actions/blood-engine
+        with:
+          github-token: ${{ github.token }}
+      - run: |
+          bun tools/main.ts blood-store check
+          nix develop -c bun tools/main.ts blood-store prove
+
   # Nobody looks at a run that nobody started.
   blood-soak-report:
-    needs: blood-soak
+    needs: [blood-soak, blood-store]
     if: ${{ !cancelled() && github.event_name == 'schedule' }}
     permissions:
       actions: read
@@ -227,6 +252,6 @@ jobs:
     uses: ./.github/workflows/blood-report.yml
     with:
       title: The nightly soak of phux in Blood failed
-      passed: ${{ needs.blood-soak.result == 'success' }}
+      passed: ${{ needs.blood-soak.result == 'success' && needs.blood-store.result == 'success' }}
       what: ${{ github.sha }}
-      about: Memory, open files, threads, files on disk or the time of a key rose in an hour, or the hour did not go through. How to run it by hand is at the top of soak.yml. This issue closes itself after the next green night.
+      about: Memory, open files, threads, files on disk or the time of a key rose in an hour, the hour did not go through, or its store did not hold when it was stopped at a write. How to run it by hand is at the top of soak.yml. This issue closes itself after the next green night.
