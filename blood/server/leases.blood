@@ -1,0 +1,160 @@
+/// Who alone may type into a block, for as long as they want it or for some time.
+namespace phuxd
+
+priv struct Lease {
+    client: wire.ClientRef,
+    /// Its client is gone. Whoever is the same may still use it, until its time is over.
+    is_left: bool = false,
+    principal: wire.PrincipalId,
+    is_person: bool,
+    /// Whoever holds it may do everything here.
+    is_owners: bool,
+    by: wire.Attribution,
+    until: Option<wire.Stamp> = .None,
+    number: u64,
+}
+
+pub struct Leases { priv all: std.BTreeMap<wire.BlockKey, Lease>, priv taken: u64 = 0 }
+
+pub fn Leases.new() -> Leases { Leases { all: std.BTreeMap.new() } }
+
+/// Those that go on when every client is gone, for the next server.
+pub fn Leases.texts(l: Leases) -> Vec<str> {
+    let out: Vec<str> = []
+    l.all.for_each { block, one =>
+        let .Some(until) = one.until else { return }
+        let kind = if one.is_person { "human" } else { "agent" }
+        out.push("[${text_of(block)},{\"client\":${text_of(one.client)},\"is_left\":true,\"kind\":\"$kind\",\"is_owners\":${one.is_owners},\"principal\":${text_of(one.principal)},\"by\":${text_of(one.by)},\"until\":${text_of(until)},\"number\":${one.number}}]")
+    }
+    out
+}
+
+/// One that the server before had goes on until its time is over.
+pub fn Host.leases_again(mut h: Host, one: std.json.Value) {
+    let .List { items } = one else { return }
+    if items.len() != 2 { return }
+    let was = items[1].clone()
+    let block = wire.part_from<wire.BlockKey>(items[0].encode()) ?? { return }
+    let until = wire.part_from<wire.Stamp>(part_in(was, "until")) ?? { return }
+    // Nobody can ask for a longer time.
+    if until.n <= h.at.n || until.n - h.at.n > std.u32.MAX.to_u64() || h.m.blocks.get_view(block) is .None { return }
+    h.leases.taken += 1
+    let number = h.leases.taken
+    let lease = Lease {
+        // Its number may be another client's now.
+        client: wire.ClientRef { id: 0, ..wire.part_from<wire.ClientRef>(part_in(was, "client")) ?? { return } }, is_left: true, is_person: word(was, "kind") == Option.Some("human"),
+        is_owners: part_in(was, "is_owners") == "true",
+        principal: wire.part_from<wire.PrincipalId>(part_in(was, "principal")) ?? { return }, by: wire.part_from<wire.Attribution>(part_in(was, "by")) ?? { return }, until: .Some(until), number,
+    }
+    h.leases.all.insert(block, lease)
+    h.timer((until.n - h.at.n) * 1_000_000, .Lease { block, number })
+    h.tell_lease(block)
+}
+
+pub fn Leases.forget(mut l: Leases, block: wire.BlockKey) { let _ = l.all.remove(block) }
+
+/// Whether somebody else may type there alone. Then why this one may not.
+pub fn Host.held_from(h: Host, block: wire.BlockKey, client: u32) -> Option<edge.No> {
+    let lease = h.leases.all.get_cloned(block)?
+    let same = if h.at(client) is .Some(i) { h.clients[i].caller.actor.principal == lease.principal } else { false }
+    if lease.client.id == client || (lease.is_left && same) { return .None }
+    let no = edge.No.new(.InputLeaseHeld, "held", "only ${lease.client.name} may type into it now")
+    no.refusal.held_by = .Some(lease.client.clone())
+    .Some(no)
+}
+
+/// What is typed into, for a block that takes no input itself: the one that it belongs to.
+pub fn Host.leased_as(h: Host, block: wire.BlockKey) -> wire.BlockKey {
+    if h.flavor_of(block) is .Some(f) { if !f.input.is_empty() { return block } }
+    edge.whole_of(h.m, block)
+}
+
+pub fn Host.lease_claim(mut h: Host, i: u64, ask: client.LeaseClaim) fails { edge.No } {
+    let block = h.seen_block(i, ask.block)?.key
+    let client = h.clients[i].id
+    let holds = h.held_from(block, client)
+    match ask.claim {
+        .Take => {
+            if h.flavor_of(block) is .Some(f) { if f.input.is_empty() { fail edge.No.new(.InvalidCommand, "no_input", "nobody can type into that block") } }
+            // A person can take it from anybody, and a program only from a program.
+            let theirs = if h.leases.all.get_view(block) is .Some(lease) { lease.is_person } else { false }
+            if holds is .Some(no) { if theirs && !h.clients[i].viewer.is_person { fail no } }
+            h.take_lease(block, i, ask.for_ms)
+        },
+        .Release => {
+            if holds is .Some(no) { fail no }
+            h.end_lease(block)
+        },
+        _ => fail edge.No.new(.InvalidCommand, "no_such_claim", "the right to type is taken or given up, and nothing else"),
+    }
+    h.done(client, ask.request_id)
+}
+
+pub fn Host.take_lease(mut h: Host, block: wire.BlockKey, i: u64, for_ms: Option<u32>) {
+    h.leases.taken += 1
+    let number = h.leases.taken
+    let until: Option<wire.Stamp> = .None
+    let ms = (for_ms ?? 0).to_u64()
+    if ms > 0 { until = .Some(wire.Stamp { n: h.at.n + ms }); h.timer(ms * 1_000_000, .Lease { block, number }) }
+    let c = h.clients[i].clone()
+    let lease = Lease { client: c.reference(), principal: c.caller.actor.principal.clone(), is_person: c.viewer.is_person, is_owners: c.viewer.sees_all(), by: c.caller.attribution(), until, number }
+    h.leases.all.insert(block, lease)
+    h.tell_lease(block)
+}
+
+pub fn Host.lease_is_over(mut h: Host, block: wire.BlockKey, number: u64) {
+    if h.leases.all.get_view(block) is .Some(lease) { if lease.number == number { h.end_lease(block) } }
+}
+
+pub fn Host.end_lease(mut h: Host, block: wire.BlockKey) { if h.leases.all.remove(block) is .Some(_) { h.tell_lease(block) } }
+
+/// What a client that is here holds.
+pub fn Leases.of_client(l: Leases, client: u32) -> Vec<wire.BlockKey> {
+    let out: Vec<wire.BlockKey> = []
+    l.all.for_each { block, one => if one.client.id == client { out.push(block) } }
+    out
+}
+
+/// A block went elsewhere. Nobody can say any more whether one who is gone may type into it there, so only the owner
+/// goes on holding it.
+pub fn Host.end_lease_of_who_left(mut h: Host, block: wire.BlockKey) {
+    if h.leases.all.get_view(block) is .Some(one) { if one.is_left && !one.is_owners { h.end_lease(block) } }
+}
+
+pub fn Host.end_leases_of(mut h: Host, client: u32) {
+    for block in h.leases.all.keys_cloned() {
+        let .Some(lease) = h.leases.all.get_cloned(block) else { continue }
+        if lease.client.id != client { continue }
+        if lease.until is .Some(_) { h.leases.all.insert(block, Lease { is_left: true, ..lease }) } else { h.end_lease(block) }
+    }
+}
+
+/// A credential as the records have them.
+priv fn is_on_record(of: wire.PrincipalId) -> bool {
+    let .Credential(id) = of else { return false }
+    id.len() == 71 && id.starts_with("sha256:") && std.bytes.of_str(id[7..]).all({ b => b >= '0' && b <= '9' || b >= 'a' && b <= 'f' })
+}
+
+/// What those hold who left, on the word of a record.
+pub fn Host.left_on_records(h: Host) -> Vec<(wire.BlockKey, str)> {
+    let out: Vec<(wire.BlockKey, str)> = []
+    h.leases.all.for_each { block, one => if one.is_left && is_on_record(one.principal) { if one.principal is .Credential(id) { out.push((block, id.clone())) } } }
+    out
+}
+
+/// It ends when their record says no more of it. Records that can't be read for a moment are no verdict.
+pub fn Host.judges_who_left(mut h: Host) {
+    let .Some(paired) = h.paired else { return }
+    for (block, id) in h.left_on_records() {
+        let .Some(row) = h.m.blocks.get_view(block) else { continue }
+        let types = paired.any({ one => one.id == id && lacking(one.rights(h.m), h.takes_in(block), state.On.block(row), "type into it") is .None })
+        if !types { h.end_lease(block) }
+    }
+}
+
+pub fn Host.tell_lease(mut h: Host, block: wire.BlockKey) {
+    let lease: Option<wire.InputLease> = .None
+    if h.leases.all.get_view(block) is .Some(one) { lease = .Some(wire.InputLease { holder: one.client.clone(), by: one.by.clone(), until: one.until }) }
+    let news = h.live.lease(h.m, block, lease)
+    h.announce(news)
+}

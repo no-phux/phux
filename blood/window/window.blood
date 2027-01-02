@@ -1,0 +1,191 @@
+/// One screen, as the program that holds them all sees it. Another process has the screen itself: what hangs or breaks there
+/// touches one tile. That one is asked for each picture, so never more than the newest waits.
+namespace window
+
+/// How long a screen has to come up. The other process gives up before that, and says why.
+priv const STARTS_WITHIN: u64 = 25_000 * tile.MS
+/// One that is through with nothing for so long hangs.
+priv const ANSWERS_WITHIN: u64 = 20_000 * tile.MS
+/// Over what somebody allowed, for what it takes to end at all.
+priv const LEAVES_WITHIN: u64 = 3000 * tile.MS
+/// How large it is until somebody looks at it.
+priv const WIDTH: u32 = 1280
+priv const HEIGHT: u32 = 800
+/// What the other process finds in its folder.
+pub const START: str = "start"
+
+pub struct Window {
+    stage: str = "screen",
+    priv rx: std.bytes.Bytes = std.bytes.Bytes.new(),
+    priv tx: std.bytes.Bytes = std.bytes.Bytes.new(),
+    has_begun: bool = false,
+    by: u64 = tile.NEVER,
+    outlets: Vec<tile.Outlet> = [],
+    hands: tile.Hands = tile.Hands.new(),
+    /// A picture is due though nothing changed.
+    is_new: bool = true,
+    is_filming: bool = false,
+    /// Methods that wait for their answer.
+    asked: Vec<u64> = [],
+    /// Since when it was asked whether it is through, and whether it was told more after that.
+    doubted: Option<u64> = .None,
+    owes: bool = false,
+    status: wire.Status = wire.Status {},
+    /// Why it did not begin, and how it ended, in its own words.
+    why: Option<str> = .None,
+    over: Option<wire.Outcome> = .None,
+    is_asked_to_end: bool = false,
+    says: Vec<tile.Say> = [],
+}
+
+impl tile.Tile for Window {
+    fn folder() -> str { "windows" }
+    fn declaration() -> str { declaration() }
+    fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary) { (saved.clone(), summary(saved)) }
+
+    fn begin(start: tile.Start, now: u64) -> Self {
+        let stage = if start.flavor == APP { "window" } else { "screen" }
+        let (argv, about) = match try starting(start) { .Ok(both) => both, .Err(no) => return Window { says: [.CanNot { stage, why: no.why }] } }
+        Window { stage, by: now + STARTS_WITHIN, outlets: [tile.Outlet.of(o.0, o.1) for o in outputs()], says: [.Run { argv, files: [(START, about)] }] }
+    }
+
+    fn does(mut t: Self, move order: tile.Order, now: u64) {
+        let was_watched = t.is_watched()
+        for i in 0..t.outlets.len() { if t.outlets[i].hears(order) { t.is_new = true } }
+        match move order {
+            .Input(given) => if t.hands.takes(given, now, mut t.says) is .Some(_) { t.tell(INPUT, given.bytes) },
+            .Size(size) => t.tell(SIZE, std.bytes.of_str(measure(size.width, size.height, size.scale))),
+            .Watched(_, _) => if t.is_watched() != was_watched { t.is_filming = false; t.tell(if was_watched { RESTS } else { SEEN }, []) },
+            .Call(number, call) => t.is_called(number, call),
+            .Again => if t.has_begun { t.says.push(.Status(t.status.clone())) },
+            .Stop(within) => {
+                t.is_asked_to_end = true
+                let body = std.bytes.Bytes.new()
+                number(mut body, within ?? 0)
+                t.tell(ENDS, body.view_of())
+                t.says.push(.Kill(now + (within ?? 0).to_u64() * tile.MS + LEAVES_WITHIN))
+            },
+            .Ended { never, log, .. } => t.ended(never, log),
+            _ => {},
+        }
+        t.goes_on(now)
+    }
+
+    fn hears(mut t: Self, bytes: [u8], now: u64) {
+        if bytes.is_empty() { t.says.push(.Kill(now + LEAVES_WITHIN)); return }
+        t.rx.push_bytes(bytes)
+        loop { if taken(mut t.rx) is .Some((what, body)) { t.heard(what, body, now) } else { break } }
+        t.goes_on(now)
+    }
+
+    fn due(t: Self) -> u64 { std.num.min(t.by, if t.doubted is .Some(since) { since + ANSWERS_WITHIN } else { tile.NEVER }) }
+
+    fn wakes(mut t: Self, now: u64) {
+        if t.by <= now { t.by = tile.NEVER; t.why = .Some("its screen does not start"); t.says.push(.Kill(now)) }
+        // It ends with all that it started, and can be run again.
+        if t.doubted is .Some(since) { if since + ANSWERS_WITHIN <= now { t.doubted = .None; t.owes = false; t.says.push(.Kill(now)) } }
+    }
+
+    fn take_says(mut t: Self) -> Vec<tile.Say> {
+        if !t.tx.is_empty() { t.says.push(.Write(std.mem.replace(mut t.tx, std.bytes.Bytes.new()))) }
+        std.mem.take(mut t.says)
+    }
+}
+
+/// The other process, and what it reads when it begins.
+priv fn starting(start: tile.Start) -> (Vec<str>, str) fails { tile.NotRun } {
+    let own = start.setting.clone()?
+    if own.len() < 2 { fail tile.NotRun { why: "phux does not know where its own program is" } }
+    if start.flavor == APP { let _ = Options.read(start.options)? }
+    let size = start.size.clone() ?? tile.Size { width: WIDTH, height: HEIGHT, json: "" }
+    let all: Vec<(str, str)> = [
+        ("speaks", "$SPEAKS"), ("flavor", q(start.flavor)), ("options", q(std.text.from_utf8_lossy(start.options.bytes))), ("size", measure(size.width, size.height, size.scale)), ("socket", q(own[1])),
+    ]
+    if start.alias is .Some(alias) { all.push(("alias", q("${alias.n}"))) }
+    if start.directory is .Some(at) { all.push(("directory", q(at))) }
+    if start.ssh_keys is .Some(at) { all.push(("ssh_keys", q(at))) }
+    ([own[0].clone(), "creator", "window", "--holds", start.home.clone()], "{${std.text.join(["${q(k)}:$v" for (k, v) in all], ",")}}")
+}
+
+pub fn measure(width: u32, height: u32, scale: Option<u16>) -> str { "{\"width\":$width,\"height\":$height,\"unit\":\"pixels\"${if scale is .Some(s) { ",\"scale\":$s" } else { "" }}}" }
+
+priv fn Window.is_watched(t: Window) -> bool { t.outlets.any({ o => o.is_watched }) }
+
+priv fn Window.tell(mut t: Window, what: u8, body: [u8]) { put(mut t.tx, what, body); t.owes = true }
+
+priv fn Window.is_called(mut t: Window, number: u64, call: tile.Call) {
+    if call.method == "ends_with" {
+        let .Some(named) = call.names else { t.says.push(.Answer(number, tile.failed("no block was authorized"))); return }
+        t.says.push(.With(named.block))
+        t.says.push(.Answer(number, .Ok(tile.answer("{}"))))
+        return
+    }
+    t.asked.push(number)
+    put_of(mut t.tx, CALL, number, std.bytes.of_str("{\"method\":${q(call.method)},\"args\":${q(std.text.from_utf8_lossy(call.args.bytes))}}"))
+    t.owes = true
+}
+
+/// Has the next picture made when the server would take one, and sees that the other process is there.
+priv fn Window.goes_on(mut t: Window, now: u64) {
+    if !t.has_begun || t.over is .Some(_) { return }
+    if t.is_watched() && (t.is_new || !t.is_filming) && !t.outlets.any({ o => o.is_busy }) {
+        let which: u8 = 0
+        for i in 0..t.outlets.len() { if t.outlets[i].is_watched { which = which | (1u8 << i.to_u8()) } }
+        t.tell(FILM, [if t.is_new { 1 } else { 0 }, which])
+        t.is_new = false
+        t.is_filming = true
+    }
+    if t.owes && t.doubted is .None { put(mut t.tx, THERE, []); t.owes = false; t.doubted = .Some(now) }
+}
+
+priv fn Window.heard(mut t: Window, what: u8, body: Vec<u8>, now: u64) {
+    match what {
+        STARTED => { t.has_begun = true; t.by = tile.NEVER; t.says.push(.Started) },
+        CANNOT => { t.why = .Some(std.text.from_utf8_lossy(body)); t.says.push(.Kill(now + LEAVES_WITHIN)) },
+        STATUS => t.is_now(body),
+        THERE => t.doubted = .None,
+        PICTURE => t.drawn(body),
+        OVER => { t.over = .Some(if number_at(body, 0) is .Some(code) { .Exited(wire.OutcomeExited { code: std.num.min(code, 255).to_i32() }) } else { .Finished(wire.OutcomeFinished { ok: !body.is_empty() }) }); t.says.push(.Kill(now + LEAVES_WITHIN)) },
+        _ => t.answered(what, body),
+    }
+}
+
+priv fn Window.is_now(mut t: Window, body: Vec<u8>) {
+    let .Ok(v) = try std.json.Value.parse_bytes(body) else { return }
+    let text = tile.text_of(v, "title") ?? ""
+    let note: Option<str> = if v.get_view("note") is .Some(_) { tile.status_line(tile.text_of(v, "note") ?? "") } else { .None }
+    t.status = wire.Status { title: tile.status_line(text), note }
+    t.says.push(.Status(t.status.clone()))
+}
+
+priv fn Window.drawn(mut t: Window, body: Vec<u8>) {
+    t.is_filming = false
+    let (.Some(width), .Some(height), .Some(scale)) = (number_at(body, 1), number_at(body, 5), number_at(body, 9)) else { return }
+    let i = body[0].to_u64()
+    if i >= t.outlets.len() { return }
+    let scale: Option<u16> = if scale == 0 { .None } else { .Some(std.num.min(scale, 65535).to_u16()) }
+    t.outlets[i].draw(body[13..].to_vec())
+    t.outlets[i].show(.Some(tile.Size { width, height, scale, json: measure(width, height, scale) }), mut t.says)
+}
+
+priv fn Window.answered(mut t: Window, what: u8, body: Vec<u8>) {
+    let .Some(number) = number_of(body) else { return }
+    let .Some(at) = t.asked.find_index({ n => n == number }) else { return }
+    let _ = t.asked.remove(at) ?? 0
+    let rest = body[8..].to_vec()
+    t.says.push(.Answer(number, match what {
+        LOOK => .Ok(wire.Opaque { format: PNG, bytes: rest }),
+        REFUSED => .Err(.Refused(std.text.from_utf8_lossy(rest))),
+        FAILED => .Err(.Failed(std.text.from_utf8_lossy(rest))),
+        _ => .Ok(wire.Opaque { format: FORMAT, bytes: rest }),
+    }))
+}
+
+priv fn Window.ended(mut t: Window, never: Option<str>, log: str) {
+    t.doubted = .None
+    t.by = tile.NEVER
+    for number in std.mem.take(mut t.asked) { t.says.push(.Answer(number, tile.failed("the screen is gone"))) }
+    if !t.has_begun { t.says.push(.CanNot { stage: t.stage.clone(), why: t.why.clone() ?? never.clone() ?? "what holds its screen ended" }); return }
+    // One that was killed or that hung said nothing. Then the tile stays, and can be run again.
+    t.says.push(.Over(t.over.clone() ?? if t.is_asked_to_end { .Finished(wire.OutcomeFinished { ok: true }) } else { .Unobserved }))
+}

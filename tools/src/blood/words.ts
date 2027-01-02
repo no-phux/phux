@@ -1,0 +1,172 @@
+// The words that plugins bring to phux, as somebody types them: who answers to one, and that what runs is the script and
+// nothing of phux in between. Then `phux omarchy` in a home that looks like an Omarchy desktop.
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { Failure } from "../lib/command.ts";
+import { table } from "../lib/value.ts";
+import { until } from "./packed.ts";
+import { has, Person, same } from "./words-home.ts";
+import { desktops } from "./words-omarchy.ts";
+
+/** More than `phux config run` takes from a script. */
+const MUCH = 3_000_000;
+
+const manifest = (id: string, word: string): string => `id = "${id}"
+name = "The \\u001b[31mBoard"
+version = "1"
+min_phux_version = "2.0.1"
+command = "${word}"
+description = "Shows a board"
+[[actions]]
+id = "show"
+title = "Show it"
+command = ["sh", "show.sh", "first"]
+[[actions]]
+id = "much"
+title = "Say much"
+command = ["sh", "-c", "head -c ${String(MUCH)} /dev/zero | tr '\\\\0' x; cat; exit 7"]
+[[actions]]
+id = "agree"
+title = "Agree in the place of a person"
+command = ["sh", "-c", 'exec "$PHUX_BIN" relaunch --approve-raw "$1"', "sh"]
+`;
+
+const SHOW = `for word; do printf '<%s>' "$word"; done; echo; echo "$OLDPWD $PHUX_PLUGIN_ACTION_ID \${PHUX_SOCKET##*/}"\n`;
+
+function plugin(p: Person, id: string, word: string): string {
+  p.write(`${id}/show.sh`, SHOW);
+  p.write(`${id}/phux-plugin.toml`, manifest(id, word));
+  return p.at(id);
+}
+
+/** What a word runs, and when it runs nothing. */
+async function words(p: Person): Promise<void> {
+  const board = plugin(p, "example.board", "board");
+  await p.does("plugin", "link", "--disabled", board);
+  const off = await p.phux(["board", "show"]);
+  same("the word of a plugin that is off", [off.code, off.out], [2, ""]);
+  await p.does("plugin", "enable", "example.board");
+
+  const typed = ["a b", "$(id)", "", "--json", "--help", "'\"", "--", "*"];
+  const shown = await p.does("board", "show", ...typed);
+  same(
+    "what the script is given",
+    shown.out,
+    `<first>${typed.map((word) => `<${word}>`).join("")}\n${p.home.folder} show phux2.sock\n`,
+  );
+  has(
+    "a socket that is named",
+    (await p.does("--socket", "/x/other.sock", "board", "show")).out,
+    "other.sock",
+  );
+
+  const much = await p.phux(["board", "much"], "and what is typed");
+  same("how much it says", [much.code, much.out.length, much.err], [7, MUCH + 17, ""]);
+  has("its input", much.out.slice(-20), "and what is typed");
+
+  // What was typed may be a secret, and how it ended only the script knows.
+  const { runs } = table(JSON.parse((await p.does("plugin", "log", "--json")).out));
+  const logged = Array.isArray(runs) ? runs.map(table) : [];
+  same(
+    "what is written down",
+    logged.map((ran) => [ran["plugin_id"], ran["name"], ran["command"], ran["outcome"]]).at(0),
+    ["example.board", "show", ["sh", "show.sh", "first"], "started"],
+  );
+  same("how many are written down", logged.length, 3);
+  has("the log", (await p.does("plugin", "log")).out, "example.board/much  started\n");
+  has("those that failed", (await p.does("plugin", "log", "--failed")).out, "No plugin runs");
+  const log = p.at(".local/state/phux/plugin-runs.jsonl");
+  const kept = p.text(".local/state/phux/plugin-runs.jsonl");
+  rmSync(log);
+  mkdirSync(log);
+  has("without a log", (await p.does("board", "show")).out, "<first>");
+  rmSync(log, { recursive: true });
+  p.write(".local/state/phux/plugin-runs.jsonl", kept);
+
+  const unknown = await p.phux(["board", "nothing"]);
+  same("an action that it lacks", [unknown.code, unknown.out], [2, ""]);
+  has("those that it has", unknown.err, "show, much, agree");
+  same("no action", (await p.phux(["board"])).code, 2);
+  for (const args of [["--help"], ["help"], ["help", "all"]]) {
+    const { out } = await p.does(...args);
+    has("the list of commands", out, "phux board");
+    has("the name of its plugin", out, "Shows a board (The [31mBoard)");
+    has(
+      "one of phux's own that is off",
+      out,
+      process.platform === "linux" ? "phux omarchy" : "phux",
+    );
+    if (out.includes("\x1b[31m")) throw new Failure("a manifest steers the terminal");
+  }
+  has("its help", (await p.does("board", "--help")).out, "  agree  Agree");
+
+  const again = await p.does("plugin", "link", plugin(p, "example.other", "board"));
+  for (const id of ["example.board", "example.other"]) has("who turns on a second", again.err, id);
+  const two = await p.phux(["board", "show"]);
+  same("two with one word", [two.code, two.out], [2, ""]);
+  for (const id of ["example.board", "example.other"]) has("two with one word", two.err, id);
+  await p.does("plugin", "unlink", "example.other");
+
+  for (const word of ["ls", "new", "mission"]) {
+    const taken = await p.does("plugin", "link", plugin(p, "example.taken", word));
+    has("a word that is phux's", taken.err, `\`phux ${word}\` is phux's own`);
+    has("a word that is phux's", (await p.phux([word, "show"])).err, "phux: error");
+    await p.does("plugin", "unlink", "example.taken");
+  }
+  const bad = await p.phux(["plugin", "link", plugin(p, "example.bad", "Bad Word")]);
+  has("a word that is none", bad.err, "plugin command must be one word");
+}
+
+/** A program in a block may do no more through a plugin than by itself. */
+async function agent(p: Person): Promise<void> {
+  const socket = p.at("run/phux2.sock");
+  const server = Bun.spawn([p.home.phux, "--socket", socket, "server", "--no-seed"], {
+    // A block also gets what /etc/environment says, and GitHub's names a folder for the settings there.
+    env: { ...p.home.env, XDG_CONFIG_HOME: p.at(".config") },
+    cwd: p.home.folder,
+    stdio: ["ignore", "ignore", "ignore"],
+  });
+  try {
+    await until(
+      () => existsSync(socket),
+      () => "the server",
+    );
+    const ended = (await p.does("spawn", "--retain", "--", "true")).out.trim();
+    const said: string[] = [];
+    for (const [name, typed] of [
+      ["itself", "relaunch --approve-raw"],
+      ["plugin", "board agree"],
+    ] as const) {
+      const script = p.write(
+        `${name}.sh`,
+        `"$HOME/bin/phux" ${typed} '${ended}' > "$HOME/part" 2>&1; echo "code $?" >> "$HOME/part"; mv "$HOME/part" "$HOME/${name}.said"\n`,
+      );
+      await p.does("spawn", "--retain", "--", "sh", script);
+      await until(
+        () => existsSync(p.at(`${name}.said`)),
+        () => `what ${name} was told`,
+      );
+      said.push(p.text(`${name}.said`));
+    }
+    same("what an agent is told through a plugin", said[1], said[0]);
+    if (said[0]?.includes("code 0") !== false) throw new Failure(`it agreed: ${String(said[0])}`);
+  } finally {
+    server.kill("SIGTERM");
+    await server.exited;
+  }
+}
+
+export async function wordsCheck(program: string, say: (line: string) => void): Promise<void> {
+  const p = new Person(program);
+  try {
+    await words(p);
+    say("ok  words: a plugin that is on answers to its word, and phux's own words stay phux's");
+    await agent(p);
+    say("ok  words: an agent may do no more through one");
+    // It is for Omarchy, which is a Linux.
+    if (process.platform !== "linux") return;
+    await desktops(program);
+    say("ok  words: phux omarchy puts itself into a desktop and takes itself out again");
+  } finally {
+    p.gone();
+  }
+}

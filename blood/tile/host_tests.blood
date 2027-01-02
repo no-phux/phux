@@ -1,0 +1,131 @@
+namespace tile
+
+/// A kind of block that says what it hears.
+priv struct Echo { says: Vec<Say> = [], ticks: u64 = NEVER }
+
+impl Tile for Echo {
+    fn folder() -> str { "echoes" }
+    fn declaration() -> str { "{}" }
+    fn review(saved: wire.Opaque, kept: Option<wire.Opaque>) -> (wire.Opaque, wire.StartSummary) { (saved.clone(), wire.StartSummary { argv: [] }) }
+    fn begin(start: Start, now: u64) -> Self { Echo { says: [.Started] } }
+    fn does(mut t: Self, move order: Order, now: u64) {
+        match move order {
+            .Call(_, call) if call.method == "errand" => t.says.push(.Errand { argv: ["cat"], input: "hi" }),
+            .Call(n, call) if call.method == "who" => {
+                let who = "${call.from is .Some(_)} ${call.operation is .Some(_)} ${if call.names is .Some(one) { "@${one.alias.n}" } else { "nobody" }}"
+                t.says.push(.Answer(n, .Ok(answer(who))))
+            },
+            .Call(n, call) => t.says.push(.Answer(n, .Ok(call.args))),
+            .Did(why) => t.says.push(.Event { name: "did", body: answer(why ?? "well") }),
+            .Input(_) => for body in [1u8, 2] { t.says.push(.Picture(Picture { output: "a", format: "x", body: [body] })) },
+            .Again => t.says.push(.Status(wire.Status { title: .Some("again") })),
+            .Stop(_) => t.says.push(.Over(.Finished(wire.OutcomeFinished { ok: true }))),
+            _ => {},
+        }
+    }
+    fn hears(mut t: Self, bytes: [u8], now: u64) {}
+    fn due(t: Self) -> u64 { t.ticks }
+    fn wakes(mut t: Self, now: u64) {}
+    fn take_says(mut t: Self) -> Vec<Say> { std.mem.take(mut t.says) }
+}
+
+priv const KEY: str = r#""block":"aaaaaaaaaaaaaaaaaaaaaaaaaa","run":1"#
+
+priv fn said(mut h: Host<Echo>) -> str {
+    h.step(0)
+    for what in move std.mem.take(mut h.to_do) { if what is .Tidy(n, _) { h.tidied(n) } }
+    let all = ""
+    while h.lines.pop_front() is .Some(line) { all = "$all${std.text.from_utf8_lossy(line.view_of())}" }
+    all
+}
+
+priv fn tells(mut h: Host<Echo>, line: str) -> str { h.hears(hear(std.bytes.of_str(line)), "/f", .Ok([]), 0); said(mut h) }
+
+priv fn greeted(mut h: Host<Echo>, runs: str) -> str {
+    let line = "{\"type\":\"creator_ready\",\"generation\":3,\"proof\":\"cA==\",\"limits\":{\"credit\":100},\"runs\":[$runs]}"
+    let .Ready(r) = hear(std.bytes.of_str(line)) else { return "not ready: $line" }
+    h.comes_back(r, 0)
+    said(mut h)
+}
+
+priv const START: str = r#"{"type":"block_start","start":{"block":{"host":"aaaaaaaaaaaaaaaaaaaaaaaaaa","block":"aaaaaaaaaaaaaaaaaaaaaaaaaa"},"run":1,"flavor":"echo","options":{"format":"x","bytes":""}}}"#
+priv const RUN: str = r#"{"block":{"host":"aaaaaaaaaaaaaaaaaaaaaaaaaa","block":"aaaaaaaaaaaaaaaaaaaaaaaaaa"},"run":1,"flavor":"echo","state":"running"}"#
+
+test "one is started, asked and closed" {
+    let h: Host<Echo> = Host.new()
+    assert greeted(mut h, "") == "{\"type\":\"list_done\",\"generation\":3}\n"
+    assert tells(mut h, START).starts_with(r#"{"type":"block_started","block":"aaaaaaaaaaaaaaaaaaaaaaaaaa","run":1,"generation":3}"#)
+    let answer = tells(mut h, "{\"type\":\"block_call\",\"request\":7,\"of\":{$KEY},\"call\":{\"method\":\"m\",\"args\":{\"format\":\"y\",\"bytes\":\"YQ==\"}}}")
+    assert answer == "{\"type\":\"block_result\",\"request\":7,\"answer\":{\"ok\":{\"format\":\"y\",\"bytes\":\"YQ==\"}}}\n"
+    assert tells(mut h, "{\"type\":\"block_stop\",$KEY,\"how\":\"now\"}").contains(r#""type":"block_ended""#)
+    assert h.is_empty()
+    assert tells(mut h, "{\"type\":\"block_stop\",$KEY,\"how\":\"now\"}").contains("unobserved")
+}
+
+test "only the newest picture waits for its turn" {
+    let h: Host<Echo> = Host.new()
+    let _ = greeted(mut h, "")
+    let _ = tells(mut h, START)
+    assert tells(mut h, "{\"type\":\"block_input\",$KEY,\"input\":{\"body\":\"\"}}") == ""
+    h.shows(0)
+    assert said(mut h).contains(r#""body":"Ag==""#)
+    h.shows(0)
+    assert said(mut h) == ""
+}
+
+test "what ended while nobody heard is said when the server is back" {
+    let h: Host<Echo> = Host.new()
+    let _ = greeted(mut h, "")
+    let _ = tells(mut h, START)
+    h.is_alone()
+    assert greeted(mut h, RUN).contains(r#""type":"run_resumed""#)
+    h.is_alone()
+    h.stops_all(0, 0)
+    assert said(mut h) == ""
+    let back = greeted(mut h, RUN)
+    assert back.contains("run_resumed") && back.contains(r#""ok":true"#)
+    // One that began before this program did.
+    assert greeted(mut h, RUN).contains("unobserved")
+}
+
+test "one that the server does not know any more ends" {
+    let h: Host<Echo> = Host.new()
+    let _ = greeted(mut h, "")
+    let _ = tells(mut h, START)
+    let _ = greeted(mut h, "")
+    assert h.is_empty()
+}
+
+test "a line that is none asks for nothing" {
+    for line in ["", "[", "{}", "{\"type\":\"block_start\"}", "{\"type\":\"block_input\",\"block\":1}", "{\"type\":\"creator_ready\"}"] {
+        let heard = hear(std.bytes.of_str(line))
+        assert heard is .Note(_) || heard is .Nothing
+    }
+}
+
+test "a call says who asks, and which block the server found" {
+    let h: Host<Echo> = Host.new()
+    let _ = greeted(mut h, "")
+    let _ = tells(mut h, START)
+    let call = "\"method\":\"who\",\"args\":{\"format\":\"y\",\"bytes\":\"\"}"
+    let of = "{\"type\":\"block_call\",\"request\":7,\"of\":{$KEY},\"call\":{$call"
+    let from = r#","from":{"party":{"principal":"owner"},"evidence":"issued","label":null},"operation":"aaaaaaaaaaaaaaaaaaaaaaaaaa""#
+    assert tells(mut h, "$of}}").contains(std.enc.base64_str(std.bytes.of_str("false false nobody"), .Standard))
+    assert tells(mut h, "$of$from,\"names\":{\"block\":\"aaaaaaaaaaaaaaaaaaaaaaaaaa\",\"alias\":12}}}").contains(std.enc.base64_str(std.bytes.of_str("true true @12"), .Standard))
+}
+
+test "an errand has a folder of its own, and who sent it hears how it went" {
+    for (code, how) in [(0i32, "well"), (1, "no mail")] {
+        let h: Host<Echo> = Host.new()
+        let _ = greeted(mut h, "")
+        let _ = tells(mut h, START)
+        h.hears(hear(std.bytes.of_str("{\"type\":\"block_call\",\"request\":7,\"of\":{$KEY},\"call\":{\"method\":\"errand\",\"args\":{\"format\":\"y\",\"bytes\":\"\"}}}")), "/f", .Ok([]), 0)
+        h.step(0)
+        let (n, home) = (0u64, "")
+        for what in move std.mem.take(mut h.to_do) { if what is .Run { n: one, home: at, .. } { n = one; home = at.clone() } }
+        assert home == "/f/errand-$n"
+        h.program_ended(n, .Some(code), .None, "no mail\n", 0)
+        let event = said(mut h)
+        assert event.contains(r#""type":"block_event""#) && event.contains(std.enc.base64_str(std.bytes.of_str(how), .Standard))
+    }
+}

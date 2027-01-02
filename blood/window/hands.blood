@@ -1,0 +1,139 @@
+/// Hands on a screen of a Mac, or on a window, on a thread of their own: a Mac takes its time.
+namespace window
+
+/// A program needs a moment until it is in front, and how long that is waited for.
+priv const COMES_WITHIN_MS: u64 = 150
+priv const GIVES_UP_AFTER: u64 = 1000 * tile.MS
+/// Two clicks within this time and at one place are one double click.
+priv const TWICE_WITHIN: u64 = 400 * tile.MS
+
+pub enum Does {
+    Begins(Target),
+    Acts(Vec<Act>),
+    /// To this part of the width and of the height.
+    Points(f64, f64),
+    Button(u32, bool),
+    /// By so many points.
+    Turns(f64, f64),
+    /// The left button, at this point of the desktop.
+    Clicks(f64, f64),
+}
+
+pub struct Hands { does: std.sync.Channel<Does> }
+
+pub fn Hands.close(move h: Hands) { let Hands { does } = move h; does.release() }
+
+priv struct Doing {
+    target: Target,
+    /// Where it was when a button went down.
+    place: Option<Place> = .None,
+    x: f64 = 0.0,
+    y: f64 = 0.0,
+    held: u16 = 0,
+    /// Which button is down.
+    button: Option<u32> = .None,
+    /// When and where it was pressed last, and how often in a row.
+    clicked: Option<(u64, (f64, f64), i64)> = .None,
+}
+
+/// The thread. Fork it.
+pub fn Hands.works(h: Hands) needs { OnMac } {
+    if !(std.os.target() is .MacOs) { return }
+    let target = match h.does.recv() ?? { return } { .Begins(target) => target, _ => return }
+    let d = Doing { target }
+    loop {
+        let what = h.does.recv() ?? { return }
+        d.does(what) catch { no => std.sys.Stdio.eprintln("something was not done in a window: ${no.why}") }
+    }
+}
+
+priv fn rests_ms(ms: u64) needs { std.os.Libc } { let _ = ready([], ms) }
+
+/// Whether what is done now lands there: on whatever lies on top, and what is typed in the window of the program that takes keys.
+priv fn Doing.is_ready(d: Doing, there: Place, types: bool) -> bool needs { OnMac } fails { Gone } {
+    if !there.is_front { return false }
+    if !types || !(d.target is .Window(_, _)) { return true }
+    let shown = d.target.shown() ?? { return true }
+    shown.meant.takes_keys()?
+}
+
+priv fn Doing.seen(d: Doing) -> Place needs { OnMac } fails { Gone } { d.target.place()? ?? { fail gone("it shows nothing now") } }
+
+/// Where it is now, in front, and to type in. While a button is held it stays where it was.
+priv fn Doing.comes(mut d: Doing, types: bool) -> Place needs { OnMac } fails { Gone } {
+    if d.button is .Some(_) { if d.place is .Some(place) { return place } }
+    d.place = .None
+    let there = d.seen()?
+    let is_ready = d.is_ready(there, types)?
+    if !is_ready && d.target.pid() != 0 {
+        if d.target is .Window(_, _) { if d.target.shown() is .Some(shown) { shown.meant.raises()? } }
+        let _ = Mac.to_front(d.target.pid())
+        let ends = std.sys.Clock.now() + GIVES_UP_AFTER
+        while !is_ready && std.sys.Clock.now() < ends {
+            rests_ms(COMES_WITHIN_MS)
+            there = d.seen()?
+            is_ready = d.is_ready(there, types)?
+        }
+    }
+    if !is_ready { fail gone("another window stays in front of it") }
+    d.place = .Some(there)
+    there
+}
+
+priv fn Doing.does(mut d: Doing, what: Does) needs { OnMac } fails { Gone } {
+    may_act()?
+    let place = d.comes(what is .Acts(_))?
+    match what {
+        .Begins(_) => {},
+        .Acts(acts) => {
+            // Another program may draw a dialog, such as the one that saves, and only what comes from the keyboard gets there.
+            let pid = d.target.pid()
+            let own = if pid != 0 && Mac.is_asking(pid) == 0 { pid } else { 0 }
+            for act in acts { d.acts(act, own)? }
+        },
+        .Points(x, y) => {
+            d.x = place.x + x * place.width
+            d.y = place.y + y * place.height
+            d.moves()?
+        },
+        .Button(which, is_down) => d.presses(which, is_down)?,
+        .Clicks(x, y) => {
+            if !place.has(x, y) { fail gone("that is not in the window that is shown") }
+            d.x = x
+            d.y = y
+            d.moves()?
+            d.presses(0, true)?
+            d.presses(0, false)?
+        },
+        .Turns(dx, dy) => taken_by_mac(Mac.wheel(dx, dy))?,
+    }
+}
+
+priv fn taken_by_mac(how: i32) fails { Gone } { if how == 0 { fail gone("macOS takes no input") } }
+
+priv fn Doing.acts(mut d: Doing, act: Act, own: i32) needs { OnMac } fails { Gone } {
+    match act {
+        .Holds(held) => d.held = held,
+        .Types(key) => taken_by_mac(Mac.key(key.code, if key.is_down { 1 } else { 0 }, flags(key.held), std.bytes.of_str(key.text), own))?,
+        // Of a screen with Linux.
+        _ => {},
+    }
+}
+
+priv fn Doing.times(d: Doing) -> i64 { if d.clicked is .Some(one) { one.2 } else { 1 } }
+
+priv fn Doing.moves(d: Doing) needs { OnMac } fails { Gone } {
+    taken_by_mac(Mac.pointer(d.x, d.y, 0, if d.button is .Some(which) { std.num.min(which, 31).to_i32() } else { -1 }, flags(d.held), d.times()))?
+}
+
+priv fn Doing.presses(mut d: Doing, which: u32, is_down: bool) needs { OnMac } fails { Gone } {
+    // It never went down, as something else was in front then.
+    if !is_down && d.button != Option.Some(which) { return }
+    if is_down {
+        let now = std.sys.Clock.now()
+        let times = if d.clicked is .Some((when, at, times)) { if now < when + TWICE_WITHIN && at.0 == d.x && at.1 == d.y { times + 1 } else { 1 } } else { 1i64 }
+        d.clicked = .Some((now, (d.x, d.y), times))
+    }
+    d.button = if is_down { .Some(which) } else { .None }
+    taken_by_mac(Mac.pointer(d.x, d.y, if is_down { 1 } else { 2 }, std.num.min(which, 31).to_i32(), flags(d.held), d.times()))?
+}

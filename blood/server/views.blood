@@ -1,0 +1,412 @@
+/// What clients look at. A view begins with a picture that the creator draws, and goes on with what the run puts out.
+/// One that falls behind gets a new picture, and slows nobody. blood/model/views.blood has the same in small.
+namespace phuxd
+
+/// A creator that did not draw by then is taken to be away.
+priv const DRAWS_NS: u64 = 10_000_000_000
+/// So long a picture waits for the output that it already has in it.
+priv const COMES_NS: u64 = 250_000_000
+/// Most bytes of what a client sends up that are kept.
+pub const UP_BYTES: u64 = 4096
+
+/// What is looked at is looked through for each view, so nobody has more of them than this.
+pub const MOST_VIEWS: u64 = 1024
+
+/// What a view asks has its numbers above those of the other questions.
+pub const VIEWS: u64 = 0x8000_0000
+
+/// A view of a client.
+@derive(Copy, Eq, Ord)
+pub struct At { pub client: u32, pub stream: wire.StreamId }
+
+/// A picture, and the last of the output that is in it.
+pub struct Picture { pub format: str, pub after: u64, pub size: Option<wire.Size>, pub leaves_out: bool, pub body: Vec<u8> }
+
+/// Output that came while a picture is drawn.
+pub struct Held {
+    /// The question that the picture answers.
+    asked: u64 = 0,
+    /// The view had all up to here.
+    from: Option<u64> = .None,
+    drawn: Option<Picture> = .None,
+    chunks: Vec<(u64, Vec<u8>)> = [],
+    bytes: u64 = 0,
+    /// All up to this one was too much to keep.
+    lost: u64 = 0,
+}
+
+pub enum Goes {
+    Waits(Held),
+    /// It has all up to this one.
+    Follows(u64),
+    /// It skips everything until its client has read more.
+    Behind,
+    /// It has this version, and only the newest counts.
+    Shows(u64),
+}
+
+pub struct View {
+    pub block: wire.BlockKey,
+    pub run: wire.RunId,
+    pub output: str,
+    pub format: str,
+    /// What may be typed, by its place in this list.
+    pub input: Vec<str>,
+    pub only_looks: bool,
+    pub gives_way: bool,
+    pub goes: Goes,
+    pub cuts: u32 = 0,
+    /// How large the last picture was, and whether something was left out of it.
+    pub size: Option<wire.Size> = .None,
+    pub lacks: bool = false,
+    /// What its client sent up, until it was sent the picture for that.
+    pub up: Option<Vec<u8>> = .None,
+    /// Since when it waits, compared with others.
+    pub turn: u64 = 0,
+    pub missed: bool = false,
+    pub ending: Option<wire.EndWhy> = .None,
+    /// How many pictures may be on the way, if its client says which it has shown.
+    pub pace: Option<Pace> = .None,
+}
+
+pub struct Newest { pub run: wire.RunId, pub version: u64, pub format: str, pub size: Option<wire.Size>, pub body: Vec<u8> }
+
+pub struct Views {
+    pub all: std.BTreeMap<At, View>,
+    /// The newest of each output that shows only that.
+    pub newest: std.BTreeMap<(wire.BlockKey, str), Newest>,
+    pub asked: u64 = 0,
+    pub turns: u64 = 0,
+    /// The buttons of a mouse that each holds down.
+    pub pressed: std.BTreeMap<At, Vec<i32>>,
+}
+
+pub fn Views.new() -> Views { Views { all: std.BTreeMap.new(), newest: std.BTreeMap.new(), pressed: std.BTreeMap.new() } }
+
+pub fn Views.where(v: Views, is_one: (At, View) -> bool) -> Vec<At> {
+    let out: Vec<At> = []
+    v.all.for_each { at, one => if is_one(at, one) { out.push(at) } }
+    out
+}
+
+pub fn Views.of_client(v: Views, client: u32) -> Vec<At> { v.where({ at, _v => at.client == client }) }
+
+pub fn Views.of_block(v: Views, block: wire.BlockKey, run: Option<wire.RunId>) -> Vec<At> {
+    v.where({ _at, one => one.block == block && (run is .None || run == Option.Some(one.run)) })
+}
+
+/// Whether one of its views skipped something, or shows only the newest.
+pub fn Views.waits_for(v: Views, client: u32) -> bool {
+    !(v.where({ at, one => at.client == client && (one.goes is .Behind || one.goes is .Shows(_)) })).is_empty()
+}
+
+/// Whether another view of the same client waits for longer.
+pub fn Views.is_after(v: Views, at: At, turn: u64) -> bool {
+    !(v.where({ other, one => other.client == at.client && one.missed && one.turn < turn && one.goes is .Waits(_) })).is_empty()
+}
+
+pub fn Views.took_turn(mut v: Views, at: At) {
+    v.turns += 1
+    let turn = v.turns
+    v.put(at, { one => one.turn = turn; one.missed = false })
+}
+
+pub fn Views.put(mut v: Views, at: At, edit: (mut View) -> ()) {
+    let one = v.all.remove(at) ?? { return }
+    edit(mut one)
+    v.all.insert(at, one)
+}
+
+priv fn Held.keep(mut h: Held, seq: u64, body: [u8]) {
+    h.bytes += body.len()
+    h.chunks.push((seq, body.to_vec()))
+    if h.bytes > BEHIND { h.lost = seq; h.chunks.clear(); h.bytes = 0 }
+}
+
+/// A picture that has more in it than the view was given, which then would come twice.
+priv fn Held.is_early(h: Held, after: u64) -> bool {
+    let last = if h.chunks.is_empty() { h.lost } else { h.chunks[h.chunks.len() - 1].0 }
+    if h.from is .Some(from) { after > std.num.max(from, last) } else { false }
+}
+
+/// A run put out more.
+pub fn Host.put_out(mut h: Host, s: creator.StreamOutput) {
+    for at in h.views.of_block(s.block, .Some(s.run)) { h.chunk(at, s.output, s.seq, s.bytes) }
+}
+
+priv enum Step { Nothing, Cut(Picture), Say, Draw }
+
+pub fn Host.chunk(mut h: Host, at: At, output: str, seq: u64, body: [u8]) {
+    let .Some(i) = h.at(at.client) else { return }
+    let (behind, chunk) = (h.clients[i].out.is_behind(at.stream), h.clients[i].chunk)
+    let (step, cuts): (Step, u32) = (.Nothing, 0)
+    h.views.put(at, { v =>
+        if v.output != output { return }
+        cuts = v.cuts
+        match v.goes {
+            .Behind | .Shows(_) => {},
+            .Waits(held) => {
+                let held = held.clone()
+                held.keep(seq, body)
+                if held.drawn is .Some(p) { if p.after <= seq { step = .Cut(p.clone()); held.drawn = .None } }
+                v.goes = .Waits(held)
+            },
+            .Follows(last) => {
+                if seq <= last { return }
+                if behind { v.goes = .Behind } else if seq == last + 1 && body.len() <= chunk { v.goes = .Follows(seq); step = .Say } else { step = .Draw }
+            },
+        }
+    })
+    match step {
+        .Nothing => {},
+        .Cut(p) => h.cut(at, p, true),
+        .Say => h.clients[i].out.say(server.Output { stream: at.stream, cut: cuts, seq, bytes: body.to_vec() }, .Some(at.stream), false),
+        .Draw => { h.draw(at); h.chunk(at, output, seq, body) },
+    }
+}
+
+/// A creator drew a picture: one that a view asked for, or one for everybody since output alone does not lead there.
+pub fn Host.came_cut(mut h: Host, s: creator.Cut) {
+    let p = Picture { format: s.format.clone(), after: s.after, size: s.size.clone(), leaves_out: s.leaves_out == Option.Some(true), body: s.bytes.clone() }
+    let ours = h.views.where({ _, v => v.block == s.block && v.run == s.run && v.output == s.output })
+    for at in ours {
+        let .Some(v) = h.views.all.get_cloned(at) else { continue }
+        if s.request_id is .Some(n) {
+            if v.goes is .Waits(held) { if held.asked == n.to_u64() { h.drawn(at, p) } }
+            continue
+        }
+        // Who has the last output needs no picture of the end.
+        if s.why == Option.Some(.Final) {
+            let has_all = if v.goes is .Follows(last) { last >= p.after } else { false }
+            if has_all && v.size == p.size && !(v.lacks && !p.leaves_out) { continue }
+        }
+        h.cut(at, p, false)
+    }
+}
+
+pub fn Host.drawn(mut h: Host, at: At, p: Picture) {
+    let (waits, asked) = (false, 0u64)
+    h.views.put(at, { v =>
+        if v.goes is .Waits(held) { if v.ending is .None && held.is_early(p.after) {
+            waits = true
+            asked = held.asked
+            v.goes = .Waits(Held { drawn: .Some(p.clone()), ..held.clone() })
+        } }
+    })
+    if waits { h.timer(COMES_NS, .Early { at, asked }) } else { h.cut(at, p, true) }
+}
+
+/// Sends a picture, if its client reads enough. `own` if this view asked for it.
+pub fn Host.cut(mut h: Host, at: At, p: Picture, own: bool) {
+    let .Some(i) = h.at(at.client) else { return }
+    let .Some(v) = h.views.all.get_cloned(at) else { return }
+    if p.format != v.format { return h.draw(at) }
+    let chunk = h.clients[i].chunk
+    let is_small = p.body.len() <= chunk
+    let waits = if is_small { h.clients[i].out.is_behind(at.stream) } else { h.clients[i].out.is_full() }
+    if waits || v.goes is .Behind { return h.views.put(at, { one => one.missed = true; one.goes = .Behind }) }
+    let of: Option<wire.StreamId> = .Some(at.stream)
+    let chunks: Vec<(u64, Vec<u8>)> = []
+    if v.goes is .Waits(held) {
+        if held.lost > p.after { return h.draw(at) }
+        // What the view did not get yet and the picture has goes first, so that nothing that it looks for is missing.
+        let next = if held.from is .Some(from) { from + 1 } else { 0 }
+        for one in held.chunks {
+            if one.0 > p.after { chunks.push((one.0, one.1.clone())); continue }
+            if one.0 != next || one.1.len() > chunk { continue }
+            h.clients[i].out.say(server.Output { stream: at.stream, cut: v.cuts, seq: one.0, bytes: one.1.clone() }, of, false)
+            next += 1
+        }
+    }
+    let cut = v.cuts + 1
+    h.views.put(at, { one => one.cuts = cut; one.goes = .Follows(p.after); one.size = p.size.clone(); one.lacks = p.leaves_out; if own { one.up = .None } })
+    h.clients[i].send_picture(at, cut, p, !is_small)
+    h.views.took_turn(at)
+    for one in chunks { h.chunk(at, v.output, one.0, one.1) }
+    let is_owed = if h.views.all.get_cloned(at) is .Some(now) { now.up is .Some(_) && now.goes is .Follows(_) } else { false }
+    if is_owed { h.draw(at) } else { h.end_if_done(at) }
+}
+
+/// What the client sent up whose view this picture is for. Only creators in this process get it.
+pub fn Host.up_for(h: Host, what: wire.ToCreator) -> Option<Vec<u8>> {
+    let .View(m) = what else { return .None }
+    let up: Option<Vec<u8>> = .None
+    h.views.all.for_each { _, v => if v.goes is .Waits(held) { if held.asked == m.request_id.to_u64() { up = v.up.clone() } } }
+    up
+}
+
+/// Something for whoever serves a view. It is asked for a new picture with that in hand.
+pub fn Host.view_up(mut h: Host, at: At, up: [u8]) {
+    let goes: Option<Goes> = .None
+    h.views.put(at, { v => if !(v.goes is .Shows(_)) && up.len() <= UP_BYTES { v.up = .Some(up.to_vec()); goes = .Some(v.goes.clone()) } })
+    // One that is behind gets its picture once it has caught up.
+    if goes is .Some(now) { if !(now is .Behind) { h.draw(at) } }
+}
+
+pub fn Client.send_picture(mut c: Client, at: At, cut: u32, p: Picture, is_picture: bool) {
+    let of: Option<wire.StreamId> = .Some(at.stream)
+    let leaves_out: Option<bool> = if p.leaves_out { .Some(true) } else { .None }
+    c.out.say(server.CutBegin { stream: at.stream, cut, after: p.after, size: p.size.clone(), format: p.format.clone(), leaves_out }, of, false)
+    let (from, index): (u64, u32) = (0, 0)
+    while from < p.body.len() {
+        let to = std.num.min(from + c.chunk, p.body.len())
+        c.out.say(server.CutChunk { stream: at.stream, cut, index, bytes: p.body[from..to].to_vec() }, of, is_picture)
+        from = to
+        index += 1
+    }
+    c.out.say(server.CutReady { stream: at.stream, cut }, of, false)
+}
+
+/// Has the creator draw it anew. What is put out meanwhile is kept.
+pub fn Host.draw(mut h: Host, at: At) {
+    h.views.asked += 1
+    let asked = h.views.asked % VIEWS | VIEWS
+    let about: Option<(wire.BlockKey, wire.RunId, str, str)> = .None
+    h.views.put(at, { v =>
+        about = .Some((v.block, v.run, v.output.clone(), v.format.clone()))
+        let held = match v.goes { .Waits(held) => held.clone(), .Follows(last) => Held { from: .Some(last) }, _ => Held {} }
+        held.asked = asked
+        held.drawn = .None
+        v.goes = .Waits(held)
+    })
+    let .Some((block, run, output, format)) = about else { return }
+    let told = false
+    if h.m.blocks.get_cloned(block) is .Some(row) { if h.maker_of(row) is .Some(i) {
+        let generation = h.makers[i].generation ?? { return h.end_view(at, .CreatorAway, .None) }
+        h.makers[i].told.push(.View(creator.View { request_id: asked.to_u32(), generation, block, run, output, formats: [format] }))
+        told = true
+    } }
+    if told { h.timer(DRAWS_NS, .Drawn { at, asked }) } else { h.end_view(at, .CreatorAway, .None) }
+}
+
+/// The creators that are to draw the picture with this number.
+pub fn Host.draws_for(h: Host, asked: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    h.views.all.for_each { _, v =>
+        let .Waits(held) = v.goes else { return }
+        if held.asked != asked { return }
+        let .Some(row) = h.m.blocks.get_view(v.block) else { return }
+        if h.maker_of(row) is .Some(i) { out.push(h.makers[i].id) }
+    }
+    out
+}
+
+/// A picture that was asked for can't be had, or the creator took too long.
+pub fn Host.not_drawn(mut h: Host, at: At, asked: u64, why: str) {
+    let .Some(v) = h.views.all.get_cloned(at) else { return }
+    if v.goes is .Waits(held) { if held.asked == asked { h.end_view(at, v.ending ?? .CreatorAway, .Some(why.clone())) } }
+}
+
+/// The output that a picture has in it did not come. It goes out as it is.
+pub fn Host.waited(mut h: Host, at: At, asked: u64) {
+    let p: Option<Picture> = .None
+    h.views.put(at, { v => if v.goes is .Waits(held) { if held.asked == asked { p = held.drawn.clone(); v.goes = .Waits(Held { drawn: .None, ..held.clone() }) } } })
+    if p is .Some(picture) { h.cut(at, picture, true) }
+}
+
+pub fn Host.begin_view(mut h: Host, at: At) {
+    let .Some(v) = h.views.all.get_cloned(at) else { return }
+    if v.goes is .Shows(_) { h.renew(at) } else { h.draw(at) }
+}
+
+/// A client read what was sent to it, so the views that skipped something go on, who waits longest first.
+pub fn Host.caught_up(mut h: Host, client: u32) {
+    let waiting: Vec<(u64, At)> = []
+    h.views.all.for_each { at, v => if at.client == client && (v.goes is .Behind || v.goes is .Shows(_)) { waiting.push((v.turn, at)) } }
+    waiting.sort()
+    for one in waiting { h.begin_view(one.1) }
+}
+
+/// What they show is over. They get the end of it first.
+pub fn Host.end_views(mut h: Host, block: wire.BlockKey, run: Option<wire.RunId>, why: wire.EndWhy) {
+    for at in h.views.of_block(block, run) {
+        let p: Option<Picture> = .None
+        h.views.put(at, { v =>
+            v.ending = .Some(why)
+            if v.goes is .Waits(held) { p = held.drawn.clone(); v.goes = .Waits(Held { drawn: .None, ..held.clone() }) }
+        })
+        if p is .Some(picture) { h.cut(at, picture, true) }
+        if why == .RunEnded { h.renew(at); h.end_if_done(at) } else { h.end_view(at, why, .None) }
+    }
+    if run is .None { for key in h.views.newest.keys_cloned() { if key.0 == block { let _ = h.views.newest.remove(key) } } }
+}
+
+pub fn Host.end_if_done(mut h: Host, at: At) {
+    let .Some(v) = h.views.all.get_cloned(at) else { return }
+    if v.ending is .Some(why) { if v.goes is .Follows(_) { h.end_view(at, why, .None) } }
+}
+
+pub fn Host.end_view(mut h: Host, at: At, why: wire.EndWhy, message: Option<str>) {
+    let .Some(v) = h.views.all.remove(at) else { return }
+    h.lets_go(at, v.block)
+    h.watches(v, false)
+    let last: Option<u64> = match v.goes { .Follows(n) | .Shows(n) => .Some(n), _ => .None }
+    if h.at(at.client) is .Some(i) {
+        h.clients[i].out.say(server.ViewEnd { stream: at.stream, why, last, message: message.clone() }, .Some(at.stream), false)
+    }
+    h.unsized_by(v.block, at)
+}
+
+/// Its creator hears when the first begins to look at an output, and when the last has stopped.
+pub fn Host.watches(mut h: Host, v: View, came: bool) {
+    let others = h.views.where({ _at, one => one.block == v.block && one.run == v.run && one.output == v.output })
+    if !others.is_empty() || v.ending is .Some(_) { return }
+    let .Some(row) = h.m.blocks.get_cloned(v.block) else { return }
+    let .Some(i) = h.maker_of(row) else { return }
+    let generation = h.makers[i].generation ?? { return }
+    h.makers[i].told.push(.OutputWatched(creator.OutputWatched { generation, block: v.block, run: v.run, output: v.output.clone(), watched: came }))
+}
+
+/// A creator has a run that another one may have had: it hears which of its outputs somebody looks at.
+pub fn Host.tell_watched(mut h: Host, block: wire.BlockKey) {
+    let .Some(row) = h.m.blocks.get_cloned(block) else { return }
+    let .Some(flavor) = h.flavor_of(block) else { return }
+    let .Some(i) = h.maker_of(row) else { return }
+    let (generation, run) = (h.makers[i].generation ?? { return }, (row.run ?? { return }).id)
+    for output in flavor.outputs {
+        if output.delivery == .Known(.Log) { continue }
+        let all = h.views.where({ _at, v => v.block == block && v.run == run && v.output == output.name && v.ending is .None })
+        h.makers[i].told.push(.OutputWatched(creator.OutputWatched { generation, block, run, output: output.name.clone(), watched: !all.is_empty() }))
+    }
+}
+
+// ---- Outputs of which only the newest counts ----
+
+/// A run has something newer to show.
+pub fn Host.newest_is(mut h: Host, s: creator.SnapshotOutput) {
+    let key = (s.block, s.output.clone())
+    let version: u64 = 1
+    if h.views.newest.get_view(key) is .Some(had) { if had.run == s.run { version = had.version + 1 } }
+    h.views.newest.insert(key, Newest { run: s.run, version, format: s.format.clone(), size: s.size.clone(), body: s.body.clone() })
+    for at in h.views.where({ _at, v => v.block == s.block && v.run == s.run && v.output == s.output }) { h.renew(at) }
+}
+
+/// Sends the newest, if the view does not have it and its client keeps up.
+pub fn Host.renew(mut h: Host, at: At) {
+    let .Some(i) = h.at(at.client) else { return }
+    let .Some(v) = h.views.all.get_cloned(at) else { return }
+    let .Shows(has) = v.goes else { return }
+    if h.views.newest.get_cloned((v.block, v.output.clone())) is .Some(newest) { if newest.run == v.run && newest.version > has {
+        let has_room = true
+        let now = h.now
+        h.views.put(at, { one => if one.pace is .Some(p) { let p = p.clone(); has_room = p.has_room(); one.pace = .Some(p) } })
+        if !(has_room || v.ending is .Some(_)) || h.views.is_after(at, v.turn) || h.clients[i].out.is_full() || h.clients[i].out.has_picture() { return }
+        let cut = v.cuts + 1
+        h.views.put(at, { one =>
+            one.cuts = cut
+            one.goes = .Shows(newest.version)
+            if one.pace is .Some(p) { let p = p.clone(); p.sent(cut, now); one.pace = .Some(p) }
+        })
+        h.clients[i].send_picture(at, cut, Picture { format: newest.format.clone(), after: newest.version, size: newest.size.clone(), leaves_out: false, body: newest.body.clone() }, true)
+        h.views.took_turn(at)
+    } }
+    if v.ending is .Some(why) { h.end_view(at, why, .None) }
+}
+
+/// A client has this picture on its screen.
+pub fn Host.was_shown(mut h: Host, at: At, cut: u32) {
+    let now = h.now
+    let is_paced = false
+    h.views.put(at, { v => if v.pace is .Some(p) { let p = p.clone(); p.shown(cut, now); v.pace = .Some(p); is_paced = true } })
+    if is_paced { h.renew(at) }
+}

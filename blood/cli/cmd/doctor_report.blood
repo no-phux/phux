@@ -1,0 +1,62 @@
+/// What `phux doctor` prints: the checks and what works, in one table, so that the names have one column.
+namespace phux.doctor
+
+/// The sign of a row, and its colour. What is merely not turned on has none.
+priv fn sign(status: str, ink: bool) -> str {
+    let (glyph, colour): (str, u8) = match status {
+        "pass" | "ok" => ("✓", 32),
+        "warn" => ("!", 33),
+        "fail" => ("✗", 31),
+        "off" => ("–", 0),
+        "waiting" => ("…", 36),
+        _ => ("?", 33),
+    }
+    if ink && colour != 0 { "\x1b[${colour}m${glyph}\x1b[0m" } else { glyph }
+}
+
+priv fn row(mut t: phux.Table, status: str, name: str, detail: str, notes: Vec<str>, label: str, ink: bool) {
+    t.row([sign(status, ink), name.clone(), detail.clone()])
+    for note in notes { t.row(["", "", "${label}: ${note.trim_start()}"]) }
+}
+
+/// Each line of a text, and none of an empty one.
+priv fn lines_in(text: str) -> Vec<str> { if text.is_empty() { [] } else { [l.clone() for l in text.split("\n")] } }
+
+pub fn rows_of(mut t: phux.Table, items: Vec<Item>, heading: str, ink: bool, fix: |str| -> str) {
+    t.line("")
+    t.line(heading)
+    for i in items { row(mut t, i.status, i.title, i.reason, [fix(l) for l in lines_in(i.fix_command ?? "")], "fix", ink) }
+}
+
+pub fn report(checks: Vec<Check>, works: Vec<Item>, ink: bool) -> str {
+    let t = phux.Table {}
+    for c in checks { row(mut t, c.status, label(c.name), c.detail, lines_in(c.hint ?? ""), "hint", ink) }
+    rows_of(mut t, works, "What works here", ink, { command => command.clone() })
+    "${std.text.join(t.lines(), "\n")}\n\n${summary(checks)}\n"
+}
+
+/// `1 session`, `2 sessions`.
+pub fn count(n: u64, one: str, many: str) -> str { if n == 1 { "${n} ${one}" } else { "${n} ${many}" } }
+
+priv fn tally(checks: Vec<Check>, status: str) -> u64 { [c.name.clone() for c in checks if c.status == status].len() }
+
+pub fn summary(checks: Vec<Check>) -> str {
+    let (failed, warned) = (tally(checks, "fail"), tally(checks, "warn"))
+    let (failures, warnings) = (count(failed, "failure", "failures"), count(warned, "warning", "warnings"))
+    if failed == 0 && warned == 0 { return "All checks passed" }
+    if failed == 0 { return "${warnings}, no failures" }
+    if warned == 0 { failures } else { "${failures}, ${warnings}" }
+}
+
+/// The name of a check in words. In JSON it stays as it is.
+pub fn label(name: str) -> str {
+    let words = match name {
+        "remote-cert" => "remote certificate",
+        "browser-cert" => "browser certificate",
+        "client-certs" => "client certificates",
+        "remote-reachable" => "remote reachability",
+        "audit" => "audit log",
+        _ => name.replace("-", " "),
+    }
+    "${words[..1].upper()}${words[1..]}"
+}

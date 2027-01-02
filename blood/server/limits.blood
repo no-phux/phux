@@ -1,0 +1,52 @@
+/// How much one program may have here, of what stays in memory or on the disk.
+namespace phuxd
+
+/// Open questions of one block, and how long all of them may be together.
+pub const MOST_ASKS: u64 = 32
+priv const MOST_ASKS_BYTES: u64 = 1024 * 1024
+/// Names of its own. Each leaves a record for good, as it may be of something that a person closed, and that would come
+/// back if it was forgotten.
+priv const MOST_IDS: u64 = 4 * MOST_BLOCKS
+/// What all its blocks saved together.
+priv const MOST_SAVED_BYTES: u64 = 64 * 1024 * 1024
+
+priv fn length_of(ask: wire.Ask) -> u64 {
+    let text = std.bytes.Bytes.new()
+    wire.put_part(ask, mut text)
+    text.len()
+}
+
+pub fn Host.may_ask(h: Host, block: wire.BlockKey, ask: wire.Ask) fails { Not } {
+    let .Some(now) = h.live.blocks.get_view(block) else { return }
+    if now.why_not(ask) is .Some(why) { fail not(why) }
+    let (others, bytes) = (0u64, length_of(ask))
+    for one in now.asks { if one.id != ask.id { others += 1; bytes += length_of(one) } }
+    if others >= MOST_ASKS { fail not("asks more than $MOST_ASKS things at once") }
+    if bytes > MOST_ASKS_BYTES { fail not("its open questions are over $MOST_ASKS_BYTES bytes together") }
+}
+
+pub fn Host.may_name_more(h: Host, name: wire.CreatorName) fails { Not } {
+    let has = 0u64
+    h.m.externals.for_each { of, _ => if of.creator == name { has += 1 } }
+    if has >= MOST_IDS { fail not("it has used $MOST_IDS ids of its own; a thing keeps the id it had") }
+}
+
+/// Whether a block may save this many bytes in place of what it has.
+pub fn Host.may_save(h: Host, block: wire.BlockKey, bytes: u64) fails { Not } {
+    if bytes > store.MAX_SAVED_BYTES { fail not("it may keep ${store.MAX_SAVED_BYTES} bytes") }
+    let by = if h.m.blocks.get_view(block) is .Some(row) { row.made_by.creator.clone() } else { return }
+    let all = bytes
+    h.saved.for_each { key, has => if key != block { if h.m.blocks.get_view(key) is .Some(row) { if row.made_by.creator == by { all += has } } } }
+    if all > MOST_SAVED_BYTES { fail not("its blocks may save $MOST_SAVED_BYTES bytes together") }
+}
+
+/// The store has these changes now.
+pub fn Host.counts_saved(mut h: Host, deltas: [store.Delta], saved: Option<(wire.BlockKey, u64)>) {
+    for delta in deltas {
+        match delta {
+            .PutSaved(_, _) => if saved is .Some(one) { h.saved.insert(one.0, one.1) },
+            .DropSaved(block) | .DropBlock(block) => { let _ = h.saved.remove(block) },
+            _ => {},
+        }
+    }
+}

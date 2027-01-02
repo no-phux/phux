@@ -1,0 +1,117 @@
+/// What a request has to be before it is tried: its options came with it, and it names nothing that is not there for its
+/// caller.
+namespace edge
+
+/// Somebody asks for something, with the options that the request has only the digests of.
+pub struct Asked { pub op: wire.Op, pub options: Vec<wire.Opaque> }
+
+/// Fails if the request can not be tried as it came. One that has a receipt is not looked at again.
+pub fn check(a: Asked, m: state.Model, caller: state.Caller, v: Viewer) fails { No } {
+    let ask: state.Ask = .Op(a.op.clone())
+    let new = ask.new_blocks()
+    let digests: Vec<wire.Digest> = [n.options_digest for n in new]
+    if a.op is .RunAgain(op) { digests = if op.options_digest is .Some(d) { [d] } else { [] } }
+    let (needs, came) = (digests.len(), a.options.len())
+    if needs != came { fail No.new(.InvalidCommand, "wrong_options", "the request needs options for $needs blocks, and $came came with it") }
+    for i in 0..needs {
+        if std.crypto.sha256(a.options[i].bytes) != digests[i].bytes { fail No.new(.InvalidCommand, "wrong_digest", "options ${i + 1} are not the ones the request has the digest of") }
+    }
+    let all = v.sees_all()
+    for one in new {
+        let is_linked = if caller.evidence is .Relayed(_) { true } else { false }
+        if one.key is .Some(_) && !is_linked && !(one.borrow && all) { fail No.new(.PermissionDenied, "not_allowed", "only another host chooses a key") }
+        let is_own = if caller.creator is .Some(own) { own.name == one.made_by.creator } else { false }
+        if one.external is .Some(_) && !is_own && !all { fail No.new(.PermissionDenied, "not_allowed", "only its creator opens a block by its own id for it") }
+    }
+    if all { return }
+    if v.missing(m, a.op) is .Some(record) { fail No.new(.NotFound, "not_found", "${record.text()} does not exist") }
+    if a.op is .SessionEnsure(op) {
+        if m.session_named(op.name) is .Some(key) { if !v.sees_session(key) { fail No.new(.PreconditionFailed, "name_taken", "the name is taken") } }
+    }
+}
+
+priv enum Named { Record(state.Record), Block(wire.BlockRef) }
+
+/// The first record that a request names and that is not there for this viewer.
+pub fn Viewer.missing(v: Viewer, m: state.Model, op: wire.Op) -> Option<state.Record> {
+    for one in every(op) {
+        match one {
+            .Record(record) => if !v.has(m, record) { return .Some(record.clone()) },
+            .Block(at) => if v.by_reference(m, at) is .None { return .Some(.Block(at.block)) },
+        }
+    }
+    .None
+}
+
+pub fn Viewer.has(v: Viewer, m: state.Model, record: state.Record) -> bool {
+    match record {
+        .Host => true,
+        .Session(key) => m.sessions.contains(key) && v.sees_session(key),
+        .Tab(key) => if m.tabs.get_view(key) is .Some(tab) { v.sees_session(tab.session) && v.tab(m, key, tab.session) is .Some(_) } else { false },
+        .Block(key) => v.knows(m, key),
+        .Close(id) => if m.closes.get_view(id) is .Some(close) { v.has(m, target(close.target)) } else { false },
+        .Receipt(id) => if m.receipts.get_view(id) is .Some(receipt) { v.missing(m, receipt.op) is .None } else { false },
+        _ => false,
+    }
+}
+
+priv fn target(of: wire.CloseTarget) -> state.Record { match of { .Session(key) => .Session(key), .Tab(key) => .Tab(key), .Block(key) => .Block(key) } }
+
+priv fn session(key: wire.SessionKey) -> Named { .Record(.Session(key)) }
+priv fn tab(key: wire.TabKey) -> Named { .Record(.Tab(key)) }
+priv fn block(key: wire.BlockKey) -> Named { .Record(.Block(key)) }
+
+priv fn every(op: wire.Op) -> Vec<Named> {
+    let all: Vec<Named> = []
+    for new in (state.Ask.Op(op.clone())).new_blocks() {
+        if new.bound_to is .Some(key) { all.push(block(key)) }
+        if new.runs_in is .Some(at) { all.push(.Block(at)) }
+        if new.acts_for is .Some(role) { in_role(role, mut all) }
+    }
+    match op {
+        .SessionCreate(_) | .SessionEnsure(_) => {},
+        .SessionRename(o) => all.push(session(o.session)),
+        .SessionSetLifetime(o) => all.push(session(o.session)),
+        .SessionSetProject(o) => all.push(session(o.session)),
+        .SessionAccept(o) => all.push(session(o.session)),
+        .SessionMove(o) => { all.push(session(o.session)); if o.before is .Some(key) { all.push(session(key)) } },
+        .TabOpen(o) => all.push(session(o.session)),
+        .TabRename(o) => all.push(tab(o.tab)),
+        .TabLock(o) => all.push(tab(o.tab)),
+        .TabMove(o) => { all.push(tab(o.tab)); all.push(session(o.to)) },
+        .Open(o) => in_place(o.at, mut all),
+        .Place(o) => { all.push(block(o.block)); in_place(o.at, mut all) },
+        .Swap(o) => { all.push(block(o.a)); all.push(block(o.b)) },
+        .SetDivider(o) => { all.push(block(o.between.0)); all.push(block(o.between.1)) },
+        .SetFront(o) => all.push(block(o.block)),
+        .BlockRename(o) => all.push(block(o.block)),
+        .BlockTag(o) => all.push(block(o.block)),
+        .BlockNotices(o) => all.push(block(o.block)),
+        .SetReach(o) => all.push(block(o.block)),
+        .StopRun(o) => all.push(block(o.block)),
+        .RunAgain(o) => all.push(block(o.block)),
+        .SetActsFor(o) => { all.push(block(o.block)); in_role(o.acts_for, mut all) },
+        .Rebind(o) => {
+            all.push(block(o.block))
+            if o.bound_to is .Some(key) { all.push(block(key)) }
+            if o.runs_in is .Some(at) { all.push(.Block(at)) }
+        },
+        .Close(o) => all.push(.Record(target(o.target))),
+        .UndoClose(o) => if o.close is .Some(close) { all.push(.Record(.Close(close))) },
+        .Undo(o) => all.push(.Record(.Receipt(o.original))),
+    }
+    all
+}
+
+priv fn in_role(role: wire.Role, mut all: Vec<Named>) { if role is .One(claim) { if claim.party is .Block(at) { all.push(.Block(at)) } } }
+
+priv fn in_place(at: wire.PlaceAt, mut all: Vec<Named>) {
+    match at {
+        .NewTab(p) => all.push(session(p.session)),
+        .Beside(p) => all.push(block(p.block)),
+        .InsteadOf(p) => all.push(block(p.block)),
+        .Stack(p) => all.push(block(p.with)),
+        .Edge(p) => all.push(tab(p.tab)),
+        .Detached(p) => { all.push(session(p.session)); if p.why is .ShownWith(w) { all.push(block(w.block)) } },
+    }
+}

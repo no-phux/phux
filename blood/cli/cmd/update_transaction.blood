@@ -1,0 +1,187 @@
+/// The journal that an update or a way back writes first, what is made of one that was left, and the way back itself.
+namespace phux.update
+
+/// The newest form of a journal that is read, and the one that is written.
+pub const JOURNAL_FORM: u64 = 1
+priv const SAVED: str = "manifest.json"
+
+@derive(std.Json)
+priv struct Saved { schema_version: u64, version: str, channel: str, sha: Option<str>, built_for: str, binaries: Vec<str>, saved_at: str }
+
+/// Saves the programs as they are, and gives the journal its name when it is whole.
+pub fn prepare(bin: str, names: Vec<str>, version: str) needs { std.sys.Fs, std.sys.Clock } fails { phux.Refusal } {
+    for name in names {
+        if !is_file("${bin}/${name}") { fail refusal(.Install, "cannot start an update transaction because ${bin}/${name} is missing or not a regular file") }
+    }
+    let (journal, preparing) = ("${bin}/${JOURNAL}", "${bin}/${PREPARING}")
+    try { std.sys.Fs.create_dir(preparing)? } catch { e => fail refusal(.Install, "could not create ${preparing}: ${said(e)}") }
+    for name in names {
+        doubled("${bin}/${name}", "${preparing}/${name}", "could not save ${bin}/${name} before replacing it")?
+        sync_file("${preparing}/${name}", "saved binary")?
+    }
+    let sha = own_name().sha
+    let saved = Saved {
+        schema_version: JOURNAL_FORM, version: version.clone(), channel: (channel_in(bin) ?? built_for()).name(),
+        sha: if sha.is_empty() { .None } else { .Some(sha) }, built_for: built_for().name(), binaries: names.clone(),
+        saved_at: std.time.format_rfc3339(std.sys.Clock.wall()),
+    }
+    let path = "${preparing}/${SAVED}"
+    try { write_new(path, std.json.encode_pretty(saved), .None)? } catch { e => fail refusal(.Install, "could not write ${path}: ${said(e)}") }
+    sync_directory(preparing)?
+    moved(preparing, journal, "could not publish transaction journal ${journal}")?
+    sync_directory(bin)?
+}
+
+/// What was saved, in a form that this program knows. The programs in place are changed by it, so a newer form stops here
+/// with everything as it stands.
+@derive(Eq, Show)
+pub struct RolledBack { pub programs: Vec<str>, pub version: str, pub channel: Option<Channel>, pub commit: Option<Build> }
+
+priv enum Unread { Gone(str), Garbled(str), Newer, Nameless }
+
+priv fn saved_in(dir: str) -> RolledBack needs { std.sys.Fs } fails { Unread } {
+    let text = std.sys.Fs.read_text("${dir}/${SAVED}") catch {
+        std.sys.IoError { kind, path } => fail .Gone(said(std.sys.IoError { kind, path })),
+        std.Malformed { .. } => fail .Gone("stream did not contain valid UTF-8"),
+    }
+    let whole = std.json.decode<std.json.Value>(text) ?? { fail .Garbled("not JSON") }
+    if whole.get_view("schema_version") is .Some(form) {
+        let known = form.as_u64() is .Some(n) && n <= JOURNAL_FORM
+        if !known { fail .Newer }
+    }
+    let names: Vec<str> = []
+    if whole.get_view("binaries") is .Some(all) { for i in 0..all.len() { if all.at_view(i) is .Some(one) && one.as_str() is .Some(name) { names.push(name) } } }
+    if names.is_empty() { fail .Nameless }
+    for name in names { if !is_program(name) { fail .Nameless } }
+    RolledBack { programs: names, version: text_at(whole, ["version"]) ?? "unknown", channel: channel_called(text_at(whole, ["channel"]) ?? ""), commit: saved_commit(whole) }
+}
+
+pub fn is_program(name: str) -> bool {
+    for one in PROGRAMS { if one == name { return true } }
+    false
+}
+
+/// Before `built_for` was written, only next had commits.
+priv fn saved_commit(whole: std.json.Value) -> Option<Build> {
+    let sha = text_at(whole, ["sha"]) ?? ""
+    let .Some(of) = channel_called(text_at(whole, ["built_for"]) ?? "next") else { return .None }
+    if is_lower_hex(sha, 40) && of.has_commits() { .Some(.Commit { of, sha }) } else { .None }
+}
+
+/// Puts `from` over `to` and keeps `from`.
+priv fn restored(from: str, to: str, bin: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    let temp = "${bin}/.phux-update-recover-${place.leaf(to)}"
+    std.sys.Fs.remove(temp) ?? {}
+    doubled(from, temp, "could not stage recovery of ${to}")?
+    sync_file(temp, "recovered binary")?
+    moved(temp, to, "could not recover ${to}")?
+    sync_directory(bin)?
+}
+
+/// Makes an end of whatever somebody left: what was not done goes back, and what was done is swept up.
+pub fn recover(bin: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    let preparing = "${bin}/${PREPARING}"
+    if there(preparing) {
+        remove_dir(preparing, "clear incomplete journal")?
+        sync_directory(bin)?
+    }
+    finish_rollback(bin)?
+    undo(bin)?
+    settle_older(bin)?
+}
+
+/// The backup is used up, and goes before the mark that says so.
+priv fn finish_rollback(bin: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    let (mark, backup) = ("${bin}/${ROLLED_BACK}", "${bin}/${BACKUP}")
+    if !there(mark) { return }
+    if there(backup) {
+        remove_dir(backup, "finish committed rollback at")?
+        sync_directory(bin)?
+    }
+    remove_dir(mark, "clear committed rollback")?
+    sync_directory(bin)?
+}
+
+/// Everything in the journal goes back, or nothing does.
+priv fn undo(bin: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    let (journal, backup, older) = ("${bin}/${JOURNAL}", "${bin}/${BACKUP}", "${bin}/${OLDER_BACKUP}")
+    if !there(journal) { return }
+    let path = "${journal}/${SAVED}"
+    let saved = try { saved_in(journal)? } catch {
+        Unread.Gone(why) => fail refusal(.Install, "could not read transaction ${path}: ${why}"),
+        Unread.Garbled(why) => fail refusal(.Install, "transaction ${path} is malformed: ${why}"),
+        Unread.Newer => fail refusal(.Install, "transaction ${path} is from a newer phux; finish it with that release"),
+        Unread.Nameless => fail refusal(.Install, "transaction ${path} names no valid release binaries"),
+    }
+    for name in saved.programs { if !is_file("${journal}/${name}") { fail refusal(.Install, "interrupted transaction is missing ${journal}/${name}") } }
+    for name in saved.programs { restored("${journal}/${name}", "${bin}/${name}", bin)? }
+    if saved.channel is .Some(c) { persist(bin, c)? }
+    if there(older) && !there(backup) {
+        moved(older, backup, "could not restore previous rollback backup ${backup}")?
+        sync_directory(bin)?
+    }
+    remove_dir(journal, "clear recovered transaction")?
+    sync_directory(bin)?
+}
+
+/// An older backup is over when there is a newer one, and is the backup again when there is none.
+priv fn settle_older(bin: str) needs { std.sys.Fs } fails { phux.Refusal } {
+    let (backup, older) = ("${bin}/${BACKUP}", "${bin}/${OLDER_BACKUP}")
+    if !there(older) { return }
+    if there(backup) { remove_dir(older, "clear superseded backup")? } else { moved(older, backup, "could not recover previous backup ${backup}")? }
+    sync_directory(bin)?
+}
+
+/// The programs before the last update, back in their place. With none saved it fails.
+pub fn rollback(bin: str) -> RolledBack needs { std.sys.Fs, std.sys.Clock } fails { phux.Refusal } {
+    rollback_in_steps(bin, { _ => () })?
+}
+
+pub fn rollback_in_steps(bin: str, step: |Step| -> ()) -> RolledBack needs { std.sys.Fs, std.sys.Clock } fails { phux.Refusal } {
+    let lock = locked(bin)?
+    defer release(move lock)
+    let backup = "${bin}/${BACKUP}"
+    let path = "${backup}/${SAVED}"
+    let saved = try { saved_in(backup)? } catch {
+        Unread.Gone(why) => fail refusal(.NoBackup, "no saved binaries at ${backup}: ${why}"),
+        Unread.Garbled(why) => fail refusal(.NoBackup, "${path} is not readable: ${why}"),
+        Unread.Newer => fail refusal(.NoBackup, "${path} is from a newer phux; roll back with that release"),
+        Unread.Nameless => fail refusal(.NoBackup, "${path} lists no valid saved binaries"),
+    }
+    for name in saved.programs { if !there("${backup}/${name}") { fail refusal(.NoBackup, "${backup}/${name} is missing; the backup is incomplete and was not applied") } }
+    prepare(bin, saved.programs, "unknown")?
+    step(.Journal)
+    try { put_back(bin, saved, step)? } catch {
+        no => {
+            if there("${bin}/${JOURNAL}") { undone(bin, "rollback", no)? }
+            fail no
+        },
+    }
+    saved
+}
+
+priv fn put_back(bin: str, saved: RolledBack, step: |Step| -> ()) needs { std.sys.Fs } fails { phux.Refusal } {
+    let (backup, mark) = ("${bin}/${BACKUP}", "${bin}/${ROLLED_BACK}")
+    let n = saved.programs.len()
+    for i in 0..n {
+        let name = saved.programs[i].clone()
+        let (from, incoming, to) = ("${backup}/${name}", "${bin}/${JOURNAL}/${name}.incoming", "${bin}/${name}")
+        doubled(from, incoming, "could not stage rollback of ${to}")?
+        sync_file(incoming, "rollback binary")?
+        moved(incoming, to, "could not restore ${to} from ${from}")?
+        if visible(i, n) is .Some(at) { step(at) }
+        sync_directory(bin)?
+        if visible(i, n) == .Some(.FirstVisible) { step(.First) }
+    }
+    if saved.channel is .Some(c) { persist(bin, c)? }
+    step(.All)
+    moved("${bin}/${JOURNAL}", mark, "could not commit rollback at ${mark}")?
+    step(.DoneVisible)
+    sync_directory(bin)?
+    step(.Done)
+    // The backup must be off the disk before the mark is: without the mark it would be put back once more.
+    remove_dir(backup, "clear consumed backup")?
+    sync_directory(bin)?
+    remove_dir(mark, "clear committed rollback")?
+    sync_directory(bin)?
+}

@@ -12,6 +12,8 @@
 //! flow-control config, which quinn fixes at accept time, before the ALPN is
 //! known. The tag selects a config, never a role: admission is still by ALPN.
 
+mod ended;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -20,6 +22,8 @@ use phux_protocol::policy::{QUIC_ALPN, QUIC_RELAY_ALPN};
 
 use crate::DialError;
 use crate::tls::{CertTrust, TlsClientIdentity};
+
+pub use ended::Ended;
 
 /// Established QUIC endpoint, connection, and one bidirectional stream.
 ///

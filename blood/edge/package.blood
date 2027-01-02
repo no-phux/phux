@@ -1,0 +1,7 @@
+/// What one client sees of a host: its rows, what changed for it, and how it is refused. Values only, like the records.
+Package {
+    name: "edge"
+    version: "0.1.0"
+    caps: []
+    deps: [Dep { name: "wire", caps: [] }, Dep { name: "store", caps: [], allow_ffi: true }, Dep { name: "state", caps: [], allow_ffi: true }, Dep { name: "words", caps: [] }]
+}

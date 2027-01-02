@@ -70,6 +70,33 @@ test "two panes with a sidebar and the bar on top" {
     assert f.cursor == .Some(Cursor { x: 58, y: 2, code: 2 })
 }
 
+test "a window of a few rows is for the pane with the keyboard" {
+    for rows in 1..6 {
+        let c = two_panes(80, rows)
+        c.tabs[0].root = .Split { dir: .Vertical, ratio: 0.5, first: leaf_of(1), second: leaf_of(2) }
+        for edge in [Edge.Top, Edge.Bottom] {
+            let s = Screen.new([], Outer {})
+            s.look.edge = edge
+            // The title takes a row where there are two.
+            let top = if rows > 1 { 1u64 } else { 0 }
+            let at = s.area(c)
+            assert at.y == top && at.h == rows - top
+            assert s.placed(c) == [Placed { pane: bphux.state.PaneId.local(2), rect: at }]
+            let f = s.frame(c, NOON)
+            assert f.row_text(top).contains("right$") && f.cursor is .Some(_)
+            assert !rows_of(f).contains("logs") && !rows_of(f).contains("left")
+            // What is wrong is said all the same, and no terminal changes its size for it.
+            c.connection = .Lost { why: "the connection is gone", tries: 2 }
+            assert s.frame(c, NOON).row_text(0).contains("the connection is gone · trying again (2)")
+            assert s.area(c) == at
+            c.connection = .Attached
+        }
+    }
+    let c = two_panes(80, 6)
+    let s = Screen.new([], Outer {})
+    assert s.placed(c).len() == 2 && rows_of(s.frame(c, NOON)).contains("logs")
+}
+
 test "no cursor shape is drawn until it may be, and then the program's" {
     let c = two_panes(80, 12)
     let s = Screen.new([], Outer {})
@@ -181,6 +208,18 @@ test "a notice and a pending key lie over the bar's right end" {
     assert s.frame(c, NOON).row_text(0).ends_with("  copied   C-a ")
     c.connection = .Lost { why: "closed", tries: 2 }
     assert s.frame(c, NOON).row_text(0).contains("closed · trying again (2)")
+}
+
+test "what only informs does not cover what went wrong" {
+    let s = Screen.new([], Outer {})
+    let c = two_panes(80, 12)
+    let said: [(bphux.state.Level, str, str); 4] = [
+        (.Info, "older", "older"), (.Warning, "keys are lost", "keys are lost"), (.Info, "started again", "keys are lost"), (.Failure, "no room", "no room"),
+    ]
+    for one in said {
+        c.notices.push(bphux.state.Notice { level: one.0, text: one.1.clone(), until_ns: 0 })
+        assert s.frame(c, NOON).row_text(0).ends_with(" ${one.2} ")
+    }
 }
 
 test "the bar names the computer when it is another one" {

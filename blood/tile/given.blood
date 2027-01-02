@@ -1,0 +1,114 @@
+/// What a block is given, and how it answers: the arguments of its methods, and content that somebody has it show.
+namespace tile
+
+priv const JSON: str = "application/json"
+/// How the server and the clients say what they ask each other.
+priv const HOST_JSON: str = "host.json/1"
+/// The largest picture or other content, and the most that is kept of one.
+pub const LARGEST: u64 = 4 * 1024 * 1024
+priv const MOST_KEPT: u64 = 1024 * 1024
+/// The longest line of a status.
+priv const MOST_STATUS: u64 = 256
+
+pub fn refused(why: str) -> Result<wire.Opaque, No> { .Err(.Refused(why.clone())) }
+pub fn failed(why: str) -> Result<wire.Opaque, No> { .Err(.Failed(why.clone())) }
+pub fn answer(json: str) -> wire.Opaque { wire.Opaque { format: JSON, bytes: std.bytes.of_str(json) } }
+
+/// The fields of a call or of options. Who has nothing to say may say nothing. `known` are those that there can be.
+pub fn fields(given: wire.Opaque, known: [str]) -> std.json.Value fails { NotRun } {
+    if given.bytes.is_empty() { return std.json.Value.parse("{}") ?? { fail NotRun { why: "no object" } } }
+    let v = std.json.Value.parse_bytes(given.bytes) catch { why => fail NotRun { why: "that is no JSON: $why" } }
+    let .Object { keys, .. } = v else { fail NotRun { why: "that is no object" } }
+    for i in 0..v.len() { let name = keys[i].clone(); if !known.any({ k => k == name }) { fail NotRun { why: "unknown field `${shown(name, 80)}`" } } }
+    v
+}
+
+pub fn text_of(v: std.json.Value, name: str) -> str fails { NotRun } {
+    let .Some(x) = v.get_view(name) else { return "" }
+    x.as_str() ?? { fail NotRun { why: "`$name` has to be a text" } }
+}
+
+pub fn needed(v: std.json.Value, name: str) -> str fails { NotRun } {
+    if v.get_view(name) is .None { fail NotRun { why: "missing field `$name`" } }
+    text_of(v, name)?
+}
+
+pub fn flag_of(v: std.json.Value, name: str) -> bool fails { NotRun } {
+    let .Some(x) = v.get_view(name) else { return false }
+    x.as_bool() ?? { fail NotRun { why: "`$name` has to be true or false" } }
+}
+
+pub fn count_of(v: std.json.Value, name: str) -> u32 fails { NotRun } {
+    let .Some(x) = v.get_view(name) else { fail NotRun { why: "missing field `$name`" } }
+    let n: Option<u32> = try wire.part_from<u32>(x.encode())
+    n ?? { fail NotRun { why: "`$name` has to be a whole number" } }
+}
+
+/// The content of a call, unless what shows `formats` cannot be that.
+pub fn content(given: wire.Opaque, formats: [str]) -> wire.Opaque fails { NotRun } {
+    if !formats.any({ f => f == given.format }) { fail NotRun { why: "it cannot show ${shown(given.format, 80)}" } }
+    if given.bytes.len() > LARGEST { fail NotRun { why: "that is more than ${LARGEST / (1024 * 1024)} MiB" } }
+    if !given.format.starts_with("image/") && (try std.text.from_utf8(given.bytes)).is_err() { fail NotRun { why: "that is no ${given.format}: it is not UTF-8" } }
+    given.clone()
+}
+
+/// To be kept. Of one that is too large nothing is: an older one must not come back in its place.
+pub fn kept(content: wire.Opaque) -> wire.Opaque {
+    if content.bytes.len() <= MOST_KEPT { return content.clone() }
+    wire.Opaque { format: "text/plain", bytes: std.bytes.of_str("This was too large to be kept over a restart. Show it again.") }
+}
+
+/// What a person reads of one called `name` before it is started again. What an earlier run left can be long, or a picture.
+pub fn left(name: str, kept: Option<wire.Opaque>) -> str {
+    let what = if kept is .Some(k) { "with what an earlier run left in it: ${k.bytes.len()} bytes of ${one_word(k.format)}" } else { "with nothing in it yet" }
+    "${one_word(name)}\n$what"
+}
+
+/// A text as one argument of a command, where nothing acts on a screen.
+pub fn one_word(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for c in text.chars() {
+        let n: u32 = c
+        match n {
+            '\\' => out.push_str("\\\\"),
+            '\'' => out.push_str("'\\''"),
+            _ => if is_control(n) || is_sideways(n) { out.push_str("\\u{${std.text.fmt_hex_u64(n.to_u64(), 0)}}") } else { out.push_scalar(n) },
+        }
+    }
+    let said = std.text.from_utf8_lossy(out.view_of())
+    if said.is_empty() || said.contains(" ") || said.contains("\t") { "'$said'" } else { said }
+}
+
+/// The beginning of a text that somebody else chose, in an error.
+priv fn shown(text: str, most: u64) -> str {
+    let out = one_word(text)
+    out[..out.floor_char_boundary(std.num.min(most, out.len()))].clone()
+}
+
+priv fn is_control(c: u32) -> bool { c < 0x20 || (c >= 0x7f && c < 0xa0) }
+/// It turns the order of what is around it.
+priv fn is_sideways(c: u32) -> bool { c == 0x61c || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) }
+/// Nobody sees that it is there.
+priv fn is_unseen(c: u32) -> bool {
+    c == 0x61c || c == 0x200b || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff || (c >= 0xfff9 && c <= 0xfffb) || (c >= 0xe0000 && c <= 0xe007f)
+}
+
+/// What somebody wrote, without what acts on a screen or makes it read as something else. Every line ends in a newline
+/// or is the last. Joiners stay, as words and pictures are made with them.
+pub fn plain(text: str) -> str {
+    let out = std.bytes.Bytes.new()
+    for c in text.replace("\r\n", "\n").chars() {
+        let n: u32 = c
+        if n == 0x2028 || n == 0x2029 { out.push_byte('\n'); continue }
+        if n == '\n' || n == '\t' || !(is_control(n) || is_unseen(n)) { out.push_scalar(n) }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// One line of a status. Nothing when there is nothing to read.
+pub fn status_line(text: str) -> Option<str> {
+    let line = std.bytes.Bytes.new()
+    for c in text.chars() { let n: u32 = c; if !is_control(n) { line.push_scalar(n) } }
+    let all = std.text.from_utf8_lossy(line.view_of())
+    if all.is_empty() { .None } else { .Some(all[..all.floor_char_boundary(std.num.min(MOST_STATUS, all.len()))].clone()) }
+}

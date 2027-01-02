@@ -1,0 +1,46 @@
+# As server-judge.toml: pages and windows. They need a browser, and the windows sway too, so they count only where CHROME
+# names one. Where the system forbids a browser its sandbox, CHROME_ARGS=--no-sandbox goes with it:
+# CHROME=PATH CHROME_ARGS=--no-sandbox just server-judge 'binary(server) & test(/^(page|window)::/)'
+# The film needs ffmpeg as well, and is left out on a computer without it. CI has it. So is the test with Claude Code, where
+# CLAUDE names none. That one needs the program of plugins/claude-talk too, and no browser.
+
+judges = [
+  "server::goes_on::pages::a_page_comes_back_with_the_next_server",
+  "server::mcp::tiles::a_page_is_used_by_its_tools",
+  "server::page::a_page_goes_where_it_is_told",
+  "server::page::a_page_is_a_tile_like_any_other",
+  "server::page::ends::a_page_starts_where_its_owner_read",
+  "server::page::ends::a_page_that_ended_runs_again_when_its_program_is_gone",
+  "server::page::ends::pages_end_with_what_holds_them",
+  "server::page::ends::pages_that_are_opened_at_once_all_stay",
+  "server::page::ends::what_is_too_large_to_send_is_refused_in_words",
+  "server::page::film::a_video_is_a_tile_like_any_other",
+  "server::page::find::a_large_page_says_that_there_is_more",
+  "server::page::find::a_page_is_looked_through_again_wherever_it_goes",
+  "server::page::find::a_page_is_looked_through_whole",
+  "server::page::find::a_search_of_everything_finds_words_in_pages",
+  "server::page::find::nothing_stays_marked_once_nobody_looks",
+  "server::page::find::whoever_goes_to_a_match_sees_it",
+  "server::page::guest::a_device_does_in_a_page_what_its_record_says",
+  "server::page::guest::a_page_never_leaves_the_web",
+  "server::page::held::a_button_is_let_go_when_its_viewer_leaves",
+  "server::page::moves::a_page_that_moves_is_as_new_as_its_line_allows",
+  "server::page::plugin::pages_come_back_when_the_plugin_is_on_again",
+  "server::page::show::an_address_is_told_without_what_may_let_somebody_in",
+  "server::page::show::an_svg_is_a_picture_and_no_program",
+  "server::page::show::html_is_a_page_without_network",
+  "server::page::the_command_line_has_pages_by_the_same_words",
+  "server::talks::claude::the_conversation_of_claude_code_is_the_one_in_front",
+  "server::way_back::pages::a_page_is_there_again_by_itself",
+  "server::window::a_program_that_ends_says_how",
+  "server::window::a_program_with_windows_is_a_tile_like_any_other",
+  "server::window::a_terminal_can_have_a_screen",
+  "server::window::a_screen_that_stands_still_ends_with_its_maker",
+  "server::window::nothing_of_a_program_outlasts_its_tile",
+  "server::window::the_command_line_opens_and_drives_one",
+  "server::window::theirs::nothing_stays_held_on_the_screen_of_whoever_sits_there",
+  "server::window::theirs::the_screen_of_whoever_sits_here_is_a_tile_too",
+  "server::window::theirs::whoever_only_watches_gets_the_picture_and_nothing_more",
+  "server::window::typing_across_keymaps_keeps_every_character",
+  "server::window::what_is_in_a_window_is_read_and_pressed_by_name",
+]

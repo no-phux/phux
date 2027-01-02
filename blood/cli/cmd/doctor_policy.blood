@@ -1,0 +1,50 @@
+/// What the administrator of this computer turned off, and what that does to the hints of the other checks.
+/// crates/phux/src/commands/doctor/policy.rs is the reference.
+namespace phux.doctor
+
+pub const ASK_THEM: str = "only an administrator of this machine can change its policy, so ask whoever manages it; `phux policy` shows it"
+
+pub struct Rules { priv said: std.json.Value }
+
+/// Nothing where no policy can be. The edge reads it, as for every command that it is about.
+pub fn rules() -> Option<Result<Rules, str>> needs { phux.Io } {
+    if place.machine_policy() is .None { return .None }
+    .Some(match try phux.there.edge_says(["policy"]) { .Ok(said) => .Ok(Rules { said }), .Err(no) => .Err(no.message) })
+}
+
+priv fn policy(r: Option<Result<Rules, str>>) -> Option<Check> {
+    match r {
+        .None => .None,
+        .Some(.Err(why)) => .Some(warn("machine-policy", "what it turns off could not be read: ${why}", ASK_THEM)),
+        .Some(.Ok(r)) => {
+            let summary = phux.values.text(r.said, "summary") ?? { return .None }
+            .Some(if phux.pair.is_on(r.said, "is_trusted") { pass("machine-policy", summary) } else { warn("machine-policy", summary, ASK_THEM) })
+        },
+    }
+}
+
+/// Why the command in `hint` would refuse, so that none offers one that does.
+pub fn Rules.refuses(r: Rules, hint: str) -> Option<str> {
+    let rules = phux.values.at(r.said, "document")
+    for (key, name, command) in [("pairing", "pairing", "phux pair"), ("relay", "relaying", "phux relay"), ("forwarding", "forwarding", "phux forward")] {
+        if !hint.contains(command) { continue }
+        let one = phux.values.at(phux.values.at(rules, "features"), key)
+        let cause = phux.values.text(one, "cause") ?? { continue }
+        let by = if phux.values.text(rules, "managed_by") is .Some(who) { " that ${who} manages" } else { "" }
+        let at = if phux.values.text(one, "source") == .Some("profile") { phux.values.at(rules, "profile") } else { rules }
+        return .Some("${name} is turned off by the machine policy${by} on this machine: ${cause} in ${phux.values.text(at, "path") ?? ""}")
+    }
+    .None
+}
+
+pub fn Rules.change(r: Rules, mut checks: Vec<Check>) {
+    for i in 0..checks.len() {
+        if checks[i].hint is .Some(hint) && r.refuses(hint) is .Some(no) { checks[i].hint = .Some("${no}; ${ASK_THEM}") }
+    }
+}
+
+pub fn Rules.change_works(r: Rules, mut items: Vec<Item>) {
+    for i in 0..items.len() {
+        if items[i].fix_command is .Some(fix) && r.refuses(fix) is .Some(no) { items[i].fix_command = .None; items[i].reason = "${items[i].reason}; ${no}" }
+    }
+}

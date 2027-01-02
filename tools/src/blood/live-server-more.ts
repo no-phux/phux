@@ -166,6 +166,10 @@ export async function switches(
   await step("and it leaves the list", () => !text().includes("side") && divided());
 }
 
+/** Whether a line has what a shell printed. What is typed before the prompt is there comes out behind it. */
+export const prints = (word: string) => (line: string) =>
+  line.trim() === word || line.trim() === `$ ${word}`;
+
 /** A server that is killed and started again, with a client attached. */
 export async function returns(
   { keys, right, step }: Pick<Both, "keys" | "right" | "step">,
@@ -195,7 +199,7 @@ export async function returns(
   // What is typed at once comes before the program runs, and is for it.
   keys("Enter", "echo at o''nce", "Enter");
   await step("Enter starts one again, with what was typed at once", () =>
-    left().some((line) => line.trim() === "at once"),
+    left().some(prints("at once")),
   );
   keys("C-a", "l");
   keys("Enter");
@@ -203,5 +207,5 @@ export async function returns(
     right().some((line) => line.trim() === "$") && !right().join("").includes("Press Enter");
   await step("the other one starts too", prompt);
   keys("echo ba''ck", "Enter");
-  await step("typing works again", () => right().some((line) => line.trim() === "back"));
+  await step("typing works again", () => right().some(prints("back")));
 }

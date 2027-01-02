@@ -1,0 +1,38 @@
+/// `phux host-pipe`: a computer that was added, behind a socket that a client listens on. The desktop app runs one for each
+/// connection. Routes, pins, tokens and keys are the edge's, and so is the work.
+/// crates/phux/src/commands/attach/host_pipe.rs is the reference.
+namespace phux.bridge
+
+/// Carry one connection to a registered machine's server.
+///
+/// Calls at a socket that the client listens on, says there in one line whether it reached the server, and then passes on
+/// the frames.
+@derive(phux.Verb)
+@phux.Verb(name: "host-pipe", hidden: true)
+pub struct HostPipe {
+    /// Start the machine's server if none runs. For a person who opens it.
+    @phux.Verb(flag: "--start")
+    pub start: bool,
+    /// The machine, as its `[[remote]]` entry names it.
+    @phux.Verb(complete: "hosts")
+    pub name: str,
+    /// Where the client listens. Without it ssh may ask here for what the machine wants.
+    pub socket: Option<str>,
+}
+
+/// This process becomes the edge, so who stops it stops what carries.
+pub fn host_pipe(c: HostPipe) -> u8 needs { phux.Io, phux.old.Stdin } fails { phux.Refusal } {
+    let socket = c.socket ?? { return phux.there.on_terminal(phux.there.edge_to(["sign-in", c.name.clone()])?)? }
+    let args: Vec<str> = if c.start { ["pipe", "--start", c.name.clone()] } else { ["pipe", c.name.clone()] }
+    let argv = phux.there.edge_to(args)?
+    let why = match try std.sys.Unix.connect(socket) { .Ok(near) => becomes(argv, move near), .Err(e) => phux.line.in_words(e) }
+    fail phux.failed("host-pipe: ${socket}: ${why}")
+}
+
+/// Goes on as that program with `near` as its standard input. Why not, if this comes back.
+priv fn becomes(argv: Vec<str>, move near: std.os.Fd) -> str needs { phux.Io, phux.old.Stdin } {
+    let set = try phux.old.Stdin.dup2(near.borrow().raw_fd(), 0)
+    std.sys.close_quiet(move near)
+    if set is .Err(e) { return config.errno_reason(e.code) }
+    match provide { std.sys.ProcSys } { try std.sys.exec_replace(argv[0], argv, std.sys.Env.snapshot()) } { .Err(e) => "${argv[0]}: ${config.errno_reason(e.code)}", .Ok(_) => "" }
+}

@@ -1,0 +1,74 @@
+/// What somebody said of the agent in a block, a person or its hook, beside the block's own name. It is a value of the
+/// block, whatever kind that is: it outlives a restart, and goes when the block does.
+namespace phux.agents
+
+priv const KEY: str = "agent"
+/// How long it may be as JSON.
+priv const LONGEST: u64 = 4096
+
+@derive(std.Json)
+pub struct Declared {
+    /// What it was called. The block has this name too, unless a person named it, before or since.
+    @std.Json(omit_empty: true)
+    pub name: Option<str> = .None,
+    /// Somebody chose that name: it stays when agents come and go, until somebody takes it away.
+    @std.Json(omit_empty: true)
+    pub is_chosen: Option<bool> = .None,
+    @std.Json(omit_empty: true)
+    pub kind: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub attention: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub session: Option<str> = .None,
+}
+
+/// An agent, as 1.x kept it and integrations read it back.
+@derive(std.Json, std.JsonSchema)
+pub struct Record {
+    pub name: str,
+    @std.Json(omit_empty: true)
+    pub kind: Option<str> = .None,
+    /// `unknown`, `idle`, `working`, `blocked` or `done`.
+    pub state: str = "unknown",
+    /// `none`, `low`, `normal` or `high`.
+    @std.Json(omit_empty: true)
+    pub attention: Option<str> = .None,
+    @std.Json(omit_empty: true)
+    pub session: Option<str> = .None,
+}
+
+pub fn Record.attends(r: Record) -> str { (r.attention ?? attention_of(r.state)).clone() }
+
+/// How much a state asks for a person who said nothing else.
+pub fn attention_of(state: str) -> str { match state { "blocked" => "high", "working" => "normal", "idle" => "none", _ => "low" } }
+
+/// Goes before what was found out.
+pub fn Declared.tell(d: Declared, mut r: Record) {
+    if d.name is .Some(name) { r.name = name.clone() }
+    if d.kind is .Some(_) { r.kind = d.kind.clone() }
+    if d.attention is .Some(_) { r.attention = d.attention.clone() }
+    if d.session is .Some(_) { r.session = d.session.clone() }
+}
+
+/// What is left of it when the agent leaves.
+pub fn Declared.chosen(d: Declared) -> Option<Declared> {
+    if d.is_chosen != .Some(true) { return .None }
+    .Some(Declared { name: d.name.clone(), is_chosen: .Some(true), attention: d.attention.clone() })
+}
+
+/// The agent whose hook or wrapper runs this, which says so by naming it. A person's shell may have the variable too, so
+/// what is said has to fit it where it can.
+pub fn speaker() -> Option<str> needs { std.sys.Env } { std.sys.Env.var_non_empty("PHUX_AGENT_KIND") }
+
+/// Nothing when it can not be read here: another program may have kept something of its own there.
+pub fn said_of(mut l: phux.link.Link, block: wire.BlockKey) -> Option<Declared> needs { phux.Io } fails { phux.Refusal } {
+    let .Some(bytes) = l.data_read(.Block(block), KEY)? else { return .None }
+    let text = std.text.from_utf8(bytes) ?? { return .None }
+    let said: Option<Declared> = try std.json.decode<Declared>(text)
+    said
+}
+
+/// `.None` takes back what was said.
+pub fn declare(mut l: phux.link.Link, block: wire.BlockKey, said: Option<Declared>) needs { phux.Io } fails { phux.Refusal } {
+    l.data_set(.Block(block), KEY, if said is .Some(d) { .Some(std.bytes.of_str(std.json.encode(d))) } else { .None })?
+}

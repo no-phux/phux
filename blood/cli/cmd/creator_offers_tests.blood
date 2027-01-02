@@ -1,0 +1,13 @@
+/// What the creators of this file say to its server.
+namespace phux.creator
+
+test "each creator says what it is called and what it opens, and no other opens that" {
+    let all = offers()
+    let said = ["${o.name.text()} ${std.text.join(o.argv, " ")}" for o in all]
+    std.test.assert_eq("who is there", said, ["sh.phux.document phux creator document", "phux.chat phux creator chat", "sh.phux.window phux creator window"])
+    assert all[0].opens.len() == 1 && all[0].opens[0].flavor.text() == "document" && all[0].opens[0].formats.contains("text/markdown")
+    assert all[1].opens.is_empty() && all[2].opens.is_empty()
+    // Pages had the documents once. Who shows pages is named by a plugin.
+    let .Some(was) = all[0].was else { assert false; return }
+    assert was.creator.text() == "sh.phux.page" && was.flavor.text() == "document" && all[1].was is .None
+}

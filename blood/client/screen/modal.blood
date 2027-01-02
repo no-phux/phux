@@ -1,9 +1,18 @@
 /// A rounded box with a title, and what stands at its lower edge.
+///
+/// With too few rows for all of it, any box gives up its blank rows and rules first, and then, where
+/// `bphux.state.is_bare`, its border. What it asks and the keys that answer stay.
 namespace bphux.screen
 
 priv fn sheet(t: Theme, slot: u64) -> vt.Style { vt.Style { fg: t.slots[slot], bg: t.slots[SURFACE], ..vt.Style.default() } }
 
 priv fn sheet_bold(t: Theme, slot: u64) -> vt.Style { vt.Style { attrs: vt.ATTR_BOLD, ..sheet(t, slot) } }
+
+/// The rows the edges take of a box to read. Without a border its title and keys share its last row.
+priv fn edges(area: bphux.state.Rect) -> u64 { if bphux.state.is_bare(area) { 1 } else { 2 } }
+
+/// Whether a list whose box takes `chrome` rows besides its own would keep too few of them.
+priv fn is_tight(area: bphux.state.Rect, chrome: u64) -> bool { area.h < chrome + 4 }
 
 /// `outer` scaled to `tenths`, at least `w` by `h`, in the middle of it.
 priv fn centered(outer: bphux.state.Rect, tenths: u64, w: u64, h: u64) -> bphux.state.Rect {
@@ -15,7 +24,7 @@ priv fn centered(outer: bphux.state.Rect, tenths: u64, w: u64, h: u64) -> bphux.
 /// The same, but a side with too few cells for a margin is used whole.
 priv fn centered_panel(outer: bphux.state.Rect, look: Look, tenths: u64, w: u64, h: u64) -> bphux.state.Rect {
     let r = centered(outer, tenths, w, h)
-    if outer.w <= look.compact_cols { r.x = outer.x; r.w = outer.w }
+    if outer.w <= look.compact_cols || bphux.state.is_bare(outer) { r.x = outer.x; r.w = outer.w }
     if outer.h <= look.compact_rows { r.y = outer.y; r.h = outer.h }
     r
 }
@@ -27,11 +36,21 @@ priv fn list_panel(outer: bphux.state.Rect, look: Look, rows: u64, chrome: u64) 
     r
 }
 
-/// Clears `r` and draws the box. `keys` loses hints from the front until it fits beside `status`.
-priv fn draw_box(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str, status: str, keys: str) {
-    if r.w < 2 || r.h < 2 { return }
-    let line = sheet(t, BORDER)
+/// Clears `r` and draws the box, or for a `bare` one just its last row. `keys` loses hints from the front
+/// until it fits beside `status`.
+priv fn draw_box(mut f: Frame, t: Theme, r: bphux.state.Rect, bare: bool, title: str, status: str, keys: str) {
+    if r.w < 2 || r.h < (if bare { 1 } else { 2 }) { return }
     f.fill(r, sheet(t, TEXT))
+    let from = r.x + 1
+    let right = r.x + r.w - 1
+    let low = r.y + r.h - 1
+    if bare { if !title.is_empty() { from = f.write(from, low, right, " ${clip(title, r.w / 2)} ", sheet(t, ACCENT)) } } else { draw_border(mut f, t, r, title) }
+    if !status.is_empty() { from = f.write(from, low, right, " ${status} ", sheet(t, DIM)) }
+    let _ = draw_keys(mut f, t, r.x, from, right, low, keys)
+}
+
+priv fn draw_border(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str) {
+    let line = sheet(t, BORDER)
     let right = r.x + r.w - 1
     let low = r.y + r.h - 1
     for x in r.x + 1..right { f.put(x, r.y, 0x2500, line); f.put(x, low, 0x2500, line) }
@@ -41,8 +60,11 @@ priv fn draw_box(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str, status
     f.put(r.x, low, 0x2570, line)
     f.put(right, low, 0x256F, line)
     if !title.is_empty() { let _ = f.write(r.x + 1, r.y, right, " ${clip(title, r.w - std.num.min(r.w, 4))} ", sheet(t, ACCENT)) }
-    let from = r.x + 1
-    if !status.is_empty() { from = f.write(from, low, right, " ${status} ", sheet(t, DIM)) }
+}
+
+/// Writes `keys` so that they end before column `right`, with as many hints as leave free what is before `from`.
+/// The last hint may cover that, down to column `x`. Returns where they start.
+priv fn draw_keys(mut f: Frame, t: Theme, x: u64, from: u64, right: u64, y: u64, keys: str) -> u64 {
     let room = right - std.num.min(right, from + 1)
     let hint = keys.clone()
     while width(hint) + 2 > room {
@@ -51,7 +73,9 @@ priv fn draw_box(mut f: Frame, t: Theme, r: bphux.state.Rect, title: str, status
         hint = hint[i + " · ".len()..].clone()
     }
     let w = width(hint) + 2
-    if !hint.is_empty() && w < r.w - 1 { f.write_keys(right - w, low, right, " ${hint} ", sheet(t, DIM)) }
+    if hint.is_empty() || x + w >= right { return right }
+    f.write_keys(right - w, y, right, " ${hint} ", sheet(t, DIM))
+    right - w
 }
 
 /// The first row shown, so that `cursor` is in view and the list is not scrolled past its end.

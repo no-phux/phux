@@ -1,0 +1,24 @@
+/// The keys of plugins, which come after the prefix.
+namespace plugin
+
+pub const RUNS_ACTION: str = "plugin-action"
+
+/// Adds the keys that the actions of plugins ask for. What a person bound, or took away, stays; between two plugins the
+/// first wins.
+pub fn add_keys(mut k: config.KeybindingsConfig, unbound: config.Unbound, all: Vec<Manifest>) {
+    for m in all {
+        if !allowed_here(m.platforms) { continue }
+        for a in m.actions {
+            let .Some(keys) = a.keys else { continue }
+            if !allowed_here(a.platforms) || k.prefix_table.get(keys) is .Some(_) || config.unreadable(keys) is .Some(_) { continue }
+            let chords = config.parse_chords(keys) ?? { continue }
+            if unbound.prefix.any({ u => u == chords }) { continue }
+            let with = k.clone()
+            let does = config.Action { name: RUNS_ACTION, args: .Some([toml.Entry { key: "id", value: .Str(a.id.clone()) }, toml.Entry { key: "plugin", value: .Str(m.id.clone()) }]) }
+            with.prefix_table.all.push((keys.clone(), does))
+            with.prefix_table.all.sort_by_key({ row => row.0.clone() })
+            // A key that is the start of another one, or is there in another spelling, is refused with every other fault.
+            if config.key_troubles(with).len() == config.key_troubles(k).len() { k = with }
+        }
+    }
+}

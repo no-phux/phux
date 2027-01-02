@@ -1,0 +1,145 @@
+/// The git repository that a folder is in, read from its files. Every checkout of one has the same id.
+namespace phux.checkout
+
+pub bundle Io = { std.sys.Fs }
+
+pub fn find(dir: str, host: str) -> Option<wire.Repository> needs { Io } {
+    let at = std.sys.Fs.resolve(dir) ?? { return .None }
+    loop {
+        match try git_dir(at) {
+            .Ok(.Some((root, git))) => return read(root, git, host),
+            .Ok(.None) => return .None,
+            .Err(_) => {},
+        }
+        if at == "/" || !at.contains("/") { return .None }
+        let up = place.folder(at)
+        at = if up.is_empty() { "/" } else { up }
+    }
+}
+@derive(Copy)
+priv enum Elsewhere { Not }
+
+priv fn is_dir(path: str) -> bool needs { Io } { match try place.at_end(path) { .Ok(s) => s.kind is .Dir, .Err(_) => false } }
+priv fn is_file(path: str) -> bool needs { Io } { match try place.at_end(path) { .Ok(s) => s.kind is .File, .Err(_) => false } }
+
+/// The checkout that `dir` is the top of, and its git folder. `.None` when it is one that can not be followed.
+priv fn git_dir(dir: str) -> Option<(str, str)> needs { Io } fails { Elsewhere } {
+    let inside = under(dir, ".git")
+    if is_dir(inside) { return .Some((dir.clone(), inside)) }
+    if is_file(inside) {
+        let text = std.sys.Fs.read_text(inside) ?? { return .None }
+        let line = text.split("\n")[0].clone()
+        if !line.starts_with("gitdir:") { return .None }
+        let to = line[7..].trim().clone()
+        return if to.is_empty() { .None } else { .Some((dir.clone(), under(dir, to))) }
+    }
+    let is_git = is_file(under(dir, "HEAD")) && (is_dir(under(dir, "objects")) || is_file(under(dir, "commondir")))
+    if !is_git { fail .Not }
+    .Some((if place.leaf(dir) == ".git" { place.folder(dir) } else { dir.clone() }, dir.clone()))
+}
+
+priv fn under(dir: str, name: str) -> str { if name.starts_with("/") { name.clone() } else if dir.ends_with("/") { "${dir}${name}" } else { "${dir}/${name}" } }
+
+priv fn read(root: str, git: str, host: str) -> Option<wire.Repository> needs { Io } {
+    let own = std.sys.Fs.resolve(git) ?? { return .None }
+    let common = own.clone()
+    let elsewhere = std.sys.Fs.read_text("${own}/commondir") ?? ""
+    if !elsewhere.is_empty() { common = std.sys.Fs.resolve(under(own, elsewhere.trim())) ?? { return .None } }
+    let (id, called) = ("path:${host}:${common}", name(common))
+    if origin(std.sys.Fs.read_text("${common}/config") ?? "") is .Some(url) { if address(url) is .Some(remote) { id = remote.clone(); called = name(remote) } }
+    .Some(wire.Repository {
+        id,
+        name: called,
+        checkout: root.clone(),
+        branch: branch(own),
+        linked_worktree: own != common,
+        host: .Some(host.clone()),
+    })
+}
+
+priv fn branch(git: str) -> Option<str> needs { Io } {
+    let head = (std.sys.Fs.read_text("${git}/HEAD") ?? "").trim().clone()
+    if !head.starts_with("ref:") { return .None }
+    let to = head[4..].trim().clone()
+    .Some(if to.starts_with("refs/heads/") { to[11..].clone() } else { to })
+}
+
+/// `remote.origin.url` of a git config.
+pub fn origin(config: str) -> Option<str> {
+    let inside = false
+    for raw in config.split("\n") {
+        let line = raw.trim().clone()
+        if line.starts_with("[") {
+            let close = line.find("]") ?? { inside = false; continue }
+            inside = is_origin(line[1..close])
+            line = line[close + 1..].trim().clone()
+        }
+        if !inside || line.starts_with("#") || line.starts_with(";") { continue }
+        let at = line.find("=") ?? { continue }
+        if line[..at].trim().lower() == "url" { return .Some(value(line[at + 1..].trim())) }
+    }
+    .None
+}
+
+priv fn is_origin(header: str) -> bool {
+    let text = header.trim().replace("\t", " ")
+    let at = text.find(" ") ?? { return text.lower() == "remote.origin" }
+    text[..at].lower() == "remote" && text[at + 1..].trim().replace("\"", "") == "origin"
+}
+
+priv fn value(text: str) -> str {
+    if text.starts_with("\"") {
+        let inside = text[1..].clone()
+        return inside[..inside.find("\"") ?? inside.len()].clone()
+    }
+    for i in 0..text.len() {
+        let rest = text[i..].trim_start()
+        if (text.byte(i) == ' ' || text.byte(i) == '\t') && (rest.starts_with("#") || rest.starts_with(";")) { return text[..i].trim().clone() }
+        if text.byte(i) == ' ' || text.byte(i) == '\t' { break }
+    }
+    text.trim().clone()
+}
+
+/// A repository's URL without what differs from one checkout to another: `github.com/no-phux/phux`.
+pub fn address(url: str) -> Option<str> {
+    let text = url.trim().clone()
+    let (host, path) = match text.contains("://") { true => of_scheme(text), false => of_ssh(text) }
+    let parts = [p.clone() for p in path.split("/") if !p.is_empty()]
+    if !parts.is_empty() {
+        let last = without_git(parts.pop() ?? "")
+        if !last.is_empty() { parts.push(last) }
+    }
+    if host.is_empty() || parts.is_empty() { return .None }
+    .Some("${host.lower()}/${std.text.join(parts, "/")}")
+}
+
+priv fn without_git(name: str) -> str { if name.ends_with(".git") { name[..name.len() - 4].clone() } else { name.clone() } }
+
+priv fn of_scheme(url: str) -> (str, str) {
+    let at = url.find("://") ?? 0
+    let port = match url[..at].lower() { "ssh" | "git+ssh" | "ssh+git" => "22", "http" => "80", "https" => "443", "git" => "9418", _ => return ("", "") }
+    let rest = url[at + 3..].clone()
+    let slash = rest.find("/") ?? { return ("", "") }
+    let host = behind_user(rest[..slash])
+    (if host.ends_with(":${port}") { host[..host.len() - port.len() - 1].clone() } else { host }, rest[slash + 1..].clone())
+}
+
+/// `git@github.com:no-phux/phux`.
+priv fn of_ssh(url: str) -> (str, str) {
+    let colon = url.find(":") ?? { return ("", "") }
+    if url[..colon].contains("/") { return ("", "") }
+    let host = behind_user(url[..colon])
+    if host.len() < 2 { ("", "") } else { (host, url[colon + 1..].clone()) }
+}
+
+priv fn behind_user(text: str) -> str {
+    let parts = text.split("@")
+    "${parts[parts.len() - 1]}"
+}
+
+priv fn name(path: str) -> str {
+    let parts = [p.clone() for p in path.replace("\\", "/").split("/") if !p.is_empty()]
+    if parts.is_empty() { return "" }
+    let last = if parts[parts.len() - 1] == ".git" && parts.len() > 1 { parts[parts.len() - 2].clone() } else { parts[parts.len() - 1].clone() }
+    if last == ".git" { last } else { without_git(last) }
+}

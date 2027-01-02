@@ -27,6 +27,11 @@ pub struct CopyKeys {
 /// The keys as they are without a config.
 pub fn CopyKeys.new() -> CopyKeys { CopyKeys {} }
 
+/// The same with the person's own keys, and `copy-mode-stay`.
+pub fn Keymap.copy_keys(k: Keymap, mut problems: Vec<str>) -> CopyKeys {
+    CopyKeys { remaps: read_copy_keys(k.copy_rows, mut problems), stay: k.copy_stay }
+}
+
 /// The part of a pane's history on screen.
 @derive(Copy)
 pub struct Eye { priv history: u64, priv rows: u64, priv cols: u64, priv scroll: u64 }

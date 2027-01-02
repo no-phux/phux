@@ -1,0 +1,147 @@
+/// "What works here": what somebody expects of this computer, each with the reason and what would help. The desktop and
+/// the phones show the same list, which their server gets from `phux doctor --json`.
+namespace phux.doctor
+
+@derive(std.Json, std.JsonSchema)
+pub struct Checklist { pub schema_version: u32 = 1, pub items: Vec<Item> }
+
+/// `status` is `ok`, `off`, `waiting` for what will work without help, or `unknown`.
+@derive(std.Json, std.JsonSchema, Eq, Show)
+pub struct Item {
+    pub id: str,
+    pub title: str,
+    pub status: str,
+    pub reason: str,
+    /// To be run on that computer, one on each line.
+    pub fix_command: Option<str>,
+    pub fix_action: Option<str> = .None,
+    /// Only asks and notifications have it.
+    @std.Json(omit_empty)
+    pub push_devices: Option<Vec<str>> = .None,
+}
+
+/// `topic` is its id and its title.
+priv fn item(topic: (str, str), status: str, reason: str, fix: str) -> Item {
+    Item { id: topic.0.clone(), title: topic.1.clone(), status: status.clone(), reason: reason.clone(), fix_command: if fix.is_empty() { .None } else { .Some(fix.clone()) } }
+}
+
+priv const NO_SERVER: str = "no server is running on this host"
+priv const ENSURE: str = "phux server --ensure"
+
+priv fn checklist(socket: str, h: Heard, checks: Vec<Check>) -> Vec<Item> needs { phux.Io } {
+    let here = if home() is .Some(dir) { agents_item(agents(dir), named(checks, "agent-shim")) } else { item(("agent_status", "Agent status"), "unknown", "HOME is unset, so there is no skill directory to use", "") }
+    let is_up = !h.absent && h.no is .None
+    [here, notifications(h), reach(h), files(h), restore(phux.service.supervision(socket), is_up), skill_item(named(checks, "skill"))]
+}
+
+priv fn named(checks: Vec<Check>, name: str) -> Check {
+    for c in checks { if c.name == name { return c.clone() } }
+    pass(name, "")
+}
+
+pub fn agents_item(all: Vec<Agent>, shim: Check) -> Item {
+    let topic = ("agent_status", "Agent status")
+    if all.is_empty() { return item(topic, "off", "no coding agent found on this host", "") }
+    let missing = [a.name.clone() for a in all if a.tells == .Some(false)]
+    let fixes = [a.install.clone() for a in all if a.tells == .Some(false)]
+    let reasons: Vec<str> = if missing.is_empty() { [] } else { ["no agent integration for ${std.text.join(missing, ", ")}"] }
+    if shim.status == "warn" {
+        reasons.push("the claude-in-phux wrapper is out of date")
+        fixes.push("phux agent install-claude")
+    }
+    if !reasons.is_empty() { return item(topic, "off", std.text.join(reasons, "; "), std.text.join(fixes, "\n")) }
+    let (tell, screen) = ([a.name.clone() for a in all if a.tells is .Some(_)], [a.name.clone() for a in all if a.tells is .None])
+    if !tell.is_empty() { reasons.push("reported by the ${std.text.join(tell, ", ")} integration") }
+    if !screen.is_empty() { reasons.push("${std.text.join(screen, ", ")} read from the screen (no integration exists yet)") }
+    item(topic, "ok", std.text.join(reasons, "; "), "")
+}
+
+priv fn notifications(h: Heard) -> Item {
+    let one = of_server(h, ("notifications", "Asks and notifications")) ?? item(("notifications", "Asks and notifications"), "unknown", "the server notifies no phones yet", "")
+    one.push_devices = .Some([])
+    one
+}
+
+/// What is said of a server that is not there, or that says nothing.
+priv fn of_server(h: Heard, topic: (str, str)) -> Option<Item> {
+    if h.absent || h.no is .Some(_) { return .Some(item(topic, "unknown", NO_SERVER, ENSURE)) }
+    if h.deaf.is_empty() { .None } else { .Some(item(topic, "unknown", "the server did not say", "")) }
+}
+
+priv fn files(h: Heard) -> Item {
+    of_server(h, ("file_transfer", "File transfer")) ?? item(("file_transfer", "File transfer"), "ok", "files can be sent to this host and fetched from it", "")
+}
+
+pub fn reach(h: Heard) -> Item {
+    let topic = ("remote_reach", "Remote reach")
+    if of_server(h, topic) is .Some(one) { return one }
+    let all = h.listeners ?? []
+    if all.is_empty() { return item(topic, "off", "no remote listener, so only this machine can reach it", "phux pair --enable") }
+    let down = [s.clone() for s in all if s.is_down()]
+    if down.is_empty() { return item(topic, "ok", open_ones(all), "") }
+    let (status, fix, why): (str, str, Vec<str>) = ("waiting", "", [])
+    for s in down {
+        if s.waits_for_address() { why.push("${s.transport} listener waiting for a private network address; it starts once one appears"); continue }
+        if s.waiting is .Some(error) {
+            why.push(if s.transport == "relay" { "relay ${s.addr ?? "?"} not connected, redialing: ${error}" } else { "${s.transport} listener waiting to bind: ${bind_words(error)}" })
+            continue
+        }
+        status = "off"
+        let (words, command) = closed_words(s.disabled_reason ?? "")
+        if fix.is_empty() { fix = command }
+        why.push("${s.transport} listener not bound: ${words}")
+    }
+    why.append_cloned(stand_ins(all))
+    item(topic, status, std.text.join(why, "; "), fix)
+}
+
+priv fn open_ones(all: Vec<Slot>) -> str {
+    let listening = [if s.addr is .Some(a) { "${s.transport} ${a}" } else { s.transport.clone() } for s in all if s.bound && s.transport != "relay"]
+    let relays = [(s.addr ?? "relay").clone() for s in all if s.bound && s.transport == "relay"]
+    let (on, through) = ("listening on ${std.text.join(listening, ", ")}", "through relay ${std.text.join(relays, ", ")}")
+    if relays.is_empty() && !listening.is_empty() { return on }
+    if listening.is_empty() && !relays.is_empty() { through } else { "${on}, and ${through}" }
+}
+
+priv fn bind_words(error: str) -> str {
+    if error.contains("assign requested address") || error.contains("not available") { return "address not available yet" }
+    if error.contains("in use") { "the port is in use" } else { error.clone() }
+}
+
+/// Why a listener is closed, and the command that opens it again. An upgrade does that, and the panes go on.
+priv fn closed_words(reason: str) -> (str, str) {
+    match reason {
+        "" => ("the reason is unknown", "phux upgrade"),
+        "bind_failed" => ("the address could not be bound; the server log says why", "phux upgrade"),
+        "no_overlay_address" => ("no private network address was found; start your VPN", "phux upgrade"),
+        "overlay_gate_closed" => ("listening on the private network is turned off (PHUX_NO_AUTO_LISTEN, or a non-default profile)", ""),
+        "tls_setup_failed" => ("TLS setup failed", "phux upgrade"),
+        "cert_provision_failed" => ("the certificate could not be created", "phux upgrade"),
+        "token_store_load_failed" => ("the credential store did not load", "phux upgrade"),
+        "policy_mode_refused" => ("[policy] mode admits no remote listener; set mode = \"paired\" in config.toml", "phux upgrade"),
+        _ => ("see the server log", "phux upgrade"),
+    }
+}
+
+pub fn restore(s: phux.service.Supervision, is_up: bool) -> Item {
+    let topic = ("restore", "Restore after restart")
+    // A unit beside a server that it does not know would fight it for the socket.
+    let install = if is_up { "phux service install --adopt" } else { "phux service install" }
+    match s {
+        .Unsupported => item(topic, "unknown", "phux cannot install a service on this platform; run `phux server` under your own supervisor", ""),
+        .Unsupervised => item(topic, "off", "server not supervised, sessions end at logout", install),
+        .Armed => item(topic, "waiting", "supervision starts when this server next exits, or at the next login", ""),
+        .Stopped => item(topic, "off", "a service is installed, but the init system is not running it", install),
+        .Running { manager, linger } => if linger {
+            item(topic, "ok", "supervised by ${manager.name()}, so the server comes back after logout and reboot", "")
+        } else {
+            item(topic, "off", "supervised by ${manager.name()}, but sessions end at logout: lingering is off", "loginctl enable-linger")
+        },
+    }
+}
+
+pub fn skill_item(c: Check) -> Item {
+    let topic = ("skill", "Agent skill")
+    if (c.hint ?? "").contains("phux skill setup") { return item(topic, "off", c.detail, "phux skill setup") }
+    item(topic, if c.status == "pass" { "ok" } else { "unknown" }, c.detail, "")
+}

@@ -1,5 +1,6 @@
 //! What a terminal is started with.
 
+use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -26,8 +27,10 @@ use super::super::sizes::UNSEEN;
 use super::again::{self, Ways, folder};
 use super::kept::OneKept;
 use super::last::{Last, Saved};
+use super::question::{Question, lost};
 use super::run::{Before, Run, Told};
-use super::{COMMAND, OPTIONS, Terminals, lock};
+use super::says::opaque;
+use super::{BELL, COMMAND, OPTIONS, Terminals, lock, named};
 
 /// What a person should know of an agent that can't go on.
 const ANEW: &str = "Its conversation can't be taken up, so it would begin a new one.";
@@ -161,6 +164,14 @@ fn command(launch: TerminalLaunch, around: Around<'_>) -> LaunchCommand {
     command
 }
 
+/// Whether a program can begin in this folder.
+fn enters(folder: &Path) -> io::Result<()> {
+    if !std::fs::metadata(folder)?.is_dir() {
+        return Err(io::ErrorKind::NotADirectory.into());
+    }
+    Ok(rustix::fs::access(folder, rustix::fs::Access::EXEC_OK)?)
+}
+
 /// A size in cells that the engine can have.
 pub(super) fn cells(size: Size) -> Result<(u16, u16), Refused> {
     let cells = |n: u32| u16::try_from(n).ok().filter(|n| *n > 0);
@@ -237,7 +248,21 @@ impl Terminals {
         let settings = self.settings.now();
         let hears = settings.restore.program_resume;
         let token = hears.then(mint_program_resume_token);
-        let folder = folder(&launch, &saved).or_else(|| start.hints.directory.clone());
+        let mut folder = folder(&launch, &saved).or_else(|| start.hints.directory.clone());
+        // Where a person types, it may begin at home. A command would do there
+        // what was meant for its folder.
+        let mut note = None;
+        if let Some(there) = folder.as_deref().filter(|_| launch.argv.is_empty())
+            && let Err(why) = enters(there)
+        {
+            // A name can hold what a terminal obeys.
+            let there = there.to_string_lossy();
+            let there = there.escape_debug();
+            note = Some(format!(
+                "phux: can't enter \"{there}\", so this shell began at home: {why}\r\n"
+            ));
+            folder = None;
+        }
         let mut command = command(
             launch,
             Around {
@@ -257,21 +282,25 @@ impl Terminals {
         }
         let directory = command.get_cwd().map(PathBuf::from);
         let directory = directory.filter(|path| path.as_os_str().len() <= MAX_DIRECTORY_BYTES);
+        let shown = kept.as_ref().filter(|_| !start.hints.as_made);
+        let mut seed = shown.map_or_else(Vec::new, |kept| kept.seed(rows));
+        seed.extend(note.unwrap_or_default().into_bytes());
+        let ended = lost::line(&saved.asked);
+        seed.extend(ended.iter().flat_map(|line| line.bytes()));
         let source = EngineSource::Fresh {
             command: Some(command),
-            seed: kept
-                .as_ref()
-                .filter(|_| !start.hints.as_made)
-                .map_or_else(Vec::new, |kept| kept.seed(rows)),
+            seed,
         };
         let reports = Reports {
             token,
             clock: None,
             kept,
         };
+        let left = Last::of(saved);
         let before = Before {
+            question: Question::after(left.now().asked.clone()),
             told: Told {
-                last: Last::of(saved),
+                last: left,
                 status: Status {
                     directory,
                     ..Status::default()
@@ -284,6 +313,10 @@ impl Terminals {
         let run =
             Run::begin(self, key, engine, port, before).map_err(|why| failed("engine", why))?;
         lock(&self.runs).insert(key, run.clone());
+        if ended.is_some() {
+            // Whoever looks at no more than a list finds the line there too.
+            run.port.event(named(BELL), opaque(BELL, Vec::new()));
+        }
         Ok(Run::started(&run))
     }
 

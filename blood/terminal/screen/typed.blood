@@ -1,0 +1,65 @@
+/// The command that somebody typed, read off the screen: bash and dash mark where it is, and not what it is.
+namespace terminal
+
+/// So many rows and characters of a command are read.
+priv const ROWS: u64 = 16
+priv const CHARS: u64 = 200
+
+/// The shell reads what is typed from here on. The row is counted from the first that there ever was.
+pub fn Screen.reads_here(mut s: Screen) {
+    let past = s.past()
+    let all = engine.active_screen(s.term.vt)
+    s.typed_from = if s.term.vt.is_alt_screen() { .None } else { .Some(all.evicted_rows + past + all.cursor.row) }
+}
+
+priv fn Screen.first_typed(s: Screen) -> Option<u64> {
+    if s.term.vt.is_alt_screen() { return .None }
+    let from = s.typed_from?
+    let gone = engine.active_screen(s.term.vt).evicted_rows
+    if from >= gone { .Some(from - gone) } else { .None }
+}
+
+/// What the shell marked as typed since its last prompt, on one line. None if it marked nothing, or that is gone.
+pub fn Screen.typed_line(mut s: Screen) -> Option<str> {
+    let first = s.first_typed()?
+    let (end, text) = (std.num.min(s.past() + s.size.rows.to_u64(), first + ROWS), "")
+    engine.open_rows(mut s.term, false, first - std.num.min(first, 1), first)
+    for row in first..end {
+        let here = typed_on(s, row)
+        if here.is_empty() || text.len() > CHARS * 4 { break }
+        text = "$text$here"
+        if !engine.active_screen(s.term.vt).row_meta(row).is_wrapped() { text = "$text " }
+    }
+    engine.close_rows(mut s.term)
+    let (line, left) = ("", CHARS)
+    for c in std.text.chars(text.trim()) { if left == 0 { break }; std.text.push_char(mut line, c); left -= 1 }
+    .Some(line)
+}
+
+/// The marked cells of a row, up to the first that nothing was written to: what is behind that is a prompt at the
+/// right edge.
+priv fn typed_on(s: Screen, row: u64) -> str {
+    let all = engine.active_screen(s.term.vt)
+    let out = std.bytes.Bytes.new()
+    for col in 0..s.size.cols.to_u64() {
+        let info = engine.cell_info(all, row, col)
+        let cell = vt.Cell.from_raw(info.raw)
+        let is_typed = cell.semantic() is .Input
+        if (!is_typed && out.is_empty()) || cell.width_bits() == vt.WIDE_TAIL { continue }
+        if !is_typed || cell.codepoint() == 0 { break }
+        out.push_scalar(cell.codepoint())
+        for more in info.extra { out.push_scalar(more) }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+/// Whether the shell still reads its line, as the cursor has not left that. Some shells do not mark that a command
+/// starts.
+pub fn Screen.is_typed_at(s: Screen) -> bool {
+    let first = s.first_typed() ?? { return false }
+    let (all, past) = (engine.active_screen(s.term.vt), s.past())
+    let at = past + all.cursor.row
+    if at < first || at > first + ROWS { return false }
+    for row in first..at { if !all.row_meta(row).is_wrapped() { return false } }
+    true
+}

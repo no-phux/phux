@@ -214,7 +214,9 @@ fn mail_for_a_hub_needs_one() -> Tested {
     let mut caller = child.stdin.take().ok_or("no input")?;
     caller.write_all(b"{}\n")?;
     let away = child.wait_with_output()?;
-    let why = answer(&away)?["error"]["message"].to_string();
+    let error = answer(&away)?["error"].clone();
+    assert_eq!(error["code"], "hub_not_asked", "{error}");
+    let why = error["message"].to_string();
     assert!(why.contains("could not reach the hub 127.0.0.1:1"), "{why}");
     drop(caller);
 

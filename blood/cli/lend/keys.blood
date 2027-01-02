@@ -1,0 +1,69 @@
+/// What goes to and from an ssh-agent, as the protocol of OpenSSH has it: a kind, then texts that each have their length
+/// before them.
+namespace phux.lend
+
+pub const LIST: u8 = 11
+pub const LISTED: u8 = 12
+pub const SIGN: u8 = 13
+/// No, whatever it was.
+pub const FAILURE: u8 = 5
+/// A longer message is none.
+pub const MOST: u64 = 262144
+
+pub struct Key { pub blob: Vec<u8>, pub comment: Vec<u8> }
+
+/// The keys of an answer. `.None` when it is cut off or is no list.
+pub fn listed(answer: [u8]) -> Option<Vec<Key>> {
+    if answer.is_empty() || answer[0] != LISTED { return .None }
+    let at: u64 = 1
+    let count = number(answer, mut at)?
+    let out: Vec<Key> = []
+    for _ in 0..count { out.push(Key { blob: part(answer, mut at)?, comment: part(answer, mut at)? }) }
+    .Some(out)
+}
+
+priv fn number(all: [u8], mut at: u64) -> Option<u64> {
+    if all.len() < at + 4 { return .None }
+    let n = std.bytes.load_u32_be(all, at)
+    at += 4
+    .Some(n.to_u64())
+}
+
+priv fn part(all: [u8], mut at: u64) -> Option<Vec<u8>> {
+    let n = number(all, mut at)?
+    if all.len() - at < n { return .None }
+    let out = all[at..at + n].to_vec()
+    at += n
+    .Some(out)
+}
+
+/// The key that a message wants to sign with.
+pub fn key_of(message: [u8]) -> Option<Vec<u8>> {
+    if message.is_empty() || message[0] != SIGN { return .None }
+    let at: u64 = 1
+    part(message, mut at)
+}
+
+/// Those that the other computer may use; `only` are fingerprints, and `.None` allows every key.
+pub fn allowed(keys: Vec<Key>, only: Option<Vec<str>>) -> Vec<Key> {
+    let .Some(few) = only else { return keys.clone() }
+    [k.clone() for k in keys if few.any({ one => one.trim() == fingerprint(k.blob) })]
+}
+
+pub fn list_of(keys: Vec<Key>) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes([LISTED])
+    out.push_u32_be(keys.len().to_u32())
+    for k in keys { for text in [k.blob.clone(), k.comment.clone()] { out.push_u32_be(text.len().to_u32()); out.push_bytes(text) } }
+    out.view_of().to_vec()
+}
+
+/// As `ssh-add -l` has it.
+pub fn fingerprint(blob: [u8]) -> str { "SHA256:${std.enc.base64_str(std.crypto.sha256(blob), .StandardNoPad)}" }
+
+/// What is plain in a text that somebody else wrote, and not more than fits in a question.
+pub fn printable(text: [u8]) -> str {
+    let out = ""
+    for b in text { if b >= ' ' && b <= '~' && out.len() < 80 { out.push_scalar(b.to_u32()) } }
+    out
+}

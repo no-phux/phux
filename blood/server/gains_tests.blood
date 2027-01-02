@@ -1,0 +1,112 @@
+/// Nobody comes to more than they were given: not by moving a block, not by a link, and not with what was theirs before.
+namespace phuxd
+
+priv fn all_at(session: wire.SessionKey) -> state.Clause { state.Clause { on: .Session(session), verbs: state.all_verbs() } }
+
+priv fn to_tab(block: wire.BlockKey, session: wire.SessionKey) -> wire.Op { .Place(wire.OpPlace { block, at: .NewTab(wire.PlaceAtNewTab { session }) }) }
+
+priv fn hides(block: wire.BlockKey, session: wire.SessionKey) -> wire.Op { .Place(wire.OpPlace { block, at: .Detached(wire.PlaceAtDetached { session, why: .Hidden }) }) }
+
+priv fn Bench.views(mut b: Bench, client: u32, block: wire.BlockKey) -> str fails { wire.Fault } {
+    let (_, request_id) = b.next()
+    b.asks(client, .ViewOpen(client.ViewOpen { request_id, block: b.here(block), output: "", formats: [terminal.OUTPUT] }))
+    b.reason(client)?
+}
+
+test "no way of moving a block gives somebody more" {
+    let b = new_bench()?
+    let (here, there, left) = (b.block(b.ours)?, b.block(b.theirs)?, b.block(b.ours)?)
+    let owner = b.owner()
+    // The owner took one to where the guest may only look.
+    b.changes(owner, hides(left, b.theirs))
+    let took = wire.OperationId { hi: 77, lo: b.asked }
+    let mover = b.guest([all_at(b.ours), state.Clause { on: .Session(b.theirs), verbs: [.Inventory, .Observe, .Organize] }])
+    let tab = b.h.m.tab_of(there) ?? { assert false; return }
+    let ways: Vec<(str, wire.Op)> = [
+        ("alone", to_tab(there, b.ours)), ("hidden", hides(there, b.ours)), ("stacked", .Place(wire.OpPlace { block: there, at: .Stack(wire.PlaceAtStack { with: here }) })),
+        ("beside", .Place(wire.OpPlace { block: there, at: .Beside(wire.PlaceAtBeside { block: here, side: .Right }) })),
+        ("swapped", .Swap(wire.OpSwap { a: here, b: there })), ("its tab", .TabMove(wire.OpTabMove { tab, to: b.ours, index: 0 })),
+    ]
+    for (way, op) in ways { b.changes(mover, op); std.test.assert_eq(way, b.reason(mover)?, "gives_rights") }
+    b.changes(mover, .Undo(wire.OpUndo { original: took }))
+    assert b.reason(mover)? == "not_allowed"
+    // Nor somebody else, who sees only where it goes.
+    let third = b.guest([state.Clause { on: .Session(b.theirs), verbs: [.Inventory, .Observe] }])
+    b.changes(mover, hides(here, b.theirs))
+    assert b.reason(mover)? == "gives_rights" && b.views(third, here)? == "not_found"
+    b.changes(mover, hides(here, b.ours))
+    assert b.reason(mover)? == ""
+    b.changes(owner, hides(here, b.theirs))
+    assert b.reason(owner)? == "" && b.views(third, here)? == ""
+}
+
+test "a move is no way round what the owner is asked for, nor for who only looks for now" {
+    for holds in [true, false] {
+        let b = new_bench()?
+        let block = b.block(b.ours)?
+        let less: Vec<wire.Verb> = [.Inventory, .Observe, .Organize, .Input]
+        let more = less.clone()
+        more.push(.Terminate)
+        let mover = b.guest(if holds {
+            [state.Clause { on: .Session(b.ours), verbs: more.clone(), held: [.Terminate] }, state.Clause { on: .Session(b.theirs), verbs: more.clone() }]
+        } else { [state.Clause { on: .Session(b.ours), verbs: less.clone() }, state.Clause { on: .Session(b.theirs), verbs: less.clone() }] })
+        if !holds {
+            let looks = b.guest([state.Clause { on: .Session(b.ours), verbs: [.Inventory, .Observe] }, state.Clause { on: .Session(b.theirs), verbs: [.Inventory, .Observe, .Input] }])
+            if b.h.at(looks) is .Some(i) { b.h.clients[i].viewer.rights.only_looks = true }
+        }
+        b.changes(mover, hides(block, b.theirs))
+        assert b.reason(mover)? == "gives_rights"
+    }
+}
+
+test "a close that is taken back leaves everybody what they had" {
+    let b = new_bench()?
+    let block = b.block(b.ours)?
+    let (one, other) = (b.guest([all_at(b.ours)]), b.guest([all_at(b.theirs)]))
+    for op in [closes(.Block(block), 60_000), .UndoClose(wire.OpUndoClose {})] { b.changes(one, op); assert b.reason(one)? == "" }
+    assert b.views(one, block)? == "" && b.views(other, block)? == "not_found"
+}
+
+/// Somebody with a browser link to this block, that was made now. This is how the edge tells of them.
+priv fn Bench.by_link(mut b: Bench, block: wire.BlockKey) -> u32 {
+    b.joins("browser", Peer { guest: read(std.text.replace(std.text.replace(who("shows", "{\"only\":\"resource:${block.text()}\",\"made\":${b.h.at.n}}"), "observe,input@global", "inventory,observe@resource:${block.text()}"), "\"looks\":false", "\"looks\":true")) })
+}
+
+test "a link to a block shows that and nothing beside it" {
+    let b = new_bench()?
+    let (shown, beside, elsewhere) = (b.block(b.ours)?, b.block(b.ours)?, b.block(b.theirs)?)
+    let owner = b.owner()
+    let ready: Vec<wire.Op> = [
+        .BlockRename(wire.OpBlockRename { block: beside, name: .Some("neighbour") }), .Place(wire.OpPlace { block: beside, at: .Beside(wire.PlaceAtBeside { block: shown, side: .Right }) }),
+    ]
+    for op in ready { b.changes(owner, op); assert b.reason(owner)? == "" }
+    let guest = b.by_link(shown)
+    // For what it does see, so that the next ones mean something.
+    assert b.views(guest, shown)? == ""
+    b.asks(guest, .HostRead(client.HostRead { request_id: 1 }))
+    b.asks(guest, .SessionRead(client.SessionRead { request_id: 2, session: b.ours }))
+    let said = b.sent(guest)
+    assert names_key(said, shown.text(), shown.hi, shown.lo) && names_key(said, b.ours.text(), b.ours.hi, b.ours.lo)
+    for (hi, lo, text) in [(beside.hi, beside.lo, beside.text()), (elsewhere.hi, elsewhere.lo, elsewhere.text()), (b.theirs.hi, b.theirs.lo, b.theirs.text())] { assert !names_key(said, text, hi, lo) }
+    assert !has_words(said, "neighbour") && !has_words(said, "theirs")
+    for block in [beside, elsewhere] { assert b.views(guest, block)? == "not_found" }
+    let more: Vec<wire.Op> = [closes(.Block(shown)), .BlockRename(wire.OpBlockRename { block: shown, name: .Some("mine") }), to_tab(shown, b.ours)]
+    for op in more { b.changes(guest, op); assert b.reason(guest)? != "" }
+    let (operation, request_id) = b.next()
+    b.asks(guest, .SendInput(client.SendInput { request_id, operation, block: b.here(shown), act: .Program, input: wire.Opaque { format: "terminal.text/1", bytes: [108] } }))
+    assert b.reason(guest)? == "not_allowed"
+}
+
+/// A block that its creator takes back and offers again has the key it had, and is as old as the second time.
+test "who came by a link goes when something else has the key, or nothing" {
+    for is_there in [true, false] {
+        let b = new_bench()?
+        let (shown, other) = (b.block(b.ours)?, b.block(b.ours)?)
+        let (guest, stays) = (b.by_link(shown), b.by_link(other))
+        b.h.step()
+        assert !b.h.is_cut(guest)
+        if is_there { if b.h.m.blocks.get_cloned(shown) is .Some(row) { b.h.m.blocks.insert(shown, wire.Block { created: wire.Stamp { n: b.h.at.n + 1 }, ..row }) } } else { b.does(closes(.Block(shown)))? }
+        b.h.step()
+        assert b.h.is_cut(guest) && !b.h.is_cut(stays)
+    }
+}

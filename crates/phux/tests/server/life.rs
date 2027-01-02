@@ -396,6 +396,43 @@ fn a_close_ends_when_it_can_not_be_undone_any_more() {
     until("the other ends too", || (!blocks(&server).1).then_some(()));
 }
 
+/// What ended with a server begins again with the next one. What somebody had
+/// asked to stop ends, however long that takes, and does not.
+#[test]
+fn what_was_asked_to_stop_does_not_begin_again_after_a_crash() {
+    let mut server = Server::new();
+    let mut client = Client::new(&server.socket());
+    let session = session(&mut client, "work");
+    let slow = "trap '' HUP TERM; echo pid''-$$.; n=0; \
+        while [ $n -lt 30 ]; do sleep 0.1; n=$((n+1)); done; exit\n";
+    let mut open = || {
+        let mut opening = sh();
+        opening.block.on_end = OnEnd::Keep;
+        let block = made(&client.done(&Request::open_tab(session, None, &OpenTab::of(opening))));
+        let view = client.open_view(block, Some((80, 24)));
+        client.type_in(view, slow);
+        (block, number(&mut client, view, "pid-"))
+    };
+    let (stopped, goes_on) = (open(), open());
+    let run = |client: &Client, block| {
+        let view = client.mirror.view().unwrap();
+        view.block(block).unwrap().run.clone().unwrap()
+    };
+    let first = run(&client, stopped.0).id;
+    client.done(&Request::stop(stopped.0, first, false));
+    server.crash();
+    let mut client = Client::new(&server.socket());
+    client.watch(session);
+    client.until("the other runs again", |client| {
+        run(client, goes_on.0).id != first && state(client, goes_on.0) == Some(RunState::Running)
+    });
+    client.until("it ended", |client| {
+        state(client, stopped.0) == Some(RunState::Ended)
+    });
+    assert_eq!(run(&client, stopped.0).id, first);
+    assert!(!runs(stopped.1));
+}
+
 /// A system that is going down asks everything to end at once, and a program
 /// may be gone before the server hears of it.
 #[test]

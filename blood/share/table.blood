@@ -1,0 +1,77 @@
+/// The names of the files, as a Markdown table that also reads well as text.
+namespace share
+
+/// The most files that are shown.
+priv const MOST_SHOWN: u64 = 500
+/// A name that is longer does not move the sizes of all others.
+priv const WIDEST: u64 = 60
+/// What Markdown reads as more than itself. The last ones begin a list or a link that is written out.
+priv const MARKS: str = "\\`*_{}[]<>()#|~!&=$$^+-.:@/"
+
+/// Makes text read as something else, or can't be seen. Joiners stay: words and pictures are made with them.
+priv fn is_unseen(c: std.text.Char) -> bool {
+    c == 0x61c || c == 0x200b || c == 0x200e || c == 0x200f || (c >= 0x202a && c <= 0x202e) || (c >= 0x2060 && c <= 0x206f) || c == 0xfeff || (c >= 0xfff9 && c <= 0xfffb) || (c >= 0xe0000 && c <= 0xe007f)
+}
+
+pub fn has(text: str, c: std.text.Char) -> bool { for one in text.chars() { if one == c { return true } }; false }
+
+/// Words of somebody else as Markdown that says just them: no mark, no link and no second line.
+priv fn escaped(text: str) -> str {
+    let (out, gap) = ("", false)
+    for c in text.chars() {
+        if is_control(c) || std.text.is_whitespace(c) { gap = true; continue }
+        if is_unseen(c) { continue }
+        if gap && !out.is_empty() { out.push(" ") }
+        gap = false
+        if has(MARKS, c) { out.push("\\") }
+        out.push_char(c)
+    }
+    out
+}
+
+/// A usual name stays as it is, so that it can be copied from the text too. Strangers choose the others.
+pub fn shown(name: str) -> str { if is_usual(name) { name.clone() } else { escaped(name) } }
+
+/// Whether Markdown and a terminal read `name` as nothing but itself. `_` is a mark at the edge of a word, and `www.`
+/// begins a link.
+priv fn is_usual(name: str) -> bool {
+    let word = ""
+    for c in name.chars() {
+        let is_word = std.text.is_alphanumeric(c)
+        if !is_word && !has(" ./-_+=,'()", c) { return false }
+        if is_word || c == 0x5f { word.push_char(c); continue }
+        if at_edge(word) { return false }
+        word = ""
+    }
+    !at_edge(word) && std.text.trim(name) == name && !name.contains("  ") && !std.text.ascii_lower_str(name).contains("www.")
+}
+
+priv fn at_edge(word: str) -> bool { word.starts_with("_") || word.ends_with("_") }
+
+priv fn size_text(bytes: u64) -> str {
+    if bytes < 1024 { return "$bytes B" }
+    if bytes < 1_048_576 { return "${(bytes + 1023) / 1024} KiB" }
+    "${(bytes + 1_048_575) / 1_048_576} MiB"
+}
+
+priv fn blanks(n: u64, of: str = " ") -> str { let out = ""; for _ in 0..n { out.push(of) }; out }
+
+priv fn row(name: str, size: str, wide: u64, sizes: u64) -> str {
+    let (n, s) = (std.text.char_count(name), size.len())
+    "| $name${blanks(if n < wide { wide - n } else { 0 })} | ${blanks(if s < sizes { sizes - s } else { 0 })}$size |\n"
+}
+
+/// Of some files, with their sizes in bytes. Anybody may have chosen the names.
+pub fn table(files: [(str, u64)]) -> str {
+    if files.is_empty() { return "no files yet\n" }
+    let count = std.num.min(files.len(), MOST_SHOWN)
+    let rows = [(shown(files[i].0), size_text(files[i].1)) for i in 0..count]
+    let (wide, sizes) = (4u64, 4u64)
+    for one in rows { wide = std.num.max(wide, std.text.char_count(one.0)); sizes = std.num.max(sizes, one.1.len()) }
+    wide = std.num.min(wide, WIDEST)
+    let out = row("Name", "Size", wide, sizes)
+    out.push(row(":${blanks(wide - 1, "-")}", "${blanks(sizes - 1, "-")}:", wide, sizes))
+    for one in rows { out.push(row(one.0, one.1, wide, sizes)) }
+    if files.len() > count { out.push("\nand ${files.len() - count} more\n") }
+    out
+}

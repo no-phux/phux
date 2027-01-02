@@ -1,0 +1,106 @@
+/// Runs that must end and whose block is gone, and runs that change hands.
+namespace state
+
+/// A stop that is pending for this run, if the caller is who has it.
+pub fn Work.pending(w: Work, key: wire.BlockKey, run: wire.RunId, generation: Option<wire.CreatorGeneration>) -> Option<wire.PendingStop> fails { Refusal } {
+    let .Some(stop) = w.m.stops.get_cloned((key, run)) else { return .None }
+    if generation is .Some(claimed) {
+        w.not_held(key, stop.creator, stop.run, claimed)?
+        if claimed.n < stop.run.generation.n { fail .NotTheOwner }
+    }
+    if w.caller.is_server() { return .Some(stop) }
+    if w.caller.creator is .Some(own) {
+        let held = generation ?? stop.run.generation
+        if own.name == stop.creator && own.generation == held { return .Some(stop) }
+    }
+    fail .NotTheOwner
+}
+
+/// A creator says that the run is over, or that it has lost it. Whether a stop was pending for it.
+pub fn Work.stop_reported(mut w: Work, key: wire.BlockKey, run: wire.RunId, lost: bool) -> bool fails { Refusal } {
+    let .Some(stop) = w.pending(key, run, .None)? else { return false }
+    // The server itself can still end a process that it knows.
+    if !lost || stop.run.proc is .None { w.drop_stop((key, run)) }
+    true
+}
+
+/// A creator has the run again, and is asked once more to end it.
+pub fn Work.stop_again(mut w: Work, key: wire.BlockKey, run: wire.RunId, generation: wire.CreatorGeneration, proc: Option<wire.ProcIdentity>) -> bool fails { Refusal } {
+    let .Some(stop) = w.pending(key, run, .Some(generation))? else { return false }
+    let stop = stop.clone()
+    stop.run.generation = generation
+    stop.run.server = w.given.server
+    stop.run.state = .Stopping
+    if proc is .Some(_) { stop.run.proc = proc.clone() }
+    w.effects.push(w.stop_effect(stop))
+    w.put_stop(stop)
+    true
+}
+
+pub fn Work.may_follow(w: Work, creator: wire.CreatorName, run: wire.Run, generation: wire.CreatorGeneration) fails { Refusal } {
+    if generation.n <= run.generation.n { fail .NotTheOwner }
+    if !w.is_live(creator, generation) { fail .CreatorAway(creator.clone()) }
+}
+
+pub fn Work.start_again(mut w: Work, key: wire.BlockKey, id: wire.RunId, generation: wire.CreatorGeneration) fails { Refusal } {
+    let block = w.block(key)?
+    if !(block.home is .Here) { fail .Invalid("its own host asks for its starts") }
+    let run = w.current(key, id)?
+    if run.state != .Starting { fail .Stale }
+    if block.facts.ends_with == .Server { fail .Uncertain(key) }
+    w.not_held(key, block.made_by.creator, run, generation)?
+    w.may_follow(block.made_by.creator, run, generation)?
+    w.effects.push(.Start { block: w.m.reference(block), run: id, generation })
+    run.generation = generation
+    run.server = w.given.server
+    w.put_run(key, run)?
+}
+
+pub fn Work.hand_over(mut w: Work, key: wire.BlockKey, id: wire.RunId, generation: wire.CreatorGeneration) fails { Refusal } {
+    if w.m.stops.get_cloned((key, id)) is .Some(stop) {
+        w.may_follow(stop.creator, stop.run, generation)?
+        let stop = stop.clone()
+        stop.run.generation = generation
+        w.effects.push(w.stop_effect(stop))
+        w.put_stop(stop)
+        return
+    }
+    let block = w.block(key)?
+    if !(block.home is .Here) { fail .Invalid("its own host knows who has it") }
+    let run = w.current(key, id)?
+    if run.state == .Starting { fail .Invalid("it is still starting; it can be handed over once it runs") }
+    w.may_follow(block.made_by.creator, run, generation)?
+    run.generation = generation
+    let (stops, force) = (run.state == .Stopping, killed_at_once(run))
+    w.put_run(key, run)?
+    if stops { w.stop(w.block(key)?, force) }
+}
+
+/// What is left of a run that an earlier server process had.
+@derive(Eq)
+pub enum Fate {
+    /// Whoever has it is not this server.
+    Stays,
+    /// Its process may be there still.
+    Ask(wire.ProcIdentity),
+    Ended,
+    Lost,
+}
+
+/// Every run that another server process had, and what has become of it.
+pub fn Model.after_restart(m: Model, server: wire.InstanceId) -> Vec<(wire.BlockKey, wire.RunId, Fate)> {
+    let out: Vec<(wire.BlockKey, wire.RunId, Fate)> = []
+    m.blocks.for_each { key, block =>
+        if block.run is .Some(run) {
+            if may_run(run.state) && run.server != server { out.push((key, run.id, if block.home is .Here { fate(run, block.facts.ends_with) } else { .Stays })) }
+        }
+    }
+    m.stops.for_each { _k, stop => if stop.run.server != server { out.push((stop.block, stop.run.id, fate(stop.run, stop.ends_with))) } }
+    out
+}
+
+priv fn fate(run: wire.Run, ends_with: wire.EndsWith) -> Fate {
+    if ends_with != .Server { return .Stays }
+    if run.proc is .Some(proc) { return .Ask(proc.clone()) }
+    match run.state { .Lost => .Stays, .Starting => .Lost, _ => .Ended }
+}

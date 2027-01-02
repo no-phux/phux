@@ -1,0 +1,101 @@
+/// `phux host upgrade`: has computers that were added with a WebSocket or over ssh dialed over QUIC, where that answers.
+namespace phux.host
+
+/// Move registered remotes from `wss://` (or ssh) onto QUIC
+///
+/// For each remote, or just NAME, dials its QUIC route with the saved token and pin (a kept direct route, else the same host
+/// on port 8788). When it answers, the entry is rewritten to `quic://`; otherwise it is left as it was. An attach does the
+/// same automatically.
+@derive(phux.Verb)
+@phux.Verb(name: "upgrade")
+pub struct Upgrade {
+    /// Registered remote name. Omitted: every remote.
+    @phux.Verb(value: "NAME", complete: "hosts")
+    pub name: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Upgrades>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Upgrades { pub schema_version: u32 = 1, pub hosts: Vec<Upgraded> }
+
+/// `status` is `upgraded`, `already_quic`, `no_route`, `unreachable` or `not_saved`; `endpoint` is what it dials now.
+@derive(std.Json, std.JsonSchema)
+pub struct Upgraded {
+    pub name: str,
+    pub status: str,
+    pub previous_endpoint: str,
+    pub endpoint: str,
+    pub candidate: Option<str> = .None,
+    pub error: Option<str> = .None,
+}
+
+priv fn upgrade(name: Option<str>, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let picked = [r.clone() for r in rows()? if r.role is .Remote && (name is .None || name == .Some(r.name.clone()))]
+    if name is .Some(one) && picked.is_empty() { fail phux.refused("registry", "no remote host named ${phux.quoted(one)}", "`phux host ls --role remote` lists remotes", 1) }
+    let hosts: Vec<Upgraded> = []
+    for r in picked { hosts.push(upgraded(r)?) }
+    let code: u8 = if hosts.any({ u => u.status == "unreachable" || u.status == "not_saved" }) { 1 } else { 0 }
+    if out.json { out.answer(Upgrades { hosts }); return code }
+    if hosts.is_empty() { out.line("no remote hosts registered; `phux host add HOST` adds one") }
+    for u in hosts { out.line(u.words()) }
+    code
+}
+
+priv fn Upgraded.words(u: Upgraded) -> str {
+    let at = u.candidate ?? ""
+    let why = u.error ?? ""
+    match u.status {
+        "upgraded" => "${u.name}: upgraded ${u.previous_endpoint} -> ${u.endpoint}",
+        "already_quic" => "${u.name}: already on QUIC (${u.endpoint})",
+        "no_route" => "${u.name}: no QUIC route to try from ${u.endpoint}; `phux host add ${u.name}` over ssh pairs one",
+        "unreachable" => "${u.name}: staying on ${u.endpoint}; QUIC at ${at} failed (${why}). Check UDP ${port_in(at) ?? QUIC} is open to the host and that its server binds QUIC (`phux doctor` there)",
+        _ => "${u.name}: QUIC at ${at} answers, but the entry could not be rewritten: ${why}",
+    }
+}
+
+/// The ports of a server whose owner changed none.
+priv const WEB: u16 = 8787
+priv const QUIC: u16 = 8788
+
+priv fn Row.stays(r: Row, status: str) -> Upgraded { Upgraded { name: r.name.clone(), status: status.clone(), previous_endpoint: r.endpoint.clone(), endpoint: r.endpoint.clone() } }
+
+priv fn upgraded(r: Row) -> Upgraded needs { phux.Io } fails { phux.Refusal } {
+    if r.endpoint.trim().starts_with("quic://") { return r.stays("already_quic") }
+    let .Some(way) = quic_way(r) else { return r.stays("no_route") }
+    if (std.sys.Fs.read_text(r.token_file ?? "") ?? "").trim().is_empty() { return r.stays("no_route") }
+    if phux.there.unanswered(r.name, way)? is .Some(why) { return Upgraded { candidate: .Some(way), error: .Some(why), ..r.stays("unreachable") } }
+    match try rewritten(r, way) {
+        .Ok(_) => Upgraded { endpoint: way.clone(), candidate: .Some(way.clone()), ..r.stays("upgraded") },
+        .Err(no) => Upgraded { candidate: .Some(way.clone()), error: .Some(no.message.clone()), ..r.stays("not_saved") },
+    }
+}
+
+/// Where it could be dialed over QUIC: the way that was kept, or beside a WebSocket at its usual port. One at another port
+/// says nothing of where QUIC is, and on this computer 8788 may belong to anybody.
+priv fn quic_way(r: Row) -> Option<str> {
+    let at = r.endpoint.trim()
+    let kept: Option<str> = if (r.direct ?? "").starts_with("quic://") { r.direct.clone() } else { .None }
+    if at.starts_with("ssh://") { return kept }
+    if !at.starts_with("wss://") || r.tls_server_name is .Some(_) { return .None }
+    if kept is .Some(_) { return kept }
+    if port_in(at) != .Some(WEB) { return .None }
+    let name = computer_in(at)?
+    if is_here(name) { return .None }
+    .Some("quic://${if name.contains(":") { "[${name}]" } else { name }}:${QUIC}")
+}
+
+priv fn is_here(name: str) -> bool {
+    if std.text.lower(name) == "localhost" { return true }
+    match address_of(name) { .None => false, .Some(.V4(_)) => name.starts_with("127."), six => six == address_of("::1") }
+}
+
+priv fn address_of(name: str) -> Option<std.sys.IpAddr> { try std.sys.IpAddr.parse(name) }
+
+/// It may have been changed while it was dialed. What nobody tried is not written over that.
+priv fn rewritten(r: Row, way: str) needs { phux.Io } fails { phux.Refusal } {
+    let all = [now.clone() for now in rows()? if now.role is .Remote && now.name == r.name]
+    if all.is_empty() { fail misfit("the entry was removed while QUIC was probed", 1) }
+    if all[0].endpoint != r.endpoint || all[0].cert_fingerprint != r.cert_fingerprint { fail misfit("the entry changed while QUIC was probed; run it again", 1) }
+    put(.Remote, r.name, [("endpoint", word_of(.Some(way.clone()))), ("direct", .None), ("tls-server-name", .None)])?
+}

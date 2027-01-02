@@ -1,0 +1,36 @@
+namespace page
+
+priv fn two(mut b: Browser, mut k: Talk) -> str fails { Stop } {
+    let first = text(b.ask(mut k, "Target.getTargets", "{}")?, "is")
+    b.tell(mut k, "Page.enable", "{}")
+    let more = text(b.ask_in(mut k, .None, 5, "Page.reload", "{}")?, "is")
+    "$first$more"
+}
+
+test "a conversation is asked once, however often it is gone through" {
+    let (b, k) = (Browser.new(), Talk {})
+    b.session = .Some("S")
+    assert (try two(mut b, mut k)) is .Err(.Waits)
+    k.again()
+    assert (try two(mut b, mut k)) is .Err(.Waits)
+    assert std.text.from_utf8_lossy(b.take_words().view_of()) == "{\"id\":1,\"method\":\"Target.getTargets\",\"params\":{}}\0"
+    // It comes in pieces, and something that it says by itself is no answer.
+    assert b.hears(std.bytes.of_str("{\"id\":1,\"resu")).is_empty()
+    let all = b.hears(std.bytes.of_str("lt\":{\"is\":\"a\"}}\0{\"method\":\"X\",\"params\":{}}\0"))
+    assert all.len() == 2 && all[1] is .Event("X", _)
+    if all[0] is .Answer(id, answer) { assert id == 1 && k.hears(id, answer) && !k.hears(id, answer) }
+    k.again()
+    assert (try two(mut b, mut k)) is .Err(.Waits)
+    assert std.text.from_utf8_lossy(b.take_words().view_of()).contains("\"id\":3,\"method\":\"Page.reload\",\"params\":{},\"sessionId\":\"S\"}")
+    assert !k.wakes(4) && k.wakes(5)
+    k.again()
+    assert (try two(mut b, mut k)) is .Err(.Late)
+}
+
+test "a browser that answered is not in doubt any more" {
+    let b = Browser.new()
+    b.say("Page.stopScreencast", "{}")
+    b.is_doubted = true
+    let _ = b.hears(std.bytes.of_str("{\"id\":1,\"result\":{}}\0"))
+    assert b.silent is .None && !b.is_doubted
+}

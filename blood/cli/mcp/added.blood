@@ -1,0 +1,111 @@
+/// What tools take and give besides what their command does: `resource_id`, and a key for a call that may be repeated.
+namespace phux.mcp
+
+pub const STATUS: str = "phux_operation_status"
+
+priv const KEY: str = r#"{"type":"string","minLength":32,"maxLength":32,"pattern":"^[0-9a-fA-F]{32}$","description":"Nonzero 32-hex-digit retry key. Same tool and arguments replay one invocation during this adapter's lifetime (128 keys, no eviction). Not durable across reconnect/restart. phux_new/spawn/kill/signal additionally forward server-backed keys. Reconcile state before retrying after a disconnect."}"#
+
+priv const BACKGROUND: str = r#"{"type":"boolean","description":"Return an operation receipt immediately instead of waiting (including server approval holds). Requires idempotency_key. Observe with phux_operation_status; cancellation only ends observation. Adapter exit loses the ledger and cancels unfinished work; effects may already have happened."}"#
+
+priv const WITH_BACKGROUND: str = r#"{"if":{"properties":{"background":{"const":true}},"required":["background"]},"then":{"required":["idempotency_key"]}}"#
+
+/// The input of a tool that changes something.
+pub fn with_key(input: std.json.Value) -> std.json.Value {
+    let fields = phux.values.at(input, "properties")
+    if !phux.values.has(fields, "idempotency_key") { fields = phux.values.with(fields, "idempotency_key", phux.values.of(KEY)) }
+    fields = phux.values.with(fields, "background", phux.values.of(BACKGROUND))
+    phux.values.merged(phux.values.with(input, "properties", fields), phux.values.of(WITH_BACKGROUND))
+}
+
+priv const TARGET: str = "For resource_show, a full ^KEY inspects the durable record/current activation without a live engine (schema 2). Otherwise prefer a direct resource ID returned by inventory (@N or host/@N), or use resource_id. Selector strings remain supported for compatibility; names, tags, and focus can resolve differently over time."
+
+priv const ID: str = r#"{"type":"string","minLength":2,"maxLength":4096,"description":"Exact resource ID (@N or host/@N). Preferred over target selectors; mutually exclusive with target. IDs belong to one server incarnation.","pattern":"^(.+/)?@[0-9]+$"}"#
+
+/// The input of a tool with a `target`, which may also be given as a `resource_id`.
+pub fn with_id(input: std.json.Value) -> std.json.Value {
+    let fields = phux.values.at(input, "properties")
+    if !phux.values.has(fields, "target") { return input.clone() }
+    fields = phux.values.with(fields, "target", phux.values.with(phux.values.at(fields, "target"), "description", phux.values.word(TARGET)))
+    let out = phux.values.with(input, "properties", phux.values.with(fields, "resource_id", phux.values.of(ID)))
+    out = phux.values.with(out, "not", phux.values.of(r#"{"required":["target","resource_id"]}"#))
+    let target = phux.values.word("target")
+    let must = phux.values.items_of(phux.values.at(input, "required"))
+    if !must.contains(target) { return out }
+    out = phux.values.with(out, "required", phux.values.list([m.clone() for m in must if m != target]))
+    phux.values.with(out, "anyOf", phux.values.of(r#"[{"required":["target"]},{"required":["resource_id"]}]"#))
+}
+
+priv const RECEIPT: str = r##"{"type":"object","required":["schema_version","operation_id","state"],"properties":{
+"schema_version":{"type":"integer","const":1},
+"operation_id":{"type":"string","description":"Legacy alias of adapter_receipt_id, not a backend operation identity."},
+"adapter_receipt_id":{"type":"string"},
+"scope":{"type":"object","required":["kind"],"properties":{"kind":{"type":"string","const":"mcp_adapter"},"id":{"type":"string"}}},
+"state":{"type":"string","enum":["pending","completed","failed"]},
+"result":{},"error":{"type":"object"},
+"status_tool":{"type":"string"},"approval_check":{"type":"object"},
+"request":{"type":"object","required":["tool"],"properties":{"tool":{"type":"string"}},"additionalProperties":false}}}"##
+
+priv const WHICH: str = r#"{"type":"string","description":"Exact reusable resource ID, when this result identifies one resource."}"#
+priv const WHERE: str = r#"{"type":"string","description":"The computer that the target is on, when that is another one."}"#
+
+/// What `heard` in answer.blood puts to a document that is as `answer` says. `has_target` is that it may be one of
+/// another computer.
+pub fn with_place(answer: std.json.Value, has_target: bool) -> std.json.Value {
+    let either = phux.values.items_of(phux.values.at(answer, "anyOf"))
+    if !either.is_empty() { return phux.values.with(answer, "anyOf", phux.values.list([with_place(one, has_target) for one in either])) }
+    let fields = phux.values.at(answer, "properties")
+    if !(fields is .Object { .. }) { return answer.clone() }
+    for key in SAYS_WHICH { if phux.values.has(fields, key) { fields = phux.values.with(fields, "resource_id", phux.values.of(WHICH)); break } }
+    if has_target { fields = phux.values.with(fields, "computer", phux.values.of(WHERE)) }
+    phux.values.with(answer, "properties", fields)
+}
+
+/// What has a value of its own is in every answer, so a reader may count on it. An empty list may be left out.
+pub fn always(schema: std.json.Value) -> std.json.Value {
+    match schema {
+        .List { items } => phux.values.list([always(items[i]) for i in 0..items.len()]),
+        .Object { keys, values } => {
+            let out = phux.values.record([(keys[i].clone(), always(values[i])) for i in 0..keys.len()])
+            let fields = phux.values.at(schema, "properties")
+            let must = phux.values.items_of(phux.values.at(schema, "required"))
+            for key in phux.values.keys_of(fields) {
+                let given = phux.values.at(fields, key)
+                let is_told = phux.values.has(given, "default") && phux.values.at(given, "default").encode() != "[]"
+                if is_told && !must.contains(phux.values.word(key)) { must.push(phux.values.word(key)) }
+            }
+            if fields is .Object { .. } { out = phux.values.with(out, "properties", phux.values.record([(key.clone(), fixed(key, always(phux.values.at(fields, key)))) for key in phux.values.keys_of(fields)])) }
+            if must.is_empty() { out } else { phux.values.with(out, "required", phux.values.list(must)) }
+        },
+        _ => schema.clone(),
+    }
+}
+
+/// The version of a document is part of what it is. That of a screen comes from the server, which may be a newer one.
+priv fn fixed(key: str, given: std.json.Value) -> std.json.Value {
+    let value = phux.values.at(given, "default")
+    // The schema of a type has no default that is a constant, and the tools have this one.
+    if key == "schema" && value is .Null { value = phux.values.word(phux.work.SCHEMA) }
+    let is_ours = key == "schema" || key == "schema_version" && value.encode() == "1"
+    if !is_ours { return given.clone() }
+    phux.values.record([("type", phux.values.at(given, "type")), ("const", value)])
+}
+
+/// What a tool answers, or the receipt of a call in the background.
+pub fn or_receipt(answer: std.json.Value) -> std.json.Value {
+    let either = phux.values.record([("type", phux.values.word("object")), ("anyOf", phux.values.list([phux.values.without(answer, "$$defs"), phux.values.of(RECEIPT)]))])
+    if answer.get_view("$$defs") is .Some(defs) { phux.values.with(either, "$$defs", defs) } else { either }
+}
+
+/// The one tool that is no command: it says what became of a call.
+pub fn status_tool() -> std.json.Value {
+    phux.values.record([
+        ("name", phux.values.word(STATUS)),
+        ("description", phux.values.word("Observe an adapter_receipt_id via its legacy idempotency_key argument: pending, completed with result, or failed with a structured error. This adapter-local identity is not a durable mail or input operation identity. Pending operations may need phux_approvals and a separate authorized phux_approve caller. No waiting or execution. The ledger does not survive adapter restart.")),
+        ("inputSchema", phux.values.record([
+            ("type", phux.values.word("object")), ("additionalProperties", phux.values.flag(false)),
+            ("properties", phux.values.record([("idempotency_key", phux.values.of(KEY))])), ("required", phux.values.words(["idempotency_key"])),
+        ])),
+        ("outputSchema", phux.values.of(RECEIPT)),
+        ("annotations", phux.values.of(r#"{"readOnlyHint":true,"destructiveHint":false}"#)),
+    ])
+}

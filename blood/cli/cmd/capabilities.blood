@@ -1,0 +1,159 @@
+/// `phux --capabilities --json`: what this phux can do, for programs. It starts no server. One that answers says what
+/// was declared to it.
+namespace phux.capabilities
+
+@derive(std.Json)
+pub struct Capabilities {
+    /// 2: `kinds` is what creators declare, no longer the methods of 1.x.
+    pub schema_version: u32 = 2,
+    pub binary: Binary,
+    pub commands: Vec<str>,
+    pub skill: SkillWays = SkillWays {},
+    pub json_contracts: Vec<Contract>,
+    pub error_codes: Vec<phux.codes.Code>,
+    pub kinds: Kinds,
+    pub mcp: McpWays,
+}
+
+@derive(std.Json)
+pub struct Binary { pub name: str = "phux", pub version: str, pub wire_protocol: str }
+
+@derive(std.Json)
+pub struct SkillWays {
+    pub command: str = "phux --skill[=SCOPE]",
+    pub scopes: Vec<str> = ["quick", "agent", "terminal", "full"],
+    pub default_scope: str = "full",
+}
+
+/// What a command prints, and which version of it.
+@derive(std.Json)
+pub struct Contract {
+    pub invocation: str,
+    pub schema_version: Option<u32> = .None,
+    pub kind: str = "document",
+    @std.Json(omit_empty: true)
+    pub note: Option<str> = .None,
+}
+
+@derive(std.Json)
+pub struct Kinds { pub server_answered: bool, pub creators: Vec<std.json.Value> }
+
+@derive(std.Json)
+pub struct McpWays {
+    pub available: bool = true,
+    pub command: Option<str>,
+    pub launcher: Vec<str> = ["phux", "mcp"],
+    pub skill_args: Vec<str> = ["--skill"],
+    pub schema_args: Vec<str> = ["--schema"],
+    pub schema_note: str = "phux mcp --schema is the authoritative tools/list input-schema catalog",
+}
+
+/// It counts before everything else on the line.
+pub fn wanted(words: Vec<str>) -> bool {
+    let own = words.slice(0, words.find_index({ w => w == "--" }) ?? words.len())
+    own.contains("--capabilities") && own.contains("--json")
+}
+
+pub fn run(root: phux.Node, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let commands = [s.words.clone() for s in phux.reference.sections(root) if s.words != "phux"]
+    commands.sort()
+    out.answer(Capabilities {
+        binary: Binary { version: phux.VERSION, wire_protocol: phux.version.installers().text() },
+        commands,
+        json_contracts: [c.clone() for c in contracts() if is_here(root, c.invocation)],
+        error_codes: phux.codes.all(),
+        kinds: kinds(),
+        mcp: McpWays { command: older_mcp() },
+    })
+    0
+}
+
+/// The `phux-mcp` beside this program.
+priv fn older_mcp() -> Option<str> needs { phux.Io } {
+    let own = std.sys.Process.self_path() ?? { return .None }
+    let path = "${own[..own.len() - place.leaf(own).len()]}phux-mcp"
+    if phux.place.is_program(path) { .Some(path) } else { .None }
+}
+
+/// Creators that come with phux, and what they were called before.
+priv const OURS: [str; 8] = ["phux.agent", "phux.chat", "phux.mission", "phux.share", "phux.terminal", "sh.phux.document", "sh.phux.page", "sh.phux.window"]
+priv const SAYS_WITHIN: u64 = 2000 * phux.MS
+
+/// What the creators declare: those of this phux, which takes no server, then those of others.
+priv fn kinds() -> Kinds needs { phux.Io } {
+    let creators = [told(d, true) for d in phux.reference.built_in()]
+    let all: Option<Vec<wire.CreatorLine>> = try declared()
+    for line in all ?? [] {
+        let name = line.name.text()
+        if line.declared is .Some(d) && !OURS.any({ o => o == name }) { creators.push(told(d, false)) }
+    }
+    Kinds { server_answered: all is .Some(_), creators }
+}
+
+priv fn told(d: wire.Declaration, is_built_in: bool) -> std.json.Value {
+    let text = std.bytes.Bytes.new()
+    d.write(mut text)
+    phux.values.with(phux.values.of(text.to_str() ?? ""), "built_in", phux.values.flag(is_built_in))
+}
+
+priv fn declared() -> Vec<wire.CreatorLine> needs { phux.Io } fails { phux.Refusal } {
+    let l = phux.link.quick(place.socket(), SAYS_WITHIN)?
+    l.creators()?
+}
+
+/// One of the commands that the line names is in this phux.
+priv fn is_here(root: phux.Node, invocation: str) -> bool {
+    let word = invocation.split(" ")[1].clone()
+    word.starts_with("--") || word.split("|").any({ w => root.child(w) is .Some(_) })
+}
+
+priv fn contracts() -> Vec<Contract> {
+    [
+        Contract { invocation: "phux --capabilities --json", schema_version: .Some(2) },
+        Contract { invocation: "phux runtime-info --json", schema_version: .Some(1) },
+        Contract { invocation: "phux ls --json", schema_version: .Some(5) },
+        Contract { invocation: "phux snapshot --json", schema_version: .Some(3) },
+        Contract { invocation: "phux snapshot --rendered --json", schema_version: .Some(1) },
+        Contract { invocation: "phux status --json", schema_version: .Some(1) },
+        Contract { invocation: "phux server --ensure --json", schema_version: .Some(1) },
+        Contract { invocation: "phux new --json", schema_version: .Some(1) },
+        Contract { invocation: "phux spawn --json", schema_version: .Some(1) },
+        Contract { invocation: "phux launch --json", schema_version: .Some(1) },
+        Contract { invocation: "phux resize --json", schema_version: .Some(1) },
+        Contract { invocation: "phux send-keys|paste --json", schema_version: .Some(1) },
+        Contract { invocation: "phux ask --json", schema_version: .Some(1) },
+        Contract { invocation: "phux kill --json", schema_version: .Some(1) },
+        Contract { invocation: "phux rename --json", schema_version: .Some(1) },
+        Contract { invocation: "phux signal|take|give --json", schema_version: .Some(1) },
+        Contract { invocation: "phux detach|approve|deny --json", schema_version: .Some(1) },
+        Contract { invocation: "phux agent list|show|explain --json", schema_version: .Some(1) },
+        Contract { invocation: "phux agent wait|prompt|send-keys|answer|start --json", schema_version: .Some(1) },
+        Contract { invocation: "phux agent session open|emit|log --json", schema_version: .Some(1) },
+        Contract { invocation: "phux agent log --follow --json", kind: "ndjson", note: .Some("AgentEventsJsonlV1 records; the record shape is the compatibility contract") },
+        Contract { invocation: "phux config agents --json", schema_version: .Some(2) },
+        Contract { invocation: "phux config check|plugins --json", schema_version: .Some(1) },
+        Contract { invocation: "phux config import-tmux --json", schema_version: .Some(1) },
+        Contract { invocation: "phux plugin --json", schema_version: .Some(1) },
+        Contract { invocation: "phux archive export|import", schema_version: .Some(3), note: .Some("the archive file export writes and import reads") },
+        Contract { invocation: "phux archive import --json", schema_version: .Some(2) },
+        Contract { invocation: "phux worktree --json", schema_version: .Some(1) },
+        Contract { invocation: "phux host --json", schema_version: .Some(1) },
+        Contract { invocation: "phux tag --json", schema_version: .Some(1) },
+        Contract { invocation: "phux pair --json", schema_version: .Some(1) },
+        Contract { invocation: "phux pair ls|prune|rotate|revoke --json", schema_version: .Some(1) },
+        Contract { invocation: "phux rec|play --json", schema_version: .Some(1) },
+        Contract { invocation: "phux logs --json", schema_version: .Some(2) },
+        Contract { invocation: "phux doctor --json", schema_version: .Some(1) },
+        Contract { invocation: "phux update --json", schema_version: .Some(2) },
+        Contract { invocation: "phux channel --json", schema_version: .Some(2) },
+        Contract { invocation: "phux whoami --json", schema_version: .Some(1) },
+        Contract { invocation: "phux run --json", schema_version: .Some(1) },
+        Contract { invocation: "phux approvals --json", schema_version: .Some(1) },
+        Contract { invocation: "phux agent usage --json", note: .Some("the published phux.usage/v1 snapshot, verbatim; `schema` is its version") },
+        Contract { invocation: "phux resource show --json", schema_version: .Some(1) },
+        Contract { invocation: "phux resource methods --json", schema_version: .Some(1) },
+        Contract { invocation: "phux resource wait --json", schema_version: .Some(1) },
+        Contract { invocation: "phux watch --json", kind: "ndjson", note: .Some("event vocabulary is the compatibility contract") },
+        Contract { invocation: "phux --json failures", schema_version: .Some(1), kind: "error" },
+    ]
+}

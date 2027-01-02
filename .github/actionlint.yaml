@@ -20,9 +20,15 @@ self-hosted-runner:
 
 paths:
   # 1.7.12 predates GitHub's queue: max. Only this exact diagnostic;
-  # the queue policies are checked in rune-apple-legs.test.ts, blood-surfaces.test.ts
-  # and macos-budget.test.ts.
+  # the queue policies are checked in rune-apple-legs.test.ts, blood-surfaces.test.ts,
+  # auto-release.test.ts and macos-budget.test.ts.
   .github/workflows/rune-macos.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+  .github/workflows/switch.yml:
+    ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
+  .github/workflows/port.yml:
     ignore:
       - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
   .github/workflows/blood.yml:
@@ -64,5 +70,6 @@ paths:
       - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'
   .github/workflows/release.yml:
     ignore:
+      - '^unexpected key "queue" for "concurrency" section\. expected one of "cancel-in-progress", "group"$'
       - 'missing input "app-id" which is required by action "actions/create-github-app-token@v3"'
       - 'input "client-id" is not defined in action "actions/create-github-app-token@v3"'

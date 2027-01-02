@@ -1,0 +1,80 @@
+/// What terminals want to know of the computer, which the threads of `files.blood` find out.
+namespace phuxd
+
+priv const PORTS: str = "ports"
+
+/// What is known of the branch of a terminal's folder.
+@derive(Copy, Eq)
+priv enum BranchRead { Known, Wanted, Read, ReadAndWanted }
+
+/// It may be another one now.
+pub fn BranchRead.again(r: BranchRead) -> BranchRead { match r { .Known | .Wanted => .Wanted, .Read | .ReadAndWanted => .ReadAndWanted } }
+
+priv fn BranchRead.is_read(r: BranchRead) -> bool { r == .Read || r == .ReadAndWanted }
+
+priv struct Finds {
+    /// To be found out. The loop takes it.
+    priv next: Vec<(For, machine.Look)> = [],
+    /// The methods that were asked and wait.
+    priv ports: Vec<(u32, wire.CreatorGeneration)> = [],
+    /// So many branches are read for terminals that are forgotten.
+    priv lost: u64 = 0,
+}
+
+/// One that the caller gave up on counts until it was found.
+pub fn Shells.looks_for_ports(mut s: Shells, i: u64, request_id: u32) needs { Shelled } {
+    let generation = s.all[i].generation
+    let pid = if s.all[i].is_over { 0i32 } else if s.ts.processes(s.all[i].n) is .Some(p) { p.0 } else { 0 }
+    let look = machine.Look.Ports(pid)
+    if s.finds.ports.len() >= look.rules().at_once { return s.failed(.Some(request_id), generation, .Refused, said_why(try look.unfound(.Busy))) }
+    s.finds.ports.push((request_id, generation))
+    s.finds.next.push((.Method(request_id), look))
+}
+
+priv fn said_why(said: Result<machine.Said, machine.Unsaid>) -> str { if said is .Err(no) { no.why.clone() } else { "" } }
+
+/// What is to be found out now. Only so many branches are read at once, as a disk may not answer.
+pub fn Shells.looks(mut s: Shells) -> Vec<(For, machine.Look)> {
+    let most = machine.Look.Branch("").rules().at_once
+    let reads = s.finds.lost + s.all.filter({ one => one.branch_is.is_read() }).len()
+    for i in 0..s.all.len() {
+        if reads >= most { break }
+        if s.all[i].branch_is != .Wanted { continue }
+        let folder = s.all[i].folder.clone() ?? { s.all[i].branch_is = .Known; continue }
+        s.all[i].branch_is = .Read
+        s.finds.next.push((.Branch(s.all[i].n), .Branch(folder)))
+        reads += 1
+    }
+    std.mem.take(mut s.finds.next)
+}
+
+pub fn Shells.found(mut s: Shells, whom: For, said: Result<machine.Said, machine.Unsaid>) {
+    match whom {
+        .Method(number) => s.found_ports(number, said),
+        .Branch(n) => s.found_branch(n, said),
+        .Host(_) => {},
+    }
+}
+
+priv fn Shells.found_ports(mut s: Shells, number: u32, said: Result<machine.Said, machine.Unsaid>) {
+    let at = s.finds.ports.find_index({ one => one.0 == number }) ?? { return }
+    let (request_id, generation) = s.finds.ports[at]
+    s.finds.ports.retain { one => one.0 != number }
+    match said {
+        .Ok(found) => s.says.push(.MethodResult(creator.MethodResult { request_id, generation, result: wire.Opaque { format: found.format.clone(), bytes: found.bytes.clone() } })),
+        .Err(no) => s.failed(.Some(request_id), generation, .Refused, no.why),
+    }
+}
+
+priv fn Shells.found_branch(mut s: Shells, n: u64, said: Result<machine.Said, machine.Unsaid>) {
+    let i = s.all.find_index({ one => one.n == n }) ?? { s.finds.lost = s.finds.lost.saturating_sub(1); return }
+    s.all[i].branch_is = if s.all[i].branch_is == .ReadAndWanted { .Wanted } else { .Known }
+    let name = if said is .Ok(found) { std.text.from_utf8_lossy(found.bytes) } else { "" }
+    let branch: Option<str> = if name.is_empty() { .None } else { .Some(name) }
+    if s.all[i].is_over || s.all[i].seat.branch() == branch { return }
+    s.all[i].seat.is_on(branch)
+    s.status(i)
+}
+
+/// One whose branch is still read is forgotten.
+pub fn Shells.forgets_reads(mut s: Shells, n: u64) { if s.all.any({ one => one.n == n && one.branch_is.is_read() }) { s.finds.lost += 1 } }

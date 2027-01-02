@@ -27,8 +27,11 @@ earlier() {
   git merge-base --is-ancestor "$commit" HEAD~1 ||
     { ! git merge-base --is-ancestor "$commit" HEAD && git merge-base --is-ancestor "$commit" origin/BLOOD; }
 }
+shown=0
 for channel; do
   home="$PWD/.people-$channel"
+  # A build of stable names it twice.
+  [ ! -e "$home" ] || continue
   bash "$root/packaging/published-phux.sh" "$channel" "$home"
   out="$home/bin/phux"
   build="$(label "$out")"
@@ -37,4 +40,7 @@ for channel; do
   if ! two "$out"; then echo "::notice::$build has no 2.0 server: no upgrade is shown"; continue; fi
   bun "$root/tools/main.ts" blood-upgrades 2.0 "$out" "$own"
   bun "$root/tools/main.ts" blood-upgrades all "$out" "$own"
+  shown=1
 done
+# Who publishes takes this for a try.
+[ "$shown" = 1 ] || { echo "::error::no upgrade to this phux was shown"; exit 1; }

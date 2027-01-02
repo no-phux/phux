@@ -1,0 +1,42 @@
+/// The rows of a screen as text, a part at a time and the newest first, for a search through all of them.
+namespace terminal
+
+/// So many rows at once, which holds up everything else that long.
+priv const AT_ONCE: u64 = 512
+/// So many more, for that it does not begin inside a line. A longer line is read in parts.
+priv const WRAPPED: u64 = 256
+
+/// Lines with what goes on in the next row joined, and where in it each row begins. `up` rows are beneath the last of
+/// them, and `last` is the number of the last row that there is.
+pub struct TextBlock { pub text: str = "", pub starts: Vec<u64> = [], pub up: u64, pub last: u64 }
+
+/// The rows that end `up` above the last one, or that ended there when the last one had the number `then` (0 is now).
+/// None are left past the oldest.
+pub fn Screen.text_block(mut s: Screen, up: u64, then: u64) -> TextBlock {
+    let all = engine.active_screen(s.term.vt)
+    let (rows, last) = (all.pages.total_rows, (all.evicted_rows + all.pages.total_rows) & 0xffff_ffff)
+    let printed = if then == 0 { 0 } else { (last + 0x1_0000_0000 - (then & 0xffff_ffff)) & 0xffff_ffff }
+    // Fewer than before if the window got smaller: blank rows beneath the cursor go.
+    let now = if printed < 0x8000_0000 { up.saturating_add(printed) } else { up.saturating_sub(0x1_0000_0000 - printed) }
+    let block = TextBlock { up: std.num.min(now, rows), last }
+    let end = rows - block.up
+    if end == 0 { return block }
+    let start = s.line_start(end.saturating_sub(AT_ONCE))
+    let out = std.bytes.Bytes.new()
+    for y in start..end {
+        block.starts.push(out.len())
+        let (text, goes_on) = s.row_text(y)
+        out.push_str(if goes_on { text } else { std.text.trim_end(text) })
+        if !goes_on { out.push_byte('\n') }
+    }
+    engine.close_rows(mut s.term)
+    block.text = std.text.from_utf8_lossy(out.view_of())
+    block
+}
+
+/// Where the line begins that this row is a part of.
+priv fn Screen.line_start(mut s: Screen, y: u64) -> u64 {
+    let start = y
+    while start > 0 && y - start < WRAPPED && s.goes_on(start - 1) { start -= 1 }
+    start
+}

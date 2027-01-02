@@ -11,7 +11,6 @@ import {
   workflow,
   workflowNames,
 } from "../policy/workflows.ts";
-import { turn } from "../blood/lanes.ts";
 import { appleLegs, budgetRows, type AppleLeg } from "./runner-labels.ts";
 
 // One line per way a macos-* or xcode-* leg enters the five-slot pool.
@@ -37,7 +36,6 @@ const MACOS_BUDGET = [
   "nix-package.yml build on macos-26 | pull_request, push branches main, schedule 0 */6 * * *, workflow_dispatch",
   // The second schedule builds only when GitHub dropped the first: still one build in four hours.
   "next.yml cli → build-cli.yml mac on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
-  // Skipped for a numbered release.
   "next.yml cli → build-cli.yml mac-upgrade on xcode-27 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
   // Only when something in the desktop app has changed since the last one.
   "next.yml desk → desk-build.yml mac on macos-26 | schedule 17 */4 * * * 57 */4 * * *, workflow_dispatch",
@@ -46,6 +44,9 @@ const MACOS_BUDGET = [
   // By hand, one at a time.
   "phone-proof.yml app on macos-26 | workflow_dispatch",
   "phone-proof.yml library on macos-26 | workflow_dispatch",
+  // The server and the command line in Blood, when they change and each night. No release waits for it.
+  "port.yml edge-mac → build-edge.yml mac on xcode-27 | push branches main, schedule 41 3 * * *, workflow_dispatch",
+  "port.yml mac on macos-26 | pull_request, push branches main, schedule 41 3 * * *, workflow_dispatch",
   "release.yml cli-build → build-cli.yml mac-upgrade on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
   "release.yml cli-build → build-cli.yml mac on xcode-27 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
   "release.yml desk-build → desk-build.yml mac on macos-26 | schedule 5 15 * * *, workflow_dispatch, workflow_run ci blood rune-macos release-build",
@@ -66,6 +67,8 @@ const MACOS_BUDGET = [
   // One Mac for each transport, when the simulator's build has given its own back.
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
   "rune-macos.yml build → rune-build.yml ios-qualify on macos-26 | push branches main, workflow_dispatch",
+  // By hand, before phux in Blood takes the place of the Rust one.
+  "soak.yml switch → switch.yml mac (aarch64-apple-darwin) on macos-26 | schedule 17 6 * * *, workflow_dispatch",
 ];
 
 test("macOS jobs stay on the budget", () => {
@@ -77,19 +80,15 @@ test("macOS jobs stay on the budget", () => {
 });
 
 test("side branches share two of the five Macs, and main waits behind none of them", () => {
-  // These run on main or a tag alone. Whoever starts build-cli.yml on a branch holds it to it.
+  // These run on main or a tag alone. Whoever starts build-cli.yml on a branch holds it to it, and build-edge.yml too.
   const own = new Set(["release.yml", "next.yml", "blood-tip.yml", "claude-talk-release.yml"]);
+  const held = new Set(["build-cli.yml", "build-edge.yml"]);
   const groups = (lane: Table) => {
     const limit = table(lane["concurrency"]);
     const group = str(limit["group"]) ?? "";
-    const takesTurns = /(outputs|inputs)\.turn/.test(group);
-    // With one place, a third run that waits cancels the second. That is for main's ordinary commits alone.
-    const queue = takesTurns
-      ? "${{ github.ref == 'refs/heads/main' && 'single' || 'max' }}"
-      : "max";
-    expect(limit["queue"]).toBe(queue);
+    expect(limit["queue"]).toBe("max");
     expect(group).toMatch(
-      /^\$\{\{ \(?github\.ref == 'refs\/heads\/main' .*(github\.run_id|outputs\.turn)/,
+      /^\$\{\{ \(?github\.ref == 'refs\/heads\/main' .*(github\.run_id|'port-mac')/,
     );
     // Which of the two it is depends on the commit, so that neither is full while the other is empty.
     expect(group).toContain("github.sha < '8'");
@@ -101,7 +100,7 @@ test("side branches share two of the five Macs, and main waits behind none of th
     ...groups(jobs(workflow("blood.yml"))["cli-mac"] ?? {}),
     ...groups(jobs(workflow("release-rehearsal.yml"))["cli-build"] ?? {}),
   ]);
-  for (const file of workflowNames().filter((name) => !own.has(name) && name !== "build-cli.yml")) {
+  for (const file of workflowNames().filter((name) => !own.has(name) && !held.has(name))) {
     for (const [id, lane] of Object.entries(jobs(workflow(file)))) {
       if (calledWorkflow(uses(lane)) !== undefined || appleLegs(id, lane).length === 0) continue;
       const found = groups(lane);
@@ -120,28 +119,6 @@ test("a side branch's two Mac jobs that start together take both places", () => 
   expect(first("blood.yml", "cli-mac")).not.toBe(first("desk-build.yml", "mac"));
   expect(first("release-rehearsal.yml", "cli-build")).not.toBe(first("desk-build.yml", "mac"));
   expect(first("rune-build.yml", "ios-native")).not.toBe(first("rune-build.yml", "ios-device"));
-});
-
-test("main's older commits give way on the Macs, and a release never does", () => {
-  expect(turn("main", "push", "fix(server): a thing")).toBe("main");
-  for (const own of [
-    turn("main", "push", "chore: release main (#4412)"),
-    turn("main", "workflow_dispatch", "fix(server): a thing"),
-    turn("fix/a-thing", "workflow_dispatch", "fix(server): a thing"),
-  ]) {
-    expect(own).not.toBe("main");
-  }
-  // What is being built is finished.
-  const limits = [
-    jobs(workflow("blood.yml"))["cli-mac"],
-    jobs(workflow("desk-build.yml"))["mac"],
-    jobs(workflow("desk-proof.yml"))["mac"],
-  ].map((lane) => table(table(lane)["concurrency"]));
-  for (const limit of limits) expect(limit["cancel-in-progress"]).toBeUndefined();
-  for (const id of ["desk", "desk-proof"]) {
-    const given = table(table(jobs(workflow("blood.yml"))[id])["with"])["turn"];
-    expect(given).toBe("${{ needs.plan.outputs.turn }}");
-  }
 });
 
 test("the budget counts each Apple matrix row regardless of how the runner is selected", () => {

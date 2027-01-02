@@ -1,0 +1,177 @@
+/// What undoing a request puts back, as its receipt keeps it.
+namespace store
+
+/// Everything that one request changed, in the order to put it back.
+@derive(Eq)
+pub struct Undo { pub changes: Vec<Change> }
+
+impl wire.Part for Undo {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        Undo { changes: must(n, "changes", mut r)? }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "changes", x.changes)
+        out.push_byte('}')
+    }
+}
+
+@derive(Eq)
+pub enum Change {
+    /// It was there and ended, since nothing was left in it.
+    SessionEnded(wire.Session),
+    Session(SessionChange),
+    TabMade(wire.Tab),
+    TabGone(wire.Tab),
+    Tab(TabChange),
+    Block(BlockChange),
+}
+
+impl wire.Part for Change {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        if may<wire.Session>(n, "session_ended", mut r)? is .Some(was) { return .SessionEnded(was) }
+        if may<SessionChange>(n, "session", mut r)? is .Some(change) { return .Session(change) }
+        if may<wire.Tab>(n, "tab_made", mut r)? is .Some(made) { return .TabMade(made) }
+        if may<wire.Tab>(n, "tab_gone", mut r)? is .Some(was) { return .TabGone(was) }
+        if may<TabChange>(n, "tab", mut r)? is .Some(change) { return .Tab(change) }
+        .Block(must(n, "block", mut r)?)
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        match x {
+            .SessionEnded(was) => member(mut out, "session_ended", was),
+            .Session(change) => member(mut out, "session", change),
+            .TabMade(made) => member(mut out, "tab_made", made),
+            .TabGone(was) => member(mut out, "tab_gone", was),
+            .Tab(change) => member(mut out, "tab", change),
+            .Block(change) => member(mut out, "block", change),
+        }
+        out.push_byte('}')
+    }
+}
+
+/// A field before and after. It is put back only if it is still as it was after.
+@derive(Copy, Eq)
+pub struct Pair<T> { pub before: T, pub after: T }
+
+impl<T: wire.Part> wire.Part for Pair<T> {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        Pair { before: must<T>(n, "before", mut r)?, after: must<T>(n, "after", mut r)? }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "before", x.before)
+        member(mut out, "after", x.after)
+        out.push_byte('}')
+    }
+}
+
+/// What changed of a session that is still there.
+@derive(Eq)
+pub struct SessionChange {
+    pub key: wire.SessionKey,
+    pub name: Option<Pair<str>> = .None,
+    pub lifetime: Option<Pair<wire.SessionLifetime>> = .None,
+    pub awaiting: Option<Pair<bool>> = .None,
+    pub place: Option<Pair<Option<u64>>> = .None,
+    pub project: Option<Pair<Option<str>>> = .None,
+    pub tabs: Option<Pair<Vec<wire.TabKey>>> = .None,
+}
+
+impl wire.Part for SessionChange {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        SessionChange {
+            key: must(n, "key", mut r)?,
+            name: may(n, "name", mut r)?,
+            lifetime: may(n, "lifetime", mut r)?,
+            awaiting: may(n, "awaiting", mut r)?,
+            place: may(n, "place", mut r)?,
+            project: may(n, "project", mut r)?,
+            tabs: may(n, "tabs", mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "key", x.key)
+        member_if(mut out, "name", x.name)
+        member_if(mut out, "lifetime", x.lifetime)
+        member_if(mut out, "awaiting", x.awaiting)
+        member_if(mut out, "place", x.place)
+        member_if(mut out, "project", x.project)
+        member_if(mut out, "tabs", x.tabs)
+        out.push_byte('}')
+    }
+}
+
+/// The same of a tab.
+@derive(Eq)
+pub struct TabChange {
+    pub key: wire.TabKey,
+    pub session: Option<Pair<wire.SessionKey>> = .None,
+    pub name: Option<Pair<Option<str>>> = .None,
+    pub locked: Option<Pair<bool>> = .None,
+    pub layout: Option<Pair<wire.LayoutNodeStack>> = .None,
+}
+
+impl wire.Part for TabChange {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        TabChange {
+            key: must(n, "key", mut r)?,
+            session: may(n, "session", mut r)?,
+            name: may(n, "name", mut r)?,
+            locked: may(n, "locked", mut r)?,
+            layout: may(n, "layout", mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "key", x.key)
+        member_if(mut out, "session", x.session)
+        member_if(mut out, "name", x.name)
+        member_if(mut out, "locked", x.locked)
+        member_if(mut out, "layout", x.layout)
+        out.push_byte('}')
+    }
+}
+
+/// The same of a block. `place`: its session, and why it is in no tab.
+@derive(Eq)
+pub struct BlockChange {
+    pub key: wire.BlockKey,
+    pub place: Option<Pair<(wire.SessionKey, Option<wire.Detached>)>> = .None,
+    pub name: Option<Pair<Option<str>>> = .None,
+    pub tags: Option<Pair<Vec<wire.TagName>>> = .None,
+    pub notices: Option<Pair<wire.Open<wire.Notices>>> = .None,
+    pub reach: Option<Pair<wire.Reach>> = .None,
+    pub chosen: Option<Pair<wire.Chosen>> = .None,
+}
+
+impl wire.Part for BlockChange {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        BlockChange {
+            key: must(n, "key", mut r)?,
+            place: may(n, "place", mut r)?,
+            name: may(n, "name", mut r)?,
+            tags: may(n, "tags", mut r)?,
+            notices: may(n, "notices", mut r)?,
+            reach: may(n, "reach", mut r)?,
+            chosen: may(n, "chosen", mut r)?,
+        }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "key", x.key)
+        member_if(mut out, "place", x.place)
+        member_if(mut out, "name", x.name)
+        member_if(mut out, "tags", x.tags)
+        member_if(mut out, "notices", x.notices)
+        member_if(mut out, "reach", x.reach)
+        member_if(mut out, "chosen", x.chosen)
+        out.push_byte('}')
+    }
+}

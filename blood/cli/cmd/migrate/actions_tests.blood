@@ -1,0 +1,10 @@
+namespace phux.migrate
+
+test "the settings and the terminal UI know the same actions" {
+    for (name, _, _, _) in config.ACTIONS { std.test.assert_eq("${name} is in bphux.input.ACTION_NAMES", bphux.input.is_action(name), true) }
+    for name in bphux.input.ACTION_NAMES { std.test.assert_eq("${name} is in config.ACTIONS", config.is_action(name), true) }
+}
+
+test "what has no row in the palette says why, and only that" {
+    for (name, _, _, why) in config.ACTIONS { std.test.assert_eq(name, bphux.input.group_in_palette(name) is .None, !why.is_empty()) }
+}

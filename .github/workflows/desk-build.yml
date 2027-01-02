@@ -7,10 +7,6 @@ name: desk-build
 on:
   workflow_call:
     inputs:
-      turn:
-        description: On main, runs with the same word take turns on the Macs, and of those that wait only the newest stays.
-        type: string
-        default: ""
       ref:
         description: Commit or tag to build.
         required: true
@@ -58,8 +54,8 @@ jobs:
   mac:
     # Side branches share two of the five Macs, so that main never waits for a queue of theirs.
     concurrency:
-      group: ${{ github.ref == 'refs/heads/main' && format('desk-{0}', inputs.turn || github.run_id) || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
-      queue: ${{ github.ref == 'refs/heads/main' && 'single' || 'max' }}
+      group: ${{ github.ref == 'refs/heads/main' && format('desk-{0}', github.run_id) || (github.sha < '8' && 'mac-side-2' || 'mac-side-1') }}
+      queue: max
     runs-on: macos-26
     timeout-minutes: 75
     env:

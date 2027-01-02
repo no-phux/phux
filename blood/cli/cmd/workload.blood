@@ -1,0 +1,194 @@
+/// `phux workload`: who gets in with a certificate. `phux-edge workload` does it, and says what to print.
+/// crates/phux-pairing/src/commands/workload is the reference.
+namespace phux.workload
+
+/// Manage the mTLS workload authority
+///
+/// The workload CA and the registry of client credentials it admits over mutual TLS. These verbs write the state
+/// directory directly and never contact a server; a running server applies each change on its next connection.
+@derive(phux.Family)
+@phux.Family(name: "workload", heading: "Machines", order: 100, json: true, alone: true,
+    examples: "phux workload list\nphux workload authority --init\nphux workload --json list")
+pub enum Workload { AddKey(AddKey), Authority(Authority), Grant(Grant), List(List), Renew(Renew), RepairPaired(RepairPaired), Revoke(Revoke), SyncManaged(SyncManaged), Ungrant(Ungrant) }
+
+@derive(cli.Value, Copy, Eq, Show)
+pub enum Principal { Human, Automation }
+
+/// From a minute to 20 years.
+@derive(Copy, Eq, Show)
+pub struct Lasts { pub ns: u64 }
+
+priv const MINUTE: u64 = 60 * phux.SECOND
+
+impl cli.Value for Lasts {
+    fn kind() -> cli.Kind { .One }
+    fn choices() -> Vec<str> { [] }
+    fn read(move texts: Vec<str>) -> Lasts fails { cli.ValueError } { Lasts { ns: phux.duration_within(texts[texts.len() - 1], phux.SECOND, MINUTE, 7300 * 1440 * MINUTE)? } }
+}
+
+/// Print the workload CA fingerprint
+///
+/// Prints only the `sha256:` fingerprint clients pin. `--init` creates the CA first when none exists; an existing CA
+/// is never replaced. `--rotate` replaces it with a new CA and re-issues the server certificate under it: every
+/// client then refuses this server, naming both fingerprints, until it re-pairs.
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "authority")
+pub struct Authority {
+    /// Create the CA if it does not exist yet.
+    @phux.Verb(flag: "--init", conflicts: "--rotate")
+    pub init: bool,
+    /// Replace the CA with a new one and re-issue the server certificate under it. Every client must re-pair, and
+    /// every workload credential re-enroll; the replaced files are kept beside the new ones as
+    /// `*.retired-<unix>`. Restart the server to present it.
+    @phux.Verb(flag: "--rotate")
+    pub rotate: bool,
+}
+
+/// Enroll a client certificate, or sign a CSR into one
+///
+/// Reads one PEM client certificate issued by this authority, or one PEM certificate signing request, from stdin or
+/// from `--file`. Key material is never taken from the command line, and input that contains a private key is
+/// refused. A CSR is signed into a client certificate written to the new file `--cert-out` names, or printed with
+/// `--cert-stdout`.
+@derive(phux.Verb)
+@phux.Verb(name: "add-key")
+pub struct AddKey {
+    /// Read the certificate or CSR from this file instead of stdin.
+    @phux.Verb(flag: "--file", value: "PATH")
+    pub file: Option<str>,
+    /// Scope ceiling as `<verb>[,<verb>...]@<selector>`, where a verb is inventory, observe, create, bind, input,
+    /// signal, organize, terminate, or `*`, and a selector is global, host, host:NAME, session:KEY, or
+    /// resource:KEY (a record's full 26-character key, the `key` of a `phux ls --json` row; a session or pane
+    /// number is not a lasting name, so `group:ID` and `terminal:ID` are refused), or a control class: `page`,
+    /// `window`, `display`, alone or as CLASS:HOST, the only selectors besides resource:KEY that let input reach
+    /// a mirrored page, window or display, or let observe watch a mirrored window or display. A human device
+    /// enrolled with the full-control pairing ceiling also gets `observe@display` and `observe@window`.
+    /// Repeatable; at least one is required.
+    @phux.Verb(flag: "--scope", value: "VERBS@SELECTOR")
+    pub scope: Vec<str>,
+    /// How long until the credential expires, from 1m to 20 years (7300d). A bare number is seconds.
+    @phux.Verb(flag: "--expires-in", value: "DURATION", default: "90d")
+    pub expires_in: Lasts,
+    /// New file to write the certificate issued for a CSR to. A CSR needs this or `--cert-stdout`; never
+    /// overwrites an existing file.
+    @phux.Verb(flag: "--cert-out", value: "PATH", conflicts: "--cert-stdout")
+    pub cert_out: Option<str>,
+    /// Print the certificate chain issued for a CSR (leaf, then the CA) on stdout instead of writing a file: as
+    /// PEM, or as the `certificate_chain` field of the `--json` document. This is how `phux host add` enrolls
+    /// over ssh; the chain is public.
+    @phux.Verb(flag: "--cert-stdout")
+    pub cert_stdout: bool,
+    /// Revoke this credential (`sha256:...`) in the same registry write that enrolls the new one, so a
+    /// re-enrolled client never holds two live credentials. One the registry does not hold is ignored.
+    @phux.Verb(flag: "--replace", value: "CREDENTIAL_ID")
+    pub replace: Option<str>,
+    /// Who the credential is for: `human` (a device a person uses) or `automation`. Decides input-lease
+    /// precedence, never scope. Omitted, the legacy six-verb pairing ceiling infers a person's device; other
+    /// ceilings infer automation. Pairing records `human` explicitly. This flag never adds permissions.
+    @phux.Verb(flag: "--principal", value: "PRINCIPAL")
+    pub principal: Option<Principal>,
+}
+
+/// List enrolled credentials
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "list")
+pub struct List {
+    /// Also print each credential's public key (hex DER).
+    @phux.Verb(flag: "--public-keys")
+    pub public_keys: bool,
+}
+
+/// Restore full control to a device enrolled with the old pairing ceiling
+///
+/// Adds organize and terminate only to the named active human device whose ceiling is exactly the legacy full-control
+/// pairing grant. Custom scopes, automation, expired and revoked credentials are refused. Keeps its key and expiry;
+/// no re-pair or server restart is needed. Reconnect the device afterwards to use the new permissions. Repeating this
+/// for an already repaired device changes nothing.
+@derive(phux.Verb)
+@phux.Verb(name: "repair-paired")
+pub struct RepairPaired {
+    /// The device's `sha256:...` id from `phux workload list`.
+    @phux.Verb(value: "CREDENTIAL_ID")
+    pub credential_id: str,
+}
+
+/// Add one scope grant to an enrolled credential, without re-pairing
+///
+/// The scope is `<verb>[,<verb>...]@<selector>`, as `add-key --scope` takes it, plus the control selectors `page`,
+/// `window`, `display` and `page:HOST`, `window:HOST`, `display:HOST`: `input@display` lets the device type and click
+/// on this machine's mirrored screens, and `observe@display` lets it watch them, which no terminal grant does. Prints
+/// what the grant lets the device do. The device gets it at its next connection.
+@derive(phux.Verb)
+@phux.Verb(name: "grant")
+pub struct Grant {
+    /// The credential's `sha256:...` id from `phux workload list`.
+    @phux.Verb(value: "CREDENTIAL_ID")
+    pub credential_id: str,
+    /// The grant, e.g. `observe@display` or `input@window:powerhouse-1`.
+    @phux.Verb(value: "VERBS@SELECTOR")
+    pub scope: str,
+}
+
+/// Remove one scope grant from an enrolled credential
+///
+/// Removes every scope equal to the one given. A running server ends the device's live connections that relied on it;
+/// the device reconnects with what remains. The last scope cannot be removed: revoke the credential instead.
+@derive(phux.Verb)
+@phux.Verb(name: "ungrant")
+pub struct Ungrant {
+    /// The credential's `sha256:...` id from `phux workload list`.
+    @phux.Verb(value: "CREDENTIAL_ID")
+    pub credential_id: str,
+    /// The grant to remove, as `phux workload list` prints it.
+    @phux.Verb(value: "VERBS@SELECTOR")
+    pub scope: str,
+}
+
+/// Give a credential a new key, with the rights it has
+///
+/// Reads PEM from stdin, in two steps, with the certificate that is replaced at the end both times. A certificate
+/// signing request is signed and the certificate printed; nothing changes yet. That certificate then puts its key in
+/// the place of the old one: scopes, name and kind stay, it lasts as long as the old one was made for, the old key's
+/// connections end, and `list` and `revoke` know one credential, by the new key's id. This is how `phux host renew`
+/// works over ssh. A revoked credential is not renewed, nor one that came by a link of `phux pair --only`: that takes
+/// a new link.
+@derive(phux.Verb)
+@phux.Verb(name: "renew")
+pub struct Renew {
+    /// The credential's `sha256:...` id from `phux workload list`.
+    @phux.Verb(value: "CREDENTIAL_ID")
+    pub credential_id: str,
+}
+
+/// Revoke a credential: new connections are refused and live ones end
+///
+/// A running server observes the registry write and closes every connection the credential admitted; no restart is
+/// needed. `phux pair revoke` accepts the same `sha256:` ids. A linked machine's credential ends its link to this
+/// hub. A `t-...` ticket id withdraws an enrollment code nobody has used yet.
+@derive(phux.Verb)
+@phux.Verb(name: "revoke")
+pub struct Revoke {
+    /// Credential id (`sha256:...`) printed by `add-key` or `list`, or an unspent enrollment ticket (`t-...`)
+    /// printed by `phux pair --enroll` or `phux host ticket`.
+    @phux.Verb(value: "CREDENTIAL_ID")
+    pub credential_id: str,
+}
+
+/// Replace an organization's managed credentials with one document
+///
+/// Reads `{"v":1,"org":NAME,"roots":[PEM CA...],"credentials":[...]}` from FILE, or stdin when FILE is `-` or
+/// omitted. Each credential is a PEM `certificate` that chains to one of `roots`, `scopes` as `add-key --scope` takes
+/// them, a `principal` (`human` or `automation`), and an optional `subject` and RFC 3339 `expires_at` (clamped to the
+/// certificate's expiry). Every credential this organization managed before is replaced; others are untouched. A
+/// removed credential's live connections end. A managed credential connects without a pairing token, so only feed
+/// this a document from a control plane you trust.
+@derive(phux.Verb)
+@phux.Verb(name: "sync-managed")
+pub struct SyncManaged {
+    /// The organization: 1 to 63 of a-z, 0-9, and `-`; must match the document's `org`.
+    @phux.Verb(flag: "--org", value: "NAME")
+    pub org: str,
+    /// The document, or `-` for stdin (the default).
+    @phux.Verb(value: "FILE")
+    pub file: Option<str>,
+}

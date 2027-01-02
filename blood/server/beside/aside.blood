@@ -1,0 +1,50 @@
+/// The thread that has the keeper, and the way there and back. It may wait for a disk; the loop never does.
+namespace phuxd
+
+pub struct Aside {
+    priv tells: std.sync.Channel<Tell>,
+    priv says: std.sync.Channel<Say>,
+    /// What the thread waits with, on its way there.
+    priv poll: std.sync.Channel<std.sys.Poller>,
+    /// Wakes the thread, and the loop.
+    priv keeper: std.sys.Waker,
+    priv waker: std.sys.Waker,
+}
+
+pub fn Aside.new(waker: std.sys.Waker) -> Aside needs { std.os.Libc, std.sys.Poll } fails { std.sys.IoError } {
+    let poll = std.sys.Poll.open()?
+    let keeper = match try std.sys.Poller.waker(mut poll, std.sys.Token { raw: WOKEN }) { .Ok(w) => w, .Err(why) => { std.sys.Poll.close(mut poll) ?? {}; fail why } }
+    let way = std.sync.Channel<std.sys.Poller>.unbounded()
+    let _ = way.send(move poll)
+    Aside { tells: std.sync.Channel.unbounded(), says: std.sync.Channel.unbounded(), poll: way, keeper, waker: waker.share() }
+}
+
+pub fn Aside.tell(b: Aside, move what: Tell) { let _ = b.tells.send(move what); b.keeper.wake() }
+pub fn Aside.take(b: Aside) -> Option<Say> { if b.says.try_recv() is .Ok(one) { .Some(one) } else { .None } }
+
+/// The thread. Fork it. It ends once it is told to stop and nothing is left that ends with the server.
+pub fn Aside.keep(b: Aside, a: Around) needs { Keeps } {
+    let poll = b.poll.recv() ?? { return }
+    let k = Keeper.new(Runs.new(move poll), a)
+    bring_own(a.profile) catch { no => k.note(no.why) }
+    k.says.push(.Begins)
+    loop {
+        while b.tells.try_recv() is .Ok(what) { k.told(what) }
+        k.step()
+        let says = k.take_says()
+        if !says.is_empty() { for one in move says { let _ = b.says.send(move one) }; b.waker.wake() }
+        if k.is_over() { break }
+        k.runs.wait(k.until(std.sys.Clock.now()))
+    }
+    k.write_report(std.sys.Clock.now())
+    k.close()
+}
+
+pub fn Aside.release(move b: Aside) needs { std.os.Libc } {
+    let Aside { tells, says, poll, keeper, waker } = move b
+    tells.release()
+    says.release()
+    poll.release()
+    keeper.release()
+    waker.release()
+}

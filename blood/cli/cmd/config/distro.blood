@@ -1,0 +1,100 @@
+/// `phux config distro`.
+namespace phux.cfg
+
+/// Discover or switch distro layers without overwriting personal config
+///
+/// Changes are local only; run `phux config reload` afterwards for running clients. Server startup settings apply on
+/// the next server start.
+@derive(phux.Family)
+@phux.Family(name: "distro")
+pub enum Distro { Current(DistroCurrent), List(DistroList), Off(DistroOff), Use(DistroUse) }
+
+/// Show the selected managed distro, not arbitrary user extends layers
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "current", alone: true)
+pub struct DistroCurrent {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Chosen>,
+}
+
+/// List bundled names in search precedence, sorted by name
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "list", alone: true)
+pub struct DistroList {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Distros>,
+}
+
+/// Remove only the managed distro entry, leaving personal config intact
+@derive(phux.Verb, Copy)
+@phux.Verb(name: "off", alone: true)
+pub struct DistroOff {
+    @phux.Verb(with: true)
+    pub json: phux.Json<Chosen>,
+}
+
+/// Validate and select a bundled name or a layer file/directory path
+///
+/// Preserves comments, user overrides, and other extends entries.
+@derive(phux.Verb)
+@phux.Verb(name: "use", alone: true)
+pub struct DistroUse {
+    /// A bundled name, or a path to a layer file or its directory.
+    @phux.Verb(value: "NAME_OR_PATH", complete: "files")
+    pub spec: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Chosen>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Chosen { pub schema_version: u32 = 1, pub config: str, pub distro: Option<str>, pub reload_required: bool, pub message: str }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Distros { pub schema_version: u32 = 1, pub distros: Vec<OneDistro>, pub search_dirs: Vec<str> }
+
+@derive(std.Json, std.JsonSchema)
+pub struct OneDistro { pub name: str, pub path: str }
+
+priv const SAVED: str = "Saved locally; run `phux config reload` for running clients. Server startup settings apply on the next server start."
+
+priv fn distro(c: Distro, mut out: phux.Out) -> u8 needs { phux.Io, plugin.Carried } fails { phux.Refusal } {
+    try {
+        match c {
+            .List(_) => distro_list(mut out)?,
+            .Current(_) => { let path = config.config_path(); chosen(path, plugin.chosen_distro(path)?, false, mut out) },
+            .Use(one) => {
+                let dirs = plugin.distro_dirs()
+                plugin.bring_distros(dirs, phux.VERSION, place.state_dir())?
+                distro_set(.Some(plugin.find_distro(one.spec, dirs)?), mut out)?
+            },
+            .Off(_) => distro_set(.None, mut out)?,
+        }
+    } catch { e => fail phux.refused("invalid_config", e.text(), "check the distro path and `phux config check`; no selection was changed") }
+    0
+}
+
+priv fn distro_list(mut out: phux.Out) needs { phux.Io, plugin.Carried } fails { config.Trouble } {
+    let dirs = plugin.distro_dirs()
+    plugin.bring_distros(dirs, phux.VERSION, place.state_dir())?
+    let all = plugin.distros(dirs)?
+    if out.json { out.answer(Distros { distros: [OneDistro { name: d.name.clone(), path: d.path.clone() } for d in all], search_dirs: dirs }); return }
+    let table = phux.Table.of(["DISTRO", "PATH"])
+    for d in all { table.row([d.name.clone(), d.path.clone()]) }
+    out.table(table)
+}
+
+priv fn distro_set(layer: Option<str>, mut out: phux.Out) needs { phux.Io } fails { config.Trouble } {
+    let path = config.config_path()
+    if layer is .Some(_) { plugin.private_folder(place.folder(path))? }
+    plugin.choose_distro(path, layer, phux.VERSION)?
+    chosen(path, layer, true, mut out)
+}
+
+priv fn chosen(path: str, distro: Option<str>, saved: bool, mut out: phux.Out) needs { phux.Io } {
+    if out.json {
+        out.answer(Chosen { config: path.clone(), distro: distro.clone(), reload_required: saved, message: if saved { SAVED.clone() } else { "Configured selection; running clients may differ." } })
+        return
+    }
+    out.line(distro ?? "off")
+    if saved { out.line(SAVED) }
+}

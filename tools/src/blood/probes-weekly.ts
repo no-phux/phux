@@ -37,7 +37,10 @@ export const WEEKLY: Record<string, Probe> = {
     async run(c) {
       await ready(c);
       const second = await secondTab(c);
-      await c.leader("<", "1");
+      await c.leader("<");
+      // Until the server has moved it, 1 is the same tab.
+      await c.sees("› 0");
+      await c.leader("1");
       await c.sees("ready");
       await c.leader("0");
       await c.sees("tab-two");

@@ -1,0 +1,183 @@
+namespace lua
+
+priv fn with_may(may: Capabilities) -> Options { Options { may: may.clone() } }
+priv fn is_denied(said: str, what: str) -> bool { said.contains("capability denied: $what: ") }
+
+test "a program must be granted by the name that is used" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let why = script_says(r#"return { err = select(2, rex.exec({ "echo", "hi" })) }"#, with_may(Capabilities {}))?.at("err")
+        assert is_denied(why, "exec") && why.contains(r#"exec = ["echo"]"#)
+        let echo = with_may(Capabilities { exec: .Only(["echo"]) })
+        assert script_says(r#"return rex.exec({ "echo", "hi" }).stdout"#, echo)?.result() == text("hi\n")
+        for other in [r#"rex.exec.start({ "sh", "-c", "echo hi" })"#, r#"rex.exec({ "/tmp/echo", "hi" })"#] {
+            assert is_denied(script_says("return { err = select(2, $other) }", echo)?.at("err"), "exec")
+        }
+    }
+}
+
+test "a terminal may only start what was granted, wherever a call says it" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = script_says(r#"
+local _, e1 = rex.call("session.new_split", { command = { "curl", "evil" } })
+local _, e2 = rex.session.create{ layout = rex.layout.vertical(0.5,
+  rex.layout.block{ options = { command = { "git", "log" } } },
+  rex.layout.block{ options = { shell = "/bin/zsh" } }) }
+local _, e3 = rex.call("com.superlogical.terminal.write", { data = "rm -rf ~\n" })
+local _, e4 = rex.call("session.new_window", { options = { initial_input = "make\n" } })
+rex.call("session.new_split", { command = { "git", "status" } })
+return { e1 = e1, e2 = e2, e3 = e3, e4 = e4 }
+"#, with_may(Capabilities { exec: .Only(["git"]) }))?
+        for name in ["e1", "e2", "e3", "e4"] { assert is_denied(e.at(name), "exec") }
+        assert e.fake.calls.len() == 1 && e.fake.calls[0].0 == "session.new_split"
+    }
+}
+
+test "keys and what the client does are held to the grant" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let rt = move Runtime.open(with_may(Capabilities {}))?
+        defer (move rt).close()
+        let e = file_runs(mut rt, r#"
+rex.bind("ctrl+t", "pane.send_key", { key = "ctrl+c" })
+rex.bind("ctrl+u", "session.new_layer", { layout = rex.layout.block{ options = { command = { "htop" } } } })
+rex.bind("ctrl+z", "pane.zoom")
+rex.action{ name = "type", title = "Type", run = function() rex.client.queue("pane.send_key", { key = "y" }) end }
+rex.action{ name = "browse", title = "Browse", run = function() rex.client.queue("client.url.open", { url = "https://example.com" }) end }
+"#)
+        assert len_of(e, "bindings") == 1 && len_of(e, "notes") == 2
+        for one in items_in(e.value, "notes") { assert is_denied(text_in(one, "message") ?? "", "exec") }
+        for (name, what) in [("type", "exec"), ("browse", "network")] {
+            rt.run_action(name, object([]), here())
+            let ran = pump(mut rt)
+            assert is_denied(ran.error(), what) && ran.fake.performed.is_empty()
+        }
+    }
+}
+
+test "other servers need the network" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let code = r#"return { err = tostring(select(2, pcall(rex.server, "prod"))) }"#
+        assert script_says(code, with_may(Capabilities {}))?.at("err").contains(r#"capability denied: network: rex.server("prod") needs network = true"#)
+        assert script_says(code, with_may(Capabilities { network: true }))?.at("err").contains("unknown server")
+    }
+}
+
+/// A folder that is granted, and a secret beside it.
+priv fn place(dir: std.r#test.TempDir) -> std.json.Value needs { std.sys.Fs, std.os.Libc } fails { std.sys.IoError } {
+    let at = std.sys.Fs.resolve(dir.path())?
+    std.sys.Fs.make_dir_all("$at/granted")?
+    for (name, holds) in [("granted/notes.txt", "notes"), ("secret.txt", "secret"), ("granted/mod_ok.lua", "return 'ok'"), ("mod_out.lua", "return 'out'")] { std.sys.Fs.write("$at/$name", std.bytes.of_str(holds))? }
+    object([("dir", text(at)), ("granted", text("$at/granted")), ("secret", text("$at/secret.txt"))])
+}
+
+priv fn in_place(move may: Capabilities, args: std.json.Value) -> Options { Options { may, args: args.clone() } }
+
+test "what is read stays in the folders that were granted" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let dir = std.r#test.TempDir.with_prefix("lua")?
+        defer { dir.close_quiet() }
+        let args = place(dir)?
+        let granted = text_in(args, "granted") ?? ""
+        assert script_says(r#"return rex.exec({ "ln", "-s", rex.args.secret, rex.args.granted .. "/link.txt" }).ok"#, in_place(move Capabilities.all(), args))?.result() == json("true")
+        let e = script_says(r#"
+local a, out = rex.args, {}
+local fh = io.open(a.granted .. "/notes.txt") out.inside = fh:read("*a") fh:close()
+out.open = select(2, io.open(a.secret))
+out.dotdot = select(2, io.open(a.granted .. "/../secret.txt"))
+out.link = select(2, io.open(a.granted .. "/link.txt"))
+out.lines = tostring(select(2, pcall(io.lines, a.secret)))
+out.input = tostring(select(2, pcall(io.input, a.secret)))
+out.loadfile = select(2, loadfile(a.secret))
+out.dofile = tostring(select(2, pcall(dofile, a.secret)))
+package.path = a.granted .. "/?.lua;" .. a.dir .. "/?.lua"
+out.require_ok = require("mod_ok")
+out.require_out = tostring(select(2, pcall(require, "mod_out")))
+return out
+"#, in_place(move Capabilities { read: .Only([granted.clone()]) }, args))?
+        assert e.error() == ""
+        assert e.at("inside") == "notes" && e.at("require_ok") == "ok"
+        for name in ["open", "dotdot", "link", "lines", "input", "loadfile", "dofile", "require_out"] { assert is_denied(e.at(name), "fs.read") }
+    }
+}
+
+test "what is written stays in the folders that were granted" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let dir = std.r#test.TempDir.with_prefix("lua")?
+        defer { dir.close_quiet() }
+        let args = place(dir)?
+        let granted = text_in(args, "granted") ?? ""
+        let e = script_says(r#"
+local a, out = rex.args, {}
+local fresh = a.granted .. "/new.txt"
+local fh = assert(io.open(fresh, "w")) fh:write("x") fh:close()
+out.write = select(2, io.open(a.secret, "w"))
+out.append = select(2, io.open(a.secret, "a"))
+out.update = select(2, io.open(a.secret, "r+"))
+out.output = tostring(select(2, pcall(io.output, a.secret)))
+out.remove = select(2, os.remove(a.secret))
+out.rename_from = select(2, os.rename(a.secret, a.granted .. "/moved.txt"))
+out.rename_to = select(2, os.rename(fresh, a.secret))
+return out
+"#, in_place(move Capabilities { read: .All, write: .Only([granted.clone()]) }, args))?
+        for name in ["write", "append", "update", "output", "remove", "rename_from", "rename_to"] { assert is_denied(e.at(name), "fs.write") }
+        assert std.sys.Fs.read_text(text_in(args, "secret") ?? "")? == "secret" && std.sys.Fs.exists("$granted/new.txt")?
+    }
+}
+
+test "what goes around the checks is refused" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = script_says(r#"
+local out = {}
+out.loadlib = select(2, package.loadlib("/usr/lib/libSystem.dylib", "luaopen_x"))
+out.cmodule = tostring(select(2, pcall(require, "socket.core")))
+local dumped = string.dump(function() return 1 end)
+out.loadstring = select(2, loadstring(dumped))
+local sent = false
+out.load = select(2, load(function() if sent then return nil end sent = true return dumped end))
+out.exit = tostring(select(2, pcall(os.exit, 1)))
+out.registry = tostring(debug.getregistry == nil and debug.getupvalue == nil and debug.sethook == nil)
+out.getinfo = debug.getinfo(1, "S").source
+out.text = tostring(loadstring("return 7")())
+return out
+"#, with_may(Capabilities {}))?
+        for name in ["loadlib", "cmodule", "loadstring", "load"] { assert is_denied(e.at(name), "native") }
+        assert e.at("exit").contains("capability denied: exec: os.exit") && e.at("registry") == "true" && e.at("getinfo") == "=test" && e.at("text") == "7"
+    }
+}
+
+test "a person's own Lua has the whole standard library" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let e = script_says(r#"
+rex.call("com.superlogical.terminal.write", { data = "x" })
+return { rex.exec({ "sh", "-c", "echo ok" }).stdout, type(debug.getregistry), type(package.loadlib), type(os.exit), loadstring(string.dump(function() return 3 end))() }
+"#, Options {})?
+        assert e.result() == json(r#"["ok\n","function","function","function",3]"#) && e.fake.calls.len() == 1
+    }
+}
+
+test "the JSON of a manifest grants only what it says" {
+    assert Capabilities.read_json("{}")? == Capabilities {}
+    assert Capabilities.read_json(r#"{"exec":["git"],"read":true,"write":["/tmp/x"],"network":true}"#)? == Capabilities { exec: .Only(["git"]), read: .All, write: .Only(["/tmp/x"]), network: true }
+    assert Capabilities.read_json(r#"{"exec":true,"read":true,"write":true,"network":true}"#)?.is_all()
+    for wrong in [r#"{"net":true}"#, r#"{"exec":"git"}"#, "[]", "x", r#"{"network":1}"#] { assert (try Capabilities.read_json(wrong)).is_err() }
+}
+
+test "what only a creator knows needs all" {
+    provide { std.sys.Host, std.os.Libc, Library } {
+        let code = r#"
+local _, e1 = rex.call("block.call", { block_id = "block:1", method = "go" })
+local _, e2 = rex.call("session.new_block", { flavor = "acme.page/page", options = { at = "x" } })
+local _, e3 = rex.call("session.new_split", { layout = { block = { flavor = "acme.page/page" } } })
+rex.call("session.new_block", { flavor = "com.superlogical.terminal.shell" })
+return { e1 = e1, e2 = e2, e3 = e3 }
+"#
+        let e = script_says(code, with_may(Capabilities { exec: .All, read: .All, write: .All }))?
+        for name in ["e1", "e2", "e3"] { assert is_denied(e.at(name), "exec") }
+        assert e.fake.calls.len() == 1
+        assert script_says(code, Options {})?.fake.calls.len() == 4
+    }
+}
+
+test "only the flavors of phux itself are terminals" {
+    for rest in ["", ".shell", "/shell"] { assert is_terminal("$TERMINAL$rest") }
+    for rest in ["box/shell", ".app/x", "box"] { assert !is_terminal("$TERMINAL$rest") }
+}

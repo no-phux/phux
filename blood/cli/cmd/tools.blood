@@ -1,0 +1,113 @@
+/// Commands for programs: each is a tool that answers in one document where its command, for people and pipes, does
+/// otherwise. No list names them.
+namespace phux.tools
+
+/// Answer as a tool
+@derive(phux.Family)
+@phux.Family(name: "tool", heading: "Scripting", hidden: true)
+pub enum Tools { Watch(Watch), Tree(Tree), Surface(Surface), Decide(phux.approvals.Decide), Git(phux.git.Ask) }
+
+/// Follow for a while
+@derive(phux.Verb)
+@phux.Verb(name: "watch", tool: "reads", tool_name: "phux_watch",
+    says: "Collect server-pushed events (command_started/finished, title_changed, asked, bell, pane_spawned/closed, dirty, idle, cwd_changed, terminal_control, the session and resource changes session_created/renamed/deleted, resource_created/removed/renamed, membership_changed and the rest, and the journal notices journal_gap/source_gap) plus agent_state, controller_changed, and ports_changed changes. On a server with an event journal each event item also carries `seq`, `ts_ms`, and the `actor` that caused it. Omit target for every local pane in the fleet; the client enumerates and follows resource lifecycle events while installing three metadata subscriptions per pane (agent, controller, ports). Bounded one-shot: returns after max_events or timeout_secs. An agent_state item reports one change to a pane's phux.agent/v1 record — name, kind, session, the new state, effective attention, and `from` when this call already saw a prior record; a present-and-null `state` is the tombstone (the record went away). A controller_changed item names the connection that last typed into the pane (null once it closed); a ports_changed item carries the pane's whole list of listening TCP ports (`port`, `address`, `family`, `pid`), or null when the server can no longer tell. Observing an agent reach a state here is not a completion gate — see phux_agent_wait.")
+pub struct Watch {
+    /// The pane.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: Option<str>,
+    /// Return after this many seconds regardless of count. Strongly recommended — without it the call blocks until the server exits.
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":0}"#)
+    pub timeout: Option<phux.Seconds>,
+    /// Return after collecting this many items, `agent_state` included. Omit for no count cap.
+    @phux.Verb(flag: "--max-events", value: "N", tool: "max_events", schema: r#"{"type":"integer","minimum":0}"#)
+    pub max_events: Option<u64>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Watched>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Watched { pub schema_version: u8 = 3, pub events: Vec<std.json.Value>, pub count: u64 }
+
+/// Wait for a text in a tree
+@derive(phux.Verb)
+@phux.Verb(name: "tree", tool: "writes", tool_name: "phux_tree_wait",
+    says: "Wait until an accessibility tree's document contains `until` (plain substring of the JSON text), as `phux agent tree follow --until`. Returns `outcome` matched with that document, closed when the tree ended first, or timed_out; a timeout is a result, not a tool error. Bounded: `timeout_secs` defaults to 60, at most 3600. Reads through an attach, which the kind table counts as a binding, so it is not annotated read-only.")
+pub struct Tree {
+    /// The tree.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    /// The text to wait for: a plain substring of the document's JSON text.
+    @phux.Verb(flag: "--until", value: "TEXT", tool: "until", schema: r#"{"required":true}"#)
+    pub until: str,
+    /// Give up after this many seconds. Default 60; bounded to 1..=3600.
+    @phux.Verb(flag: "--timeout", value: "DURATION", default: "60", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":1,"maximum":3600}"#)
+    pub timeout: phux.Seconds,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Waited>,
+}
+
+@derive(std.Json, std.JsonSchema, Copy, Eq)
+@std.Json(rename_all: "snake_case")
+pub enum TreeEnd { Matched, Closed, TimedOut }
+
+@derive(std.Json, std.JsonSchema)
+pub struct Waited {
+    pub schema_version: u8 = 1,
+    @std.Json(omit_empty: true)
+    pub seq: Option<u64> = .None,
+    @std.Json(omit_empty: true)
+    pub document: Option<std.json.Value> = .None,
+    /// `closed`: the tree ended first.
+    pub outcome: TreeEnd,
+}
+
+/// See an application
+@derive(phux.Verb)
+@phux.Verb(name: "surface", tool: "writes", tool_name: "phux_surface_snapshot",
+    says: "Read a pixel surface's newest image. The PNG is returned as MCP image content; the structured result carries `seq`, byte count, `width`, and `height` (null before the first publish). Reads through an attach, which the kind table counts as a binding, so it is not annotated read-only; the facts `phux agent surface snapshot --json` prints.")
+pub struct Surface {
+    /// The surface.
+    @phux.Verb(complete: "targets", tool: "target")
+    pub target: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.document.Written>,
+}
+
+pub fn run(c: Tools, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Watch(one) => watch(one, mut out)?,
+        .Decide(one) => return phux.approvals.by_tool(one, mut out)?,
+        .Git(one) => return phux.git.by_tool(one, mut out)?,
+        .Tree(one) => out.line(std.json.encode(tree(one, mut out)?)),
+        .Surface(one) => {
+            let picture = phux.agent.surface.look(one.target, mut out)?
+            let facts = phux.values.of(std.json.encode(picture.written(.None)))
+            out.line((if facts.get_view("format") is .Some(.Str { value }) { phux.values.with(facts, phux.mcp.IMAGE, phux.mcp.image(value, picture.bytes)) } else { facts }).encode())
+        },
+    }
+    0
+}
+
+priv fn tree(c: Tree, mut out: phux.Out) -> Waited needs { phux.Io } fails { phux.Refusal } {
+    match try phux.agent.tree.wait(c.target, c.until, .Some(c.timeout), mut out) {
+        .Ok(found) => { let t = found.as_tree(); Waited { seq: .Some(t.seq), document: .Some(t.document), outcome: .Matched } },
+        .Err(no) if no.code == "timed_out" => Waited { outcome: .TimedOut },
+        .Err(no) if no.cause == "closed" => Waited { outcome: .Closed },
+        .Err(no) => fail no,
+    }
+}
+
+/// When the server goes away, what came before it did is still the answer.
+priv fn watch(c: Watch, mut out: phux.Out) needs { phux.Io } fails { phux.Refusal } {
+    let w = phux.watch.begin(c.target, c.target is .None, [], c.timeout, mut out)?
+    let events: Vec<std.json.Value> = []
+    while c.max_events is .None || events.len() < std.num.max(c.max_events ?? 1, 1) {
+        match try w.next() {
+            .Ok(.Some(some)) => for line in some { events.push(phux.values.of(line.json())) },
+            .Ok(.None) => break,
+            .Err(no) => { if events.is_empty() && no.code != "timed_out" { fail no }; break },
+        }
+    }
+    if c.max_events is .Some(most) { events.truncate(std.num.max(most, 1)) }
+    out.line(std.json.encode(Watched { count: events.len(), events }))
+}

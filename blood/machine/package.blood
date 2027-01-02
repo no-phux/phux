@@ -1,0 +1,9 @@
+/// `machine`: what a server tells its clients about the computer itself: folders, paths, checkouts, and what programs
+/// listen on. It looks and waits, so the server runs it beside its loop.
+Package {
+    name: "machine"
+    version: "0.1.0"
+    caps: []
+    test_caps: [.Fs, .Env, .Process, .Clock, .Random, .Net]
+    ffi: Ffi { symbols: ["proc_pidinfo", "proc_pidfdinfo", "proc_listchildpids"] }
+}

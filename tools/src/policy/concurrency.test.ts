@@ -1,10 +1,8 @@
 // Evaluate the workflow's actual, deliberately JS-compatible expressions.
 // This is not a general GitHub expression interpreter: these fixtures use
-// only boolean operators, format(), and populated contexts.
+// only boolean operators, format(), startsWith() and populated contexts.
 import { expect, test } from "bun:test";
 import { table, type Table } from "../lib/value.ts";
-import { Classifier } from "../routing/classify.ts";
-import { plan, planOutputs } from "../routing/plan.ts";
 import { concurrencyGroup, evaluate, workflow } from "./workflows.ts";
 
 function context(event: string, overrides: Table = {}): Table {
@@ -31,39 +29,26 @@ const group = (owner: Table, github: Table): string => concurrencyGroup(owner, {
 
 const CI = workflow("ci.yml");
 
-test("every main SHA retains its routed work and exact-SHA CI; no push cancels", () => {
-  const push = context("push", { ref: "refs/heads/main", ref_name: "main" });
-  const newer = { ...push, sha: "b".repeat(40) };
-  // An installer/content push followed by a docs-only or Rust-only push
-  // must not lose its independent validation/publication admission.
-  expect(group(CI, push)).not.toBe(group(CI, newer));
-  for (const message of ["chore: release main (#1)", "chore(rune): release 1.2.3 (#2)"]) {
-    const release = { ...push, event: { head_commit: { message } } };
-    expect(group(CI, release)).toBe(group(CI, push));
-    expect(group(CI, release)).not.toBe(group(CI, { ...release, sha: newer.sha }));
-  }
-  const bot = { ...push, actor: "phux-release-bot[bot]" };
-  expect(group(CI, bot)).toBe(group(CI, push));
-  expect(evaluate(table(CI["concurrency"])["cancel-in-progress"], { github: push })).toBe(false);
-});
-
-test.each<[string, string, string]>([
-  ["docs/install.md", "crates/phux-server/src/lib.rs", "content"],
-  ["crates/phux-server/src/lib.rs", "docs/install.md", "lint"],
-])("pending %s retains %s-independent routed work", (first, second, required) => {
-  const classifier = new Classifier();
-  const a = context("push", { sha: "a".repeat(40) });
-  const b = context("push", { sha: "b".repeat(40) });
-  const before = classifier.classify([first]);
-  const after = classifier.classify([second]);
-  const admitted = new Map([
-    [group(CI, a), planOutputs(plan(before, "push"), before)],
-    [group(CI, b), planOutputs(plan(after, "push"), after)],
-  ]);
-  expect(admitted.size).toBe(2);
-  expect(admitted.get(group(CI, a))?.[required]).toBe(true);
-  expect(admitted.get(group(CI, b))?.[required]).toBe(false);
-});
+test.each(["ci.yml", "blood.yml"])(
+  "%s: of main's pushes the newest waits alone, a release waits for none, and none is stopped",
+  (file) => {
+    const owner = workflow(file);
+    const push = context("push", { ref: "refs/heads/main", ref_name: "main" });
+    const newer = { ...push, sha: "b".repeat(40) };
+    // tools/src/routing/last-green.ts plans the newest from all that gave way to it.
+    expect(group(owner, push)).toBe(group(owner, newer));
+    const release = { ...push, event: { head_commit: { message: "chore: release main (#1)" } } };
+    expect(group(owner, release)).not.toBe(group(owner, push));
+    expect(group(owner, release)).not.toBe(group(owner, { ...release, sha: newer.sha }));
+    // By hand it is apart from the pushes.
+    const byHand = context("workflow_dispatch", { ref: "refs/heads/main", ref_name: "main" });
+    expect(group(owner, byHand)).not.toBe(group(owner, push));
+    const limit = table(owner["concurrency"]);
+    expect(evaluate(limit["cancel-in-progress"], { github: push })).toBe(false);
+    // With `max` the older ones would stay.
+    expect(limit["queue"]).toBeUndefined();
+  },
+);
 
 test("PR updates, close and dispatch share a group without crossing repo/ref boundaries", () => {
   const pr = context("pull_request", { ref: "refs/pull/1/merge" });

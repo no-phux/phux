@@ -1,0 +1,38 @@
+namespace place
+
+priv fn is_profile(said: str, name: str) -> bool needs { std.sys.Env, std.sys.Env.TestControl, std.sys.Process } {
+    std.sys.Env.Test.set("PHUX_PROFILE", said)
+    profile() == name
+}
+
+test "a profile can not lead out of its folder, nor to the phux in use" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        assert is_profile("work", "work") && is_profile("default", "default") && is_profile("ok-name_1.2", "ok-name_1.2")
+        assert is_profile("../../etc", "etc") && is_profile("a/b", "a-b")
+        assert is_profile("///", "dev") && is_profile("...", "dev")
+    }
+}
+
+test "the edge gets the name of the profile, unless it is told that very name anyway" {
+    assert says(["edge", "pipe"], .Some("work"), "work") == ["edge", "pipe"]
+    let others: Vec<Option<str>> = [.None, .Some(""), .Some(" "), .Some("a/b")]
+    for said in others {
+        assert says(["edge", "pipe"], said, "dev") == ["/usr/bin/env", "PHUX_PROFILE=dev", "edge", "pipe"]
+    }
+}
+
+test "every profile has a socket, a state folder and a store of its own" {
+    provide { std.sys.SystemFs, std.sys.SystemProcess, std.sys.Env.Test } {
+        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/r")
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/s")
+        std.sys.Env.Test.set("PHUX_PROFILE", "work")
+        assert socket() == "/r/phux-work/phux2.sock"
+        assert log() == "/s/phux-work/server.log"
+        assert store(socket()) == "/s/phux-work.two/main"
+        assert store("/r/a_b/x.sock") == "/s/phux-work.two/sockets/%2Fr%2Fa_b%2Fx%2Esock"
+        std.sys.Env.Test.set("PHUX_PROFILE", "default")
+        assert socket() == "/r/phux/phux2.sock" && !is_line_one(socket())
+        std.sys.Env.Test.set("PHUX_SOCKET", "/r/mine.sock")
+        assert socket() == "/r/mine.sock" && own_socket() == "/r/phux/phux2.sock"
+    }
+}

@@ -1,0 +1,16 @@
+/// Commands of phux that this program does not have yet. Each goes from here when it comes.
+namespace phux.later
+
+/// The same as `rust` in tools/src/blood/cli-judge.toml, without those that only phux itself runs.
+pub const NAMES: [str; 1] = ["mission"]
+
+/// The command that `word` is, below the one that `line` leads to.
+pub fn named(root: phux.Node, line: phux.Line, word: str) -> Option<str> {
+    let whole = word.clone()
+    if !line.path.is_empty() {
+        let above = root.words(line.path)
+        whole = "${above[std.num.min("phux ".len(), above.len())..]} ${word}"
+    }
+    for n in NAMES { if n == whole { return .Some(whole) } }
+    .None
+}

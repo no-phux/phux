@@ -9,18 +9,26 @@ use serde_json::Value;
 use crate::line::Computer;
 use crate::server::{built, until};
 
+mod prompts;
+
 type Tested = Result<(), Box<dyn Error>>;
 
 /// Somebody who has tmux settings, and claude.
 fn with_an_agent() -> Result<Computer, Box<dyn Error>> {
     let here = Computer::new()?;
     std::fs::write(here.home.path().join(".tmux.conf"), "set -g mouse on\n")?;
+    installs(&here, "claude", "pwd > ~/began\nexec cat")?;
+    Ok(here)
+}
+
+/// An agent that does this.
+fn installs(here: &Computer, name: &str, does: &str) -> Tested {
     let bin = here.home.path().join(".local/bin");
     std::fs::create_dir_all(&bin)?;
-    let claude = bin.join("claude");
-    std::fs::write(&claude, "#!/bin/sh\npwd > ~/began\nexec cat\n")?;
-    std::fs::set_permissions(&claude, PermissionsExt::from_mode(0o755))?;
-    Ok(here)
+    let agent = bin.join(name);
+    std::fs::write(&agent, format!("#!/bin/sh\n{does}\n"))?;
+    std::fs::set_permissions(&agent, PermissionsExt::from_mode(0o755))?;
+    Ok(())
 }
 
 const MIGRATE: [&str; 4] = ["migrate", "--json", "--agent", "claude"];

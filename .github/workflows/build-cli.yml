@@ -299,7 +299,7 @@ jobs:
       - &upgrades
         name: Upgrade the servers that people have
         if: >-
-          inputs.channel != 'stable' && env.TARGET != 'aarch64-unknown-linux-gnu' &&
+          (inputs.channel != 'stable' || env.KEYLESS) && env.TARGET != 'aarch64-unknown-linux-gnu' &&
           (!inputs.sign || runner.os != 'macOS' || env.KEYLESS) && hashFiles('tools/src/blood/upgrades.ts') != ''
         env:
           CHANNEL: ${{ inputs.channel }}
@@ -449,11 +449,12 @@ jobs:
 
       - *keep
 
-  # The signed phux, before anybody gets it. One that a candidate built has done this there.
+  # The signed phux, before anybody gets it, also when a candidate built it: that one had another signature.
+  # Whoever publishes asks for the sums that it leaves (packaging/tried-first.sh).
   mac-upgrade:
     name: upgrade aarch64-apple-darwin
     needs: mac
-    if: inputs.channel != 'stable' && inputs.sign && !inputs.built
+    if: inputs.sign
     runs-on: xcode-27
     defaults: *bash
     timeout-minutes: 10
@@ -473,4 +474,13 @@ jobs:
           mkdir -p target/release
           (cd packed && shasum -a 256 --check "phux-$ID-$TARGET.tar.gz.sha256")
           tar -xzf "packed/phux-$ID-$TARGET.tar.gz" -C target/release --strip-components=1 "phux-$ID-$TARGET/phux"
+          # The servers run from this one, which has a signature of its own.
+          tar -xzf "packed/phux-server-$ID-$TARGET.tar.gz" -C target/release --strip-components=1
+          [ -x "target/release/phux Server.app/Contents/MacOS/phux" ]
+          (cd packed && shasum -a 256 "phux-$ID-$TARGET.tar.gz" "phux-server-$ID-$TARGET.tar.gz") >"tried-$TARGET.sha256"
       - *upgrades
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-tried-${{ env.TARGET }}
+          path: tried-${{ env.TARGET }}.sha256
+          if-no-files-found: error

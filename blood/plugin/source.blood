@@ -1,0 +1,138 @@
+/// Where a plugin is installed from. What is there on this computer wins: a folder is copied, an archive unpacked. An
+/// address of git is cloned, and `owner/repo/sub/dir` is short for one on GitHub.
+namespace plugin
+
+priv const GITHUB: str = "https://github.com"
+priv const SCHEMES: [str; 4] = ["https://", "ssh://", "git://", "file://"]
+
+pub struct Source {
+    pub kind: SourceKind,
+    /// The address, or the whole path.
+    pub from: str,
+    pub rev: Option<str> = .None,
+    pub subdir: Option<str> = .None,
+    /// That a path was taken which is also short for a repository.
+    pub note: Option<str> = .None,
+}
+
+/// As it is written down and shown.
+pub fn Source.reference(s: Source) -> str { if s.kind is .Git { without_password(s.from) } else { s.from.clone() } }
+
+priv fn neither(said: str) -> str { "${config.quoted(said)} is neither an existing local path nor a git URL. " }
+
+/// What `said` means. `dir` is where a path starts that does not start at the top.
+pub fn source_of(said: str, dir: str, rev: Option<str>, subdir: Option<str>) -> Source needs { std.sys.Fs } fails { config.Trouble } {
+    if said.trim().is_empty() { fail trouble("install reference is empty. A git URL, an existing local path, or GitHub owner/repo[/subdir] is required") }
+    no_option("install reference", said)?
+    if rev is .Some(r) {
+        if r.trim().is_empty() { fail trouble("--rev must name a branch, tag, or full commit SHA") }
+        no_option("--rev", r)?
+    }
+    if subdir is .Some(s) { no_option("--subdir", s)? }
+    if on_disk(said, dir, rev, subdir)? is .Some(found) { return found }
+    if is_address_of_git(said) { return Source { kind: .Git, from: said.clone(), rev: rev.clone(), subdir: below_clone(subdir)? } }
+    if said.contains("://") || said.starts_with("git@") { fail trouble("${config.quoted(said)} is not an allowed git URL. Use https://, ssh://, git://, file://, or git@host:path") }
+    if is_path(said) {
+        fail trouble("${neither(said)}It was chosen as a local path, not GitHub shorthand, because a leading ./, ../, ~, or /, a trailing slash, a backslash, or a . or .. segment is never shorthand, and that path does not exist")
+    }
+    if is_archive(said) { fail trouble("${neither(said)}It was chosen as a tarball path because its name ends in .tar, .tar.gz, or .tgz, and that file does not exist") }
+    let .Some((url, inside)) = on_github(said) else {
+        fail trouble("${neither(said)}GitHub shorthand is owner/repo or owner/repo/sub/dir, which clones ${GITHUB}/owner/repo; this reference does not match")
+    }
+    let asked = below_clone(subdir)?
+    if inside is .Some(a) && asked is .Some(b) { fail trouble("the reference names subdirectory ${config.quoted(a)} and --subdir names ${config.quoted(b)}; neither was chosen, pass only one") }
+    Source { kind: .Git, from: url, rev: rev.clone(), subdir: if inside is .Some(_) { inside } else { asked } }
+}
+
+/// So git never takes it for an option.
+priv fn no_option(label: str, value: str) fails { config.Trouble } {
+    if value.starts_with("-") { fail trouble("${label} ${config.quoted(value)} starts with '-'; rejected before git so it cannot be passed as an option") }
+}
+
+priv fn on_disk(said: str, dir: str, rev: Option<str>, subdir: Option<str>) -> Option<Source> needs { std.sys.Fs } fails { config.Trouble } {
+    let path = if said.starts_with("/") { said.clone() } else { std.path.join(dir, said) }
+    let is_folder = is_dir(path)
+    if !is_folder && !config.is_file(path) { return .None }
+    let word = if is_folder { "directory" } else { "file" }
+    for (flag, value) in [("rev", rev.clone()), ("subdir", subdir.clone())] {
+        if value is .Some(_) { fail trouble("${if instead(said, word) is .Some(note) { "${note}. " } else { "" }}--${flag} only applies to git sources") }
+    }
+    if !is_folder && !is_archive(said) { fail trouble("${said} is a file but not a recognized tarball (.tar, .tar.gz, .tgz)${if instead(said, "file") is .Some(note) { ". ${note}" } else { "" }}") }
+    let whole = std.sys.Fs.resolve(path) catch { e => { fail trouble("could not resolve ${path}: ${config.io_reason(e)}") } }
+    .Some(Source { kind: if is_folder { .Dir } else { .Tarball }, from: whole, note: instead(said, if is_folder { "directory" } else { "tarball" }) })
+}
+
+priv fn instead(said: str, kind: str) -> Option<str> {
+    let (url, inside) = on_github(said)?
+    .Some("${config.quoted(said)} was chosen as a local ${kind} because that path exists; GitHub shorthand ${url}${if inside is .Some(s) { " (subdirectory ${s})" } else { "" }} was not used")
+}
+
+/// Where an installed plugin came from, to fetch it again.
+pub fn Locked.source_again(p: Locked) -> Source needs { std.sys.Fs } fails { config.Trouble } {
+    let gone = match p.source { .Git => false, .Dir => !is_dir(p.reference), .Tarball => !config.is_file(p.reference) }
+    if gone { fail trouble("recorded source ${if p.source is .Dir { "directory" } else { "tarball" }} ${p.reference} for plugin ${p.id} no longer exists") }
+    let is_git = p.source is .Git
+    Source { kind: p.source, from: p.reference.clone(), rev: if is_git { p.branch.clone() } else { .None }, subdir: if is_git { p.subdir.clone() } else { .None } }
+}
+
+pub fn is_address_of_git(said: str) -> bool {
+    if said.starts_with("-") { return false }
+    for c in said.chars() { if std.text.is_whitespace(c) { return false } }
+    if SCHEMES.any({ s => said.starts_with(s) }) { return true }
+    if !said.starts_with("git@") || !said.contains(":") { return false }
+    let cut = said.find(":") ?? 0
+    cut > 4 && !said[4..cut].contains("/") && cut + 1 < said.len()
+}
+
+/// Without a name and a password before the host. The name of an ssh address is no secret.
+pub fn without_password(url: str) -> str {
+    let cut = url.find("://") ?? { return url.clone() }
+    let rest = url[cut + 3..].clone()
+    let at = rest.find("@") ?? { return url.clone() }
+    let scheme = url[..cut].clone()
+    if rest[..at].contains(":") || scheme == "https" || scheme == "http" { "${scheme}://${rest[at + 1..]}" } else { url.clone() }
+}
+
+/// What has to be a path even when nothing is there.
+priv fn is_path(said: str) -> bool {
+    if said.starts_with("/") || said.starts_with("~") || said.ends_with("/") || said.contains("\\") { return true }
+    let parts = said.split("/")
+    parts[0] == "." || parts.any({ p => p == ".." })
+}
+
+priv fn is_archive(name: str) -> bool { name.ends_with(".tar") || name.ends_with(".tar.gz") || name.ends_with(".tgz") }
+
+/// The address of `owner/repo`, and the folder in it that the rest names.
+priv fn on_github(said: str) -> Option<(str, Option<str>)> {
+    if is_path(said) || is_address_of_git(said) || is_archive(said) { return .None }
+    let parts = [p.clone() for p in said.split("/")]
+    if parts.len() < 2 { return .None }
+    let repo = parts[1].strip_suffix(".git") ?? parts[1].clone()
+    if !is_owner(parts[0]) || !is_repo(repo) { return .None }
+    let inside = [p.clone() for p in parts[2..]]
+    if !inside.all({ p => is_folder_name(p) }) { return .None }
+    .Some(("${GITHUB}/${parts[0]}/${repo}", if inside.is_empty() { .None } else { .Some(std.text.join(inside, "/")) }))
+}
+
+/// Whether `text` has only letters, digits and `more`, and starts with one of the first two.
+priv fn is_plain_name(text: str, more: str, most: u64) -> bool {
+    !text.is_empty() && text.len() <= most && std.text.is_ascii_alnum(text.byte(0)) && has_only(text, more)
+}
+
+priv fn has_only(text: str, more: str) -> bool {
+    for b in std.bytes.of_str(text) { if !std.text.is_ascii_alnum(b) && !std.bytes.of_str(more).contains(b) { return false } }
+    true
+}
+
+priv fn is_owner(name: str) -> bool { is_plain_name(name, "-", 39) && !name.contains("--") && !name.ends_with("-") }
+priv fn is_repo(name: str) -> bool { is_plain_name(name, "-_.", 100) && !name.ends_with(".git") && !name.ends_with(".") }
+priv fn is_folder_name(name: str) -> bool { !name.is_empty() && name.len() <= 255 && !name.starts_with(".") && !name.ends_with(".") && has_only(name, "-_.") }
+
+/// What `--subdir` says, when it can only be a folder in the clone.
+priv fn below_clone(said: Option<str>) -> Option<str> fails { config.Trouble } {
+    let .Some(flag) = said else { return .None }
+    let path = flag.trim().clone()
+    while path.ends_with("/") || path.ends_with("\\") { path = path[..path.len() - 1].clone() }
+    if is_path(path) || !path.split("/").all({ p => is_folder_name(p) }) { fail trouble("--subdir ${config.quoted(flag)} must be a relative subdirectory of the clone, with no ., .., or absolute path") }
+    .Some(path)
+}

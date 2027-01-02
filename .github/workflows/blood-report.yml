@@ -1,4 +1,4 @@
-# Keeps one issue open while something of blood.yml fails: a comment for each new WHAT, closed when it passes.
+# Keeps one issue open while something of blood.yml, or the nightly soak of phux in Blood, fails: a comment for each new WHAT, closed when it passes.
 name: blood-report
 
 on:

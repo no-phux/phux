@@ -1,0 +1,155 @@
+### defaults bad 2
+## config.toml
+defaults = 5
+### defaults bad 3
+## config.toml
+defaults = { nonsense = 1 }
+### defaults.* good
+## config.toml
+defaults.agent-log-bytes = 7
+defaults.approval-max-pending = 7
+defaults.approval-max-pending-total = 7
+defaults.approval-ttl-secs = 7
+defaults.attach-session = "word é"
+defaults.browser = ["word é", "word é"]
+defaults.browser-shim = false
+defaults.clipboard-read = "deny"
+defaults.clipboard-write = "deny"
+defaults.env = { one = "word é" }
+defaults.history-bytes = 7
+defaults.history-limit = 7
+defaults.keep-awake = "always"
+defaults.lock-size = true
+defaults.mouse = false
+defaults.session-name-template = "word é"
+defaults.shell = "word é"
+defaults.shell-integration = true
+defaults.spawn-on-attach = "word é"
+defaults.term = "word é"
+### defaults.* bad 1
+## config.toml
+defaults.agent-log-bytes = -1
+defaults.approval-max-pending = -1
+defaults.approval-max-pending-total = -1
+defaults.approval-ttl-secs = -1
+defaults.attach-session = 5
+defaults.browser = "x"
+defaults.browser-shim = "yes"
+defaults.clipboard-read = "wrong"
+defaults.clipboard-write = "wrong"
+defaults.env = "x"
+defaults.history-bytes = -1
+defaults.history-limit = -1
+defaults.keep-awake = "wrong"
+defaults.lock-size = "yes"
+defaults.mouse = "yes"
+defaults.session-name-template = 5
+defaults.shell = 5
+defaults.shell-integration = "yes"
+defaults.spawn-on-attach = 5
+defaults.term = 5
+### defaults.* bad 2
+## config.toml
+defaults.agent-log-bytes = "7"
+defaults.approval-max-pending = "7"
+defaults.approval-max-pending-total = "7"
+defaults.approval-ttl-secs = "7"
+defaults.attach-session = true
+defaults.browser = [1979-05-27, 5.5]
+defaults.browser-shim = 1
+defaults.clipboard-read = 3
+defaults.clipboard-write = 3
+defaults.env = 5
+defaults.history-bytes = "7"
+defaults.history-limit = "7"
+defaults.keep-awake = 3
+defaults.lock-size = 1
+defaults.mouse = 1
+defaults.session-name-template = true
+defaults.shell = true
+defaults.shell-integration = 1
+defaults.spawn-on-attach = true
+defaults.term = true
+### defaults.* bad 3
+## config.toml
+defaults.agent-log-bytes = 1.0
+defaults.approval-max-pending = 1.0
+defaults.approval-max-pending-total = 1.0
+defaults.approval-ttl-secs = 1.0
+defaults.attach-session = ["a"]
+defaults.browser = { a = 1 }
+defaults.env = { nonsense = 1 }
+defaults.history-bytes = 1.0
+defaults.history-limit = 1.0
+defaults.session-name-template = ["a"]
+defaults.shell = ["a"]
+defaults.spawn-on-attach = ["a"]
+defaults.term = ["a"]
+### defaults.* bad 4
+## config.toml
+defaults.agent-log-bytes = 4294967296
+defaults.approval-max-pending = 4294967296
+defaults.approval-max-pending-total = 4294967296
+defaults.approval-ttl-secs = 4294967296
+defaults.history-bytes = 4294967296
+defaults.history-limit = 4294967296
+### mistyped defaults
+## config.toml
+defaults.agent-log-bytesx = 1
+### developer good
+## config.toml
+developer = { mode = true }
+### developer bad 1
+## config.toml
+developer = "x"
+### developer bad 2
+## config.toml
+developer = 5
+### developer bad 3
+## config.toml
+developer = { nonsense = 1 }
+### developer.* good
+## config.toml
+developer.mode = true
+### developer.* bad 1
+## config.toml
+developer.mode = "yes"
+### developer.* bad 2
+## config.toml
+developer.mode = 1
+### mistyped developer
+## config.toml
+developer.modex = 1
+### experimental good
+## config.toml
+experimental = { predictive-echo = false }
+### experimental bad 1
+## config.toml
+experimental = "x"
+### experimental bad 2
+## config.toml
+experimental = 5
+### experimental bad 3
+## config.toml
+experimental = { nonsense = 1 }
+### experimental.* good
+## config.toml
+experimental.predictive-echo = false
+### experimental.* bad 1
+## config.toml
+experimental.predictive-echo = "yes"
+### experimental.* bad 2
+## config.toml
+experimental.predictive-echo = 1
+### mistyped experimental
+## config.toml
+experimental.predictive-echox = 1
+### extends good
+## config.toml
+extends = ["word é", "word é"]
+### extends bad 1
+## config.toml
+extends = "x"
+### extends bad 2
+## config.toml
+extends = [1979-05-27, 5.5]

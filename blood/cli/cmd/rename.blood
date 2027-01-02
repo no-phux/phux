@@ -1,0 +1,49 @@
+/// `phux rename`.
+namespace phux.rename
+
+/// Rename a session, a tab or a pane
+///
+/// `TARGET` is a session name, a tab as `SESSION:NAME`, a pane (`@N`), or the key of any of them (`^ab23cd`). `phux
+/// ls --json SESSION` has the key of a tab that has no name yet, as `place.tab` of what is in it. An unknown
+/// `TARGET`, or a session `NEW_NAME` already in use, is an error.
+@derive(phux.Verb)
+@phux.Verb(name: "rename", heading: "Sessions", order: 16, tool: "writes", says: "Rename an existing session.",
+    examples: "phux rename work build\nphux rename @7 server")
+pub struct Rename {
+    /// Session name, tab, pane or key.
+    @phux.Verb(complete: "targets", tool: "session", says: "Current session name.")
+    pub target: str,
+    /// New name.
+    @phux.Verb(tool: "new_name")
+    pub new_name: str,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Renamed>,
+    @phux.Verb(with: true)
+    pub remote: phux.Remote,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Renamed {
+    pub schema_version: u32 = 1,
+    pub session: str,
+    pub renamed_from: str,
+    pub renamed: Names,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Names { pub from: str, pub to: str }
+
+pub fn run(c: Rename, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let (l, target) = phux.link.to_change(mut out, c.target, c.remote)?
+    let name = c.new_name.clone()
+    let held = l.thing(target)?
+    let op: wire.Op = match held.thing {
+        .Session(session) => { phux.name.check(name)?; .SessionRename(wire.OpSessionRename { session, name: name.clone() }) },
+        .Tab(tab) => .TabRename(wire.OpTabRename { tab, name: .Some(name.clone()) }),
+        .Block(block) => .BlockRename(wire.OpBlockRename { block, name: .Some(name.clone()) }),
+    }
+    l.done(op, held.view)?
+    if out.json { out.answer(Renamed { session: name.clone(), renamed_from: target.clone(), renamed: Names { from: target, to: name } }); return 0 }
+    out.line("renamed ${phux.quoted(target)}${l.there()} to ${phux.quoted(name)}")
+    0
+}

@@ -1,0 +1,35 @@
+namespace phuxd
+
+test "what a test and an automatic start give" {
+    let asked = Asked.of(["--socket", "/a/b.sock", "server", "--no-seed"])?
+    assert asked == Asked { socket: "/a/b.sock", first: .None }
+    let auto = Asked.of(["server", "--socket", "/a", "--daemonize", "--session", "work", "--seed-cwd", "/", "--seed-command", "cat", "--exit-after-idle=600"])?
+    assert auto.daemonize
+    assert auto.alone_ns == .Some(600 * SECOND_NS)
+    assert auto.first == .Some(First { session: "work", command: .Some("cat"), cwd: .Some("/") })
+    assert Asked.of(["server"])?.first == .Some(First {})
+    assert Asked.of(["server", "--quic=127.0.0.1:0", "--hub", "--listen", "a:1"])?.outside == ["--quic", "127.0.0.1:0", "--hub", "--listen", "a:1"]
+}
+
+test "the edge is told where the server is and where to listen, and no more" {
+    let asked = Asked.of(["server", "--quic=127.0.0.1:0", "--hub", "--connect", "r", "--exit-after-idle=600"])?
+    assert asked.edge_args("/b/phux-edge", "/a", "/b/phux") == ["/b/phux-edge", "--socket", "/a", "--phux", "/b/phux", "--quic", "127.0.0.1:0", "--connect", "r"]
+    assert Asked.of(["--resume", "7"])?.edge_args("e", "/a", "p") == ["e", "--socket", "/a", "--phux", "p", "--resume"]
+}
+
+test "what it can not do is not passed over" {
+    for bad in [["server", "--quic"], ["--hub", ""], ["--nonsense", ""], ["server", "--socket"], ["--no-seed", "--seed-command=cat"], ["--exit-after-idle", "0"], ["--exit-after-idle", "25h"], ["--exit-after-idle", "s"]] {
+        assert (try Asked.of(bad)).is_err()
+    }
+}
+
+priv fn unit_says(name: str) -> Option<str> { match name { "PHUX_QUIC_ADDR" => .Some("0.0.0.0:8788"), "PHUX_WS_ADDR" => .Some("nowhere"), _ => .None } }
+
+test "a server that began again listens where its unit says, unless it was told" {
+    let asked = Asked.of(["--resume", "3"])?
+    asked.listens({ name => unit_says(name) })
+    assert asked.outside == ["--quic", "0.0.0.0:8788"]
+    let told = Asked.of(["--quic", "127.0.0.1:9000"])?
+    told.listens({ name => unit_says(name) })
+    assert told.outside == ["--quic", "127.0.0.1:9000"]
+}

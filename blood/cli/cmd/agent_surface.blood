@@ -1,0 +1,91 @@
+/// `phux agent surface`: the picture of an application.
+namespace phux.agent.surface
+
+/// Read, follow, and mirror a pane's pixel surface
+///
+/// A pixel surface is a pane's child resource that a producer feeds with PNG or JPEG images of a window or display;
+/// `snapshot` writes the newest and `follow` every one. Needs a server that advertises `PIXEL_SURFACE`.
+@derive(phux.Family)
+@phux.Family(name: "surface", order: 210)
+pub enum Surface { Snapshot(Snapshot), Open(Open), Publish(Publish), Follow(Follow), Mirror(Mirror), Standing(Standing), Targets(Targets) }
+
+/// Write the surface's newest image to a file
+@derive(phux.Verb)
+@phux.Verb(name: "snapshot")
+pub struct Snapshot {
+    /// The surface.
+    @phux.Verb(complete: "targets")
+    pub target: str,
+    /// Where the image goes; stdout when absent, unless stdout is a terminal.
+    @phux.Verb(flag: "--out", value: "PATH")
+    pub out: Option<str>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<phux.document.Written>,
+}
+
+/// Open one for a program of yours
+@derive(phux.Verb)
+@phux.Verb(name: "open", hidden: true)
+pub struct Open {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// Replace what it shows
+@derive(phux.Verb)
+@phux.Verb(name: "publish", hidden: true)
+pub struct Publish {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// Each picture as it arrives
+@derive(phux.Verb)
+@phux.Verb(name: "follow", hidden: true)
+pub struct Follow {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// Show what runs already
+@derive(phux.Verb)
+@phux.Verb(name: "mirror", hidden: true)
+pub struct Mirror {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// The configured mirrors
+@derive(phux.Verb)
+@phux.Verb(name: "standing", hidden: true)
+pub struct Standing {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+/// What a mirror could show
+@derive(phux.Verb)
+@phux.Verb(name: "targets", hidden: true)
+pub struct Targets {
+    /// Whatever it was given.
+    @phux.Verb(raw: true, hidden: true)
+    pub args: Vec<str>,
+}
+
+pub fn run(c: Surface, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Snapshot(one) => { look(one.target, mut out)?.print_as(.Surface, one.out, mut out)?; 0 },
+        .Open(_) => fail phux.agent.gone("surface open", phux.agent.CREATES),
+        .Publish(_) => fail phux.agent.gone("surface publish", phux.agent.CREATES),
+        .Follow(_) => fail phux.agent.gone("surface follow", "`snapshot` prints what is there now"),
+        .Mirror(_) => fail phux.agent.only_in_one("surface mirror"),
+        .Standing(_) => fail phux.agent.only_in_one("surface standing"),
+        .Targets(_) => fail phux.agent.only_in_one("surface targets"),
+    }
+}
+
+pub fn look(target: str, mut out: phux.Out) -> phux.document.Document needs { phux.Io } fails { phux.Refusal } {
+    let (l, rest) = phux.link.of_read(mut out, target)?
+    let block = l.block(rest)?.block
+    phux.agent.read(mut l, block, "look")?
+}

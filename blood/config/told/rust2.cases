@@ -1,0 +1,230 @@
+### phux-config/check 9
+## config.toml
+[theme]
+accent = "#1e66f5"
+chord = "light-green"
+dim = "244"
+surface = "reset"
+pane_title_focus = "Bright Cyan"
+### phux-config/check 10
+## config.toml
+[sidebar]
+enabledd = true
+### phux-config/check 11
+## config.toml
+[keybindings]
+which-key = "yes"
+### phux-config/check 12
+## config.toml
+[defaults]
+history-bytes = 134217728
+### phux-config/check 14
+## config.toml
+[keybindings.prefix-table]
+q = "kill-pain"
+### phux-config/check 15
+## config.toml
+[keybindings.prefix-table]
+"q-" = "kill-pane"
+### phux-config/check 16
+## config.toml
+[keybindings]
+prefix = "Ctrl-a"
+### phux-config/check 17
+## config.toml
+[keybindings.prefix-table]
+R = { action = "resize-pain", direction = "left" }
+### phux-config/check 18
+## config.toml
+[keybindings.prefix-table]
+"y" = "copy-mode"
+"y x" = "kill-pane"
+### phux-config/check 19
+## config.toml
+[keybindings.prefix-table]
+r = { action = "enter-mode", name = "resise" }
+### phux-config/check 20
+## config.toml
+[keybindings.prefix-table]
+r = "enter-mode"
+### phux-config/check 21
+## config.toml
+[keybindings.modes.resize]
+x = "kill-pain"
+### phux-config/check 22
+## config.toml
+[keybindings.mode-options.nope]
+exclusive = true
+### phux-config/check 23
+## config.toml
+[keybindings.mode-options.resize]
+exclusiv = true
+### phux-config/check 24
+## config.toml
+[keybindings.modes.Big]
+x = "detach"
+### phux-config/check 25
+## config.toml
+[keybindings.modes.resize]
+"g" = "detach"
+"g x" = "detach"
+### phux-config/check 26
+## config.toml
+[[hooks.pane-exited]]
+action = "noop"
+### phux-config/check 27
+## config.toml
+[[hooks.pane-exit]]
+when = { exitcode = 0 }
+action = { kind = "run", command = "true" }
+### phux-config/check 28
+## config.toml
+[[hooks.after-new-pane]]
+when = { cwd-startswith = "/x" }
+action = "noop"
+### phux-config/check 29
+## config.toml
+[[hooks.pane-exit]]
+action = { kind = "run", command = "true" }
+
+[[hooks.pane-exit]]
+action = { kind = "message", text = "bye" }
+### phux-config/check 30
+## config.toml
+[[hooks.pane-exit]]
+action = { kind = "run", command = [] }
+### phux-config/check 31
+## config.toml
+[status]
+left = ["windws"]
+### phux-config/check 32
+## config.toml
+[status]
+right = [{ kind = "time", formt = "%H" }]
+### phux-config/check 33
+## config.toml
+[status]
+center = [{ kind = "session-name", style = { colour = "red" } }]
+### phux-config/check 34
+## config.toml
+[theme]
+acent = "#123456"
+### phux-config/check 35
+## config.toml
+[theme]
+name = "no-such-theme-xmi8j"
+### phux-config/check 36
+## config.toml
+[theme]
+name = "nord"
+file = "/nonexistent/colors.toml"
+### phux-config/check 37
+## config.toml
+[theme]
+accent = "lime"
+### phux-config/check 38
+## config.toml
+[sidebar]
+enabledd = true
+widht = 4
+
+[keybindings]
+wich-key = true
+which-key = "yes"
+### phux-config/check 39
+## config.toml
+[status]
+left = ["windws", { kind = "time", formt = "%H" }]
+right = ["not-even-close"]
+### phux-config/check 42
+## config.toml
+[[share.entries]]
+name = "my-notes"
+path = "~/phux-check-share-a"
+joined = "ro"
+exclude = ["box"]
+### phux-config/check 46
+## config.toml
+[builtin-plugins]
+continum = true
+### phux-config/check 47
+## config.toml
+[labs]
+from-a-newer-phux = false
+### phux-config/keybind/resolver 1
+## config.toml
+[keybindings]
+prefix = "bad key"
+[keybindings.global]
+x = "detach"
+"C-a" = "detach"
+[keybindings.prefix-table]
+x = "bogus"
+[keybindings.modes.nav]
+x = "toggle-zoom"
+y = "bogus"
+### phux-config/keybind/resolver 2
+## config.toml
+[keybindings.modes.nav]
+n = "next-pane"
+[keybindings.global]
+"M-z" = "toggle-zoom"
+### phux-config/keybind/resolver 3
+## config.toml
+[keybindings.modes.nav]
+"C-a z" = "next-pane"
+### phux-config/keybind/resolver 4
+## config.toml
+[keybindings.modes.nav]
+n = "next-pane"
+### phux-config/keybind/resolver 5
+## config.toml
+[keybindings.modes.nav]
+Esc = "next-pane"
+### phux-config/keybind/resolver 6
+## config.toml
+[keybindings.modes.g]
+"g g" = "next-pane"
+[keybindings.mode-options.g]
+exclusive = true
+### phux-config/keybind/resolver 7
+## config.toml
+[keybindings.prefix-table]
+r = { action = "enter-mode", name = "navv" }
+e = "enter-mode"
+[keybindings.modes.nav]
+n = "next-pane"
+x = "kill-pain"
+[keybindings.modes.Bad]
+n = "next-pane"
+### phux-config/keybind/resolver 8
+## config.toml
+[keybindings.modes.resize]
+h = "none"
+"S-l" = "next-pane"
+[keybindings.prefix-table]
+h = "none"
+### phux-config/keybind/resolver 9
+## config.toml
+[keybindings.modes.resize]
+h = "none"
+### phux-config/keybind/settle 1
+## config.toml
+[keybindings.prefix-table]
+x = "none"
+### phux-config/keybind/settle 2
+## config.toml
+[keybindings.prefix-table]
+"S-x" = "none"
+"g s" = { action = "none" }
+[keybindings.global]
+"M-Enter" = "none"
+### phux-config/keybind/settle 3
+## config.toml
+[keybindings.prefix-table]
+X = "none"
+### phux-config/keybind/settle 4
+## config.toml
+extends = ["base.toml"]
+[keybindings.prefix-table]
+"S-x" = "toggle-zoom"

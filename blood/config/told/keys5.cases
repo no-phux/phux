@@ -1,0 +1,132 @@
+### plugins[].manifest bad 2
+## config.toml
+plugins = [{ manifest = true }]
+### plugins[].manifest bad 3
+## config.toml
+plugins = [{ manifest = ["a"] }]
+### policy good
+## config.toml
+policy = { mode = "paired", tailnet-owner = true }
+### policy bad 1
+## config.toml
+policy = "x"
+### policy bad 2
+## config.toml
+policy = 5
+### policy bad 3
+## config.toml
+policy = { nonsense = 1 }
+### policy.* good
+## config.toml
+policy.mode = "paired"
+policy.tailnet-owner = true
+### policy.* bad 1
+## config.toml
+policy.mode = "wrong"
+policy.tailnet-owner = "yes"
+### policy.* bad 2
+## config.toml
+policy.mode = 3
+policy.tailnet-owner = 1
+### mistyped policy
+## config.toml
+policy.modex = 1
+### projects good
+## config.toml
+projects = [{ name = "word é", path = "word é" }, { name = "word é", path = "word é" }]
+### projects bad 1
+## config.toml
+projects = "x"
+### projects bad 2
+## config.toml
+projects = [5]
+### projects bad 3
+## config.toml
+projects = { a = 1 }
+### projects[].name good
+## config.toml
+projects = [{ path = "word é", name = "word é" }]
+### projects[].name bad 1
+## config.toml
+projects = [{ path = "word é", name = 5 }]
+### projects[].name bad 2
+## config.toml
+projects = [{ path = "word é", name = true }]
+### projects[].name bad 3
+## config.toml
+projects = [{ path = "word é", name = ["a"] }]
+### projects[].path good
+## config.toml
+projects = [{ name = "word é", path = "word é" }]
+### projects[].path bad 1
+## config.toml
+projects = [{ name = "word é", path = 5 }]
+### projects[].path bad 2
+## config.toml
+projects = [{ name = "word é", path = true }]
+### projects[].path bad 3
+## config.toml
+projects = [{ name = "word é", path = ["a"] }]
+### projects[].recipe good
+## config.toml
+projects = [{ name = "word é", path = "word é", recipe = "word é" }]
+### projects[].recipe bad 1
+## config.toml
+projects = [{ name = "word é", path = "word é", recipe = 5 }]
+### projects[].recipe bad 2
+## config.toml
+projects = [{ name = "word é", path = "word é", recipe = true }]
+### projects[].recipe bad 3
+## config.toml
+projects = [{ name = "word é", path = "word é", recipe = ["a"] }]
+### remote good
+## config.toml
+remote = [{ endpoint = "word é", name = "word é" }, { endpoint = "word é", name = "word é" }]
+### remote bad 1
+## config.toml
+remote = "x"
+### remote bad 2
+## config.toml
+remote = [5]
+### remote bad 3
+## config.toml
+remote = { a = 1 }
+### remote[].cert-fingerprint good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", cert-fingerprint = "word é" }]
+### remote[].cert-fingerprint bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", cert-fingerprint = 5 }]
+### remote[].cert-fingerprint bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", cert-fingerprint = true }]
+### remote[].cert-fingerprint bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", cert-fingerprint = ["a"] }]
+### remote[].client-cert good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", client-cert = "word é" }]
+### remote[].client-cert bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", client-cert = 5 }]
+### remote[].client-cert bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", client-cert = true }]
+### remote[].client-cert bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", client-cert = ["a"] }]
+### remote[].client-key good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", client-key = "word é" }]
+### remote[].client-key bad 1
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", client-key = 5 }]
+### remote[].client-key bad 2
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", client-key = true }]
+### remote[].client-key bad 3
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", client-key = ["a"] }]
+### remote[].direct good
+## config.toml
+remote = [{ name = "word é", endpoint = "word é", direct = "word é" }]

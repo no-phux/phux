@@ -1,0 +1,247 @@
+/// Shared folders: who may read and write them, and how they end and go on.
+namespace phuxd
+
+priv struct Folders { b: Bench, s: Shares, home: str, now: u64 = 1 }
+
+priv bundle OnDisk = { share.Disk, std.sys.Env }
+
+priv fn with_folders(home: str) -> Folders fails { wire.Fault, state.Refusal } {
+    let b = new_bench()?
+    let made = shares_declared()?
+    b.h.is_up(Maker { id: FOLDERS, name: made.name.clone(), declaration: made, generation: .Some(wire.CreatorGeneration { n: 1 }), line: [0; 32] })
+    Folders { b, s: Shares.new(home), home: home.clone() }
+}
+
+/// What the loop does, with the threads' part of it in between.
+priv fn Folders.goes_round(mut f: Folders) needs { OnDisk } {
+    for _ in 0..4 {
+        for what in std.mem.take(mut f.b.h.makers[1].told) {
+            // The store of these tests keeps no options.
+            let told = if what is .Start(m) { wire.ToCreator.Start(creator.Start { options: wire.Opaque { format: share.JSON, bytes: std.bytes.of_str("{\"folder\":\"${f.home}/notes\"}") }, ..m.clone() }) } else { what.clone() }
+            f.s.told(told, f.now)
+        }
+        f.s.works(f.now)
+        f.threads_work()
+        for what in f.s.take_says() { f.b.h.heard(FOLDERS, what.clone()) }
+        f.b.settle()
+    }
+}
+
+priv fn Folders.threads_work(mut f: Folders) needs { OnDisk } {
+    for one in f.s.take_work() { f.s.did(one.id, one.work.clone().does(.None, 1000), f.now) }
+}
+
+priv fn Folders.opens(mut f: Folders) -> wire.BlockKey needs { OnDisk } fails { wire.Fault, state.Refusal } {
+    let was = f.b.h.m.blocks.keys_cloned()
+    let made_by = wire.FlavorRef { creator: wire.CreatorName.new(SHARES)?, flavor: wire.FlavorName.new(FOLDER)? }
+    let block = wire.NewBlock { made_by, options_digest: wire.Digest { bytes: std.crypto.sha256(std.bytes.of_str("{}")) }, on_end: .Keep, reach: .Granted, start: .Yes, borrow: false }
+    f.b.does(.Open(wire.OpOpen { block, at: .Detached(wire.PlaceAtDetached { session: f.b.ours, why: .NoView }) }))?
+    f.goes_round()
+    for key in f.b.h.m.blocks.keys_cloned() { if !was.contains(key) { return key } }
+    OURS_NOT
+}
+
+priv const OURS_NOT: wire.BlockKey = wire.BlockKey { hi: 0, lo: 0 }
+
+/// What came back, or why not.
+priv fn Folders.asks(mut f: Folders, whom: u32, at: wire.BlockKey, method: str, args: str) -> str needs { OnDisk } fails { wire.Fault } {
+    let args = wire.Opaque { format: if method == "share.write" { share.WITH_BYTES } else { share.JSON }, bytes: std.bytes.of_str(args) }
+    if method.starts_with("share.write") { f.b.calls(whom, .Block(f.b.here(at)), method, args) } else {
+        let (_, request_id) = f.b.next()
+        f.b.asks(whom, .BlockRead(client.BlockRead { request_id, to: .Block(f.b.here(at)), method: method.clone(), args }))
+    }
+    f.goes_round()
+    let told = f.b.heard(whom)?
+    if told.results.len() > 0 { told.results[0].clone() } else if told.fails.len() > 0 { told.fails[0].message.clone() } else { "waits" }
+}
+
+/// A folder that may be shared. On a Mac the temporary ones belong to the system.
+priv fn free_dir(name: str) -> std.r#test.TempDir needs { OnDisk } fails { std.sys.IoError } {
+    std.r#test.TempDir.new_in(if std.os.target() is .MacOs { std.sys.Env.var("HOME") ?? "" } else { std.sys.temp_dir() }, name)?
+}
+
+priv fn a_home() -> std.r#test.TempDir needs { OnDisk } fails { std.sys.IoError } {
+    let at = free_dir("phux-shares")?
+    let path = at.path().clone()
+    std.sys.Fs.create_dir("$path/notes") ?? {}
+    at
+}
+
+priv const PLAN: str = "{\"path\":\"plan.md\",\"base\":\"any\"}\ngo"
+
+test "who may type writes, who looks only reads, and who sees another block has neither" {
+    provide { std.sys.Host, std.os.Libc, share.Renames } {
+        let at = a_home()?
+        defer at.close() ?? {}
+        let f = with_folders(at.path())?
+        let key = f.opens()?
+        let other = f.b.block(f.b.ours)?
+        let writes = f.b.guest([state.Clause { on: .Block(key), verbs: [.Observe, .Input] }])
+        let looks = f.b.guest([state.Clause { on: .Block(key), verbs: [.Observe] }])
+        let elsewhere = f.b.guest([state.Clause { on: .Block(other), verbs: [.Observe, .Input] }])
+        let said = [
+            f.asks(looks, key, "share.write", PLAN)?, f.asks(elsewhere, key, "share.write", PLAN)?, f.asks(writes, key, "share.write", PLAN)?,
+            f.asks(looks, key, "share.list", "{}")?, f.asks(elsewhere, key, "share.list", "{}")?, f.asks(looks, key, "share.read", "{\"path\":\"../secret\"}")?,
+        ]
+        let kept = std.sys.Fs.read_text("${f.home}/notes/plan.md") ?? "none"
+        assert kept == "go"
+        assert said[2].contains("version") && said[3].contains("plan.md")
+        for i in [0u64, 1, 4, 5] {
+            let no = said[i].clone()
+            assert !no.contains("plan.md") && !no.contains("version") && no != "waits"
+        }
+    }
+}
+
+test "who waits hears of a change, and that it is over when the share ends" {
+    provide { std.sys.Host, std.os.Libc, share.Renames } {
+        let at = a_home()?
+        defer at.close() ?? {}
+        let f = with_folders(at.path())?
+        let key = f.opens()?
+        let (owner, other) = (f.b.owner(), f.b.owner())
+        let waited = f.asks(owner, key, "share.changes", "{\"after\":0,\"wait_secs\":9}")?
+        let _ = f.asks(other, key, "share.write", PLAN)?
+        let heard = f.b.heard(owner)?
+        let last = if f.s.all[0].state is .Some(it) { it.last() } else { 0 }
+        let again = f.asks(owner, key, "share.changes", "{\"after\":$last,\"wait_secs\":9}")?
+        f.b.changes(owner, closes(.Block(key)))
+        f.goes_round()
+        let over = f.b.heard(owner)?
+        assert waited == "waits" && heard.results.len() == 1 && heard.results[0].contains("plan.md")
+        assert again == "waits" && f.s.all.is_empty()
+        // The server says it, as the block is gone.
+        assert over.fails.len() == 1
+    }
+}
+
+/// As the file of an upgrade says it beside the run.
+priv fn shared_so(one: GoesOn, folder: str) -> str {
+    let options = wire.Opaque { format: share.JSON, bytes: std.bytes.of_str("{\"folder\":\"$folder\"}") }
+    started_so(wire.BlockRef { host: wire.HostKey { hi: 1, lo: 1 }, block: one.block }, wire.Alias { n: 1 }, one.run, wire.FlavorRef { creator: wire.CreatorName.new(SHARES) ?? { return "" }, flavor: wire.FlavorName.new(FOLDER) ?? { return "" } }, options)
+}
+
+test "a share goes on in the next server with what it knew, and nothing is changed in between" {
+    provide { std.sys.Host, std.os.Libc, share.Renames } {
+        let at = a_home()?
+        defer at.close() ?? {}
+        let f = with_folders(at.path())?
+        let key = f.opens()?
+        let owner = f.b.owner()
+        let _ = f.asks(owner, key, "share.write", PLAN)?
+        f.s.leave()
+        let held = f.asks(owner, key, "share.write", "{\"path\":\"late.md\",\"base\":\"any\"}\ngo")?
+        let can_go = f.s.can_go()
+        let (goes, stays) = f.s.carry()
+        let next = Shares.new(f.home)
+        for one in mut goes { one.start = .Some(shared_so(one, "${at.path()}/notes")); next.goes_on(one, wire.CreatorGeneration { n: 2 })? }
+        for one in next.take_work() { next.did(one.id, one.work.clone().does(.None, 2000), 1) }
+        let says = next.take_says()
+        let last = if next.all[0].state is .Some(had) { had.last() } else { 0 }
+        f.s.stay()
+        f.goes_round()
+        let after = std.sys.Fs.read_text("${f.home}/notes/late.md") ?? "none"
+        assert held == "waits" && can_go && goes.len() == 1 && stays.is_empty()
+        assert last > 0 && says.is_empty() && after == "go"
+    }
+}
+
+test "an upgrade names a share whose folder does not answer" {
+    provide { std.sys.Host, std.os.Libc, share.Renames } {
+        let at = a_home()?
+        defer at.close() ?? {}
+        let f = with_folders(at.path())?
+        let key = f.opens()?
+        f.s.all[0].calls.push((1, share.Call { method: "share.write", args: share.Said { format: share.WITH_BYTES, bytes: std.bytes.of_str(PLAN) }, operation: "1", by: "owner", party: "owner", is_owner: true }))
+        f.s.works(1)
+        let work = f.s.take_work()
+        let (goes, stays) = f.s.carry()
+        let can_go = f.s.can_go()
+        for one in work { f.s.did(one.id, one.work.clone().does(.Some("not now"), 1), 1) }
+        assert work.len() == 1 && goes.is_empty() && !can_go
+        assert stays.len() == 1 && stays[0].0 == key && stays[0].1.contains("notes")
+        assert f.s.can_go() && f.s.take_says().any({ one => one is .RequestFailed(_) })
+    }
+}
+
+test "what does not fit any more is refused, and a folder that is not there is not shared" {
+    provide { std.sys.Host, std.os.Libc, share.Renames } {
+        let at = a_home()?
+        defer at.close() ?? {}
+        let f = with_folders(at.path())?
+        let key = f.opens()?
+        f.s.leave()
+        let owner = f.b.owner()
+        // More than one client may have waiting.
+        let others = [f.b.owner() for _ in 0..8]
+        for n in 0..MOST_ASKED { f.b.calls(others[n % 8], .Block(f.b.here(key)), "share.write", wire.Opaque { format: share.WITH_BYTES, bytes: std.bytes.of_str(PLAN) }) }
+        f.goes_round()
+        let full = f.asks(owner, key, "share.write", PLAN)?
+        std.sys.Fs.rename("${f.home}/notes", "${f.home}/gone") ?? {}
+        let g = with_folders(at.path())?
+        let none = g.opens()?
+        let why = if g.b.h.m.blocks.get_view(none) is .Some(row) { if row.run is .Some(run) { "${run.state}" } else { "none" } } else { "gone" }
+        std.test.assert_eq("full", full, BUSY)
+        assert g.s.all.is_empty() && why == "RunState.Failed"
+    }
+}
+
+priv fn Folders.tells_shares(mut f: Folders) needs { OnDisk } {
+    f.b.settle()
+    for what in std.mem.take(mut f.b.h.makers[1].told) { f.s.told(what, f.now) }
+}
+
+priv fn Folders.hears_shares(mut f: Folders) {
+    for what in f.s.take_says() { f.b.h.heard(FOLDERS, what.clone()) }
+    f.b.settle()
+}
+
+test "a change that is made while its share ends is answered with what became of it" {
+    provide { std.sys.Host, std.os.Libc, share.Renames } {
+        let at = a_home()?
+        defer at.close() ?? {}
+        let f = with_folders(at.path())?
+        let key = f.opens()?
+        let owner = f.b.owner()
+        let args = wire.Opaque { format: share.WITH_BYTES, bytes: std.bytes.of_str(PLAN) }
+        for _ in 0..2 { f.b.calls(owner, .Block(f.b.here(key)), "share.write", args) }
+        f.tells_shares()
+        // A thread has the first now, and the second waits for it.
+        let work = f.s.take_work()
+        f.b.changes(owner, closes(.Block(key)))
+        f.tells_shares()
+        f.hears_shares()
+        let early = f.b.heard(owner)?
+        for one in work { f.s.did(one.id, one.work.clone().does(.None, 1000), f.now) }
+        f.hears_shares()
+        let late = f.b.heard(owner)?
+        assert f.s.all.is_empty() && early.fails.len() == 1 && early.results.is_empty()
+        assert late.results.len() == 1 && late.fails.is_empty() && f.s.late.is_empty()
+        assert (std.sys.Fs.read_text("${at.path()}/notes/plan.md") ?? "") == "go"
+    }
+}
+
+test "what is asked before the folder is open waits for it, as after an upgrade" {
+    provide { std.sys.Host, std.os.Libc, share.Renames } {
+        let at = a_home()?
+        defer at.close() ?? {}
+        let f = with_folders(at.path())?
+        let key = f.opens()?
+        let owner = f.b.owner()
+        let _ = f.asks(owner, key, "share.write", PLAN)?
+        let (goes, _) = f.s.carry()
+        let next = Shares.new(at.path())
+        for one in mut goes { one.start = .Some(shared_so(one, "${at.path()}/notes")); next.goes_on(one, wire.CreatorGeneration { n: 1 })? }
+        f.s = next
+        let (_, request_id) = f.b.next()
+        f.b.asks(owner, .BlockRead(client.BlockRead { request_id, to: .Block(f.b.here(key)), method: "share.read", args: wire.Opaque { format: share.JSON, bytes: std.bytes.of_str("{\"path\":\"plan.md\"}") } }))
+        f.tells_shares()
+        let early = f.s.take_says().len()
+        f.goes_round()
+        let told = f.b.heard(owner)?
+        assert early == 0
+        let why = if told.fails.is_empty() { "" } else { told.fails[0].message.clone() }
+        assert why == ""
+        assert told.results.len() == 1
+    }
+}

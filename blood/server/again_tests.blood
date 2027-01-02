@@ -1,0 +1,14 @@
+namespace phuxd
+
+test "a client reads only so many at once of what would start" {
+    provide { std.sys.Host } {
+        let (h, at) = host_with_block()?
+        let row = h.m.blocks.get_cloned(at.block) ?? { fail Misread { why: "no block" } }
+        let run = row.run.clone() ?? { fail Misread { why: "no run" } }
+        h.m.blocks.insert(at.block, wire.Block { run: .Some(wire.Run { state: .Ended, ..run }), ..row })
+        let i = greets(mut h, "")
+        let args = wire.Opaque { format: JSON, bytes: std.bytes.of_str("{\"block\":\"${at.block.text()}\"}") }
+        let reads = [reason_for(mut h, i, .BlockRead(client.BlockRead { request_id: n, to: .Host, method: "host.review", args: args.clone() })) for n in 1u32..40]
+        assert reads[0] == "" && reads[38] == "busy" && h.clients[i].calls <= 32
+    }
+}

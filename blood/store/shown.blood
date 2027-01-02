@@ -1,0 +1,110 @@
+/// When each person was last shown each session, and where in it. It is kept beside the session, as one of the server's own
+/// values there, and goes with it.
+namespace store
+
+/// How it is written now. Another one is of a later server.
+priv const SHOWN_VERSION: u32 = 1
+
+/// What is kept of it, as JSON.
+@derive(Copy)
+priv struct ShownRow { at: u64 = 0, place: Option<Place> = .None }
+
+/// A tab, and the block in it that had the keyboard. Either may be gone, or be elsewhere by now.
+@derive(Copy, Eq)
+pub struct Place { pub tab: wire.TabKey, pub block: Option<wire.BlockKey> = .None }
+
+impl wire.Part for Place {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        Place { tab: must(n, "tab", mut r)?, block: may(n, "block", mut r)? }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "tab", x.tab)
+        member_if(mut out, "block", x.block)
+        out.push_byte('}')
+    }
+}
+
+impl wire.Part for ShownRow {
+    fn read(n: std.json.DocNode, mut r: wire.Reader) -> Self fails { wire.Fault } {
+        check_object(n)?
+        if must<u32>(n, "v", mut r)? != SHOWN_VERSION { fail .Unknown { what: "a version of", value: "where somebody was" } }
+        ShownRow { at: must(n, "at", mut r)?, place: may(n, "place", mut r)? }
+    }
+    fn write(x: Self, mut out: std.bytes.Bytes) {
+        out.push_byte('{')
+        member(mut out, "v", SHOWN_VERSION)
+        member(mut out, "at", x.at)
+        member_if(mut out, "place", x.place)
+        out.push_byte('}')
+    }
+}
+
+/// One that can't be read counts as never.
+priv fn read_shown(value: Vec<u8>) -> Option<ShownRow> { try read_row<ShownRow>(std.text.from_utf8_lossy(value)) }
+
+/// A digest, since a name may be longer than a key.
+priv fn shown_key(person: wire.PrincipalId) -> str {
+    let who = match person { .Owner => "owner", .System => "system", .Credential(name) => "credential:$name" }
+    "phux.shown/${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(who)))}"
+}
+
+/// The sessions that `person` was shown, the last one first.
+pub fn Store.shown(s: Store, person: wire.PrincipalId) -> Vec<(wire.SessionKey, wire.Stamp)> needs { Sqlite } fails { Error } {
+    let all: Vec<(wire.SessionKey, wire.Stamp)> = []
+    for row in s.db.conn.rows("SELECT at_key, value FROM data WHERE at_kind = 'session' AND key = ?1", [.Text(shown_key(person))])? {
+        if session_key(row[0]) is .Some(session) && read_shown(as_bytes(row[1])) is .Some(kept) { all.push((session, wire.Stamp { n: kept.at })) }
+    }
+    all.sort_by { a, b => b.1.cmp(a.1) }
+    all
+}
+
+/// `person` is shown `session` now, and is at `place` in it if that is known. Later than all that they were shown before,
+/// whatever the clock says. Nothing is written that is so already.
+pub fn Store.show(mut s: Store, person: wire.PrincipalId, session: wire.SessionKey, place: Option<Place>, now: wire.Stamp) needs { Sqlite } fails { Error } {
+    let before = s.shown(person)?
+    if !before.is_empty() && before[0].0 == session {
+        if place is .Some(there) { s.put_place(person, session, there, now)? }
+        return
+    }
+    let after: u64 = if before.is_empty() { 0 } else { before[0].1.n.saturating_add(1) }
+    s.note_shown(person, session, .Some(std.num.max(now.n, after)), place, now)?
+}
+
+/// Where `person` was last in `session`.
+pub fn Store.place(s: Store, person: wire.PrincipalId, session: wire.SessionKey) -> Option<Place> needs { Sqlite } fails { Error } {
+    let .Some(had) = s.db.data_one(.Session(session), shown_key(person))? else { return .None }
+    if read_shown(had.value) is .Some(row) { row.place } else { .None }
+}
+
+/// `person` is there in `session`, which it was shown before.
+pub fn Store.put_place(mut s: Store, person: wire.PrincipalId, session: wire.SessionKey, place: Place, now: wire.Stamp) needs { Sqlite } fails { Error } {
+    if s.place(person, session)? == .Some(place) { return }
+    s.note_shown(person, session, .None, .Some(place), now)?
+}
+
+/// Writes what need not outlive a power cut, only this process: nothing waits for the disk. The next other change takes it
+/// there too.
+priv fn Store.note_shown(mut s: Store, person: wire.PrincipalId, session: wire.SessionKey, at: Option<u64>, place: Option<Place>, now: wire.Stamp) needs { Sqlite } fails { Error } {
+    s.wait_for_disk(false)?
+    let written = try {
+        s.begin(now)?
+        let done = try s.db.write_shown(.Session(session), shown_key(person), at, place)
+        s.end(done.is_ok())?
+        done?
+    }
+    s.wait_for_disk(true)?
+    written?
+}
+
+pub fn Db.write_shown(db: Db, of: At, key: str, at: Option<u64>, place: Option<Place>) needs { Sqlite } fails { Error } {
+    let had = db.data_one(of, key)?
+    let (revision, row): (u64, ShownRow) = match had {
+        .Some(kept) => (kept.revision.saturating_add(1), read_shown(kept.value) ?? ShownRow {}),
+        .None => (1, ShownRow {}),
+    }
+    if at is .Some(then) { row.at = then }
+    if place is .Some(there) { row.place = .Some(there) }
+    db.data_write(of, key, std.bytes.of_str(write_row(row)?), revision)?
+}

@@ -1,0 +1,361 @@
+/// The programs that phux itself is for some blocks. The server starts one when it is first needed, and it connects as
+/// any other program does.
+namespace phuxd
+
+/// The first of each name, with what nobody before it opens.
+pub fn offers_by_name(all: Vec<Offer>) -> Vec<Offer> {
+    let (out, taken): (Vec<Offer>, Vec<str>) = ([], [])
+    for one in all {
+        if out.any({ o => o.name == one.name }) { continue }
+        let opens: Vec<wire.Opens> = []
+        for o in one.opens {
+            let left = wire.Opens { schemes: o.schemes.filter { s => !taken.contains(s) }, formats: o.formats.filter { f => !taken.contains(f) }, ..o.clone() }
+            taken.append_move(left.schemes.clone())
+            taken.append_move(left.formats.clone())
+            if !(left.schemes.is_empty() && left.formats.is_empty()) { opens.push(left) }
+        }
+        out.push(Offer { opens, ..one.clone() })
+    }
+    out
+}
+
+/// So long one has to register.
+priv const REGISTERS_NS: u64 = 10_000_000_000
+/// What it says when one does not.
+priv const AWAY: str = "creator_away"
+
+/// A request that waits for the programs that it needs. It may be a yes to what somebody else asked.
+priv struct Coming { number: u32, client: u32, ask: wire.FromClient, creators: Vec<wire.CreatorName>, says_yes_to: Option<str> }
+
+/// One that was started and has not ended since.
+priv struct Running { name: wire.CreatorName, since: u64, proc: Option<wire.ProcIdentity> = .None }
+
+pub struct Starts {
+    /// Who can be started. Before the plugins were read nobody knows, and then whoever starts them says.
+    priv offers: Vec<Offer> = [],
+    /// The ones that this program is itself, behind those of plugins.
+    pub own: Vec<Offer> = [],
+    pub is_known: bool = true,
+    /// Whoever starts them has said who they are, or that nobody can say. Until then nobody is told who opens what.
+    pub was_told: bool = true,
+    /// What the loop passes on to who starts them.
+    pub tells: Vec<Tell> = [],
+    priv running: Vec<Running> = [],
+    /// How often phux's own ended by themselves while something of theirs went on, and when each is started again.
+    priv failures: Vec<(wire.CreatorName, Failures, u64)> = [],
+    /// Those that were started for who waits now.
+    priv fresh: Vec<wire.CreatorName> = [],
+    /// Those that were told to end as no plugin names them any more.
+    priv unnamed: Vec<wire.CreatorName> = [],
+    priv all: Vec<Coming> = [],
+    priv last: u32 = 0,
+    /// What ran when an earlier server ended, of programs that were started for it.
+    priv runs: Vec<(wire.BlockKey, wire.RunId)> = [],
+}
+
+/// What this program is itself beside a server, as whoever started the server says.
+pub fn Host.knows_own(mut h: Host, own: Vec<Offer>) { h.starts.offers = offers_by_name(own); h.starts.own = own.clone() }
+
+priv fn Host.offer_of(h: Host, name: wire.CreatorName) -> Option<Offer> { h.starts.offers.find { o => o.name == name } }
+pub fn Host.can_start(h: Host, name: wire.CreatorName) -> bool { !h.starts.is_known || h.offer_of(name) is .Some(_) }
+
+priv fn Host.is_running(h: Host, name: wire.CreatorName) -> bool { h.starts.running.any { one => one.name == name } }
+
+/// Whether this name is one of phux's own programs, and no plugin has taken it.
+priv fn Host.is_from_phux(h: Host, name: wire.CreatorName) -> bool {
+    let .Some(offer) = h.offer_of(name) else { return false }
+    offer.owner is .None && h.starts.own.any { o => o.name == name }
+}
+
+/// Whether this can be a program that phux itself is, by a name that no other may have: it is the process that the server
+/// started for that name, or one below it, as the system says, or it comes back and has a proof to show, which is looked at
+/// later. What runs in a block is neither, whatever it has read, nor is what may run in
+/// one that nobody finds.
+pub fn Host.is_phuxs_own(h: Host, name: wire.CreatorName, has_proof: bool, peer: Peer) -> bool {
+    if !h.is_from_phux(name) || h.led_by(peer.leaders) is .Some(_) || !h.is_placed(peer) { return false }
+    has_proof || h.starts.running.any { one => one.name == name && (if one.proc is .Some(proc) { peer.above.any({ it => it.pid == proc.pid && it.start_raw == proc.start_raw && it.boot_id == proc.boot_id }) } else { false }) }
+}
+
+/// Whether a program was just started and its process is not known yet. Until then it can't be told from another.
+pub fn Host.is_about_to_start(h: Host) -> bool { h.starts.running.any { one => one.proc is .None } }
+
+pub fn Host.program_began(mut h: Host, name: wire.CreatorName, proc: wire.ProcIdentity) {
+    if (h.starts.running.find_index { one => one.name == name }) is .Some(i) { h.starts.running[i].proc = .Some(proc.clone()) }
+}
+
+/// Which flavors open what, before any of the programs ran.
+pub fn Host.opens_of(h: Host, name: wire.CreatorName) -> Vec<wire.Opens> { if h.offer_of(name) is .Some(o) { o.opens.clone() } else { [] } }
+
+pub fn Host.openers(h: Host) -> Vec<wire.CreatorName> { [o.name.clone() for o in h.starts.offers if !o.opens.is_empty()] }
+
+/// The plugins of the settings are others now. What nobody names any more ends, and its blocks with it.
+pub fn Host.took_offers(mut h: Host, offers: Vec<Offer>) {
+    let all = offers.clone()
+    all.append_cloned(h.starts.own)
+    let before = std.mem.replace(mut h.starts.offers, offers_by_name(all))
+    for name in [one.name.clone() for one in h.starts.running] { if h.offer_of(name) is .None { h.starts.tells.push(.End(name.clone())); h.starts.unnamed.push(name.clone()) } }
+    let was_known = std.mem.replace(mut h.starts.is_known, true)
+    h.knows_openers()
+    // These wait for somebody who does not exist.
+    for number in [one.number for one in h.starts.all if !one.creators.all({ name => h.is_ready(name) || h.can_start(name) })] {
+        let one = h.take_coming(number) ?? { continue }
+        h.later(.Asks(one.client, one.ask.clone()))
+    }
+    if was_known && h.starts.offers.any({ o => !before.any { b => b.name == o.name } }) { h.programs_come_back() }
+    h.hands_over()
+}
+
+pub fn Host.is_ready(h: Host, name: wire.CreatorName) -> bool { h.makers.any { m => m.name == name && m.has_listed() } }
+
+pub fn Host.starts_program(mut h: Host, name: wire.CreatorName) {
+    if h.is_running(name) || h.has_come(name) || !h.can_start(name) { return }
+    h.starts.running.push(Running { name: name.clone(), since: h.now })
+    h.starts.fresh.push(name.clone())
+    h.starts.tells.push(.Start(name.clone()))
+}
+
+/// It registered, and may not have said everything yet.
+priv fn Host.has_come(h: Host, name: wire.CreatorName) -> bool { h.makers.any { m => m.name == name && m.generation is .Some(_) } }
+
+/// Whether it is expected any moment: it was started, connects, or is started again after a rest or because an earlier
+/// server had it. Nobody waits for one that was given up.
+pub fn Host.program_returns(h: Host, name: wire.CreatorName) -> bool {
+    if h.is_ready(name) || !h.can_start(name) { return false }
+    let rests = h.starts.failures.any { one => one.0 == name && one.2 > h.now }
+    h.is_running(name) || h.has_one(name) || rests || h.timers.any { t => t.due == .ComeBack }
+}
+
+/// What the process before this one had started.
+pub fn Host.knows_running(mut h: Host, name: wire.CreatorName, pid: i32) {
+    h.starts.running.push(Running { name: name.clone(), since: h.now })
+    h.starts.tells.push(.Had(name.clone(), pid))
+}
+
+/// One that was started has ended, or could not be started. Who waits for it hears that, unless it was an earlier one
+/// that had just ended: then another is started for them.
+pub fn Host.program_ended(mut h: Host, name: wire.CreatorName, why: Option<str>) { h.goes_without(name, why); h.hands_over() }
+
+priv fn Host.goes_without(mut h: Host, name: wire.CreatorName, why: Option<str>) {
+    let ran = h.now - (if (h.starts.running.find { one => one.name == name }) is .Some(one) { one.since } else { h.now })
+    h.starts.running.retain { one => one.name != name }
+    let (was_fresh, was_unnamed) = (h.starts.fresh.contains(name), h.starts.unnamed.contains(name))
+    h.starts.unnamed.retain { one => one != name }
+    h.starts.fresh.retain { one => one != name }
+    if h.is_ready(name) { return }
+    let waits = [one.number for one in h.starts.all if one.creators.contains(name)]
+    // A plugin that was put back before its program had ended: what ran there goes on.
+    if waits.is_empty() {
+        if was_unnamed && h.away().contains(name) { h.brings_back(name) } else { h.own_comes_again(name, ran) }
+        return
+    }
+    if !was_fresh && why is .None { return h.starts_program(name) }
+    for number in waits { h.fails_to_come(number, why ?? "${name.text()} was started and ended at once") }
+    h.own_comes_again(name, ran)
+}
+
+/// Who makes what this request opens or runs again.
+priv fn Host.makers_for(h: Host, op: wire.Op) -> Vec<wire.CreatorName> {
+    if op is .RunAgain(again) { return if h.m.blocks.get_view(again.block) is .Some(row) { [row.made_by.creator.clone()] } else { [] } }
+    [new.made_by.creator.clone() for new in state.Ask.new_blocks(.Op(op.clone()))]
+}
+
+/// Whether the request waits until the programs that this change needs are there. Whoever says yes to one waits for them
+/// too, as they may have ended since it was asked.
+pub fn Host.waits_for_programs(mut h: Host, i: u64, op: wire.Op, ask: wire.FromClient, says_yes_to: Option<str> = .None) -> bool fails { edge.No } {
+    let creators = h.makers_for(op)
+    if creators.all({ name => h.is_ready(name) }) || !creators.all({ name => h.is_ready(name) || h.can_start(name) }) { return false }
+    if h.clients[i].calls >= MOST_CALLS { fail too_many() }
+    h.clients[i].calls += 1
+    for name in creators { if !h.is_ready(name) { h.starts_program(name) } }
+    h.starts.last += 1
+    let number = h.starts.last
+    h.starts.all.push(Coming { number, client: h.clients[i].id, ask: ask.clone(), creators, says_yes_to: says_yes_to.clone() })
+    h.timer(REGISTERS_NS, .Comes(number))
+    true
+}
+
+/// Whether who asks for the creators waits until it is known who opens what. What phux brings along may still be on its
+/// way to the disk.
+pub fn Host.waits_for_openers(mut h: Host, client: u32, ask: client.CreatorsRead) -> bool {
+    if h.starts.was_told { return false }
+    let i = h.at(client) ?? { return false }
+    if h.clients[i].calls >= MOST_CALLS { return false }
+    h.clients[i].calls += 1
+    h.starts.last += 1
+    h.starts.all.push(Coming { number: h.starts.last, client, ask: .CreatorsRead(ask.clone()), creators: [], says_yes_to: .None })
+    h.timer(REGISTERS_NS, .Comes(h.starts.last))
+    true
+}
+
+/// They hear what there is now.
+pub fn Host.knows_openers(mut h: Host) {
+    h.starts.was_told = true
+    for number in [one.number for one in h.starts.all if one.creators.is_empty()] {
+        let one = h.take_coming(number) ?? { continue }
+        h.later(.Asks(one.client, one.ask.clone()))
+    }
+}
+
+/// It said all that it has: requests go on that waited for it.
+pub fn Host.goes_on_with(mut h: Host, name: wire.CreatorName) {
+    h.starts.fresh.retain { one => one != name }
+    for number in [one.number for one in h.starts.all if !one.creators.is_empty() && one.creators.all({ name => h.is_ready(name) })] {
+        let one = h.take_coming(number) ?? { continue }
+        h.later(.Asks(one.client, one.ask.clone()))
+    }
+    h.hands_over()
+}
+
+priv fn Host.take_coming(mut h: Host, number: u32) -> Option<Coming> {
+    let n = h.starts.all.find_index({ one => one.number == number })?
+    let one = h.starts.all.remove(n) ?? { return .None }
+    if h.at(one.client) is .Some(i) { h.clients[i].calls -= 1 }
+    .Some(one)
+}
+
+priv fn Host.fails_to_come(mut h: Host, number: u32, why: str) {
+    let one = h.take_coming(number) ?? { return }
+    let no = edge.No.new(.Unavailable, AWAY, why)
+    if one.says_yes_to is .Some(id) { no = h.approved_in_vain(id, no) ?? { misasked("that is decided, withdrawn or too old") } }
+    h.says_no(one.client, one.ask, no)
+}
+
+pub fn Host.did_not_come(mut h: Host, number: u32) {
+    let one = h.starts.all.find({ one => one.number == number }) ?? { return }
+    if one.creators.is_empty() { return h.knows_openers() }
+    let name = one.creators.find({ name => !h.is_ready(name) }) ?? { let _ = h.take_coming(number); return }
+    h.fails_to_come(number, "${name.text()} was started and does not answer")
+    h.starts.fresh.retain { one => one != name }
+    // It hangs. The next who needs it gets another one.
+    if h.is_running(name) && !h.has_come(name) { h.starts.tells.push(.End(name)) }
+}
+
+/// Programs that were here before, and what of theirs went on, are started again if they do not come by themselves.
+pub fn Host.programs_come_back(mut h: Host) {
+    for name in h.away() { h.brings_back(name) }
+}
+
+/// One of phux's own has gone by itself after so long, and something that it had goes on. It rests as any program does that
+/// fails, and is given up as they are. Whoever needs it then starts it.
+pub fn Host.own_comes_again(mut h: Host, name: wire.CreatorName, ran_ns: u64) {
+    if !h.is_from_phux(name) || h.is_running(name) || h.has_one(name) || !h.was_left_by(name) { return }
+    let i = h.starts.failures.find_index({ one => one.0 == name }) ?? { h.starts.failures.push((name.clone(), Failures {}, 0)); h.starts.failures.len() - 1 }
+    if h.now < h.starts.failures[i].2 { return }
+    if h.starts.failures[i].1.failed(ran_ns, h.now) is .Some(at) { h.starts.failures[i].2 = at; h.timer(at - h.now, .OwnAgain) } else { h.notes.push("${name.text()} ends again and again, and is not started again") }
+}
+
+pub fn Host.own_go_on(mut h: Host) {
+    for name in h.away() { if h.is_from_phux(name) && !h.has_one(name) && h.was_left_by(name) { h.brings_back(name) } }
+}
+
+/// Whether something of its goes on that nobody asked to stop.
+priv fn Host.was_left_by(h: Host, name: wire.CreatorName) -> bool {
+    if h.starts.runs.any({ at => h.is_made_by(at.0, name) }) { return true }
+    h.runs_of(name).any { at => if h.m.blocks.get_view(at.0) is .Some(row) { if row.run is .Some(run) { run.stop is .None } else { false } } else { false } }
+}
+
+priv fn Host.brings_back(mut h: Host, name: wire.CreatorName) {
+    h.starts.runs.append_move(h.runs_of(name))
+    h.starts_program(name)
+}
+
+priv fn Host.runs_of(h: Host, name: wire.CreatorName) -> Vec<(wire.BlockKey, wire.RunId)> {
+    let out: Vec<(wire.BlockKey, wire.RunId)> = []
+    h.m.blocks.for_each { key, row =>
+        if row.made_by.creator != name { return }
+        if row.run is .Some(run) { if state.may_run(run.state) { out.push((key, run.id)) } }
+    }
+    out
+}
+
+/// What ended with a server: nobody saw how, and nobody had asked it to stop. It may be an earlier server than the last
+/// one, if nothing was to begin by itself then.
+pub fn ended_with_a_server(row: wire.Block) -> bool {
+    let .Some(run) = row.run else { return false }
+    row.home is .Here && row.facts.can_run_again && run.stop is .None && run.outcome == Option.Some(.Known(.Unobserved))
+}
+
+/// Starts that again in a server that begins. What had ended before an upgrade did not end with a server, but for what was
+/// about to run again.
+pub fn Host.begins_what_ended(mut h: Host) {
+    if !h.starts_again { return }
+    for (key, run) in runs_in(h.was, "begins") {
+        let row = h.m.blocks.get_cloned(key) ?? { continue }
+        let now = row.run ?? { continue }
+        if now.id == run && now.stop is .None { h.again_by(row.made_by.creator, key, run) }
+    }
+    if !(h.was is .Null) { return }
+    for key in h.m.blocks_where(ended_with_a_server) {
+        let row = h.m.blocks.get_cloned(key) ?? { continue }
+        h.again_by(row.made_by.creator, key, (row.run ?? { continue }).id)
+    }
+}
+
+/// What the next server has to begin: its program rests or has just come, or what it would run is being read.
+pub fn Host.begins_next(h: Host) -> Vec<(wire.BlockKey, wire.RunId)> {
+    let all = h.starts.runs.clone()
+    for name in h.away() { if h.was_left_by(name) { for one in h.runs_of(name) { if !all.contains(one) { all.push(one) } } } }
+    for call in h.calls.all {
+        if call.what is .Review(review) { if review.begins() { if h.run_of(review.block) is .Some(run) { all.push((review.block, run)) } } }
+    }
+    all
+}
+
+priv fn Host.run_of(h: Host, block: wire.BlockKey) -> Option<wire.RunId> { .Some(((h.m.blocks.get_cloned(block)?).run?).id) }
+
+priv fn runs_in(was: std.json.Value, key: str) -> Vec<(wire.BlockKey, wire.RunId)> {
+    let all: Vec<(wire.BlockKey, wire.RunId)> = []
+    for one in entries(was, key) {
+        let .List { items } = one else { continue }
+        if items.len() != 2 { continue }
+        let at = (wire.part_from<wire.BlockKey>(items[0].encode()) ?? { continue }, wire.part_from<wire.RunId>(items[1].encode()) ?? { continue })
+        if !all.contains(at) { all.push(at) }
+    }
+    all
+}
+
+/// Runs it again, once the program that can is there.
+pub fn Host.again_by(mut h: Host, name: wire.CreatorName, block: wire.BlockKey, run: wire.RunId) {
+    if h.has_come(name) { return h.later(.AgainIfOver(block, run)) }
+    // A program that is somebody's own is there when they start it, however late.
+    h.starts.runs.push((block, run))
+    h.starts_program(name)
+}
+
+/// Its program went before it had said what would run, so the one after it is asked.
+pub fn Host.begins_with_next(mut h: Host, block: wire.BlockKey) {
+    let row = h.m.blocks.get_cloned(block) ?? { return }
+    let at = (block, (row.run ?? { return }).id)
+    if !h.has_one(row.made_by.creator) && !h.starts.runs.contains(at) { h.starts.runs.push(at) }
+}
+
+priv fn Host.is_made_by(h: Host, block: wire.BlockKey, name: wire.CreatorName) -> bool { if h.m.blocks.get_view(block) is .Some(row) { row.made_by.creator == name } else { false } }
+
+/// A program said everything that it has. What it was started for and does not have runs again.
+pub fn Host.runs_it_again(mut h: Host, name: wire.CreatorName) {
+    for one in h.starts.runs.clone() {
+        let row = h.m.blocks.get_cloned(one.0) ?? { continue }
+        let goes_on = if row.run is .Some(run) { state.may_run(run.state) } else { false }
+        if row.made_by.creator != name || !(goes_on || ended_with_a_server(row)) { continue }
+        h.starts.runs.retain { it => it != one }
+        h.later(.AgainIfOver(one.0, one.1))
+    }
+}
+
+pub fn Host.run_is_over(h: Host, block: wire.BlockKey, run: wire.RunId) -> bool {
+    let .Some(row) = h.m.blocks.get_cloned(block) else { return false }
+    let .Some(now) = row.run else { return false }
+    now.id == run && !state.is_open(now.state)
+}
+
+/// Those that the server can start and that had a run when it ended.
+priv fn Host.away(h: Host) -> Vec<wire.CreatorName> {
+    let out: Vec<wire.CreatorName> = []
+    for key in h.m.blocks_where({ b => (if b.run is .Some(run) { state.may_run(run.state) } else { false }) || h.starts.runs.any({ at => at.0 == b.key }) }) {
+        let name = (h.m.blocks.get_cloned(key) ?? { continue }).made_by.creator
+        if h.can_start(name) && !h.is_ready(name) && !out.contains(name) { out.push(name) }
+    }
+    out
+}
+
+pub fn Host.waits_for_old_programs(mut h: Host) { if !h.away().is_empty() { h.timer(REGISTERS_NS, .ComeBack) } }

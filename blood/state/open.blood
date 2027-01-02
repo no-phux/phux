@@ -1,0 +1,217 @@
+/// Opening blocks: new ones, and ones that a creator says are there already.
+namespace state
+
+/// What a new block goes on from when its creator had one with the same id before.
+@derive(Copy)
+priv struct Identity {
+    key: wire.BlockKey,
+    last_run: Option<wire.RunId>,
+    revision: wire.Revision,
+    /// The reach that a person chose for it.
+    reach: Option<wire.Reach>,
+    /// Its key was used here before, or somewhere else.
+    back: bool,
+}
+
+pub fn Work.open(mut w: Work, new: wire.NewBlock, at: wire.PlaceAt, on: Option<wire.HostKey>) fails { Refusal } {
+    if w.already_open(new, on) is .Some(key) { return w.open_again(new, key)? }
+    let (session, _) = w.target(at)?
+    w.may(.Create, .Session(session))?
+    if on is .Some(host) { w.may(.Create, .OtherHost(host))? }
+    let key = w.open_new(new, session, on)?
+    w.put_at(key, at)?
+    w.reply.made = true
+}
+
+/// What its creator's id already means, if that is here.
+pub fn Work.already_open(w: Work, new: wire.NewBlock, on: Option<wire.HostKey>) -> Option<wire.BlockKey> {
+    if on is .Some(_) { return .None }
+    let .Some(id) = new.external else { return .None }
+    let .Some(known) = w.m.externals.get_view(ExternalName { creator: new.made_by.creator.clone(), id: id.clone() }) else { return .None }
+    if w.m.blocks.contains(known.block) { .Some(known.block) } else { .None }
+}
+
+pub fn Work.open_again(mut w: Work, new: wire.NewBlock, key: wire.BlockKey) fails { Refusal } {
+    let block = w.block(key)?
+    if new.key is .Some(chosen) { if chosen != key { fail .IdTaken(key) } }
+    w.reply.blocks.push(store.NewBlock { block: key, alias: block.alias })
+    if new.start != .AlreadyRunning {
+        if new.external is .Some(id) { w.may(.Observe, .External { creator: new.made_by.creator.clone(), id: id.clone() })? }
+        return w.not_closing(.Block(key))?
+    }
+    w.speaks_for(block)?
+    let generation = w.generation(new.made_by.creator)?
+    if block.needs.is_empty() {
+        block.acts_for = w.acts_for(new, key, .None)?
+        // What a person chose stays.
+        if !block.chosen.name { block.name = new.name.clone() }
+        if !block.chosen.reach { block.reach = new.reach }
+        w.put_block(block)
+    }
+    w.take_back(key, generation, .None)?
+}
+
+pub fn Work.open_new(mut w: Work, new: wire.NewBlock, session: wire.SessionKey, on: Option<wire.HostKey>) -> wire.BlockKey fails { Refusal } {
+    if w.filled >= w.given.filled.len() { fail .Invalid("the server described another request") }
+    let need = w.given.filled[w.filled].need.clone()
+    let (facts, started_by) = (w.given.filled[w.filled].facts.clone(), w.given.filled[w.filled].started_by.clone())
+    w.filled += 1
+    w.check_new(new, on)?
+    let id = w.key_for(new, on)?
+    if new.bound_to is .Some(parent) {
+        w.may(.Organize, .Block(parent))?
+        w.not_closing(.Block(parent))?
+    }
+    let run = w.first_run(new, on, id.last_run)?
+    let alias = w.m.next_alias
+    if alias.n == std.u32.MAX { fail .Invalid("this host is out of numbers") }
+    w.m.next_alias = wire.Alias { n: alias.n + 1 }
+    // Of what its creator announces again, the reach that a person chose stays. Who opens it now chooses anew.
+    let reach = new.reach
+    if id.reach is .Some(before) { if new.reach != .OwnerOnly || new.start == .AlreadyRunning { reach = before } }
+    let decided = new.start != .AlreadyRunning
+    let block = wire.Block {
+        key: id.key, alias, session, borrowed: new.borrow, facts, started_by,
+        home: if on is .Some(host) { .On(host) } else { .Here },
+        made_by: new.made_by.clone(), name: new.name.clone(), bound_to: new.bound_to, runs_in: new.runs_in,
+        chosen: wire.Chosen { name: decided && new.name is .Some(_), reach: id.reach is .Some(_) || (decided && new.reach == .OwnerOnly) },
+        acts_for: w.acts_for(new, id.key, on)?,
+        reach, created: w.given.now, on_end: new.on_end, run, external: new.external.clone(), revision: id.revision,
+    }
+    if need is .Some(need) { w.may_open(need, block)? }
+    if new.start == .Yes { if block.run is .Some(run) { w.effects.push(.Start { block: w.m.reference(block), run: run.id, generation: run.generation }) } }
+    if id.back { w.beside.push(.DropTombstone(id.key)) }
+    w.beside.push(.PutOptions(id.key, new.options_digest))
+    w.put_block(block)
+    w.reply.blocks.push(store.NewBlock { block: id.key, alias })
+    id.key
+}
+
+pub fn Work.check_new(w: Work, new: wire.NewBlock, on: Option<wire.HostKey>) fails { Refusal } {
+    if on == Option.Some(w.m.host) { fail .Invalid("leave the host out for this one") }
+    if new.borrow && (on is .None || new.key is .None) { fail .Invalid("only another host's block can be borrowed") }
+    let is_server = w.caller.is_server()
+    if new.key is .Some(_) && on is .None && !(w.caller.evidence is .Relayed(_)) && !is_server { fail .Invalid("only another host chooses a key") }
+    if new.start != .AlreadyRunning { return }
+    if !is_server && !(on is .None && w.is_creator_of(new)) { fail .NotTheOwner }
+    if new.external is .None && !is_server { fail .Invalid("an announcement needs its creator's own id") }
+}
+
+pub fn Work.is_creator_of(w: Work, new: wire.NewBlock) -> bool {
+    if w.caller.is_server() { return true }
+    if w.caller.creator is .Some(creator) { creator.name == new.made_by.creator } else { false }
+}
+
+/// The key of a new block, and the record that keeps its creator's id for it.
+pub fn Work.key_for(mut w: Work, new: wire.NewBlock, on: Option<wire.HostKey>) -> Identity fails { Refusal } {
+    let name: Option<ExternalName> = .None
+    if on is .None { if new.external is .Some(id) { name = .Some(ExternalName { creator: new.made_by.creator.clone(), id: id.clone() }) } }
+    let known: Option<store.External> = if name is .Some(n) { w.m.externals.get_cloned(n) } else { .None }
+    let key = if new.key is .Some(key) {
+        if known is .Some(k) { if k.block != key { fail .IdTaken(k.block) } }
+        key
+    } else if known is .Some(k) { k.block } else { let (hi, lo) = w.fresh()?; wire.BlockKey { hi, lo } }
+    if w.m.blocks.contains(key) { fail .AlreadyHere(key) }
+    for claim in w.m.claims_on(key) { if Option.Some(claim.clone()) != name { fail .Invalid("that key is another block of this host") } }
+    if on is .Some(host) { if w.m.owed.contains((host, key)) { fail .CloseOwed(key) } }
+    if known is .Some(k) { if k.closed is .Some(_) && new.start == .AlreadyRunning { fail .ClosedHere(key) } }
+    let last: Option<wire.RunId> = .None
+    for stop in w.m.stops_of(key) { last = later(.Some(stop.run.id), last) }
+    let id = Identity { key, last_run: last, revision: wire.Revision { n: 1 }, reach: .None, back: new.key is .Some(_) || known is .Some(_) }
+    if known is .Some(k) {
+        id.last_run = later(k.last_run, last)
+        if k.last_revision is .Some(r) { id.revision = wire.Revision { n: r.n + 1 } }
+        id.reach = k.reach
+        w.put_external(store.External { closed: .None, left: .None, unshared: false, given: k.given || new.key is .Some(_), ..k.clone() })
+    } else if name is .Some(n) {
+        w.put_external(store.External { creator: n.creator.clone(), id: n.id.clone(), block: key, given: new.key is .Some(_) })
+    }
+    id
+}
+
+pub fn Work.first_run(w: Work, new: wire.NewBlock, on: Option<wire.HostKey>, last: Option<wire.RunId>) -> Option<wire.Run> fails { Refusal } {
+    if new.borrow || new.start == .Later { return .None }
+    let state: wire.RunState = if new.start == .Yes { .Starting } else { .Running }
+    let generation = if on is .Some(_) { wire.CreatorGeneration { n: 0 } } else { w.generation(new.made_by.creator)? }
+    .Some(w.new_run(next_after(last), generation, state))
+}
+
+priv fn next_after(last: Option<wire.RunId>) -> wire.RunId { if last is .Some(run) { wire.RunId { n: run.n + 1 } } else { wire.RunId { n: 1 } } }
+
+/// The registration that gets what is started now: the caller's own, or the newest.
+pub fn Work.generation(w: Work, creator: wire.CreatorName) -> wire.CreatorGeneration fails { Refusal } {
+    if w.caller.creator is .Some(own) { if own.name == creator { return own.generation } }
+    if w.given.creators.get_view(creator) is .Some(live) { if !live.is_empty() { return live[live.len() - 1] } }
+    fail .CreatorAway(creator.clone())
+}
+
+pub fn Work.is_live(w: Work, creator: wire.CreatorName, generation: wire.CreatorGeneration) -> bool {
+    if w.given.creators.get_view(creator) is .Some(live) { live.contains(generation) } else { false }
+}
+
+/// Whom a new block acts for. A creator vouches for what it says; anyone else may only name itself, whom it acts for, or
+/// what it started.
+pub fn Work.acts_for(w: Work, new: wire.NewBlock, key: wire.BlockKey, on: Option<wire.HostKey>) -> wire.Open<wire.ActsFor> fails { Refusal } {
+    let own = w.caller.attribution()
+    let behind = w.behind()
+    let .Some(role) = new.acts_for else {
+        if behind is .Some(who) { if !w.leads_to(who, key) { return .Known(.One(who.clone())) } }
+        return .Known(if w.leads_to(own, key) { .Unknown } else { .One(own) })
+    }
+    if on is .None && w.is_creator_of(new) { return .Known(vouched(role, new.made_by.creator)?) }
+    let claim = match role {
+        .Unknown => return .Known(.Unknown),
+        .Shared => fail .Invalid("only a creator says a block is shared"),
+        .One(claim) => claim.clone(),
+    }
+    if own.party == .Known(claim.party.clone()) { return .Known(.One(own)) }
+    if behind is .Some(who) { if who.party == .Known(claim.party.clone()) { return .Known(.One(who.clone())) } }
+    if w.started_by(own, claim) is .Some(who) { return .Known(.One(who)) }
+    fail .Invalid("the caller does not act for that party")
+}
+
+/// Whom the caller acts for, if that is not itself.
+pub fn Work.behind(w: Work) -> Option<wire.Attribution> {
+    if w.caller.block is .Some(at) {
+        if w.m.local(at) is .Some(key) {
+            if w.m.blocks.get_view(key) is .Some(block) { if block.acts_for is .Known(.One(who)) { return .Some(who.clone()) } }
+        }
+    }
+    let .Some(principal) = w.caller.actor.on_behalf_of else { return .None }
+    .Some(wire.Attribution { party: .Known(.Principal(.Known(principal.clone()))), evidence: .Known(.Issued) })
+}
+
+priv fn acts_for_block(block: wire.Block) -> Option<wire.BlockRef> {
+    if block.acts_for is .Known(.One(who)) { if who.party is .Known(.Block(other)) { return .Some(other) } }
+    .None
+}
+
+/// Whether someone acts, in the end, for the block with this key.
+pub fn Work.leads_to(w: Work, who: wire.Attribution, key: wire.BlockKey) -> bool {
+    let .Known(.Block(at)) = who.party else { return false }
+    let seen: Vec<wire.BlockKey> = []
+    let next = Option.Some(at)
+    while next is .Some(at) {
+        if at.block == key { return true }
+        let .Some(here) = w.m.local(at) else { return false }
+        if seen.contains(here) { return false }
+        seen.push(here)
+        next = if w.m.blocks.get_view(here) is .Some(block) { acts_for_block(block) } else { .None }
+    }
+    false
+}
+
+/// A block that the caller started may be named too.
+pub fn Work.started_by(w: Work, caller: wire.Attribution, claim: wire.Claim) -> Option<wire.Attribution> {
+    let .Block(at) = claim.party else { return .None }
+    let .Some(key) = w.m.local(at) else { return .None }
+    let .Some(block) = w.m.blocks.get_cloned(key) else { return .None }
+    if block.started_by.party != caller.party { return .None }
+    .Some(wire.Attribution { party: .Known(claim.party.clone()), evidence: .Known(.Issued), label: block.name.clone() })
+}
+
+priv fn vouched(role: wire.Role, creator: wire.CreatorName) -> wire.ActsFor fails { Refusal } {
+    let claim = match role { .Unknown => return .Unknown, .Shared => return .Shared, .One(claim) => claim.clone() }
+    if claim.party is .Outside(who) { if who.creator != creator { fail .Invalid("a creator names only people of its own") } }
+    .One(wire.Attribution { party: .Known(claim.party.clone()), evidence: .Known(.Vouched(wire.EvidenceVouched { by: creator.clone() })), label: claim.label.clone() })
+}

@@ -183,13 +183,16 @@ fn shells() -> Vec<Vec<String>> {
 fn an_answer_is_no_command_for_a_shell() {
     let server = Server::new();
     let claude = claude(&server);
+    // `just server-judge --late`: the question stands until it was seen.
+    let is_late = std::env::var_os("PHUX_TEST_STORE_WAIT_MS").is_some();
+    let stands = if is_late { 10 } else { 1 };
     let ways = [
         format!("'{}' ask --id go . 'Deploy?'", built("phux").display()),
-        format!("{MARK}; sleep 1"),
+        format!("{MARK}; sleep {stands}"),
         // An agent that asks and does not wait.
         format!("'{claude}' -c \"$ASKS\"; echo en''ded"),
     ];
-    let asks = format!("ASKS=stty -icanon; {MARK}; sleep 1; stty icanon");
+    let asks = format!("ASKS=stty -icanon; {MARK}; sleep {stands}; stty icanon");
     let (server, ways, asks) = (&server, &ways, &asks);
     std::thread::scope(|scope| {
         for (n, shell) in shells().into_iter().enumerate() {

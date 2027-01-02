@@ -1,0 +1,167 @@
+/// A GIF or an APNG that moves. Every picture after the first has the lines that changed, and the rest stays. The
+/// pictures themselves are written by Blood's own `image`, which writes no moving ones.
+namespace phux.draw
+
+pub struct Movie {
+    priv is_gif: bool,
+    priv width: u32,
+    priv height: u32,
+    pub bytes: Vec<u8> = [],
+    pub frames: u32 = 0,
+    /// Of the parts of an APNG that have one.
+    priv number: u32 = 0,
+    /// How long the last picture stays is known when the next comes, so this is where it is written.
+    priv delay_at: u64 = 0,
+}
+
+pub struct Made { pub bytes: Vec<u8>, pub frames: u32, pub is_short: bool }
+
+@derive(Copy)
+pub struct Wanted {
+    /// Or an APNG.
+    pub is_gif: bool,
+    pub fps: u8 = 10,
+    /// The name of a marker stands below what it marks.
+    pub names: bool = false,
+    /// It stops when there are so many bytes.
+    pub most: u64 = 8388608,
+}
+
+/// The whole recording.
+pub fn made(c: phux.cast.Cast, how: Wanted) -> Made fails { phux.cast.Bad } {
+    let r = reel(c, how.fps, how.names)
+    let m = Movie { is_gif: how.is_gif, width: (r.cols * WIDTH).to_u32(), height: (r.rows * HEIGHT).to_u32() }
+    m.start()?
+    let is_short = false
+    let (shot, _) = r.next()
+    while shot is .Some(one) {
+        m.add(one, r.painter)?
+        let (after, stays) = r.next()
+        m.stays(stays)
+        is_short = m.bytes.len() >= how.most
+        shot = if is_short { .None } else { after }
+    }
+    m.end()
+    Made { bytes: m.bytes, frames: m.frames, is_short }
+}
+
+priv fn unfit(why: str) -> phux.cast.Bad { phux.cast.Bad { why: "encode: ${why}" } }
+
+priv fn Movie.start(mut m: Movie) fails { phux.cast.Bad } {
+    if m.is_gif {
+        if m.width > 65535 || m.height > 65535 { fail unfit("gif canvas must be non-empty and fit u16, got ${m.width}x${m.height}") }
+        m.bytes.push_bytes(b"GIF89a")
+        m.two(m.width)
+        m.two(m.height)
+        // No colours for all pictures, and then to begin again without end.
+        m.bytes.push_bytes([0x70, 0, 0, 0x21, 0xff, 11])
+        m.bytes.push_bytes(b"NETSCAPE2.0")
+        m.bytes.push_bytes([3, 1, 0, 0, 0])
+        return
+    }
+    m.bytes.push_bytes(PNG)
+    let about: Vec<u8> = []
+    four(mut about, m.width)
+    four(mut about, m.height)
+    about.push_bytes([8, 2, 0, 0, 0])
+    m.chunk(b"IHDR", about)
+    // How many pictures, which is known at the end, and that it begins again without end.
+    m.chunk(b"acTL", [0, 0, 0, 0, 0, 0, 0, 0])
+}
+
+priv const PNG: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+/// Where the data of `acTL` is: after the eight bytes and `IHDR`.
+priv const COUNT_AT: u64 = 8 + 25 + 8
+
+priv fn Movie.add(mut m: Movie, shot: Shot, p: Option<Painter>) fails { phux.cast.Bad } {
+    if m.is_gif { m.gif(shot, p)? } else { m.png(shot)? }
+    m.frames += 1
+}
+
+priv fn Movie.gif(mut m: Movie, shot: Shot, p: Option<Painter>) fails { phux.cast.Bad } {
+    // It refuses more than 256 colours.
+    let one = image.gif_encode(shot.image) ?? { image.gif_encode((p ?? { fail unfit("gif frame") }).fewer(shot.image)) ?? { fail unfit("gif frame") } }
+    // It has its own colours, which a picture in here may have too.
+    let bits = one[10] & 7
+    let colours = 3 * (2u64 << bits.to_u32())
+    m.bytes.push_bytes([0x21, 0xf9, 4, 4])
+    m.delay_at = m.bytes.len()
+    m.bytes.push_bytes([0, 0, 0, 0, 0x2c, 0, 0])
+    m.two(shot.y)
+    m.two(shot.image.w)
+    m.two(shot.image.h)
+    m.bytes.push(0x80 | bits)
+    m.bytes.push_bytes(one[13..13 + colours])
+    // After its own start and place, and before its end.
+    m.bytes.push_bytes(one[13 + colours + 10..one.len() - 1])
+}
+
+priv fn Movie.png(mut m: Movie, shot: Shot) fails { phux.cast.Bad } {
+    let one = try { image.png_encode(shot.image)? } catch { _ => fail unfit("apng frame data") }
+    let about: Vec<u8> = []
+    four(mut about, m.next_number())
+    for n in [shot.image.w, shot.image.h, 0, shot.y] { four(mut about, n) }
+    // So many thousandths of a second, over what was there.
+    about.push_bytes([0, 0, 0x03, 0xe8, 0, 0])
+    m.delay_at = m.bytes.len() + 8 + 20
+    m.chunk(b"fcTL", about)
+    let at: u64 = 8
+    while at + 12 <= one.len() {
+        let end = at + 8 + std.bytes.load_u32_be(one, at).to_u64()
+        if std.text.from_utf8_lossy(one[at + 4..at + 8]) == "IDAT" { m.data(one[at + 8..end]) }
+        at = end + 4
+    }
+}
+
+/// Of the first picture it is where a reader that knows no moving ones looks.
+priv fn Movie.data(mut m: Movie, data: [u8]) {
+    if m.frames == 0 { m.chunk(b"IDAT", data); return }
+    let numbered: Vec<u8> = []
+    four(mut numbered, m.next_number())
+    numbered.push_bytes(data)
+    m.chunk(b"fdAT", numbered)
+}
+
+priv fn Movie.next_number(mut m: Movie) -> u32 { m.number += 1; m.number - 1 }
+
+/// How many milliseconds the last picture is to be seen.
+priv fn Movie.stays(mut m: Movie, ms: u32) {
+    if m.is_gif {
+        // Less than two hundredths is ten for a browser.
+        let n = std.num.clamp((ms + 5) / 10, 2, 500)
+        m.bytes[m.delay_at] = (n & 255).to_u8()
+        m.bytes[m.delay_at + 1] = (n >> 8).to_u8()
+        return
+    }
+    m.bytes[m.delay_at] = (ms >> 8).to_u8()
+    m.bytes[m.delay_at + 1] = (ms & 255).to_u8()
+    m.sign(m.delay_at - 20, 26)
+}
+
+priv fn Movie.end(mut m: Movie) {
+    if m.is_gif { m.bytes.push(0x3b); return }
+    let dst = m.bytes.view_of_mut()
+    std.bytes.store_u32_be_slice(mut dst, COUNT_AT, m.frames)
+    m.sign(COUNT_AT, 8)
+    m.chunk(b"IEND", [])
+}
+
+priv fn Movie.two(mut m: Movie, n: u32) { m.bytes.push((n & 255).to_u8()); m.bytes.push((n >> 8 & 255).to_u8()) }
+
+priv fn four(mut out: Vec<u8>, n: u32) { for shift in [24u32, 16, 8, 0] { out.push((n >> shift & 255).to_u8()) } }
+
+priv fn Movie.chunk(mut m: Movie, name: [u8], data: [u8]) {
+    four(mut m.bytes, data.len().to_u32())
+    m.bytes.push_bytes(name)
+    let at = m.bytes.len()
+    m.bytes.push_bytes(data)
+    m.bytes.push_bytes([0, 0, 0, 0])
+    m.sign(at, data.len())
+}
+
+/// The sum of a part, after it has changed.
+priv fn Movie.sign(mut m: Movie, at: u64, len: u64) {
+    let sum = std.hash.crc32(m.bytes[at - 4..at + len])
+    let dst = m.bytes.view_of_mut()
+    std.bytes.store_u32_be_slice(mut dst, at + len, sum)
+}

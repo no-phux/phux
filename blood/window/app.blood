@@ -1,0 +1,70 @@
+/// A screen of its own with a program on it, from its start to its end.
+namespace window
+
+/// A program that only starts another one is gone before that has a window.
+priv const HANDS_OVER_WITHIN: u64 = 5000 * tile.MS
+
+pub linear struct App {
+    p: Private,
+    changes: Link,
+    /// The program, one or none, until it ended, and what can be read then.
+    program: Vec<std.sys.IoChild>,
+    ends: Option<std.os.Fd>,
+    name: str,
+    /// How it ended, and when.
+    ended: Option<(Over, u64)> = .None,
+    /// How many windows there are, and whether there ever was one.
+    windows: u64 = 0,
+    had_window: bool = false,
+}
+
+/// What says that windows changed, and that the program ended.
+pub fn App.fds(a: App) -> (i32, i32) { (a.changes.sock.borrow().raw_fd(), if a.ends is .Some(fd) { fd.borrow().raw_fd() } else { -1 }) }
+
+/// When a program that ended is over though it never had a window.
+priv fn App.leaves(a: App) -> u64 {
+    let .Some((how, at)) = a.ended else { return tile.NEVER }
+    if !a.had_window && how is .Code(0) { at + HANDS_OVER_WITHIN } else { at }
+}
+
+pub fn App.due(a: App, now: u64) -> u64 {
+    if !a.program.is_empty() { if a.ends is .None { return now + 100 * tile.MS } }
+    let at = a.leaves()
+    if at > now { at } else { tile.NEVER }
+}
+
+/// Over is a program that ended, once its last window is closed too.
+pub fn App.is_over(a: App, now: u64) -> Option<Over> {
+    let .Some((how, _)) = a.ended else { return .None }
+    if a.windows == 0 && a.leaves() <= now { .Some(how) } else { .None }
+}
+
+/// Sees whether the program ended.
+pub fn App.peeks(mut a: App) -> bool needs { Io } {
+    if a.program.is_empty() { return false }
+    let how = (a.program[0].try_wait() ?? .Some(.Unknown)) ?? { return false }
+    a.ended = .Some((match how { .Code { code } => .Code(code), _ => .Finished(false) }, std.sys.Clock.now()))
+    for child in move std.mem.take(mut a.program) { let _ = (move child).close_exit() ?? .Unknown }
+    if move std.mem.take(mut a.ends) is .Some(fd) { std.os.close_quiet(move fd) }
+    true
+}
+
+/// Hears each change that sway told.
+pub fn App.windows_change(mut a: App) needs { Io } fails { Gone } { while a.changes.hear(0)? is .Some(_) {} }
+
+/// Looks at the windows that there are now. It is called what the one in front is called, and else by its program.
+pub fn App.looks(mut a: App) -> str needs { Io } fails { Gone } {
+    let all = windows(a.p.socket)?
+    a.windows = all.len()
+    a.had_window = a.had_window || !all.is_empty()
+    let front = all.find_index({ one => one.is_focused }) ?? 0
+    if all.is_empty() || all[front].title.is_empty() { a.name.clone() } else { all[front].title.clone() }
+}
+
+pub fn App.close(move a: App) needs { Io } {
+    let App { p, changes, program, ends: fd, .. } = move a
+    (move changes).close()
+    for child in move program { ends(move child) }
+    if move fd is .Some(fd) { std.os.close_quiet(move fd) }
+    (move p).close()
+}

@@ -1,0 +1,83 @@
+/// `phux wait`.
+namespace phux.wait
+
+/// Block until a pane meets a condition
+///
+/// Polls the side-effect-free screen read, so it needs no shell integration. Exits 0 when the condition is met and
+/// 124 when `--timeout` expires first. Omit TARGET for the most-recently-focused session. Soft-wrapped rows are
+/// joined before matching.
+///
+/// A TARGET naming an accessibility tree or a text document by `@N` or `^key` waits on its text instead and needs
+/// `--until` or `--regex`; a binary document or a surface is refused (exit 2), and a document that closes before it
+/// matches exits 1.
+///
+/// A bare `--tail` reads the next word as N, so spell N out when TARGET follows it.
+@derive(phux.Verb)
+@phux.Verb(name: "wait", heading: "Tabs and panes", order: 35, tool: "reads",
+    says: "Poll a pane until it contains text (`until`), matches a pattern (`regex`), or settles (`idle_ms`); `tail` and `output_only` narrow the lines matched. Returns whether the condition was met. Waits on a terminal only: a document resource is refused with `wrong_resource_kind`; wait on an accessibility tree with phux_tree_wait, and on a typed document with `phux wait @N --until TEXT` on the CLI.",
+    examples: "phux wait --until \"BUILD SUCCESSFUL\" build\nphux wait --regex \"test result: (ok|FAILED)\" --output-only build\nphux wait --idle 750 repl")
+pub struct Wait {
+    /// Target selector. Omit for the most-recently-focused session.
+    @phux.Verb(value: "TARGET", complete: "targets", tool: "target")
+    pub session: Option<str>,
+    /// Succeed once any line contains this substring, including the echo of a command you just typed unless
+    /// `--output-only` is given.
+    @phux.Verb(flag: "--until", value: "TEXT", conflicts: "--regex", tool: "until", says: "Succeed once any visible line contains this substring.")
+    pub until: Option<str>,
+    /// Succeed once any single line matches this Rust regular expression. An invalid pattern is a usage error (exit 2).
+    @phux.Verb(flag: "--regex", value: "PATTERN", tool: "regex",
+        says: "Succeed once any single line matches this Rust regular expression. Cannot be combined with `until`; an invalid pattern is refused.")
+    pub regex: Option<phux.pattern.Pattern>,
+    /// Match only within the last N lines with content, reading that much history. Bare `--tail` uses 80; `--tail 0`
+    /// uses all retained history, capped at 10000. Without it, only the viewport is read.
+    @phux.Verb(flag: "--tail", value: "N", bare: "80", tool: "tail", schema: r#"{"type":"integer","minimum":0}"#,
+        says: "Match only within the last N lines with content, reading that much history. 0 = all retained history, capped at 10000. Omit for the viewport only.")
+    pub tail: Option<u32>,
+    /// Ignore lines the shell marked as your own typed input. Needs a shell that marks its prompts (`phux config
+    /// shell-integration`); with none, nothing is filtered and phux says so on stderr.
+    @phux.Verb(flag: "--output-only", tool: "output_only",
+        says: "Ignore lines the shell marked as typed input (OSC-133), so a command's own echo cannot match. Without shell marks nothing is filtered. Default false.")
+    pub output_only: bool,
+    /// Succeed once the matched lines hold still for this long. A bare number is milliseconds. Default when neither
+    /// `--until` nor `--regex` is given.
+    @phux.Verb(flag: "--idle", value: "DURATION", tool: "idle_ms", schema: r#"{"type":"integer","minimum":0}"#,
+        says: "Succeed once the screen holds still this long. Default when neither `until` nor `regex` is given.")
+    pub idle: Option<phux.Millis>,
+    /// Give up after this long (exit 124), counted from the start of the command. A bare number is seconds. The first
+    /// read always gets at least 2s, so 0 checks the condition once. Default: wait forever.
+    @phux.Verb(flag: "--timeout", value: "DURATION", tool: "timeout_secs", schema: r#"{"type":"integer","minimum":0}"#, says: "Give up after this many seconds. Default: wait forever.")
+    pub timeout: Option<phux.Seconds>,
+    @phux.Verb(with: true)
+    pub json: phux.Json<Waited>,
+}
+
+@derive(std.Json, std.JsonSchema)
+pub struct Waited {
+    /// `met` or `timed_out`.
+    pub outcome: str,
+    pub polls: u32,
+    @std.Json(flatten: true)
+    pub screen: phux.screen.Screen,
+}
+
+pub fn run(c: Wait, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let started = std.sys.Clock.now()
+    let until: Option<u64> = if c.timeout is .Some(t) { .Some(started + t.up() * phux.SECOND) } else { .None }
+    let (l, target) = if c.session is .Some(typed) { phux.link.of_read(mut out, typed)? } else { (phux.link.here(mut out, false)?, "") }
+    let of = l.block_to_read(if target.is_empty() { .None } else { .Some(target.clone()) }, mut out)?
+    let called = if c.session is .Some(_) { target.clone() } else { of.at.there() }
+    let scope = phux.poll.Scope { tail: c.tail, output_only: c.output_only }
+    if c.output_only && !phux.poll.has_marks(phux.screen.read(mut l, of, phux.screen.Ask { scrollback: c.tail, cells: true })?) {
+        out.say(.Info, "wait --output-only: this pane reports no OSC-133 shell marks, so no line can be identified as your typed input; matching every line. Enable shell integration, or match on text that appears only in output.")
+    }
+    let what: phux.poll.Until = if c.until is .Some(text) { .Shows(text.clone()) } else if c.regex is .Some(p) { .Matches(p.clone()) } else if c.idle is .Some(ms) { .Still(ms.ns) } else { .Still(500 * phux.MS) }
+    let got = phux.poll.run(mut l, of, what, scope, started, until)?
+    if out.json { out.answer(Waited { outcome: if got.met { "met" } else { "timed_out" }, polls: got.polls, screen: got.screen }) }
+    if got.met { return 0 }
+    let missed = match what {
+        .Shows(text) => "${called} never showed ${phux.quoted(text)}",
+        .Matches(p) => "${called} never matched ${phux.quoted(p.text)}",
+        .Still(ns) => "${called} was never idle for ${phux.long(ns / phux.MS)}",
+    }
+    fail phux.refused("timed_out", "wait timed out: ${missed}", "raise `--timeout`, or read the pane with `phux snapshot` to see why the condition never held", 124)
+}

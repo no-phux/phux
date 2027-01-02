@@ -1,0 +1,123 @@
+/// The protocol: one JSON-RPC message on each line of stdin and stdout.
+///
+/// Blood has a package `mcp`. It wants `initialize` first, speaks neither 2024-11-05 nor 2025-03-26, and gives a
+/// cancelled request no answer. Programs that use phux today rely on all three, so the protocol is here.
+namespace phux.mcp
+
+priv const SPEAKS: [str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"]
+
+priv const NO_JSON: i64 = -32700
+priv const NO_REQUEST: i64 = -32600
+priv const NO_METHOD: i64 = -32601
+priv const CANCELLED: i64 = -32800
+
+/// The longest message.
+priv const MOST_BYTES: u64 = 64 * 1024 * 1024
+
+/// What was read of stdin and is no whole line yet.
+pub struct Inbox { pub held: std.bytes.Bytes, priv seen: u64 = 0, pub over: bool = false }
+
+pub fn Inbox.new() -> Inbox { Inbox { held: std.bytes.Bytes.new() } }
+
+/// Takes in what came. At the end of stdin a last line may lack its end.
+pub fn Inbox.read(mut i: Inbox) needs { std.sys.Stdio } {
+    if (std.sys.Stdio.read_in(mut i.held) ?? 0) > 0 { return }
+    i.over = true
+    if i.held.len() > 0 { i.held.push_str("\n") }
+}
+
+pub fn Inbox.line(mut i: Inbox) -> Option<str> {
+    let end = match i.held.view_of()[i.seen..].find_index({ b => b == '\n' }) { .Some(at) => i.seen + at, .None => { i.seen = i.held.len(); return .None } }
+    let out = std.text.from_utf8_lossy(i.held.view_of()[..end])
+    i.held.consume(end + 1)
+    i.seen = 0
+    .Some(out)
+}
+
+/// Answers until stdin ends. What still runs then is ended, and has no answer.
+pub fn serve(tools: Vec<phux.tool.Tool>, is_for_share: bool, mut out: phux.Out) -> u8 needs { phux.Io } {
+    let inbox = Inbox.new()
+    let calls = Calls.new(tools, is_for_share)
+    let poll = std.sys.Poll.open() ?? { calls.close(); return 1 }
+    // A file can not be waited for, and is always ready.
+    let may_wait = try { std.sys.Poll.register(mut poll, 0, std.sys.Token { raw: 0 }, std.sys.Interest.of(.Readable))?; true } catch { std.sys.IoError { .. } => false }
+    let ready: Vec<std.sys.PollEvent> = []
+    let code: u8 = 0
+    while !inbox.over && !out.closed {
+        for (id, answer) in calls.look() { told(id, "result", answer.content(), mut out) }
+        if may_wait {
+            let _ = std.sys.Poll.wait(mut poll, mut ready, calls.rest()) ?? 0
+            if ready.is_empty() { continue }
+        }
+        inbox.read()
+        while inbox.line() is .Some(line) { heard_line(line, mut calls, mut out) }
+        if inbox.held.len() > MOST_BYTES {
+            std.sys.Stdio.eprintln("phux: error: mcp: a message is over ${MOST_BYTES} bytes")
+            code = 1
+            break
+        }
+    }
+    calls.close()
+    std.sys.Poll.close(mut poll) ?? {}
+    code
+}
+
+priv fn told(id: std.json.Value, key: str, v: std.json.Value, mut out: phux.Out) needs { phux.Io } {
+    out.line(phux.values.record([("jsonrpc", phux.values.word("2.0")), ("id", id.clone()), (key.clone(), v.clone())]).encode())
+}
+
+priv fn no(id: std.json.Value, code: i64, message: str, mut out: phux.Out) needs { phux.Io } {
+    told(id, "error", phux.values.record([("code", std.json.Value.from_i64(code)), ("message", phux.values.word(message))]), mut out)
+}
+
+priv fn heard_line(line: str, mut calls: Calls, mut out: phux.Out) needs { phux.Io } {
+    let text = line.trim().clone()
+    if text.is_empty() { return }
+    let said = match try std.json.Value.parse(text) {
+        .Ok(v) => v,
+        .Err(_) => { no(.Null, NO_JSON, "parse error: this line is no JSON", mut out); return },
+    }
+    let .Some(method) = phux.values.text(said, "method") else { no(.Null, NO_JSON, "parse error: a request is an object with a `method`", mut out); return }
+    // Without an id nobody waits for an answer.
+    let id = phux.values.at(said, "id")
+    let params = phux.values.at(said, "params")
+    match method {
+        "initialize" => told(id, "result", hello(params), mut out),
+        "ping" => told(id, "result", phux.values.record([]), mut out),
+        "tools/list" => told(id, "result", phux.values.record([("tools", list(offered(calls.tools, calls.is_for_share), false))]), mut out),
+        "tools/call" => if !(id is .Null) { called(id, params, mut calls, mut out) },
+        "notifications/cancelled" => {
+            let which = phux.values.at(params, "requestId")
+            if calls.cancel(which) { no(which, CANCELLED, "request cancelled", mut out) }
+        },
+        _ => if !(id is .Null) && method != "notifications/initialized" { no(id, NO_METHOD, "method not found: ${method}", mut out) },
+    }
+}
+
+/// An older program gets the version that it asked for.
+priv fn hello(params: std.json.Value) -> std.json.Value {
+    let wanted = phux.values.text(params, "protocolVersion") ?? ""
+    let version = if SPEAKS.any({ v => v == wanted }) { wanted } else { SPEAKS[0].clone() }
+    phux.values.record([
+        ("protocolVersion", phux.values.word(version)), ("capabilities", phux.values.of("{\"tools\":{}}")),
+        ("serverInfo", phux.values.record([("name", phux.values.word("phux")), ("version", phux.values.word(phux.VERSION))])),
+    ])
+}
+
+/// The tools that may be called.
+pub fn offered(tools: Vec<phux.tool.Tool>, is_for_share: bool) -> Vec<phux.tool.Tool> { [t.clone() for t in tools if !is_for_share || is_of_share(t.name)] }
+
+/// As `tools/list` has them, and with `answers` also what every one of them gives.
+pub fn list(tools: Vec<phux.tool.Tool>, answers: bool) -> std.json.Value {
+    let out = [t.listed(answers) for t in tools]
+    out.push(status_tool())
+    phux.values.list(out)
+}
+
+priv fn called(id: std.json.Value, params: std.json.Value, mut calls: Calls, mut out: phux.Out) needs { phux.Io } {
+    if calls.awaits(id) { no(id, NO_REQUEST, "duplicate in-flight request id", mut out); return }
+    if params is .Null { no(id, NO_REQUEST, "tools/call requires params", mut out); return }
+    let .Some(name) = phux.values.text(params, "name") else { no(id, NO_REQUEST, "tools/call requires a string `name`", mut out); return }
+    let args = if phux.values.has(params, "arguments") { phux.values.at(params, "arguments") } else { phux.values.record([]) }
+    if calls.call(id, name, args) is .Some(answer) { told(id, "result", answer.content(), mut out) }
+}

@@ -1,0 +1,54 @@
+/// The commands about the agents themselves.
+namespace phux.agents
+
+@derive(phux.Family)
+pub enum Agents {
+    Answer(Answer),
+    Clear(Clear),
+    Explain(Explain),
+    List(List),
+    Questions(Questions),
+    ReportState(ReportState),
+    Set(Set),
+    Show(Show),
+    @phux.Family(with: true) Session(Session),
+    Emit(Emit),
+    Log(Log),
+    SendKeys(SendKeys),
+    Prompt(Prompt),
+    Wait(Wait),
+    Fork(Fork),
+    Start(Start),
+    Usage(phux.usage.Usage),
+    Stats(phux.stats.Stats),
+}
+
+pub fn run(c: Agents, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    match c {
+        .Answer(one) => answer(one, mut out)?,
+        .Clear(one) => clear(one, mut out)?,
+        .Explain(one) => explain(one, mut out)?,
+        .List(one) => list(one, mut out)?,
+        .Questions(one) => questions(one, mut out)?,
+        .ReportState(one) => report(one, mut out)?,
+        .Set(one) => set(one, mut out)?,
+        .Show(one) => show(one.target, mut out)?,
+        .Session(.Open(one)) => open(one, mut out)?,
+        .Session(.Close(one)) => close(one, mut out)?,
+        .Emit(one) => emit(one, mut out)?,
+        .Log(one) => log(one, mut out)?,
+        .SendKeys(one) => send_keys(one, mut out)?,
+        .Prompt(one) => prompt(one, mut out)?,
+        .Wait(one) => wait(one, mut out)?,
+        .Fork(one) => fork(one, mut out)?,
+        .Usage(one) => phux.usage.run(one, mut out)?,
+        .Stats(one) => phux.stats.run(one.publish, mut out)?,
+        .Start(one) => start(one, mut out)?,
+    }
+}
+
+/// An agent has one source here, and showing it says which.
+priv fn explain(c: Explain, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    if c.file is .Some(path) { return captured(c, path, mut out)? }
+    show(c.target, mut out)?
+}

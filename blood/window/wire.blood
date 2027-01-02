@@ -1,0 +1,144 @@
+/// How Wayland is spoken: numbers and texts over a socket, each for one thing that either side made, and descriptors beside
+/// them. Linked to nothing, so phux starts where there is no Wayland.
+namespace window
+
+/// More than any compositor says before somebody listens.
+priv const MOST_SAID: u64 = 16 * 1024 * 1024
+/// Descriptors that came and that no message named.
+priv const MOST_HANDS: u64 = 64
+
+/// What a message has in it.
+pub enum Arg {
+    N(u32),
+    S(str),
+    /// A descriptor. It is closed here once it is sent.
+    F(i32),
+}
+
+/// What the compositor says of one thing.
+pub struct Event { of: u32, what: u32, body: Vec<u8> }
+
+/// The `i`th number of it. What is not there is 0.
+pub fn Event.n(e: Event, i: u64) -> u32 { number_at(e.body, i * 4) ?? 0 }
+
+/// The text that begins at the `i`th number.
+pub fn Event.text(e: Event, i: u64) -> str {
+    let len = e.n(i).to_u64()
+    let from = i * 4 + 4
+    if len == 0 || from > e.body.len() || len > e.body.len() - from { return "" }
+    std.text.from_utf8_lossy(e.body[from..from + len - 1])
+}
+
+pub linear struct Wire {
+    sock: std.os.Fd,
+    priv rx: std.bytes.Bytes = std.bytes.Bytes.new(),
+    priv tx: std.bytes.Bytes = std.bytes.Bytes.new(),
+    /// Descriptors on their way, each with how many bytes go out before the message that it belongs to.
+    priv hands: Vec<(u64, i32)> = [],
+    priv got: Vec<i32> = [],
+    /// Numbers that the compositor let go of, and the first that was never used.
+    priv free: Vec<u32> = [],
+    priv next: u32 = 2,
+}
+
+/// A system that is there, for what is read, written and waited for.
+pub bundle Io = { std.os.Libc, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Process, std.sys.Stdio, terminal.Sys, Mac }
+
+pub struct Gone { why: str }
+
+pub fn gone(why: str) -> Gone { Gone { why: why.clone() } }
+
+/// Which of these have something, within so many milliseconds. They are raw descriptors, and what each is asked for.
+pub fn ready(all: [(i32, i16)], ms: u64) -> Vec<bool> needs { std.os.Libc } {
+    let batch = std.os.poll_batch(-1, 0)
+    let n = std.num.min(all.len(), 16)
+    for i in 0..n { batch.items[i] = std.os.PollFd { fd: all[i].0, events: all[i].1, revents: 0 } }
+    let _ = std.os.Libc.poll(mut batch, std.ffi.CNfds.from_u64(n), std.num.min(ms, 60_000).to_i32()) ?? 0
+    [batch.items[i].revents != 0 for i in 0..n]
+}
+
+pub fn Wire.to(path: str) -> Wire needs { Io } fails { Gone } {
+    Wire { sock: std.os.unix_connect(path) catch { e => fail gone("its compositor does not answer: $e") } }
+}
+
+/// A number for something new.
+pub fn Wire.new_id(mut w: Wire) -> u32 {
+    if !w.free.is_empty() { return w.free.remove(0) ?? 0 }
+    w.next += 1
+    w.next - 1
+}
+
+/// The compositor let go of it, so it may be something else's.
+pub fn Wire.is_free(mut w: Wire, id: u32) { if id > 1 && id < w.next { w.free.push(id) } }
+
+pub fn Wire.ask(mut w: Wire, of: u32, what: u32, args: [Arg]) {
+    let body = std.bytes.Bytes.new()
+    for arg in args {
+        match arg {
+            .N(n) => number(mut body, n),
+            .S(text) => {
+                number(mut body, text.len().to_u32() + 1)
+                body.push_bytes(std.bytes.of_str(text))
+                body.push_byte(0)
+                while body.len() % 4 != 0 { body.push_byte(0) }
+            },
+            .F(fd) => w.hands.push((w.tx.len(), fd)),
+        }
+    }
+    number(mut w.tx, of)
+    number(mut w.tx, ((body.len() + 8).to_u32() << 16) | what)
+    w.tx.push_bytes(body.view_of())
+}
+
+pub fn Wire.wants(w: Wire) -> bool { !w.tx.is_empty() }
+
+/// Sends what there is room for.
+pub fn Wire.flush(mut w: Wire) needs { Io } fails { Gone } { while w.sends()? {} }
+
+/// Sends one part, up to the next descriptor. Whether that went.
+priv fn Wire.sends(mut w: Wire) -> bool needs { Io } fails { Gone } {
+    if w.tx.is_empty() { return false }
+    // A descriptor goes with the first byte of its message, and never after it.
+    let hand = if !w.hands.is_empty() && w.hands[0].0 == 0 { w.hands[0].1 } else { -1 }
+    let later = if hand >= 0 { 1u64 } else { 0 }
+    let len = if w.hands.len() > later { w.hands[later].0 } else { w.tx.len() }
+    let sent = terminal.send_with(w.sock, w.tx.view_of()[..len], hand) catch { e => { if e.code == std.os.EAGAIN { return false }; fail gone("its compositor is gone: $e") } }
+    if sent == 0 { return false }
+    if hand >= 0 { shut(hand); let _ = w.hands.remove(0) ?? (0u64, 0) }
+    for i in 0..w.hands.len() { w.hands[i].0 = std.num.max(w.hands[i].0, sent) - sent }
+    w.tx.consume(sent)
+    true
+}
+
+pub fn shut(raw: i32) needs { std.os.Libc } { if raw >= 0 { std.os.close_quiet(std.os.from_raw(raw)) } }
+
+/// Reads what is there.
+pub fn Wire.read(mut w: Wire) needs { Io } fails { Gone } {
+    let before = w.rx.len()
+    let came = terminal.receive_with(w.sock, mut w.rx) catch { e => { if e.code == std.os.EAGAIN { return }; fail gone("its compositor is gone: $e") } }
+    for fd in move came { w.got.push(std.os.into_raw(move fd)) }
+    if w.rx.len() == before { fail gone("its compositor is gone") }
+    if w.rx.len() > MOST_SAID || w.got.len() > MOST_HANDS { fail gone("its compositor says too much") }
+}
+
+/// The next thing that it said, once all of it came.
+pub fn Wire.next(mut w: Wire) -> Option<Event> fails { Gone } {
+    let of = number_at(w.rx.view_of(), 0) ?? { return .None }
+    let head = number_at(w.rx.view_of(), 4) ?? { return .None }
+    let len = (head >> 16).to_u64()
+    if len < 8 || len % 4 != 0 { fail gone("its compositor speaks no Wayland") }
+    if w.rx.len() < len { return .None }
+    let body = w.rx.view_of()[8..len].to_vec()
+    w.rx.consume(len)
+    .Some(Event { of, what: head & 0xffff, body })
+}
+
+/// The descriptor that came with an event, or -1.
+pub fn Wire.hand(mut w: Wire) -> i32 { w.got.remove(0) ?? -1 }
+
+pub fn Wire.close(move w: Wire) needs { Io } {
+    let Wire { sock, hands, got, .. } = move w
+    for (_, raw) in hands { shut(raw) }
+    for raw in got { shut(raw) }
+    std.os.close_quiet(move sock)
+}

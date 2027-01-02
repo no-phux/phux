@@ -1,0 +1,56 @@
+/// The way back from a `phuxd` to the one that ran before in the same process. Only that one surely knows all that it
+/// left. So each takes itself along, and nobody has to have kept a copy of it.
+namespace phuxd
+
+/// What a person hears before such an upgrade.
+priv const NO_WAY_BACK: str = "there is no way back from this upgrade: the program of this server is not on the disk any more. If the new one can't use the store, it goes on beside it"
+/// What a person hears when the installed program can't have what runs.
+pub const STAYS: str = "Nothing has changed, and everything runs on. To use that program all the same, run `phux server stop` and then `phux`: sessions, tabs and names stay, and the programs in them end"
+
+/// The program of this process.
+pub linear struct Own { priv path: str, priv fd: Option<std.os.Fd> }
+
+/// On Linux it is open until the next one has taken over, so its file may be gone already. macOS starts no open file, and
+/// there it is the one at its place, if that is the one that `began`, or what was kept of it (`keeps_edge`).
+pub fn Own.now(began: Option<std.sys.Stat>, socket: str) -> Option<Own> needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.os.Libc, Bsd } {
+    if std.os.target() is .MacOs {
+        let path = own_program()
+        let was = began?
+        if (if seen(path) is .Some(is) { build_of(is) != build_of(was) } else { true }) { path = kept_program(socket, was)? }
+        return .Some(Own { path, fd: .None })
+    }
+    let raw = std.os.Libc.open("/proc/self/exe", std.os.O_RDONLY | std.os.O_CLOEXEC, 0) ?? { return .None }
+    .Some(Own { path: "", fd: .Some(std.os.from_raw(raw)) })
+}
+
+pub fn Own.close(move o: Own) needs { std.os.Libc } {
+    let Own { fd, .. } = move o
+    if move fd is .Some(open) { std.os.close_quiet(move open) }
+}
+
+/// As the next one finds it. `name` is where the program is installed.
+pub fn Own.json(o: Own, name: str) -> str {
+    let (path, fd) = if o.fd is .Some(open) { ("/proc/self/fd/${open.borrow().raw_fd()}", "${open.borrow().raw_fd()}") } else { (o.path.clone(), "null") }
+    "{\"program\":${std.json.encode(path)},\"name\":${std.json.encode(name)},\"fd\":$fd}"
+}
+
+/// A program to go back to, the name to start it by, and its open file.
+@derive(std.Json)
+pub struct Back { pub program: str, pub name: str, pub fd: Option<i32> = .None }
+
+/// The one that the server before took along. Nothing if that left none, or if it is the one that runs here: that
+/// would only go back to itself again.
+pub fn back_left(memory: std.json.Value) -> Option<Back> needs { std.sys.Fs, std.os.Libc, Bsd } {
+    let back = std.json.decode<Back>((memory.get_view("back").cloned()?).encode()) ?? { return .None }
+    let own = if std.os.target() is .MacOs { own_program() } else { "/proc/self/exe" }
+    // The name of an open file may lead nowhere any more.
+    if store.is_same_file(back.program, own) { .None } else { .Some(back) }
+}
+
+/// Whether a `phuxd` left this, and not an older phux.
+pub fn is_from_phuxd(memory: std.json.Value) -> bool { memory.get_view("back") is .Some(_) }
+
+/// Its number, to be closed when nobody goes back any more.
+pub fn back_open(memory: std.json.Value) -> Option<i32> {
+    (std.json.decode<Back>((memory.get_view("back").cloned()?).encode()) ?? { return .None }).fd
+}

@@ -1,0 +1,78 @@
+/// Boxes in a window of a few rows, as a phone on its side leaves above its keyboard.
+namespace bphux.screen
+
+/// What has to be read of `o` in a window of `rows` rows, or what is missing of it.
+priv fn missing_in(o: bphux.state.Overlay, rows: u64, wants: [str]) -> str {
+    let s = Screen.new([], Outer {})
+    s.keys = key_rows()
+    let c = two_panes(80, rows)
+    c.overlay = .Some(o.clone())
+    let text = rows_of(s.frame(c, NOON))
+    for w in wants { if !text.contains(w) { return "${rows} rows without ${w}:\n${text}\n" } }
+    ""
+}
+
+priv fn kill_ask() -> bphux.state.Overlay {
+    .Confirm { text: "End claude and what runs in it.", yes: .ClosePane { pane: bphux.state.PaneId.local(1) } }
+}
+
+test "a short window shows what a box asks and the keys that answer" {
+    let bad = ""
+    for rows in 1..10 {
+        bad.push(missing_in(kill_ask(), rows, ["End claude", "Kill pane  y", "Cancel  ⏎"]))
+        bad.push(missing_in(menu_of(6, ""), rows, ["Commands", "Split right", "⏎"]))
+        bad.push(missing_in(.Prompt { ask: .RenameTab, text: "edit", cursor: 4 }, rows, ["Rename tab", "edit", "Cancel"]))
+        bad.push(missing_in(.Prompt { ask: .RenameTab, text: "", cursor: 0, note: "Enter a name." }, rows, ["Enter a name.", "Cancel"]))
+        bad.push(missing_in(.WhichKey, rows, ["C-a", "esc"]))
+        bad.push(missing_in(.Help { scroll: 0 }, rows, ["Keys", "Esc"]))
+        bad.push(missing_in(asked("https://example.com/a", 0), rows, ["Open a link?", "o open", "n no"]))
+        bad.push(missing_in(.Toast { title: "It failed", lines: ["The action ended."] }, rows, ["It failed", "any key"]))
+        bad.push(missing_in(.Settings { page: settings_sample(0, 0, "") }, rows, ["Settings"]))
+        if rows < 3 { continue }
+        // From here on a box has a row of its own for its lines.
+        bad.push(missing_in(listing(6, 0), rows, ["Insert path", "../", "⏎ select"]))
+        bad.push(missing_in(.WhichKey, rows, ["more"]))
+        bad.push(missing_in(asked("https://example.com/a", 0), rows, ["asks to open"]))
+        bad.push(missing_in(.Toast { title: "It failed", lines: ["The action ended."] }, rows, ["The action ended."]))
+        bad.push(missing_in(.Wait { text: "Listing /srv/app…" }, rows, ["New tab in folder", "Listing /srv/app…", "esc"]))
+        bad.push(missing_in(.Sheet { title: "Review", lines: ["one", "two"], scroll: 0, keys: [], foot: "a approve · esc" }, rows, ["Review", "one", "a approve"]))
+    }
+    std.test.assert_eq("short", bad, "")
+}
+
+test "a click finds the rows and buttons of a box in a short window" {
+    let s = Screen.new([], Outer {})
+    for rows in 1..10 {
+        let c = two_panes(80, rows)
+        c.overlay = .Some(kill_ask())
+        let f = s.frame(c, NOON)
+        let yes = cells_for(s, c, .Answer { yes: true })
+        let no = cells_for(s, c, .Answer { yes: false })
+        assert yes.2 >= width("Kill pane  y") && f.row_text(yes.1).contains("Kill pane  y")
+        assert no.2 >= width("Cancel  ⏎") && f.row_text(no.1).contains("Cancel  ⏎")
+        if rows < 3 { continue }
+        c.overlay = .Some(menu_of(6, ""))
+        let first = cells_for(s, c, .Row { index: 0 })
+        assert first.2 > 0 && s.frame(c, NOON).row_text(first.1).contains("▌Split right")
+        c.overlay = .Some(listing(6, 0))
+        let first = cells_for(s, c, .Row { index: 0 })
+        assert first.2 > 0 && s.frame(c, NOON).row_text(first.1).contains("../")
+        c.overlay = .Some(.Settings { page: settings_sample(0, 0, "") })
+        assert cells_for(s, c, .Row { index: 0 }).2 > 0
+    }
+}
+
+test "a question that is cut says so, and a narrow one keeps both buttons" {
+    let long = "one two three four five six seven ".repeat(8)
+    let ask = bphux.state.Overlay.Confirm { text: long, yes: .KillSession }
+    let text = std.text.join(covered(ask, 60, 4), "\n")
+    assert text.contains(" …") && text.contains("Kill session  y")
+    let narrow = std.text.join(covered(ask, 26, 5), "\n")
+    assert narrow.contains("one two") && narrow.contains("Kill session  y") && narrow.contains("Cancel  ⏎")
+}
+
+test "in a short window a setting tells what came of a change" {
+    let p = settings_sample(0, 0, "")
+    p.outcome = .Some((.Refused, "not a number"))
+    for rows in 2..10 { std.test.assert_eq("${rows}", missing_in(.Settings { page: p.clone() }, rows, ["not a number"]), "") }
+}

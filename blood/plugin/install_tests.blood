@@ -1,0 +1,87 @@
+namespace plugin
+
+priv fn meant(said: str, dir: str, subdir: Option<str> = .None) -> str needs { std.sys.Fs } {
+    match try source_of(said, dir, .None, subdir) { .Ok(s) => "${s.kind.word()} ${s.reference()} ${s.subdir ?? "-"}${if s.note is .Some(_) { " !" } else { "" }}", .Err(e) => e.message.clone() }
+}
+
+test "where a plugin comes from is a path first, then an address, then GitHub" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let base = std.sys.Fs.resolve(dir.path())?
+        std.sys.Fs.make_dir_all("${base}/me/tool")?
+        std.sys.write_text("${base}/a.tgz", "")?
+        assert meant("me/tool", base) == "dir ${base}/me/tool - !" && meant("a.tgz", base) == "tarball ${base}/a.tgz -"
+        assert meant("me/other", base) == "git https://github.com/me/other -"
+        assert meant("me/other.git/x/y", base) == "git https://github.com/me/other x/y"
+        assert meant("https://me:secret@h/x.git", base, .Some("a/b/")) == "git https://h/x.git a/b"
+        assert meant("git@h:x", base) == "git git@h:x -"
+        for bad in ["", "-x", "one", "./me/gone", "gone.tgz", "http://h/x", "a--b/c", "me/../x", "me/x/.git"] {
+            assert !meant(bad, base).starts_with("git ") && !meant(bad, base).starts_with("dir ")
+        }
+        assert meant("me/other/x", base, .Some("y")).contains("pass only one") && meant("me/other", base, .Some("../y")).starts_with("--subdir")
+    }
+}
+
+test "ssh is told to ask nothing, unless the person has a way of their own" {
+    provide { std.sys.Host, std.os.Libc } {
+        assert ssh_command("", "", { => "" }) == .Some("ssh -o BatchMode=yes") && ssh_command("ssh -v", "", { => "" }) == .Some("ssh -v -o BatchMode=yes")
+        assert ssh_command("'C:\\Program Files\\PLINK.exe' -i k", "", { => "" }) == .Some("'C:\\Program Files\\PLINK.exe' -i k")
+        assert ssh_command("", "/my/ssh", { => "" }) is .None && ssh_command("", "", { => "ssh -i k" }) is .None
+    }
+}
+
+test "the entries of the config change, and nothing around them" {
+    let text = "# mine\na = 1 # one\n\n[[plugins]]\n# kept\nmanifest = \"./x\"\n\n[b]\nc = 2\n"
+    let more = with_new(text, LIST, "/y", false)?
+    assert more == "# mine\na = 1 # one\n\n[[plugins]]\n# kept\nmanifest = \"./x\"\n\n[[plugins]]\nmanifest = \"/y\"\nenabled = false\n\n[b]\nc = 2\n"
+    let all = entries_in(more)
+    assert all.len() == 2 && all[0].enabled && all[1].index == 1
+    all[0].enabled = false
+    assert with_entry(more, all[0])?.contains("# kept\nmanifest = \"./x\"\nenabled = false\n")
+    assert !without_entry(more, all[1])?.contains("/y")
+    assert with_new("plugins = [\n  { manifest = \"a\" }\n]\n", LIST, "b", true)? == "plugins = [\n  { manifest = \"a\" },\n  { manifest = \"b\", enabled = true }\n]\n"
+    assert with_new("plugins = []\n", LIST, "b", true)? == "plugins = [{ manifest = \"b\", enabled = true }]\n"
+    for bad in ["plugins = 1\n", "plugins = [1]\n", "[plugins]\n"] { assert (try with_new(bad, LIST, "b", true)).is_err() }
+}
+
+test "a package that links to elsewhere, or is no plugin, leaves nothing behind" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let base = std.sys.Fs.resolve(dir.path())?
+        private_folder("${base}/store")?
+        private_folder("${base}/from/.git")?
+        let from = Source { kind: .Dir, from: "${base}/from" }
+        assert (try fetched(from, "${base}/store", "r", .None, "0.194.0")).is_err()
+        std.sys.write_text("${base}/from/${FILE}", "id = \"example.a\"\nname = \"A\"\nversion = \"1\"\nmin_phux_version = \"0.1\"\n")?
+        let f = fetched(from, "${base}/store", "r", .None, "0.194.0")?
+        assert f.manifest.id == "example.a" && !std.sys.Fs.exists("${f.staged.root}/.git")?
+        let (m, entry) = f.keep(from, "${base}/store", "0.194.0")?
+        assert entry.folder("${base}/store")? == .Some(m.root.clone()) && !std.sys.Fs.exists(f.staged.dir)?
+        std.sys.Fs.symlink("/etc", "${base}/from/out")?
+        assert (try fetched(from, "${base}/store", "r", .None, "0.194.0")).is_err() && std.sys.Fs.list("${base}/store")?.len() == 1
+    }
+}
+
+test "what a plugin kept in its package moves beside it, and overwrites nothing" {
+    provide { std.sys.Host, std.os.Libc } {
+        let dir = std.test.TempDir.new()?
+        defer { dir.close_quiet() }
+        let base = std.sys.Fs.resolve(dir.path())?
+        let id = KEPT_INSIDE[0].clone()
+        private_folder("${base}/pack/state/d")?
+        std.sys.write_text("${base}/pack/state/d/f", "old")?
+        move_state("${base}/pack", "example.other", base)?
+        assert !std.sys.Fs.exists("${base}/plugin-state")?
+        move_state("${base}/pack", id, base)?
+        let new = "${state_of(base, id)}/d/f"
+        assert std.sys.Fs.read_text(new)? == "old"
+        // Done once: what the plugin wrote since then stays.
+        std.sys.write_text(new, "newer")?
+        move_state("${base}/pack", id, base)?
+        assert std.sys.Fs.read_text(new)? == "newer"
+        std.sys.write_text("${base}/pack/state/d/f", "other")?
+        assert (try move_state("${base}/pack", id, base)).is_err() && std.sys.Fs.read_text(new)? == "newer"
+    }
+}

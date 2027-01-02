@@ -1,0 +1,61 @@
+/// Who has a terminal, from the words it was started with.
+namespace agents
+
+priv fn only_claude() -> Book {
+    let b = Book.new()
+    b.add(Manifest.read("kind = \"claude\"\nbinaries = [\"claude\", \"claude-code\"]") ?? { assert false; none() })
+    b
+}
+
+priv fn words(line: str) -> Vec<str> { if line.is_empty() { [] } else { [w.clone() for w in line.split(" ")] } }
+priv fn who(line: str, child: i32 = 42) -> Occupant {
+    let argv = words(line)
+    let kind = only_claude().kind_in(argv)
+    occupant_of(Group { pgid: 42, argv }, child, kind)
+}
+
+test "the shell of a terminal is its first program, and nothing else" {
+    assert who("-zsh").foreground == "zsh" && who("-zsh").is_pane_shell && who("zsh -l --login").is_pane_shell
+    assert !who("zsh", 41).is_pane_shell
+    for line in ["vim", "/bin/sh /tmp/ask.sh", "bash -lc read", "fish --command=read"] { assert !who(line).is_pane_shell }
+}
+
+test "an agent that something else runs is named, and not what runs it" {
+    for (line, name) in [
+        ("sh /plugins/phux-agent-wrap.sh --name claude --kind claude -- claude", "claude"), ("node /opt/claude-code/cli.js", "claude"),
+        ("claude-code", "claude-code"), ("node /opt/other/server.js", "node"),
+    ] { std.test.assert_eq(line, who(line).foreground, name) }
+}
+
+test "a script is named, and never an argument, code or a folder" {
+    for (line, name) in [
+        ("bash /home/me/build.sh key", "build.sh"), ("bash -euo pipefail ./build.sh", "build.sh"), ("python3 -u tools/gen.py", "gen.py"), ("bun run dev", "dev"),
+        ("python -m mycli login --password hunter.2", "mycli"), ("python3 -um http.server 8000", "http.server"), ("python -W ignore tools/gen.py key.1", "gen.py"),
+        ("python -Werror gen.py key.1", "gen.py"), ("bash -x deploy user.secret", "deploy"), ("bash +e deploy user.secret", "deploy"), ("bash -- deploy user.secret", "deploy"),
+        ("deno run -A main.ts key.1", "main.ts"), ("node --inspect dist/server.js key.1", "server.js"),
+        ("bash -lc deploy", ""), ("node -e run(1)", ""), ("-zsh", ""), ("vim notes.md", ""), ("node /opt/claude-code/cli.js", ""), ("python -mmycli hunter.2", ""),
+        ("python - hunter.2", ""), ("bash -s hunter.2", ""), ("env TOKEN=a.b prog", ""), ("npx --token hunter.2 pkg", ""), ("node --title hunter2 a/server.js", ""),
+        ("deno run https://me:hunter2@host/x.ts?key=1", ""),
+    ] { std.test.assert_eq(line, who(line).script ?? "", name) }
+}
+
+test "an answer is typed only for who surely is an agent" {
+    let book = only_claude()
+    for line in ["claude --resume", "/home/me/.local/bin/claude", "node /usr/bin/claude", "node --no-warnings /lib/claude/cli.js", "sh /tmp/phux-agent-wrap.sh -- claude"] {
+        std.test.assert_eq(line, book.surely_in(words(line)), Option.Some("claude"))
+    }
+    for line in ["", "bash", "-zsh", "vim claude", "ssh host claude", "/opt/claude/bin/fish", "/opt/claude/bin/dash", "bash --rcfile /home/me/claude/rc.sh -i", "python3 -i /home/me/claude/tool.py", "node --interactive /lib/claude/cli.js"] {
+        std.test.assert_eq(line, book.surely_in(words(line)), Option<str>.None)
+    }
+}
+
+test "agents are known by their program, and nobody by what a program is told" {
+    let book = only_claude()
+    for line in ["claude", "/usr/local/bin/claude", "/home/u/.local/share/claude/versions/2.1.207", "node /home/u/node_modules/@anthropic-ai/claude-code/cli.js", "node --enable-source-maps /opt/claude-code/cli.js", "CLAUDE"] {
+        std.test.assert_eq(line, book.kind_in(words(line)), Option.Some("claude"))
+    }
+    for line in ["-zsh", "/bin/zsh", "vim /home/u/claude/notes.md", "cat /opt/claude-code/cli.js", "htop", "node /opt/other/server.js", ""] {
+        std.test.assert_eq(line, book.kind_in(words(line)), Option<str>.None)
+    }
+    assert book.kind_in(["sh", "-c", "cd /home/u/claude/notes && make"]) is .None
+}

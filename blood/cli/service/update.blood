@@ -1,0 +1,83 @@
+/// Brings a unit that is installed up to date, and ends nothing.
+namespace phux.service
+
+priv const OLD_SAVE: str = "\"$$phux\" workspace save"
+priv const SAVE: str = "\"$$phux\" archive export"
+
+/// The script that saves the sessions may still call a command that is gone.
+priv fn script(quiet: bool, mut out: phux.Out) needs { phux.Io } {
+    let path = wrapper()
+    let .Some(body) = phux.files.read(path) else { return }
+    if !body.contains(OLD_SAVE) { return }
+    match try phux.files.write(path, body.replace(OLD_SAVE, SAVE)) {
+        .Ok(_) => if !quiet { out.line("Rewrote ${path} to export with `phux archive export`.") },
+        .Err(e) => out.say(.Warn, "service: could not rewrite ${path}: ${e.text}"),
+    }
+}
+
+pub fn reconcile(print: bool, mut out: phux.Out) -> u8 needs { phux.Io } fails { phux.Refusal } {
+    let .Some(m) = place.unit.manager() else {
+        out.say(.Info, "${NONE_HERE}, so `phux service install`\nnever wrote a unit here. There is nothing to reconcile.")
+        return 1
+    }
+    let path = writable_unit(m) catch { why => fail failed(why.text) }
+    if !(std.sys.Fs.exists(path) ?? false) { return absent(path, mut out) }
+    let body = phux.files.read(path) ?? { fail failed("could not read ${path}") }
+    if !print { script(false, mut out) }
+    match reconciled(m, body) {
+        .Strange(why) => {
+            out.say(.Warn, "service: ${path} was left alone — ${why}.\n\nRewriting it would risk a unit the init system silently refuses to load, which\nis worse than the policy it carries now. Compare it against `phux service\ninstall --print` and correct the restart policy by hand.")
+            1
+        },
+        .Current => {
+            if print { out.write(body) } else { out.line("Already current: ${path} carries the throttled, failure-only restart policy.") }
+            0
+        },
+        .Patched(new) => {
+            if print { out.write(new); return 0 }
+            phux.files.write(path, new) catch { e => fail failed("could not write ${path}: ${e.text}") }
+            out.line("Rewrote the restart policy in ${path}.\n  policy  restart on failure only, one start per ${THROTTLE}s\n  panes   untouched — nothing was stopped\n")
+            reach(m, path, phux.probe.look(place.unit.socket_of(m, body)) is .Live, mut out)
+            0
+        },
+    }
+}
+
+pub fn absent(path: str, mut out: phux.Out) -> u8 needs { phux.Io } {
+    out.line("not installed (no unit at ${path})")
+    out.line("Install one with `phux service install`.")
+    1
+}
+
+/// Says when it counts, and what it would cost to have that now.
+priv fn reach(m: place.unit.Manager, path: str, live: bool, mut out: phux.Out) needs { phux.Io } {
+    let read = try reload(m)
+    if read is .Err(why) { out.say(.Warn, "service: ${why.text}") }
+    if m is .Systemd {
+        out.line(if read is .Ok(_) { "systemd re-read the unit. The running server kept running, and the corrected\npolicy governs its next exit." } else { NOT_READ })
+        return
+    }
+    let cost = if live { "To make it active right now, at the cost of every running pane and its\nin-flight shells and agents (`phux ls` shows what would be lost):" } else { "Nothing is listening on this unit's socket, so there are no panes to lose.\nTo make it active right now:" }
+    out.line("The corrected policy is NOT active yet. launchd has no way to re-read a plist\nfor a job that is already loaded — `bootout` is the only path, and it stops the\njob. So the loaded job keeps the old policy for now.\n\nIt fixes itself at your next login or reboot, when launchd bootstraps the job\nfrom the file above. No action needed.\n\n${cost}\n\n    launchctl bootout ${place.unit.launchd_target()}\n    launchctl bootstrap gui/${place.unit.uid()} ${path}")
+}
+
+priv const NOT_READ: str = "The file is correct, but systemd is still holding the definition it loaded\nearlier. Run `systemctl --user daemon-reload` to pick this up; it stops\nnothing."
+
+/// After an update put another program in this one's place: the unit gets the policy and the program of today. It says
+/// only that something changed, and never fails: the update is done.
+pub fn after_update(tells: bool, mut out: phux.Out) needs { phux.Io } {
+    let .Some(m) = place.unit.manager() else { return }
+    let .Ok(path) = try writable_unit(m) else { return }
+    let .Some(was) = phux.files.read(path) else { return }
+    script(!tells, mut out)
+    let body = was.clone()
+    if reconciled(m, body) is .Patched(new) { body = new }
+    if (try phux.place.program()) is .Ok(own) {
+        if with_binary(m, body, phux.place.bundled(own)) is .Patched(new) { body = new }
+    }
+    if body == was || (try phux.files.write(path, body)) is .Err(_) { return }
+    let read = try reload(m)
+    if !tells { return }
+    if read is .Err(why) { out.say(.Warn, "service: ${why.text}") }
+    out.line(if read is .Ok(_) { "\nYour phux service is set up for this phux. That takes hold by itself, at the latest\nwhen you log in again. Nothing was stopped, and there is nothing to do." } else { "\n${NOT_READ}" })
+}

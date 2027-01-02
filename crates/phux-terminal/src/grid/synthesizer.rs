@@ -36,7 +36,7 @@ mod text_block;
 
 pub use text_block::{RowCount, text_block};
 
-use encoding::{emit_cluster_mode, emit_epilogue, emit_screen_mode};
+use encoding::{emit_cluster_mode, emit_epilogue, emit_own_colors, emit_palette, emit_screen_mode};
 use projection::history_window_start;
 use snapshot::{paint_rows, replay_kitty_graphics_bounded, write_full_paint_prologue};
 

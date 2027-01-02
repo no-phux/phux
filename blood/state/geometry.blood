@@ -1,0 +1,104 @@
+/// Which spots of a tab touch each other. Positions are exact fractions, so that a rounded one never decides it.
+namespace state
+
+/// A part of the whole: one digit for each 1/10 000, the whole first.
+@derive(Eq)
+priv struct Part { digits: Vec<u32> }
+
+priv const DIGIT: u32 = 10_000
+
+priv struct Span { start: Part, length: Part }
+priv struct Spot { across: Span, down: Span, stack: wire.Stack }
+
+priv fn digit(p: Part, at: u64) -> u32 { if at < p.digits.len() { p.digits[at] } else { 0 } }
+
+priv fn trimmed(digits: Vec<u32>) -> Part {
+    let used: u64 = 0
+    for i in 0..digits.len() { if digits[i] != 0 { used = i + 1 } }
+    Part { digits: digits[..used].to_vec() }
+}
+
+/// The sum is never more than the whole tab, so nothing is carried out of the first digit.
+priv fn plus(a: Part, b: Part) -> Part {
+    let most = std.num.max(a.digits.len(), b.digits.len())
+    let out: Vec<u32> = [0 for _ in 0..most]
+    let carry: u32 = 0
+    for i in 0..most {
+        let at = most - 1 - i
+        let sum = digit(a, at) + digit(b, at) + carry
+        out[at] = sum % DIGIT
+        carry = sum / DIGIT
+    }
+    trimmed(out)
+}
+
+priv fn times(a: Part, share: u32) -> Part {
+    let out: Vec<u32> = [0 for _ in 0..a.digits.len() + 1]
+    let carry: u32 = 0
+    for i in 0..a.digits.len() {
+        let at = a.digits.len() - 1 - i
+        let product = a.digits[at] * share + carry
+        out[at + 1] = product % DIGIT
+        carry = product / DIGIT
+    }
+    trimmed(out)
+}
+
+priv fn is_less(a: Part, b: Part) -> bool {
+    for i in 0..std.num.max(a.digits.len(), b.digits.len()) { if digit(a, i) != digit(b, i) { return digit(a, i) < digit(b, i) } }
+    false
+}
+
+priv fn whole() -> Span { Span { start: Part { digits: [] }, length: Part { digits: [1] } } }
+priv fn Span.end(s: Span) -> Part { plus(s.start, s.length) }
+
+priv fn Span.cut(s: Span, share: u32) -> (Span, Span) {
+    let length = times(s.length, share)
+    let second = Span { start: plus(s.start, length), length: times(s.length, DIGIT - share) }
+    (Span { start: s.start.clone(), length }, second)
+}
+
+priv fn overlaps(a: Span, b: Span) -> bool { is_less(a.start, b.end()) && is_less(b.start, a.end()) }
+
+priv fn draw(node: wire.LayoutNodeStack, across: Span, down: Span, mut out: Vec<Spot>) {
+    match node {
+        .Leaf(stack) => out.push(Spot { across: across.clone(), down: down.clone(), stack: stack.clone() }),
+        .Split(s) => if s.axis == .Row {
+            let (left, right) = across.cut(s.share.n.to_u32())
+            draw(s.first, left, down, mut out)
+            draw(s.second, right, down, mut out)
+        } else {
+            let (upper, lower) = down.cut(s.share.n.to_u32())
+            draw(s.first, across, upper, mut out)
+            draw(s.second, across, lower, mut out)
+        },
+    }
+}
+
+/// The stacks that touch one side of this block's, from the top or the left. None if it is not in there.
+pub fn neighbors(layout: wire.LayoutNodeStack, block: wire.BlockKey, side: wire.Side) -> Option<Vec<wire.Stack>> {
+    let spots: Vec<Spot> = []
+    draw(layout, whole(), whole(), mut spots)
+    let own = spots.find_index({ one => one.stack.blocks.contains(block) }) ?? { return .None }
+    let out: Vec<wire.Stack> = []
+    for other in spots {
+        let (mine, theirs) = (spots[own].clone(), other.clone())
+        let meets = match side {
+            .Left => theirs.across.end() == mine.across.start,
+            .Right => mine.across.end() == theirs.across.start,
+            .Above => theirs.down.end() == mine.down.start,
+            .Below => mine.down.end() == theirs.down.start,
+        }
+        let is_row = side == .Left || side == .Right
+        if meets && (if is_row { overlaps(mine.down, theirs.down) } else { overlaps(mine.across, theirs.across) }) { out.push(other.stack.clone()) }
+    }
+    .Some(out)
+}
+
+/// A tab as clients draw it: without what is closing.
+pub fn Model.drawn(m: Model, tab: wire.TabKey) -> Option<wire.LayoutNodeStack> {
+    let .Some(row) = m.tabs.get_view(tab) else { return .None }
+    let closing = std.BTreeSet.new<wire.BlockKey>()
+    for key in blocks_of(row.layout) { if m.closed_with(key) is .Some(_) { closing.insert(key) } }
+    without_all(row.layout, closing)
+}

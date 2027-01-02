@@ -1,0 +1,45 @@
+/// What the log keeps of forwards and keys. Its lines are read as the writer gets them.
+namespace phuxd
+
+/// Kind, target, outcome and detail of each such line since the last time. Before the first time nothing is kept.
+pub fn Bench.logged_forwards(mut b: Bench) -> Vec<str> {
+    b.h.log.has_writer = true
+    let all: Vec<str> = []
+    while b.h.log.next() is .Some(line) {
+        let v = std.json.Value.parse(line) ?? { continue }
+        let one = v.get_view("record").cloned() ?? { continue }
+        let e = one.get_view("entry").cloned() ?? { continue }
+        let kind = field_of(e, "kind")
+        if !kind.starts_with("forward.") { continue }
+        all.push("${kind[8..]} ${field_of(e, "target")} ${field_of(e, "outcome")} ${std.json.encode(e.get_view("detail").cloned() ?? .Null)}")
+    }
+    all
+}
+
+priv fn field_of(v: std.json.Value, name: str) -> str { ((v.get_view(name).cloned() ?? .Null).as_str() ?? "-").clone() }
+
+test "a request to sign names its key as ssh-add does, and nothing else has one" {
+    assert signing_key([13, 0, 0, 0, 3, 97, 98, 99, 1]) == .Some("SHA256:ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0")
+    for other in ["0b", "0d000000", "0d000000036162", "0dffffffff01", "1100000000"] { let other = std.enc.hex_decode_vec(other) ?? { return }; assert signing_key(other) is .None }
+}
+
+test "the log has who lends keys and each signature that was asked for, and no list" {
+    let b = new_bench()?
+    b.h.lends.at = .Some("/run/keys")
+    b.h.now = 1
+    let _ = b.logged_forwards()
+    let sign = [13u8, 0, 0, 0, 1, 97]
+    let _ = b.h.asks_keys(.None, sign)
+    let client = b.owner()
+    for _ in 0..2 { let (_, request_id) = b.next(); b.asks(client, .BlockRead(client.BlockRead { request_id, to: .Host, method: "host.ssh_next", args: json_of("{}") })) }
+    let _ = b.h.asks_keys(.None, [11])
+    let _ = b.h.asks_keys(.None, sign)
+    b.h.now += LENDS_NS
+    b.h.settles_lends()
+    let key = "SHA256:ypeBEsobvcr6wjGzmiPcTaeG7/gUfE5yuYB3ha/uSLs"
+    std.test.assert_eq("all", b.logged_forwards(), [
+        "agent.sign $key denied {\"client\":null,\"name\":null,\"request\":null,\"reason\":\"no client offers an agent\"}",
+        "agent.offer - allowed {\"client\":$client,\"name\":\"owner\",\"request\":null,\"reason\":null}",
+        "agent.sign $key denied {\"client\":$client,\"name\":\"owner\",\"request\":3,\"reason\":\"the offering client did not answer in time\"}",
+    ])
+}

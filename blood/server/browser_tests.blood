@@ -1,0 +1,84 @@
+/// What a program of another protocol hears, without a server around it.
+namespace phuxd
+
+priv fn asked_as(mut host: Host, move peer: Peer, sent: str) -> Conn needs { std.os.Libc, std.sys.Fs, Bsd } fails { std.os.Errno } {
+    let (ours, theirs) = std.os.unix_pair_nonblocking()?
+    std.os.close_quiet(move theirs)
+    let c = Conn.new(1, move ours, move peer, NOW)
+    c.words = .Browser
+    c.rx.push_str(sent)
+    c.hear_ask(mut host, NOW)
+    c
+}
+
+priv fn asking(method: str, params: str) -> str { "{\"id\":\"7\",\"method\":\"$method\",\"params\":$params,\"caller\":{\"pid\":1,\"cwd\":\"/\"}}\n" }
+
+priv fn heard_by(mut host: Host, move peer: Peer, sent: str) -> str needs { std.os.Libc, std.sys.Fs, Bsd } fails { std.os.Errno } {
+    let c = asked_as(mut host, move peer, sent)?
+    let said = std.text.from_utf8_lossy(c.tx.view_of())
+    c.leaves_host(mut host)
+    c.close()
+    said
+}
+
+test "it hears one line, and only as a program that is known" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let (h, _) = host_with_block()?
+        let hello = asking("hello", "{\"protocol\":1}")
+        assert heard_by(mut h, Peer {}, hello)? == "{\"id\":\"7\",\"result\":{\"name\":\"phux\",\"methods\":$METHODS}}\n"
+        let stranger = Peer { is_certain: false }
+        for method in ["hello", "split", "sendText", "nonsense"] { assert heard_by(mut h, stranger.clone(), asking(method, "{}"))?.contains("phux can't tell which program asks") }
+        assert h.clients.is_empty()
+        assert heard_by(mut h, Peer {}, asking("hello", "{\"protocol\":2}"))?.contains("phux speaks protocol 1")
+        assert heard_by(mut h, Peer {}, asking("focusPane", "{\"pane\":\"@1\"}"))?.contains("phux has no `focusPane`")
+        assert heard_by(mut h, Peer {}, asking("sendText", "{\"pane\":\"@9\",\"text\":\"a\"}"))?.contains("there is no tile @9")
+        assert heard_by(mut h, Peer {}, "{\"id\":\"8\"}\n")?.starts_with("{\"id\":\"8\",\"error\":")
+        assert heard_by(mut h, Peer {}, "hello\n")?.starts_with("{\"id\":\"\",\"error\":")
+        assert heard_by(mut h, Peer {}, "{\"id\":")? == ""
+        assert h.clients.is_empty()
+    }
+}
+
+test "a line that never ends is given up, and nothing is said" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let h = bare_host()?
+        let c = asked_as(mut h, Peer {}, std.text.repeat("a", 262145))?
+        defer { c.close() }
+        assert c.stage is .Leaves { .. } && c.tx.is_empty()
+    }
+}
+
+test "the new tile has the part that was asked for" {
+    for side in [wire.Side.Left, .Above] { assert share_for(side, 0.25)?.n == 2500 }
+    for side in [wire.Side.Right, .Below] { assert share_for(side, 0.25)?.n == 7500 }
+    for part in [0.0f64, 1.0, -1.0, 2.0, 0.0 / 0.0, 0.00001, 0.99999] { assert (try share_for(.Left, part)) is .Err(_) }
+}
+
+test "what it types is what a terminal reads" {
+    assert terminal.read_act(pasted("hé\n"))? is .Paste { vouched: true, .. }
+    let .Key(key) = terminal.read_act(PASTE_KEY)? else { assert false; return }
+    assert key.mods == 2 && key.unshifted == 118 && key.text.is_empty()
+}
+
+test "who asks before the records say that its block runs waits, and is not taken for the owner" {
+    provide { std.sys.Host, std.os.Libc, Bsd } {
+        let b = new_bench()?
+        let block = b.opens(b.ours)?
+        let one = wire.ProcIdentity { pid: 70, pgid: 70, start_raw: 5, boot_id: [9; 16] }
+        b.h.heard(1, .Started(creator.Started { generation: wire.CreatorGeneration { n: 1 }, block, run: b.run_of(block), proc: .Some(one.clone()) }))
+        let (ours, theirs) = std.os.unix_pair_nonblocking()?
+        let c = Conn.new(1, move ours, Peer { leaders: [one.clone()] }, 1)
+        c.words = .Browser
+        c.rx.push_str(asking("nothing", "{}"))
+        let had = c.rx.len()
+        // It is that change which is on its way to the disk, and then another one behind which it is known.
+        c.hear_ask(mut b.h, 1)
+        let (waits, left) = (b.h.is_about_to_know([one.clone()]), c.rx.len())
+        b.store_says(true)
+        c.hear_ask(mut b.h, 1)
+        let (knows, after) = (b.h.led_by([one]) == Option.Some(b.here(block)), c.rx.len())
+        c.close()
+        std.os.close_quiet(move theirs)
+        assert waits && left == had && knows && after == 0
+    }
+}

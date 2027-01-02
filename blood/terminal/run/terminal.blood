@@ -1,0 +1,406 @@
+/// A terminal: a program, what it shows, and what goes between them and the server. Each function here is a step
+/// that does not wait. What is to be done later is in `until`.
+namespace terminal
+
+priv const MS: u64 = 1_000_000
+/// So much is read at once, and so much in one round, so that no program holds up the others.
+priv const READ: u64 = 16 * 1024
+priv const READ_A_ROUND: u64 = 64 * 1024
+/// So often in one round. Who reads is faster than most programs write and gets a few lines each time. To read on until
+/// the 64 KiB are full would make the round as long as the program takes to write them, and whoever types waits for its
+/// end. To read only once slows the program: the system passes on what it writes quickest while somebody takes it.
+priv const READS_A_ROUND: u64 = 8
+/// A system keeps less than this between a program and its terminal.
+priv const LAST_WORDS: u64 = 1024 * 1024
+/// How long a program may take to start.
+priv const STARTS_NS: u64 = 2_000 * MS
+/// How long the programs may take to end once they are told, and then to be gone.
+priv const GRACE_NS: u64 = 500 * MS
+priv const GONE_NS: u64 = 1_000 * MS
+/// How often is looked whether they are. Nobody tells for more than the first of them.
+priv const LOOK_NS: u64 = 10 * MS
+/// How often is looked whether somebody has the terminal open again, when nobody had and the program is still
+/// there. The poll does not tell. The same for a size that the system did not take.
+priv const AGAIN_NS: u64 = 100 * MS
+/// How often is looked for the end of a program of which the system says nothing.
+priv const UNSEEN_NS: u64 = 1_000 * MS
+/// How long a program may take to read what was typed before it is carried to the next server.
+priv const CARRY_NS: u64 = 3_000 * MS
+/// The system asks every program to end before it ends itself, and some are gone before this server hears of that.
+/// So an end by such a signal is told later: a server that ends tells no more.
+priv const DOUBT_NS: u64 = 1_000 * MS
+priv const ASKED_NS: u64 = 10_000 * MS
+pub const UNREAD: str = "its program does not read what was typed"
+
+priv enum Stage {
+    Runs,
+    /// Nothing more is typed, and it can be carried to the next server once all is read.
+    Leaves { until: u64, told: bool },
+    /// The next server has it, unless that fails.
+    Carried,
+    /// The programs are told to end.
+    Closes { until: u64, groups: Vec<i32>, killed: bool },
+    /// Its program is gone. It is told when the time comes.
+    Gone { how: Outcome, tells: Option<u64> },
+}
+
+/// What of a terminal the poll watches.
+@derive(Copy, Eq)
+pub struct Watched { pub reads: bool = false, pub writes: bool = false, pub starts: bool = false, pub ends: bool = false }
+
+pub linear struct Terminal {
+    pub n: u64,
+    pub screen: Screen,
+    pub child: Child,
+    /// What is not read yet of the screen that it goes on from.
+    filling: Option<Filling> = .None,
+    priv queue: Queue,
+    priv says: Says,
+    priv stage: Stage = .Runs,
+    /// Until when it has to be there.
+    priv starts: Option<u64> = .None,
+    /// Nobody has the terminal open. When to look again.
+    priv alone: Option<u64> = .None,
+    /// The system did not take the size.
+    priv owes_size: bool = false,
+    /// When somebody asked here for its end.
+    priv asked: Option<u64> = .None,
+    /// A program that says itself what it is, and its process group.
+    pub reader: Option<(str, i32)> = .None,
+    /// What else came with it from the process before. It goes to the next one.
+    pub notes: Vec<(str, std.json.Value)> = [],
+    /// Its program was there.
+    pub was_there: bool = true,
+    /// When a person typed last.
+    priv typed: Option<u64> = .None,
+    /// Somebody typed, and nothing came since.
+    pub owes_echo: bool = false,
+    /// The poll said so, and it is not looked at yet.
+    pub may_have_started: bool = false,
+    pub may_have_ended: bool = false,
+    /// The server ends too.
+    pub server_ends: bool = false,
+}
+
+priv fn Terminal.new(n: u64, move screen: Screen, move child: Child) -> Terminal {
+    Terminal { n, screen, child, queue: Queue.new(), says: Says.new() }
+}
+
+/// Starts a program. Whether it is there is told later.
+pub fn Terminal.start(n: u64, c: Command, size: Size, kept: Kept, now: u64) -> Terminal needs { Tty } fails { NotStarted } {
+    let t = Terminal.new(n, Screen.new(size, kept), Child.start(c, size)?)
+    t.starts = .Some(now + STARTS_NS)
+    t
+}
+
+/// Goes on with one that another server had.
+pub fn Terminal.go_on(n: u64, move screen: Screen, move child: Child, move filling: Option<Filling>) -> Terminal {
+    let t = Terminal.new(n, move screen, move child)
+    t.filling = move filling
+    t
+}
+
+priv fn Terminal.tell(t: Terminal, move what: What, mut news: Vec<News>) { news.push(News { n: t.n, what }) }
+
+// ---- Output ----
+
+/// Reads what the program wrote, a part of it.
+pub fn Terminal.read(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty } {
+    // The poll may still say so of one that was just copied for the next process. What it writes now is for that one.
+    if !t.is_read() { return }
+    t.alone = .None
+    t.read_upto(READ_A_ROUND, READS_A_ROUND, now, mut news)
+    t.flush(mut news)
+}
+
+priv fn Terminal.read_upto(mut t: Terminal, most: u64, times: u64, now: u64, mut news: Vec<News>) needs { Tty } {
+    let all = std.bytes.Bytes.new()
+    for _ in 0..times {
+        if all.len() >= most { break }
+        let moved = t.child.read(mut all, READ)
+        if moved is .Nothing { break }
+        if moved is .End { t.alone = .Some(now + AGAIN_NS); break }
+    }
+    if all.is_empty() { return }
+    t.owes_echo = false
+    t.wrote(all.view_of(), mut news)
+    t.tell(.Output(all.view_of().to_vec()), mut news)
+}
+
+/// The program wrote this.
+priv fn Terminal.wrote(mut t: Terminal, bytes: [u8], mut news: Vec<News>) {
+    t.screen.write(bytes)
+    t.take_answers()
+    if t.says.hear(std.mem.take(mut t.screen.said)) { t.tell(.Changed, mut news) }
+}
+
+/// What the terminal answers waits like everything else. A program that asks without end and never reads gets no
+/// more once there is no room.
+priv fn Terminal.take_answers(mut t: Terminal) {
+    if t.screen.answers.is_empty() { return }
+    let answers = std.mem.replace(mut t.screen.answers, std.bytes.Bytes.new())
+    if !t.is_over() { let _ = t.queue.put(move answers) }
+}
+
+// ---- Input ----
+
+pub struct Input {
+    pub format: str,
+    pub body: std.bytes.Bytes,
+    pub ticket: Option<u64> = .None,
+    pub by_person: bool = false,
+    /// Only if no person typed for so long.
+    pub quiet_ns: u64 = 0,
+    /// Only for the program of this name.
+    pub reader: Option<str> = .None,
+}
+
+/// Whether anything can be typed now.
+priv fn Terminal.is_open(t: Terminal) -> bool { t.stage is .Runs }
+
+/// Types these bytes. What becomes of them is told to who has a ticket, at once or later.
+pub fn Terminal.type(mut t: Terminal, move bytes: std.bytes.Bytes, ticket: Option<u64>, move reader: Option<str>, mut news: Vec<News>) needs { Tty } {
+    if !t.is_open() || !t.queue.put(move bytes, ticket, move reader) { t.answer(ticket, .NotTaken, mut news); return }
+    t.flush(mut news)
+}
+
+priv fn Terminal.answer(t: Terminal, ticket: Option<u64>, move verdict: Verdict, mut news: Vec<News>) {
+    if ticket is .Some(ticket) { t.tell(.Typed { ticket, verdict }, mut news) }
+}
+
+/// Input in one of the formats that a terminal takes.
+pub fn Terminal.input(mut t: Terminal, move i: Input, now: u64, mut news: Vec<News>) needs { Tty } {
+    let quiet_since = if t.typed is .Some(at) { at + i.quiet_ns } else { 0 }
+    let bytes = match try t.screen.bytes_of(i.format, i.body) {
+        .Ok(bytes) => bytes,
+        .Err(Refused { why }) => { t.answer(i.ticket, .Refused { why }, mut news); return },
+    }
+    if i.by_person { t.typed = .Some(now); t.owes_echo = true } else if now < quiet_since { t.answer(i.ticket, .NotTaken, mut news); return }
+    t.type(move bytes, i.ticket, move i.reader, mut news)
+}
+
+/// Writes what the program reads now.
+pub fn Terminal.flush(mut t: Terminal, mut news: Vec<News>) needs { Tty } {
+    if t.queue.is_empty() { return }
+    let reads: Option<str> = .None
+    if t.reader is .Some((name, by)) { if t.child.leader() == Option.Some(by) { reads = .Some(name.clone()) } }
+    let told: Vec<(u64, Verdict)> = []
+    t.queue.write(t.child, reads, mut told)
+    t.tell_typed(move told, mut news)
+}
+
+priv fn Terminal.tell_typed(t: Terminal, move told: Vec<(u64, Verdict)>, mut news: Vec<News>) {
+    for (ticket, verdict) in move told { t.tell(.Typed { ticket, verdict }, mut news) }
+}
+
+/// The program in front is called `name`, or nobody there is known. Who says that has made sure that it is no shell, which
+/// reads for everybody.
+pub fn Terminal.set_reader(mut t: Terminal, name: Option<str>) needs { Tty } {
+    t.reader = .None
+    let .Some(name) = name else { return }
+    if t.child.leader() is .Some(front) { t.reader = .Some((name.clone(), front)) }
+}
+
+// ---- Size ----
+
+pub fn Terminal.resize(mut t: Terminal, size: Size, now: u64, mut news: Vec<News>) needs { Tty } {
+    if size == t.screen.size { return }
+    // Lines of another width can not go above these.
+    t.fill()
+    // What waits was written for the size that is still there. It is no more than in any round, so a flood holds up no size.
+    if t.is_read() { t.read_upto(READ_A_ROUND, READ_A_ROUND, now, mut news) }
+    t.owes_size = !t.is_over() && !t.child.resize(size)
+    t.screen.resize(size)
+    t.take_answers()
+    t.flush(mut news)
+    t.tell(.Redrawn, mut news)
+}
+
+/// Takes in the rest of the screen that it goes on from.
+pub fn Terminal.fill(mut t: Terminal) { if std.mem.take(mut t.filling) is .Some(rest) { t.screen.fill(mut rest) } }
+
+priv fn Terminal.fill_some(mut t: Terminal) {
+    let .Some(rest) = std.mem.take(mut t.filling) else { return }
+    if t.screen.fill_some(mut rest) { t.filling = .Some(move rest) }
+}
+
+pub fn Terminal.picture(mut t: Terminal, lines: u64) -> Option<Picture> { t.fill(); t.screen.picture(lines) }
+
+// ---- Signals and the end ----
+
+/// Sends a signal to the program and those it started in its group.
+pub fn Terminal.signal(mut t: Terminal, signal: i32, now: u64) needs { Tty } fails { Refused } {
+    if t.is_over() { fail Refused { why: "its program is gone" } }
+    if signal == std.os.SIGTERM || signal == std.sys.SIGKILL { t.asked = .Some(now) }
+    signal_group(t.child.pid, signal) ?? { fail Refused { why: "its program is gone" } }
+}
+
+/// Ends the programs: they hear that the terminal is gone, and who stays longer is killed.
+pub fn Terminal.stop(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty } {
+    if t.stage is .Closes { .. } || t.is_over() { return }
+    t.asked = .Some(now)
+    t.close(now, mut news)
+}
+
+priv fn Terminal.close(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty } {
+    let groups: Vec<i32> = []
+    if t.child.leader() is .Some(front) { if front != t.child.pid { groups.push(front) } }
+    groups.push(t.child.pid)
+    let heard = false
+    for group in groups { if (try signal_group(group, std.os.SIGHUP)).is_ok() { heard = true } }
+    // One that is frozen hears nothing before it goes on.
+    for group in groups { signal_group(group, std.os.SIGCONT) ?? {} }
+    if !heard { signal_group(t.child.pid, std.sys.SIGKILL) ?? {} }
+    t.stage = .Closes { until: now + GRACE_NS, groups, killed: false }
+    let told: Vec<(u64, Verdict)> = []
+    t.queue.drop_all(mut told)
+    t.tell_typed(move told, mut news)
+}
+
+/// Goes on with the end. True once every program is gone, or can not be waited for any more.
+priv fn Terminal.closes(mut t: Terminal, now: u64) -> bool needs { Tty } {
+    let how = t.child.ended()
+    let .Closes { until, groups, killed } = std.mem.replace(mut t.stage, .Runs) else { return false }
+    groups = groups.filter { g => exists(-g) }
+    if groups.is_empty() && how is .Some(_) { return true }
+    if now >= until {
+        if killed { return true }
+        for group in groups { signal_group(group, std.sys.SIGKILL) ?? {} }
+        killed = true
+        until = now + GONE_NS
+    }
+    t.stage = .Closes { until, groups, killed }
+    false
+}
+
+/// Does what is due, and says what of it others have to know.
+pub fn Terminal.step(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty } {
+    t.fill_some()
+    t.step_child(now, mut news)
+    t.says.tell(t.n, now, false, mut news)
+    t.step_leave(now, mut news)
+    let due: Option<(Outcome, bool)> = .None
+    if t.stage is .Gone { how, tells: .Some(at) } { if now >= at && !t.ends_with_server(how, now) { due = .Some((how, t.was_asked(now))) } }
+    let .Some((how, asked)) = due else { return }
+    t.stage = .Gone { how, tells: .None }
+    t.tell(.Ended { how, asked }, mut news)
+}
+
+/// It may have been the system that ended it, and nobody here.
+priv fn Terminal.is_in_doubt(t: Terminal, how: Outcome, now: u64) -> bool {
+    let by = match how { .Exited(n) => n - 128, .Signaled(n) => n, .Unobserved => 0 }
+    (by == std.os.SIGHUP || by == std.os.SIGTERM) && !t.was_asked(now)
+}
+
+priv fn Terminal.ends_with_server(t: Terminal, how: Outcome, now: u64) -> bool { t.server_ends && t.is_in_doubt(how, now) }
+
+priv fn Terminal.was_asked(t: Terminal, now: u64) -> bool { match t.asked { .Some(at) => now < at + ASKED_NS, .None => false } }
+
+priv fn Terminal.step_child(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty } {
+    if t.is_over() || t.stage is .Carried { return }
+    if t.starts is .Some(until) { if !t.step_start(until, now, mut news) { return } }
+    if t.owes_size { t.owes_size = !t.child.resize(t.screen.size) }
+    if t.alone is .Some(at) { if now >= at { t.read(now, mut news) } }
+    if t.stage is .Closes { .. } { if t.closes(now) { t.gone(now, mut news) }; return }
+    if !t.may_have_ended && t.child.ends is .Some(_) { return }
+    if t.child.ended(t.may_have_ended) is .Some(_) { t.gone(now, mut news) }
+}
+
+/// Nobody types in it any more, and it says when all is read.
+pub fn Terminal.leaves(mut t: Terminal, now: u64) { if t.stage is .Runs { t.stage = .Leaves { until: now + CARRY_NS, told: false } } }
+
+/// What the terminal answered since it said that it can go is read first too.
+pub fn Terminal.can_go(t: Terminal) -> bool { t.stage is .Leaves { told: true, .. } && t.queue.is_empty() }
+
+/// Says that it can be carried, or that it can't.
+priv fn Terminal.step_leave(mut t: Terminal, now: u64, mut news: Vec<News>) {
+    let .Leaves { until, told: false } = t.stage else { return }
+    if t.queue.is_empty() && t.starts is .None {
+        t.stage = .Leaves { until, told: true }
+        t.tell(.CanGo, mut news)
+    } else if now >= until {
+        t.stage = .Runs
+        t.tell(.Stays { why: UNREAD }, mut news)
+    }
+}
+
+/// Whether it is known that the program is there.
+priv fn Terminal.step_start(mut t: Terminal, until: u64, now: u64, mut news: Vec<News>) -> bool needs { Tty } {
+    let is_there: Option<Result<(), NotStarted>> = .None
+    if std.mem.replace(mut t.may_have_started, false) { is_there = t.child.started() }
+    match is_there {
+        .Some(.Ok(_)) => { t.starts = .None; t.tell(.Started, mut news); true },
+        .Some(.Err(why)) => { t.failed(why.stage, why.errno, "${why.stage}: ${std.os.Errno { code: why.errno }.message()}", mut news); false },
+        .None => {
+            if now >= until { t.failed("spawn", std.os.ETIMEDOUT, "the program did not start in time", mut news) }
+            false
+        },
+    }
+}
+
+/// The program never was there, or is not waited for.
+priv fn Terminal.failed(mut t: Terminal, stage: str, errno: i32, why: str, mut news: Vec<News>) needs { Tty } {
+    t.starts = .None
+    signal_group(t.child.pid, std.sys.SIGKILL) ?? {}
+    t.was_there = false
+    t.stage = .Gone { how: .Unobserved, tells: .None }
+    t.tell(.NotStarted { stage: stage.clone(), errno, why: why.clone() }, mut news)
+}
+
+/// The program is gone. What it wrote last is still there to be read.
+priv fn Terminal.gone(mut t: Terminal, now: u64, mut news: Vec<News>) needs { Tty } {
+    t.read_upto(LAST_WORDS, LAST_WORDS, now, mut news)
+    let told: Vec<(u64, Verdict)> = []
+    t.queue.drop_all(mut told)
+    t.tell_typed(move told, mut news)
+    t.screen.forgets_work()
+    t.says.tell(t.n, now, true, mut news)
+    let how = t.child.outcome ?? Outcome.Unobserved
+    t.stage = .Gone { how, tells: .Some(if t.is_in_doubt(how, now) { now + DOUBT_NS } else { now }) }
+}
+
+/// Whether what its program writes is read here.
+priv fn Terminal.is_read(t: Terminal) -> bool { !(t.stage is .Gone { .. } || t.stage is .Carried) }
+
+/// What the poll is to watch now.
+pub fn Terminal.watches(t: Terminal) -> Watched {
+    if !t.is_read() { return Watched {} }
+    Watched {
+        reads: t.alone is .None, writes: t.alone is .None && !t.queue.is_empty(),
+        starts: !t.may_have_started && t.starts is .Some(_) && t.child.starts is .Some(_),
+        ends: !t.may_have_ended && t.child.ends is .Some(_),
+    }
+}
+
+/// Whether the program is over, and only its terminal is still to be closed.
+pub fn Terminal.is_over(t: Terminal) -> bool { t.stage is .Gone { .. } }
+
+/// When the next step is due, if nothing happens before that.
+pub fn Terminal.until(t: Terminal, now: u64) -> Option<u64> {
+    let at = t.says.until()
+    if t.filling is .Some(_) { at = .Some(now) }
+    if t.starts is .Some(until) { at = sooner(at, until) }
+    if t.alone is .Some(again) { if t.is_read() { at = sooner(at, again) } }
+    if t.owes_size { at = sooner(at, now + AGAIN_NS) }
+    if t.child.ends is .None && t.is_read() { at = sooner(at, now + UNSEEN_NS) }
+    // Its end is told a moment before the system says how.
+    if t.may_have_ended && t.is_read() { at = sooner(at, now + LOOK_NS) }
+    match t.stage {
+        .Leaves { until, told } => if !told { at = sooner(at, if t.queue.is_empty() && t.starts is .None { now } else { until }) },
+        .Closes { .. } => { at = sooner(at, now + LOOK_NS) },
+        .Gone { how, tells: .Some(tells) } => if !t.ends_with_server(how, now) { at = sooner(at, tells) },
+        _ => {},
+    }
+    at
+}
+
+/// Whether its end, or that it never began, has been told.
+pub fn Terminal.is_told(t: Terminal) -> bool { t.stage is .Gone { tells: .None, .. } }
+
+/// Closes its terminal and keeps what it showed last.
+pub fn Terminal.leave(move t: Terminal) -> Screen needs { std.os.Libc } {
+    t.fill()
+    let Terminal { screen, child, .. } = move t
+    child.close()
+    screen
+}

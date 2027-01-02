@@ -34,6 +34,11 @@ const MOST: usize = 256;
 /// Longest name of a conversation, in bytes.
 const MOST_NAME: usize = 256;
 
+const UNKNOWN: &str = "no such question is known here";
+/// Of a question that an earlier run had. An answer to it is not stored.
+const LOST: &str = "what ran there has ended since, and the question with it; \
+                    an answer that nobody read is not kept, so ask again";
+
 type Result<T = Opaque> = std::result::Result<T, CallFailed>;
 
 /// Who may show a dialog of its own in the terminal, of which a hook tells.
@@ -66,6 +71,34 @@ pub(super) fn went_on(question: Arc<Mutex<Question>>, port: BlockPort) -> impl F
             port.withdraw_ask(&over);
         }
     }
+}
+
+/// Take back what is open once whoever waits for its answer is gone, however
+/// it ended. One at a time looks after a terminal.
+pub(super) fn watch(question: &Arc<Mutex<Question>>, port: &BlockPort) {
+    let mut now = lock(question);
+    if now.is_watched || now.lapses().is_none() {
+        return;
+    }
+    now.is_watched = true;
+    drop(now);
+    let (question, port) = (question.clone(), port.clone());
+    tokio::task::spawn_local(async move {
+        loop {
+            let until = {
+                let mut now = lock(&question);
+                let until = now.lapses();
+                now.is_watched = until.is_some();
+                until
+            };
+            let Some(until) = until else { return };
+            tokio::time::sleep_until(until).await;
+            let over = lock(&question).lapse();
+            if let Some(id) = over {
+                port.withdraw_ask(&id);
+            }
+        }
+    });
 }
 
 /// What became of each call, so a repeat of one operation is not done twice.
@@ -123,15 +156,21 @@ pub(super) fn is_one(call: &Call) -> bool {
 /// what the first one did.
 pub(super) fn answer(
     calls: &Calls,
-    question: &Mutex<Question>,
+    question: &Arc<Mutex<Question>>,
     port: &BlockPort,
     call: &Call,
     there: There,
 ) -> Result {
     if call.method.as_str() == ANSWER {
         // Never remembered as a call is, since it may hold a secret.
-        let state = lock(question).state_of(&read(call, ANSWER_ARGS)?);
-        let state = state.ok_or_else(|| Refused::new("no such question is known here"))?;
+        let of = read(call, ANSWER_ARGS)?;
+        let (state, is_lost) = {
+            let mut question = lock(question);
+            question.hears(&of);
+            (question.state_of(&of), question.is_lost(&of))
+        };
+        watch(question, port);
+        let state = state.ok_or_else(|| Refused::new(if is_lost { LOST } else { UNKNOWN }))?;
         return json(&state);
     }
     let Some(operation) = call.operation else {
@@ -219,6 +258,7 @@ fn ask(question: &Mutex<Question>, port: &BlockPort, call: &Call, there: There) 
     Ok(AskRef {
         id: asked.id,
         revision: Some(turn.revision),
+        waits: None,
     })
 }
 

@@ -91,6 +91,63 @@ pub(super) fn emit_cluster_mode(
     emit_mode(out, terminal, Mode::GRAPHEME_CLUSTER, b"2027")
 }
 
+/// The palette entries that a program changed (OSC 4), and no others: a client may draw on a terminal
+/// that has some which the pane no longer has, so all go first. Cells name an entry by its number, so
+/// without this a client draws them in its own colour.
+///
+/// Must follow [`emit_screen_mode`]: a client that shows a full-screen program over the normal screen
+/// it has skips what comes before.
+// ponytail: an entry that a program set to the very colour the pane has for it anyway is not seen as
+// changed, so a client with a theme draws its own there. The engines' C interface has no mask of changes.
+pub(super) fn emit_palette(
+    out: &mut Vec<u8>,
+    terminal: &GhosttyTerminal<'_>,
+) -> Result<(), SynthesisError> {
+    let (now, usual) = (terminal.color_palette()?, terminal.default_color_palette()?);
+    out.extend_from_slice(b"\x1b]104\x07");
+    for (index, (now, usual)) in now.0.iter().zip(&usual.0).enumerate() {
+        if now == usual {
+            continue;
+        }
+        let _ = write!(
+            out,
+            "\x1b]4;{index};rgb:{:02x}/{:02x}/{:02x}\x07",
+            now.r, now.g, now.b
+        );
+    }
+    Ok(())
+}
+
+/// The text, background and cursor colours that a program set (OSC 10, 11 and 12). One that it did not
+/// set is taken back (OSC 110, 111 and 112), for the reason that [`emit_palette`] has. The defaults of
+/// the pane are those of a client's theme: they are never sent, so each client keeps its own.
+///
+/// Must follow [`emit_screen_mode`], as [`emit_palette`] must.
+// ponytail: a colour that a program set to the very one of the theme is not seen as set. The engines'
+// C interface has only the colour in effect and the default.
+pub(super) fn emit_own_colors(
+    out: &mut Vec<u8>,
+    terminal: &GhosttyTerminal<'_>,
+) -> Result<(), SynthesisError> {
+    let colors = [
+        (terminal.fg_color()?, terminal.default_fg_color()?),
+        (terminal.bg_color()?, terminal.default_bg_color()?),
+        (terminal.cursor_color()?, terminal.default_cursor_color()?),
+    ];
+    let own = colors.map(|(now, usual)| now.filter(|_| now != usual));
+    for (code, color) in (10..).zip(own) {
+        let _ = match color {
+            Some(c) => write!(
+                out,
+                "\x1b]{code};rgb:{:02x}/{:02x}/{:02x}\x07",
+                c.r, c.g, c.b
+            ),
+            None => write!(out, "\x1b]1{code}\x07"),
+        };
+    }
+    Ok(())
+}
+
 /// 1-based CUP (`CSI <r+1>;<c+1> H`). Inputs are zero-based.
 fn write_cup(out: &mut Vec<u8>, row: u16, col: u16) {
     let r = row.saturating_add(1);

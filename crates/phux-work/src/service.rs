@@ -12,15 +12,17 @@
 use std::fs;
 use std::io::{self, BufRead as _, BufReader, Read as _, Write as _};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 
-use rustix::event::{PollFd, PollFlags, Timespec};
+use rustix::event::{PollFd, PollFlags};
 
-use crate::coord::federation::check_reach;
+use crate::coord::Address;
+use crate::coord::federation::HUB;
+use crate::endpoint::{Endpoint, Joined, timespec};
 use crate::error::Error;
 use crate::lock;
-use crate::store::{Store, lock_path, store_path};
+use crate::store::{Store, lock_path};
 use crate::wire::{BUILD, Envelope, Fault, MAX_LINE, Request, Response};
 
 mod own;
@@ -35,34 +37,6 @@ const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const QUEUED_TIMEOUT: Duration = Duration::from_millis(100);
 /// How often a keeper with nothing to do looks whether its files are there.
 const LOOKS_EVERY: Duration = Duration::from_secs(5);
-
-/// Where a host's store and its keeper's socket live.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Endpoint {
-    /// The SQLite file.
-    pub store: PathBuf,
-    /// The keeper's Unix socket.
-    pub socket: PathBuf,
-}
-
-impl Endpoint {
-    /// The store under `state_dir` and a socket under `runtime_dir` named
-    /// for that store, so two state directories never share a keeper.
-    #[must_use]
-    pub fn new(state_dir: &Path, runtime_dir: &Path) -> Self {
-        let store = store_path(state_dir);
-        let socket = runtime_dir.join(format!(
-            "work-{:016x}.sock",
-            fnv1a(store.as_os_str().as_encoded_bytes())
-        ));
-        Self { store, socket }
-    }
-}
-
-/// The names of the machines that joined this host as their hub and may still
-/// use its store, or why they could not be read. Asked for each message to
-/// another machine.
-pub type Joined<'a> = &'a dyn Fn() -> Result<Vec<String>, String>;
 
 /// Why [`run_keeper`] returned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -367,6 +341,27 @@ fn handle(store: &mut Store, joined: Joined<'_>, request: Request) -> Response {
     result.unwrap_or_else(|err| Response::Fault(err.into()))
 }
 
+/// Refuse a recipient on a machine that does not read its mail in this store,
+/// where the message would stay unread. `hub/` is this host only when it is one.
+fn check_reach(to: &[String], joined: Joined<'_>) -> Result<(), Error> {
+    if !to.iter().any(|to| to.contains('/')) {
+        return Ok(());
+    }
+    let joined = joined().map_err(Error::Store)?;
+    let unread = to.iter().find(|to| match to.trim().split_once('/') {
+        Some((HUB, _)) => joined.is_empty(),
+        Some((host, _)) => !joined.iter().any(|name| name == host),
+        None => false,
+    });
+    unread.map_or(Ok(()), |to| {
+        // What is no address at all is refused as that.
+        Address::parse(to)?;
+        Err(Error::NotJoined {
+            address: to.trim().to_owned(),
+        })
+    })
+}
+
 /// What woke the keeper.
 enum Event {
     Connection(UnixStream),
@@ -434,24 +429,9 @@ fn next_event(
     }
 }
 
-pub(crate) fn timespec(duration: Duration) -> Timespec {
-    Timespec {
-        tv_sec: i64::try_from(duration.as_secs()).unwrap_or(i64::MAX),
-        tv_nsec: i64::from(duration.subsec_nanos()),
-    }
-}
-
 fn nonempty_parent(path: &Path) -> Option<&Path> {
     path.parent()
         .filter(|parent| !parent.as_os_str().is_empty())
-}
-
-/// FNV-1a, 64-bit. Stable across builds, unlike the std hasher, so every
-/// build names the same socket for the same store.
-fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
-    })
 }
 
 #[cfg(test)]

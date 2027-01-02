@@ -344,15 +344,21 @@ final class Workspace extends ContextWrapper {
             setFocusableInTouchMode(true);
             setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
         }
+        /** Nothing is composed any more, also not in the box at the cursor. What is committed comes after this. */
+        private void settle() {
+            if (composing.isEmpty()) return;
+            composing = "";
+            surface.postEvent(PREEDIT, new byte[0]);
+        }
         @Override public boolean onCheckIsTextEditor() { return true; }
         @Override public InputConnection onCreateInputConnection(EditorInfo info) {
             info.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS;
             info.imeOptions = EditorInfo.IME_ACTION_NONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
                     | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING;
-            composing = "";
+            settle();
             return new BaseInputConnection(this, false) {
                 @Override public boolean commitText(CharSequence text, int cursor) {
-                    composing = "";
+                    settle();
                     if ("\n".contentEquals(text)) { key(13); return true; }
                     return surface.postEvent(COMMIT, text.toString().getBytes(UTF_8));
                 }

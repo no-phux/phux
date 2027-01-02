@@ -1,0 +1,68 @@
+/// What was typed for one command, and the values that it makes.
+namespace phux
+
+@derive(Show)
+pub struct Given {
+    pub slots: Vec<Slot> = [],
+}
+
+/// What one option or argument got.
+@derive(Show)
+pub struct Slot {
+    pub take: Take,
+    pub words: Vec<str> = [],
+    pub times: u64 = 0,
+}
+
+/// What stops a command line before its command runs.
+@derive(Show)
+pub enum Misuse {
+    /// Not one: the help of the command at the end of the path was asked for.
+    Help { long: bool },
+    Version,
+    UnknownOption(str),
+    UnknownWord(str),
+    /// The words of this argument come after `--`.
+    AfterDashes(Take),
+    NoValue(Take),
+    /// `--yes=no`: it is there or not.
+    NotAsked { take: Take, typed: str },
+    Missing(Take),
+    Both(Take, Take),
+    /// This command does not go together with what stands before it.
+    Mixed(str),
+    NoSubcommand,
+    /// Not one of the choices.
+    NoChoice { take: Take, typed: str },
+    Bad { take: Take, typed: str, why: str },
+}
+
+pub fn Given.of(s: Spec) -> Given { Given { slots: [Slot { take: t.clone() } for t in s.takes] } }
+
+pub fn Given.has(g: Given, name: str) -> bool { g.slots.any { s => s.take.name == name && s.times > 0 } }
+
+/// For the deriver: the value of one field.
+pub fn taken<T: cli.Value>(mut g: Given, name: str) -> T from {} fails { Misuse } {
+    let key = name.replace("_", "-")
+    let .Some(i) = g.slots.find_index { s => s.take.name == key } else { fail .UnknownOption(name.clone()) }
+    let take = g.slots[i].take.clone()
+    let words = g.slots[i].words.clone()
+    if words.is_empty() && !take.said.default.is_empty() { words = [take.said.default.clone()] }
+    let typed = if words.is_empty() { "" } else { words[words.len() - 1].clone() }
+    try { T.read(words)? } catch {
+        e => {
+            if !e.text.is_empty() { typed = e.text.clone() }
+            if !take.choices.is_empty() { fail .NoChoice { take, typed } }
+            fail .Bad { take, typed, why: reason(typed, e) }
+        }
+    }
+}
+
+/// Numbers are refused in words that say what was expected.
+priv fn reason(typed: str, e: cli.ValueError) -> str {
+    if !e.detail.is_empty() { return e.detail.clone() }
+    if !e.expected.contains("number") && !e.expected.contains("integer") { return "expected ${e.expected}" }
+    if is_digits(typed) { "the number is too large" } else { "expected a whole number" }
+}
+
+pub fn is_digits(text: str) -> bool { !text.is_empty() && text.skip_bytes(0, { b => b >= 48 && b <= 57 }) == text.len() }

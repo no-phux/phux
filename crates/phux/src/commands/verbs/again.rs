@@ -104,7 +104,11 @@ fn agrees(
     let is_refused = read.needs_owner && !read.may_agree;
     if is_refused && *server.link.asker() == Asker::Unconfirmed {
         let why = "only a person has it run again, and phux can't tell which program asks";
-        let hint = "run phux's server where it sees your processes: not in another container";
+        let hint = if cfg!(target_os = "macos") {
+            "ask from a terminal outside of phux"
+        } else {
+            "run phux's server where it sees your processes: not in another container"
+        };
         return Err(unread(why, hint));
     }
     agree(key, &args.target, read, args)

@@ -19,9 +19,10 @@ use phux_terminal_api::agent_detect::{AgentDetectEvent, is_ask_title};
 use phux_terminal_api::handoff::{self, ProcessHandoff, UpgradeHandleRequest};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-use super::asks::{Calls, conversation, sent};
+use super::asks::{Calls, conversation, sent, watch};
 use super::branch::Branch;
 use super::carry::Turns;
 use super::doubt::Asked;
@@ -197,6 +198,7 @@ impl Run {
         tokio::task::spawn_local(engine.run);
         tokio::task::spawn_local(typing);
         tokio::task::spawn_local(follow.all());
+        watch(&run.question, &run.port);
         Ok(run)
     }
 
@@ -214,6 +216,20 @@ impl Run {
         let saved = lock(&self.told).last.write();
         if let Some(saved) = saved {
             self.port.keep(saved);
+        }
+    }
+
+    /// Until there is something to [keep](Self::keep).
+    async fn owed(&self) {
+        let due = lock(&self.told).last.due();
+        let renamed = lock(&self.question).renamed.clone();
+        tokio::select! {
+            () = tokio::time::sleep_until(due.unwrap_or_else(Instant::now)), if due.is_some() => {}
+            // At once: a server that ends takes no last word.
+            () = renamed.notified() => {
+                let names = lock(&self.question).names();
+                lock(&self.told).last.asked(names);
+            }
         }
     }
 
@@ -356,13 +372,6 @@ impl Follow {
                     None => std::future::pending().await,
                 }
             };
-            let due = lock(&self.run.told).last.due();
-            let owed = async {
-                match due {
-                    Some(due) => tokio::time::sleep_until(due).await,
-                    None => std::future::pending().await,
-                }
-            };
             tokio::select! {
                 biased;
                 said = self.output.recv() => match said {
@@ -380,7 +389,7 @@ impl Follow {
                 found = next(&mut self.found) => self.found(found).await,
                 name = self.branch.next() => self.is_on(name),
                 () = self.own.next() => self.says_itself().await,
-                () = owed => self.run.keep(),
+                () = self.run.owed() => self.run.keep(),
                 due = self.says.due() => if self.says.tell(due, &self.run) {
                     self.tell_detail(lock(&self.run.told));
                 },

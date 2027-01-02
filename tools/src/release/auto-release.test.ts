@@ -323,8 +323,9 @@ test("the schedule respects cadence; dispatch bypasses it, not the CI guard", ()
 test("Release Please and the press take turns changing the same release PR", () => {
   const train = workflow("release.yml");
   const press = workflow("phux-auto-release.yml");
-  // Each workflow admits one run, so at most one job waits for the other.
-  expect(train["concurrency"]).toEqual({ group: "release", "cancel-in-progress": false });
+  // Each workflow runs once at a time, so at most one job waits for the other. Of the train no run that waits is
+  // dropped: a run after blood would take the place of the one after ci, which rewrites the release PR.
+  expect(train["concurrency"]).toEqual({ group: "release", queue: "max" });
   expect(press["concurrency"]).toEqual({ group: "phux-auto-release", "cancel-in-progress": false });
   expect(job(train, "release-please")["concurrency"]).toBe("phux-release-pr");
   expect(job(press, "press")["concurrency"]).toBe("phux-release-pr");

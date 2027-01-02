@@ -34,7 +34,7 @@ pub fn Edge.shoot(mut e: Edge, now_ns: u64, mut out: Vec<desk.app.Event>) needs 
 }
 
 /// True when that was the program of a screenshot.
-pub fn Edge.shot(mut e: Edge, d: bphux.net.Done, mut out: Vec<desk.app.Event>) -> bool needs { std.sys.Fs } {
+pub fn Edge.shot(mut e: Edge, d: bphux.net.Done, mut out: Vec<desk.app.Event>) -> bool needs { std.sys.Fs, std.os.Libc } {
     let i = e.shots.find_index({ x => x.0 == d.tag }) ?? { return false }
     let path = e.shots[i].1.clone()
     e.shots.retain { x => x.0 != d.tag }

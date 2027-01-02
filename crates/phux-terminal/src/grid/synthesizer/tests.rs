@@ -20,7 +20,9 @@ fn render_grid(t: &GhosttyTerminal<'_>) -> Vec<String> {
 mod blanks;
 mod kitty;
 mod modes;
+mod palette;
 mod pool;
+mod recorded;
 mod rendered;
 mod screen_state;
 mod scrollback;

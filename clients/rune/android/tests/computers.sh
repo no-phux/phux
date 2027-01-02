@@ -28,6 +28,9 @@ java -ea -cp "$tmp:$json:$api" dev.phux.phone.ComputersTest "$tmp"
 # The same Workspace on a Looper of the test's own.
 javac --release 17 -d "$tmp/looper" tests/looper/*.java
 java -ea -cp "$tmp/looper:$tmp:$api" dev.phux.phone.WatchTest
+# The editor of the same Workspace, with a BloodView that keeps what it is told.
+javac --release 17 -cp "$tmp:$api" -d "$tmp/typing" tests/typing/*.java
+java -ea -cp "$tmp/typing:$tmp:$api" dev.phux.phone.TypingTest
 
 # Link only the recognizer, without the Android renderer or a running JVM.
 jdk=${JAVA_HOME:-$(javac -J-XshowSettings:properties -version 2>&1 | sed -n 's/^ *java.home = //p')}

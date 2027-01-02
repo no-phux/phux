@@ -1,0 +1,176 @@
+### extends bad 3
+## config.toml
+extends = { a = 1 }
+### forward good
+## config.toml
+forward = { agent = true, allow = ["word é", "word é"] }
+### forward bad 1
+## config.toml
+forward = "x"
+### forward bad 2
+## config.toml
+forward = 5
+### forward bad 3
+## config.toml
+forward = { nonsense = 1 }
+### forward.* good
+## config.toml
+forward.agent = true
+forward.allow = ["word é", "word é"]
+forward.tcp = false
+### forward.* bad 1
+## config.toml
+forward.agent = "yes"
+forward.allow = "x"
+forward.tcp = "yes"
+### forward.* bad 2
+## config.toml
+forward.agent = 1
+forward.allow = [1979-05-27, 5.5]
+forward.tcp = 1
+### forward.* bad 3
+## config.toml
+forward.allow = { a = 1 }
+### mistyped forward
+## config.toml
+forward.agentx = 1
+### hooks good
+## config.toml
+hooks = { one = [{ action = { action = "word é" } }, { action = { action = "word é" } }] }
+### hooks bad 1
+## config.toml
+hooks = "x"
+### hooks bad 2
+## config.toml
+hooks = 5
+### hooks bad 3
+## config.toml
+hooks = { nonsense = 1 }
+### host good
+## config.toml
+host = { color = "word é", theme = "word é" }
+### host bad 1
+## config.toml
+host = "x"
+### host bad 2
+## config.toml
+host = 5
+### host bad 3
+## config.toml
+host = { nonsense = 1 }
+### host.* good
+## config.toml
+host.theme = "word é"
+### host.* bad 1
+## config.toml
+host.theme = 5
+### host.* bad 2
+## config.toml
+host.theme = true
+### host.* bad 3
+## config.toml
+host.theme = ["a"]
+### mistyped host
+## config.toml
+host.colorx = 1
+### icons good
+## config.toml
+icons = [{ icon = "word é" }, { icon = "word é" }]
+### icons bad 1
+## config.toml
+icons = "x"
+### icons bad 2
+## config.toml
+icons = [5]
+### icons bad 3
+## config.toml
+icons = { a = 1 }
+### icons[].cwd good
+## config.toml
+icons = [{ icon = "word é", cwd = "word é" }]
+### icons[].cwd bad 1
+## config.toml
+icons = [{ icon = "word é", cwd = 5 }]
+### icons[].cwd bad 2
+## config.toml
+icons = [{ icon = "word é", cwd = true }]
+### icons[].cwd bad 3
+## config.toml
+icons = [{ icon = "word é", cwd = ["a"] }]
+### icons[].icon good
+## config.toml
+icons = [{ icon = "word é" }]
+### icons[].icon bad 1
+## config.toml
+icons = [{ icon = 5 }]
+### icons[].icon bad 2
+## config.toml
+icons = [{ icon = true }]
+### icons[].icon bad 3
+## config.toml
+icons = [{ icon = ["a"] }]
+### icons[].process good
+## config.toml
+icons = [{ icon = "word é", process = "word é" }]
+### icons[].process bad 1
+## config.toml
+icons = [{ icon = "word é", process = 5 }]
+### icons[].process bad 2
+## config.toml
+icons = [{ icon = "word é", process = true }]
+### icons[].process bad 3
+## config.toml
+icons = [{ icon = "word é", process = ["a"] }]
+### iroh good
+## config.toml
+iroh = { enabled = true, relays = ["word é", "word é"] }
+### iroh bad 1
+## config.toml
+iroh = "x"
+### iroh bad 2
+## config.toml
+iroh = 5
+### iroh bad 3
+## config.toml
+iroh = { nonsense = 1 }
+### iroh.* good
+## config.toml
+iroh.enabled = true
+iroh.relays = ["word é", "word é"]
+### iroh.* bad 1
+## config.toml
+iroh.enabled = "yes"
+iroh.relays = "x"
+### iroh.* bad 2
+## config.toml
+iroh.enabled = 1
+iroh.relays = [1979-05-27, 5.5]
+### iroh.* bad 3
+## config.toml
+iroh.relays = { a = 1 }
+### mistyped iroh
+## config.toml
+iroh.enabledx = 1
+### keybindings good
+## config.toml
+keybindings = { copy-mode-stay = true, defaults = false }
+### keybindings bad 1
+## config.toml
+keybindings = "x"
+### keybindings bad 2
+## config.toml
+keybindings = 5
+### keybindings bad 3
+## config.toml
+keybindings = { nonsense = 1 }
+### keybindings.* good
+## config.toml
+keybindings.copy-mode-stay = true
+keybindings.defaults = false
+keybindings.global = { one = { action = "word é" } }
+keybindings.mode-options = { one = { exclusive = true } }
+keybindings.modes = { one = { one = { action = "word é" } } }
+keybindings.prefix = "word é"
+keybindings.prefix-table = { one = { action = "word é" } }
+keybindings.which-key = false
+keybindings.which-key-delay-ms = 7
