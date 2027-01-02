@@ -90,6 +90,7 @@ pub struct Window {
 pub fn Window.set_corner(mut w: Window, wide: f32, high: f32) -> bool {
     if w.corner.w == wide && w.corner.h == high { return false }
     w.corner = Corner { w: wide, h: high }
+    w.facts.title_bar = high
     true
 }
 

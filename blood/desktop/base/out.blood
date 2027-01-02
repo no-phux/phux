@@ -162,6 +162,8 @@ pub enum Ask {
     Paint { ink: Option<Ink> },
     /// Copy a selection when the button comes up.
     CopySelect { on: bool },
+    /// A press on an empty part of the title bar: it moves the window, or what a double-click does.
+    Bar { clicks: u32 },
     /// The cursor where a program did not choose one.
     Cursor { shape: vt.CursorShape },
     Rebind { keys: Vec<(Chord, str)>, after: Vec<(Vec<Chord>, str)> },

@@ -93,6 +93,8 @@ pub enum Msg {
     Composing { text: str },
     /// Its name was pressed twice, pulled, or asked for its menu at that point of the window.
     Rename { on: desk.base.PaneRef },
+    /// A press on the empty part of a header that lies in the title bar.
+    Bar { clicks: u32 },
     HeaderAction { on: desk.base.PaneRef, name: str },
     Menu { on: desk.base.PaneRef, x: f32, y: f32 },
     Title { on: desk.base.PaneRef, drag: ui.DragEvent },
@@ -213,6 +215,7 @@ pub fn update(mut s: State, f: desk.base.Facts, move msg: Msg, mut out: desk.bas
         .Composing { text } => composes(mut s, f, move text, mut out),
         .Bottom { on } => out.asks.push(.Touch { on, touch: .Bottom }),
         .Rename { on } => { s.title = .None; out.run_on("rename-pane", .Some(on)) },
+        .Bar { clicks } => out.asks.push(.Bar { clicks }),
         .HeaderAction { on, name } => if !s.pressed {
             // Split and fill read the client's current focus even for a targeted command.
             if (name == "split-right" || name == "split-down" || name == "fill-window") && f.focus != .Some(on.clone()) {
