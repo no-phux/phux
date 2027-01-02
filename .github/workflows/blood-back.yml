@@ -45,3 +45,6 @@ jobs:
         run: bash packaging/blood-desktop/next-to-rust.sh dist
         env:
           UNSIGNED: "true"
+      # Only for the one rehearsal.
+      - if: ${{ !cancelled() }}
+        run: bash packaging/blood-desktop/there-and-back.sh dist "$(jq -r .version .config/released-phux.json)"
