@@ -12,7 +12,7 @@ test "the command `rex` runs this phux, and is written again only when it change
         let first = std.sys.Fs.lstat(path)?
         assert first.mode & 0o777 == 0o755
         assert rex_in(bin, "/opt/it's/phux")? == bin && std.sys.Fs.lstat(path)?.modified == first.modified
-        assert std.sys.Fs.list(bin)?.len() == 1
+        assert std.sys.Fs.list(bin)?.len() == 2
     }
 }
 

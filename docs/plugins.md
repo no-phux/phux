@@ -137,8 +137,12 @@ write access, and `os.rename` needs write access to both paths. On denial,
 
 Even with all grants, `io.popen` and `os.execute` raise; use `rex.exec`. A
 `shell` path in launch options must pass the `exec` check, including in nested
-layouts. `pane.send_key` and `com.superlogical.terminal.write` require
-`exec = true`.
+layouts. What types into a terminal, or does what only someone who may type
+there can do, requires `exec = true`: `pane.send_key`, `block.event`, and
+`write`, `clear`, `reset`, `resize` and `program_resume_records` of
+`com.superlogical.terminal`. With phux in Blood, its `list_dir` requires
+`read = true`; `block.call`, `block.method`, `server.config_reload` and
+actions of your own Lua file require all four grants.
 
 ### Lua process options
 

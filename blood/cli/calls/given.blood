@@ -1,0 +1,38 @@
+/// What a script sends to one block by its own words: a method, or what a person could have done.
+namespace phux.calls
+
+/// `block.method`: a block's own method by its short name, with its arguments under `args`.
+pub fn Calls.method(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let said = over(lua.part(args, "args"), [("session_id", lua.part(args, "session_id")), ("block_id", lua.part(args, "block_id"))])
+    c.terminal(required(args, "method")?, said)?
+}
+
+/// `block.event`. What is pasted goes as one paste, and a key as what a keyboard sends for it.
+pub fn Calls.event(mut c: Calls, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let (id, event) = (required(args, "block_id")?, lua.part(args, "event"))
+    let _ = c.watch_block(id)?
+    let b = c.block(id)?
+    let (kind, payload) = (required(event, "type")?, lua.part(event, "payload"))
+    let to = wire.BlockRef { host: c.whole()?.view.host, block: b.block.key }
+    let said = match kind {
+        // The terminal knows whether its program wants to hear where a paste begins and ends.
+        "paste" => {
+            c.sends(to, [.Paste(std.bytes.of_str(text(payload, "text")? ?? { fail bad("a paste has a text") }))])?
+            ""
+        },
+        "key" => if optional(payload, "action")? == .Some("release") { "" } else { text(payload, "text")? ?? { fail unsupported("a key without its text") } },
+        "focus" | "mouse" | "wheel" => fail unsupported("a $kind event from a script"),
+        _ => fail bad("no such event: ${config.escaped(kind)}"),
+    }
+    if !said.is_empty() { c.type_text(to, said)? }
+    lua.object([])
+}
+
+/// In phux nobody owns a pane: its size follows who looks at it. So a script has nothing to give up, and can't take one.
+pub fn Calls.owners(mut c: Calls, method: str, args: std.json.Value) -> std.json.Value needs { Io } fails { Wrong } {
+    let _ = c.watch(args)?
+    if method == "session.own_block" { fail unsupported(method) }
+    let all = [lua.text(block_id(b.block.alias)) for b in c.whole()?.view.blocks]
+    let named = lua.items_in(args, "block_ids")
+    lua.object([("blocks", lua.list([lua.object([("block_id", id.clone())]) for id in if named.is_empty() { all } else { named }]))])
+}

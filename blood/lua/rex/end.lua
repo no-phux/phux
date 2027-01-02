@@ -6,6 +6,20 @@ local function no_shell(name)
   end
 end
 
+-- In Rex a script may give a table new keys while it goes through it. Lua 5.1 loses its place then.
+local function pairs_of_now(t)
+  want(t, "table", "pairs")
+  local keys, count, i = {}, 0, 0
+  for key in next, t do count = count + 1; keys[count] = key end
+  return function()
+    while i < count do
+      i = i + 1
+      local value = rawget(t, keys[i])
+      if value ~= nil then return keys[i], value end
+    end
+  end, t, nil
+end
+
 -- Before each line of a program that nobody looks at stands when that was.
 local function print_with_time()
   local date, write = os.date, io.write
@@ -45,6 +59,10 @@ function DO.start(options)
     end
   end
   globals.rex = rex
+  -- In Rex it goes on while a script waits, so scripts measure their deadlines with it.
+  local began = now()
+  os.clock = function() return now() - began end
+  globals.pairs = pairs_of_now
   io.popen, os.execute = no_shell("io.popen"), no_shell("os.execute")
   if options.quiet then
     io.stdout = io.output("/dev/null")
@@ -56,7 +74,13 @@ function DO.start(options)
   if options.stamps then print_with_time() end
   if options.rex_bin then
     local getenv, dir = os.getenv, options.rex_bin
-    os.getenv = function(name) return name == "REX_BIN_DIR" and dir or getenv(name) end
+    os.getenv = function(name)
+      local value = getenv(name)
+      if name == "REX_BIN_DIR" then return dir or value end
+      -- The pane that a script runs in has its number in phux's own variable.
+      local pane = name == "REX_BLOCK" and not value and getenv("PHUX_TERMINAL_ID")
+      return pane and pane ~= "" and "block:" .. pane or value
+    end
   end
   if options.limited then
     hold_files()

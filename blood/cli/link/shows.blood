@@ -1,0 +1,12 @@
+namespace phux.link
+
+/// Asks a client that is attached to show this block. Only a server that can pass that on does.
+pub fn Link.asks_to_show(mut l: Link, client_number: u32, block: wire.BlockRef) needs { phux.Io } fails { phux.Refusal } {
+    try { l.show_there(client_number, block)? } catch { why => fail refusal(why) }
+}
+
+priv fn Link.show_there(mut l: Link, client_number: u32, block: wire.BlockRef) needs { phux.Io } fails { phux.line.Trouble } {
+    let id = l.number()
+    l.send(client.Show { request_id: id, client: client_number, block })?
+    loop { if l.answer(id)? is .Done(d) && d.request_id == id { return } }
+}
