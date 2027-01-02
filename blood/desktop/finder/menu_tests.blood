@@ -18,7 +18,7 @@ test "the title picker resumes a session on its own line and leaves intake out" 
     let both = rows(s, f, menu)
     assert both[0].detail == "gcp" && both[1].detail == "lab" && !both[1].current
     let out = desk.base.Out {}
-    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    update(mut s, f, .Take { row: named_at(s, f, 1) }, mut out)
     assert out.asks[0] is .Close
     assert out.asks[1] is .Show { place, .. } && place.line == other && place.session == "work" && place.pane is .None
 }
@@ -64,8 +64,9 @@ test "the title picker sits below the strip and aligns names across rows at larg
         assert box.x == 16.0 && box.right() == 377.0 && box.y == head.bottom() + desk.base.TIGHT
         assert box.bottom() <= f.low() - desk.base.AROUND
         let rows = menu.child("sessions").child("rows").child("all")
-        let first = scene.rect_of(rows.child("row0").child("name")) ?? { assert false; return }
-        let last = scene.rect_of(rows.child("row1").child("name")) ?? { assert false; return }
+        let all = desk.finder.rows(State {}, f, f.over[0])
+        let first = scene.rect_of(rows.child(row_key(all[0], 0)).child("name")) ?? { assert false; return }
+        let last = scene.rect_of(rows.child(row_key(all[1], 1)).child("name")) ?? { assert false; return }
         assert first.x == last.x && last.right() <= box.right() - desk.base.AROUND
         assert last.y - first.y == f.row_high()
     }
@@ -111,12 +112,12 @@ test "pane options go back without closing and keep the original target" {
     let s = State {}
     let out = desk.base.Out {}
     assert names(rows(s, f, menu)) == "Split Right Pane Options Settings"
-    update(mut s, f, .Take { row: .Some(1) }, mut out)
-    assert names(rows(s, f, menu)) == "Back Rename Pane Close Pane"
-    update(mut s, f, .Take { row: .Some(0) }, mut out)
+    update(mut s, f, .Take { row: named_at(s, f, 1) }, mut out)
+    assert names(rows(s, f, menu)) == "Back Rename Pane Close Pane" && rows(s, f, menu)[0].name == BACK
+    update(mut s, f, .Take { row: named_at(s, f, 0) }, mut out)
     assert !s.options && out.asks.is_empty()
-    update(mut s, f, .Take { row: .Some(1) }, mut out)
-    update(mut s, f, .Take { row: .Some(1) }, mut out)
+    update(mut s, f, .Take { row: named_at(s, f, 1) }, mut out)
+    update(mut s, f, .Take { row: named_at(s, f, 1) }, mut out)
     assert out.asks.len() == 2 && out.asks[1] is .Run { on, act } && on == .Some(pane(2)) && act.name == "rename-pane"
 }
 

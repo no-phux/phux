@@ -35,7 +35,7 @@ pub struct Plugins {
 }
 
 /// The dialogue of an action on that line, or a question of the Lua by its number.
-@derive(Eq)
+@derive(Eq, Show)
 pub enum Asking { Talk { line: desk.base.LineId, talk: u64 }, Lua { computer: str, id: i64 } }
 
 /// One that asks this often in a row after a no gets no more answers.
@@ -223,7 +223,10 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     let all = a.askings()
     let i = if had is .Some(h) { all.find_index({ x => x.0 == h }) ?? 0 } else { 0 }
     let ask: Option<desk.base.PluginAsk> = .None
-    if i < all.len() { a.plugins.asking = .Some(all[i].0.clone()); ask = .Some(all[i].1.clone()) }
+    if i < all.len() {
+        a.plugins.asking = .Some(all[i].0.clone())
+        ask = .Some(desk.base.PluginAsk { of: "${all[i].0}", ..all[i].1.clone() })
+    }
     let other = a.plugins.asking != had
     let open = a.windows[w].facts.over.any({ o => o.area == "plugins" && o.what == "ask" })
     let shows = ask is .Some(_)
@@ -235,7 +238,7 @@ pub fn App.show_plugins(mut a: App, w: u64) -> bool {
     a.windows[w].facts.plugin_card = move card
     a.windows[w].facts.plugin_ask = move ask
     a.windows[w].facts.plugins = move infos
-    if shows && (other || !open) { desk.plugins.begin(mut a.windows[w].areas.plugins, a.windows[w].facts) }
+    if shows && (other || !open) { desk.plugins.begin(mut a.windows[w].areas.plugins, open, a.windows[w].facts) }
     if shows == open { return news || shows && other }
     if shows {
         a.windows[w].facts.over.push(desk.base.Over { area: "plugins", what: "ask", keys: desk.base.TYPED.clone() })
