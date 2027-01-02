@@ -90,3 +90,16 @@ priv fn Link.no_kind(mut l: Link, why: str) -> phux.Refusal needs { phux.Io } fa
 
 /// The code of a refusal when a name means no kind.
 pub const NO_KIND: str = "usage_error"
+
+/// Uses a method of any creator, which has the time that it declares. It is asked once: without an answer nobody
+/// knows whether it was done.
+pub fn Link.call_unsure(mut l: Link, block: wire.BlockRef, m: wire.MethodSpec, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
+    let had = l.line.patience
+    if had > 0 { l.line.patience = std.num.max(had, (m.timeout_ms.to_u64() + 2000) * phux.MS) }
+    let said = try l.calls(operation()?, .Block(block), m.name, args, sure)
+    l.line.patience = had
+    match said {
+        .Ok(answer) => answer,
+        .Err(why) => fail if why.is_lost() || why is .Silent(_) { phux.refused("outcome_unknown", "nobody can say whether `${m.name}` was done: ${why.text()}", "look at it before you ask again", 2) } else { refusal(why) },
+    }
+}

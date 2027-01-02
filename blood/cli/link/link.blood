@@ -358,19 +358,6 @@ pub fn Link.call_as(mut l: Link, operation: wire.OperationId, block: wire.BlockR
     match try l.calls(operation, .Block(block), method, args, false) { .Ok(answer) => answer, .Err(why) => fail refusal(why) }
 }
 
-/// The same of any creator's method, which has the time that it declares. It is asked once: without an answer nobody
-/// knows whether it was done.
-pub fn Link.call_unsure(mut l: Link, block: wire.BlockRef, m: wire.MethodSpec, args: wire.Opaque, sure: bool) -> wire.Opaque needs { phux.Io } fails { phux.Refusal } {
-    let had = l.line.patience
-    if had > 0 { l.line.patience = std.num.max(had, (m.timeout_ms.to_u64() + 2000) * phux.MS) }
-    let said = try l.calls(operation()?, .Block(block), m.name, args, sure)
-    l.line.patience = had
-    match said {
-        .Ok(answer) => answer,
-        .Err(why) => fail if why.is_lost() || why is .Silent(_) { phux.refused("outcome_unknown", "nobody can say whether `${m.name}` was done: ${why.text()}", "look at it before you ask again", 2) } else { refusal(why) },
-    }
-}
-
 /// Lets the server itself do something. It is asked in JSON.
 pub fn Link.call_host(mut l: Link, method: str, args: str) -> Result<str, server.Failed> needs { phux.Io } fails { phux.Refusal } {
     match try l.calls(operation()?, .Host, method, wire.Opaque { format: "host.json/1", bytes: std.bytes.of_str(args) }, false) {
