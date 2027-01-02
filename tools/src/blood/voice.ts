@@ -125,7 +125,21 @@ function fetchForMac(hex: string, { mac }: HexPin, stage: string): void {
   const [revision, digest] = said.split(" ");
   const archive = join(stage, "engine.tar.gz");
   const url = `${mac}/transcribe-${revision}-macos-arm64.tar.gz`;
-  step(["curl", "-fsSL", "--retry", "3", "--connect-timeout", "20", url, "-o", archive], stage);
+  step(
+    [
+      "curl",
+      "-fsSL",
+      "--retry",
+      "3",
+      "--retry-all-errors",
+      "--connect-timeout",
+      "20",
+      url,
+      "-o",
+      archive,
+    ],
+    stage,
+  );
   if (sha256(archive) !== digest) throw new Failure(`${url}: checksum mismatch`);
   step(["tar", "-xzf", archive], stage);
 }

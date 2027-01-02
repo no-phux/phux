@@ -74,8 +74,7 @@ pub(crate) trait Host: Sized {
 
     /// At most `limit` bytes from an HTTPS `url`.
     fn fetch(&mut self, url: &str, limit: u64) -> Result<Vec<u8>> {
-        let line =
-            "/usr/bin/curl -fsSL --retry 3 --proto =https --max-time 120 --max-filesize {} {}";
+        let line = "/usr/bin/curl -fsSL --retry 3 --retry-all-errors --proto =https --max-time 120 --max-filesize {} {}";
         capture(&cmd(line, &[&limit.to_string(), &url]), None, 150)
     }
 

@@ -53,14 +53,18 @@ if [[ $# -eq 2 ]]; then
   cp -R "$2"/. "$site/"
 else
   found=0
+  again="$ROOT/.github/again.sh"
+  tags="$("$again" gh release list --repo no-phux/phux --exclude-drafts --limit 40 --json tagName \
+    --jq '.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))')"
   while read -r tag && ((found < KEEP)); do
-    if gh release download "$tag" --repo no-phux/phux --dir "$site/$tag" \
-      --pattern 'phux_*.deb' --pattern 'phux-*.rpm' 2>/dev/null; then
-      found=$((found + 1))
-      phux_info "including $tag"
-    fi
-  done < <(gh release list --repo no-phux/phux --exclude-drafts --limit 40 --json tagName \
-    --jq '.[].tagName | select(test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))')
+    files="$("$again" gh release view "$tag" --repo no-phux/phux --json assets --jq '.assets[].name')"
+    # A release without packages is passed over, one whose download fails is not.
+    grep -qE '^phux(_.*\.deb|-.*\.rpm)$' <<<"$files" || continue
+    "$again" gh release download "$tag" --clobber --repo no-phux/phux --dir "$site/$tag" \
+      --pattern 'phux_*.deb' --pattern 'phux-*.rpm'
+    found=$((found + 1))
+    phux_info "including $tag"
+  done <<<"$tags"
   ((found > 0)) || die "no release carries .deb and .rpm packages yet"
 fi
 cd "$site"
@@ -76,8 +80,10 @@ for dir in v*/; do
 done >repodata/Packages
 # apt asks for a list by this fixed name (by-hash needs folders, which a release does not have). It takes
 # whichever compression InRelease names, so the new list has the one that the InRelease now out does not.
-out="$(curl -fsSL --retry 5 "$URL/repodata/InRelease" || true)"
-if grep -q ' Packages\.gz$' <<<"$out"; then
+# Only a 404 says that none is out: after any other failure the same one could be replaced under apt.
+code="$(curl -sSL --retry 5 --retry-all-errors -o "$work/out" -w '%{http_code}' "$URL/repodata/InRelease")"
+[[ $code == 200 || $code == 404 ]] || die "$URL/repodata/InRelease answered $code"
+if [[ $code == 200 ]] && grep -q ' Packages\.gz$' "$work/out"; then
   xz -9k repodata/Packages
 else
   gzip -9kn repodata/Packages
