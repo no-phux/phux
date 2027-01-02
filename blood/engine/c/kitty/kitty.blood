@@ -44,7 +44,7 @@ priv struct CImage { w: u32, h: u32, data: Slot, len: u64 }
 ///
 /// The decoder runs with the engine in its box, since it may be slow and is the host's code.
 /// Blood already counted a PNG at its decoded size, so the budget does not change.
-pub fn decode_images(t: Addr, mut events: Vec<vt.Event>) needs { std.Unsafe, Heap, Call } {
+pub fn decode_images(t: Addr, mut events: Vec<vt.Event>) needs { std.Unsafe, Heap } {
     if !has_decoder() {
         let .Some(term) = take(t) else { return }
         engine.refuse_png(mut events, term[0].command)
@@ -64,14 +64,15 @@ pub fn decode_images(t: Addr, mut events: Vec<vt.Event>) needs { std.Unsafe, Hea
 
 priv fn has_decoder() -> bool needs { std.Unsafe, Heap } { load<u64>(process_words().at(SYS_DECODE_PNG * 8)) != 0 }
 
-priv fn decode_png(png: [u8]) -> Option<engine.Pixels> needs { std.Unsafe, Heap, Call } {
+priv fn decode_png(png: [u8]) -> Option<engine.Pixels> needs { std.Unsafe, Heap } {
     let words = process_words()
     let decoder = load<u64>(words.at(SYS_DECODE_PNG * 8))
     if decoder == 0 { return .None }
     let out = c_malloc(std.mem.size_of<CImage>())?
     defer c_release(out.slot())
     let _ = store<CImage>(out, CImage { w: 0, h: 0, data: null(), len: 0 })
-    if !Call.decode(decoder, load<Slot>(words.at(SYS_USERDATA * 8)).get(), decoder_allocator(words.at(AT_ALLOCATOR)), png, out) { return .None }
+    let f = std.ffi.CFn.from_raw<fn(Option<Addr>, Option<Addr>, [u8], Addr) -> bool>(decoder)
+    if !f(load<Slot>(words.at(SYS_USERDATA * 8)).get(), decoder_allocator(words.at(AT_ALLOCATOR)), png, out) { return .None }
     let image = load<CImage>(out)
     defer c_release(image.data)
     let pixels = image.data.get()?

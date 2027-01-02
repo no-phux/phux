@@ -16,8 +16,6 @@ pub struct Glass {
     pub seen: Option<Seen> = .None,
     /// When that was.
     priv drawn_ns: u64 = 0,
-    /// The person lets the cursor blink.
-    priv blinks: bool = true,
     /// A new pair of view springs after a jump, even when two pictures arrive in one frame.
     pub cursor_epoch: u64 = 0,
     /// How often the cursor jumped, and from which column and row the last time.
@@ -206,7 +204,7 @@ pub fn Panes.behave(mut p: Panes, manner: desk.base.Manner) {
     for g in mut p.all {
         g.view.min_contrast = manner.contrast
         g.view.bg_alpha = if manner.glass { 0.0 } else { 1.0 }
-        g.blinks = manner.blinks
+        g.view.cursor_blink_enabled = manner.blinks
         g.seen = .None
     }
 }
@@ -230,13 +228,13 @@ pub fn Panes.fresh(p: Panes, pane: desk.base.PaneRef) -> Glass {
     let view = desk.base.blank(p.kind)
     if p.custom { view.set_custom_theme(p.colours(), p.kind) }
     view.own_overlays = true
-    view.cursor_blink_enabled = false
+    view.cursor_blink_enabled = p.manner.blinks
     put_on(p.faces, mut view)
     view.min_contrast = p.manner.contrast
     view.bg_alpha = if p.manner.glass { 0.0 } else { 1.0 }
     // An emoji is as wide as the cells it has. A Mac's text does that by itself.
     view.color_emoji_icons = std.os.target_os() == 0
-    Glass { pane: pane.clone(), view, blinks: p.manner.blinks }
+    Glass { pane: pane.clone(), view }
 }
 
 priv fn lend(mut g: Glass, mut pane: bphux.state.Pane, body: |mut ui.terminal.PaneState| -> ()) {
@@ -405,11 +403,7 @@ pub fn Glass.moved(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
 
 priv fn Glass.plan(mut g: Glass, mut pane: bphux.state.Pane, now_ns: u64) {
     let at: Option<u64> = .None
-    let blinks = g.blinks
-    lend(mut g, mut pane) { mut v =>
-        v.cursor_blink_enabled = if v.snap.cursor is .Visible { blink, .. } { blink && blinks } else { false }
-        at = v.next_tick_deadline_ns(now_ns)
-    }
+    lend(mut g, mut pane) { mut v => at = v.next_tick_deadline_ns(now_ns) }
     g.wake = at
 }
 

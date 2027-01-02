@@ -41,7 +41,7 @@ pub fn find_virtual(st: vt.KittyGraphicsStore, alternate: bool, image: u32, id: 
 
 @export("ghostty_kitty_graphics_placement_iterator_new")
 pub fn placement_iterator_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
-    provide { std.Unsafe } { provide { Heap, Call } {
+    provide { std.Unsafe } { provide { Heap } {
         let .Some(out) = out else { return INVALID }
         handle_new<PlacementWalk>(allocator, out, PlacementWalk { items: null(), count: 0, at: -1, mask: 0, reserved: 0 })
     } }
@@ -49,7 +49,7 @@ pub fn placement_iterator_new(allocator: Option<Addr>, out: Option<Addr>) -> i32
 
 @export("ghostty_kitty_graphics_placement_iterator_free")
 pub fn placement_iterator_free(walk: Option<Addr>) {
-    provide { std.Unsafe } { provide { Heap, Call } {
+    provide { std.Unsafe } { provide { Heap } {
         let .Some(walk) = walk else { return }
         c_release(load<PlacementWalk>(walk).items)
         handle_free(.Some(walk))

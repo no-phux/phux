@@ -436,3 +436,18 @@ test "the key of the panel that is gone types nothing, and is a person's to bind
     f.keys.push((desk.base.Chord.of(.Char { ch: 'p' }, ui.Mods { ctrl: true, shift: true }), "find"))
     assert key(f, chord_of_panel('p')) is .Pass
 }
+
+test "a steady cursor schedules no blink wake, and a blinking one honours manner" {
+    let panes = Panes.new()
+    let steady = pane_with("\x1b[2 qhello", 1)
+    assert panes.look_at(on(), mut steady, true, 1.0, 1_000)
+    assert panes.wake() is .None
+
+    let blinking = pane_with("\x1b[1 qhello", 2)
+    assert panes.look_at(on(), mut blinking, true, 1.0, 1_000)
+    assert panes.wake() is .Some(_)
+
+    panes.behave(desk.base.Manner { blinks: false })
+    assert panes.look_at(on(), mut blinking, true, 1.0, 2_000)
+    assert panes.wake() is .None
+}

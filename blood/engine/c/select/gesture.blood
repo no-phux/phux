@@ -281,12 +281,12 @@ priv fn handle_event(t: Addr, mut term: engine.Term, handle: Addr, mut g: CGestu
 @export("ghostty_selection_gesture_new")
 pub fn selection_gesture_new(allocator: Option<Addr>, out: Option<Addr>) -> i32 {
     let .Some(out) = out else { return INVALID }
-    provide { std.Unsafe } { provide { Heap, Call } { handle_new<CGesture>(allocator, out, idle(null())) } }
+    provide { std.Unsafe } { provide { Heap } { handle_new<CGesture>(allocator, out, idle(null())) } }
 }
 
 @export("ghostty_selection_gesture_free")
 pub fn selection_gesture_free(gesture: Option<Addr>, t: Option<Addr>) {
-    provide { std.Unsafe } { provide { Heap, Call } {
+    provide { std.Unsafe } { provide { Heap } {
         // The Rust bindings free it without its terminal.
         let .Some(gesture) = gesture else { return }
         release_anchor(gesture)
@@ -338,7 +338,7 @@ priv fn blank_event(kind: i32) -> CGestureEvent {
 
 @export("ghostty_selection_gesture_event_new")
 pub fn selection_gesture_event_new(allocator: Option<Addr>, out: Option<Addr>, kind: i32) -> i32 {
-    provide { std.Unsafe } { provide { Heap, Call } {
+    provide { std.Unsafe } { provide { Heap } {
         let .Some(out) = out else { return INVALID }
         if kind < EVENT_PRESS || kind > EVENT_DEEP { return INVALID }
         handle_new<CGestureEvent>(allocator, out, blank_event(kind))
@@ -347,7 +347,7 @@ pub fn selection_gesture_event_new(allocator: Option<Addr>, out: Option<Addr>, k
 
 @export("ghostty_selection_gesture_event_free")
 pub fn selection_gesture_event_free(event: Option<Addr>) {
-    provide { std.Unsafe } { provide { Heap, Call } {
+    provide { std.Unsafe } { provide { Heap } {
         let .Some(event) = event else { return }
         c_release(load<CGestureEvent>(event).boundary.ptr)
         handle_free(.Some(event))

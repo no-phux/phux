@@ -111,7 +111,7 @@ index ad2e077b12d60fb193d2c1aacb7591444e0f86bf..42eb3bb9323417839e350b76033a247c
                      (se_viewport_abs_row(state, cr), state.term.row_id(cr), modes.screen)
                  }
 diff --git a/pkg/ui/terminal/session/selection.blood b/pkg/ui/terminal/session/selection.blood
-index e8f94b41cf155ac01765bf6245d71cd74ee7ea29..bb936464ba81674e1eee35f17d73d3a57f9778ec 100644
+index e8f94b41cf155ac01765bf6245d71cd74ee7ea29..d979601a09957327c443170ba7d31dc84154aa8e 100644
 --- a/pkg/ui/terminal/session/selection.blood
 +++ b/pkg/ui/terminal/session/selection.blood
 @@ -43,13 +43,72 @@ priv fn se_term_row_line_size(term: vt.Terminal, row: u64) -> vt.LineSize {
@@ -153,7 +153,7 @@ index e8f94b41cf155ac01765bf6245d71cd74ee7ea29..bb936464ba81674e1eee35f17d73d3a5
 +    state.term.scroll(vt.ScrollTarget.Delta(rows))
 +    note_scrollbar_scroll(mut state, now_ns)
 +    state.compress_pending = true
-+    se_request_snapshot(mut state)
++    request_snapshot_at(mut state, now_ns)
 +    true
 +}
 +
