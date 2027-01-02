@@ -59,6 +59,17 @@ static _Thread_local struct {
     uint32_t writes;
 } view;
 
+// Look.java writes it: whether the phone is dark, then how large its text is.
+static bool look(const uint8_t *bytes, size_t len) {
+    uint32_t dark;
+    if (len != sizeof dark + sizeof view.font_scale)
+        return false;
+    memcpy(&dark, bytes, sizeof dark);
+    memcpy(&view.font_scale, bytes + sizeof dark, sizeof view.font_scale);
+    view.dark = dark;
+    return true;
+}
+
 static JNIEnv *environment(void) {
     JNIEnv *env = NULL;
     (*jvm)->GetEnv(jvm, (void **)&env, JNI_VERSION_1_6);
@@ -78,8 +89,10 @@ uint64_t blood_android_open(const uint8_t *snapshot, size_t len) {
     view.take = (*env)->GetMethodID(env, cls, "take", "(I)I");
     view.input = (*env)->GetMethodID(env, cls, "input", "(I)V");
     view.backed = (*env)->GetMethodID(env, cls, "backed", "()V");
-    view.dark = (*env)->GetBooleanField(env, ctx, (*env)->GetFieldID(env, cls, "dark", "Z"));
-    view.font_scale = (*env)->GetFloatField(env, ctx, (*env)->GetFieldID(env, cls, "fontScale", "F"));
+    uint8_t now[8];
+    jbyteArray phone = (*env)->GetObjectField(env, ctx, (*env)->GetFieldID(env, cls, "look", "[B"));
+    (*env)->GetByteArrayRegion(env, phone, 0, sizeof now, (jbyte *)now);
+    look(now, sizeof now);
     jstring path =
         (*env)->GetObjectField(env, ctx, (*env)->GetFieldID(env, cls, "path", "Ljava/lang/String;"));
     const char *p = (*env)->GetStringUTFChars(env, path, NULL);
@@ -151,8 +164,8 @@ static void connected(uint64_t h, uint32_t line) {
 }
 
 // Workspace.java sends these through BloodView.postEvent, in order with touch.
-enum { SAVE = 1, ANSWER, CONNECTED, COMMIT, PREEDIT, KEY, BACK, PASTE };
-static void external(uint64_t h, int code, const uint8_t *bytes, size_t len, uint64_t now) {
+enum { SAVE = 1, ANSWER, CONNECTED, COMMIT, PREEDIT, KEY, BACK, PASTE, LOOK };
+static void external(uint64_t h, int code, const uint8_t *bytes, size_t len, uint64_t now, bool reduced) {
     uint32_t n = 0;
     if (len >= 4)
         memcpy(&n, bytes, 4);
@@ -183,6 +196,10 @@ static void external(uint64_t h, int code, const uint8_t *bytes, size_t len, uin
         break;
     case PASTE:
         phux_native_paste(h, bytes, len);
+        break;
+    case LOOK:
+        if (look(bytes, len))
+            phux_native_look(h, view.dark, reduced, view.font_scale);
         break;
     }
 }
@@ -298,7 +315,7 @@ uint32_t blood_android_event(uint64_t h, uint32_t kind, uint32_t mods, int32_t a
     if (kind == 257)
         edges(h, bytes, len);
     if (kind == 265)
-        external(h, a, bytes, len, now);
+        external(h, a, bytes, len, now, reduced);
     if (kind == BLOOD_ANDROID_EV_DOWN)
         return down(h, mods, a, b, now);
     if (kind == BLOOD_ANDROID_EV_SCROLL && swipe(h, mods, a, b, now, bytes, len))

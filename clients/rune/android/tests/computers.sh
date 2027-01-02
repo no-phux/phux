@@ -55,3 +55,4 @@ echo "Android swipe recognition passed"
 # The Activity itself, which loads the transport. An empty library stands in for that.
 "${BLOOD_CC:-clang}" -shared -x c /dev/null -o "$tmp/libphux_rune_android.$lib"
 java -ea -Djava.library.path="$tmp" -cp "$tmp/typing:$tmp:$api" dev.phux.phone.BackTest
+java -ea -Djava.library.path="$tmp" -cp "$tmp/typing:$tmp:$api" dev.phux.phone.LookTest

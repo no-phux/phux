@@ -6,6 +6,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -353,6 +354,11 @@ public final class PhoneActivity extends Activity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         if (request == Workspace.ATTACH && workspace != null) workspace.picked(result == RESULT_OK ? data : null);
         else super.onActivityResult(request, result, data);
+    }
+
+    @Override public void onConfigurationChanged(Configuration phone) {
+        if (workspace != null) workspace.look(phone);
+        super.onConfigurationChanged(phone);
     }
 
     @Override protected void onPause() {
