@@ -20,5 +20,8 @@ rows are folded and scroll, and below them stands which of them are in view. The
 all of it. Where a part would be hidden without that, the question has the way to its card instead. What an answer does
 beyond this once stands above the answers, and who may use their own words finds `Something else…` after them.
 
+On a phone, a question that changes or moves without the person takes no tap for half a second, as a card of the waiting
+list does (`waiting/shifts.blood`).
+
 A notice of the system can't be scrolled. So it has all that is said with a question, or no answer but the no
 (`waiting/answer.blood`).
