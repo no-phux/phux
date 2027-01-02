@@ -17,6 +17,7 @@
 # exit-codes.md
 + | `3` | Somebody else was there first: `phux data` was given a revision, and the value is another by now. Read it again. |
 # environment.md
+- | `PHUX_DEV` | Set to `1`, `true`, `yes`, or `on` to enable dev telemetry: server heap accounting. Off by default. |
 - | `RUST_LOG` | tracing level filter, e.g. `phux=debug`. |
 + | `RUST_LOG` | How much is logged: `off`, `error`, `warn`, `info`, `debug` or `trace`. `phux-edge`, the part that speaks to the network, takes a filter by module too: `info,phux_edge::auth=debug`. |
 # kinds.md
