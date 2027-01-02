@@ -88,6 +88,40 @@ test "doctor can report broken checks even when it exits with an error" {
     assert s.findings.is_empty() && s.failed && s.said == "unavailable"
 }
 
+priv fn restore_said(status: str, fix: str) -> str {
+    "{\"checklist\":{\"items\":[{\"id\":\"skill\",\"status\":\"off\",\"reason\":\"x\"},{\"id\":\"restore\",\"title\":\"Restore after restart\",\"status\":\"${status}\",\"reason\":\"sessions end at logout: lingering is off\",\"fix_command\":${fix}}]}}"
+}
+
+test "the page of a computer says that its sessions end at logout, and copies the fix" {
+    let s = State {}
+    let f = with_box(.Here, "")
+    let out = desk.base.Out {}
+    let page = desk.base.named("computer name=box")
+    let off = restore_said("off", "\"loginctl enable-linger\"")
+    command(mut s, f, page, .None, mut out)
+    assert !out.asks.any({ a => a is .Exec { .. } })
+    f.computers[1].up = true
+    f.over = [desk.base.Over { area: "places", what: "computer box" }]
+    command(mut s, f, page, .None, mut out)
+    assert out.asks[out.asks.len() - 1] is .Exec { what: "ends box", args, .. } && std.text.join(args, " ") == "phux doctor --json --remote box"
+    let plain = titles(rows(s, f, "computer box"))
+    heard(mut s, f, ran("ends box", true, off, ""), mut out)
+    assert s.ends is .Some(x) && x.why == "Restore after restart: sessions end at logout: lingering is off"
+    std.test.assert_eq("last", titles(rows(s, f, "computer box")), "${plain}, Copy the Fix")
+    command(mut s, f, desk.base.named("copy-fix name=box"), .None, mut out)
+    assert out.asks[out.asks.len() - 1] is .Copy { text: "loginctl enable-linger" } && s.said == "Copied. Run it on box"
+    // The policy there may refuse the fix, so there is a reason and nothing to copy.
+    heard(mut s, f, ran("ends box", true, restore_said("off", "null"), ""), mut out)
+    assert s.ends is .Some(_) && titles(rows(s, f, "computer box")) == plain
+    for quiet in [restore_said("ok", "null"), ""] {
+        heard(mut s, f, ran("ends box", !quiet.is_empty(), quiet, "error: too old"), mut out)
+        assert s.ends is .None && !s.failed
+    }
+    f.over = []
+    heard(mut s, f, ran("ends box", true, off, ""), mut out)
+    assert s.ends is .None
+}
+
 test "restoring sessions leaves a pending install alone and a failed install keeps its error" {
     let s = State { doing: "Installing" }
     let f = with_box(.Here, "")
