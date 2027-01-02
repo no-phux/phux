@@ -33,6 +33,8 @@ pub struct Held {
     bytes: u64 = 0,
     /// All up to this one was too much to keep.
     lost: u64 = 0,
+    /// How many sizes the block had had when the picture was asked for.
+    sizes: u64 = 0,
 }
 
 pub enum Goes {
@@ -59,6 +61,8 @@ pub struct View {
     /// How large the last picture was, and whether something was left out of it.
     pub size: Option<wire.Size> = .None,
     pub lacks: bool = false,
+    /// How many sizes the block had had when this view asked for that. None if it is a picture for everybody.
+    pub of: Option<u64> = .None,
     /// What its client sent up, until it was sent the picture for that.
     pub up: Option<Vec<u8>> = .None,
     /// Since when it waits, compared with others.
@@ -175,13 +179,18 @@ pub fn Host.came_cut(mut h: Host, s: creator.Cut) {
             if v.goes is .Waits(held) { if held.asked == n.to_u64() { h.drawn(at, p) } }
             continue
         }
-        // Who has the last output needs no picture of the end.
-        if s.why == Option.Some(.Final) {
-            let has_all = if v.goes is .Follows(last) { last >= p.after } else { false }
-            if has_all && v.size == p.size && !(v.lacks && !p.leaves_out) { continue }
-        }
+        // Who has the last output needs no picture of the end, and who was drawn at this size when it was opened none of that.
+        let is_done = s.why == Option.Some(.Final) || (s.why == Option.Some(.Resized) && h.sizes.has_drawn(v))
+        if is_done && v.has_all(p) { continue }
         h.cut(at, p, false)
     }
+    if s.why == Option.Some(.Resized) { h.sizes.drawn(s.block) }
+}
+
+/// Whether its client has what is in the picture, at that size.
+priv fn View.has_all(v: View, p: Picture) -> bool {
+    let is_up = if v.goes is .Follows(last) { last >= p.after } else { false }
+    is_up && v.size == p.size && !(v.lacks && !p.leaves_out)
 }
 
 pub fn Host.drawn(mut h: Host, at: At, p: Picture) {
@@ -207,7 +216,9 @@ pub fn Host.cut(mut h: Host, at: At, p: Picture, own: bool) {
     if waits || v.goes is .Behind { return h.views.put(at, { one => one.missed = true; one.goes = .Behind }) }
     let of: About = .View(at.stream, v.block)
     let chunks: Vec<(u64, Vec<u8>)> = []
+    let sizes: Option<u64> = .None
     if v.goes is .Waits(held) {
+        if own { sizes = .Some(held.sizes) }
         if held.lost > p.after { return h.draw(at) }
         // What the view did not get yet and the picture has goes first, so that nothing that it looks for is missing.
         let next = if held.from is .Some(from) { from + 1 } else { 0 }
@@ -219,7 +230,7 @@ pub fn Host.cut(mut h: Host, at: At, p: Picture, own: bool) {
         }
     }
     let cut = v.cuts + 1
-    h.views.put(at, { one => one.cuts = cut; one.goes = .Follows(p.after); one.size = p.size.clone(); one.lacks = p.leaves_out; if own { one.up = .None } })
+    h.views.put(at, { one => one.cuts = cut; one.goes = .Follows(p.after); one.size = p.size.clone(); one.lacks = p.leaves_out; one.of = sizes; if own { one.up = .None } })
     h.clients[i].send_picture(at, v.block, cut, p, !is_small)
     h.views.took_turn(at)
     for one in chunks { h.chunk(at, v.output, one.0, one.1) }
@@ -262,10 +273,12 @@ pub fn Host.draw(mut h: Host, at: At) {
     h.views.asked += 1
     let asked = h.views.asked % VIEWS | VIEWS
     let about: Option<(wire.BlockKey, wire.RunId, str, str)> = .None
+    let sizes = if h.views.all.get_view(at) is .Some(v) { h.sizes.count(v.block) } else { 0 }
     h.views.put(at, { v =>
         about = .Some((v.block, v.run, v.output.clone(), v.format.clone()))
         let held = match v.goes { .Waits(held) => held.clone(), .Follows(last) => Held { from: .Some(last) }, _ => Held {} }
         held.asked = asked
+        held.sizes = sizes
         held.drawn = .None
         v.goes = .Waits(held)
     })
